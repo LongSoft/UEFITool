@@ -3824,8 +3824,9 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     
     model->addInfo(index, info);
 
+    // TODO: re-enable once AMD microcode search upholds the base-offset-size pre- and post-conditions (#469)
     // Search for AMD Microcode in certain PE images
-    searchForAmdMicrocode(index);
+    //searchForAmdMicrocode(index);
 
     return U_SUCCESS;
 }
@@ -3878,8 +3879,9 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     // Add TE info
     model->addInfo(index, info);
 
+    // TODO: re-enable once AMD microcode search upholds the base-offset-size pre- and post-conditions (#469)
     // Search for AMD Microcode in certain TE images
-    searchForAmdMicrocode(index);
+    //searchForAmdMicrocode(index);
 
     return U_SUCCESS;
 }
