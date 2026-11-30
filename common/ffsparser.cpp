@@ -1002,6 +1002,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
                 umemstream is(fdm.constData(), fdm.size());
                 kaitai::kstream ks(&is);
                 insyde_fdm_t parsed(&ks);
+                // Entries are parsed lazily, parse them before adding any items, so a failure only adds padding
+                (void)parsed.entries();
                 UINT32 storeSize = (UINT32)fdm.size();
                 
                 // Construct header and body
