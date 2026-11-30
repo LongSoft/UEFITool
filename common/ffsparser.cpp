@@ -4158,9 +4158,15 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
     
-    // QByteArray (Qt builds) supports obtaining data from invalid offsets in QByteArray,
-    // so mid() here doesn't throw anything for UEFITool, just returns ranges with all zeroes
-    // UByteArray (non-Qt builds) throws an exception that needs to be caught every time or the tools will crash.
+    // Protected ranges come from the image itself and can point anywhere, only hash ones inside the opened image
+    const char* function = __FUNCTION__;
+    auto protectedRangeOutsideImage = [&](const PROTECTED_RANGE & range, const char* kind) -> bool {
+        if ((UINT64)range.Offset + range.Size <= (UINT64)openedImage.size())
+            return false;
+        msg(usprintf("%s: %s protected range [%Xh:%Xh] is outside of the opened image, its hash can't be checked",
+                     function, kind, range.Offset, range.Offset + range.Size), index);
+        return true;
+    };
     
     // Calculate digest for BG-protected ranges
     UByteArray protectedParts;
@@ -4173,6 +4179,10 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     protectedRanges[i].Offset -= (UINT32)addressDiff;
                 } else {
                     msg(usprintf("%s: suspicious protected range offset", __FUNCTION__), index);
+                }
+                if (protectedRangeOutsideImage(protectedRanges[i], "IBB")) {
+                    bgProtectedRangeFound = false;
+                    break;
                 }
                 protectedParts += openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                 markProtectedRangeRecursive(index, protectedRanges[i]);
@@ -4241,6 +4251,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     try {
                         protectedRanges[i].Offset = model->base(dxeRootVolumeIndex);
                         protectedRanges[i].Size = model->fullSize(dxeRootVolumeIndex);
+                        if (protectedRangeOutsideImage(protectedRanges[i], "post-IBB"))
+                            continue;
                         protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                         
                         // Calculate the hash
@@ -4299,6 +4311,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 else {
                     try {
                         protectedRanges[i].Offset = model->base(dxeRootVolumeIndex);
+                        if (protectedRangeOutsideImage(protectedRanges[i], "AMI v1"))
+                            continue;
                         protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
                         UByteArray digest(SHA256_HASH_SIZE, '\x00');
@@ -4321,6 +4335,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V2) {
             try {
                 protectedRanges[i].Offset -= (UINT32)addressDiff;
+                if (protectedRangeOutsideImage(protectedRanges[i], "AMI v2"))
+                    continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                 
                 UByteArray digest(SHA256_HASH_SIZE, '\x00');
@@ -4341,24 +4357,28 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
             try {
                 protectedRanges[i].Offset -= (UINT32)addressDiff;
+                bool partsOutside = protectedRangeOutsideImage(protectedRanges[i], "AMI v3");
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                 markProtectedRangeRecursive(index, protectedRanges[i]);
 
                 // Process second range
                 if (i + 1 < (UINT32)protectedRanges.size() && protectedRanges[i + 1].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
                     protectedRanges[i + 1].Offset -= (UINT32)addressDiff;
+                    partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 1], "AMI v3");
                     protectedParts += openedImage.mid(protectedRanges[i + 1].Offset, protectedRanges[i + 1].Size);
                     markProtectedRangeRecursive(index, protectedRanges[i + 1]);
 
                     // Process third range
                     if (i + 2 < (UINT32)protectedRanges.size() && protectedRanges[i + 2].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
                         protectedRanges[i + 2].Offset -= (UINT32)addressDiff;
+                        partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 2], "AMI v3");
                         protectedParts += openedImage.mid(protectedRanges[i + 2].Offset, protectedRanges[i + 2].Size);
                         markProtectedRangeRecursive(index, protectedRanges[i + 2]);
 
                         // Process fourth range
                         if (i + 3 < (UINT32)protectedRanges.size() && protectedRanges[i + 3].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
                             protectedRanges[i + 3].Offset -= (UINT32)addressDiff;
+                            partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 3], "AMI v3");
                             protectedParts += openedImage.mid(protectedRanges[i + 3].Offset, protectedRanges[i + 3].Size);
                             markProtectedRangeRecursive(index, protectedRanges[i + 3]);
                             i += 3; // Skip 3 already processed ranges
@@ -4374,7 +4394,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                 UByteArray digest(SHA256_HASH_SIZE, '\x00');
                 sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                if (digest != protectedRanges[i].Hash) {
+                if (!partsOutside && digest != protectedRanges[i].Hash) {
                     msg(usprintf("%s: AMI v3 protected ranges hash mismatch, opened image may refuse to boot", __FUNCTION__));
                 }
             }
@@ -4385,6 +4405,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_PHOENIX) {
             try {
                 protectedRanges[i].Offset += (UINT32)protectedRegionsBase;
+                if (protectedRangeOutsideImage(protectedRanges[i], "Phoenix"))
+                    continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                 
                 UByteArray digest(SHA256_HASH_SIZE, '\x00');
@@ -4405,6 +4427,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA) {
             try {
                 protectedRanges[i].Offset -= (UINT32)addressDiff;
+                if (protectedRangeOutsideImage(protectedRanges[i], "Microsoft PMDA"))
+                    continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                 
                 // Calculate the hash
@@ -4451,6 +4475,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_INSYDE) {
             try {
                 protectedRanges[i].Offset -= (UINT32)addressDiff;
+                if (protectedRangeOutsideImage(protectedRanges[i], "Insyde"))
+                    continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                 
                 UByteArray digest(SHA256_HASH_SIZE, '\x00');
