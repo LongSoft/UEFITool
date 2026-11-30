@@ -61,7 +61,9 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         }
         
         if (!parsing_done &&
-            (*(UINT32*)meRegion.constData() == FPT_HEADER_SIGNATURE || *(UINT32*)(meRegion.constData() + ME_ROM_BYPASS_VECTOR_SIZE) == FPT_HEADER_SIGNATURE)) {
+            (readUnaligned((const UINT32*)meRegion.constData()) == FPT_HEADER_SIGNATURE
+             || readUnaligned((const UINT32*)(meRegion.constData() + ME_ROM_BYPASS_VECTOR_SIZE))
+                == FPT_HEADER_SIGNATURE)) {
             UModelIndex ptIndex;
             status = parseFptRegion(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
@@ -85,7 +87,9 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             parsing_done = true;
         }
         // Data partition always points to FPT header
-        if (!parsing_done && *(UINT32*)(meRegion.constData() + ifwi16Header->DataPartition.Offset) == FPT_HEADER_SIGNATURE) {
+        if (!parsing_done
+            && readUnaligned((const UINT32*)(meRegion.constData() + ifwi16Header->DataPartition.Offset))
+                == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
             status = parseIfwi16Region(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
@@ -109,7 +113,9 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             parsing_done = true;
         }
         // Data partition always points to FPT header
-        if (!parsing_done && *(UINT32*)(meRegion.constData() + ifwi17Header->DataPartition.Offset) == FPT_HEADER_SIGNATURE) {
+        if (!parsing_done
+            && readUnaligned((const UINT32*)(meRegion.constData() + ifwi17Header->DataPartition.Offset))
+                == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
             status = parseIfwi17Region(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
@@ -143,7 +149,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     // Populate partition table header
     const FPT_HEADER* ptHeader = (const FPT_HEADER*)region.constData();
     UINT32 romBypassVectorSize = 0;
-    if (*(UINT32*)region.constData() != FPT_HEADER_SIGNATURE) {
+    if (readUnaligned((const UINT32*)region.constData()) != FPT_HEADER_SIGNATURE) {
         // Adjust the header to skip ROM bypass vector
         romBypassVectorSize = ME_ROM_BYPASS_VECTOR_SIZE;
         ptHeader = (const FPT_HEADER*)(region.constData() + romBypassVectorSize);
@@ -721,7 +727,7 @@ make_partition_table_consistent:
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 // Parse code partition contents
                 UModelIndex bootPartitionRegionIndex;
-                if (*(UINT32*)partition.constData() == FPT_HEADER_SIGNATURE) {
+                if (readUnaligned((const UINT32*)partition.constData()) == FPT_HEADER_SIGNATURE) {
                     // Parse as FptRegion
                     parseFptRegion(partition, partitionIndex, bootPartitionRegionIndex, meVersion);
                 }

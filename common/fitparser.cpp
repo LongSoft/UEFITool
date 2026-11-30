@@ -230,7 +230,8 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
     if (lastVtfBody.size() < INTEL_FIT_POINTER_OFFSET)
         return;
 
-    UINT32 storedFitAddress = *(const UINT32*)(lastVtfBody.constData() + lastVtfBody.size() - INTEL_FIT_POINTER_OFFSET);
+    UINT32 storedFitAddress =
+        readUnaligned((const UINT32*)(lastVtfBody.constData() + lastVtfBody.size() - INTEL_FIT_POINTER_OFFSET));
     for (INT32 offset = (INT32)model->body(index).indexOf(fitSignature);
          offset >= 0;
          offset = (INT32)model->body(index).indexOf(fitSignature, offset + 1)) {

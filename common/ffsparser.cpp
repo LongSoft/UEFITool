@@ -2288,7 +2288,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
         }
         else {
             // Check file tail;
-            UINT16 tailValue = *(UINT16*)body.right(sizeof(UINT16)).constData();
+            UINT16 tailValue = readUnaligned((const UINT16*)body.right(sizeof(UINT16)).constData());
             if (fileHeader->IntegrityCheck.TailReference != (UINT16)~tailValue)
                 msgInvalidTailValue = true;
             
@@ -2399,7 +2399,8 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     if (msgInvalidDataChecksum)
         msg(usprintf("%s: invalid data checksum %02Xh, should be %02Xh", __FUNCTION__, fileHeader->IntegrityCheck.Checksum.File, calculatedData), index);
     if (msgInvalidTailValue)
-        msg(usprintf("%s: invalid tail value %04Xh", __FUNCTION__, *(const UINT16*)tail.constData()), index);
+        msg(usprintf("%s: invalid tail value %04Xh", __FUNCTION__, readUnaligned((const UINT16*)tail.constData())),
+            index);
     if (msgUnknownType)
         msg(usprintf("%s: unknown file type %02Xh", __FUNCTION__, fileHeader->Type), index);
     if (msgTailedFileTooSmall)
@@ -2938,7 +2939,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         if ((UINT32)section.size() < headerSize + sizeof(UINT32))
             return U_INVALID_SECTION;
         
-        UINT32 crc = *(UINT32*)(section.constData() + headerSize);
+        UINT32 crc = readUnaligned((const UINT32*)(section.constData() + headerSize));
         additionalInfo += UString("\nChecksum type: CRC32");
         // Calculate CRC32 of section data
         UINT32 calculated = (UINT32)crc32(0, (const UINT8*)section.constData() + dataOffset, (uInt)(section.size() - dataOffset));
@@ -6589,7 +6590,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         UINT32 newSize = size;
         UINT32 blankVal = 1;
         while (newSize > offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory)) {
-            UINT32 val = *(UINT32*)(ptr + newSize - sizeof(UINT32));
+            UINT32 val = readUnaligned((const UINT32*)(ptr + newSize - sizeof(UINT32)));
             if (val == 0 || val == 0xFFFFFFFF) {
                 if (blankVal != UINT32_MAX && blankVal != 0) {
                     blankVal = val;
@@ -6612,7 +6613,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
     UINT32 fetNewSize = fetRawSize;
     UINT32 fetTailSize = 0;
     while (fetNewSize >= offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory)) {
-        UINT32 val = *(UINT32*)(fetPtr + fetNewSize - sizeof(UINT32));
+        UINT32 val = readUnaligned((const UINT32*)(fetPtr + fetNewSize - sizeof(UINT32)));
         if (val == 0xFFFF5500 || val == 0x000E55AA) {
             fetEndMarker = val;
             fetTailSize = sizeof(UINT32);
@@ -6650,7 +6651,8 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             { "xHCI", offsetof(AMD_EMBEDDED_FIRMWARE, xHCI_Firmware) } };
         for (const auto& fw : firmwares) {
             const UINT32 fwPtrOffs = fw.ptrOffs + offset;
-            const UINT32 fwOffs = pspDirectoryOffset(amdImage, *(UINT32*)(amdImage.constData() + fwPtrOffs));
+            const UINT32 fwPtr = readUnaligned((const UINT32*)(amdImage.constData() + fwPtrOffs));
+            const UINT32 fwOffs = pspDirectoryOffset(amdImage, fwPtr);
             if (fwOffs == 0 || fwOffs == UINT32_MAX)
                 msg(usprintf("%s: %s firmware is not provided", __FUNCTION__, fw.name), index);
             else {
@@ -6676,7 +6678,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         const UINT32 dirPtrOffs = dir.ptrOffs + offset;
         if (dirPtrOffs < endOffset) {
             result = U_INVALID_PARAMETER;
-            const UINT32 dirPtr = *(UINT32*)(amdImage.constData() + dirPtrOffs);
+            const UINT32 dirPtr = readUnaligned((const UINT32*)(amdImage.constData() + dirPtrOffs));
             const UINT32 dirOffs = pspDirectoryOffset(amdImage, dirPtr);
             if (dirOffs < UINT32_MAX)
                 result = pspParseDirectory(amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
@@ -6710,7 +6712,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         const UINT32 dirPtrOffs = dir.ptrOffs + offset;
         if (dirPtrOffs < endOffset) {
             result = U_INVALID_PARAMETER;
-            const UINT32 dirPtr = *(UINT32*)(amdImage.constData() + dirPtrOffs);
+            const UINT32 dirPtr = readUnaligned((const UINT32*)(amdImage.constData() + dirPtrOffs));
             const UINT32 dirOffs = pspDirectoryOffset(amdImage, dirPtr);
             if (dirOffs < UINT32_MAX)
                 result = pspParseDirectory(amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
