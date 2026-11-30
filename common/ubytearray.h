@@ -18,9 +18,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <QByteArray>
 #define UByteArray QByteArray
 #else
-// Use own implementation
+// Use own implementation, which must behave exactly like QByteArray, so both builds parse images the same way
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -32,7 +33,10 @@ public:
     UByteArray(const UByteArray & ba) : d(ba.d) {}
     UByteArray(const std::basic_string<char> & bs) : d(bs) {}
     UByteArray(const std::vector<char> & bc) : d(bc.data(), bc.size()) {}
-    UByteArray(const char* bytes, int32_t size) : d(bytes, size) {}
+    // Like QByteArray, a negative size means bytes is a NUL-terminated string
+    UByteArray(const char* bytes, int32_t size)
+        : d(bytes ? std::basic_string<char>(bytes, size < 0 ? strlen(bytes) : (size_t)size)
+                  : std::basic_string<char>()) {}
     UByteArray(const size_t n, char c) : d(n, c) {}
     ~UByteArray() {}
 
@@ -52,20 +56,54 @@ public:
     char& operator[](uint32_t i) { return d[i]; }
 
     bool startsWith(const UByteArray & ba) const { return 0 == d.find(ba.d, 0); }
-    int indexOf(const UByteArray & ba, int from = 0) const { return (int)d.find(ba.d, from); }
-    int lastIndexOf(const UByteArray & ba, int from = 0) const {
-        size_t old_index = d.npos;
-        size_t index = d.find(ba.d, from);
-        while (index != d.npos) {
-            old_index = index;
-            index = d.find(ba.d, index + 1);
-        }
-        return (int)old_index;
+    // A negative from counts from the end, as in QByteArray
+    int indexOf(const UByteArray & ba, int from = 0) const {
+        if (from < 0)
+            from = std::max(from + size(), 0);
+        if (from > size())
+            return -1;
+        size_t index = d.find(ba.d, (size_t)from);
+        return index == d.npos ? -1 : (int)index;
+    }
+    // Searches backwards from from, which defaults to the end, as in QByteArray
+    int lastIndexOf(const UByteArray & ba, int from = -1) const {
+        if (from < 0)
+            from += size();
+        if (from < 0)
+            return -1;
+        size_t index = d.rfind(ba.d, (size_t)from);
+        return index == d.npos ? -1 : (int)index;
     }
 
-    UByteArray left(int32_t len) const { return d.substr(0, len); }
-    UByteArray right(int32_t len) const { return d.substr(d.size() - len, len); }
-    UByteArray mid(int32_t pos, int32_t len = -1) const { return d.substr(pos, len); }
+    // left, right and mid clamp out-of-range arguments exactly like QByteArray, they never throw
+    UByteArray left(int32_t len) const {
+        if (len >= size())
+            return *this;
+        return d.substr(0, len < 0 ? 0 : (size_t)len);
+    }
+    UByteArray right(int32_t len) const {
+        if (len >= size())
+            return *this;
+        return d.substr(d.size() - (len < 0 ? 0 : (size_t)len));
+    }
+    UByteArray mid(int32_t pos, int32_t len = -1) const {
+        const int64_t total = size();
+        int64_t p = pos, l = len;
+        if (p > total)
+            return UByteArray();
+        if (p < 0) {
+            if (l < 0 || l + p >= total)
+                return *this;
+            if (l + p <= 0)
+                return UByteArray();
+            l += p;
+            p = 0;
+        }
+        else if (l < 0 || l > total - p) {
+            l = total - p;
+        }
+        return d.substr((size_t)p, (size_t)l);
+    }
 
     UByteArray & operator=(const UByteArray & ba) { d = ba.d; return *this; }
     UByteArray & operator+=(const UByteArray & ba) { d += ba.d; return *this; }
