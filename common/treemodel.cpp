@@ -601,30 +601,31 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
         return UModelIndex();
     }
     
-    TreeItem *newItem = new TreeItem(offset, type, subtype, name, text, info, header, body, tail, Movable, this->compressed(parent), parentItem);
-    
-    if (mode == CREATE_MODE_APPEND) {
-        emit layoutAboutToBeChanged();
-        parentItem->appendChild(newItem);
-    }
-    else if (mode == CREATE_MODE_PREPEND) {
-        emit layoutAboutToBeChanged();
-        parentItem->prependChild(newItem);
-    }
-    else if (mode == CREATE_MODE_BEFORE) {
-        emit layoutAboutToBeChanged();
-        parentItem->insertChildBefore(item, newItem);
-    }
-    else if (mode == CREATE_MODE_AFTER) {
-        emit layoutAboutToBeChanged();
-        parentItem->insertChildAfter(item, newItem);
-    }
-    else {
-        delete newItem;
+    // The row of the new item is announced with the insertion signals, so views and persistent indexes follow it
+    int row;
+    if (mode == CREATE_MODE_APPEND)
+        row = parentItem->childCount();
+    else if (mode == CREATE_MODE_PREPEND)
+        row = 0;
+    else if ((mode == CREATE_MODE_BEFORE || mode == CREATE_MODE_AFTER) && item)
+        row = item->row() + (mode == CREATE_MODE_AFTER ? 1 : 0);
+    else
         return UModelIndex();
-    }
     
-    emit layoutChanged();
+    TreeItem *newItem = new TreeItem(offset, type, subtype, name, text, info, header, body, tail, Movable,
+                                     this->compressed(parent), parentItem);
+    const UModelIndex parentIndex = parentItem == rootItem ? UModelIndex()
+                                                           : createIndex(parentItem->row(), 0, parentItem);
+    beginInsertRows(parentIndex, row, row);
+    if (mode == CREATE_MODE_APPEND)
+        parentItem->appendChild(newItem);
+    else if (mode == CREATE_MODE_PREPEND)
+        parentItem->prependChild(newItem);
+    else if (mode == CREATE_MODE_BEFORE)
+        parentItem->insertChildBefore(item, newItem);
+    else
+        parentItem->insertChildAfter(item, newItem);
+    endInsertRows();
     
     UModelIndex created = createIndex(newItem->row(), parentColumn, newItem);
     setFixed(created, (bool)fixed); // Non-trivial logic requires additional call
