@@ -14,8 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef TREEITEM_H
 #define TREEITEM_H
 
-#include <list>
-#include <iterator>
+#include <vector>
 
 #include "basetypes.h"
 #include "ubytearray.h"
@@ -31,8 +30,8 @@ public:
     ~TreeItem();                                                               // Non-trivial implementation in CPP file
 
     // Operations with items
-    void appendChild(TreeItem *item) { childItems.push_back(item); }
-    void prependChild(TreeItem *item) { childItems.push_front(item); };
+    void appendChild(TreeItem *item) { item->rowHint = (int)childItems.size(); childItems.push_back(item); }
+    void prependChild(TreeItem *item) { childItems.insert(childItems.begin(), item); };
     UINT8 insertChildBefore(TreeItem *item, TreeItem *newItem);                // Non-trivial implementation in CPP file
     UINT8 insertChildAfter(TreeItem *item, TreeItem *newItem);                 // Non-trivial implementation in CPP file
 
@@ -104,7 +103,7 @@ public:
     void setMarking(const UINT8 marking) { itemMarking = marking; }
 
 private:
-    std::list<TreeItem*> childItems;
+    std::vector<TreeItem*> childItems;
     UINT32     itemOffset;
     UINT8      itemAction;
     UINT8      itemType;
@@ -122,6 +121,8 @@ private:
     UByteArray itemUncompressedData;
     UByteArray itemAlignmentBytes;
     TreeItem*  parentItem;
+    // Last known position in the parent's children, checked before searching for it
+    mutable int rowHint;
 };
 
 #endif // TREEITEM_H

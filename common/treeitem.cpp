@@ -11,6 +11,8 @@
  
  */
 
+#include <algorithm>
+
 #include "treeitem.h"
 #include "types.h"
 
@@ -32,21 +34,19 @@ itemBody(body),
 itemTail(tail),
 itemFixed(fixed),
 itemCompressed(compressed),
-parentItem(parent)
+parentItem(parent),
+rowHint(0)
 {
 }
 
 TreeItem::~TreeItem() {
-    std::list<TreeItem*>::iterator begin = childItems.begin();
-    while (begin != childItems.end()) {
-        delete *begin;
-        ++begin;
-    }
+    for (size_t i = 0; i < childItems.size(); i++)
+        delete childItems[i];
 }
 
 UINT8 TreeItem::insertChildBefore(TreeItem *item, TreeItem *newItem)
 {
-    std::list<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
+    std::vector<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
     if (found == childItems.end())
         return U_ITEM_NOT_FOUND;
     childItems.insert(found, newItem);
@@ -55,7 +55,7 @@ UINT8 TreeItem::insertChildBefore(TreeItem *item, TreeItem *newItem)
 
 UINT8 TreeItem::insertChildAfter(TreeItem *item, TreeItem *newItem)
 {
-    std::list<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
+    std::vector<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
     if (found == childItems.end())
         return U_ITEM_NOT_FOUND;
     childItems.insert(++found, newItem);
@@ -83,19 +83,22 @@ UString TreeItem::data(int column) const
 
 int TreeItem::row() const
 {
-    if (parentItem) {
-        std::list<TreeItem*>::const_iterator iter = parentItem->childItems.begin();
-        for (int i = 0; i < (int)parentItem->childItems.size(); ++i, ++iter) {
-            if (const_cast<TreeItem*>(this) == *iter)
-                return i;
-        }
-    }
-    return 0;
+    if (!parentItem)
+        return 0;
+    // Items rarely move once added, so the hint is usually right and the search is only a fallback
+    const std::vector<TreeItem*> & siblings = parentItem->childItems;
+    if (rowHint >= 0 && rowHint < (int)siblings.size() && siblings[rowHint] == this)
+        return rowHint;
+    std::vector<TreeItem*>::const_iterator found = std::find(siblings.begin(), siblings.end(), this);
+    if (found == siblings.end())
+        return 0;
+    rowHint = (int)(found - siblings.begin());
+    return rowHint;
 }
 
 TreeItem* TreeItem::child(int row)
 {
-    std::list<TreeItem*>::iterator child = childItems.begin();
-    std::advance(child, row);
-    return *child;
+    if (row < 0 || row >= (int)childItems.size())
+        return NULL;
+    return childItems[row];
 }
