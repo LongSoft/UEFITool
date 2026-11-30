@@ -83,6 +83,23 @@ UString FfsParser::getSecurityInfo() const {
     return securityInfo + fitParser->getSecurityInfo();
 }
 
+// Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
+// are about 20 levels deep, so parsing stops well before the stack can run out
+#define FFS_PARSER_MAX_NESTING_LEVEL 64
+
+bool FfsParser::nestedTooDeep(const UModelIndex & index)
+{
+    int level = 0;
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        if (++level > FFS_PARSER_MAX_NESTING_LEVEL) {
+            msg(usprintf("%s: items are nested more than %d levels deep, contents are not parsed", __FUNCTION__,
+                         FFS_PARSER_MAX_NESTING_LEVEL), index);
+            return true;
+        }
+    }
+    return false;
+}
+
 // Firmware image parsing functions
 USTATUS FfsParser::parse(const UByteArray & buffer)
 {
@@ -865,6 +882,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
+    if (nestedTooDeep(index))
+        return U_SUCCESS;
     
     // Get item data
     UByteArray data = model->body(index);
@@ -1941,10 +1960,6 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-
-    // If parent has the same offset as this item, then we are in infinite recursion, so we break here.
-    if (model->offset(index) == localOffset)
-        return U_INVALID_PARAMETER;
     
     // Add padding tree item
     UModelIndex paddingIndex = model->addItem(localOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(), UString(), UByteArray(), data, UByteArray(), Fixed, index);
@@ -1959,6 +1974,9 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
     // Sanity check
     if (!index.isValid()) {
         return U_INVALID_PARAMETER;
+    }
+    if (!probe && nestedTooDeep(index)) {
+        return U_SUCCESS;
     }
     
     // Get volume header size and body
@@ -2596,6 +2614,8 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
+    if (!probe && nestedTooDeep(index))
+        return U_SUCCESS;
     
     // Search for and parse all sections
     UINT32 fileBodySize = (UINT32)sections.size();

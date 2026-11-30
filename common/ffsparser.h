@@ -163,6 +163,7 @@ private:
     USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
     USTATUS parseSignedPackageInfoData(const UModelIndex & index);
     
+    bool nestedTooDeep(const UModelIndex & index);
     USTATUS parseRawArea(const UModelIndex & index);
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
