@@ -1883,7 +1883,8 @@ continue_searching: {}
             }
 
             UINT32 microcodeLen = amdMicrocodeGetSize(ucodeHeader);
-            if (microcodeLen == 0 || restSize < microcodeLen) {
+            // A microcode can't be smaller than its own header, parseAmdMicrocodeHeader() would reject it anyway
+            if (microcodeLen < sizeof(AMD_MICROCODE_HEADER) || restSize < microcodeLen) {
                 continue;
             }
 
