@@ -24,46 +24,65 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <string.h>
 #include <string>
 #include <vector>
+#include <memory>
+#include <stdexcept>
 #include <algorithm>
 
 class UByteArray
 {
 public:
-    UByteArray() : d() {}
+    UByteArray() {}
     UByteArray(const UByteArray & ba) : d(ba.d) {}
-    UByteArray(const std::basic_string<char> & bs) : d(bs) {}
-    UByteArray(const std::vector<char> & bc) : d(bc.data(), bc.size()) {}
+    UByteArray(const std::basic_string<char> & bs) { assign(bs.data(), bs.size()); }
+    UByteArray(const std::vector<char> & bc) { assign(bc.data(), bc.size()); }
     // Like QByteArray, a negative size means bytes is a NUL-terminated string
-    UByteArray(const char* bytes, int32_t size)
-        : d(bytes ? std::basic_string<char>(bytes, size < 0 ? strlen(bytes) : (size_t)size)
-                  : std::basic_string<char>()) {}
-    UByteArray(const size_t n, char c) : d(n, c) {}
+    UByteArray(const char* bytes, int32_t size) {
+        if (bytes)
+            assign(bytes, size < 0 ? strlen(bytes) : (size_t)size);
+    }
+    UByteArray(const size_t n, char c) { if (n) d = std::make_shared<String>(n, c); }
     ~UByteArray() {}
 
-    bool isEmpty() const { return d.length() == 0; }
-       
-    char* data() { return d.length() == 0 ? NULL : &(d.at(0)); /* Feels dirty, but works for all basic_string implementations I know, is fully OK in C++11 and later*/ }
-    const char* data() const { return d.c_str(); }
-    const char* constData() const { return d.c_str(); }
-    void clear() { d.clear(); }
+    bool isEmpty() const { return size() == 0; }
 
-    UByteArray toUpper() { std::basic_string<char> s = d; std::transform(s.begin(), s.end(), s.begin(), ::toupper); return UByteArray(s); }
-    uint32_t toUInt(bool* ok = NULL, const uint8_t base = 10) { return (uint32_t)strtoul(d.c_str(), NULL, base); }
+    char* data() { if (isEmpty()) return NULL; detach(); return &(*d)[0]; }
+    const char* data() const { return constData(); }
+    const char* constData() const { return d ? d->c_str() : ""; }
+    void clear() { d.reset(); }
 
-    int32_t size() const { return (int32_t)d.size();  }
-    char at(uint32_t i) const { return d.at(i); }
-    char operator[](uint32_t i) const { return d[i]; }
-    char& operator[](uint32_t i) { return d[i]; }
+    UByteArray toUpper() {
+        String s(constData(), (size_t)size());
+        std::transform(s.begin(), s.end(), s.begin(), ::toupper);
+        return UByteArray(s);
+    }
+    uint32_t toUInt(bool* ok = NULL, const uint8_t base = 10) {
+        return (uint32_t)strtoul(constData(), NULL, base);
+    }
 
-    bool startsWith(const UByteArray & ba) const { return 0 == d.find(ba.d, 0); }
+    int32_t size() const { return d ? (int32_t)d->size() : 0; }
+    char at(uint32_t i) const {
+        if (i >= (uint32_t)size())
+            throw std::out_of_range("UByteArray::at");
+        return (*d)[i];
+    }
+    char operator[](uint32_t i) const { return constData()[i]; }
+    char& operator[](uint32_t i) { detach(); return (*d)[i]; }
+
+    bool startsWith(const UByteArray & ba) const {
+        return ba.size() <= size() && 0 == memcmp(constData(), ba.constData(), (size_t)ba.size());
+    }
     // A negative from counts from the end, as in QByteArray
     int indexOf(const UByteArray & ba, int from = 0) const {
         if (from < 0)
             from = std::max(from + size(), 0);
         if (from > size())
             return -1;
-        size_t index = d.find(ba.d, (size_t)from);
-        return index == d.npos ? -1 : (int)index;
+        if (ba.isEmpty())
+            return from;
+        if (isEmpty())
+            return -1;
+        size_t index = d->find(*ba.d, (size_t)from);
+        return index == String::npos ? -1 : (int)index;
     }
     // Searches backwards from from, which defaults to the end, as in QByteArray
     int lastIndexOf(const UByteArray & ba, int from = -1) const {
@@ -71,20 +90,25 @@ public:
             from += size();
         if (from < 0)
             return -1;
-        size_t index = d.rfind(ba.d, (size_t)from);
-        return index == d.npos ? -1 : (int)index;
+        if (ba.isEmpty())
+            return std::min(from, size());
+        if (isEmpty())
+            return -1;
+        size_t index = d->rfind(*ba.d, (size_t)from);
+        return index == String::npos ? -1 : (int)index;
     }
 
     // left, right and mid clamp out-of-range arguments exactly like QByteArray, they never throw
     UByteArray left(int32_t len) const {
         if (len >= size())
             return *this;
-        return d.substr(0, len < 0 ? 0 : (size_t)len);
+        return UByteArray(constData(), len < 0 ? 0 : len);
     }
     UByteArray right(int32_t len) const {
         if (len >= size())
             return *this;
-        return d.substr(d.size() - (len < 0 ? 0 : (size_t)len));
+        const int32_t n = len < 0 ? 0 : len;
+        return UByteArray(constData() + size() - n, n);
     }
     UByteArray mid(int32_t pos, int32_t len = -1) const {
         const int64_t total = size();
@@ -102,20 +126,35 @@ public:
         else if (l < 0 || l > total - p) {
             l = total - p;
         }
-        return d.substr((size_t)p, (size_t)l);
+        if (p == 0 && l == total)
+            return *this;
+        return UByteArray(constData() + p, (int32_t)l);
     }
 
     UByteArray & operator=(const UByteArray & ba) { d = ba.d; return *this; }
-    UByteArray & operator+=(const UByteArray & ba) { d += ba.d; return *this; }
-    UByteArray & operator+=(const char c) { d += c; return *this; }
-    bool operator== (const UByteArray & ba) const { return d == ba.d; }
-    bool operator!= (const UByteArray & ba) const { return d != ba.d; }
-    inline void swap(UByteArray &other) { std::swap(d, other.d); }
+    UByteArray & operator+=(const UByteArray & ba) {
+        if (ba.isEmpty())
+            return *this;
+        if (isEmpty()) {
+            d = ba.d;
+            return *this;
+        }
+        detach();
+        d->append(*ba.d);
+        return *this;
+    }
+    UByteArray & operator+=(const char c) { detach(); d->push_back(c); return *this; }
+    bool operator== (const UByteArray & ba) const {
+        return size() == ba.size() && 0 == memcmp(constData(), ba.constData(), (size_t)size());
+    }
+    bool operator!= (const UByteArray & ba) const { return !(*this == ba); }
+    inline void swap(UByteArray &other) { d.swap(other.d); }
     UByteArray toHex() {
-        std::basic_string<char> hex(size() * 2, '\x00');
+        String hex(size() * 2, '\x00');
+        const char* bytes = constData();
         for (int32_t i = 0; i < size(); i++) {
-            uint8_t low  = d[i] & 0x0F;
-            uint8_t high = (d[i] & 0xF0) >> 4;
+            uint8_t low  = bytes[i] & 0x0F;
+            uint8_t high = (bytes[i] & 0xF0) >> 4;
             low += (low < 10 ? '0' : 'a' - 10);
             high += (high < 10 ? '0' : 'a' - 10);
             hex[2*i] = high;
@@ -124,13 +163,24 @@ public:
         return UByteArray(hex);
     }
 
-    std::basic_string<char>::iterator begin() {return d.begin();}
-    std::basic_string<char>::iterator end() {return d.end();}
-    std::basic_string<char>::const_iterator begin() const {return d.begin();}
-    std::basic_string<char>::const_iterator end() const {return d.end();}
-    
+    char* begin() { return data(); }
+    char* end() { return data() + size(); }
+    const char* begin() const { return constData(); }
+    const char* end() const { return constData() + size(); }
+
 private:
-    std::basic_string<char> d;
+    typedef std::basic_string<char> String;
+
+    // Copies share the bytes like QByteArray copies do, a writer gets its own copy first. Null means empty.
+    std::shared_ptr<String> d;
+
+    void assign(const char* bytes, size_t size) { if (size) d = std::make_shared<String>(bytes, size); }
+    void detach() {
+        if (!d)
+            d = std::make_shared<String>();
+        else if (d.use_count() > 1)
+            d = std::make_shared<String>(*d);
+    }
 };
 
 inline const UByteArray operator+(const UByteArray &a1, const UByteArray &a2)
