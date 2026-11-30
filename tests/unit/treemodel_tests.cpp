@@ -10,9 +10,16 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
  */
 
+#include <cstring>
+#include <vector>
+
 #include "unit_tests.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
+
+#if defined(UNIT_TESTS_QTTEST)
+#include <QAbstractItemModelTester>
+#endif
 
 static UModelIndex add(TreeModel & model, const char* name, const UModelIndex & at,
                        UINT8 mode = CREATE_MODE_APPEND)
@@ -59,3 +66,35 @@ TEST_CASE("Size getters return 0 for an invalid index")
     CHECK(model.bodySize(UModelIndex()) == 0);
     CHECK(model.tailSize(UModelIndex()) == 0);
 }
+
+#if defined(UNIT_TESTS_QTTEST)
+static std::vector<std::string> testerFailures;
+
+static void collectTesterFailures(QtMsgType type, const QMessageLogContext & context, const QString & message)
+{
+    if (type != QtDebugMsg && type != QtInfoMsg && context.category && !strcmp(context.category, "qt.modeltest"))
+        testerFailures.push_back(message.toStdString());
+}
+
+TEST_CASE("Qt's model tester accepts the signals of every insertion mode")
+{
+    // The tester rechecks the whole model on every signal, which is fine for a model this small
+    testerFailures.clear();
+    qInstallMessageHandler(collectTesterFailures);
+    {
+        TreeModel model;
+        const QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Warning);
+        const UModelIndex root = add(model, "root", UModelIndex());
+        const UModelIndex c = add(model, "c", root);
+        add(model, "a", root, CREATE_MODE_PREPEND);
+        add(model, "b", c, CREATE_MODE_BEFORE);
+        add(model, "d", c, CREATE_MODE_AFTER);
+        add(model, "e", root);
+        CHECK(childNames(model, root) == "a,b,c,d,e");
+    }
+    qInstallMessageHandler(nullptr);
+    CHECK(testerFailures.empty());
+    if (!testerFailures.empty())
+        MESSAGE(testerFailures[0]);
+}
+#endif
