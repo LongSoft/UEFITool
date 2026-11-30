@@ -1198,13 +1198,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
                     // This is an unknown entry
                     if (!formatKnown) {
                         // No way to continue from here, because we can not be sure that the rest of the store got parsed correctly
-                        UByteArray padding = data.mid(entryOffset, storeSize - entryOffset);
+                        UByteArray padding = dvar.mid(entryOffset, storeSize - entryOffset);
                         
                         // Get info
                         name = UString("Padding");
                         
                         // Add tree item
                         model->addItem(entryOffset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, headerIndex);
+                        break;
                     }
                     // This is a normal entry
                     else {
