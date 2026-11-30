@@ -5433,6 +5433,7 @@ make_partition_table_consistent:
             
             // It's a manifest
             if (name.endsWith(".man")) {
+                bool manifestParsed = false;
                 if (!partitions[i].ptEntry.Offset.HuffmanCompressed
                     && partitions[i].ptEntry.Length >= sizeof(CPD_MANIFEST_HEADER)) {
                     const CPD_MANIFEST_HEADER* manifestHeader = (const CPD_MANIFEST_HEADER*) partition.constData();
@@ -5461,7 +5462,20 @@ make_partition_table_consistent:
                         // Add the header size as a local offset
                         // Since the body starts after the header length
                         parseCpdExtensionsArea(partitionIndex, (UINT32)header.size());
+                        manifestParsed = true;
                     }
+                }
+                // A manifest that can't be parsed still needs its bytes in the tree
+                if (!manifestParsed) {
+                    info = UString("Huffman compressed: ")
+                    + (partitions[i].ptEntry.Offset.HuffmanCompressed ? "Yes" : "No");
+                    UModelIndex partitionIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset,
+                                                                Types::CpdPartition,
+                                                                Subtypes::ManifestCpdPartition, name, UString(),
+                                                                info, UByteArray(), partition, UByteArray(), Fixed,
+                                                                parent);
+                    msg(usprintf("%s: CPD manifest partition is compressed or has an invalid header, not parsed",
+                                 __FUNCTION__), partitionIndex);
                 }
             }
             // It's a metadata
