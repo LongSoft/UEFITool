@@ -711,9 +711,9 @@ not_vss:
            // Parsing failed, try something else
         }
 not_vss2:
-        // Do not try any other parsers if we are here for FDC store parsing
+        // Do not try any other parsers if we are here for FDC store parsing, but keep the byte as padding
         if (fdcStoreSizeOverride != 0) {
-            continue;
+            goto not_ffs_volume;
         }
         
         // FTW
@@ -1464,6 +1464,11 @@ not_ffs_volume:
         }
     }
 
+    // An FDC store without any store inside stays a single item, otherwise its unparsed bytes are padding
+    if (fdcStoreSizeOverride != 0 && model->rowCount(index) == 0) {
+        outerPadding.clear();
+    }
+    
     // Add padding at the very end
     if (!outerPadding.isEmpty()) {
         // Check that remaining unparsed bytes are actually empty
