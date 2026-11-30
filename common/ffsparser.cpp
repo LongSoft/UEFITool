@@ -1863,7 +1863,8 @@ continue_searching: {}
             
             const INSYDE_FLASH_DEVICE_MAP_HEADER *fdmHeader = (const INSYDE_FLASH_DEVICE_MAP_HEADER *)currentPos;
             
-            if (restSize < fdmHeader->Size)
+            // A store can't be smaller than its header, a zero size would also find the same store again forever
+            if (fdmHeader->Size < sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) || restSize < fdmHeader->Size)
                 continue;
             
             if (fdmHeader->Revision > 4) {
@@ -1886,10 +1887,11 @@ continue_searching: {}
             
             const DVAR_STORE_HEADER *dvarHeader = (const DVAR_STORE_HEADER *)currentPos;
             UINT32 storeSize = 0xFFFFFFFF - dvarHeader->StoreSizeC;
-            if (restSize < storeSize)
+            // A store can't be smaller than its header, a zero size would also find the same store again forever
+            if (storeSize < sizeof(DVAR_STORE_HEADER) || restSize < storeSize)
                 continue;
             
-            // All checks passed, FDM found
+            // All checks passed, DVAR store found
             nextItemType = Types::DellDvarStore;
             nextItemSize = storeSize;
             nextItemAlternativeSize = storeSize;
