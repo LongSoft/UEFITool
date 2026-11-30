@@ -120,6 +120,8 @@ private:
     void dataChanged(const UModelIndex &, const UModelIndex &) {}
     void layoutAboutToBeChanged() {}
     void layoutChanged() {}
+    void beginInsertRows(const UModelIndex &, int, int) {}
+    void endInsertRows() {}
 
 public:
     UString data(const UModelIndex &index, int role) const;
