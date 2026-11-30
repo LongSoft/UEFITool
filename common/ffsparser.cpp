@@ -1901,15 +1901,9 @@ continue_searching: {}
 #endif
 
         // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort
-        else if (restSize >= sizeof(AMD_MICROCODE_HEADER) + 0x44) {
+        else if (restSize >= sizeof(AMD_MICROCODE_HEADER)) {
             const AMD_MICROCODE_HEADER* ucodeHeader = (const AMD_MICROCODE_HEADER*)currentPos;
             if (FALSE == amdMicrocodeHeaderValid(ucodeHeader)) {
-                continue;
-            }
-
-            // Reject candidates whose patch data starts with a zero DWORD
-            const UINT8* patchData = (const UINT8*)ucodeHeader + AMD_MICROCODE_PATCH_DATA_OFFSET;
-            if (readUnaligned((const UINT32*)patchData) == 0x00000000) {
                 continue;
             }
 
@@ -4911,12 +4905,11 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex &index) {
 
     UByteArray body = model->body(index);
     UINT32 dataSize = (UINT32)body.size();
-    UINT32 minSize = sizeof(AMD_MICROCODE_HEADER) + 0x44;
-    if (dataSize < minSize) {
+    if (dataSize < sizeof(AMD_MICROCODE_HEADER)) {
         return U_INVALID_PARAMETER;
     }
 
-    for (UINT32 offset = 0; offset < dataSize - minSize; offset++) {
+    for (UINT32 offset = 0; offset <= dataSize - sizeof(AMD_MICROCODE_HEADER); offset++) {
         const AMD_MICROCODE_HEADER* ucodeHeader = (const AMD_MICROCODE_HEADER*)(body.constData() + offset);
         if (!amdMicrocodeHeaderValid(ucodeHeader)) {
             continue;

@@ -29,9 +29,6 @@ typedef struct AMD_MICROCODE_HEADER_ {
     UINT8  Reserved_1F;
 } AMD_MICROCODE_HEADER;
 
-// Patch data follows the header and eight match register DWORDs
-#define AMD_MICROCODE_PATCH_DATA_OFFSET (sizeof(AMD_MICROCODE_HEADER) + 8 * sizeof(UINT32))
-
 UINT32 amdMicrocodeGetDataSize(const AMD_MICROCODE_HEADER *ucodeHeader);
 UINT32 amdMicrocodeGetSize(const AMD_MICROCODE_HEADER *ucodeHeader);
 UINT32 amdMicrocodeGetCpuId(const AMD_MICROCODE_HEADER *ucodeHeader);
