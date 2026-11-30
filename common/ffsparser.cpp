@@ -881,7 +881,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
     UINT32 prevItemSize = 0;
     UINT32 prevItemAltSize = 0;
     
-    USTATUS result = findNextRawAreaItem(index, 0, prevItemType, prevItemOffset, prevItemSize, prevItemAltSize);
+    USTATUS result = findNextRawAreaItem(index, data, 0, prevItemType, prevItemOffset, prevItemSize,
+                                         prevItemAltSize);
     if (result) {
         // No need to parse further
         return U_STORES_NOT_FOUND;
@@ -1350,7 +1351,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
         prevItemOffset = itemOffset;
         prevItemSize = itemSize;
         prevItemType = itemType;
-        result = findNextRawAreaItem(index, itemOffset + prevItemSize, itemType, itemOffset, itemSize, itemAltSize);
+        result = findNextRawAreaItem(index, data, itemOffset + prevItemSize, itemType, itemOffset, itemSize,
+                                     itemAltSize);
         
         // Silence value not used after assignment warning
         (void)prevItemType;
@@ -1721,9 +1723,10 @@ bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
     return TRUE;
 }
 
-USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset, UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize)
+USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArray & data,
+                                       const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset,
+                                       UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize)
 {
-    UByteArray data = model->body(index);
     UINT32 dataSize = (UINT32)data.size();
     
     if (dataSize < sizeof(UINT32))
