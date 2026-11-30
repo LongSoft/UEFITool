@@ -727,7 +727,8 @@ make_partition_table_consistent:
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 // Parse code partition contents
                 UModelIndex bootPartitionRegionIndex;
-                if (readUnaligned((const UINT32*)partition.constData()) == FPT_HEADER_SIGNATURE) {
+                if ((UINT32)partition.size() >= sizeof(UINT32)
+                    && readUnaligned((const UINT32*)partition.constData()) == FPT_HEADER_SIGNATURE) {
                     // Parse as FptRegion
                     parseFptRegion(partition, partitionIndex, bootPartitionRegionIndex, meVersion);
                 }
