@@ -1219,7 +1219,14 @@ not_flm:
                 goto not_cmdb;
             }
             UINT32 storeSize = NVRAM_PHOENIX_CMDB_SIZE;
-            
+            // TotalSize covers header and chunks, so it must fit into the fixed-size store
+            if (storeHeader->TotalSize < sizeof(PHOENIX_CMDB_HEADER) || storeHeader->TotalSize > storeSize) {
+                msg(usprintf("%s: Phoenix CMDB store candidate at base %08Xh has invalid TotalSize %Xh, skipped",
+                             __FUNCTION__, model->base(index) + localOffset + storeOffset, storeHeader->TotalSize),
+                    index);
+                goto not_cmdb;
+            }
+
             // CMDB store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
