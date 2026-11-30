@@ -5190,8 +5190,13 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         ptHeaderSize = sizeof(CPD_REV1_HEADER);
     }
     
-    // Check directory size again
-    UINT32 ptBodySize = cpdHeader->NumEntries * sizeof(CPD_ENTRY);
+    // Check directory size again, NumEntries * sizeof(CPD_ENTRY) can overflow 32 bits
+    const UINT64 ptBodySize64 = (UINT64)cpdHeader->NumEntries * sizeof(CPD_ENTRY);
+    if ((UINT64)region.size() < ptHeaderSize + ptBodySize64) {
+        msg(usprintf("%s: CPD too small to fit the whole partition table", __FUNCTION__), parent);
+        return U_INVALID_ME_PARTITION_TABLE;
+    }
+    UINT32 ptBodySize = (UINT32)ptBodySize64;
     UINT32 ptSize = ptHeaderSize + ptBodySize;
     if ((UINT32)region.size() < ptSize) {
         msg(usprintf("%s: CPD too small to fit the whole partition table", __FUNCTION__), parent);
