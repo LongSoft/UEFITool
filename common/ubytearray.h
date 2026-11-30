@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #else
 // Use own implementation
 #include <stdint.h>
+#include <stdlib.h>
 #include <string>
 #include <vector>
 #include <algorithm>
