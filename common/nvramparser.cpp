@@ -667,7 +667,13 @@ not_vss:
                 }
                 
                 // Add tree item
-                model->addItem(entryOffset, Types::VssEntry, subtype, name, text, info, header, body, UByteArray(), Fixed, headerIndex);
+                UModelIndex entryIndex = model->addItem(entryOffset, Types::VssEntry, subtype, name, text, info,
+                                                        header, body, UByteArray(), Fixed, headerIndex);
+                
+                // Store alignment bytes to uphold parsing pre/post-conditions (aka "every byte is accounted for")
+                if (alignmentSize > 0) {
+                    model->setAlignmentBytes(entryIndex, vss2.mid(entryOffset + variableSize, alignmentSize));
+                }
                 
                 entryOffset += (variableSize + alignmentSize);
             }
