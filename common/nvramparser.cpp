@@ -82,7 +82,14 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
             // This is a terminating entry, needs special processing
             if (entry->_is_null_signature_rest()) {
                 UINT32 guidAreaSize = guidsInStore * sizeof(EFI_GUID);
-                UINT32 unparsedSize = (UINT32)nvar.size() - entry->offset() - guidAreaSize;
+                // The GUIDs referenced by entries are at the very end, a broken store can reference more than fit
+                const UINT32 restSize = (UINT32)nvar.size() - entry->offset();
+                if (guidAreaSize > restSize) {
+                    msg(usprintf("%s: GUID store with %u GUIDs doesn't fit into the rest of the NVAR store, "
+                                 "ignored", __FUNCTION__, guidsInStore), index);
+                    guidAreaSize = 0;
+                }
+                UINT32 unparsedSize = restSize - guidAreaSize;
 
                 // Check if the data left is a free space or a padding
                 UByteArray padding = nvar.mid(entry->offset(), unparsedSize);
@@ -106,12 +113,16 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
                 }
 
                 // Add GUID store area
-                UByteArray guidArea = nvar.right(guidAreaSize);
-                // Get info
-                name = UString("GUID store");
-                UString info = usprintf("GUIDs in store: %u", guidsInStore);
-                // Add tree item
-                model->addItem((UINT32)(localOffset + entry->offset() + padding.size()), Types::NvarGuidStore, 0, name, UString(), info, UByteArray(), guidArea, UByteArray(), Fixed, index);
+                if (guidAreaSize > 0) {
+                    UByteArray guidArea = nvar.right(guidAreaSize);
+                    // Get info
+                    name = UString("GUID store");
+                    UString info = usprintf("GUIDs in store: %u", guidsInStore);
+                    // Add tree item
+                    model->addItem((UINT32)(localOffset + entry->offset() + padding.size()),
+                                   Types::NvarGuidStore, 0, name, UString(), info, UByteArray(), guidArea,
+                                   UByteArray(), Fixed, index);
+                }
 
                 return U_SUCCESS;
             }
