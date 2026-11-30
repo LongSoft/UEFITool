@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdarg.h>
+#include <string>
+#include <vector>
 
 #if defined(QT_CORE_LIB)
 UString usprintf(const char* fmt, ...)
@@ -107,16 +109,39 @@ UString urepeated(char c, int len)
 }
 #endif
 
-UString uFromUcs2(const char* str, size_t max_len) 
+UString uFromUcs2(const char* str, size_t max_len)
 {
-    // Naive implementation assuming that only ASCII LE part of UCS2 is used, str may not be aligned.
-    UString msg;
-    const char *str8 = str;
-    size_t rest = max_len - (max_len % 2);
-    while (rest > 0 && str8[0]) {
-        msg += str8[0];
-        str8 += 2;
-        rest -= 2;
+    // UCS-2 LE up to a NUL character, str may not be aligned. Every 16-bit unit is a character on its own,
+    // so units in the surrogate range aren't valid characters and become U+FFFD instead of being paired.
+    std::vector<uint16_t> units;
+    for (size_t i = 0; i + 1 < max_len; i += 2) {
+        uint16_t unit = (uint16_t)((uint8_t)str[i] | ((uint8_t)str[i + 1] << 8));
+        if (unit == 0)
+            break;
+        if (unit >= 0xD800 && unit <= 0xDFFF)
+            unit = 0xFFFD;
+        units.push_back(unit);
     }
-    return msg;
+#if defined(QT_CORE_LIB)
+    return QString(reinterpret_cast<const QChar*>(units.data()), (int)units.size());
+#else
+    // Non-Qt strings hold UTF-8
+    std::string utf8;
+    for (size_t i = 0; i < units.size(); i++) {
+        const uint16_t u = units[i];
+        if (u < 0x80) {
+            utf8 += (char)u;
+        }
+        else if (u < 0x800) {
+            utf8 += (char)(0xC0 | (u >> 6));
+            utf8 += (char)(0x80 | (u & 0x3F));
+        }
+        else {
+            utf8 += (char)(0xE0 | (u >> 12));
+            utf8 += (char)(0x80 | ((u >> 6) & 0x3F));
+            utf8 += (char)(0x80 | (u & 0x3F));
+        }
+    }
+    return UString(utf8.data(), (int)utf8.size());
+#endif
 }
