@@ -151,6 +151,15 @@ TARGET_LINK_LIBRARIES(uefitool_treecheck PRIVATE uefitool_common)
 ADD_EXECUTABLE(uefitool_seeds fuzz/seeds.cpp)
 TARGET_LINK_LIBRARIES(uefitool_seeds PRIVATE uefitool_common)
 
+# Checks the tree models of parsed images with Qt's QAbstractItemModelTester, Qt builds only
+IF(UEFITOOL_TESTS_USE_QT)
+  FIND_PACKAGE(Qt6 COMPONENTS Test)
+  IF(Qt6Test_FOUND)
+    ADD_EXECUTABLE(uefitool_modeltest modeltest/modeltest.cpp)
+    TARGET_LINK_LIBRARIES(uefitool_modeltest PRIVATE uefitool_common Qt6::Test)
+  ENDIF()
+ENDIF()
+
 # doctest unit tests for the shared low-level code, built and run on both backends
 ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp unit/ustring_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp)
@@ -174,6 +183,23 @@ IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
     SET_TESTS_PROPERTIES(${KIND}_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600
       ENVIRONMENT "UEFITOOL_CORPUS=$ENV{UEFITOOL_CORPUS}")
   ENDFOREACH()
+  # Model consistency for views, on the corpus and on the former fuzzer findings
+  IF(TARGET uefitool_modeltest)
+    FOREACH(SET_NAME corpus fuzzregress)
+      IF(SET_NAME STREQUAL corpus)
+        SET(SET_DIR $ENV{UEFITOOL_CORPUS})
+      ELSE()
+        SET(SET_DIR $ENV{UEFITOOL_CORPUS}/fuzz-regressions)
+      ENDIF()
+      IF(EXISTS ${SET_DIR}/images)
+        ADD_TEST(NAME modeltest_${SET_NAME}
+          COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+                  --tool $<TARGET_FILE:uefitool_modeltest> --corpus ${SET_DIR} --backend modeltest-qt
+                  --timeout 300 --work ${CMAKE_CURRENT_BINARY_DIR}/modeltest-${SET_NAME}-work)
+        SET_TESTS_PROPERTIES(modeltest_${SET_NAME} PROPERTIES TIMEOUT 3600)
+      ENDIF()
+    ENDFOREACH()
+  ENDIF()
   # Former fuzzer findings must stay free of invariant violations, crashes and hangs
   SET(REGRESSIONS $ENV{UEFITOOL_CORPUS}/fuzz-regressions)
   IF(EXISTS ${REGRESSIONS}/images)
