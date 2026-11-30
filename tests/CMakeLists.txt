@@ -7,6 +7,7 @@ PROJECT(UEFITool_tests LANGUAGES C CXX)
 
 OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of bstrlib" OFF)
 OPTION(UEFITOOL_TESTS_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+OPTION(UEFITOOL_TESTS_FUZZ "Build only the libFuzzer target (implies coverage instrumentation)" OFF)
 
 # Library code must stay C++11 (Win32 v141_xp target), so tests do too
 SET(CMAKE_CXX_STANDARD 11)
@@ -124,6 +125,15 @@ IF(UEFITOOL_TESTS_SANITIZE)
   TARGET_LINK_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
 ENDIF()
 
+IF(UEFITOOL_TESTS_FUZZ)
+  # Fuzzing build (needs a clang with libFuzzer, e.g. Homebrew LLVM): only the fuzz target is built
+  TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -fsanitize=fuzzer-no-link)
+  ADD_EXECUTABLE(uefitool_treecheck_fuzzer fuzz/treecheck_fuzzer.cpp)
+  TARGET_LINK_LIBRARIES(uefitool_treecheck_fuzzer PRIVATE uefitool_common)
+  TARGET_LINK_OPTIONS(uefitool_treecheck_fuzzer PRIVATE -fsanitize=fuzzer)
+  RETURN()
+ENDIF()
+
 # Parses one image and writes a deterministic text dump of the parser output
 ADD_EXECUTABLE(uefitool_snapshot snapshot/snapshot.cpp)
 TARGET_LINK_LIBRARIES(uefitool_snapshot PRIVATE uefitool_common)
@@ -131,6 +141,10 @@ TARGET_LINK_LIBRARIES(uefitool_snapshot PRIVATE uefitool_common)
 # Parses one image and reports violations of the #469 tree pre- and post-conditions
 ADD_EXECUTABLE(uefitool_treecheck treecheck/treecheck.cpp)
 TARGET_LINK_LIBRARIES(uefitool_treecheck PRIVATE uefitool_common)
+
+# Writes items the parser detects on its own (volumes, BPDT stores, microcode...) out of images, as fuzzing seeds
+ADD_EXECUTABLE(uefitool_seeds fuzz/seeds.cpp)
+TARGET_LINK_LIBRARIES(uefitool_seeds PRIVATE uefitool_common)
 
 # Corpus snapshot check; needs UEFITOOL_CORPUS (images/, snapshots/<backend>/) at configure time
 ENABLE_TESTING()
