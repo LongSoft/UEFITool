@@ -916,6 +916,12 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
             result = parseVolumeHeader(volume, headerSize + itemOffset, index, volumeIndex);
             if (result) {
                 msg(usprintf("%s: volume header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
+                // Parsing failed, need to add the candidate as Padding
+                if (!volumeIndex.isValid()) {
+                    model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(volume),
+                                   UString("Padding"), UString(), UString(), UByteArray(), volume, UByteArray(),
+                                   Fixed, index);
+                }
             } else {
                 // Show messages
                 if (itemSize != itemAltSize)
@@ -931,6 +937,12 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
             result = parseIntelMicrocodeHeader(microcode, headerSize + itemOffset, index, microcodeIndex);
             if (result) {
                 msg(usprintf("%s: Intel microcode header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
+                // Parsing failed, need to add the candidate as Padding
+                if (!microcodeIndex.isValid()) {
+                    model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(microcode),
+                                   UString("Padding"), UString(), UString(), UByteArray(), microcode, UByteArray(),
+                                   Fixed, index);
+                }
             }
         }
         else if (itemType == Types::AmdMicrocode) {
@@ -939,6 +951,12 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
             result = parseAmdMicrocodeHeader(microcode, headerSize + itemOffset, index, microcodeIndex);
             if (result) {
                 msg(usprintf("%s: AMD microcode header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
+                // Parsing failed, need to add the candidate as Padding
+                if (!microcodeIndex.isValid()) {
+                    model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(microcode),
+                                   UString("Padding"), UString(), UString(), UByteArray(), microcode, UByteArray(),
+                                   Fixed, index);
+                }
             }
         }
         else if (itemType == Types::BpdtStore) {
