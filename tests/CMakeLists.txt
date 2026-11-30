@@ -30,6 +30,7 @@ SET(COMMON_SOURCES
  ${COMMON}/nvramparser.cpp
  ${COMMON}/meparser.cpp
  ${COMMON}/ffsparser.cpp
+ ${COMMON}/parserinvariants.cpp
  ${COMMON}/amd_microcode.cpp
  ${COMMON}/fitparser.cpp
  ${COMMON}/ffsreport.cpp
@@ -138,7 +139,7 @@ ENDIF()
 ADD_EXECUTABLE(uefitool_snapshot snapshot/snapshot.cpp)
 TARGET_LINK_LIBRARIES(uefitool_snapshot PRIVATE uefitool_common)
 
-# Parses one image and reports violations of the #469 tree pre- and post-conditions
+# Parses one image and lists violations of the invariants from common/parserinvariants.h
 ADD_EXECUTABLE(uefitool_treecheck treecheck/treecheck.cpp)
 TARGET_LINK_LIBRARIES(uefitool_treecheck PRIVATE uefitool_common)
 

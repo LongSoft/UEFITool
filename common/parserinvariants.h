@@ -1,0 +1,61 @@
+/* parserinvariants.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Verifies the invariants every parser must uphold for the tree it builds.
+ */
+
+#ifndef PARSERINVARIANTS_H
+#define PARSERINVARIANTS_H
+
+#include <map>
+#include <vector>
+
+#include "basetypes.h"
+#include "ustring.h"
+#include "ubytearray.h"
+#include "treemodel.h"
+
+// Invariants every parser must uphold, violations are reported with the rule they break:
+// R1 A single root item at offset 0 and base 0 holds the whole input image, byte for byte.
+// R2 The children of an item cover its body (or its uncompressed data) exactly once and in offset order,
+//    each followed by its alignment bytes, and their bytes are the parent's bytes at their offsets.
+// R3 The children of a compressed item are marked compressed, and a compressed item with an uncompressed
+//    parent carries its uncompressed data. Only items physically present in the image have a valid base.
+// R4 A byte range of the image belongs to one item only, unless one of the items contains the other.
+struct InvariantViolation {
+    UString rule;
+    UModelIndex index; // invalid for R1-roots
+    UString text;
+};
+
+class ParserInvariants
+{
+public:
+    explicit ParserInvariants(const TreeModel* treeModel) : model(treeModel) {}
+
+    // Verifies the tree built from image, returns violations in tree order
+    std::vector<InvariantViolation> verify(const UByteArray & image);
+
+    // Item path as rows from the top, e.g. 0.3.1, or "-" for an invalid index
+    static UString itemPath(const UModelIndex & index);
+
+private:
+    const TreeModel* model;
+    std::vector<InvariantViolation> violations;
+    std::map<std::pair<UINT32, UINT32>, UModelIndex> ranges; // (base, size) -> first item, for R4
+
+    void report(const UString & rule, const UModelIndex & index, const UString & text);
+    void checkRoot(const UByteArray & image);
+    void checkItem(const UModelIndex & index);
+    void checkChildren(const UModelIndex & index);
+};
+
+#endif // PARSERINVARIANTS_H

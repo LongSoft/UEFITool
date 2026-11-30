@@ -9,14 +9,16 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- libFuzzer target: parses the input and aborts on the first #469 tree violation,
- so libFuzzer saves every input that makes a parser break the tree contract.
+ libFuzzer target: parses the input and aborts on the first violation of the invariants from
+ common/parserinvariants.h, so libFuzzer saves every input that makes a parser break them.
  */
 
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
-#include "../treecheck/treechecker.h"
+#include "../../common/ffsparser.h"
+#include "../../common/parserinvariants.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 {
@@ -29,10 +31,12 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     FfsParser parser(&model);
     (void)parser.parse(image);
 
-    TreeChecker checker(model);
-    checker.check(image);
-    if (!checker.violations.empty()) {
-        fprintf(stderr, "TREE VIOLATION: %s\n", checker.violations[0].c_str());
+    ParserInvariants invariants(&model);
+    const std::vector<InvariantViolation> violations = invariants.verify(image);
+    if (!violations.empty()) {
+        const InvariantViolation & v = violations[0];
+        fprintf(stderr, "PARSER INVARIANT VIOLATED: %s [%s] %s\n", (const char*)v.rule.toLocal8Bit(),
+                (const char*)ParserInvariants::itemPath(v.index).toLocal8Bit(), (const char*)v.text.toLocal8Bit());
         abort();
     }
     return 0;

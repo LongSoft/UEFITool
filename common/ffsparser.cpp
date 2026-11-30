@@ -35,6 +35,7 @@
 #include "digest/sha2.h"
 #include "digest/sm3.h"
 
+#include "parserinvariants.h"
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
 #include "generated/insyde_fdm.h"
@@ -111,7 +112,29 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     }
     
     addInfoRecursive(root);
+    
+    // Make sure all parsers upheld the invariants from parserinvariants.h, tell the user if they didn't
+    if (root.isValid())
+        verifyParserInvariants(buffer);
     return result;
+}
+
+void FfsParser::verifyParserInvariants(const UByteArray & buffer)
+{
+    ParserInvariants invariants(model);
+    const std::vector<InvariantViolation> violations = invariants.verify(buffer);
+    if (violations.empty())
+        return;
+    
+    // Show the first few violations next to their items, the rest is usually more of the same
+    const size_t maxShown = 16;
+    for (size_t i = 0; i < violations.size() && i < maxShown; i++) {
+        msg(usprintf("%s: parser invariant violated (", __FUNCTION__) + violations[i].rule + UString("): ")
+            + violations[i].text, violations[i].index);
+    }
+    msg(usprintf("%s: %u parser invariant violation(s) found. This is a bug in UEFITool, please report it "
+                 "together with this image at https://github.com/LongSoft/UEFITool/issues", __FUNCTION__,
+                 (unsigned)violations.size()), model->index(0, 0));
 }
 
 USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & index)
@@ -3861,7 +3884,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     
     model->addInfo(index, info);
 
-    // TODO: re-enable once AMD microcode search upholds the base-offset-size pre- and post-conditions (#469)
+    // TODO: re-enable once AMD microcode search upholds the invariants from parserinvariants.h
     // Search for AMD Microcode in certain PE images
     //searchForAmdMicrocode(index);
 
@@ -3916,7 +3939,7 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     // Add TE info
     model->addInfo(index, info);
 
-    // TODO: re-enable once AMD microcode search upholds the base-offset-size pre- and post-conditions (#469)
+    // TODO: re-enable once AMD microcode search upholds the invariants from parserinvariants.h
     // Search for AMD Microcode in certain TE images
     //searchForAmdMicrocode(index);
 

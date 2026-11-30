@@ -235,6 +235,7 @@ private:
     
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);
+    void verifyParserInvariants(const UByteArray & buffer);
     USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false);
     USTATUS checkTeImageBase(const UModelIndex & index);
     

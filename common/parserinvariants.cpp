@@ -1,0 +1,175 @@
+/* parserinvariants.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+ */
+
+#include "parserinvariants.h"
+
+#include <algorithm>
+#include <cstring>
+
+#include "treeitem.h"
+
+static UString hex(UINT64 v)
+{
+    return usprintf("%" PRIX64 "h", v);
+}
+
+static const TreeItem* item(const UModelIndex & index)
+{
+    return static_cast<const TreeItem*>(index.internalPointer());
+}
+
+// Do the bytes of part equal data at pos?
+static bool same(const UByteArray & part, const UByteArray & data, UINT64 pos)
+{
+    if (pos + (UINT64)part.size() > (UINT64)data.size())
+        return false;
+    return part.isEmpty() || !memcmp(part.constData(), data.constData() + pos, (size_t)part.size());
+}
+
+UString ParserInvariants::itemPath(const UModelIndex & index)
+{
+    std::vector<int> rows;
+    for (UModelIndex i = index; i.isValid(); i = i.parent())
+        rows.push_back(i.row());
+    UString out;
+    for (size_t k = rows.size(); k > 0; k--)
+        out += (out.isEmpty() ? UString() : UString(".")) + usprintf("%d", rows[k - 1]);
+    return out.isEmpty() ? UString("-") : out;
+}
+
+std::vector<InvariantViolation> ParserInvariants::verify(const UByteArray & image)
+{
+    violations.clear();
+    ranges.clear();
+    checkRoot(image);
+    for (int i = 0; i < model->rowCount(); i++)
+        checkItem(model->index(i, 0));
+    return violations;
+}
+
+void ParserInvariants::report(const UString & rule, const UModelIndex & index, const UString & text)
+{
+    InvariantViolation v;
+    v.rule = rule;
+    v.index = index;
+    v.text = text;
+    violations.push_back(v);
+}
+
+// R1: a single root item that covers the whole input image with its exact bytes
+void ParserInvariants::checkRoot(const UByteArray & image)
+{
+    if (model->rowCount() != 1) {
+        report("R1-roots", UModelIndex(), usprintf("%d top-level items, expected 1", model->rowCount()));
+        if (model->rowCount() == 0)
+            return;
+    }
+    const UModelIndex root = model->index(0, 0);
+    if (model->offset(root) != 0)
+        report("R1-offset", root, UString("offset is ") + hex(model->offset(root)) + UString(", expected 0"));
+    if ((UINT64)model->fullSize(root) != (UINT64)image.size()) {
+        report("R1-size", root, UString("size is ") + hex(model->fullSize(root)) + UString(", image is ")
+            + hex((UINT64)image.size()));
+        return;
+    }
+    const TreeItem* r = item(root);
+    if (!same(r->header(), image, 0) || !same(r->body(), image, r->headerSize())
+        || !same(r->tail(), image, (UINT64)r->headerSize() + r->bodySize()))
+        report("R1-data", root, "bytes differ from the input image");
+}
+
+void ParserInvariants::checkItem(const UModelIndex & index)
+{
+    const TreeItem* it = item(index);
+    const UModelIndex parent = index.parent();
+    const bool compressed = model->compressed(index);
+    const bool parentCompressed = parent.isValid() && model->compressed(parent);
+
+    // R3: compressed flag propagates down, and a compression boundary carries the decompressed data
+    if (parentCompressed && !compressed)
+        report("R3-flag", index, "child of a compressed item is not marked compressed");
+    if (compressed && !parentCompressed && it->hasEmptyUncompressedData())
+        report("R3-boundary", index, "compressed with an uncompressed parent, but has no uncompressed data");
+
+    // R4: every physically present range appears once, unless one item contains the other
+    if (!compressed || !parentCompressed) {
+        const std::pair<UINT32, UINT32> key(model->base(index), it->fullSize());
+        std::map<std::pair<UINT32, UINT32>, UModelIndex>::const_iterator found = ranges.find(key);
+        if (found == ranges.end()) {
+            ranges[key] = index;
+        }
+        else {
+            bool isAncestor = false;
+            for (UModelIndex i = parent; i.isValid() && !isAncestor; i = i.parent())
+                isAncestor = (i == found->second);
+            if (!isAncestor)
+                report("R4-duplicate", index, UString("range ") + hex(key.first) + UString("+") + hex(key.second)
+                    + UString(" is also item [") + itemPath(found->second) + UString("]"));
+        }
+    }
+
+    if (model->rowCount(index) > 0)
+        checkChildren(index);
+    for (int i = 0; i < model->rowCount(index); i++)
+        checkItem(model->index(i, 0, index));
+}
+
+// R2: children tile the parent's data (body, or uncompressed data at a compression boundary)
+void ParserInvariants::checkChildren(const UModelIndex & index)
+{
+    const TreeItem* it = item(index);
+    const bool boundary = model->compressed(index) && !it->hasEmptyUncompressedData();
+    const UByteArray data = boundary ? it->uncompressedData() : it->body();
+    const UINT64 start = it->headerSize();
+    const UINT64 end = start + (UINT64)data.size();
+    const UString where = boundary ? UString("uncompressed data") : UString("body");
+
+    std::vector<std::pair<UINT64, int> > order;
+    for (int i = 0; i < model->rowCount(index); i++)
+        order.push_back(std::make_pair((UINT64)model->offset(model->index(i, 0, index)), i));
+    if (!std::is_sorted(order.begin(), order.end()))
+        report("R2-order", index, "children are not in offset order");
+    std::stable_sort(order.begin(), order.end());
+
+    UINT64 expected = start;
+    for (size_t k = 0; k < order.size(); k++) {
+        const UModelIndex child = model->index(order[k].second, 0, index);
+        const TreeItem* c = item(child);
+        const UINT64 offset = order[k].first;
+        const UINT64 size = c->fullSize();
+        const UINT64 align = c->hasEmptyAlignmentBytes() ? 0 : (UINT64)c->alignmentBytes().size();
+        if (offset > expected)
+            report("R2-gap", index, where + UString(" bytes ") + hex(expected) + UString("..") + hex(offset - 1)
+                + UString(" are not covered, next child is [") + itemPath(child) + UString("]"));
+        else if (offset < expected)
+            report("R2-overlap", child, UString("starts at ") + hex(offset) + UString(", previous child ends at ")
+                + hex(expected));
+        if (offset < start || offset + size + align > end) {
+            report("R2-bounds", child, UString("range ") + hex(offset) + UString("..")
+                + hex(offset + size + align - 1) + UString(" is outside parent ") + where + UString(" ")
+                + hex(start) + UString("..") + hex(end - 1));
+        }
+        else {
+            const UINT64 pos = offset - start;
+            if (!same(c->header(), data, pos) || !same(c->body(), data, pos + c->headerSize())
+                || !same(c->tail(), data, pos + c->headerSize() + c->bodySize()))
+                report("R2-data", child, UString("bytes differ from parent ") + where + UString(" at ")
+                    + hex(offset));
+            else if (align && !same(c->alignmentBytes(), data, pos + size))
+                report("R2-data", child, UString("alignment bytes differ from parent ") + where);
+        }
+        expected = std::max(expected, offset + size + align);
+    }
+    if (expected < end)
+        report("R2-gap", index, where + UString(" bytes ") + hex(expected) + UString("..") + hex(end - 1)
+            + UString(" after the last child are not covered"));
+}

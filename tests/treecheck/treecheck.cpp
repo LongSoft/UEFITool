@@ -9,11 +9,45 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Parses one image and checks the tree against the #469 pre- and post-conditions.
+ Parses one image and lists every parser invariant violation (common/parserinvariants.h).
  Usage: uefitool_treecheck [-o output.txt] image
  */
 
-#include "treechecker.h"
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "../../common/basetypes.h"
+#include "../../common/ustring.h"
+#include "../../common/ubytearray.h"
+#include "../../common/treemodel.h"
+#include "../../common/ffsparser.h"
+#include "../../common/parserinvariants.h"
+#include "../../common/types.h"
+
+static std::string str(const UString & s)
+{
+#if defined(QT_CORE_LIB)
+    return s.toUtf8().toStdString();
+#else
+    return std::string((const char*)s, (size_t)s.length());
+#endif
+}
+
+// "rule [path] Type / Subtype | name: text", or "rule text" for violations without an item
+static std::string format(const TreeModel & model, const InvariantViolation & v)
+{
+    if (!v.index.isValid())
+        return str(v.rule) + " " + str(v.text);
+    const UINT8 type = model.type(v.index);
+    return str(v.rule) + " [" + str(ParserInvariants::itemPath(v.index)) + "] " + str(itemTypeToUString(type))
+        + " / " + str(itemSubtypeToUString(type, model.subtype(v.index))) + " | " + str(model.name(v.index))
+        + ": " + str(v.text);
+}
 
 int main(int argc, char* argv[])
 {
@@ -47,15 +81,18 @@ int main(int argc, char* argv[])
     TreeModel model;
     FfsParser parser(&model);
     const USTATUS result = parser.parse(image);
-    TreeChecker checker(model);
-    checker.check(image);
+    ParserInvariants invariants(&model);
+    const std::vector<InvariantViolation> violations = invariants.verify(image);
 
+    std::map<std::string, int> counts;
+    for (size_t i = 0; i < violations.size(); i++)
+        counts[str(violations[i].rule)]++;
     std::ostringstream out;
-    out << "# uefitool_treecheck v1\n# parse=" << result << " violations=" << checker.violations.size() << '\n';
-    for (std::map<std::string, int>::const_iterator i = checker.counts.begin(); i != checker.counts.end(); ++i)
+    out << "# uefitool_treecheck v1\n# parse=" << result << " violations=" << violations.size() << '\n';
+    for (std::map<std::string, int>::const_iterator i = counts.begin(); i != counts.end(); ++i)
         out << "# " << i->first << '=' << i->second << '\n';
-    for (size_t i = 0; i < checker.violations.size(); i++)
-        out << checker.violations[i] << '\n';
+    for (size_t i = 0; i < violations.size(); i++)
+        out << format(model, violations[i]) << '\n';
 
     if (outPath.empty()) {
         std::cout << out.str();
