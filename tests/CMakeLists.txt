@@ -1,0 +1,154 @@
+CMAKE_MINIMUM_REQUIRED(VERSION 3.22)
+
+PROJECT(UEFITool_tests LANGUAGES C CXX)
+
+# Standalone test project, like fuzzing/: cmake -G Ninja -S tests -B <build> [options]
+# The common code is built once as a static library shared by all test executables.
+
+OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of bstrlib" OFF)
+OPTION(UEFITOOL_TESTS_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+# Library code must stay C++11 (Win32 v141_xp target), so tests do too
+SET(CMAKE_CXX_STANDARD 11)
+SET(CMAKE_CXX_STANDARD_REQUIRED ON)
+SET(CMAKE_CXX_EXTENSIONS OFF)
+
+IF(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  SET(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+ENDIF()
+
+SET(COMMON ${CMAKE_CURRENT_SOURCE_DIR}/../common)
+
+SET(COMMON_SOURCES
+ ${COMMON}/guiddatabase.cpp
+ ${COMMON}/types.cpp
+ ${COMMON}/filesystem.cpp
+ ${COMMON}/descriptor.cpp
+ ${COMMON}/ffs.cpp
+ ${COMMON}/nvram.cpp
+ ${COMMON}/nvramparser.cpp
+ ${COMMON}/meparser.cpp
+ ${COMMON}/ffsparser.cpp
+ ${COMMON}/amd_microcode.cpp
+ ${COMMON}/fitparser.cpp
+ ${COMMON}/ffsreport.cpp
+ ${COMMON}/peimage.cpp
+ ${COMMON}/treeitem.cpp
+ ${COMMON}/treemodel.cpp
+ ${COMMON}/utility.cpp
+ ${COMMON}/ustring.cpp
+ ${COMMON}/brotli/common/constants.c
+ ${COMMON}/brotli/common/context.c
+ ${COMMON}/brotli/common/dictionary.c
+ ${COMMON}/brotli/common/platform.c
+ ${COMMON}/brotli/common/shared_dictionary.c
+ ${COMMON}/brotli/common/transform.c
+ ${COMMON}/brotli/dec/bit_reader.c
+ ${COMMON}/brotli/dec/decode.c
+ ${COMMON}/brotli/dec/huffman.c
+ ${COMMON}/brotli/dec/prefix.c
+ ${COMMON}/brotli/dec/state.c
+ ${COMMON}/brotli/dec/static_init.c
+ ${COMMON}/LZMA/LzmaDecompress.c
+ ${COMMON}/LZMA/SDK/C/Bra.c
+ ${COMMON}/LZMA/SDK/C/Bra86.c
+ ${COMMON}/LZMA/SDK/C/CpuArch.c
+ ${COMMON}/LZMA/SDK/C/LzmaDec.c
+ ${COMMON}/Tiano/EfiTianoDecompress.c
+ ${COMMON}/generated/ami_nvar.cpp
+ ${COMMON}/generated/apple_sysf.cpp
+ ${COMMON}/generated/dell_dvar.cpp
+ ${COMMON}/generated/edk2_vss.cpp
+ ${COMMON}/generated/edk2_vss2.cpp
+ ${COMMON}/generated/edk2_ftw.cpp
+ ${COMMON}/generated/insyde_fdc.cpp
+ ${COMMON}/generated/insyde_fdm.cpp
+ ${COMMON}/generated/ms_slic_marker.cpp
+ ${COMMON}/generated/ms_slic_pubkey.cpp
+ ${COMMON}/generated/phoenix_flm.cpp
+ ${COMMON}/generated/phoenix_evsa.cpp
+ ${COMMON}/generated/intel_acbp_v1.cpp
+ ${COMMON}/generated/intel_acbp_v2.cpp
+ ${COMMON}/generated/intel_keym_v1.cpp
+ ${COMMON}/generated/intel_keym_v2.cpp
+ ${COMMON}/generated/intel_acm.cpp
+ ${COMMON}/kaitai/kaitaistream.cpp
+ ${COMMON}/digest/sha1.c
+ ${COMMON}/digest/sha256.c
+ ${COMMON}/digest/sha512.c
+ ${COMMON}/digest/sm3.c
+ ${COMMON}/zlib/adler32.c
+ ${COMMON}/zlib/compress.c
+ ${COMMON}/zlib/crc32.c
+ ${COMMON}/zlib/deflate.c
+ ${COMMON}/zlib/gzclose.c
+ ${COMMON}/zlib/gzlib.c
+ ${COMMON}/zlib/gzread.c
+ ${COMMON}/zlib/gzwrite.c
+ ${COMMON}/zlib/inflate.c
+ ${COMMON}/zlib/infback.c
+ ${COMMON}/zlib/inftrees.c
+ ${COMMON}/zlib/inffast.c
+ ${COMMON}/zlib/trees.c
+ ${COMMON}/zlib/uncompr.c
+ ${COMMON}/zlib/zutil.c
+)
+
+IF(UEFITOOL_TESTS_USE_QT)
+  # filesystem.cpp is non-Qt only (assigns std::vector<char> to UByteArray), the GUI doesn't build it either
+  LIST(REMOVE_ITEM COMMON_SOURCES ${COMMON}/filesystem.cpp)
+ELSE()
+  LIST(APPEND COMMON_SOURCES ${COMMON}/bstrlib/bstrlib.c ${COMMON}/bstrlib/bstrwrap.cpp)
+ENDIF()
+
+ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES})
+TARGET_COMPILE_DEFINITIONS(uefitool_common PUBLIC
+ U_ENABLE_NVRAM_PARSING_SUPPORT
+ U_ENABLE_ME_PARSING_SUPPORT
+ U_ENABLE_FIT_PARSING_SUPPORT
+ U_ENABLE_GUID_DATABASE_SUPPORT
+)
+
+IF(UEFITOOL_TESTS_USE_QT)
+  FIND_PACKAGE(Qt6 REQUIRED COMPONENTS Core)
+  TARGET_LINK_LIBRARIES(uefitool_common PUBLIC Qt6::Core)
+  SET(UEFITOOL_BACKEND qt)
+ELSE()
+  SET(UEFITOOL_BACKEND nonqt)
+ENDIF()
+MESSAGE(STATUS "UEFITool tests: ${UEFITOOL_BACKEND} backend, sanitizers ${UEFITOOL_TESTS_SANITIZE}")
+
+IF(UEFITOOL_TESTS_SANITIZE)
+  SET(SAN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+  TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
+  TARGET_LINK_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
+ENDIF()
+
+# Parses one image and writes a deterministic text dump of the parser output
+ADD_EXECUTABLE(uefitool_snapshot snapshot/snapshot.cpp)
+TARGET_LINK_LIBRARIES(uefitool_snapshot PRIVATE uefitool_common)
+
+# Parses one image and reports violations of the #469 tree pre- and post-conditions
+ADD_EXECUTABLE(uefitool_treecheck treecheck/treecheck.cpp)
+TARGET_LINK_LIBRARIES(uefitool_treecheck PRIVATE uefitool_common)
+
+# Corpus snapshot check; needs UEFITOOL_CORPUS (images/, snapshots/<backend>/) at configure time
+ENABLE_TESTING()
+FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)
+IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
+  FOREACH(KIND snapshot treecheck)
+    IF(KIND STREQUAL snapshot)
+      SET(GOLDEN ${UEFITOOL_BACKEND})
+    ELSE()
+      SET(GOLDEN ${KIND}-${UEFITOOL_BACKEND})
+    ENDIF()
+    ADD_TEST(NAME ${KIND}_${UEFITOOL_BACKEND}
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+              --tool $<TARGET_FILE:uefitool_${KIND}> --backend ${GOLDEN}
+              --work ${CMAKE_CURRENT_BINARY_DIR}/${KIND}-work)
+    SET_TESTS_PROPERTIES(${KIND}_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600
+      ENVIRONMENT "UEFITOOL_CORPUS=$ENV{UEFITOOL_CORPUS}")
+  ENDFOREACH()
+ELSE()
+  MESSAGE(STATUS "UEFITool tests: UEFITOOL_CORPUS is not set, corpus snapshot test disabled")
+ENDIF()
