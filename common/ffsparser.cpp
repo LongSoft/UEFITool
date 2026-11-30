@@ -2613,10 +2613,17 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
         UModelIndex sectionIndex;
         result = parseSectionHeader(sections.mid(sectionOffset, sectionSize), fileHeaderSize + sectionOffset, index, sectionIndex, probe);
         if (result) {
-            if (!probe)
-                msg(usprintf("%s: section header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
-            else
+            if (probe)
                 return U_INVALID_SECTION;
+            msg(usprintf("%s: section header parsing failed with error ", __FUNCTION__)
+                + errorCodeToUString(result), index);
+            // Keep the bytes of a section that failed to parse in the tree, and continue after it as before
+            if (!sectionIndex.isValid()) {
+                sectionIndex = model->addItem(fileHeaderSize + sectionOffset, Types::Padding,
+                                              Subtypes::DataPadding, UString("Non-UEFI data"), UString(),
+                                              UString(), UByteArray(), sections.mid(sectionOffset, sectionSize),
+                                              UByteArray(), Fixed, index);
+            }
         }
         
         // Move to next section
