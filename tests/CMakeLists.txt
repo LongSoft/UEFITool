@@ -164,6 +164,11 @@ ENDIF()
 ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp unit/ustring_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
+IF(TARGET uefitool_modeltest)
+  # Qt builds also check the model signals of every insertion mode with QAbstractItemModelTester
+  TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE Qt6::Test)
+  TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UNIT_TESTS_QTTEST)
+ENDIF()
 
 # Corpus snapshot check; needs UEFITOOL_CORPUS (images/, snapshots/<backend>/) at configure time
 ENABLE_TESTING()

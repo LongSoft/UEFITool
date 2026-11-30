@@ -78,6 +78,27 @@ int main(int argc, char* argv[])
         if (--layoutChanges < 0)
             failures.push_back("layoutChanged() without layoutAboutToBeChanged()");
     });
+    // Every insertion adds exactly the announced rows between the items that were around them,
+    // the way Qt's tester checks it
+    int rowsBefore = -1;
+    void* itemBefore = nullptr;
+    void* itemAfter = nullptr;
+    QObject::connect(&model, &QAbstractItemModel::rowsAboutToBeInserted,
+                     [&](const QModelIndex & parent, int first, int) {
+        rowsBefore = model.rowCount(parent);
+        itemBefore = first > 0 ? model.index(first - 1, 0, parent).internalPointer() : nullptr;
+        itemAfter = first < rowsBefore ? model.index(first, 0, parent).internalPointer() : nullptr;
+    });
+    QObject::connect(&model, &QAbstractItemModel::rowsInserted,
+                     [&](const QModelIndex & parent, int first, int last) {
+        const int rows = model.rowCount(parent);
+        if (rowsBefore < 0 || rows != rowsBefore + last - first + 1)
+            failures.push_back("rowsInserted() doesn't match the change in the row count");
+        else if ((first > 0 && model.index(first - 1, 0, parent).internalPointer() != itemBefore)
+                 || (last + 1 < rows && model.index(last + 1, 0, parent).internalPointer() != itemAfter))
+            failures.push_back("rowsInserted() rows aren't where they were announced");
+        rowsBefore = -1;
+    });
     FfsParser parser(&model);
     (void)parser.parse(image);
     if (layoutChanges > 0)
