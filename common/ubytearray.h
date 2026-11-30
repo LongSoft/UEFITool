@@ -84,16 +84,33 @@ public:
         size_t index = d->find(*ba.d, (size_t)from);
         return index == String::npos ? -1 : (int)index;
     }
-    // Searches backwards from from, which defaults to the end, as in QByteArray
+    // Searches backwards like QByteArray: a negative from counts from the end for a one-byte pattern,
+    // but means the very end for a longer one
     int lastIndexOf(const UByteArray & ba, int from = -1) const {
-        if (from < 0)
-            from += size();
-        if (from < 0)
-            return -1;
-        if (ba.isEmpty())
-            return std::min(from, size());
+        if (ba.isEmpty()) {
+            if (from < 0)
+                from += size();
+            return from < 0 ? -1 : std::min(from, size());
+        }
         if (isEmpty())
             return -1;
+        if (ba.size() == 1) {
+            if (from < 0)
+                from += size();
+            else if (from > size())
+                from = size() - 1;
+            if (from < 0)
+                return -1;
+        }
+        else {
+            const int delta = size() - ba.size();
+            if (from < 0)
+                from = delta;
+            if (from < 0 || from > size())
+                return -1;
+            if (from > delta)
+                from = delta;
+        }
         size_t index = d->rfind(*ba.d, (size_t)from);
         return index == String::npos ? -1 : (int)index;
     }
