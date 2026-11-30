@@ -1096,8 +1096,16 @@ not_flm:
                     break;
                 }
                 
-                const EVSA_ENTRY_HEADER* entryHeader = (const EVSA_ENTRY_HEADER*)(volumeBody.constData() + storeOffset + entryOffset);
-                calculated = calculateChecksum8(((const UINT8*)entryHeader) + 2, entryHeader->Size - 2);
+                const EVSA_ENTRY_HEADER* entryHeader =
+                    (const EVSA_ENTRY_HEADER*)(volumeBody.constData() + storeOffset + entryOffset);
+                // The checksum covers Size bytes of the entry, but extended data entries don't need a sane Size
+                UString checksumInfo(", can't be checked, entry size is invalid");
+                if (entryHeader->Size >= sizeof(EVSA_ENTRY_HEADER) && entryOffset <= storeSize
+                    && entryHeader->Size <= storeSize - entryOffset) {
+                    calculated = calculateChecksum8(((const UINT8*)entryHeader) + 2, entryHeader->Size - 2);
+                    checksumInfo = entry->checksum() != calculated
+                        ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid");
+                }
                 
                 // GUID entry
                 if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID1 || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID2) {
@@ -1111,7 +1119,7 @@ not_flm:
                     + usprintf("\nType: %02Xh\nChecksum: %02Xh",
                                entry->entry_type(),
                                entry->checksum())
-                    + (entry->checksum() != calculated ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid"))
+                    + checksumInfo
                     + usprintf("\nGuidId: %04Xh", guidEntry->guid_id());
                     subtype = Subtypes::GuidEvsaEntry;
                     guidMap.insert(std::pair<UINT16, EFI_GUID>(guidEntry->guid_id(), guid));
@@ -1127,7 +1135,7 @@ not_flm:
                     + usprintf("\nType: %02Xh\nChecksum: %02Xh",
                                entry->entry_type(),
                                entry->checksum())
-                    + (entry->checksum() != calculated ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid"))
+                    + checksumInfo
                     + usprintf("\nVarId: %04Xh", nameEntry->var_id());
                     subtype = Subtypes::NameEvsaEntry;
                     nameMap.insert(std::pair<UINT16, UString>(nameEntry->var_id(), name));
@@ -1163,7 +1171,7 @@ not_flm:
                     info = usprintf("Type: %02Xh\nChecksum: %02Xh",
                                     entry->entry_type(),
                                     entry->checksum())
-                    + (entry->checksum() != calculated ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid"))
+                    + checksumInfo
                     + usprintf("\nVarId: %04Xh\nGuidId: %04Xh\nAttributes: %08Xh (",
                                dataEntry->var_id(),
                                dataEntry->guid_id(),
