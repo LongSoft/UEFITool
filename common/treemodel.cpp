@@ -378,18 +378,22 @@ void TreeModel::setCompressed(const UModelIndex &index, const bool compressed)
     emit dataChanged(index, index);
 }
 
+// Marking changes the colors of every item, the layout signals make views repaint all of them,
+// while dataChanged() must not be given invalid indexes
 void TreeModel::TreeModel::setMarkingEnabled(const bool enabled)
 {
     markingEnabledFlag = enabled;
     
-    emit dataChanged(UModelIndex(), UModelIndex());
+    emit layoutAboutToBeChanged();
+    emit layoutChanged();
 }
 
 void TreeModel::TreeModel::setMarkingDarkMode(const bool enabled)
 {
     markingDarkModeFlag = enabled;
 
-    emit dataChanged(UModelIndex(), UModelIndex());
+    emit layoutAboutToBeChanged();
+    emit layoutChanged();
 }
 
 void TreeModel::setMarking(const UModelIndex &index, const UINT8 marking)
@@ -508,7 +512,7 @@ void TreeModel::setParsingData(const UModelIndex &index, const UByteArray &data)
     
     TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
     item->setParsingData(data);
-    emit dataChanged(this->index(0, 0), index);
+    emit dataChanged(index, index);
 }
 
 UByteArray TreeModel::alignmentBytes(const UModelIndex &index) const
@@ -536,7 +540,7 @@ void TreeModel::setAlignmentBytes(const UModelIndex &index, const UByteArray &da
     
     TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
     item->setAlignmentBytes(data);
-    emit dataChanged(this->index(0, 0), index);
+    emit dataChanged(index, index);
 }
 
 UByteArray TreeModel::uncompressedData(const UModelIndex &index) const
@@ -564,7 +568,7 @@ void TreeModel::setUncompressedData(const UModelIndex &index, const UByteArray &
     
     TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
     item->setUncompressedData(data);
-    emit dataChanged(this->index(0, 0), index);
+    emit dataChanged(index, index);
 }
 
 UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype,
