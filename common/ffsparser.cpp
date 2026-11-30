@@ -1902,7 +1902,9 @@ continue_searching: {}
                 continue;
             }
 
-            if (readUnaligned(currentPos + 0x40) == 0x00000000) {
+            // Reject candidates whose patch data starts with a zero DWORD
+            const UINT8* patchData = (const UINT8*)ucodeHeader + AMD_MICROCODE_PATCH_DATA_OFFSET;
+            if (readUnaligned((const UINT32*)patchData) == 0x00000000) {
                 continue;
             }
 
