@@ -3886,9 +3886,8 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     
     model->addInfo(index, info);
 
-    // TODO: re-enable once AMD microcode search upholds the invariants from parserinvariants.h
     // Search for AMD Microcode in certain PE images
-    //searchForAmdMicrocode(index);
+    searchForAmdMicrocode(index);
 
     return U_SUCCESS;
 }
@@ -3941,9 +3940,8 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     // Add TE info
     model->addInfo(index, info);
 
-    // TODO: re-enable once AMD microcode search upholds the invariants from parserinvariants.h
     // Search for AMD Microcode in certain TE images
-    //searchForAmdMicrocode(index);
+    searchForAmdMicrocode(index);
 
     return U_SUCCESS;
 }
@@ -4910,17 +4908,40 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex &index) {
         return U_INVALID_PARAMETER;
     }
 
+    // Patches become children of the image section, bytes between them become padding
+    const UINT32 headerSize = model->headerSize(index);
+    UINT32 paddingOffset = 0;
     for (UINT32 offset = 0; offset <= dataSize - sizeof(AMD_MICROCODE_HEADER); offset++) {
         const AMD_MICROCODE_HEADER* ucodeHeader = (const AMD_MICROCODE_HEADER*)(body.constData() + offset);
         if (!amdMicrocodeHeaderValid(ucodeHeader)) {
             continue;
         }
-
-        UModelIndex microcodeIndex;
-        if (parseAmdMicrocodeHeader(body.mid(offset), offset, index.parent(), microcodeIndex) == U_SUCCESS) {
-            // We might find several microcode items in body, so keep scanning
-            status = U_SUCCESS;
+        const UINT32 microcodeSize = amdMicrocodeGetSize(ucodeHeader);
+        if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || microcodeSize > dataSize - offset) {
+            continue;
         }
+
+        if (offset > paddingOffset) {
+            UByteArray padding = body.mid(paddingOffset, offset - paddingOffset);
+            model->addItem(headerSize + paddingOffset, Types::Padding, getPaddingType(padding), UString("Padding"),
+                           UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+        }
+        UModelIndex microcodeIndex;
+        if (parseAmdMicrocodeHeader(body.mid(offset, microcodeSize), headerSize + offset, index, microcodeIndex)) {
+            continue;
+        }
+
+        // Several patches can follow each other, keep scanning after this one
+        status = U_SUCCESS;
+        paddingOffset = offset + microcodeSize;
+        offset = paddingOffset - 1;
+    }
+
+    // Padding after the last patch, only if any were found, so other images stay without children
+    if (status == U_SUCCESS && paddingOffset < dataSize) {
+        UByteArray padding = body.mid(paddingOffset);
+        model->addItem(headerSize + paddingOffset, Types::Padding, getPaddingType(padding), UString("Padding"),
+                       UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
     }
 
     return status;
@@ -4939,9 +4960,9 @@ USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const U
         return U_INVALID_MICROCODE;
     }
 
-    // We have enough data to fit the whole TotalSize
+    // We have enough data to fit the whole TotalSize, and the microcode isn't smaller than its own header
     UINT32 microcodeSize = amdMicrocodeGetSize(ucodeHeader);
-    if ((UINT32)microcode.size() < microcodeSize) {
+    if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || (UINT32)microcode.size() < microcodeSize) {
         return U_INVALID_MICROCODE;
     }
 
@@ -4955,7 +4976,8 @@ USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const U
                             ucodeHeader->UpdateRevision);
 
     // Add tree item
-    index = model->addItem(localOffset, Types::AmdMicrocode, 0, name, UString(), info, UByteArray(), microcode, UByteArray(), Fixed, parent);
+    index = model->addItem(localOffset, Types::AmdMicrocode, 0, name, UString(), info, UByteArray(),
+                           microcode.left(microcodeSize), UByteArray(), Fixed, parent);
 
     // No need to parse the body further for now
     return U_SUCCESS;
