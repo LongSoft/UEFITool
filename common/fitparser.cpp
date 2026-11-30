@@ -677,17 +677,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             UINT64 structure_id = (UINT64) element_header->structure_id();
             const char* structure_id_bytes = (const char*)&structure_id;
             
-            bpInfo += usprintf("StructureId: '%c%c%c%c%c%c%c%c'\n"
-                               "Version: %02Xh\n",
-                               structure_id_bytes[0],
-                               structure_id_bytes[1],
-                               structure_id_bytes[2],
-                               structure_id_bytes[3],
-                               structure_id_bytes[4],
-                               structure_id_bytes[5],
-                               structure_id_bytes[6],
-                               structure_id_bytes[7],
-                               element_header->version());
+            bpInfo += UString("StructureId: '") + uFromLatin1(structure_id_bytes, sizeof(structure_id))
+                + usprintf("'\nVersion: %02Xh\n", element_header->version());
             
             // IBBS
             if (element->_is_null_ibbs_body() == false) {
@@ -945,18 +936,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             UINT64 structure_id = element_header->structure_id();
             const char* structure_id_bytes = (const char*)&structure_id;
             
-            bpInfo += usprintf("StructureId: '%c%c%c%c%c%c%c%c'\n"
-                               "Version: %02Xh\n"
+            bpInfo += UString("StructureId: '") + uFromLatin1(structure_id_bytes, sizeof(structure_id))
+                + usprintf("'\nVersion: %02Xh\n"
                                "HeaderSpecific: %02Xh\n"
                                "TotalSize: %04Xh\n",
-                               structure_id_bytes[0],
-                               structure_id_bytes[1],
-                               structure_id_bytes[2],
-                               structure_id_bytes[3],
-                               structure_id_bytes[4],
-                               structure_id_bytes[5],
-                               structure_id_bytes[6],
-                               structure_id_bytes[7],
                                element_header->version(),
                                element_header->header_specific(),
                                element_header->total_size());
@@ -1107,11 +1090,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         const char* entry_id_bytes = (const char*)&entry_id;
                         
                         // Add element
-                        bpInfo += usprintf("EntryId: '%c%c%c%c', Version: %04Xh, Address: %08Xh, Size: %08Xh\n",
-                                           entry_id_bytes[0],
-                                           entry_id_bytes[1],
-                                           entry_id_bytes[2],
-                                           entry_id_bytes[3],
+                        bpInfo += UString("EntryId: '") + uFromLatin1(entry_id_bytes, 4)
+                            + usprintf("', Version: %04Xh, Address: %08Xh, Size: %08Xh\n",
                                            current_entry->version(),
                                            current_entry->base(),
                                            current_entry->size());

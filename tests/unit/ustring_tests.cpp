@@ -37,3 +37,11 @@ TEST_CASE("uFromUcs2 decodes UCS-2 characters outside of ASCII the same way on b
     const char pair[] = { 0x3D, (char)0xD8, 0x00, (char)0xDE, 'A', 0 };
     CHECK(str(uFromUcs2(pair, sizeof(pair))) == "\xEF\xBF\xBD\xEF\xBF\xBD" "A");
 }
+
+TEST_CASE("uFromLatin1 maps every byte to one character, up to a NUL or the field size")
+{
+    const char name[] = { 'E', 'R', 'T', (char)0xC0, (char)0xFF, 0, 'X' };
+    CHECK(str(uFromLatin1(name, sizeof(name))) == "ERT\xC3\x80\xC3\xBF");
+    CHECK(str(uFromLatin1(name, 3)) == "ERT");
+    CHECK(str(uFromLatin1(name, 0)) == "");
+}

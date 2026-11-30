@@ -193,7 +193,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
 
             // Obtain text
             if (!entry_body->_is_null_ascii_name()) {
-                text = entry_body->ascii_name().c_str();
+                text = uFromLatin1(entry_body->ascii_name().c_str(), entry_body->ascii_name().size());
             }
             else if (!entry_body->_is_null_ucs2_name()) {
                 UByteArray temp;
@@ -902,7 +902,7 @@ not_fdc:
                 }
                 else {
                     subtype = Subtypes::NormalSysFEntry;
-                    name = usprintf("%s", variable->name().c_str());
+                    name = uFromLatin1(variable->name().c_str(), variable->name().size());
                 }
                 
                 if (variable->len_name() == 3 && variable->name() == "EOF") {
@@ -1353,11 +1353,10 @@ not_pubkey:
             
             // Add info
             name = UString("SLIC marker");
-            info = usprintf("Type: 1h\nVersion: %08Xh\nOEM ID: %s\nOEM table ID: %s\nWindows flag: WINDOWS \nSLIC version: %08Xh",
-                            parsed.version(),
-                            parsed.oem_id().c_str(),
-                            parsed.oem_table_id().c_str(),
-                            parsed.slic_version());
+            info = usprintf("Type: 1h\nVersion: %08Xh\nOEM ID: ", parsed.version())
+                + uFromLatin1(parsed.oem_id().c_str(), parsed.oem_id().size()) + UString("\nOEM table ID: ")
+                + uFromLatin1(parsed.oem_table_id().c_str(), parsed.oem_table_id().size())
+                + usprintf("\nWindows flag: WINDOWS \nSLIC version: %08Xh", parsed.slic_version());
             
             // Add tree item
             model->addItem(localOffset + storeOffset, Types::SlicData, Subtypes::MarkerSlicData, name, UString(), info, header, UByteArray(), UByteArray(), Fixed, index);
