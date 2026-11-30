@@ -947,7 +947,9 @@ not_sysf:
                 // No need to parse further, not a Phoenix Flash Map
                 goto not_flm;
             }
-            UINT32 storeSize = sizeof(PHOENIX_FLASH_MAP_HEADER) + storeHeader->NumEntries * sizeof(PHOENIX_FLASH_MAP_ENTRY);
+            // The entries can claim more space than is left in the volume, the parser must not read past it
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, sizeof(PHOENIX_FLASH_MAP_HEADER)
+                                   + storeHeader->NumEntries * sizeof(PHOENIX_FLASH_MAP_ENTRY));
             
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
