@@ -144,9 +144,10 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
         return U_INVALID_PARAMETER;
     }
     
-    // Try parsing as UEFI Capsule
-    if (U_SUCCESS == parseCapsule(buffer, 0, UModelIndex(), index)) {
-        return U_SUCCESS;
+    // Try parsing as UEFI Capsule, once the capsule is in the tree its image can't be parsed as another root
+    USTATUS result = parseCapsule(buffer, 0, UModelIndex(), index);
+    if (result == U_SUCCESS || index.isValid()) {
+        return result;
     }
     // Try parsing as some image
     return parseImage(buffer, 0, UModelIndex(), index);
@@ -203,7 +204,8 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         const EFI_CAPSULE_HEADER* capsuleHeader = (const EFI_CAPSULE_HEADER*)capsule.constData();
         
         // Check sanity of HeaderSize and CapsuleImageSize values
-        if (capsuleHeader->HeaderSize == 0 || capsuleHeader->HeaderSize > (UINT32)capsule.size()
+        if (capsuleHeader->HeaderSize < sizeof(EFI_CAPSULE_HEADER)
+            || capsuleHeader->HeaderSize > (UINT32)capsule.size()
             || capsuleHeader->HeaderSize > capsuleHeader->CapsuleImageSize) {
             msg(usprintf("%s: UEFI capsule header size of %Xh (%u) bytes is invalid", __FUNCTION__,
                          capsuleHeader->HeaderSize,
@@ -235,7 +237,8 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         const TOSHIBA_CAPSULE_HEADER* capsuleHeader = (const TOSHIBA_CAPSULE_HEADER*)capsule.constData();
         
         // Check sanity of HeaderSize and FullSize values
-        if (capsuleHeader->HeaderSize == 0 || capsuleHeader->HeaderSize > (UINT32)capsule.size()
+        if (capsuleHeader->HeaderSize < sizeof(TOSHIBA_CAPSULE_HEADER)
+            || capsuleHeader->HeaderSize > (UINT32)capsule.size()
             || capsuleHeader->HeaderSize > capsuleHeader->FullSize) {
             msg(usprintf("%s: Toshiba capsule header size of %Xh (%u) bytes is invalid", __FUNCTION__,
                          capsuleHeader->HeaderSize, capsuleHeader->HeaderSize));
@@ -273,7 +276,8 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         const APTIO_CAPSULE_HEADER* capsuleHeader = (const APTIO_CAPSULE_HEADER*)capsule.constData();
         
         // Check sanity of RomImageOffset and CapsuleImageSize values
-        if (capsuleHeader->RomImageOffset == 0 || capsuleHeader->RomImageOffset > (UINT32)capsule.size()
+        if (capsuleHeader->RomImageOffset < sizeof(APTIO_CAPSULE_HEADER)
+            || capsuleHeader->RomImageOffset > (UINT32)capsule.size()
             || capsuleHeader->RomImageOffset > capsuleHeader->CapsuleHeader.CapsuleImageSize) {
             msg(usprintf("%s: AMI capsule image offset of %Xh (%u) bytes is invalid", __FUNCTION__,
                          capsuleHeader->RomImageOffset, capsuleHeader->RomImageOffset));
