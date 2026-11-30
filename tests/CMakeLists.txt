@@ -8,6 +8,9 @@ PROJECT(UEFITool_tests LANGUAGES C CXX)
 OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of bstrlib" OFF)
 OPTION(UEFITOOL_TESTS_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 OPTION(UEFITOOL_TESTS_FUZZ "Build only the libFuzzer target (implies coverage instrumentation)" OFF)
+# Cached on the first configure, so the automatic reconfigure after a CMakeLists.txt change keeps the corpus tests
+SET(UEFITOOL_CORPUS "$ENV{UEFITOOL_CORPUS}" CACHE PATH
+    "Corpus root with images/, snapshots/, fuzz-regressions/ and crafted/")
 
 # Library code must stay C++11 (Win32 v141_xp target), so tests do too
 SET(CMAKE_CXX_STANDARD 11)
@@ -170,11 +173,11 @@ IF(TARGET uefitool_modeltest)
   TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UNIT_TESTS_QTTEST)
 ENDIF()
 
-# Corpus snapshot check; needs UEFITOOL_CORPUS (images/, snapshots/<backend>/) at configure time
+# Corpus snapshot check; needs UEFITOOL_CORPUS (images/, snapshots/<backend>/) at the first configure
 ENABLE_TESTING()
 ADD_TEST(NAME unit_${UEFITOOL_BACKEND} COMMAND uefitool_unit_tests)
 FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)
-IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
+IF(Python3_FOUND AND UEFITOOL_CORPUS)
   FOREACH(KIND snapshot treecheck)
     IF(KIND STREQUAL snapshot)
       SET(GOLDEN ${UEFITOOL_BACKEND})
@@ -186,17 +189,17 @@ IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
               --tool $<TARGET_FILE:uefitool_${KIND}> --backend ${GOLDEN}
               --work ${CMAKE_CURRENT_BINARY_DIR}/${KIND}-work)
     SET_TESTS_PROPERTIES(${KIND}_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600
-      ENVIRONMENT "UEFITOOL_CORPUS=$ENV{UEFITOOL_CORPUS}")
+      ENVIRONMENT "UEFITOOL_CORPUS=${UEFITOOL_CORPUS}")
   ENDFOREACH()
   # Model consistency for views, on the corpus and on the former fuzzer findings
   IF(TARGET uefitool_modeltest)
     FOREACH(SET_NAME corpus fuzzregress crafted)
       IF(SET_NAME STREQUAL corpus)
-        SET(SET_DIR $ENV{UEFITOOL_CORPUS})
+        SET(SET_DIR ${UEFITOOL_CORPUS})
       ELSEIF(SET_NAME STREQUAL fuzzregress)
-        SET(SET_DIR $ENV{UEFITOOL_CORPUS}/fuzz-regressions)
+        SET(SET_DIR ${UEFITOOL_CORPUS}/fuzz-regressions)
       ELSE()
-        SET(SET_DIR $ENV{UEFITOOL_CORPUS}/crafted)
+        SET(SET_DIR ${UEFITOOL_CORPUS}/crafted)
       ENDIF()
       IF(EXISTS ${SET_DIR}/images)
         ADD_TEST(NAME modeltest_${SET_NAME}
@@ -208,7 +211,7 @@ IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
     ENDFOREACH()
   ENDIF()
   # Crafted images for bugs the corpus doesn't reach, with full tree snapshots
-  SET(CRAFTED $ENV{UEFITOOL_CORPUS}/crafted)
+  SET(CRAFTED ${UEFITOOL_CORPUS}/crafted)
   IF(EXISTS ${CRAFTED}/images)
     ADD_TEST(NAME crafted_${UEFITOOL_BACKEND}
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
@@ -217,7 +220,7 @@ IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
     SET_TESTS_PROPERTIES(crafted_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600)
   ENDIF()
   # Former fuzzer findings must stay free of invariant violations, crashes and hangs
-  SET(REGRESSIONS $ENV{UEFITOOL_CORPUS}/fuzz-regressions)
+  SET(REGRESSIONS ${UEFITOOL_CORPUS}/fuzz-regressions)
   IF(EXISTS ${REGRESSIONS}/images)
     ADD_TEST(NAME fuzzregress_${UEFITOOL_BACKEND}
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
