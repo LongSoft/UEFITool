@@ -5579,6 +5579,11 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                     extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, header, data, UByteArray(), Fixed, index);
                     parseSignedPackageInfoData(extIndex);
                 }
+                else {
+                    // Too small to be parsed, add it like any other extension
+                    extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info,
+                                              UByteArray(), partition, UByteArray(), Fixed, index);
+                }
             }
             // Parse IFWI Partition Manifest a bit further
             else if (extHeader->Type == CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST && partition.size() >= sizeof(CPD_EXT_IFWI_PARTITION_MANIFEST)) {
