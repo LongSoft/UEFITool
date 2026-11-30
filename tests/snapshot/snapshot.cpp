@@ -1,0 +1,324 @@
+/* snapshot.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Parses one image and writes a deterministic text dump of everything FfsParser produces.
+ Usage: uefitool_snapshot [--guids guids.csv] [-o output.txt] image
+ */
+
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "../../common/basetypes.h"
+#include "../../common/ustring.h"
+#include "../../common/ubytearray.h"
+#include "../../common/treemodel.h"
+#include "../../common/treeitem.h"
+#include "../../common/ffsparser.h"
+#include "../../common/ffs.h"
+#include "../../common/types.h"
+#include "../../common/parsingdata.h"
+#include "../../common/guiddatabase.h"
+#include "../../common/utility.h"
+
+// Same conversion on both backends
+static std::string str(const UString & s)
+{
+#if defined(QT_CORE_LIB)
+    return s.toUtf8().toStdString();
+#else
+    return std::string((const char*)s, (size_t)s.length());
+#endif
+}
+
+// Escape control characters so every record stays on one line
+static std::string esc(const std::string & s)
+{
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '\\') {
+            out += "\\\\";
+        }
+        else if (c < 0x20 || c == 0x7F) {
+            char buf[8];
+            snprintf(buf, sizeof(buf), "\\x%02X", c);
+            out += buf;
+        }
+        else {
+            out += (char)c;
+        }
+    }
+    return out;
+}
+
+static std::string hex(UINT64 v)
+{
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%" PRIX64 "h", v);
+    return buf;
+}
+
+// Size and CRC32 of an item part
+static std::string part(const UByteArray & a)
+{
+    if (a.isEmpty())
+        return "0";
+    char buf[48];
+    UINT32 crc = (UINT32)crc32(0, (const Bytef*)a.constData(), (uInt)a.size());
+    snprintf(buf, sizeof(buf), "%Xh:%08X", (UINT32)a.size(), crc);
+    return buf;
+}
+
+static std::string guid(const EFI_GUID & g)
+{
+    return str(guidToUString(g, false));
+}
+
+// Rows from the top, e.g. 0.3.1; "-" for an invalid index
+static std::string path(const UModelIndex & index)
+{
+    if (!index.isValid())
+        return "-";
+    std::vector<int> rows;
+    for (UModelIndex i = index; i.isValid(); i = i.parent())
+        rows.push_back(i.row());
+    std::string out;
+    for (size_t k = rows.size(); k > 0; k--) {
+        if (!out.empty())
+            out += '.';
+        out += std::to_string(rows[k - 1]);
+    }
+    return out;
+}
+
+static void lines(std::ostream & out, const std::string & prefix, const std::string & text)
+{
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos)
+            end = text.size();
+        out << prefix << esc(text.substr(start, end - start)) << '\n';
+        start = end + 1;
+    }
+}
+
+// Parsing data is a raw struct copy; decode field by field so padding bytes don't matter
+template <typename T>
+static bool getPdata(const UByteArray & data, T & out)
+{
+    if ((size_t)data.size() != sizeof(T))
+        return false;
+    memcpy(&out, data.constData(), sizeof(T));
+    return true;
+}
+
+static std::string parsingData(const TreeModel & model, const UModelIndex & index)
+{
+    if (model.hasEmptyParsingData(index))
+        return std::string();
+    const UByteArray data = model.parsingData(index);
+    const UINT8 type = model.type(index);
+    const UINT8 subtype = model.subtype(index);
+    std::ostringstream o;
+    if (type == Types::Volume) {
+        VOLUME_PARSING_DATA p;
+        if (getPdata(data, p)) {
+            o << "volume ffsVersion=" << (unsigned)p.ffsVersion << " revision=" << (unsigned)p.revision
+              << " emptyByte=" << hex(p.emptyByte) << " alignment=" << hex(p.alignment)
+              << " usedSpace=" << hex(p.usedSpace) << " hasValidUsedSpace=" << (unsigned)p.hasValidUsedSpace
+              << " hasExtendedHeader=" << (unsigned)p.hasExtendedHeader;
+            if (p.hasExtendedHeader)
+                o << " extendedHeaderGuid=" << guid(p.extendedHeaderGuid);
+            o << " hasAppleCrc32=" << (unsigned)p.hasAppleCrc32 << " isWeakAligned=" << (unsigned)p.isWeakAligned
+              << " requiresSectionAlignmentQuirk=" << (unsigned)p.requiresSectionAlignmentQuirk;
+            return o.str();
+        }
+    }
+    else if (type == Types::File) {
+        FILE_PARSING_DATA p;
+        if (getPdata(data, p)) {
+            o << "file emptyByte=" << hex(p.emptyByte) << " guid=" << guid(p.guid);
+            return o.str();
+        }
+    }
+    else if (type == Types::Section && subtype == EFI_SECTION_COMPRESSION) {
+        COMPRESSED_SECTION_PARSING_DATA p;
+        if (getPdata(data, p)) {
+            o << "compressed uncompressedSize=" << hex(p.uncompressedSize)
+              << " compressionType=" << (unsigned)p.compressionType << " algorithm=" << (unsigned)p.algorithm
+              << " dictionarySize=" << hex(p.dictionarySize);
+            return o.str();
+        }
+    }
+    else if (type == Types::Section && subtype == EFI_SECTION_GUID_DEFINED) {
+        GUIDED_SECTION_PARSING_DATA p;
+        if (getPdata(data, p)) {
+            o << "guided guid=" << guid(p.guid) << " dictionarySize=" << hex(p.dictionarySize);
+            return o.str();
+        }
+    }
+    else if (type == Types::Section && subtype == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
+        FREEFORM_GUIDED_SECTION_PARSING_DATA p;
+        if (getPdata(data, p)) {
+            o << "freeform guid=" << guid(p.guid);
+            return o.str();
+        }
+    }
+    else if (type == Types::Section && subtype == EFI_SECTION_TE) {
+        TE_IMAGE_SECTION_PARSING_DATA p;
+        if (getPdata(data, p)) {
+            o << "te originalImageBase=" << hex(p.originalImageBase)
+              << " adjustedImageBase=" << hex(p.adjustedImageBase)
+              << " imageBaseType=" << (unsigned)p.imageBaseType;
+            return o.str();
+        }
+    }
+    else if (type == Types::NvarEntry) {
+        NVAR_ENTRY_PARSING_DATA p;
+        if (getPdata(data, p)) {
+            o << "nvar emptyByte=" << hex(p.emptyByte) << " isValid=" << (unsigned)p.isValid
+              << " next=" << hex(p.next);
+            return o.str();
+        }
+    }
+    return "unknown " + part(data);
+}
+
+static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIndex & index)
+{
+    const TreeItem* item = static_cast<const TreeItem*>(index.internalPointer());
+    const UINT8 type = model.type(index);
+    const UINT8 subtype = model.subtype(index);
+
+    out << '[' << path(index) << "] " << str(itemTypeToUString(type)) << " / "
+        << str(itemSubtypeToUString(type, subtype)) << " | " << esc(str(model.name(index)));
+    if (!model.text(index).isEmpty())
+        out << " | " << esc(str(model.text(index)));
+    out << '\n';
+
+    // Base is only valid for items physically present in the image (#469)
+    const UModelIndex parent = index.parent();
+    const bool hasBase = !model.compressed(index) || (parent.isValid() && !model.compressed(parent));
+    out << "  offset=" << hex(model.offset(index)) << " base=" << (hasBase ? hex(model.base(index)) : "-")
+        << " fixed=" << (model.fixed(index) ? 1 : 0) << " compressed=" << (model.compressed(index) ? 1 : 0)
+        << " marking=" << (unsigned)model.marking(index);
+    if (model.action(index) != Actions::NoAction)
+        out << " action=" << str(actionTypeToUString(model.action(index)));
+    out << '\n';
+
+    out << "  header=" << part(item->header()) << " body=" << part(item->body()) << " tail=" << part(item->tail());
+    if (!model.hasEmptyAlignmentBytes(index))
+        out << " align=" << part(model.alignmentBytes(index));
+    if (!model.hasEmptyUncompressedData(index))
+        out << " uncompressed=" << part(model.uncompressedData(index));
+    out << '\n';
+
+    const std::string pdata = parsingData(model, index);
+    if (!pdata.empty())
+        out << "  pdata: " << pdata << '\n';
+    lines(out, "  | ", str(model.info(index)));
+
+    for (int i = 0; i < model.rowCount(index); i++)
+        dumpItem(out, model, model.index(i, 0, index));
+}
+
+static void dump(std::ostream & out, const TreeModel & model, const FfsParser & parser, USTATUS result,
+                 size_t size)
+{
+    out << "# uefitool_snapshot v1\n# size " << hex(size) << "\n## tree\n";
+    for (int i = 0; i < model.rowCount(); i++)
+        dumpItem(out, model, model.index(i, 0));
+
+    out << "## messages\n";
+    std::vector<std::pair<UString, UModelIndex> > messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        out << '[' << path(messages[i].second) << "] " << esc(str(messages[i].first)) << '\n';
+
+    out << "## fit\n";
+    std::vector<std::pair<std::vector<UString>, UModelIndex> > fit = parser.getFitTable();
+    for (size_t i = 0; i < fit.size(); i++) {
+        out << '[' << path(fit[i].second) << ']';
+        for (size_t j = 0; j < fit[i].first.size(); j++)
+            out << " | " << esc(str(fit[i].first[j]));
+        out << '\n';
+    }
+
+    out << "## security\n";
+    lines(out, "| ", str(parser.getSecurityInfo()));
+
+    out << "## addresses\naddressDiff=" << hex(parser.getAddressDiff()) << '\n';
+    std::vector<std::pair<UModelIndex, UINT64> > diffs = parser.getIndexesAddressDiffs();
+    for (size_t i = 0; i < diffs.size(); i++)
+        out << '[' << path(diffs[i].first) << "] " << hex(diffs[i].second) << '\n';
+
+    out << "## result\nparse=" << result << " (" << esc(str(errorCodeToUString(result))) << ")\n";
+}
+
+int main(int argc, char* argv[])
+{
+    std::string imagePath, outPath, guidsPath;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-o") && i + 1 < argc)
+            outPath = argv[++i];
+        else if (!strcmp(argv[i], "--guids") && i + 1 < argc)
+            guidsPath = argv[++i];
+        else if (argv[i][0] != '-' && imagePath.empty())
+            imagePath = argv[i];
+        else {
+            imagePath.clear();
+            break;
+        }
+    }
+    if (imagePath.empty()) {
+        std::cerr << "Usage: uefitool_snapshot [--guids guids.csv] [-o output.txt] image" << std::endl;
+        return 2;
+    }
+
+    // Without --guids the database stays empty, so guids.csv updates don't change snapshots
+    if (!guidsPath.empty())
+        initGuidDatabase(UString(guidsPath.c_str()));
+
+    std::ifstream in(imagePath.c_str(), std::ios::binary);
+    if (!in) {
+        std::cerr << "Can't open " << imagePath << std::endl;
+        return 2;
+    }
+    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (bytes.size() > (size_t)INT32_MAX) {
+        std::cerr << "Image too large: " << imagePath << std::endl;
+        return 2;
+    }
+
+    TreeModel model;
+    FfsParser parser(&model);
+    USTATUS result = parser.parse(UByteArray(bytes.data(), (int32_t)bytes.size()));
+
+    std::ostringstream out;
+    dump(out, model, parser, result, bytes.size());
+    if (outPath.empty()) {
+        std::cout << out.str();
+        return 0;
+    }
+    std::ofstream f(outPath.c_str(), std::ios::binary | std::ios::trunc);
+    f << out.str();
+    if (!f) {
+        std::cerr << "Can't write " << outPath << std::endl;
+        return 2;
+    }
+    return 0;
+}
