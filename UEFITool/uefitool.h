@@ -71,6 +71,7 @@ public:
     void setProgramPath(QString path) { currentProgramPath = path; }
 
     void readSettings();
+    void readWindowSettings();
     
 private slots:
     void init();
