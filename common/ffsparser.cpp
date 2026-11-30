@@ -1951,11 +1951,6 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
     while (fileOffset < volumeBodySize) {
         UINT32 fileSize = getFileSize(volumeBody, fileOffset, ffsVersion, revision);
         
-        if (fileSize == 0) {
-            msg(usprintf("%s: file header parsing failed with invalid size", __FUNCTION__), index);
-            break; // Exit from parsing loop
-        }
-        
         // Check that we are at the empty space
         UByteArray header = volumeBody.mid(fileOffset, (int)std::min(sizeof(EFI_FFS_FILE_HEADER), (size_t)volumeBodySize - fileOffset));
         if (isUniformByte(header, emptyByte)) { // Empty space
@@ -2010,6 +2005,15 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
             break; // Exit from parsing loop
         }
         
+        // A size that can't even hold a file header means there is no file here, so the rest is non-UEFI data
+        if (fileSize < sizeof(EFI_FFS_FILE_HEADER)) {
+            msg(usprintf("%s: file header parsing failed with invalid size", __FUNCTION__), index);
+            if (!probe) {
+                parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
+            }
+            break; // Exit from parsing loop
+        }
+        
         // We aren't at the end of empty space
         // Check that the remaining space can still have a file in it
         if (volumeBodySize - fileOffset < sizeof(EFI_FFS_FILE_HEADER) // Remaining space is smaller than the smallest possible file
@@ -2027,6 +2031,12 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         USTATUS result = parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex, probe);
         if (result) {
             msg(usprintf("%s: file header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
+            // Keep the bytes of a file that failed to parse in the tree, and continue after it as before
+            if (!probe && !fileIndex.isValid()) {
+                fileIndex = model->addItem(volumeHeaderSize + fileOffset, Types::Padding, Subtypes::DataPadding,
+                                           UString("Non-UEFI data"), UString(), UString(), UByteArray(),
+                                           volumeBody.mid(fileOffset, fileSize), UByteArray(), Fixed, index);
+            }
         }
         
         // Move to next file
