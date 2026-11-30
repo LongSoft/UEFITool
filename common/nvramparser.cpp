@@ -905,8 +905,11 @@ not_fdc:
                     name = uFromLatin1(variable->name().c_str(), variable->name().size());
                 }
                 
-                if (variable->len_name() == 3 && variable->name() == "EOF") {
-                    header = volumeBody.mid(storeOffset + entryOffset, 4);
+                // The parser reads no data length after a name that reads as "EOF", whatever its length is,
+                // so len_data() isn't set then
+                if (variable->_is_null_len_data()) {
+                    header = volumeBody.mid(storeOffset + entryOffset,
+                                            sizeof(UINT8) + (UINT32)variable->len_name());
                     body.clear();
                 }
                 else {
