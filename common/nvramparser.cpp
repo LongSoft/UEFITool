@@ -62,6 +62,8 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
         }
     }
     
+    // End of the last entry added to the tree, Kaitai instances are lazy and can fail after that
+    UINT32 parsedSize = 0;
     try {
         const UINT32 localOffset = model->headerSize(index);
         umemstream is(nvar.constData(), nvar.size());
@@ -291,6 +293,7 @@ processing_done:
 
             // Add tree item
             UModelIndex varIndex = model->addItem(localOffset + entry->offset(), Types::NvarEntry, subtype, name, text, info, header, body, tail, Fixed, index);
+            parsedSize = (UINT32)entry->offset() + model->fullSize(varIndex);
             currentEntryIndex++;
 
             // Set parsing data
@@ -305,6 +308,13 @@ processing_done:
     catch (...) {
         if (!probe)
             msg(usprintf("%s: unable to parse AMI NVAR storage", __FUNCTION__), index);
+        // Entries added before the failure stay, the rest of the store becomes padding
+        if (parsedSize > 0 && parsedSize < (UINT32)nvar.size()) {
+            UByteArray padding = nvar.mid(parsedSize);
+            model->addItem(model->headerSize(index) + parsedSize, Types::Padding, getPaddingType(padding),
+                           UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed,
+                           index);
+        }
         return U_INVALID_STORE;
     }
 
