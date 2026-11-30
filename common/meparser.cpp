@@ -357,7 +357,7 @@ make_partition_table_consistent:
             // Parse code partition contents
             if (type == Subtypes::CodeFptPartition && partition.size() >= (int) sizeof(UINT32) && readUnaligned((const UINT32*)partition.constData()) == CPD_SIGNATURE) {
                 UModelIndex cpdIndex;
-                ffsParser->parseCpdRegion(partition, partitions[i].ptEntry.Offset, partitionIndex, cpdIndex);
+                ffsParser->parseCpdRegion(partition, 0, partitionIndex, cpdIndex);
             }
         }
         else if (partitions[i].type == Types::Padding) {
