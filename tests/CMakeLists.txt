@@ -151,8 +151,14 @@ TARGET_LINK_LIBRARIES(uefitool_treecheck PRIVATE uefitool_common)
 ADD_EXECUTABLE(uefitool_seeds fuzz/seeds.cpp)
 TARGET_LINK_LIBRARIES(uefitool_seeds PRIVATE uefitool_common)
 
+# doctest unit tests for the shared low-level code, built and run on both backends
+ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp unit/ustring_tests.cpp
+               unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp)
+TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
+
 # Corpus snapshot check; needs UEFITOOL_CORPUS (images/, snapshots/<backend>/) at configure time
 ENABLE_TESTING()
+ADD_TEST(NAME unit_${UEFITOOL_BACKEND} COMMAND uefitool_unit_tests)
 FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)
 IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
   FOREACH(KIND snapshot treecheck)
