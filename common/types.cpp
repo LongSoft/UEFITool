@@ -278,7 +278,7 @@ UString hashTypeToUString(const UINT16 algorithm_id)
     return usprintf("Unknown %04Xh", algorithm_id);
 }
 
-UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID & guid)
+UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
 {
     const UByteArray baGuid((const char*)&guid, sizeof(EFI_GUID));
     if (baGuid == INSYDE_FLASH_MAP_REGION_AUX_FV_GUID)           return UString("Aux Firmware Volume");

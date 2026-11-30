@@ -88,7 +88,7 @@ void initGuidDatabase(const UString & path, UINT32* numEntries)
         *numEntries = (UINT32)gLocalGuidDatabase.size();
 }
 
-UString guidDatabaseLookup(const EFI_GUID & guid)
+UString guidDatabaseLookup(const EFI_GUID guid)
 {
     return gLocalGuidDatabase[guid];
 }
@@ -101,7 +101,7 @@ void initGuidDatabase(const UString & path, UINT32* numEntries)
         *numEntries = 0;
 }
 
-UString guidDatabaseLookup(const EFI_GUID & guid)
+UString guidDatabaseLookup(const EFI_GUID guid)
 {
     U_UNUSED_PARAMETER(guid);
     return UString();
