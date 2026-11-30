@@ -326,6 +326,17 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
     // Iterate over all bytes inside the volume body, trying to parse every next byte offset by one of the known parsers
     UByteArray outerPadding;
     UINT32 previousStoreEndOffset = 0;
+    // Adds the bytes no parser claimed as padding, and starts the next padding at the candidate's offset,
+    // so a candidate that fails to parse later can't produce overlapping padding items
+    auto flushOuterPadding = [&](const UINT32 candidateOffset) {
+        if (!outerPadding.isEmpty()) {
+            model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding),
+                           UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(),
+                           Fixed, index);
+            outerPadding.clear();
+        }
+        previousStoreEndOffset = candidateOffset;
+    };
     for (UINT32 storeOffset = 0;
          storeOffset < volumeBodySize;
          storeOffset++) {
@@ -375,10 +386,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
 
             // VSS store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
 
             // Construct header and body
             header = vss.left(parsed.len_vss_store_header());
@@ -567,10 +575,7 @@ not_vss:
             
             // VSS2 store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
 
             // Construct header and body
             header = vss2.left(parsed.len_vss2_store_header());
@@ -757,10 +762,7 @@ not_vss2:
             
             // FTW store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct body
             body = volumeBody.mid(storeOffset + header.size(), (UINT32)storeSize - header.size());
@@ -801,10 +803,7 @@ not_ftw:
             
             // Insyde FDC store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(INSYDE_FDC_STORE_HEADER));
@@ -847,10 +846,7 @@ not_fdc:
             
             // Apple SysF/Diag store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(APPLE_SYSF_STORE_HEADER));
@@ -948,10 +944,7 @@ not_sysf:
             
             // Phoenix FlashMap store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(PHOENIX_FLASH_MAP_HEADER));
@@ -1030,10 +1023,7 @@ not_flm:
             
             // Phoenix EVSA store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(EVSA_STORE_ENTRY));
@@ -1232,10 +1222,7 @@ not_flm:
             
             // CMDB store at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct header and body
             header = volumeBody.mid(storeOffset, storeHeader->TotalSize);
@@ -1276,10 +1263,7 @@ not_cmdb:
             
             // SLIC PubKey at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct header
             header = volumeBody.mid(storeOffset, storeSize);
@@ -1332,10 +1316,7 @@ not_pubkey:
             
             // SLIC marker at current offset parsed correctly
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Construct header
             header = volumeBody.mid(storeOffset, storeSize);
@@ -1389,10 +1370,7 @@ not_marker:
             
             // All checks passed, microcode found
             // Check if we need to add a padding before it
-            if (!outerPadding.isEmpty()) {
-                model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-                outerPadding.clear();
-            }
+            flushOuterPadding(storeOffset);
             
             // Parse microcode header
             UByteArray ucode = volumeBody.mid(storeOffset);
@@ -1422,6 +1400,8 @@ not_ucode:
             }
             
             // All checks passed, volume found
+            // Check if we need to add a padding before it
+            flushOuterPadding(storeOffset);
             UByteArray volume = volumeBody.mid(storeOffset);
             UModelIndex volumeIndex;
             if (U_SUCCESS != ffsParser->parseVolumeHeader(volume, localOffset + storeOffset, index, volumeIndex)) {
