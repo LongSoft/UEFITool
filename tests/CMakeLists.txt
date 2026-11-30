@@ -190,11 +190,13 @@ IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
   ENDFOREACH()
   # Model consistency for views, on the corpus and on the former fuzzer findings
   IF(TARGET uefitool_modeltest)
-    FOREACH(SET_NAME corpus fuzzregress)
+    FOREACH(SET_NAME corpus fuzzregress crafted)
       IF(SET_NAME STREQUAL corpus)
         SET(SET_DIR $ENV{UEFITOOL_CORPUS})
-      ELSE()
+      ELSEIF(SET_NAME STREQUAL fuzzregress)
         SET(SET_DIR $ENV{UEFITOOL_CORPUS}/fuzz-regressions)
+      ELSE()
+        SET(SET_DIR $ENV{UEFITOOL_CORPUS}/crafted)
       ENDIF()
       IF(EXISTS ${SET_DIR}/images)
         ADD_TEST(NAME modeltest_${SET_NAME}
@@ -204,6 +206,15 @@ IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
         SET_TESTS_PROPERTIES(modeltest_${SET_NAME} PROPERTIES TIMEOUT 3600)
       ENDIF()
     ENDFOREACH()
+  ENDIF()
+  # Crafted images for bugs the corpus doesn't reach, with full tree snapshots
+  SET(CRAFTED $ENV{UEFITOOL_CORPUS}/crafted)
+  IF(EXISTS ${CRAFTED}/images)
+    ADD_TEST(NAME crafted_${UEFITOOL_BACKEND}
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+              --tool $<TARGET_FILE:uefitool_snapshot> --corpus ${CRAFTED} --backend ${UEFITOOL_BACKEND}
+              --timeout 300 --work ${CMAKE_CURRENT_BINARY_DIR}/crafted-work)
+    SET_TESTS_PROPERTIES(crafted_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600)
   ENDIF()
   # Former fuzzer findings must stay free of invariant violations, crashes and hangs
   SET(REGRESSIONS $ENV{UEFITOOL_CORPUS}/fuzz-regressions)
