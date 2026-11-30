@@ -1731,7 +1731,8 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UINT32 l
             break;
         }
         else if (readUnaligned(currentPos) == EFI_FV_SIGNATURE) {
-            if (offset < EFI_FV_SIGNATURE_OFFSET)
+            // The signature is inside the header, so the volume must not start before the search start
+            if (offset < localOffset + EFI_FV_SIGNATURE_OFFSET)
                 continue;
 
             // Prevent OOB access
