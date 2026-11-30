@@ -145,3 +145,27 @@ UString uFromUcs2(const char* str, size_t max_len)
     return UString(utf8.data(), (int)utf8.size());
 #endif
 }
+
+UString uFromLatin1(const char* str, size_t max_len)
+{
+    size_t len = 0;
+    while (len < max_len && str[len])
+        len++;
+#if defined(QT_CORE_LIB)
+    return QString::fromLatin1(str, (int)len);
+#else
+    // Non-Qt strings hold UTF-8, so bytes above 7Fh take two bytes there
+    std::string utf8;
+    for (size_t i = 0; i < len; i++) {
+        const uint8_t c = (uint8_t)str[i];
+        if (c < 0x80) {
+            utf8 += (char)c;
+        }
+        else {
+            utf8 += (char)(0xC0 | (c >> 6));
+            utf8 += (char)(0x80 | (c & 0x3F));
+        }
+    }
+    return UString(utf8.data(), (int)utf8.size());
+#endif
+}

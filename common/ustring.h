@@ -35,5 +35,7 @@ UString usprintf(const char* fmt, ...) ATTRIBUTE_FORMAT_(printf, 1, 2);
 UString urepeated(char c, int len);
 // Decodes UCS-2 LE from at most max_len bytes, UCS-2 strings in images aren't always NUL-terminated
 UString uFromUcs2(const char* str, size_t max_len);
+// Decodes an 8-bit string from an image as Latin-1, up to a NUL character or max_len bytes
+UString uFromLatin1(const char* str, size_t max_len);
 
 #endif // USTRING_H

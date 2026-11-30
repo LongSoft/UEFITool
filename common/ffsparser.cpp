@@ -5312,7 +5312,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         UByteArray entry((const char*)cpdEntry, sizeof(CPD_ENTRY));
         
         // Get info
-        name = usprintf("%.12s", cpdEntry->EntryName);
+        name = uFromLatin1((const char*)cpdEntry->EntryName, sizeof(cpdEntry->EntryName));
         info = usprintf("Entry offset: %Xh\nEntry length: %Xh\nHuffman compressed: ",
                         cpdEntry->Offset.Offset,
                         cpdEntry->Length)
@@ -5356,7 +5356,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     // 2. Metadata entries
     UINT32 i = 1; // manifest is index 0, .met partitions start at index 1
     while (i < partitions.size()) {
-        name = usprintf("%.12s", partitions[i].ptEntry.EntryName);
+        name = uFromLatin1((const char*)partitions[i].ptEntry.EntryName,
+                           sizeof(partitions[i].ptEntry.EntryName));
         
         // Check if the current entry is metadata entry
         if (!name.endsWith(".met")) {
@@ -5393,7 +5394,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         bool found = false;
         UINT32 j = 1;
         while (j < partitions.size()) {
-            UString namej = usprintf("%.12s", partitions[j].ptEntry.EntryName);
+            UString namej = uFromLatin1((const char*)partitions[j].ptEntry.EntryName,
+                                        sizeof(partitions[j].ptEntry.EntryName));
             
             if (name == namej) {
                 found = true;
@@ -5516,7 +5518,8 @@ make_partition_table_consistent:
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
             
             // Get info
-            name = usprintf("%.12s", partitions[i].ptEntry.EntryName);
+            name = uFromLatin1((const char*)partitions[i].ptEntry.EntryName,
+                               sizeof(partitions[i].ptEntry.EntryName));
             
             // It's a manifest
             if (name.endsWith(".man")) {
@@ -5638,11 +5641,10 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 if (header.size() >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO)) {
                     const CPD_EXT_SIGNED_PACKAGE_INFO* infoHeader = (const CPD_EXT_SIGNED_PACKAGE_INFO*)header.constData();
 
-                    info = usprintf("Type: %Xh\n"
-                                    "Package name: %.4s\nVersion control number: %Xh\nSecurity version number: %Xh\n"
+                    info = usprintf("Type: %Xh\nPackage name: ", infoHeader->ExtensionType)
+                        + uFromLatin1((const char*)infoHeader->PackageName, sizeof(infoHeader->PackageName))
+                        + usprintf("\nVersion control number: %Xh\nSecurity version number: %Xh\n"
                                     "Usage bitmap: %02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X",
-                                    infoHeader->ExtensionType,
-                                    infoHeader->PackageName,
                                     infoHeader->Vcn,
                                     infoHeader->Svn,
                                     infoHeader->UsageBitmap[0],  infoHeader->UsageBitmap[1],  infoHeader->UsageBitmap[2],  infoHeader->UsageBitmap[3],
@@ -5677,11 +5679,10 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 UByteArray hash((const char*)&attrHeader->CompletePartitionHash, hashSize);
                 std::reverse(hash.begin(), hash.end());
                 
-                info = usprintf("Type: %Xh\n"
-                                "Partition name: %.4s\nPartition length: %Xh\nPartition version major: %Xh\nPartition version minor: %Xh\n"
+                info = usprintf("Type: %Xh\nPartition name: ", attrHeader->ExtensionType)
+                + uFromLatin1((const char*)attrHeader->PartitionName, sizeof(attrHeader->PartitionName))
+                + usprintf("\nPartition length: %Xh\nPartition version major: %Xh\nPartition version minor: %Xh\n"
                                 "Data format version: %Xh\nInstance ID: %Xh\nHash algorithm: %Xh\nHash size: %Xh\nAction on update: %Xh",
-                                attrHeader->ExtensionType,
-                                attrHeader->PartitionName,
                                 attrHeader->CompletePartitionLength,
                                 attrHeader->PartitionVersionMajor, attrHeader->PartitionVersionMinor,
                                 attrHeader->DataFormatVersion,
@@ -5775,7 +5776,7 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
         const CPD_EXT_SIGNED_PACKAGE_INFO_MODULE* moduleHeader = (const CPD_EXT_SIGNED_PACKAGE_INFO_MODULE*)(body.constData() + offset);
         if (bodySize - offset >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO_MODULE) + moduleHeader->HashSize) {
             UByteArray mdl((const char*)moduleHeader, CpdExtSignedPkgMetadataHashOffset + moduleHeader->HashSize);
-            UString name = usprintf("%.12s", moduleHeader->Name);
+            UString name = uFromLatin1((const char*)moduleHeader->Name, sizeof(moduleHeader->Name));
             
             // This hash is stored reversed
             // Need to reverse it back to normal
