@@ -33,7 +33,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 UString usprintf(const char* fmt, ...) ATTRIBUTE_FORMAT_(printf, 1, 2);
 UString urepeated(char c, int len);
-// Decodes at most max_len bytes, UCS-2 strings in images aren't always NUL-terminated
+// Decodes UCS-2 LE from at most max_len bytes, UCS-2 strings in images aren't always NUL-terminated
 UString uFromUcs2(const char* str, size_t max_len);
 
 #endif // USTRING_H

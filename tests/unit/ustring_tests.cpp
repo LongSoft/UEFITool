@@ -24,3 +24,16 @@ TEST_CASE("uFromUcs2 stops at a NUL character or at the end of the field")
     const char t[] = { 'a', 0, 0, 0, 'b', 0 };
     CHECK(str(uFromUcs2(t, sizeof(t))) == "a");
 }
+
+TEST_CASE("uFromUcs2 decodes UCS-2 characters outside of ASCII the same way on both backends")
+{
+    const char latin[] = { (char)0xC0, 0, 'M', 0 };                         // U+00C0
+    CHECK(str(uFromUcs2(latin, sizeof(latin))) == "\xC3\x80M");
+    const char zeroLow[] = { 0, 1, 'A', 0 };                                // U+0100 has a zero low byte
+    CHECK(str(uFromUcs2(zeroLow, sizeof(zeroLow))) == "\xC4\x80" "A");
+    const char cjk[] = { 0x2D, 0x4E };                                      // U+4E2D
+    CHECK(str(uFromUcs2(cjk, sizeof(cjk))) == "\xE4\xB8\xAD");
+    // UCS-2 has no surrogate pairs, so a UTF-16 pair is two invalid characters
+    const char pair[] = { 0x3D, (char)0xD8, 0x00, (char)0xDE, 'A', 0 };
+    CHECK(str(uFromUcs2(pair, sizeof(pair))) == "\xEF\xBF\xBD\xEF\xBF\xBD" "A");
+}
