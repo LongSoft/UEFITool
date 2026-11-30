@@ -5641,6 +5641,8 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
     }
     
     UByteArray body = model->body(index);
+    // Child offsets are relative to the start of this item, so they include its header
+    const UINT32 headerSize = model->headerSize(index);
     UINT32 offset = 0;
     UINT32 bodySize = (UINT32)body.size();
     while (offset < bodySize && bodySize - offset >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO_MODULE)) {
@@ -5660,7 +5662,8 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
                                     moduleHeader->HashSize, moduleHeader->HashSize,
                                     moduleHeader->MetadataSize, moduleHeader->MetadataSize) + UString(hash.toHex().constData());
             // Add tree item
-            model->addItem(offset, Types::CpdSpiEntry, 0, name, UString(), info, UByteArray(), mdl, UByteArray(), Fixed, index);
+            model->addItem(headerSize + offset, Types::CpdSpiEntry, 0, name, UString(), info, UByteArray(), mdl,
+                           UByteArray(), Fixed, index);
             offset += mdl.size();
         }
         else break;
@@ -5674,7 +5677,8 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
         UString name = UString("Padding");
         
         // Add tree item
-        model->addItem(offset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+        model->addItem(headerSize + offset, Types::Padding, getPaddingType(padding), name, UString(), UString(),
+                       UByteArray(), padding, UByteArray(), Fixed, index);
     }
     
     return U_SUCCESS;
