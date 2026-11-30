@@ -5121,19 +5121,14 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         }
     }
     
-    // Check for empty set of partitions
+make_partition_table_consistent:
+    // Without any valid partition, the rest of the region after the partition table becomes a single padding
     if (partitions.empty()) {
-        // Add a single padding partition in this case
         BPDT_PARTITION_INFO padding = {};
-        padding.ptEntry.Offset = offset;
-        padding.ptEntry.Size = (UINT32)(region.size() - padding.ptEntry.Offset);
+        padding.ptEntry.Offset = ptSize;
+        padding.ptEntry.Size = ptSize < regionSize ? regionSize - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
-    }
-    
-make_partition_table_consistent:
-    if (partitions.empty()) {
-        return U_INVALID_ME_PARTITION_TABLE;
     }
     // Sort partitions by offset
     std::sort(partitions.begin(), partitions.end());
@@ -5454,8 +5449,13 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     }
     
 make_partition_table_consistent:
+    // Without any valid partition, the rest of the region after the partition table becomes a single padding
     if (partitions.empty()) {
-        return U_INVALID_ME_PARTITION_TABLE;
+        CPD_PARTITION_INFO padding = {};
+        padding.ptEntry.Offset.Offset = ptSize;
+        padding.ptEntry.Length = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
+        padding.type = Types::Padding;
+        partitions.push_back(padding);
     }
     // Sort partitions by offset
     std::sort(partitions.begin(), partitions.end());

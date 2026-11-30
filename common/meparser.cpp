@@ -255,19 +255,14 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             partitions.push_back(partition);
         }
     }
-    // Check for empty set of partitions
+make_partition_table_consistent:
+    // Without any valid partition, the rest of the region after the partition table becomes a single padding
     if (partitions.empty()) {
-        // Add a single padding partition in this case
         FPT_PARTITION_INFO padding = {};
-        padding.ptEntry.Offset = offset;
-        padding.ptEntry.Size = (UINT32)(region.size() - padding.ptEntry.Offset);
+        padding.ptEntry.Offset = ptSize;
+        padding.ptEntry.Size = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
-    }
-    
-make_partition_table_consistent:
-    if (partitions.empty()) {
-        return U_INVALID_ME_PARTITION_TABLE;
     }
     // Sort partitions by offset
     std::sort(partitions.begin(), partitions.end());
@@ -445,8 +440,13 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
     }
     
 make_partition_table_consistent:
+    // Without any valid partition, the rest of the region after the partition table becomes a single padding
     if (partitions.empty()) {
-        return U_INVALID_ME_PARTITION_TABLE;
+        IFWI_PARTITION_INFO padding = {};
+        padding.ptEntry.Offset = ptSize;
+        padding.ptEntry.Size = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
+        padding.type = Types::Padding;
+        partitions.push_back(padding);
     }
     // Sort partitions by offset
     std::sort(partitions.begin(), partitions.end());
@@ -627,8 +627,13 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     }
     
 make_partition_table_consistent:
+    // Without any valid partition, the rest of the region after the partition table becomes a single padding
     if (partitions.empty()) {
-        return U_INVALID_ME_PARTITION_TABLE;
+        IFWI_PARTITION_INFO padding = {};
+        padding.ptEntry.Offset = ptSize;
+        padding.ptEntry.Size = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
+        padding.type = Types::Padding;
+        partitions.push_back(padding);
     }
     // Sort partitions by offset
     std::sort(partitions.begin(), partitions.end());
