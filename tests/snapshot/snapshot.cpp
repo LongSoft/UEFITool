@@ -211,7 +211,7 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
         out << " | " << esc(str(model.text(index)));
     out << '\n';
 
-    // Base is only valid for items physically present in the image (#469)
+    // Base is only valid for items physically present in the image, not for children of compressed ones
     const UModelIndex parent = index.parent();
     const bool hasBase = !model.compressed(index) || (parent.isValid() && !model.compressed(parent));
     out << "  offset=" << hex(model.offset(index)) << " base=" << (hasBase ? hex(model.base(index)) : "-")
