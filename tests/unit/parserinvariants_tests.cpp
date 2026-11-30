@@ -1,0 +1,76 @@
+/* parserinvariants_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Hand-built trees with one known defect each, so every rule is shown to fire on its own.
+ */
+
+#include <vector>
+
+#include "unit_tests.h"
+#include "../../common/parserinvariants.h"
+#include "../../common/treemodel.h"
+#include "../../common/types.h"
+
+static UByteArray image()
+{
+    UByteArray bytes;
+    for (char c = 0; c < 16; c++)
+        bytes += c;
+    return bytes;
+}
+
+static UModelIndex add(TreeModel & model, UINT32 offset, const UByteArray & body, const UModelIndex & parent)
+{
+    const UINT8 type = parent.isValid() ? (UINT8)Types::Padding : (UINT8)Types::Image;
+    return model.addItem(offset, type, 0, UString("item"), UString(), UString(), UByteArray(), body, UByteArray(),
+                         Fixed, parent);
+}
+
+// A root over the whole image with two children, the second one at the given offset with the given body
+static std::vector<std::string> rules(UINT32 rootOffset, const UByteArray & rootBody,
+                                      UINT32 offset2, const UByteArray & body2)
+{
+    TreeModel model;
+    const UModelIndex root = add(model, rootOffset, rootBody, UModelIndex());
+    add(model, 0, image().left(8), root);
+    add(model, offset2, body2, root);
+    std::vector<std::string> found;
+    const std::vector<InvariantViolation> violations = ParserInvariants(&model).verify(image());
+    for (size_t i = 0; i < violations.size(); i++)
+        found.push_back(str(violations[i].rule));
+    return found;
+}
+
+static std::vector<std::string> only(const char* rule)
+{
+    return std::vector<std::string>(1, rule);
+}
+
+TEST_CASE("A tree whose children tile the image has no violations")
+{
+    CHECK(rules(0, image(), 8, image().mid(8)).empty());
+}
+
+TEST_CASE("Each defect is reported by its own rule")
+{
+    UByteArray other = image().mid(8);
+    other[0] = 'X';
+    CHECK(rules(0, image(), 10, image().mid(10)) == only("R2-gap"));
+    CHECK(rules(0, image(), 6, image().mid(6)) == only("R2-overlap"));
+    CHECK(rules(0, image(), 8, other) == only("R2-data"));
+    CHECK(rules(0, image(), 8, image().mid(8) + ba("ab")) == only("R2-bounds"));
+    CHECK(rules(4, image(), 8, image().mid(8)) == only("R1-offset"));
+
+    UByteArray changed = image();
+    changed[15] = 'X';
+    const std::vector<std::string> found = rules(0, changed, 8, changed.mid(8));
+    CHECK(found == only("R1-data"));
+}
