@@ -11,6 +11,7 @@
 
  libFuzzer target: parses the input and aborts on the first violation of the invariants from
  common/parserinvariants.h, so libFuzzer saves every input that makes a parser break them.
+ It then builds the text report too, the code UEFIExtract runs on the same tree.
  */
 
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "../../common/ffsparser.h"
+#include "../../common/ffsreport.h"
 #include "../../common/parserinvariants.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
@@ -39,5 +41,8 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
                 (const char*)ParserInvariants::itemPath(v.index).toLocal8Bit(), (const char*)v.text.toLocal8Bit());
         abort();
     }
+
+    FfsReport report(&model);
+    (void)report.generate();
     return 0;
 }
