@@ -3379,8 +3379,11 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
         model->addInfo(index, usprintf("\nLZMA dictionary size: %Xh", dictionarySize));
     }
     
-    // Set compression data
-    if (algorithm != COMPRESSION_ALGORITHM_NONE) {
+    // Set compression data, an item without uncompressed data can't be a compression boundary
+    if (algorithm != COMPRESSION_ALGORITHM_NONE && decompressed.isEmpty()) {
+        msg(usprintf("%s: decompressed data is empty", __FUNCTION__), index);
+    }
+    else if (algorithm != COMPRESSION_ALGORITHM_NONE) {
         model->setUncompressedData(index, decompressed);
         model->setCompressed(index, true);
     }
@@ -3531,8 +3534,11 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     pdata.dictionarySize = dictionarySize;
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
     
-    // Set compression data
-    if (algorithm != COMPRESSION_ALGORITHM_NONE) {
+    // Set compression data, an item without uncompressed data can't be a compression boundary
+    if (algorithm != COMPRESSION_ALGORITHM_NONE && processed.isEmpty()) {
+        msg(usprintf("%s: decompressed data is empty", __FUNCTION__), index);
+    }
+    else if (algorithm != COMPRESSION_ALGORITHM_NONE) {
         model->setUncompressedData(index, processed);
         model->setCompressed(index, true);
     }
@@ -6909,7 +6915,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                         pspFilesList = pspFilesListSave;
                     } break;
                     case AMD_BIOS_BIN:
-                        if (compressed) {
+                        if (compressed && !binUncompressed.isEmpty()) {
                             model->setUncompressedData(childIndex, binUncompressed);
                             model->setCompressed(childIndex, true);
                             bin = binUncompressed;
