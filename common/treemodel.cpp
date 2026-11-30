@@ -217,7 +217,7 @@ UByteArray TreeModel::full(const UModelIndex& index) const
 UINT32 TreeModel::fullSize(const UModelIndex &index) const
 {
     if (!index.isValid())
-        return true;
+        return 0;
     TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
     return item->fullSize();
 }
@@ -241,7 +241,7 @@ bool TreeModel::hasEmptyHeader(const UModelIndex &index) const
 UINT32 TreeModel::headerSize(const UModelIndex &index) const
 {
     if (!index.isValid())
-        return true;
+        return 0;
     TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
     return item->headerSize();
 }
@@ -265,7 +265,7 @@ bool TreeModel::hasEmptyBody(const UModelIndex &index) const
 UINT32 TreeModel::bodySize(const UModelIndex &index) const
 {
     if (!index.isValid())
-        return true;
+        return 0;
     TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
     return item->bodySize();
 }
@@ -289,7 +289,7 @@ bool TreeModel::hasEmptyTail(const UModelIndex &index) const
 UINT32 TreeModel::tailSize(const UModelIndex &index) const
 {
     if (!index.isValid())
-        return true;
+        return 0;
     TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
     return item->tailSize();
 }
