@@ -124,6 +124,10 @@ IF(UEFITOOL_TESTS_SANITIZE)
   SET(SAN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
   TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
   TARGET_LINK_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
+  # The vendored LZMA SDK loads unaligned words on purpose on CPUs that allow it and has no switch to stop that
+  SET_SOURCE_FILES_PROPERTIES(${COMMON}/LZMA/SDK/C/Bra.c ${COMMON}/LZMA/SDK/C/Bra86.c
+                              ${COMMON}/LZMA/SDK/C/CpuArch.c ${COMMON}/LZMA/SDK/C/LzmaDec.c
+                              PROPERTIES COMPILE_OPTIONS -fno-sanitize=alignment)
 ENDIF()
 
 IF(UEFITOOL_TESTS_FUZZ)
