@@ -157,7 +157,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
                 // Search backwards for a previous entry with a link to this variable
                 UModelIndex prevEntryIndex;
                 if (currentEntryIndex > 0) {
-                    for (UINT32 i = currentEntryIndex - 1; i > 0; i--) {
+                    for (UINT32 i = currentEntryIndex; i-- > 0; ) {
                         const auto & previousEntry = parsed.entries()->at(i);
 
                         if (previousEntry == entry)
