@@ -1347,7 +1347,9 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
     }
 }
 
-void UEFITool::readSettings()
+// Restoring the dock layout a second time can make Qt use freed layout items it kept from the first one,
+// so the window geometry and state are restored only once, from startup(), and not with the other settings
+void UEFITool::readWindowSettings()
 {
     QSettings settings(this);
     restoreGeometry(settings.value("mainWindow/geometry").toByteArray());
@@ -1355,7 +1357,11 @@ void UEFITool::readSettings()
         // We need to reset the UI for state version transition here to prevent a possible crash
         resetDocks();
     }
-    
+}
+
+void UEFITool::readSettings()
+{
+    QSettings settings(this);
     ui->structureTreeView->setColumnWidth(0, settings.value("tree/columnWidth0", ui->structureTreeView->columnWidth(0)).toInt());
     ui->structureTreeView->setColumnWidth(1, settings.value("tree/columnWidth1", ui->structureTreeView->columnWidth(1)).toInt());
     ui->structureTreeView->setColumnWidth(2, settings.value("tree/columnWidth2", ui->structureTreeView->columnWidth(2)).toInt());

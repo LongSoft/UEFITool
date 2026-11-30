@@ -58,10 +58,10 @@ public:
 #if defined Q_OS_MACOS
         // Reverse the usual order of calls here to ensure that the window geometry is properly restored in macOS
         tool->show();
-        tool->readSettings();
+        tool->readWindowSettings();
 #else
         // Windows, Linux and everything else should work fine with the usual order
-        tool->readSettings();
+        tool->readWindowSettings();
         tool->show();
 #endif
         
