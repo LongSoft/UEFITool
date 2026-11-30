@@ -174,6 +174,16 @@ IF(Python3_FOUND AND DEFINED ENV{UEFITOOL_CORPUS})
     SET_TESTS_PROPERTIES(${KIND}_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600
       ENVIRONMENT "UEFITOOL_CORPUS=$ENV{UEFITOOL_CORPUS}")
   ENDFOREACH()
+  # Former fuzzer findings must stay free of invariant violations, crashes and hangs
+  SET(REGRESSIONS $ENV{UEFITOOL_CORPUS}/fuzz-regressions)
+  IF(EXISTS ${REGRESSIONS}/images)
+    ADD_TEST(NAME fuzzregress_${UEFITOOL_BACKEND}
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+              --tool $<TARGET_FILE:uefitool_treecheck> --corpus ${REGRESSIONS}
+              --backend treecheck-${UEFITOOL_BACKEND} --timeout 60
+              --work ${CMAKE_CURRENT_BINARY_DIR}/fuzzregress-work)
+    SET_TESTS_PROPERTIES(fuzzregress_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600)
+  ENDIF()
 ELSE()
   MESSAGE(STATUS "UEFITool tests: UEFITOOL_CORPUS is not set, corpus snapshot test disabled")
 ENDIF()
