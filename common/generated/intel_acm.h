@@ -30,7 +30,7 @@ private:
 
 public:
 
-    enum module_subtype_t {
+    enum module_subtype_t : uint16_t {
         MODULE_SUBTYPE_TXT = 0,
         MODULE_SUBTYPE_STARTUP = 1,
         MODULE_SUBTYPE_BOOT_GUARD = 3
