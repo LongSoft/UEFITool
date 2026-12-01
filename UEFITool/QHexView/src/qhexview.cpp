@@ -206,6 +206,14 @@ QHexCursor* QHexView::hexCursor() const {
 const QHexMetadata* QHexView::hexMetadata() const { return m_hexmetadata; }
 QHexOptions QHexView::options() const { return m_options; }
 
+QHexCharFormat QHexView::addressFormat() const {
+    return m_options.address_format;
+}
+
+QHexCharFormat QHexView::headerFormat() const {
+    return m_options.header_format;
+}
+
 void QHexView::setOptions(const QHexOptions& options) {
     auto oldlinelength = m_options.line_length;
     m_options = options;
@@ -566,6 +574,16 @@ void QHexView::setAddressWidth(unsigned int w) {
 
 void QHexView::setScrollSteps(int scrollsteps) {
     m_options.scroll_steps = scrollsteps;
+}
+
+void QHexView::setAddressFormat(const QHexCharFormat& cf) {
+    m_options.address_format = cf;
+    this->checkAndUpdate();
+}
+
+void QHexView::setHeaderFormat(const QHexCharFormat& cf) {
+    m_options.header_format = cf;
+    this->checkAndUpdate();
 }
 
 void QHexView::setReadOnly(bool r) { m_readonly = r; }
@@ -1039,9 +1057,15 @@ unsigned int QHexView::addressWidth() const {
 
 unsigned int QHexView::lineLength() const { return m_options.line_length; }
 
+bool QHexView::hasSelection() const {
+    return m_hexcursor && m_hexcursor->hasSelection();
+}
+
 bool QHexView::isModified() const {
     return m_hexdocument && m_hexdocument->isModified();
 }
+
+bool QHexView::isReadOnly() const { return m_readonly; }
 
 bool QHexView::canUndo() const {
     return m_hexdocument && m_hexdocument->canUndo();
