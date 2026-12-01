@@ -12,6 +12,7 @@
  
  */
 
+#include <algorithm>
 #include <map>
 
 #include "ffs.h"
@@ -255,83 +256,73 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             partitions.push_back(partition);
         }
     }
-make_partition_table_consistent:
+    // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
+    // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
+    // entries from taking quadratic time
+    std::stable_sort(partitions.begin(), partitions.end());
+    std::vector<FPT_PARTITION_INFO> consistent;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        FPT_PARTITION_INFO & partition = partitions[i];
+        
+        // Check intersection with the partition table header
+        if (partition.ptEntry.Offset < ptSize) {
+            msg(usprintf("%s: ME partition has intersection with ME partition table, skipped", __FUNCTION__),
+                partition.index);
+            continue;
+        }
+        
+        // Check that the partition is fully present in the image
+        if (partition.ptEntry.Offset > UINT_MAX - partition.ptEntry.Size
+            || (UINT32)partition.ptEntry.Offset + (UINT32)partition.ptEntry.Size > (UINT32)region.size()) {
+            if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
+                msg(usprintf("%s: FPT partition is located outside of the opened image, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+            msg(usprintf("%s: FPT partition can't fit into the region, truncated", __FUNCTION__), partition.index);
+            partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
+        }
+        
+        // Check for intersection with the previous partition
+        const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
+            : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
+        if (partition.ptEntry.Offset < previousPartitionEnd) {
+            // Check if the partition is located inside the previous one
+            if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
+                msg(usprintf("%s: FPT partition is located inside another FPT partition, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+            else {
+                msg(usprintf("%s: FPT partition intersects with previous one, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+        }
+        // Check for padding between the previous partition and this one
+        else if (partition.ptEntry.Offset > previousPartitionEnd) {
+            FPT_PARTITION_INFO padding = {};
+            padding.ptEntry.Offset = previousPartitionEnd;
+            padding.ptEntry.Size = partition.ptEntry.Offset - previousPartitionEnd;
+            padding.type = Types::Padding;
+            consistent.push_back(padding);
+        }
+        consistent.push_back(partition);
+    }
+    partitions.swap(consistent);
+    
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
+    FPT_PARTITION_INFO padding = {};
     if (partitions.empty()) {
-        FPT_PARTITION_INFO padding = {};
         padding.ptEntry.Offset = ptSize;
         padding.ptEntry.Size = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    // Sort partitions by offset
-    std::sort(partitions.begin(), partitions.end());
-    
-    // Check for intersections and paddings between partitions
-    FPT_PARTITION_INFO padding = {};
-    
-    // Check intersection with the partition table header
-    if (partitions.front().ptEntry.Offset < ptSize) {
-        msg(usprintf("%s: ME partition has intersection with ME partition table, skipped", __FUNCTION__),
-            partitions.front().index);
-        partitions.erase(partitions.begin());
-        goto make_partition_table_consistent;
-    }
-    // Check for padding between partition table and the first partition
-    else if (partitions.front().ptEntry.Offset > ptSize) {
-        padding.ptEntry.Offset = ptSize;
-        padding.ptEntry.Size = partitions.front().ptEntry.Offset - ptSize;
-        padding.type = Types::Padding;
-        partitions.insert(partitions.begin(), padding);
-    }
-    // Check for intersections/paddings between partitions
-    for (size_t i = 1; i < partitions.size(); i++) {
-        UINT32 previousPartitionEnd = partitions[i - 1].ptEntry.Offset + partitions[i - 1].ptEntry.Size;
-        // Check that current region is fully present in the image
-        if (partitions[i].ptEntry.Offset > UINT_MAX - partitions[i].ptEntry.Size ||
-            (UINT32)partitions[i].ptEntry.Offset + (UINT32)partitions[i].ptEntry.Size > (UINT32)region.size()) {
-            if ((UINT32)partitions[i].ptEntry.Offset >= (UINT32)region.size()) {
-                msg(usprintf("%s: FPT partition is located outside of the opened image, skipped", __FUNCTION__), partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: FPT partition can't fit into the region, truncated", __FUNCTION__), partitions[i].index);
-                partitions[i].ptEntry.Size = (UINT32)region.size() - (UINT32)partitions[i].ptEntry.Offset;
-            }
-        }
-        
-        // Check for intersection with previous partition
-        if (partitions[i].ptEntry.Offset < previousPartitionEnd) {
-            // Check if current partition is located inside previous one
-            if (partitions[i].ptEntry.Offset + partitions[i].ptEntry.Size <= previousPartitionEnd) {
-                msg(usprintf("%s: FPT partition is located inside another FPT partition, skipped", __FUNCTION__),
-                    partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: FPT partition intersects with previous one, skipped", __FUNCTION__),
-                    partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-        }
-        
-        // Check for padding between current and previous partitions
-        else if (partitions[i].ptEntry.Offset > previousPartitionEnd) {
-            padding.ptEntry.Offset = previousPartitionEnd;
-            padding.ptEntry.Size = partitions[i].ptEntry.Offset - previousPartitionEnd;
-            padding.type = Types::Padding;
-            std::vector<FPT_PARTITION_INFO>::iterator iter = partitions.begin();
-            std::advance(iter, i);
-            partitions.insert(iter, padding);
-        }
-    }
-    // Check for padding after the last region
+    // Check for padding after the last partition
     if ((UINT32)partitions.back().ptEntry.Offset + (UINT32)partitions.back().ptEntry.Size < (UINT32)region.size()) {
         padding.ptEntry.Offset = partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
-        padding.ptEntry.Size = (UINT32)(region.size() - padding.ptEntry.Offset);
+        padding.ptEntry.Size = (UINT32)region.size() - padding.ptEntry.Offset;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
@@ -439,80 +430,71 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         }
     }
     
-make_partition_table_consistent:
+    // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
+    // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
+    // entries from taking quadratic time
+    std::stable_sort(partitions.begin(), partitions.end());
+    std::vector<IFWI_PARTITION_INFO> consistent;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        IFWI_PARTITION_INFO & partition = partitions[i];
+        
+        // Check intersection with the partition table header
+        if (partition.ptEntry.Offset < ptSize) {
+            msg(usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__),
+                index);
+            continue;
+        }
+        
+        // Check that the partition is fully present in the image
+        if ((UINT32)partition.ptEntry.Offset + (UINT32)partition.ptEntry.Size > (UINT32)region.size()) {
+            if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
+                msg(usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__),
+                    index);
+                continue;
+            }
+            msg(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
+            partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
+        }
+        
+        // Check for intersection with the previous partition
+        const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
+            : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
+        if (partition.ptEntry.Offset < previousPartitionEnd) {
+            // Check if the partition is located inside the previous one
+            if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
+                msg(usprintf("%s: IFWI partition is located inside another IFWI partition, skipped", __FUNCTION__),
+                    index);
+                continue;
+            }
+            else {
+                msg(usprintf("%s: IFWI partition intersects with previous one, skipped", __FUNCTION__), index);
+                continue;
+            }
+        }
+        // Check for padding between the previous partition and this one
+        else if (partition.ptEntry.Offset > previousPartitionEnd) {
+            IFWI_PARTITION_INFO padding = {};
+            padding.ptEntry.Offset = previousPartitionEnd;
+            padding.ptEntry.Size = partition.ptEntry.Offset - previousPartitionEnd;
+            padding.type = Types::Padding;
+            consistent.push_back(padding);
+        }
+        consistent.push_back(partition);
+    }
+    partitions.swap(consistent);
+    
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
+    IFWI_PARTITION_INFO padding = {};
     if (partitions.empty()) {
-        IFWI_PARTITION_INFO padding = {};
         padding.ptEntry.Offset = ptSize;
         padding.ptEntry.Size = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    // Sort partitions by offset
-    std::sort(partitions.begin(), partitions.end());
-    
-    // Check for intersections and paddings between partitions
-    IFWI_PARTITION_INFO padding = {};
-    
-    // Check intersection with the partition table header
-    if (partitions.front().ptEntry.Offset < ptSize) {
-        msg(usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__), index);
-        partitions.erase(partitions.begin());
-        goto make_partition_table_consistent;
-    }
-    // Check for padding between partition table and the first partition
-    else if (partitions.front().ptEntry.Offset > ptSize) {
-        padding.ptEntry.Offset = ptSize;
-        padding.ptEntry.Size = partitions.front().ptEntry.Offset - ptSize;
-        padding.type = Types::Padding;
-        partitions.insert(partitions.begin(), padding);
-    }
-    // Check for intersections/paddings between partitions
-    for (size_t i = 1; i < partitions.size(); i++) {
-        UINT32 previousPartitionEnd = partitions[i - 1].ptEntry.Offset + partitions[i - 1].ptEntry.Size;
-        
-        // Check that current region is fully present in the image
-        if ((UINT32)partitions[i].ptEntry.Offset + (UINT32)partitions[i].ptEntry.Size > (UINT32)region.size()) {
-            if ((UINT32)partitions[i].ptEntry.Offset >= (UINT32)region.size()) {
-                msg(usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__), index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
-                partitions[i].ptEntry.Size = (UINT32)region.size() - (UINT32)partitions[i].ptEntry.Offset;
-            }
-        }
-        
-        // Check for intersection with previous partition
-        if (partitions[i].ptEntry.Offset < previousPartitionEnd) {
-            // Check if current partition is located inside previous one
-            if (partitions[i].ptEntry.Offset + partitions[i].ptEntry.Size <= previousPartitionEnd) {
-                msg(usprintf("%s: IFWI partition is located inside another IFWI partition, skipped", __FUNCTION__), index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: IFWI partition intersects with previous one, skipped", __FUNCTION__), index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-        }
-        
-        // Check for padding between current and previous partitions
-        else if (partitions[i].ptEntry.Offset > previousPartitionEnd) {
-            padding.ptEntry.Offset = previousPartitionEnd;
-            padding.ptEntry.Size = partitions[i].ptEntry.Offset - previousPartitionEnd;
-            padding.type = Types::Padding;
-            std::vector<IFWI_PARTITION_INFO>::iterator iter = partitions.begin();
-            std::advance(iter, i);
-            partitions.insert(iter, padding);
-        }
-    }
-    // Check for padding after the last region
+    // Check for padding after the last partition
     if ((UINT32)partitions.back().ptEntry.Offset + (UINT32)partitions.back().ptEntry.Size < (UINT32)region.size()) {
         padding.ptEntry.Offset = partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
-        padding.ptEntry.Size = (UINT32)(region.size() - padding.ptEntry.Offset);
+        padding.ptEntry.Size = (UINT32)region.size() - padding.ptEntry.Offset;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
@@ -626,81 +608,72 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         partitions.push_back(partition);
     }
     
-make_partition_table_consistent:
+    // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
+    // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
+    // entries from taking quadratic time
+    std::stable_sort(partitions.begin(), partitions.end());
+    std::vector<IFWI_PARTITION_INFO> consistent;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        IFWI_PARTITION_INFO & partition = partitions[i];
+        
+        // Check intersection with the partition table header
+        if (partition.ptEntry.Offset < ptSize) {
+            msg(usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__),
+                index);
+            continue;
+        }
+        
+        // Check that the partition is fully present in the image
+        if (partition.ptEntry.Offset > UINT_MAX - partition.ptEntry.Size
+            || (UINT32)partition.ptEntry.Offset + (UINT32)partition.ptEntry.Size > (UINT32)region.size()) {
+            if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
+                msg(usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__),
+                    index);
+                continue;
+            }
+            msg(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
+            partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
+        }
+        
+        // Check for intersection with the previous partition
+        const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
+            : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
+        if (partition.ptEntry.Offset < previousPartitionEnd) {
+            // Check if the partition is located inside the previous one
+            if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
+                msg(usprintf("%s: IFWI partition is located inside another IFWI partition, skipped", __FUNCTION__),
+                    index);
+                continue;
+            }
+            else {
+                msg(usprintf("%s: IFWI partition intersects with previous one, skipped", __FUNCTION__), index);
+                continue;
+            }
+        }
+        // Check for padding between the previous partition and this one
+        else if (partition.ptEntry.Offset > previousPartitionEnd) {
+            IFWI_PARTITION_INFO padding = {};
+            padding.ptEntry.Offset = previousPartitionEnd;
+            padding.ptEntry.Size = partition.ptEntry.Offset - previousPartitionEnd;
+            padding.type = Types::Padding;
+            consistent.push_back(padding);
+        }
+        consistent.push_back(partition);
+    }
+    partitions.swap(consistent);
+    
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
+    IFWI_PARTITION_INFO padding = {};
     if (partitions.empty()) {
-        IFWI_PARTITION_INFO padding = {};
         padding.ptEntry.Offset = ptSize;
         padding.ptEntry.Size = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    // Sort partitions by offset
-    std::sort(partitions.begin(), partitions.end());
-    
-    // Check for intersections and paddings between partitions
-    IFWI_PARTITION_INFO padding = {};
-    
-    // Check intersection with the partition table header
-    if (partitions.front().ptEntry.Offset < ptSize) {
-        msg(usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__), index);
-        partitions.erase(partitions.begin());
-        goto make_partition_table_consistent;
-    }
-    // Check for padding between partition table and the first partition
-    else if (partitions.front().ptEntry.Offset > ptSize) {
-        padding.ptEntry.Offset = ptSize;
-        padding.ptEntry.Size = partitions.front().ptEntry.Offset - ptSize;
-        padding.type = Types::Padding;
-        partitions.insert(partitions.begin(), padding);
-    }
-    // Check for intersections/paddings between partitions
-    for (size_t i = 1; i < partitions.size(); i++) {
-        UINT32 previousPartitionEnd = partitions[i - 1].ptEntry.Offset + partitions[i - 1].ptEntry.Size;
-        
-        // Check that current region is fully present in the image
-        if (partitions[i].ptEntry.Offset > UINT_MAX - partitions[i].ptEntry.Size ||
-            (UINT32)partitions[i].ptEntry.Offset + (UINT32)partitions[i].ptEntry.Size > (UINT32)region.size()) {
-            if ((UINT32)partitions[i].ptEntry.Offset >= (UINT32)region.size()) {
-                msg(usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__), index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
-                partitions[i].ptEntry.Size = (UINT32)region.size() - (UINT32)partitions[i].ptEntry.Offset;
-            }
-        }
-        
-        // Check for intersection with previous partition
-        if (partitions[i].ptEntry.Offset < previousPartitionEnd) {
-            // Check if current partition is located inside previous one
-            if (partitions[i].ptEntry.Offset + partitions[i].ptEntry.Size <= previousPartitionEnd) {
-                msg(usprintf("%s: IFWI partition is located inside another IFWI partition, skipped", __FUNCTION__), index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: IFWI partition intersects with previous one, skipped", __FUNCTION__), index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-        }
-        
-        // Check for padding between current and previous partitions
-        else if (partitions[i].ptEntry.Offset > previousPartitionEnd) {
-            padding.ptEntry.Offset = previousPartitionEnd;
-            padding.ptEntry.Size = partitions[i].ptEntry.Offset - previousPartitionEnd;
-            padding.type = Types::Padding;
-            std::vector<IFWI_PARTITION_INFO>::iterator iter = partitions.begin();
-            std::advance(iter, i);
-            partitions.insert(iter, padding);
-        }
-    }
-    // Check for padding after the last region
+    // Check for padding after the last partition
     if ((UINT32)partitions.back().ptEntry.Offset + (UINT32)partitions.back().ptEntry.Size < (UINT32)region.size()) {
         padding.ptEntry.Offset = partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
-        padding.ptEntry.Size = (UINT32)(region.size() - padding.ptEntry.Offset);
+        padding.ptEntry.Size = (UINT32)region.size() - padding.ptEntry.Offset;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
