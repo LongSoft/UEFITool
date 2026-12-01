@@ -683,18 +683,22 @@ UModelIndex TreeModel::findLastParentOfType(const UModelIndex& index, UINT8 type
 UModelIndex TreeModel::findByBase(const UINT32 base, const UModelIndex& parent) const
 {
     UModelIndex parentIndex = parent.isValid() ? parent : index(0,0);
+    // The base of a child is the base of its parent plus its offset, computing it from the root
+    // for every child made searches in wide trees quadratic
+    UINT32 parentBase = this->base(parentIndex);
     
 goDeeper:
     int n = rowCount(parentIndex);
     for (int i = 0; i < n; i++) {
         UModelIndex currentIndex = parentIndex.model()->index(i, 0, parentIndex);
         
-        UINT32 currentBase = this->base(currentIndex);
+        UINT32 currentBase = parentBase + offset(currentIndex);
         UINT32 fullSize = this->fullSize(currentIndex);
         if ((compressed(currentIndex) == false || (compressed(currentIndex) == true && compressed(currentIndex.parent()) == false)) // Base is meaningful only for true uncompressed items
             && currentBase <= base && base < currentBase + fullSize) { // Base must be in range [currentBase, currentBase + fullSize)
             // Found a better candidate
             parentIndex = currentIndex;
+            parentBase = currentBase;
             goto goDeeper;
         }
     }

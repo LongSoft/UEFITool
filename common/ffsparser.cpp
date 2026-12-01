@@ -5952,9 +5952,12 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
     UINT8 mode = CREATE_MODE_APPEND;
     UModelIndex insertIndex = containerIndex;
     TreeItem* parentItem = static_cast<TreeItem*>(containerIndex.internalPointer());
+    // The base of a child is the base of its container plus its offset, computing it from the root
+    // for every child made inserts into wide containers quadratic
+    const UINT32 containerBase = model->base(containerIndex);
     for (int i = 0; i < model->rowCount(containerIndex); i++) {
         UModelIndex current = model->index(i, 0, containerIndex);
-        const UINT32 currentBase = model->base(current);
+        const UINT32 currentBase = containerBase + model->offset(current);
         if ((UINT64)currentBase < (UINT64)imageBase + fullSize
             && (UINT64)imageBase < (UINT64)currentBase + model->fullSize(current)) {
             msg(usprintf("%s: ", __FUNCTION__) + name + usprintf(" at offset %Xh overlaps ", offset)
