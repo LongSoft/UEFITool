@@ -201,6 +201,12 @@ typedef struct VSCC_TABLE_ENTRY_ {
 #define AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE    0x50535032  // "2PSP"
 #define AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE     0x44484232  // "2BHD"
 
+// A PSP file with a 100h-byte header has this signature at 10h and its size in flash at 6Ch
+#define AMD_PSP_FILE_HEADER_SIGNATURE               0x31535024  // "$PS1"
+#define AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET        0x10
+#define AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET         0x6C
+#define AMD_PSP_FILE_HEADER_SIZE                    0x100
+
 #define AMD_EMBEDDED_FIRMWARE_OFFSET                0x20000
 
 typedef enum AMD_ADDR_MODE_ {
@@ -320,6 +326,7 @@ typedef enum AMD_BIOS_TYPE_ {
     AMD_BIOS_EARLY_VGA = 0x69,
     AMD_BIOS_MP2_CFG = 0x6a,
     AMD_BIOS_PSP_SHARED_MEM = 0x6b,
+    AMD_BIOS_NV_ST = 0x6d,
     AMD_BIOS_L2_PTR = 0x70,
 } AMD_BIOS_TYPE;
 
