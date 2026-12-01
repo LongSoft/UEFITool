@@ -931,8 +931,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 itemAltSize = prevItemAltSize;
     
     while (!result) {
-        // Padding between items
-        if (itemOffset > prevItemOffset + prevItemSize) {
+        // Padding between items, the size of the first item isn't checked yet and its end can wrap 32 bits
+        if ((UINT64)itemOffset > (UINT64)prevItemOffset + prevItemSize) {
             UINT32 paddingOffset = prevItemOffset + prevItemSize;
             UINT32 paddingSize = itemOffset - paddingOffset;
             UByteArray padding = data.mid(paddingOffset, paddingSize);
