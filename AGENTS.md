@@ -1,0 +1,74 @@
+# AGENTS.md
+
+Instructions for coding agents working on UEFITool (the `new_engine` branch and branches off it).
+
+## What this is
+
+UEFITool parses UEFI firmware images into a tree. The same engine drives three programs:
+- the Qt GUI (`UEFITool/`);
+- UEFIExtract (`UEFIExtract/`), which dumps the tree and writes reports;
+- UEFIFind (`UEFIFind/`), which searches the tree.
+
+The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or with its own replacements
+(`ubytearray.h`, `ustring.h` on bstrlib). Every change must work both ways.
+
+- **`ffsparser.cpp`:**
+  - images, capsules, Intel descriptors, volumes, files, sections and raw areas;
+  - BPDT, CPD and IFWI;
+  - the AMD PSP parser (`pspParse*`, `parseAMDImage`).
+- **Format parsers:** `meparser.cpp`, `nvramparser.cpp` (NVAR, VSS, EVSA, FTW, Phoenix, Insyde, Apple stores)
+  and `fitparser.cpp` (FIT, Boot Guard).
+- **Kaitai:** `common/ksy/*.ksy` are the sources of the Kaitai parsers in `common/generated/`. Regenerate
+  with `./kaitai_regenerate.sh` and never edit generated files by hand.
+- **Tree:** `treemodel.*` and `treeitem.*`.
+- **Tree contract:** `parserinvariants.*` checks it on every parsed image:
+  - items match their bytes in the image (base, offset and size);
+  - children lie in their parent's body, in offset order, and cover it without gaps;
+  - no two items overlap.
+
+  A violation is a parser bug.
+- **Not implemented yet:** image reconstruction (`ffsbuilder.*`, `ffsops.*`).
+
+## Building
+
+- **GUI and command-line tools:** `cmake -S . -B build && cmake --build build` (Qt 6), or qmake with
+  `UEFITool/uefitool.pro` (Qt 5 or Qt 6).
+- **UEFIExtract and UEFIFind alone:** `cmake UEFIExtract`, or `meson`.
+- **Tests:** a separate CMake project in `tests/`:
+  - unit tests (doctest);
+  - snapshot, treecheck and Qt model tests over a local firmware corpus;
+  - libFuzzer targets;
+  - options `UEFITOOL_TESTS_USE_QT`, `UEFITOOL_TESTS_SANITIZE`, `UEFITOOL_TESTS_FUZZ` and `UEFITOOL_CORPUS`.
+- **Corpus:** it holds vendor binaries, is not in this repository, and must never be committed or uploaded.
+
+## Rules for code
+
+- **C++11:** the code must keep building with MSVC v141_xp and Qt 5.6.3 for 32-bit Windows. Use no C++14
+  library calls, and do size and offset arithmetic on values from the image in 64 bits, because `size_t` is 32
+  bits there.
+- **Untrusted input:** every size, count and offset comes from an untrusted image. Check it against the data
+  before reading, and bound loops and recursion; nesting limits exist for this.
+- **Kaitai getters** return byte fields by value. Take a copy once instead of calling a getter per byte.
+- **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and explain why.
+- **Issue numbers:** don't put them in code.
+- **Image parsers:** Intel and AMD image parsers run on whole images and capsule bodies, never on the contents
+  of FFS files or sections. Treat both vendors alike.
+
+## Workflow
+
+The project skills in `.claude/skills/` hold the procedures, with Python scripts for every step:
+- `uefitool-harness`: build, check snapshots, review differences, record baselines, run the suites, commit.
+- `uefitool-fuzzing`: libFuzzer campaigns, triage, regression images.
+- `firmware-samples`: collecting and adding corpus images.
+
+A parser change is done when:
+- every snapshot difference it makes is intended and recorded;
+- no corpus image loses a volume or file;
+- the plain, Qt and sanitizer suites pass.
+
+Commits:
+- one per fix;
+- an imperative title, then a prose body explaining the failure, the input that shows it, and the new
+  behavior;
+- no AI attribution lines;
+- commit only when asked, and never push.
