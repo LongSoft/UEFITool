@@ -97,13 +97,15 @@ private:
     TreeItem *rootItem;
     bool markingEnabledFlag;
     bool markingDarkModeFlag;
+    TreeItem *insertionPoint;
 
 public:
     QVariant data(const UModelIndex &index, int role) const;
     Qt::ItemFlags flags(const UModelIndex &index) const;
     QVariant headerData(int section, Qt::Orientation orientation,
         int role = Qt::DisplayRole) const;
-    TreeModel(QObject *parent = 0) : QAbstractItemModel(parent), markingEnabledFlag(true), markingDarkModeFlag(false) {
+    TreeModel(QObject *parent = 0) : QAbstractItemModel(parent), markingEnabledFlag(true),
+        markingDarkModeFlag(false), insertionPoint(NULL) {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(), UByteArray(), true, false);
     }
 
@@ -116,6 +118,7 @@ private:
     TreeItem *rootItem;
     bool markingEnabledFlag;
     bool markingDarkModeFlag;
+    TreeItem *insertionPoint;
 
     void dataChanged(const UModelIndex &, const UModelIndex &) {}
     void layoutAboutToBeChanged() {}
@@ -127,7 +130,7 @@ public:
     UString data(const UModelIndex &index, int role) const;
     UString headerData(int section, int orientation, int role = 0) const;
 
-    TreeModel() : markingEnabledFlag(false), markingDarkModeFlag(false) {
+    TreeModel() : markingEnabledFlag(false), markingDarkModeFlag(false), insertionPoint(NULL) {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(), UByteArray(), true, false);
     }
 
@@ -219,6 +222,11 @@ public:
         const UByteArray & header, const UByteArray & body, const UByteArray & tail,
         const ItemFixedState fixed,
         const UModelIndex & parent = UModelIndex(), const UINT8 mode = CREATE_MODE_APPEND);
+
+    // While set, items appended to the parent of this item are inserted right before it instead,
+    // so an area can be parsed into the gap before an item that is already in the tree
+    void setInsertionPoint(const UModelIndex & before)
+        { insertionPoint = before.isValid() ? static_cast<TreeItem*>(before.internalPointer()) : NULL; }
 
     UModelIndex findParentOfType(const UModelIndex & index, UINT8 type) const;
     UModelIndex findLastParentOfType(const UModelIndex & index, UINT8 type) const;

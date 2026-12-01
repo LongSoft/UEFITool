@@ -877,17 +877,17 @@ USTATUS FfsParser::parseBiosRegion(const UByteArray & bios, const UINT32 localOf
     return parseRawArea(index);
 }
 
-USTATUS FfsParser::parseRawArea(const UModelIndex & index)
+USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize)
 {
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
     if (nestedTooDeep(index))
         return U_SUCCESS;
-    
-    // Get item data
-    UByteArray data = model->body(index);
-    UINT32 headerSize = model->headerSize(index);
+
+    // Get item data, items of a part of the body are at their offset from the start of the item as well
+    UByteArray data = model->body(index).mid(areaOffset, areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize);
+    UINT32 headerSize = model->headerSize(index) + areaOffset;
     
     // Obtain required information from parent volume, if it exists
     UINT8 emptyByte = 0xFF;
@@ -914,7 +914,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index)
     // Set base of protected regions to be the first volume
     if (model->type(index) == Types::Region
         && model->subtype(index) == Subtypes::BiosRegion) {
-        protectedRegionsBase = (UINT64)model->base(index) + prevItemOffset;
+        protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
     }
     
     // First item is not at the beginning of this raw area

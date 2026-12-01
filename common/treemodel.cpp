@@ -575,17 +575,28 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
                                const UString & name, const UString & text, const UString & info,
                                const UByteArray & header, const UByteArray & body, const UByteArray & tail,
                                const ItemFixedState fixed,
-                               const UModelIndex & parent, const UINT8 mode)
+                               const UModelIndex & parent, const UINT8 requestedMode)
 {
     TreeItem *item = 0;
     TreeItem *parentItem = 0;
     int parentColumn = 0;
-    
+    UINT8 mode = requestedMode;
+
     if (!parent.isValid())
         parentItem = rootItem;
     else
     {
-        if (mode == CREATE_MODE_BEFORE || mode == CREATE_MODE_AFTER) {
+        // Appending to the parent of the insertion point puts the item before it
+        if (mode == CREATE_MODE_APPEND && insertionPoint
+            && insertionPoint->parent() == static_cast<TreeItem*>(parent.internalPointer())) {
+            mode = CREATE_MODE_BEFORE;
+        }
+        if (mode == CREATE_MODE_BEFORE && requestedMode == CREATE_MODE_APPEND) {
+            item = insertionPoint;
+            parentItem = item->parent();
+            parentColumn = parent.column();
+        }
+        else if (mode == CREATE_MODE_BEFORE || mode == CREATE_MODE_AFTER) {
             item = static_cast<TreeItem*>(parent.internalPointer());
             parentItem = item->parent();
             parentColumn = parent.parent().column();
