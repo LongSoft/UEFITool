@@ -14,35 +14,13 @@
  It then builds the text report too, the code UEFIExtract runs on the same tree.
  */
 
-#include <cstdio>
-#include <cstdlib>
-#include <vector>
-
-#include "../../common/ffsparser.h"
-#include "../../common/ffsreport.h"
-#include "../../common/parserinvariants.h"
+#include "fuzz_common.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 {
     // Same limits as fuzzing/ffsparser_fuzzer.cpp
     if (size < 16 || size > 128 * 1024 * 1024)
         return 0;
-
-    const UByteArray image((const char*)data, (int32_t)size);
-    TreeModel model;
-    FfsParser parser(&model);
-    (void)parser.parse(image);
-
-    ParserInvariants invariants(&model);
-    const std::vector<InvariantViolation> violations = invariants.verify(image);
-    if (!violations.empty()) {
-        const InvariantViolation & v = violations[0];
-        fprintf(stderr, "PARSER INVARIANT VIOLATED: %s [%s] %s\n", (const char*)v.rule.toLocal8Bit(),
-                (const char*)ParserInvariants::itemPath(v.index).toLocal8Bit(), (const char*)v.text.toLocal8Bit());
-        abort();
-    }
-
-    FfsReport report(&model);
-    (void)report.generate();
+    parseAndCheck(UByteArray((const char*)data, (int32_t)size));
     return 0;
 }
