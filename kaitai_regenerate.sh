@@ -45,6 +45,11 @@ ${UFIND} common/generated ${UFINDOPT} \
  -regex '.*\.(h)' \
  -exec sed -i.bak '/^    enum structure_ids_t {/s/{/: uint64_t {/g' {} + || exit 1
 
+# Add uint16_t to enum module_subtype_t, so ACMs of unknown subtypes hold a valid enum value
+${UFIND} common/generated ${UFINDOPT} \
+ -regex '.*\.(h)' \
+ -exec sed -i.bak '/^    enum module_subtype_t {/s/{/: uint16_t {/g' {} + || exit 1
+
 # Suppress type downcast warning in ami_nvar.cpp
 ${UFIND} common/generated ${UFINDOPT} \
  -name 'ami_nvar.cpp' \
