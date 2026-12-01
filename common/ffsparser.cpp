@@ -172,9 +172,9 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
     
 USTATUS FfsParser::parseImage(const UByteArray& buffer, const UINT32 localOffset, const UModelIndex& parent, UModelIndex& index)
 {
-    // Try parsing as Intel image
+    // Try parsing as Intel image, once the image is in the tree its data can't be parsed as another image
     USTATUS result = parseIntelImage(buffer, localOffset, parent, index);
-    if (U_SUCCESS != result) {
+    if (U_SUCCESS != result && !index.isValid()) {
         result = parseGenericImage(buffer, localOffset, parent, index);
         
         // TODO: re-enable once AMD parser will be fixed to uphold the base-offset-size pre- and post-conditions
