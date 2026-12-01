@@ -59,6 +59,8 @@ public:
     QHexCursor* hexCursor() const;
     const QHexMetadata* hexMetadata() const;
     QHexOptions options() const;
+    QHexCharFormat addressFormat() const;
+    QHexCharFormat headerFormat() const;
     QColor getReadableColor(QColor c) const;
     QByteArray selectedBytes() const;
     QByteArray visibleBytes() const;
@@ -66,7 +68,9 @@ public:
     uchar getByte(qint64 offset) const;
     unsigned int addressWidth() const;
     unsigned int lineLength() const;
+    bool hasSelection() const;
     bool isModified() const;
+    bool isReadOnly() const;
     bool canUndo() const;
     bool canRedo() const;
     bool trackChanges() const;
@@ -140,6 +144,8 @@ public Q_SLOTS:
     void setLineLength(unsigned int l);
     void setGroupLength(unsigned int l);
     void setScrollSteps(int scrollsteps);
+    void setAddressFormat(const QHexCharFormat& cf);
+    void setHeaderFormat(const QHexCharFormat& cf);
     void setReadOnly(bool r);
     void setAutoWidth(bool r);
 
