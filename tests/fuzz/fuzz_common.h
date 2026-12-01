@@ -156,6 +156,19 @@ inline UByteArray fitVolume(const UByteArray & fit)
                   + file(EFI_FFS_VOLUME_TOP_FILE_GUID, EFI_FV_FILETYPE_RAW, vtfBody));
 }
 
+// A 256 KB AMD image with the input where the PSP looks for its embedded firmware structure. The first 4 bytes
+// of the input become its signature, and physical addresses from FFFE0000h on point into the input.
+const UINT32 AMD_IMAGE_SIZE = 0x40000;
+const UINT32 AMD_INPUT_MAX_SIZE = AMD_IMAGE_SIZE - AMD_EMBEDDED_FIRMWARE_OFFSET;
+
+inline UByteArray amdImage(const UByteArray & input)
+{
+    UByteArray image(AMD_IMAGE_SIZE, '\xFF');
+    putBytes(image, AMD_EMBEDDED_FIRMWARE_OFFSET, input.left(AMD_INPUT_MAX_SIZE));
+    put(image, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    return image;
+}
+
 } // namespace FuzzImage
 
 #endif // FUZZ_COMMON_H
