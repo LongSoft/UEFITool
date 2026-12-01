@@ -82,7 +82,8 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         
         const IFWI_16_LAYOUT_HEADER* ifwi16Header = (const IFWI_16_LAYOUT_HEADER*)meRegion.constData();
         // Check region size again
-        if (!parsing_done && regionSize < ifwi16Header->DataPartition.Offset + sizeof(UINT32)) {
+        // In 64 bits, an offset from the image plus 4 can wrap a 32-bit size_t
+        if (!parsing_done && (UINT64)regionSize < (UINT64)ifwi16Header->DataPartition.Offset + sizeof(UINT32)) {
             msg(usprintf("%s: ME region too small to fit IFWI 1.6 data partition", __FUNCTION__), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
@@ -108,7 +109,8 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         
         const IFWI_17_LAYOUT_HEADER* ifwi17Header = (const IFWI_17_LAYOUT_HEADER*)meRegion.constData();
         // Check region size agan
-        if (!parsing_done && regionSize < ifwi17Header->DataPartition.Offset + sizeof(UINT32)) {
+        // In 64 bits, an offset from the image plus 4 can wrap a 32-bit size_t
+        if (!parsing_done && (UINT64)regionSize < (UINT64)ifwi17Header->DataPartition.Offset + sizeof(UINT32)) {
             msg(usprintf("%s: ME region too small to fit IFWI 1.7 data partition", __FUNCTION__), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
@@ -272,8 +274,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         }
         
         // Check that the partition is fully present in the image
-        if (partition.ptEntry.Offset > UINT_MAX - partition.ptEntry.Size
-            || (UINT32)partition.ptEntry.Offset + (UINT32)partition.ptEntry.Size > (UINT32)region.size()) {
+        if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
                 msg(usprintf("%s: FPT partition is located outside of the opened image, skipped", __FUNCTION__),
                     partition.index);
@@ -446,7 +447,7 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         }
         
         // Check that the partition is fully present in the image
-        if ((UINT32)partition.ptEntry.Offset + (UINT32)partition.ptEntry.Size > (UINT32)region.size()) {
+        if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
                 msg(usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__),
                     index);
@@ -624,8 +625,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         }
         
         // Check that the partition is fully present in the image
-        if (partition.ptEntry.Offset > UINT_MAX - partition.ptEntry.Size
-            || (UINT32)partition.ptEntry.Offset + (UINT32)partition.ptEntry.Size > (UINT32)region.size()) {
+        if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
                 msg(usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__),
                     index);
