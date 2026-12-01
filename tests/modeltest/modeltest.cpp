@@ -61,7 +61,7 @@ int main(int argc, char* argv[])
         return 2;
     }
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    const QByteArray image(bytes.data(), (qsizetype)bytes.size());
+    const QByteArray image(bytes.data(), (uint64_t)bytes.size());
 
     TreeModel model;
     QObject::connect(&model, &QAbstractItemModel::dataChanged, [](const QModelIndex & tl, const QModelIndex & br) {
