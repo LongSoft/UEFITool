@@ -5369,6 +5369,12 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     // Because lengths for all Huffmann-compressed partitions mean nothing at all, we need to split all partitions into 2 classes:
     // 1. CPD manifest
     // 2. Metadata entries
+    // Code partitions are looked up by name, the first one in offset order after the manifest wins
+    std::map<UString, size_t> partitionsByName;
+    for (size_t j = 1; j < partitions.size(); j++) {
+        partitionsByName.insert(std::make_pair(uFromLatin1((const char*)partitions[j].ptEntry.EntryName,
+                                                           sizeof(partitions[j].ptEntry.EntryName)), j));
+    }
     UINT32 i = 1; // manifest is index 0, .met partitions start at index 1
     while (i < partitions.size()) {
         name = uFromLatin1((const char*)partitions[i].ptEntry.EntryName,
@@ -5401,36 +5407,23 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             else break;
         }
         
-        // Search down for corresponding code partition
-        // Construct its name by removing the .met suffix
+        // Find the corresponding code partition by its name without the .met suffix
         name.chop(4);
-        
-        // Search
-        bool found = false;
-        UINT32 j = 1;
-        while (j < partitions.size()) {
-            UString namej = uFromLatin1((const char*)partitions[j].ptEntry.EntryName,
-                                        sizeof(partitions[j].ptEntry.EntryName));
-            
-            if (name == namej) {
-                found = true;
-                // Found it, update its Length if needed
-                if (partitions[j].ptEntry.Offset.HuffmanCompressed) {
-                    partitions[j].ptEntry.Length = length;
-                }
-                else if (length != 0xFFFFFFFF && partitions[j].ptEntry.Length != length) {
-                    msg(usprintf("%s: partition size mismatch between partition table (%Xh) and partition metadata (%Xh)", __FUNCTION__,
-                                 partitions[j].ptEntry.Length, length), partitions[j].index);
-                    partitions[j].ptEntry.Length = length; // Believe metadata
-                }
-                partitions[j].hasMetaData = true;
-                // No need to search further
-                break;
+        std::map<UString, size_t>::const_iterator found = partitionsByName.find(name);
+        if (found != partitionsByName.end()) {
+            const size_t j = found->second;
+            // Found it, update its Length if needed
+            if (partitions[j].ptEntry.Offset.HuffmanCompressed) {
+                partitions[j].ptEntry.Length = length;
             }
-            // Check the next partition
-            j++;
+            else if (length != 0xFFFFFFFF && partitions[j].ptEntry.Length != length) {
+                msg(usprintf("%s: partition size mismatch between partition table (%Xh) and partition metadata "
+                             "(%Xh)", __FUNCTION__, partitions[j].ptEntry.Length, length), partitions[j].index);
+                partitions[j].ptEntry.Length = length; // Believe metadata
+            }
+            partitions[j].hasMetaData = true;
         }
-        if (!found) {
+        else {
             msg(usprintf("%s: no code partition", __FUNCTION__), partitions[i].index);
         }
         
