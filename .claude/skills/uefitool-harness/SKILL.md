@@ -20,6 +20,9 @@ Use it rather than shell loops: quoting, word splitting and globbing went wrong 
     findings)
   - Layout, curation and adding images: the `firmware-samples` skill.
 - **Builds:** `~/UEFITool-builds/{plain,qt,san,fuzz}`. They are durable; scratchpad builds are lost.
+  - `qt5` is the Qt test build against Qt 5 (Homebrew `qt@5`). Its CTest checks the same `qt` baselines, so
+    Qt 5 and Qt 6 must parse alike; the Windows release is built with Qt 5.
+  - `gui-qt5` builds the GUI with qmake and Qt 5, the way the Windows release is built.
 - **Snapshot backends:**
   - `nonqt` and `qt`: full trees and messages.
   - `treecheck-nonqt` and `treecheck-qt`: parse status and invariant violations.

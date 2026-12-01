@@ -3,7 +3,8 @@
 
 Run with python3 -I from anywhere. The repo is the checkout this script is in; corpus ~/UEFITool-corpus,
 builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them).
-  build   [--only plain,qt,san,fuzz]       configure (first time) and build the test builds
+  build   [--only plain,qt,san,fuzz]       configure (first time) and build the test builds; also qt5 (tests
+                                           with Qt 5), root (GUI and tools) and gui-qt5 (GUI with qmake, Qt 5)
   check   [--sets corpus,crafted,fuzzregress] [--work DIR]   check every snapshot set against its baselines
   changes WORKDIR [--gold BACKEND]         summarise what changed in one check work dir (from check)
   record  --set SET --backends B,B [--from-work DIR | NAMES...]   record new baselines
@@ -25,6 +26,9 @@ SNAPSHOTS_PY = os.path.join(REPO, 'tests', 'snapshot', 'snapshots.py')
 # The root build is the GUI and the command-line tools, built from the repo root for its compile commands.
 BUILD_OPTIONS = {
     'root': ['-DCMAKE_PREFIX_PATH=/opt/homebrew', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
+    # Qt 5 from Homebrew (qt@5): its CTest checks the qt baselines, so Qt 5 and Qt 6 must parse the same
+    'qt5': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DUEFITOOL_TESTS_QT_MAJOR=5',
+            '-DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5'],
     'plain': [],
     'qt': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DCMAKE_PREFIX_PATH=/opt/homebrew'],
     'san': ['-DUEFITOOL_TESTS_SANITIZE=ON'],
@@ -55,9 +59,28 @@ def tool_path(backend):
     return os.path.join(BUILDS, kind, tool)
 
 
+# The GUI with qmake and Qt 5, the way the 32-bit Windows release is built
+QMAKE5 = '/opt/homebrew/opt/qt@5/bin/qmake'
+
+
+def build_gui_qt5(bdir, jobs):
+    os.makedirs(bdir, exist_ok=True)
+    r = run([QMAKE5, os.path.join(REPO, 'UEFITool', 'uefitool.pro')], cwd=bdir)
+    if r.returncode == 0:
+        r = run(['make', '-j', str(jobs)], cwd=bdir)
+    return r
+
+
 def cmd_build(a):
     for kind in a.only.split(','):
         bdir = os.path.join(BUILDS, kind)
+        if kind == 'gui-qt5':
+            r = build_gui_qt5(bdir, a.jobs)
+            problems = sorted({l for l in (r.stdout + r.stderr).splitlines() if 'error' in l or 'warning:' in l})
+            print('%-7s %s' % (kind, 'ok' if r.returncode == 0 else 'FAILED'))
+            for l in problems[:10]:
+                print('   ', l[:200])
+            continue
         if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
             source = [REPO] if kind == 'root' else [os.path.join(REPO, 'tests'), '-DUEFITOOL_CORPUS=' + CORPUS]
             r = run(['cmake', '-G', 'Ninja', '-S'] + source + ['-B', bdir, '-DCMAKE_BUILD_TYPE=RelWithDebInfo']
@@ -66,7 +89,7 @@ def cmd_build(a):
                 sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
         r = run(['cmake', '--build', bdir, '-j', str(a.jobs)])
         problems = sorted({l for l in (r.stdout + r.stderr).splitlines() if 'error' in l or 'warning:' in l})
-        print('%-6s %s' % (kind, 'ok' if r.returncode == 0 else 'FAILED'))
+        print('%-7s %s' % (kind, 'ok' if r.returncode == 0 else 'FAILED'))
         for l in problems[:10]:
             print('   ', l[:200])
 
