@@ -194,6 +194,14 @@ UString errorCodeToUString(USTATUS errorCode)
     }
 }
 
+// Malformed input can claim gigabytes of decompressed data and take minutes to parse, so decompressed data is
+// limited to the larger of 128 MB and 256 times its compressed size, well above what real images need
+UINT64 maxDecompressedSize(const UINT64 compressedSize)
+{
+    const UINT64 floor = 128ULL << 20;
+    return compressedSize * 256 > floor ? compressedSize * 256 : floor;
+}
+
 // Compression routines
 USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm, UINT32 & dictionarySize, UByteArray & decompressedData, UByteArray & efiDecompressedData)
 {
@@ -238,7 +246,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 return U_STANDARD_DECOMPRESSION_FAILED;
 
             // Check for suspiciously large decompressed size
-            if (decompressedSize > INT32_MAX / 4)
+            if (decompressedSize > INT32_MAX / 4 || decompressedSize > maxDecompressedSize(dataSize))
                 return U_STANDARD_DECOMPRESSION_FAILED;
 
             // Allocate memory
@@ -303,6 +311,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             else {
                 algorithm = COMPRESSION_ALGORITHM_LZMA;
             }
+            if (decompressedSize > maxDecompressedSize(dataSize))
+                return U_CUSTOMIZED_DECOMPRESSION_FAILED;
             
             // Allocate memory
             decompressed = (UINT8*)malloc(decompressedSize);
@@ -339,6 +349,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 return U_CUSTOMIZED_DECOMPRESSION_FAILED;
             }
             algorithm = COMPRESSION_ALGORITHM_LZMAF86;
+            if (decompressedSize > maxDecompressedSize(dataSize))
+                return U_CUSTOMIZED_DECOMPRESSION_FAILED;
             
             // Allocate memory
             decompressed = (UINT8*)malloc(decompressedSize);
@@ -549,6 +561,7 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
     if (ret != Z_OK)
         return U_GZIP_DECOMPRESSION_FAILED;
     
+    const UINT64 maxSize = maxDecompressedSize((UINT64)input.size());
     while (ret == Z_OK) {
         Bytef out[0x1000] = {};
         stream.next_out = out;
@@ -557,6 +570,10 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
         ret = inflate(&stream, Z_NO_FLUSH);
         if ((ret == Z_OK || ret == Z_STREAM_END) && stream.avail_out != sizeof(out))
             output += UByteArray((char *)out, sizeof(out) - stream.avail_out);
+        if ((UINT64)output.size() > maxSize) {
+            output.clear();
+            ret = Z_BUF_ERROR;
+        }
     }
     
     inflateEnd(&stream);
@@ -582,6 +599,7 @@ USTATUS zlibDecompress(const UByteArray& input, UByteArray& output)
     if (ret != Z_OK)
         return U_ZLIB_DECOMPRESSION_FAILED;
 
+    const UINT64 maxSize = maxDecompressedSize((UINT64)input.size());
     while (ret == Z_OK) {
         Bytef out[0x1000] = {};
         stream.next_out = out;
@@ -590,6 +608,10 @@ USTATUS zlibDecompress(const UByteArray& input, UByteArray& output)
         ret = inflate(&stream, Z_NO_FLUSH);
         if ((ret == Z_OK || ret == Z_STREAM_END) && stream.avail_out != sizeof(out))
             output += UByteArray((char*)out, sizeof(out) - stream.avail_out);
+        if ((UINT64)output.size() > maxSize) {
+            output.clear();
+            ret = Z_BUF_ERROR;
+        }
     }
 
     inflateEnd(&stream);
@@ -612,6 +634,7 @@ USTATUS brotliDecompress(const UByteArray& input, UByteArray& output)
 
     BrotliDecoderResult ret = BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT;
     BROTLI_BOOL ret_param = BrotliDecoderSetParameter(decoder, BROTLI_DECODER_PARAM_LARGE_WINDOW, 1);
+    const UINT64 maxSize = maxDecompressedSize((UINT64)input.size());
     if (ret_param != BROTLI_FALSE) {
         while (ret == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) {
             uint8_t out[0x1000] = {};
@@ -621,6 +644,10 @@ USTATUS brotliDecompress(const UByteArray& input, UByteArray& output)
             ret = BrotliDecoderDecompressStream(decoder, &avail_in, &next_in, &avail_out, &next_out, NULL);
             if ((ret == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT || ret == BROTLI_DECODER_RESULT_SUCCESS) && avail_out != sizeof(out))
                 output += UByteArray((char*)out, (UINT32)(sizeof(out) - avail_out));
+            if ((UINT64)output.size() > maxSize) {
+                output.clear();
+                ret = BROTLI_DECODER_RESULT_ERROR;
+            }
         }
     }
     

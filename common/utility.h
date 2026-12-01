@@ -41,6 +41,9 @@ void fixFileName(UString &name, bool replaceSpaces);
 UString errorCodeToUString(USTATUS errorCode);
 
 // EFI/Tiano/LZMA decompression routine
+// The largest size data of this many compressed bytes is allowed to decompress to
+UINT64 maxDecompressedSize(const UINT64 compressedSize);
+
 USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm, UINT32 & dictionarySize, UByteArray & decompressed, UByteArray & efiDecompressed);
 
 // GZIP decompression routine
