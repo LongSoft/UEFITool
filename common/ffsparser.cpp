@@ -105,6 +105,25 @@ bool FfsParser::nestedTooDeep(const UModelIndex & index)
     return false;
 }
 
+// Whether a volume cut short by the end of its data can only be missing free space: in a scratch tree,
+// its header and the files that are there parse, and its free space is empty up to the cut
+bool FfsParser::onlyFreeSpaceIsCutOff(const UByteArray & volume)
+{
+    TreeModel scratchModel;
+    FfsParser scratchParser(&scratchModel);
+    UModelIndex volumeIndex;
+    if (scratchParser.parseVolumeHeader(volume, 0, UModelIndex(), volumeIndex) != U_SUCCESS
+        || scratchModel.hasEmptyParsingData(volumeIndex))
+        return false;
+    
+    // Only FFS volumes can tell free space from data
+    const VOLUME_PARSING_DATA pdata = readUnaligned((const VOLUME_PARSING_DATA*)
+                                                    scratchModel.parsingData(volumeIndex).constData());
+    if (pdata.ffsVersion != 2 && pdata.ffsVersion != 3)
+        return false;
+    return scratchParser.parseVolumeBody(volumeIndex, true) == U_SUCCESS;
+}
+
 // Firmware image parsing functions
 USTATUS FfsParser::parse(const UByteArray & buffer)
 {
@@ -941,7 +960,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             model->addItem(headerSize + paddingOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
         }
         
-        // Check that item is fully present in input
+        // Check that item is fully present in input. A volume cut short in its free space is parsed as far as
+        // it goes, Intel FIT builds IFWI 2.0 images with the last volume cut like that.
+        UINT32 cutSize = 0;
+        if ((itemSize > (UINT32)data.size() || itemOffset + itemSize > (UINT32)data.size())
+            && itemType == Types::Volume && onlyFreeSpaceIsCutOff(data.mid(itemOffset))) {
+            cutSize = (UINT32)((UINT64)itemOffset + itemSize - (UINT32)data.size());
+            itemSize -= cutSize;
+        }
         if (itemSize > (UINT32)data.size() || itemOffset + itemSize > (UINT32)data.size()) {
             // Mark the rest as padding and finish parsing
             UByteArray padding = data.mid(itemOffset);
@@ -970,9 +996,17 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                    Fixed, index);
                 }
             } else {
-                // Show messages
-                if (itemSize != itemAltSize)
-                    msg(usprintf("%s: volume size stored in header %Xh differs from calculated using block map %Xh", __FUNCTION__, itemSize, itemAltSize), volumeIndex);
+                // Show messages, and keep the cut for the builder
+                if (cutSize > 0) {
+                    msg(usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes of free space",
+                                 __FUNCTION__, itemSize + cutSize, cutSize), volumeIndex);
+                    UByteArray volumeParsingData = model->parsingData(volumeIndex);
+                    VOLUME_PARSING_DATA* pdata = (VOLUME_PARSING_DATA*)volumeParsingData.data();
+                    pdata->cutSize = cutSize;
+                    model->setParsingData(volumeIndex, volumeParsingData);
+                }
+                if (itemSize + cutSize != itemAltSize)
+                    msg(usprintf("%s: volume size stored in header %Xh differs from calculated using block map %Xh", __FUNCTION__, itemSize + cutSize, itemAltSize), volumeIndex);
                 
                 // Parse volume body
                 parseVolumeBody(volumeIndex);
@@ -2076,10 +2110,10 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         
         // A size that can't even hold a file header means there is no file here, so the rest is non-UEFI data
         if (fileSize < sizeof(EFI_FFS_FILE_HEADER)) {
+            if (probe)
+                return U_STORES_NOT_FOUND;
             msg(usprintf("%s: file header parsing failed with invalid size", __FUNCTION__), index);
-            if (!probe) {
-                parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
-            }
+            parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
             break; // Exit from parsing loop
         }
         
@@ -2099,9 +2133,11 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         UModelIndex fileIndex;
         USTATUS result = parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex, probe);
         if (result) {
+            if (probe)
+                return U_STORES_NOT_FOUND;
             msg(usprintf("%s: file header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
             // Keep the bytes of a file that failed to parse in the tree, and continue after it as before
-            if (!probe && !fileIndex.isValid()) {
+            if (!fileIndex.isValid()) {
                 fileIndex = model->addItem(volumeHeaderSize + fileOffset, Types::Padding, Subtypes::DataPadding,
                                            UString("Non-UEFI data"), UString(), UString(), UByteArray(),
                                            volumeBody.mid(fileOffset, fileSize), UByteArray(), Fixed, index);
