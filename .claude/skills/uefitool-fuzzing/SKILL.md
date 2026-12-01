@@ -20,7 +20,8 @@ their own watchers and word-split paths.
     - `amd`: 20000h of a 256 KB image.
   - The dictionaries are `tests/fuzz/*.dict`.
 - **Fuzz data:** `~/UEFITool-fuzz`.
-  - `build/` is the campaign build: Homebrew clang, `UEFITOOL_TESTS_FUZZ=ON`, sanitizers on.
+  - `build/` is the campaign build: a clang with libFuzzer (Apple's has none), `UEFITOOL_TESTS_FUZZ=ON`,
+    sanitizers on.
   - `corpus/` and `seeds/` belong to the image target; `<target>/{corpus,seeds}` to the others.
   - Each campaign N writes `logs/runN-<target>.log` and `artifactsN` directories.
 - **The campaign build is in use:** never rebuild `~/UEFITool-fuzz/build` while a campaign runs, because every

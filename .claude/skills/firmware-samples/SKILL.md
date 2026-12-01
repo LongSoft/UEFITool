@@ -20,7 +20,8 @@ have one path per line.
   `.cab`. The tools:
   - innoextract;
   - BIOSUtilities in `~/UEFITool-corpus-tools/BIOSUtilities`, run from its own folder with the venv in
-    `~/UEFITool-corpus-tools/venv`. Its `-o` folder must exist first, otherwise it writes elsewhere;
+    `~/UEFITool-corpus-tools/venv` (`UEFITOOL_CORPUS_TOOLS` moves both). Its `-o` folder must exist first,
+    otherwise it writes elsewhere;
   - 7zz, which also opens `.cab`.
 
 ## Steps

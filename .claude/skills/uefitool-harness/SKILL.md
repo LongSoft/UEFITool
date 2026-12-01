@@ -20,8 +20,12 @@ Use it rather than shell loops: quoting, word splitting and globbing went wrong 
     findings)
   - Layout, curation and adding images: the `firmware-samples` skill.
 - **Builds:** `~/UEFITool-builds/{plain,qt,san,fuzz}`. They are durable; scratchpad builds are lost.
-  - `qt5` is the Qt test build against Qt 5 (Homebrew `qt@5`). Its CTest checks the same `qt` baselines, so
-    Qt 5 and Qt 6 must parse alike; the Windows release is built with Qt 5.
+  - CMake builds use Ninja when it is on PATH, and find Qt 6 the usual way (`CMAKE_PREFIX_PATH` or PATH).
+  - `qt5` is the Qt test build against Qt 5: the first Qt 5 qmake among `UEFITOOL_QMAKE5`, `qmake-qt5` and
+    `qmake` on PATH, and Homebrew's `qt@5`. Its CTest checks the same `qt` baselines, so Qt 5 and Qt 6 must
+    parse alike; the Windows release is built with Qt 5.
+  - `fuzz` needs a clang with libFuzzer, which Apple's clang lacks: `CC` and `CXX`, Homebrew's LLVM, or clang
+    on PATH.
   - `gui-qt5` builds the GUI with qmake and Qt 5, the way the Windows release is built.
   - `root` builds the GUI and tools from the repo root with Qt 6, and `meson` the tools with Meson.
 - **Snapshot backends:**
@@ -44,7 +48,7 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 
 ## Workflow for a change
 
-1. **Build:** `harness.py build`. The first run configures plain, Qt (Homebrew Qt 6) and sanitizer builds.
+1. **Build:** `harness.py build`. The first run configures plain, Qt 6 and sanitizer builds.
 2. **Change the code.** Mind the constraints below.
 3. **Rebuild and check:** `harness.py build && harness.py check`. It runs `snapshots.py check` for every set
    and backend, and lists the images that changed.

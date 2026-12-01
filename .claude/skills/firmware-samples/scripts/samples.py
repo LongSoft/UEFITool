@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Firmware samples for the UEFITool corpus: issue links, unpacking, candidates, checks and adding to the corpus.
 
-Run with python3 -I. A sample directory is ROOT/<project>-<issue>-<label>/ with the downloads in dl/; unpacking
-writes x/ (innoextract, BIOSUtilities, 7zz) and bu2/ (BIOSUtilities over what x/ holds).
+Run with python3 -I. UEFITOOL_CORPUS, UEFITOOL_BUILDS, UEFITOOL_CORPUS_SCRIPTS (unpack.py, curate.py) and
+UEFITOOL_CORPUS_TOOLS (BIOSUtilities/ and its venv/) override the folders below. A sample directory is
+ROOT/<project>-<issue>-<label>/ with the downloads in dl/; unpacking writes x/ (innoextract, BIOSUtilities,
+7zz) and bu2/ (BIOSUtilities over what x/ holds).
   issues OWNER/REPO OUT.json           dump the issues and comments of a repo with gh (read only)
   links ISSUES.json...                 download links in issue texts, one per line: <file> #<issue> <url>
   unpack ROOT...                       unpack every sample directory that has dl/ and no x/ yet
@@ -18,9 +20,10 @@ HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
 CORPUS = os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus'))
 BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds'))
-CORPUS_TOOLS = os.path.join(HOME, 'UEFITool-corpus-tools', 'scripts')
-BU_DIR = os.path.join(HOME, 'UEFITool-corpus-tools', 'BIOSUtilities')
-BU_PYTHON = os.path.join(HOME, 'UEFITool-corpus-tools', 'venv', 'bin', 'python')
+CORPUS_TOOLS = os.environ.get('UEFITOOL_CORPUS_SCRIPTS', os.path.join(HOME, 'UEFITool-corpus-tools', 'scripts'))
+TOOLS = os.environ.get('UEFITOOL_CORPUS_TOOLS', os.path.join(HOME, 'UEFITool-corpus-tools'))
+BU_DIR = os.path.join(TOOLS, 'BIOSUtilities')
+BU_PYTHON = os.path.join(TOOLS, 'venv', 'bin', 'python')
 HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
 ARCHIVES = ('.zip', '.rar', '.7z', '.gz', '.tgz', '.tar', '.cab', '.bz2', '.xz')
 NOT_IMAGES = ('.txt', '.xml', '.pdf', '.htm', '.html', '.json', '.inf', '.cat', '.ini', '.log', '.md', '.sig',

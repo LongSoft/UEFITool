@@ -2,7 +2,9 @@
 """UEFITool regression harness steps: build, check, review changes, record, run the suites, stage hunks.
 
 Run with python3 -I from anywhere. The repo is the checkout this script is in; corpus ~/UEFITool-corpus,
-builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them).
+builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them). CMake builds use Ninja when it
+is on PATH, unless CMAKE_GENERATOR is set. Qt 5 is the first Qt 5 qmake among UEFITOOL_QMAKE5, qmake-qt5 and
+qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's LLVM, or clang on PATH.
   build   [--only plain,qt,san,fuzz]       configure (first time) and build the test builds; also qt5 (tests
                                            with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake, Qt 5)
                                            and meson (the tools with Meson's extra warnings)
@@ -14,7 +16,7 @@ builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them).
   analyze [--jobs N]                       clang static analyzer on the project's own sources, with the compile
                                            commands of the root build (harness.py build --only root)
 """
-import argparse, gzip, json, os, re, shlex, subprocess, sys
+import argparse, gzip, json, os, re, shlex, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 HOME = os.path.expanduser('~')
@@ -23,19 +25,16 @@ CORPUS = os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus')
 BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds'))
 SNAPSHOTS_PY = os.path.join(REPO, 'tests', 'snapshot', 'snapshots.py')
 
-# Build kind -> extra CMake options. Qt comes from Homebrew, the fuzz build needs Homebrew LLVM for libFuzzer.
+# Build kind -> extra CMake options. Qt 6 is found the usual way, through CMAKE_PREFIX_PATH or PATH.
 # The root build is the GUI and the command-line tools, built from the repo root for its compile commands.
 BUILD_OPTIONS = {
-    'root': ['-DCMAKE_PREFIX_PATH=/opt/homebrew', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
-    # Qt 5 from Homebrew (qt@5): its CTest checks the qt baselines, so Qt 5 and Qt 6 must parse the same
-    'qt5': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DUEFITOOL_TESTS_QT_MAJOR=5',
-            '-DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5'],
+    'root': ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
+    # Qt 5: its CTest checks the qt baselines, so Qt 5 and Qt 6 must parse the same
+    'qt5': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DUEFITOOL_TESTS_QT_MAJOR=5'],
     'plain': [],
-    'qt': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DCMAKE_PREFIX_PATH=/opt/homebrew'],
+    'qt': ['-DUEFITOOL_TESTS_USE_QT=ON'],
     'san': ['-DUEFITOOL_TESTS_SANITIZE=ON'],
-    'fuzz': ['-DUEFITOOL_TESTS_FUZZ=ON', '-DUEFITOOL_TESTS_SANITIZE=ON',
-             '-DCMAKE_C_COMPILER=/opt/homebrew/opt/llvm/bin/clang',
-             '-DCMAKE_CXX_COMPILER=/opt/homebrew/opt/llvm/bin/clang++'],
+    'fuzz': ['-DUEFITOOL_TESTS_FUZZ=ON', '-DUEFITOOL_TESTS_SANITIZE=ON'],
 }
 # Snapshot backend -> (build kind, tool)
 BACKENDS = {
@@ -60,13 +59,54 @@ def tool_path(backend):
     return os.path.join(BUILDS, kind, tool)
 
 
+# Homebrew's prefix of a formula, for the keg-only ones (qt@5, llvm) that aren't on PATH
+def brew_prefix(formula):
+    if not shutil.which('brew'):
+        return None
+    r = run(['brew', '--prefix', formula])
+    path = r.stdout.strip()
+    return path if r.returncode == 0 and os.path.isdir(path) else None
+
+
+def qt5_qmake():
+    candidates = [os.environ.get('UEFITOOL_QMAKE5'), shutil.which('qmake-qt5'), shutil.which('qmake')]
+    prefix = brew_prefix('qt@5')
+    if prefix:
+        candidates.append(os.path.join(prefix, 'bin', 'qmake'))
+    for qmake in candidates:
+        if qmake and os.path.exists(qmake) and run([qmake, '-query', 'QT_VERSION']).stdout.startswith('5.'):
+            return qmake
+    return None
+
+
+# Options for what CMake doesn't find by itself: a Qt 5 next to Qt 6, and a clang with libFuzzer, which
+# Apple's clang isn't. CC and CXX from the environment are left to CMake.
+def located_options(kind):
+    if kind == 'qt5':
+        qmake = qt5_qmake()
+        if not qmake:
+            return []
+        return ['-DCMAKE_PREFIX_PATH=' + run([qmake, '-query', 'QT_INSTALL_PREFIX']).stdout.strip()]
+    if kind == 'fuzz' and not (os.environ.get('CC') and os.environ.get('CXX')):
+        prefix = brew_prefix('llvm')
+        cc = os.path.join(prefix, 'bin', 'clang') if prefix else shutil.which('clang')
+        cxx = os.path.join(prefix, 'bin', 'clang++') if prefix else shutil.which('clang++')
+        return ['-DCMAKE_C_COMPILER=' + cc, '-DCMAKE_CXX_COMPILER=' + cxx] if cc and cxx else []
+    return []
+
+
+# Ninja when it is there; CMake's default generator otherwise, or the one CMAKE_GENERATOR names
+def generator():
+    return ['-G', 'Ninja'] if shutil.which('ninja') and not os.environ.get('CMAKE_GENERATOR') else []
+
+
 # The GUI with qmake and Qt 5, the way the 32-bit Windows release is built
-QMAKE5 = '/opt/homebrew/opt/qt@5/bin/qmake'
-
-
 def build_gui_qt5(bdir, jobs):
+    qmake = qt5_qmake()
+    if not qmake:
+        sys.exit('gui-qt5: no Qt 5 qmake found; put one on PATH or set UEFITOOL_QMAKE5')
     os.makedirs(bdir, exist_ok=True)
-    r = run([QMAKE5, os.path.join(REPO, 'UEFITool', 'uefitool.pro')], cwd=bdir)
+    r = run([qmake, os.path.join(REPO, 'UEFITool', 'uefitool.pro')], cwd=bdir)
     if r.returncode == 0:
         r = run(['make', '-j', str(jobs)], cwd=bdir)
     return r
@@ -74,11 +114,11 @@ def build_gui_qt5(bdir, jobs):
 
 # The command-line tools with Meson, which switches on more warnings than the CMake builds
 def build_meson(bdir, jobs):
-    if not os.path.exists(os.path.join(bdir, 'build.ninja')):
+    if not os.path.exists(os.path.join(bdir, 'meson-private')):
         r = run(['meson', 'setup', bdir, REPO])
         if r.returncode:
             return r
-    return run(['ninja', '-C', bdir, '-j', str(jobs)])
+    return run(['meson', 'compile', '-C', bdir, '-j', str(jobs)])
 
 
 # Build kinds that aren't CMake builds -> their build function
@@ -97,8 +137,8 @@ def cmd_build(a):
             continue
         if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
             source = [REPO] if kind == 'root' else [os.path.join(REPO, 'tests'), '-DUEFITOOL_CORPUS=' + CORPUS]
-            r = run(['cmake', '-G', 'Ninja', '-S'] + source + ['-B', bdir, '-DCMAKE_BUILD_TYPE=RelWithDebInfo']
-                    + BUILD_OPTIONS[kind])
+            r = run(['cmake'] + generator() + ['-S'] + source + ['-B', bdir, '-DCMAKE_BUILD_TYPE=RelWithDebInfo']
+                    + BUILD_OPTIONS[kind] + located_options(kind))
             if r.returncode:
                 sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
         r = run(['cmake', '--build', bdir, '-j', str(a.jobs)])
