@@ -6593,6 +6593,16 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         // shall we exit with an error here?
     }
 
+    // A region size from the image can cover the start of a volume after the table, the region ends there
+    for (size_t i = 0; i < amdVolumeRanges.size() && !probe; i++) {
+        const UINT32 volumeStart = amdVolumeRanges[i].first;
+        if (volumeStart > offset && volumeStart - offset >= tableSize && volumeStart - offset < regionSize) {
+            msg(usprintf("%s: ", __FUNCTION__) + typeName + usprintf(" directory region at offset %Xh "
+                "overlaps the volume at offset %Xh, truncated", offset, volumeStart), parent);
+            regionSize = volumeStart - offset;
+        }
+    }
+
     UModelIndex tableIndex, regionIndex = parent;
 
     if (!probe) {
@@ -7069,6 +7079,22 @@ USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localO
     std::sort(roms.begin(), roms.end(), [](const AmdRom& a, const AmdRom& b) { return a.start < b.start; });
     for (size_t i = 0; i + 1 < roms.size(); i++)
         roms[i].end = std::min(roms[i].end, roms[i + 1].start);
+
+    // A ROM that starts inside a volume, with its structure in it too, is the contents of a file of the volume,
+    // and the image is parsed as UEFI image to show the volume
+    bool wrapped = false;
+    if (roms.back().start > 0) {
+        findAmdVolumes(amdImage, parent);
+        for (size_t i = 0; i < roms.size(); i++) {
+            for (size_t v = 0; v < amdVolumeRanges.size(); v++) {
+                if (amdVolumeRanges[v].first < roms[i].start && roms[i].efs[0] < amdVolumeRanges[v].second)
+                    wrapped = true;
+            }
+        }
+        amdVolumeRanges.clear();
+    }
+    if (wrapped)
+        return U_ITEM_NOT_FOUND;
     const bool banks = roms.size() > 1 || roms[0].start > 0 || roms[0].end < imageSize;
 
     // Add AMD image tree item
