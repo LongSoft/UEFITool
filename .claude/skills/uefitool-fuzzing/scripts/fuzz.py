@@ -3,7 +3,7 @@
 
 Run with python3 -I. Layout: ~/UEFITool-fuzz/{build,corpus,seeds,artifacts<N>,logs},
 and ~/UEFITool-fuzz/<target>/{corpus,seeds,artifacts<N>} for the wrapped targets.
-  start N --hours H [--split image=2,nvram=2,me=1,fit=2,amd=7]   launch campaign N detached
+  start N --hours H [--split image=2,nvram=2,me=1,fit=2,amd=5]   launch campaign N detached
   status N                     elapsed time, coverage, speed and artifacts per target
   stop N                       stop every process of campaign N
   wait N                       block until campaign N ends, then print its status (run it in the background)
@@ -203,7 +203,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('start'); s.add_argument('n'); s.add_argument('--hours', type=float, default=8)
-    s.add_argument('--split', default='image=2,nvram=2,me=1,fit=2,amd=7')
+    s.add_argument('--split', default='image=2,nvram=2,me=1,fit=2,amd=5')
     for name in ('status', 'stop', 'wait'):
         sub.add_parser(name).add_argument('n')
     s = sub.add_parser('triage'); s.add_argument('dirs', nargs='+'); s.add_argument('--fuzzer')

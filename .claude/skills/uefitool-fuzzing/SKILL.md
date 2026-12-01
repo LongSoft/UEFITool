@@ -33,8 +33,9 @@ their own watchers and word-split paths.
 
 ## A campaign
 
-1. **Start:** `fuzz.py start N --hours 8 --split image=2,nvram=2,me=1,fit=2,amd=7`. The split is fork workers
-   per target. The machine has 14 cores; give a new or changed parser half of them.
+1. **Start:** `fuzz.py start N --hours 8 --split image=2,nvram=2,me=1,fit=2,amd=5`. The split is fork workers
+   per target. The machine has 14 cores: leave two free so builds stay fast, and give a new or changed parser
+   the largest share.
 2. **Watch:** `fuzz.py status N` shows coverage, corpus size, speed and artifacts by kind. In the background,
    `fuzz.py wait N` prints the status when the campaign ends.
 3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
