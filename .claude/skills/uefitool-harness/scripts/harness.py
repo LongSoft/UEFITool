@@ -140,11 +140,23 @@ def cmd_record(a):
         names += sorted(f[:-5] for f in os.listdir(diffs) if f.endswith('.diff'))
     if not names:
         sys.exit('no names to record')
+    bad = []
     for backend in a.backends.split(','):
         r = run([sys.executable, '-I', SNAPSHOTS_PY, 'record', '--tool', tool_path(backend), '--corpus', root,
                  '--backend', backend, '--work', os.path.join(a.work, 'record-' + backend), '--jobs', '4',
                  '--timeout', '600'] + names)
         print('%-16s %s' % (backend, ((r.stdout + r.stderr).strip().splitlines() or ['no output'])[-1]))
+        if backend.startswith(('treecheck', 'modeltest')):
+            # A violation or model failure is a bug to fix, recording it would make every later check accept it
+            for n in names:
+                status = load_snapshot(os.path.join(root, 'snapshots', backend, n + '.snap')).split('\n')[1]
+                if not status.endswith(('violations=0', 'failures=0')):
+                    bad.append('%s %s: %s' % (backend, n, status))
+    if bad:
+        print('RECORDED WITH VIOLATIONS OR FAILURES, fix the parser and record again:')
+        for line in bad:
+            print('  ' + line)
+        sys.exit(1)
 
 
 def cmd_ctest(a):
