@@ -7,8 +7,9 @@ and ~/UEFITool-fuzz/<target>/{corpus,seeds,artifacts<N>} for the wrapped targets
   status N                     elapsed time, coverage, speed and artifacts per target
   stop N                       stop every process of campaign N
   wait N                       block until campaign N ends, then print its status (run it in the background)
-  triage DIR... [--fuzzer F] [--images DIR]   reproduce artifacts, group them by signature, optionally save
-                               the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
+  triage DIR... [--build B | --fuzzer F] [--images DIR]   reproduce artifacts with each one's fuzzer from
+                               build B (default: the campaign build) or with F, group them by signature, and
+                               optionally save the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
   verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one
   regress-add IMAGE...         copy images into fuzz-regressions and record their baselines
 """
@@ -152,7 +153,7 @@ def cmd_triage(a):
         os.makedirs(a.images, exist_ok=True)
     for path in files:
         target = target_of(path)
-        fuzzer = a.fuzzer or os.path.join(F, 'build', TARGETS[target][0])
+        fuzzer = a.fuzzer or os.path.join(a.build or os.path.join(F, 'build'), TARGETS[target][0])
         env = dict(ENV)
         if a.images:
             prefix = '' if target == 'image' else target + '-'
@@ -206,6 +207,7 @@ def main():
     for name in ('status', 'stop', 'wait'):
         sub.add_parser(name).add_argument('n')
     s = sub.add_parser('triage'); s.add_argument('dirs', nargs='+'); s.add_argument('--fuzzer')
+    s.add_argument('--build')
     s.add_argument('--images'); s.add_argument('--timeout', type=int, default=60)
     s = sub.add_parser('verify'); s.add_argument('images', nargs='+')
     s.add_argument('--old'); s.add_argument('--new')

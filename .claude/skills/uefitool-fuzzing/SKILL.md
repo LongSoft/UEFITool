@@ -47,12 +47,12 @@ their own watchers and word-split paths.
 
 ## Triage
 
-1. **Group:** `fuzz.py triage <artifact dirs> --fuzzer <binary> --images <dir>`. It reproduces every
-   artifact, groups them by signature (invariant rule, ASan kind and location, timeout), and reports the
-   slowest time and peak memory. With `--images`, it saves the image each input becomes
-   (`UEFITOOL_FUZZ_IMAGE`).
-   - Pass the fixed `~/UEFITool-builds/fuzz` binary to see what still fails.
-   - Pass the campaign binary to see the original failure.
+1. **Group:** `fuzz.py triage <artifact dirs> --build <fuzz build> --images <dir>`. It reproduces every
+   artifact with its own target's fuzzer, groups them by signature (invariant rule, ASan kind and location,
+   timeout), and reports the slowest time and peak memory. With `--images`, it saves the image each input
+   becomes (`UEFITOOL_FUZZ_IMAGE`).
+   - `--build ~/UEFITool-builds/fuzz` shows what still fails with your fix.
+   - Leave it out to reproduce the original failure on the campaign build.
 2. **Look at an image:** run `~/UEFITool-builds/plain/uefitool_snapshot <image>` and
    `uefitool_treecheck <image>` on it.
 
