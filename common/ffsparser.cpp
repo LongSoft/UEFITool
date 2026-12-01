@@ -6852,21 +6852,20 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
     }
 
     if (!probe) {
-        // Sort files by offset, size, parent's base, etc.
-        qsort(pspFilesList.data(), pspFilesList.size(), sizeof(PSP_FILE_SPEC),
-            [](const void* pa, const void* pb)->int {
-                const PSP_FILE_SPEC* a = static_cast<const PSP_FILE_SPEC*>(pa);
-                const PSP_FILE_SPEC* b = static_cast<const PSP_FILE_SPEC*>(pb);
-                if (a->offset != b->offset)
-                    return (a->offset > b->offset) - (b->offset > a->offset);
-                if (a->size != b->size)
-                    return (b->size > a->size) - (a->size > b->size);
-                if (a->dir != b->dir)
-                    return (b->dir > a->dir) - (a->dir > b->dir);
-                if (a->parent != b->parent)
-                    return (a->parent > b->parent) - (b->parent > a->parent);
-                return (a->flags > b->flags) - (b->flags > a->flags);
-            });
+        // Sort files by offset, then larger size, BIOS before PSP directory, parent's base and flags. The specs
+        // hold strings, so they are sorted as objects, and equal ones keep the order of their directories.
+        std::stable_sort(pspFilesList.begin(), pspFilesList.end(),
+                         [](const PSP_FILE_SPEC& a, const PSP_FILE_SPEC& b) {
+            if (a.offset != b.offset)
+                return a.offset < b.offset;
+            if (a.size != b.size)
+                return a.size > b.size;
+            if (a.dir != b.dir)
+                return a.dir > b.dir;
+            if (a.parent != b.parent)
+                return a.parent < b.parent;
+            return a.flags < b.flags;
+        });
         // Group identical binaries with same offset and size, drop with same parents
         UINT32 prevParentBase, prevOffset, prevSize;
         prevParentBase = prevOffset = prevSize = UINT32_MAX;
