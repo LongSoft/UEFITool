@@ -299,7 +299,7 @@ uint16_t ami_nvar_t::nvar_entry_body_t::extended_header_size() {
     if (f_extended_header_size)
         return m_extended_header_size;
     f_extended_header_size = true;
-    m_extended_header_size = (( ((_parent()->attributes()->extended_header()) && (_parent()->attributes()->valid()) && (_parent()->size() > ((4 + 2) + 4) + 2)) ) ? (((extended_header_size_field() >= 1 + 2) ? (extended_header_size_field()) : (0))) : (0));
+    m_extended_header_size = (( ((_parent()->attributes()->extended_header()) && (_parent()->attributes()->valid()) && (_parent()->size() > ((4 + 2) + 4) + 2)) ) ? ((( ((extended_header_size_field() >= 1 + 2) && (extended_header_size_field() <= _io()->size() - data_start_offset())) ) ? (extended_header_size_field()) : (0))) : (0));
     return m_extended_header_size;
 }
 
