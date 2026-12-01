@@ -13,6 +13,7 @@
  */
 
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
+#include <cstring>
 #include <map>
 
 #include "nvramparser.h"
@@ -39,6 +40,12 @@
 #ifndef MIN
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
 #endif
+
+// Compares the bytes of a store candidate with a signature, without copying them into a new array
+static bool bytesEqual(const void* bytes, const UByteArray & signature)
+{
+    return memcmp(bytes, signature.constData(), (size_t)signature.size()) == 0;
+}
 
 USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
 {
@@ -358,12 +365,18 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
         }
         previousStoreEndOffset = candidateOffset;
     };
+    // Declared once and cleared for every offset, as constructing them for every byte of the volume is slow
+    UString name, text, info;
+    UByteArray header, body;
     for (UINT32 storeOffset = 0;
          storeOffset < volumeBodySize;
          storeOffset++) {
-        UString name, text, info;
-        UByteArray header, body;
-        
+        name.clear();
+        text.clear();
+        info.clear();
+        header.clear();
+        body.clear();
+
         // VSS
         try {
             if (volumeBodySize - storeOffset < sizeof(VSS_VARIABLE_STORE_HEADER)) {
@@ -560,11 +573,11 @@ not_vss:
             
             // Perform initial sanity check
             const VSS2_VARIABLE_STORE_HEADER* storeHeader = (const VSS2_VARIABLE_STORE_HEADER*)(volumeBody.constData() + storeOffset);
-            UByteArray guid = UByteArray((const char*)&storeHeader->Signature, sizeof(EFI_GUID));
-            
-            if ((guid != NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID
-                && guid != NVRAM_VSS2_STORE_GUID
-                && guid != NVRAM_FDC_STORE_GUID)
+            const bool isFdcStore = bytesEqual(&storeHeader->Signature, NVRAM_FDC_STORE_GUID);
+
+            if ((!bytesEqual(&storeHeader->Signature, NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID)
+                && !bytesEqual(&storeHeader->Signature, NVRAM_VSS2_STORE_GUID)
+                && !isFdcStore)
                 || storeHeader->Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED) {
                 // No need to parse further, not a VSS2 store
                 goto not_vss2;
@@ -576,7 +589,8 @@ not_vss:
             
             // Check if we are here to parse a special case of FDC store with size override
             UINT32 originalStoreSize = 0;
-            bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && guid == NVRAM_FDC_STORE_GUID && storeHeader->Size == 0xFFFFFFFF);
+            bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && isFdcStore
+                                                  && storeHeader->Size == 0xFFFFFFFF);
             if (fdcHeaderSizeOverrideRequired) {
                 VSS2_VARIABLE_STORE_HEADER* vss2Header = (VSS2_VARIABLE_STORE_HEADER*)vss2.data();
                 originalStoreSize = vss2Header->Size;
@@ -724,10 +738,9 @@ not_vss2:
             }
             // Perform initial sanity check
             const EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* storeHeader = (const EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*)(volumeBody.constData() + storeOffset);
-            UByteArray guid = UByteArray((const char*)&storeHeader->Signature, sizeof(EFI_GUID));
-            if (guid != NVRAM_MAIN_STORE_VOLUME_GUID
-                && guid != EDKII_WORKING_BLOCK_SIGNATURE_GUID
-                && guid != VSS2_WORKING_BLOCK_SIGNATURE_GUID) {
+            if (!bytesEqual(&storeHeader->Signature, NVRAM_MAIN_STORE_VOLUME_GUID)
+                && !bytesEqual(&storeHeader->Signature, EDKII_WORKING_BLOCK_SIGNATURE_GUID)
+                && !bytesEqual(&storeHeader->Signature, VSS2_WORKING_BLOCK_SIGNATURE_GUID)) {
                 // No need to parse further, not a FTW store
                 goto not_ftw;
             }
@@ -955,7 +968,7 @@ not_sysf:
             }
             // Perform initial sanity check
             const PHOENIX_FLASH_MAP_HEADER* storeHeader = (const PHOENIX_FLASH_MAP_HEADER*)(volumeBody.constData() + storeOffset);
-            if (UByteArray((const char*)storeHeader->Signature, NVRAM_PHOENIX_FLASH_MAP_SIGNATURE_LENGTH) != NVRAM_PHOENIX_FLASH_MAP_SIGNATURE
+            if (!bytesEqual(storeHeader->Signature, NVRAM_PHOENIX_FLASH_MAP_SIGNATURE)
                 || storeHeader->NumEntries > NVRAM_PHOENIX_FLASH_MAP_MAX_ENTRIES) {
                 // No need to parse further, not a Phoenix Flash Map
                 goto not_flm;
@@ -1460,7 +1473,7 @@ not_ucode:
 not_ffs_volume:
         // Padding
         if (storeOffset < volumeBodySize) {
-            outerPadding += volumeBody[storeOffset];
+            outerPadding += volumeBody.at(storeOffset);
         }
     }
 
