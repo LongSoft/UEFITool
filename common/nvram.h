@@ -140,7 +140,7 @@ typedef struct VSS_AUTH_VARIABLE_HEADER_ {
 } VSS_AUTH_VARIABLE_HEADER;
 
 // VSS variable states
-#define NVRAM_VSS_VARIABLE_IN_DELETED_TRANSITION 0xfe  // Variable is in obsolete transistion
+#define NVRAM_VSS_VARIABLE_IN_DELETED_TRANSITION 0xfe  // Variable is in obsolete transition
 #define NVRAM_VSS_VARIABLE_DELETED               0xfd  // Variable is obsolete
 #define NVRAM_VSS_VARIABLE_HEADER_VALID          0x7f  // Variable has valid header
 #define NVRAM_VSS_VARIABLE_ADDED                 0x3f  // Variable has been completely added
@@ -388,7 +388,7 @@ typedef struct OEM_ACTIVATION_MARKER_ {
 #define OEM_ACTIVATION_MARKER_RESERVED_BYTE 0x00
 
 //
-// Phoenix CMDB, no londer used, requires no parsing
+// Phoenix CMDB, no longer used, requires no parsing
 //
 typedef struct PHOENIX_CMDB_HEADER_ {
     UINT32 Signature;  // CMDB signature
