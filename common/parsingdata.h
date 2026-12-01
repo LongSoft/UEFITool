@@ -26,6 +26,7 @@ typedef struct VOLUME_PARSING_DATA_ {
     EFI_GUID extendedHeaderGuid;
     UINT32   alignment;
     UINT32   usedSpace;
+    UINT32   cutSize;  // bytes of free space the volume is missing at its end, its header states them anyway
     BOOLEAN  hasValidUsedSpace;
     UINT8    ffsVersion;
     UINT8    emptyByte;
@@ -73,7 +74,7 @@ typedef struct NVAR_ENTRY_PARSING_DATA_ {
     UINT32  next;
 } NVAR_ENTRY_PARSING_DATA;
 
-static_assert(sizeof(VOLUME_PARSING_DATA) == 32, "VOLUME_PARSING_DATA must not have padding");
+static_assert(sizeof(VOLUME_PARSING_DATA) == 36, "VOLUME_PARSING_DATA must not have padding");
 static_assert(sizeof(FILE_PARSING_DATA) == 20, "FILE_PARSING_DATA must not have padding");
 static_assert(sizeof(GUIDED_SECTION_PARSING_DATA) == 20, "GUIDED_SECTION_PARSING_DATA must not have padding");
 static_assert(sizeof(FREEFORM_GUIDED_SECTION_PARSING_DATA) == 16,
