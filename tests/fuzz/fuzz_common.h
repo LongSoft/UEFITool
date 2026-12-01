@@ -1,0 +1,161 @@
+/* fuzz_common.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Shared parts of the libFuzzer targets: the check every target runs on its image, and images that put the
+ fuzz input where one parser looks for its data, so that fuzzing spends its time in that parser.
+ */
+
+#ifndef FUZZ_COMMON_H
+#define FUZZ_COMMON_H
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#include "../../common/descriptor.h"
+#include "../../common/ffs.h"
+#include "../../common/ffsparser.h"
+#include "../../common/ffsreport.h"
+#include "../../common/intel_fit.h"
+#include "../../common/nvram.h"
+#include "../../common/parserinvariants.h"
+#include "../../common/utility.h"
+
+// Parses the image, aborts on the first invariant violation, then builds the text report UEFIExtract writes.
+// With UEFITOOL_FUZZ_IMAGE set, the image is saved there first, to turn an input into a regression image.
+inline void parseAndCheck(const UByteArray & image)
+{
+    if (const char* path = getenv("UEFITOOL_FUZZ_IMAGE")) {
+        if (FILE* f = fopen(path, "wb")) {
+            fwrite(image.constData(), 1, (size_t)image.size(), f);
+            fclose(f);
+        }
+    }
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(image);
+
+    ParserInvariants invariants(&model);
+    const std::vector<InvariantViolation> violations = invariants.verify(image);
+    if (!violations.empty()) {
+        const InvariantViolation & v = violations[0];
+        fprintf(stderr, "PARSER INVARIANT VIOLATED: %s [%s] %s\n", (const char*)v.rule.toLocal8Bit(),
+                (const char*)ParserInvariants::itemPath(v.index).toLocal8Bit(), (const char*)v.text.toLocal8Bit());
+        abort();
+    }
+
+    FfsReport report(&model);
+    (void)report.generate();
+}
+
+namespace FuzzImage {
+
+inline void put(UByteArray & b, UINT32 offset, UINT64 value, UINT32 size)
+{
+    char* p = b.data() + offset;
+    for (UINT32 i = 0; i < size; i++)
+        p[i] = (char)(value >> (8 * i));
+}
+
+inline void putBytes(UByteArray & b, UINT32 offset, const UByteArray & bytes)
+{
+    std::copy(bytes.constData(), bytes.constData() + bytes.size(), b.data() + offset);
+}
+
+// FFSv2-style volume with the given file system GUID around the body, erase polarity 1, valid checksum
+inline UByteArray volume(const UByteArray & fileSystemGuid, const UByteArray & body)
+{
+    // The block map has one entry and the terminating zero entry
+    UByteArray header(sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY), '\0');
+    const UINT32 length = (UINT32)ALIGN8(header.size() + body.size());
+    UByteArray v(length, '\xFF');
+    putBytes(header, 0x10, fileSystemGuid);
+    put(header, 0x20, length, 8);
+    put(header, 0x28, EFI_FV_SIGNATURE, 4);
+    put(header, 0x2C, 0x0004FEFF, 4);
+    put(header, 0x30, header.size(), 2);
+    put(header, 0x37, 2, 1);
+    put(header, 0x38, length / 8, 4);
+    put(header, 0x3C, 8, 4);
+    put(header, 0x32, calculateChecksum16((const UINT16*)header.constData(), header.size()), 2);
+    putBytes(v, 0, header);
+    putBytes(v, header.size(), body);
+    return v;
+}
+
+// FFS file with a valid header checksum and no data checksum
+inline UByteArray file(const UByteArray & guid, UINT8 type, const UByteArray & body)
+{
+    UByteArray f = guid + UByteArray(sizeof(EFI_FFS_FILE_HEADER) - guid.size(), '\0') + body;
+    put(f, 0x12, type, 1);
+    put(f, 0x14, f.size(), 3);
+    put(f, 0x10, calculateChecksum8((const UINT8*)f.constData(), sizeof(EFI_FFS_FILE_HEADER)), 1);
+    put(f, 0x11, FFS_FIXED_CHECKSUM2, 1);
+    put(f, 0x17, (UINT8)~(EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID), 1);
+    return f;
+}
+
+// The body of an NVRAM volume, where VSS, VSS2, FTW, FDC, EVSA, Apple and Phoenix stores are found
+inline UByteArray nvramVolume(const UByteArray & body)
+{
+    return volume(NVRAM_MAIN_STORE_VOLUME_GUID, body);
+}
+
+// The body of an AMI NVAR store file
+inline UByteArray nvarStoreVolume(const UByteArray & body)
+{
+    return volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID, file(NVRAM_NVAR_STORE_FILE_GUID, EFI_FV_FILETYPE_RAW, body));
+}
+
+// The ME region of a v1 descriptor image, padded to whole 4 KB blocks, then a BIOS region with an empty volume
+inline UByteArray meImage(const UByteArray & me)
+{
+    const UINT32 meBlocks = (UINT32)(me.size() + 0xFFF) / 0x1000 + (me.isEmpty() ? 1 : 0);
+    UByteArray image((1 + meBlocks + 1) * 0x1000, '\xFF');
+    const UByteArray bios = volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID, UByteArray(0x1000 - 0x48, '\xFF'));
+    putBytes(image, (1 + meBlocks) * 0x1000, bios);
+    UByteArray descriptor(0x1000 - 0x10, '\0');
+    put(descriptor, 0x00, FLASH_DESCRIPTOR_SIGNATURE, 4);
+    put(descriptor, 0x04, 0x02040003, 4);                // components at 30h, regions at 40h, 3 regions
+    put(descriptor, 0x08, 0x00000006, 4);                // masters at 60h
+    put(descriptor, 0x34, 1 + meBlocks, 2);              // BIOS base and limit
+    put(descriptor, 0x36, 1 + meBlocks, 2);
+    put(descriptor, 0x38, 1, 2);                         // ME base and limit
+    put(descriptor, 0x3A, meBlocks, 2);
+    putBytes(image, 0x10, descriptor);
+    putBytes(image, 0x1000, me);
+    return image;
+}
+
+// A volume that ends at 4 GB, with the input at a fixed address and the FIT pointer of the VTF pointing at it.
+// The first 8 bytes of the input become the FIT signature, the rest is the FIT and the structures it points to.
+const UINT32 FIT_VOLUME_SIZE = 0x80000;
+const UINT32 FIT_INPUT_OFFSET = 0x60;
+const UINT32 FIT_INPUT_MAX_SIZE = FIT_VOLUME_SIZE - 2 * FIT_INPUT_OFFSET;
+const UINT32 FIT_INPUT_ADDRESS = (UINT32)(0x100000000ULL - FIT_VOLUME_SIZE + FIT_INPUT_OFFSET);
+
+inline UByteArray fitVolume(const UByteArray & fit)
+{
+    UByteArray body(FIT_INPUT_MAX_SIZE, '\xFF');
+    putBytes(body, 0, fit.left(FIT_INPUT_MAX_SIZE));
+    put(body, 0, INTEL_FIT_SIGNATURE, 8);
+    UByteArray vtfBody(FIT_INPUT_OFFSET - sizeof(EFI_FFS_FILE_HEADER), '\xFF');
+    put(vtfBody, vtfBody.size() - INTEL_FIT_POINTER_OFFSET, FIT_INPUT_ADDRESS, 8);
+    const UByteArray rawFileGuid(16, '\x46');
+    return volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID, file(rawFileGuid, EFI_FV_FILETYPE_RAW, body)
+                  + file(EFI_FFS_VOLUME_TOP_FILE_GUID, EFI_FV_FILETYPE_RAW, vtfBody));
+}
+
+} // namespace FuzzImage
+
+#endif // FUZZ_COMMON_H
