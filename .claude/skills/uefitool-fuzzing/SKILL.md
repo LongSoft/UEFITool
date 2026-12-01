@@ -1,0 +1,82 @@
+---
+name: uefitool-fuzzing
+description: Run, watch, triage and stop libFuzzer campaigns for UEFITool's parsers, and turn their findings into regression images. Use it whenever the user mentions fuzzing, a campaign, crash/oom/timeout/slow-unit artifacts, fuzzer coverage, adding a fuzz target, or asks how a fuzzing run is going, even without saying "libFuzzer".
+---
+
+# UEFITool fuzzing
+
+Every step goes through `scripts/fuzz.py` (`python3 -I`, see `--help`). It starts targets in their own process
+groups and remembers their PIDs. Use it rather than shell loops, `nohup` and `pkill` patterns, which matched
+their own watchers and word-split paths.
+
+## Targets and builds
+
+- **Targets:** `tests/fuzz/`. Every target parses an image and aborts on the first invariant violation.
+  - `treecheck_fuzzer`: whole images, called "image" in fuzz.py.
+  - `wrapped_fuzzer.cpp`: puts its input where one parser looks for data (`fuzz_common.h`):
+    - `nvram`: NVRAM volume or NVAR store body;
+    - `me`: the ME region of a descriptor image;
+    - `fit`: a FIT pointed to by the VTF;
+    - `amd`: 20000h of a 256 KB image.
+  - The dictionaries are `tests/fuzz/*.dict`.
+- **Fuzz data:** `~/UEFITool-fuzz`.
+  - `build/` is the campaign build: Homebrew clang, `UEFITOOL_TESTS_FUZZ=ON`, sanitizers on.
+  - `corpus/` and `seeds/` belong to the image target; `<target>/{corpus,seeds}` to the others.
+  - Each campaign N writes `logs/runN-<target>.log` and `artifactsN` directories.
+- **The campaign build is in use:** never rebuild `~/UEFITool-fuzz/build` while a campaign runs, because every
+  fork job execs the binary again. Test fixes with `~/UEFITool-builds/fuzz` instead
+  (`harness.py build --only fuzz`).
+- **Seeds:**
+  - the `uefitool_seeds` tool of the tests project extracts items from corpus images;
+  - `make_amd_seeds.py` makes the AMD seeds;
+  - the `fuzzreplay` CTest of the fuzz build replays `fuzz-regressions` and `crafted` through the image target.
+
+## A campaign
+
+1. **Start:** `fuzz.py start N --hours 8 --split image=2,nvram=2,me=1,fit=2,amd=7`. The split is fork workers
+   per target. The machine has 14 cores; give a new or changed parser half of them.
+2. **Watch:** `fuzz.py status N` shows coverage, corpus size, speed and artifacts by kind. In the background,
+   `fuzz.py wait N` prints the status when the campaign ends.
+3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
+   campaign doesn't spend hours re-finding the same bug.
+4. **Restart after fixes:**
+   1. `fuzz.py stop N`.
+   2. Move the artifacts dirs aside, for example `artifactsN-pre-<fix>`, so the next triage only sees new code.
+   3. Rebuild the campaign build.
+   4. Start again.
+
+## Triage
+
+1. **Group:** `fuzz.py triage <artifact dirs> --fuzzer <binary> --images <dir>`. It reproduces every
+   artifact, groups them by signature (invariant rule, ASan kind and location, timeout), and reports the
+   slowest time and peak memory. With `--images`, it saves the image each input becomes
+   (`UEFITOOL_FUZZ_IMAGE`).
+   - Pass the fixed `~/UEFITool-builds/fuzz` binary to see what still fails.
+   - Pass the campaign binary to see the original failure.
+2. **Look at an image:** run `~/UEFITool-builds/plain/uefitool_snapshot <image>` and
+   `uefitool_treecheck <image>` on it.
+
+Patterns seen before:
+- **Deep item paths** (`[0.0.0.0...]`) with R2 gaps: unbounded nesting. Parsers stop at 64 levels and leave
+  gaps; AMD items stop at 16.
+- **Stack overflow** in two functions calling each other: a reference cycle. A probe that adds nothing to the
+  tree has nothing that stops it.
+- **Slow units** of about 30 s: usually a quadratic loop, such as a Kaitai getter called per byte (it copies
+  the field every time).
+- **OOM artifacts** that use little memory on their own: memory piling up across a fork job, not the input.
+  Confirm with the peak memory triage reports. LeakSanitizer doesn't run on macOS arm64, so check for leaks
+  with `leaks --atExit -- <plain tool> <image>`. ASan keeps freed memory in quarantine, so repeated large
+  copies look like a big peak.
+
+## Regression images
+
+1. **Verify before rebuilding:** while the campaign build still has the old code, run
+   `fuzz.py verify <images>`. Each image must fail on the old binary (violation, ASan report or a long run)
+   and pass on the plain build.
+2. **Add:** `fuzz.py regress-add <images>`. It copies them into `~/UEFITool-corpus/fuzz-regressions/images` and
+   records their treecheck and modeltest baselines through the harness. Every baseline must show 0 violations
+   and 0 failures.
+3. **Name and choose:** whole-image findings keep their artifact name; wrapped ones get the target as prefix
+   (`fit-crash-<sha>`, `amd-crash-<sha>`). One or two images per cause is enough.
+
+Then commit the fix through the `uefitool-harness` workflow.

@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""libFuzzer campaigns for UEFITool: start, status, stop, wait, triage, verify and keep regressions.
+
+Run with python3 -I. Layout: ~/UEFITool-fuzz/{build,corpus,seeds,artifacts<N>,logs},
+and ~/UEFITool-fuzz/<target>/{corpus,seeds,artifacts<N>} for the wrapped targets.
+  start N --hours H [--split image=2,nvram=2,me=1,fit=2,amd=7]   launch campaign N detached
+  status N                     elapsed time, coverage, speed and artifacts per target
+  stop N                       stop every process of campaign N
+  wait N                       block until campaign N ends, then print its status (run it in the background)
+  triage DIR... [--fuzzer F] [--images DIR]   reproduce artifacts, group them by signature, optionally save
+                               the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
+  verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one
+  regress-add IMAGE...         copy images into fuzz-regressions and record their baselines
+"""
+import argparse, json, os, re, shutil, signal, subprocess, sys, threading, time
+from collections import OrderedDict
+
+HOME = os.path.expanduser('~')
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
+F = os.environ.get('UEFITOOL_FUZZ', os.path.join(HOME, 'UEFITool-fuzz'))
+DICTS = os.path.join(REPO, 'tests', 'fuzz')
+BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds'))
+REGRESSIONS = os.path.join(os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus')),
+                           'fuzz-regressions')
+HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
+ENV = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')  # LeakSanitizer does not run on macOS arm64
+
+# Target -> (fuzzer binary, working dir, dictionary, extra options). The image target lives in the root.
+TARGETS = OrderedDict([
+    ('image', ('uefitool_treecheck_fuzzer', F, 'uefi.dict', ['-max_len=262144', '-timeout=10'])),
+    ('nvram', ('uefitool_nvram_fuzzer', os.path.join(F, 'nvram'), 'nvram.dict',
+               ['-max_len=1048576', '-timeout=30'])),
+    ('me', ('uefitool_me_fuzzer', os.path.join(F, 'me'), 'me.dict', ['-max_len=1048576', '-timeout=30'])),
+    ('fit', ('uefitool_fit_fuzzer', os.path.join(F, 'fit'), 'fit.dict',
+             ['-max_len=524096', '-timeout=30', '-use_value_profile=1'])),
+    ('amd', ('uefitool_amd_fuzzer', os.path.join(F, 'amd'), 'amd.dict',
+             ['-max_len=131072', '-timeout=30', '-use_value_profile=1'])),
+])
+
+
+def state_path(n):
+    return os.path.join(F, 'campaign-%s.json' % n)
+
+
+def artifacts_dir(target, n):
+    return os.path.join(TARGETS[target][1], 'artifacts%s' % n)
+
+
+def cmd_start(a):
+    split = dict((k, int(v)) for k, v in (x.split('=') for x in a.split.split(',')))
+    seconds = int(a.hours * 3600)
+    os.makedirs(os.path.join(F, 'logs'), exist_ok=True)
+    state = dict(name=a.n, started=time.time(), seconds=seconds, split=split, pids={})
+    for target, forks in split.items():
+        binary, wdir, dictionary, extra = TARGETS[target]
+        os.makedirs(artifacts_dir(target, a.n), exist_ok=True)
+        cmd = [os.path.join(F, 'build', binary), '-ignore_crashes=1', '-ignore_timeouts=1', '-ignore_ooms=1',
+               '-rss_limit_mb=4096', '-max_total_time=%d' % seconds, '-print_final_stats=1', '-fork=%d' % forks,
+               '-dict=' + os.path.join(DICTS, dictionary), '-artifact_prefix=' + artifacts_dir(target, a.n) + '/',
+               os.path.join(wdir, 'corpus'), os.path.join(wdir, 'seeds')] + extra
+        log = open(os.path.join(F, 'logs', 'run%s-%s.log' % (a.n, target)), 'w')
+        # A session of its own per target, so stop can end the fork workers with their parent
+        p = subprocess.Popen(cmd, cwd=wdir, stdout=log, stderr=subprocess.STDOUT, env=ENV, start_new_session=True)
+        state['pids'][target] = p.pid
+    json.dump(state, open(state_path(a.n), 'w'), indent=1)
+    print('campaign %s started: %s, %.1f h' % (a.n, ', '.join('%s x%d' % kv for kv in split.items()), a.hours))
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def cmd_status(a):
+    if os.path.exists(state_path(a.n)):
+        st = json.load(open(state_path(a.n)))
+        running = [t for t, pid in st['pids'].items() if alive(pid)]
+        print('campaign %s: %.1f of %.1f h, running: %s' % (a.n, (time.time() - st['started']) / 3600,
+                                                          st['seconds'] / 3600, ', '.join(running) or 'none'))
+        targets = list(st['pids'])
+    else:
+        # Started without this script, only its logs and artifacts are known
+        targets = [t for t in TARGETS if os.path.exists(os.path.join(F, 'logs', 'run%s-%s.log' % (a.n, t)))]
+        print('campaign %s: no state file, from its logs' % a.n)
+    for target in targets:
+        log = os.path.join(F, 'logs', 'run%s-%s.log' % (a.n, target))
+        last = [l for l in open(log, errors='replace') if re.match(r'#\d+', l)] if os.path.exists(log) else []
+        fields = dict(re.findall(r'(cov|ft|corp|exec/s): (\d+)', last[-1])) if last else {}
+        kinds = {}
+        adir = artifacts_dir(target, a.n)
+        for f in os.listdir(adir) if os.path.isdir(adir) else []:
+            kind = re.sub(r'-[0-9a-f]{40}$', '', f)
+            kinds[kind] = kinds.get(kind, 0) + 1
+        print('  %-6s cov %-6s corpus %-6s exec/s %-4s artifacts %s' % (target, fields.get('cov', '-'),
+              fields.get('corp', '-'), fields.get('exec/s', '-'),
+              ', '.join('%s %d' % kv for kv in sorted(kinds.items())) or 'none'))
+
+
+def cmd_stop(a):
+    st = json.load(open(state_path(a.n)))
+    for target, pid in st['pids'].items():
+        try:
+            os.killpg(pid, signal.SIGTERM)
+            print('stopped', target)
+        except OSError:
+            print('not running', target)
+
+
+def cmd_wait(a):
+    st = json.load(open(state_path(a.n)))
+    while any(alive(pid) for pid in st['pids'].values()):
+        time.sleep(60)
+    cmd_status(a)
+
+
+def run_measured(cmd, timeout, env=ENV):
+    """Runs cmd, returns (output, seconds, peak RSS in MB) of that child alone"""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    timer = threading.Timer(timeout, p.kill)
+    start = time.time()
+    timer.start()
+    out = p.stdout.read().decode(errors='replace')
+    _, _, usage = os.wait4(p.pid, 0)
+    timer.cancel()
+    return out, time.time() - start, usage.ru_maxrss / (1 << 20)  # ru_maxrss is in bytes on macOS
+
+
+def signature(out, seconds, timeout):
+    for pattern in (r'PARSER INVARIANT VIOLATED: (\S+)', r'SUMMARY: AddressSanitizer: (\S+ \S+)',
+                    r'runtime error: (.{0,80})', r'ERROR: libFuzzer: (\S+)'):
+        m = re.search(pattern, out)
+        if m:
+            return re.sub(r'0x[0-9a-f]+|[0-9A-F]+h\b', 'X', m.group(0))[:110]
+    return 'timeout' if seconds >= timeout else 'ok'
+
+
+def target_of(path):
+    """The fuzzer an artifact came from, from the artifacts dir it is in"""
+    parent = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(path))))
+    return parent if parent in TARGETS else 'image'
+
+
+def cmd_triage(a):
+    files = []
+    for d in a.dirs:
+        files += [os.path.join(d, f) for f in sorted(os.listdir(d))] if os.path.isdir(d) else [d]
+    groups = OrderedDict()
+    if a.images:
+        os.makedirs(a.images, exist_ok=True)
+    for path in files:
+        target = target_of(path)
+        fuzzer = a.fuzzer or os.path.join(F, 'build', TARGETS[target][0])
+        env = dict(ENV)
+        if a.images:
+            prefix = '' if target == 'image' else target + '-'
+            env['UEFITOOL_FUZZ_IMAGE'] = os.path.join(a.images, prefix + os.path.basename(path))
+        out, seconds, rss = run_measured([fuzzer, '-timeout=%d' % a.timeout, '-rss_limit_mb=4096', path],
+                                         a.timeout + 30, env)
+        groups.setdefault(signature(out, seconds, a.timeout), []).append((os.path.basename(path), seconds, rss))
+    for sig, items in groups.items():
+        slowest = max(items, key=lambda i: i[1])
+        print('%4d  %-110s slowest %.1f s, peak %d MB, e.g. %s' % (len(items), sig, slowest[1],
+              max(i[2] for i in items), items[0][0]))
+
+
+def cmd_verify(a):
+    old = a.old or os.path.join(F, 'build', 'uefitool_treecheck_fuzzer')
+    new = a.new or os.path.join(BUILDS, 'plain', 'uefitool_treecheck')
+    for image in a.images:
+        out, seconds, _ = run_measured([old, '-timeout=120', image], 150)
+        old_sig = signature(out, seconds, 120)
+        if old_sig == 'ok':
+            old_sig = 'ok in %.1f s' % seconds
+        out, seconds, _ = run_measured([new, image], 150)
+        status = re.search(r'parse=\d+ violations=\d+', out)
+        print('%-24s old: %-60s new: %s in %.2f s' % (os.path.basename(image)[:24], old_sig,
+              status.group(0) if status else 'NO RESULT', seconds))
+
+
+def cmd_regress_add(a):
+    names = []
+    for image in a.images:
+        name = os.path.basename(image)
+        shutil.copyfile(image, os.path.join(REGRESSIONS, 'images', name))
+        names.append(name)
+    subprocess.run([sys.executable, '-I', HARNESS, 'record', '--set', 'fuzzregress',
+                    '--backends', 'treecheck-nonqt,treecheck-qt,modeltest-qt'] + names)
+    for name in names:
+        lines = []
+        for backend in ('treecheck-nonqt', 'treecheck-qt', 'modeltest-qt'):
+            p = os.path.join(REGRESSIONS, 'snapshots', backend, name + '.snap.gz')
+            lines.append(subprocess.run(['gzip', '-dc', p], capture_output=True, text=True).stdout.split('\n')[1]
+                         if os.path.exists(p) else 'missing')
+        print('%-28s %s' % (name[:28], ' | '.join(lines)))
+    print('fuzz-regressions now has %d images' % len(os.listdir(os.path.join(REGRESSIONS, 'images'))))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('start'); s.add_argument('n'); s.add_argument('--hours', type=float, default=8)
+    s.add_argument('--split', default='image=2,nvram=2,me=1,fit=2,amd=7')
+    for name in ('status', 'stop', 'wait'):
+        sub.add_parser(name).add_argument('n')
+    s = sub.add_parser('triage'); s.add_argument('dirs', nargs='+'); s.add_argument('--fuzzer')
+    s.add_argument('--images'); s.add_argument('--timeout', type=int, default=60)
+    s = sub.add_parser('verify'); s.add_argument('images', nargs='+')
+    s.add_argument('--old'); s.add_argument('--new')
+    s = sub.add_parser('regress-add'); s.add_argument('images', nargs='+')
+    a = p.parse_args()
+    globals()['cmd_' + a.cmd.replace('-', '_')](a)
+
+
+if __name__ == '__main__':
+    main()
