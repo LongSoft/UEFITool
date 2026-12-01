@@ -29,6 +29,21 @@
 #include "generated/intel_keym_v2.h"
 #include "generated/intel_acm.h"
 
+#include <algorithm>
+
+// Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
+// byte fields by value, so pass the field once. A hash can state more bytes than it has.
+static UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX)
+{
+    UString result;
+    for (size_t i = 0; i < length && i < bytes.size(); i++) {
+        if (lines && i % 32 == 0)
+            result += UString("\n");
+        result += usprintf("%02X", (UINT8)bytes[i]);
+    }
+    return result;
+}
+
 USTATUS FitParser::parseFit(const UModelIndex & index)
 {
     // Reset parser state
@@ -378,18 +393,12 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
             acmInfo += usprintf("ACM RSA Public Key Exponent: %Xh\n", INTEL_ACM_HARDCODED_RSA_EXPONENT);
         }
         acmInfo += usprintf("ACM RSA Public Key:");
-        for (UINT32 i = 0; i < header->rsa_public_key().size(); i++) {
-            if (i % 32 == 0) acmInfo += "\n";
-            acmInfo += usprintf("%02X", (UINT8)header->rsa_public_key().at(i));
-        }
+        acmInfo += hexBytes(header->rsa_public_key(), true);
         acmInfo += "\n";
         
         // Add RsaSignature
         acmInfo += UString("ACM RSA Signature:");
-        for (UINT32 i = 0; i < header->rsa_signature().size(); i++) {
-            if (i % 32 == 0) acmInfo +="\n";
-            acmInfo += usprintf("%02X", (UINT8)header->rsa_signature().at(i));
-        }
+        acmInfo += hexBytes(header->rsa_signature(), true);
         acmInfo += "\n";
         
         securityInfo += acmInfo + "\n";
@@ -436,9 +445,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         
         // Add KM hash
         kmInfo += UString("KM Hash (") + hashTypeToUString(parsed.km_hash()->hash_algorithm_id()) + "): ";
-        for (UINT16 j = 0; j < parsed.km_hash()->len_hash(); j++) {
-            kmInfo += usprintf("%02X", (UINT8) parsed.km_hash()->hash().data()[j]);
-        }
+        kmInfo += hexBytes(parsed.km_hash()->hash(), false, parsed.km_hash()->len_hash());
         kmInfo += "\n";
         
         // Add Key Signature
@@ -454,10 +461,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         // Add PubKey
         kmInfo += usprintf("Key Manifest Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
         kmInfo += usprintf("Key Manifest Public Key:");
-        for (UINT16 i = 0; i < (UINT16)key_signature->public_key()->modulus().length(); i++) {
-            if (i % 32 == 0) kmInfo += UString("\n");
-            kmInfo += usprintf("%02X", (UINT8)key_signature->public_key()->modulus().at(i));
-        }
+        kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
         kmInfo += "\n";
         
         // One of those hashes is what's getting written into Field Programmable Fuses
@@ -495,10 +499,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         
         // Add Signature
         kmInfo += UString("Key Manifest Signature: ");
-        for (UINT16 i = 0; i < (UINT16)key_signature->signature()->signature().length(); i++) {
-            if (i % 32 == 0) kmInfo += UString("\n");
-            kmInfo += usprintf("%02X", (UINT8)key_signature->signature()->signature().at(i));
-        }
+        kmInfo += hexBytes(key_signature->signature()->signature(), true);
         kmInfo += "\n";
                         
         securityInfo += kmInfo + "\n";
@@ -556,9 +557,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                 
                 // Add KM hash
                 kmInfo += usprintf("UsageFlags: %016" PRIX64 "h, ", current_km_hash->usage_flags()) + hashTypeToUString(current_km_hash->hash_algorithm_id()) + ": ";
-                for (UINT16 j = 0; j < current_km_hash->len_hash(); j++) {
-                    kmInfo += usprintf("%02X", (UINT8)current_km_hash->hash().data()[j]);
-                }
+                kmInfo += hexBytes(current_km_hash->hash(), false, current_km_hash->len_hash());
                 kmInfo += "\n";
                 
                 if (current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
@@ -580,10 +579,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         // Add PubKey
         kmInfo += usprintf("Key Manifest Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
         kmInfo += usprintf("Key Manifest Public Key:");
-        for (UINT16 i = 0; i < (UINT16)key_signature->public_key()->modulus().length(); i++) {
-            if (i % 32 == 0) kmInfo += UString("\n");
-            kmInfo += usprintf("%02X", (UINT8)key_signature->public_key()->modulus().at(i));
-        }
+        kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
         kmInfo += "\n";
         
         // One of those hashes is what's getting written into Field Programmable Fuses
@@ -621,10 +617,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         
         // Add Signature
         kmInfo += UString("Key Manifest Signature: ");
-        for (UINT16 i = 0; i < (UINT16)key_signature->signature()->signature().length(); i++) {
-            if (i % 32 == 0) kmInfo += UString("\n");
-            kmInfo += usprintf("%02X", (UINT8)key_signature->signature()->signature().at(i));
-        }
+        kmInfo += hexBytes(key_signature->signature()->signature(), true);
         kmInfo += "\n";
                 
         securityInfo += kmInfo + "\n";
@@ -710,7 +703,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 }
                 else {
                     // Add postIbbHash protected range
-                    UByteArray postIbbHash(ibbs_body->post_ibb_hash()->hash().data(), ibbs_body->post_ibb_hash()->len_hash());
+                    // The v1 hash is 32 bytes long, whatever its length field states
+                    const std::string postIbbHashBytes = ibbs_body->post_ibb_hash()->hash();
+                    UByteArray postIbbHash(postIbbHashBytes.data(), (int)std::min(postIbbHashBytes.size(),
+                        (size_t)ibbs_body->post_ibb_hash()->len_hash()));
                     if (getPaddingType(postIbbHash) == Subtypes::DataPadding) {
                         PROTECTED_RANGE range = {};
                         range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB;
@@ -721,17 +717,14 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     
                     // Add PostIbbHash
                     bpInfo += UString("PostIBB Hash (") + hashTypeToUString(ibbs_body->post_ibb_hash()->hash_algorithm_id()) + "): ";
-                    for (UINT16 i = 0; i < ibbs_body->post_ibb_hash()->len_hash(); i++) {
-                        bpInfo += usprintf("%02X", (UINT8)ibbs_body->post_ibb_hash()->hash().data()[i]);
-                    }
+                    bpInfo += hexBytes(ibbs_body->post_ibb_hash()->hash(), false,
+                        ibbs_body->post_ibb_hash()->len_hash());
                     bpInfo += "\n";
                 }
                 
                 // Add IbbHash
                 bpInfo += UString("IBB Hash (") + hashTypeToUString(ibbs_body->ibb_hash()->hash_algorithm_id()) + "): ";
-                for (UINT16 j = 0; j < ibbs_body->ibb_hash()->len_hash(); j++) {
-                    bpInfo += usprintf("%02X", (UINT8)ibbs_body->ibb_hash()->hash().data()[j]);
-                }
+                bpInfo += hexBytes(ibbs_body->ibb_hash()->hash(), false, ibbs_body->ibb_hash()->len_hash());
                 bpInfo += "\n";
                 
                 // Check for non-empty IbbSegments
@@ -789,9 +782,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             
                             // Add hash
                             bpInfo += "SHA256: ";
-                            for (UINT16 j = 0; j < (UINT16)current_element->hash().size(); j++) {
-                                bpInfo += usprintf("%02X", (UINT8)current_element->hash().data()[j]);
-                            }
+                            bpInfo += hexBytes(current_element->hash());
                             bpInfo += "\n";
                             
                             // Add protected range
@@ -818,9 +809,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             
                             // Add hash
                             bpInfo += hashTypeToUString(current_element->hash()->hash_algorithm_id()) + ": ";
-                            for (UINT16 j = 0; j < (UINT16)current_element->hash()->hash().size(); j++) {
-                                bpInfo += usprintf("%02X", (UINT8)current_element->hash()->hash().data()[j]);
-                            }
+                            bpInfo += hexBytes(current_element->hash()->hash());
                             bpInfo += "\n";
                             
                             // Add protected range
@@ -851,10 +840,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 // Add PubKey
                 bpInfo += usprintf("Boot Policy Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
                 bpInfo += usprintf("Boot Policy Public Key:");
-                for (UINT16 i = 0; i < (UINT16)key_signature->public_key()->modulus().length(); i++) {
-                    if (i % 32 == 0) bpInfo += UString("\n");
-                    bpInfo += usprintf("%02X", (UINT8)key_signature->public_key()->modulus().at(i));
-                }
+                bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
                 bpInfo += "\n";
                 
                 // Calculate and add PubKey hashes
@@ -878,10 +864,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 
                 // Add Signature
                 bpInfo += UString("Boot Policy Signature: ");
-                for (UINT16 i = 0; i < (UINT16)key_signature->signature()->signature().length(); i++) {
-                    if (i % 32 == 0) bpInfo += UString("\n");
-                    bpInfo += usprintf("%02X", (UINT8)key_signature->signature()->signature().at(i));
-                }
+                bpInfo += hexBytes(key_signature->signature()->signature(), true);
                 bpInfo += "\n";
             }
         }
@@ -993,9 +976,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     
                     // Add PostIbbDigest
                     bpInfo += UString("PostIBB Hash (") + hashTypeToUString(ibbs_body->post_ibb_digest()->hash_algorithm_id()) + "): ";
-                    for (UINT16 i = 0; i < ibbs_body->post_ibb_digest()->len_hash(); i++) {
-                        bpInfo += usprintf("%02X", (UINT8)ibbs_body->post_ibb_digest()->hash().data()[i]);
-                    }
+                    bpInfo += hexBytes(ibbs_body->post_ibb_digest()->hash(), false,
+                        ibbs_body->post_ibb_digest()->len_hash());
                     bpInfo += "\n";
                 }
                 
@@ -1006,9 +988,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 else {
                     // Add ObbHash
                     bpInfo += UString("OBB Hash (") + hashTypeToUString(ibbs_body->obb_digest()->hash_algorithm_id()) + "): ";
-                    for (UINT16 i = 0; i < ibbs_body->obb_digest()->len_hash(); i++) {
-                        bpInfo += usprintf("%02X", (UINT8)ibbs_body->obb_digest()->hash().data()[i]);
-                    }
+                    bpInfo += hexBytes(ibbs_body->obb_digest()->hash(), false,
+                        ibbs_body->obb_digest()->len_hash());
                     bpInfo += "\n";
                     
                     // Add ObbHash protected range
@@ -1032,9 +1013,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     for (UINT16 i = 0; i < ibbs_body->num_ibb_digests(); i++) {
                         const auto & current_hash = ibbs_body->ibb_digests()->at(i);
                         bpInfo += hashTypeToUString(current_hash->hash_algorithm_id()) + ": ";
-                        for (UINT16 j = 0; j < current_hash->len_hash(); j++) {
-                            bpInfo += usprintf("%02X", (UINT8)current_hash->hash().data()[j]);
-                        }
+                        bpInfo += hexBytes(current_hash->hash(), false, current_hash->len_hash());
                         bpInfo += "\n";
                     }
                 }
@@ -1098,9 +1077,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         
                         // Add hash
                         bpInfo += hashTypeToUString(current_entry->hash()->hash_algorithm_id()) + ": ";
-                        for (UINT16 j = 0; j < current_entry->hash()->len_hash(); j++) {
-                            bpInfo += usprintf("%02X", (UINT8)current_entry->hash()->hash().data()[j]);
-                        }
+                        bpInfo += hexBytes(current_entry->hash()->hash(), false,
+                            current_entry->hash()->len_hash());
                         bpInfo += "\n";
                         
                         // Add protected range
@@ -1132,10 +1110,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         // Add PubKey
         bpInfo += usprintf("Boot Policy Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
         bpInfo += usprintf("Boot Policy Public Key:");
-        for (UINT16 i = 0; i < (UINT16)key_signature->public_key()->modulus().length(); i++) {
-            if (i % 32 == 0) bpInfo += UString("\n");
-            bpInfo += usprintf("%02X", (UINT8)key_signature->public_key()->modulus().at(i));
-        }
+        bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
         bpInfo += "\n";
         
         // Calculate and add PubKey hashes
@@ -1159,10 +1134,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         
         // Add Signature
         bpInfo += UString("Boot Policy Signature: ");
-        for (UINT16 i = 0; i < (UINT16)key_signature->signature()->signature().length(); i++) {
-            if (i % 32 == 0) bpInfo += UString("\n");
-            bpInfo += usprintf("%02X", (UINT8)key_signature->signature()->signature().at(i));
-        }
+        bpInfo += hexBytes(key_signature->signature()->signature(), true);
         bpInfo += "\n";
         
         securityInfo += bpInfo + "\n";
