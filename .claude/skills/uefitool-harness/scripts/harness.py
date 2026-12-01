@@ -9,8 +9,10 @@ builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them).
   record  --set SET --backends B,B [--from-work DIR | NAMES...]   record new baselines
   ctest   [--only plain,qt,san]            run the CTest suites
   stage   FILE HUNK [HUNK...]              stage only these hunks (1-based) of FILE's diff
+  analyze [--jobs N]                       clang static analyzer on the project's own sources, with the compile
+                                           commands of the root build (harness.py build --only root)
 """
-import argparse, gzip, os, re, subprocess, sys
+import argparse, gzip, json, os, re, shlex, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 HOME = os.path.expanduser('~')
@@ -20,7 +22,9 @@ BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds')
 SNAPSHOTS_PY = os.path.join(REPO, 'tests', 'snapshot', 'snapshots.py')
 
 # Build kind -> extra CMake options. Qt comes from Homebrew, the fuzz build needs Homebrew LLVM for libFuzzer.
+# The root build is the GUI and the command-line tools, built from the repo root for its compile commands.
 BUILD_OPTIONS = {
+    'root': ['-DCMAKE_PREFIX_PATH=/opt/homebrew', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
     'plain': [],
     'qt': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DCMAKE_PREFIX_PATH=/opt/homebrew'],
     'san': ['-DUEFITOOL_TESTS_SANITIZE=ON'],
@@ -55,8 +59,9 @@ def cmd_build(a):
     for kind in a.only.split(','):
         bdir = os.path.join(BUILDS, kind)
         if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
-            r = run(['cmake', '-G', 'Ninja', '-S', os.path.join(REPO, 'tests'), '-B', bdir,
-                     '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DUEFITOOL_CORPUS=' + CORPUS] + BUILD_OPTIONS[kind])
+            source = [REPO] if kind == 'root' else [os.path.join(REPO, 'tests'), '-DUEFITOOL_CORPUS=' + CORPUS]
+            r = run(['cmake', '-G', 'Ninja', '-S'] + source + ['-B', bdir, '-DCMAKE_BUILD_TYPE=RelWithDebInfo']
+                    + BUILD_OPTIONS[kind])
             if r.returncode:
                 sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
         r = run(['cmake', '--build', bdir, '-j', str(a.jobs)])
@@ -191,6 +196,48 @@ def cmd_stage(a):
     print('staged hunks %s of %d' % (sorted(chosen), len(hunks)) if r.returncode == 0 else 'failed: ' + r.stderr)
 
 
+# Vendored and generated code is left out, the analyzer looks at the project's own sources only
+VENDORED = re.compile(r'/common/(bstrlib|LZMA|Tiano|zlib|brotli|digest|kaitai|generated)/|/QHexView/|/autogen/|'
+                      r'moc_|qrc_|ui_')
+
+
+def analyze_one(job):
+    directory, path, cmd = job
+    r = run(cmd, cwd=directory)
+    return [l for l in r.stderr.splitlines() if 'warning:' in l and not VENDORED.search(l)]
+
+
+def cmd_analyze(a):
+    db_path = os.path.join(BUILDS, 'root', 'compile_commands.json')
+    if not os.path.exists(db_path):
+        sys.exit('no %s, run harness.py build --only root first' % db_path)
+    jobs, seen = [], set()
+    for e in json.load(open(db_path)):
+        path = os.path.abspath(os.path.join(e['directory'], e['file']))
+        if VENDORED.search(path) or path in seen or not path.endswith('.cpp'):
+            continue
+        seen.add(path)
+        args = shlex.split(e['command']) if 'command' in e else e['arguments']
+        # The compiler with the includes, defines and standard of the build, analyzing instead of compiling
+        keep, i = [], 1
+        while i < len(args):
+            if args[i] in ('-isystem', '-iframework', '-F') and i + 1 < len(args):
+                keep += args[i:i + 2]
+                i += 1
+            elif args[i].startswith(('-I', '-D', '-std', '-F', '-isystem', '-iframework')):
+                keep.append(args[i])
+            i += 1
+        jobs.append((e['directory'], path, [args[0], '--analyze', '-Xanalyzer', '-analyzer-output=text']
+                     + keep + [path, '-o', os.devnull]))
+    warnings = []
+    with ThreadPoolExecutor(a.jobs) as pool:
+        for found in pool.map(analyze_one, jobs):
+            warnings += [w.replace(REPO + '/', '') for w in found]
+    for w in sorted(set(warnings)):
+        print(w)
+    print('analyzed %d files, %d warnings' % (len(jobs), len(set(warnings))))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -205,6 +252,7 @@ def main():
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
     s = sub.add_parser('ctest'); s.add_argument('--only', default='plain,qt,san')
     s = sub.add_parser('stage'); s.add_argument('file'); s.add_argument('hunks', nargs='+', type=int)
+    s = sub.add_parser('analyze'); s.add_argument('--jobs', type=int, default=2)
     a = p.parse_args()
     globals()['cmd_' + a.cmd](a)
 
