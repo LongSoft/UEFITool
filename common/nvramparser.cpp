@@ -1087,8 +1087,8 @@ not_flm:
             std::map<UINT16, UString> nameMap;
             UINT32 entryOffset = parsed.len_evsa_store_header();
             for (const auto & entry : *parsed.body()->entries()) {
-                UINT8 subtype;
-                UINT32 entrySize;
+                UINT8 subtype = 0;
+                UINT32 entrySize = 0;
                 
                 // This is the terminating entry, needs special processing
                 if (entry->_is_null_checksum()) {

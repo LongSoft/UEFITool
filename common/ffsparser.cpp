@@ -46,9 +46,9 @@
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel) : model(treeModel),
-imageBase(0), addressDiff(0x100000000ULL), protectedRegionsBase(0),
+imageBase(0), addressDiff(0x100000000ULL),
 pspMaxOffset(0), pspRomSize(0x1000000), pspSlotBase(0), pspOutOfRange(0), pspInsertAnywhere(false),
-pspDirectoryDepth(0) {
+pspDirectoryDepth(0), protectedRegionsBase(0) {
     fitParser = new FitParser(treeModel, this);
     nvramParser = new NvramParser(treeModel, this);
     meParser = new MeParser(treeModel, this);
@@ -867,11 +867,9 @@ USTATUS FfsParser::parseGenericRegion(const UINT8 subtype, const UByteArray & re
     UString info;
     
     // Check for empty region
-    bool emptyRegion = false;
     auto c = uniformByte(region);
     if (c <= UINT8_MAX) {
         // Further parsing not needed
-        emptyRegion = true;
         info = usprintf("State: empty (%02Xh)", (UINT8)c);
     }
 
@@ -1270,9 +1268,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     // This is a normal entry
                     else {
                         UINT32 headerSize;
-                        UINT32 bodySize;
+                        UINT32 bodySize = 0;
                         UINT32 entrySize;
-                        UINT32 nameId;
+                        UINT32 nameId = 0;
                         UINT8 subtype;
                         UString text;
                         
@@ -1669,8 +1667,6 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
 
 bool FfsParser::intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHeader)
 {
-    bool reservedBytesValid = true;
-    
     // Check data size to be multiple of 4 and less than 0x1000000
     if (ucodeHeader->DataSize % 4 != 0 ||
         ucodeHeader->DataSize > 0xFFFFFF) {
@@ -1696,9 +1692,9 @@ bool FfsParser::intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHea
     if (ucodeHeader->DateMonth < 0x01 ||
         (ucodeHeader->DateMonth > 0x09 && ucodeHeader->DateMonth < 0x10) ||
         ucodeHeader->DateMonth > 0x12) {
-        return FALSE;
+        return false;
     }
-    // Check year to be in 0x1990-0x1999, 0x2000-0x2009, 0x2010-0x2019, 0x2020-0x2029, 0x2030-0x2030, 0x2040-0x2049
+    // Check year to be in 0x1990-0x1999, 0x2000-0x2009, 0x2010-0x2019, 0x2020-0x2029, 0x2030-0x2039, 0x2040-0x2049
     if (ucodeHeader->DateYear < 0x1990 ||
         (ucodeHeader->DateYear > 0x1999 && ucodeHeader->DateYear < 0x2000) ||
         (ucodeHeader->DateYear > 0x2009 && ucodeHeader->DateYear < 0x2010) ||
@@ -1706,18 +1702,18 @@ bool FfsParser::intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHea
         (ucodeHeader->DateYear > 0x2029 && ucodeHeader->DateYear < 0x2030) ||
         (ucodeHeader->DateYear > 0x2039 && ucodeHeader->DateYear < 0x2040) ||
         ucodeHeader->DateYear > 0x2049) {
-        return FALSE;
+        return false;
     }
     // Check HeaderType to be 1.
     if (ucodeHeader->HeaderType != 1) {
-        return FALSE;
+        return false;
     }
     // Check LoaderRevision to be 1.
     if (ucodeHeader->LoaderRevision != 1) {
-        return FALSE;
+        return false;
     }
     
-    return TRUE;
+    return true;
 }
 
 bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
@@ -6885,7 +6881,6 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             else {
                 if (!probe)
                     msg(usprintf("%s: %s directory table is invalid or not provided (%Xh)", __FUNCTION__, dir.name, dirPtr), index);
-                overall = result;
             }
         }
     }
@@ -7078,8 +7073,8 @@ USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localO
     // structures of a ROM are parsed, the early one at 1000h of an AM5 ROM after the main one.
     static const UINT32 efsOffsets[] = {
         0x20000, 0xFA0000, 0xF20000, 0xE20000, 0xC20000, 0x820000, 0x120000, 0x1000 };
-    const UINT32 earlyEfsOffset = 0x1000;
-    const UINT32 pageSize = 0x1000000;
+    static const UINT32 earlyEfsOffset = 0x1000;
+    static const UINT32 pageSize = 0x1000000;
     const UINT32 romSizeMax = 2 * pageSize;
     const UINT32 imageSize = (UINT32)amdImage.size();
     const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
@@ -7091,7 +7086,7 @@ USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localO
         if (before == 0 || before == 0xFFFFFFFF)
             structures.push_back((UINT32)found);
     }
-    std::stable_sort(structures.begin(), structures.end(), [pageSize, earlyEfsOffset](UINT32 a, UINT32 b) {
+    std::stable_sort(structures.begin(), structures.end(), [](UINT32 a, UINT32 b) {
         return (a % pageSize != earlyEfsOffset) && (b % pageSize == earlyEfsOffset); });
 
     struct AmdRom { UINT32 start; UINT32 end; std::vector<UINT32> efs; };
