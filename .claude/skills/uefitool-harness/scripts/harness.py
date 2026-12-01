@@ -98,7 +98,8 @@ def load_snapshot(path):
 
 
 def tree_summary(text):
-    items = re.findall(r'^\[([0-9.]+)\] ([^|\n]+)', text, re.M)
+    tree = text.split('## messages', 1)[0]  # message lines start with an item path too
+    items = re.findall(r'^\[([0-9.]+)\] ([^|\n]+)', tree, re.M)
     msgs = text.split('## messages', 1)[1].split('## fit', 1)[0] if '## messages' in text else ''
     second = text.split('\n')[1] if text.count('\n') else ''
     return dict(root=items[0][1].strip() if items else '-', items=len(items),
