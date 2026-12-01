@@ -124,7 +124,7 @@ private slots:
     void collapseItemRecursively();
 
     void toggleBootGuardMarking(bool enabled);
-    void onDockStateChange(const bool state);
+    void onDockStateChange();
     void enableDock(QDockWidget* const dock, const bool enable);
     void resetDocks();
     void updateDock(QDockWidget* const dock);

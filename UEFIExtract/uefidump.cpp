@@ -20,7 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <sstream>
 #include <iomanip>
 
-USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath, const UString & guid)
+USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
 {
     UString path = UString(inPath) + UString(".dump");
     UString reportPath = UString(inPath) + UString(".report.txt");

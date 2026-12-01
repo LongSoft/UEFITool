@@ -2127,7 +2127,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         
         // Parse current file's header
         UModelIndex fileIndex;
-        USTATUS result = parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex, probe);
+        USTATUS result = parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex);
         if (result) {
             if (probe)
                 return U_STORES_NOT_FOUND;
@@ -2267,7 +2267,7 @@ UINT32 FfsParser::getFileSize(const UByteArray & volume, const UINT32 fileOffset
     return 0;
 }
 
-USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
+USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index)
 {
     // Sanity check
     if (file.isEmpty()) {
@@ -6025,7 +6025,7 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
 
 
 // Convert the ID to known file names
-UString FfsParser::pspFileName(const UINT8 type, const UINT8 sub)
+UString FfsParser::pspFileName(const UINT8 type)
 {
     UString fileName;
 
@@ -6282,7 +6282,7 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32
 }
 
 USTATUS FfsParser::pspParseComboEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
-    const UModelIndex & parent, UModelIndex & index, const bool probe)
+    const UModelIndex & parent, const bool probe)
 {
     const Subtypes::DirectorySubtypes type = Subtypes::ComboDirectory;
 
@@ -6331,7 +6331,7 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray& amdImage, const UINT32
 }
 
 USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
-    const UModelIndex & parent, UModelIndex & index, const bool probe)
+    const UModelIndex & parent, const bool probe)
 {
     // Entries are located in the address mode of their directory
     const AMD_PSPBIOS_COMMON_HEADER* dirHeader = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
@@ -6343,7 +6343,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_BIOS_DIRECTORY_ENTRY);
         const AMD_BIOS_DIRECTORY_ENTRY& e = *(AMD_BIOS_DIRECTORY_ENTRY*)(amdImage.constData() + entryOffset);
 
-        const UString fileName = pspFileName(e.Type, e.SubProgram);
+        const UString fileName = pspFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(amdImage, offset, pspSlotBase, dirMode, e.Size, e.AddressMode);
         // Add BIOS table entry image tree item
         UModelIndex childIndex;
@@ -6416,7 +6416,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
 }
 
 USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
-    const UModelIndex & parent, UModelIndex & index, const bool probe)
+    const UModelIndex & parent, const bool probe)
 {
     // Entries are located in the address mode of their directory
     const AMD_PSPBIOS_COMMON_HEADER* dirHeader = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
@@ -6428,7 +6428,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_PSP_DIRECTORY_ENTRY);
         const AMD_PSP_DIRECTORY_ENTRY& e = *(AMD_PSP_DIRECTORY_ENTRY*)(amdImage.constData() + entryOffset);
 
-        const UString fileName = pspFileName(e.Type, e.SubProgram);
+        const UString fileName = pspFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(amdImage, offset, offset, dirMode, e.Size, e.AddressMode);
         // Add PSP table entry image tree item
         UModelIndex childIndex;
@@ -6715,17 +6715,16 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     if (probe && !pspProbedDirectories.insert(offset).second)
         return U_SUCCESS;
 
-    UModelIndex dummyIndex;
     pspDirectoryDepth++;
     switch (type) {
         case Subtypes::PSPDirectory:
-            result = pspParsePSPEntries(amdImage, offset, headerSize, numEntries, tableIndex, dummyIndex, probe);
+            result = pspParsePSPEntries(amdImage, offset, headerSize, numEntries, tableIndex, probe);
             break;
         case Subtypes::BIOSDirectory:
-            result = pspParseBIOSEntries(amdImage, offset, headerSize, numEntries, tableIndex, dummyIndex, probe);
+            result = pspParseBIOSEntries(amdImage, offset, headerSize, numEntries, tableIndex, probe);
             break;
         case Subtypes::ComboDirectory:
-            result = pspParseComboEntries(amdImage, offset, headerSize, numEntries, tableIndex, dummyIndex, probe);
+            result = pspParseComboEntries(amdImage, offset, headerSize, numEntries, tableIndex, probe);
             break;
         default:
             if (!probe)

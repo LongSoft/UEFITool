@@ -55,9 +55,6 @@ public:
         std::transform(s.begin(), s.end(), s.begin(), ::toupper);
         return UByteArray(s);
     }
-    uint32_t toUInt(bool* ok = NULL, const uint8_t base = 10) {
-        return (uint32_t)strtoul(constData(), NULL, base);
-    }
 
     int32_t size() const { return d ? (int32_t)d->size() : 0; }
     char at(uint32_t i) const {
