@@ -23,6 +23,7 @@ Use it rather than shell loops: quoting, word splitting and globbing went wrong 
   - `qt5` is the Qt test build against Qt 5 (Homebrew `qt@5`). Its CTest checks the same `qt` baselines, so
     Qt 5 and Qt 6 must parse alike; the Windows release is built with Qt 5.
   - `gui-qt5` builds the GUI with qmake and Qt 5, the way the Windows release is built.
+  - `root` builds the GUI and tools from the repo root with Qt 6, and `meson` the tools with Meson.
 - **Snapshot backends:**
   - `nonqt` and `qt`: full trees and messages.
   - `treecheck-nonqt` and `treecheck-qt`: parse status and invariant violations.
@@ -69,9 +70,9 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 `harness.py build --only root` builds the GUI and the command-line tools from the repo root with Qt 6. It
 exports `compile_commands.json`, and also checks that the GUI still builds. Then `harness.py analyze` runs clang's
 static analyzer on every project source in it: no vendored libraries, no Kaitai output. Some of its findings are
-false positives on paths that earlier checks already rule out, so read the code before changing anything. Meson
-(`meson setup <dir> . && ninja -C <dir>`) compiles with more warnings switched on, and catches what the CMake
-builds don't show.
+false positives on paths that earlier checks already rule out, so read the code before changing anything.
+`harness.py build --only meson` compiles the tools with Meson, which switches on more warnings and catches
+what the CMake builds don't show.
 
 Fuzzer findings become regression images through the `uefitool-fuzzing` skill. Bugs no real image or
 fuzzer input shows get a crafted image from `make_crafted.py`.

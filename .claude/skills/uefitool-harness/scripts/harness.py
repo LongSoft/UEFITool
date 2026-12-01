@@ -4,7 +4,8 @@
 Run with python3 -I from anywhere. The repo is the checkout this script is in; corpus ~/UEFITool-corpus,
 builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them).
   build   [--only plain,qt,san,fuzz]       configure (first time) and build the test builds; also qt5 (tests
-                                           with Qt 5), root (GUI and tools) and gui-qt5 (GUI with qmake, Qt 5)
+                                           with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake, Qt 5)
+                                           and meson (the tools with Meson's extra warnings)
   check   [--sets corpus,crafted,fuzzregress] [--work DIR]   check every snapshot set against its baselines
   changes WORKDIR [--gold BACKEND]         summarise what changed in one check work dir (from check)
   record  --set SET --backends B,B [--from-work DIR | NAMES...]   record new baselines
@@ -71,11 +72,24 @@ def build_gui_qt5(bdir, jobs):
     return r
 
 
+# The command-line tools with Meson, which switches on more warnings than the CMake builds
+def build_meson(bdir, jobs):
+    if not os.path.exists(os.path.join(bdir, 'build.ninja')):
+        r = run(['meson', 'setup', bdir, REPO])
+        if r.returncode:
+            return r
+    return run(['ninja', '-C', bdir, '-j', str(jobs)])
+
+
+# Build kinds that aren't CMake builds -> their build function
+OTHER_BUILDS = {'gui-qt5': build_gui_qt5, 'meson': build_meson}
+
+
 def cmd_build(a):
     for kind in a.only.split(','):
         bdir = os.path.join(BUILDS, kind)
-        if kind == 'gui-qt5':
-            r = build_gui_qt5(bdir, a.jobs)
+        if kind in OTHER_BUILDS:
+            r = OTHER_BUILDS[kind](bdir, a.jobs)
             problems = sorted({l for l in (r.stdout + r.stderr).splitlines() if 'error' in l or 'warning:' in l})
             print('%-7s %s' % (kind, 'ok' if r.returncode == 0 else 'FAILED'))
             for l in problems[:10]:
