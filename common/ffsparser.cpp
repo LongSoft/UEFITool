@@ -5923,6 +5923,14 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
         }
         containerIndex = foundIndex;
     }
+    // Children lie in the body of their container, an item that would overlap its header or tail is skipped
+    const UINT64 bodyBase = (UINT64)model->base(containerIndex) + model->headerSize(containerIndex);
+    if (imageBase < bodyBase || (UINT64)imageBase + fullSize > bodyBase + model->bodySize(containerIndex)) {
+        msg(usprintf("%s: ", __FUNCTION__) + name + usprintf(" at offset %Xh overlaps the header or tail of ",
+            offset) + model->name(containerIndex) + UString(", skipped"), parent);
+        return U_INVALID_PARAMETER;
+    }
+
     int level = 0;
     for (UModelIndex current = containerIndex; current.isValid(); current = current.parent())
         level++;
