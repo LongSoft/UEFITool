@@ -47,7 +47,7 @@
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel) : model(treeModel),
 imageBase(0), addressDiff(0x100000000ULL), protectedRegionsBase(0),
-pspSpiRomBase(0), pspMaxOffset(0) {
+pspMaxOffset(0), pspRomSize(0x1000000), pspSlotBase(0), pspOutOfRange(0), pspInsertAnywhere(false) {
     fitParser = new FitParser(treeModel, this);
     nvramParser = new NvramParser(treeModel, this);
     meParser = new MeParser(treeModel, this);
@@ -5893,7 +5893,13 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
     const UString parentName = model->type(parent) == Types::Image ? UString() : model->name(parent);
     const UINT32 imageBase = model->base(containerIndex) + offset;
     const UINT32 imageSize = model->fullSize(containerIndex);
-    const UINT32 fullSize = offset + hdrSize + bodySize + tailSize > imageSize ? imageSize - offset : hdrSize + bodySize + tailSize;
+    if (offset >= imageSize) {
+        msg(usprintf("%s: ", __FUNCTION__) + name + usprintf(" at offset %Xh is outside of the image, skipped",
+            offset), parent);
+        return U_INVALID_PARAMETER;
+    }
+    const UINT64 requestedSize = (UINT64)hdrSize + bodySize + tailSize;
+    const UINT32 fullSize = offset + requestedSize > imageSize ? imageSize - offset : (UINT32)requestedSize;
 
     UModelIndex foundIndex;
     USTATUS result = findByRange(imageBase, fullSize, containerIndex, foundIndex);
@@ -5917,14 +5923,28 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
         }
         containerIndex = foundIndex;
     }
+    // What is in a volume or in the parsed contents of a PSP file is complete, a PSP structure in it is
+    // skipped, except for a PSP file added into a volume after the volume is parsed
+    if (!pspInsertAnywhere && !isAmdContainer(containerIndex)) {
+        msg(usprintf("%s: ", __FUNCTION__) + name + usprintf(" at offset %Xh is inside ", offset)
+            + model->name(containerIndex) + UString(", skipped"), parent);
+        return U_INVALID_PARAMETER;
+    }
 
-    // Sort by inserting
+    // Sort by inserting. No child contains the item, one it would overlap is already there, so it is skipped.
     UINT8 mode = CREATE_MODE_APPEND;
     UModelIndex insertIndex = containerIndex;
     TreeItem* parentItem = static_cast<TreeItem*>(containerIndex.internalPointer());
     for (int i = 0; i < model->rowCount(containerIndex); i++) {
         UModelIndex current = model->index(i, 0, containerIndex);
-        if (model->base(current) > imageBase) {
+        const UINT32 currentBase = model->base(current);
+        if ((UINT64)currentBase < (UINT64)imageBase + fullSize
+            && (UINT64)imageBase < (UINT64)currentBase + model->fullSize(current)) {
+            msg(usprintf("%s: ", __FUNCTION__) + name + usprintf(" at offset %Xh overlaps ", offset)
+                + model->name(current) + UString(", skipped"), parent);
+            return U_INVALID_PARAMETER;
+        }
+        if (currentBase > imageBase) {
             mode = CREATE_MODE_BEFORE;
             insertIndex = current;
             parentItem = static_cast<TreeItem*>(containerIndex.internalPointer());
@@ -6064,6 +6084,7 @@ UString FfsParser::pspFileName(const UINT8 type, const UINT8 sub)
         case AMD_BIOS_EARLY_VGA:        fileName = "Early video BIOS"; break;
         case AMD_BIOS_MP2_CFG:          fileName = "MP2 configuration"; break;
         case AMD_BIOS_PSP_SHARED_MEM:   fileName = "PSP shared memory descriptor"; break;
+        case AMD_BIOS_NV_ST:            fileName = "BIOS NV storage"; break;
         case AMD_BIOS_L2_PTR:           fileName = "BIOS L2 directory"; break;
         // Unknown type
         default:                        fileName = usprintf("unknown"); break;
@@ -6072,45 +6093,56 @@ UString FfsParser::pspFileName(const UINT8 type, const UINT8 sub)
     return fileName;
 }
 
-UINT32 FfsParser::pspDirectoryOffset(const UByteArray& amdImage, const UINT32 offset)
+UINT32 FfsParser::pspDirectoryOffset(const UByteArray& amdImage, const UINT32 address)
 {
-    AMD_ADDRESS_ADDRESSMODE am;
-    am.Address = offset;
-    am.AddrMode = AMD_ADDR_PHYSICAL;
-    return pspFileOffset(amdImage, 0, 0, 4, am);
+    AMD_ADDRESS_ADDRESSMODE location;
+    location.raw = address;
+    return pspFileOffset(amdImage, 0, 0, AMD_ADDR_PHYSICAL, sizeof(UINT32), location);
 }
 
-UINT32 FfsParser::pspFileOffset(const UByteArray& amdImage, const UINT32 offset, const UINT32 entryOffset,
-    const UINT32 size, const AMD_ADDRESS_ADDRESSMODE& addressMode)
+// Resolves the location of a directory entry: the address mode of its
+// directory applies, unless it is relative to the directory or slot, then the mode of the entry does. Physical
+// addresses are masked to the ROM size, or to 16 MB when above FF000000h in a bigger ROM, mapped in 16 MB windows.
+// A slot starts at the PSP directory of an A/B recovery partition, the AMD tool takes 0 outside of one.
+UINT32 FfsParser::pspFileOffset(const UByteArray& amdImage, const UINT32 dirOffset, const UINT32 slotBase,
+    const UINT8 dirMode, const UINT32 size, const AMD_ADDRESS_ADDRESSMODE& location)
 {
-    // Since we are operating on the BIOS/bank image, physical address is converted relative to the start of the BIOS/bank image.
-    UINT64 addr = addressMode.Address;
-    if (addr >= UINT32_MAX || size < 4 || size == UINT32_MAX)
-        return UINT32_MAX;
-    switch (addressMode.AddrMode) {
+    // Since we are operating on the BIOS/bank image, the result is an offset from its start.
+    // Only the low 32 bits of the location are an address, its top 2 bits are the address mode of the entry.
+    // The size isn't checked here: pointers to ISH tables have none,
+    // and files without one are skipped later
+    const UINT32 address = (UINT32)location.raw;
+    const UINT8 entryMode = (UINT8)(location.raw >> 62);
+    UINT8 mode = dirMode;
+    if (mode == AMD_ADDR_REL_TABLE || mode == AMD_ADDR_REL_SLOT)
+        mode = entryMode;
+    else if (mode == AMD_ADDR_REL_BIOS && entryMode == AMD_ADDR_PHYSICAL && address >= 0xFF000000)
+        mode = AMD_ADDR_PHYSICAL;
+
+    UINT64 addr;
+    switch (mode) {
         case AMD_ADDR_PHYSICAL:
-            // CPU physical
-            if (addr >= pspSpiRomBase && addr < UINT32_MAX)
-                addr -= pspSpiRomBase;
+            addr = (address > 0xFF000000 && pspRomSize > 0x1000000) ? (address & 0xFFFFFF)
+                                                                     : (address & (pspRomSize - 1));
+            break;
+        case AMD_ADDR_REL_BIOS:
+            addr = address;
             break;
         case AMD_ADDR_REL_TABLE:
-            // relative to table = parent of an entry (slot)
-            addr += offset;
+            addr = (UINT64)dirOffset + address;
             break;
-        case AMD_ADDR_REL_SLOT:
-            // relative to an entry (slot)
-            addr += entryOffset;
-            break;
-        default: // same as case AMD_ADDR_REL_BIOS:
-            // relative to a BIOS/bank image
+        default: // relative to the slot
+            addr = (UINT64)slotBase + address;
             break;
     }
 
-    if (pspMaxOffset < addr + size)
+    if (size != UINT32_MAX && pspMaxOffset < addr + size)
         pspMaxOffset = addr + size;
 
-    if (addr > amdImage.size())
+    if (addr >= (UINT64)amdImage.size()) {
+        pspOutOfRange++;
         return UINT32_MAX;
+    }
 
     return (UINT32)addr;
 }
@@ -6249,6 +6281,9 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray& amdImage, const UINT32
 USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
     const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
+    // Entries are located in the address mode of their directory
+    const AMD_PSPBIOS_COMMON_HEADER* dirHeader = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
+    const UINT8 dirMode = dirHeader->Version ? dirHeader->v1.AddrMode : dirHeader->AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::BIOSDirectory;
 
     for (int i = 0; i < numEntries; i++) {
@@ -6257,7 +6292,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
         const AMD_BIOS_DIRECTORY_ENTRY& e = *(AMD_BIOS_DIRECTORY_ENTRY*)(amdImage.constData() + entryOffset);
 
         const UString fileName = pspFileName(e.Type, e.SubProgram);
-        const UINT32 fileOffset = pspFileOffset(amdImage, offset, entryOffset, e.Size, e.AddressMode);
+        const UINT32 fileOffset = pspFileOffset(amdImage, offset, pspSlotBase, dirMode, e.Size, e.AddressMode);
         // Add BIOS table entry image tree item
         UModelIndex childIndex;
         if (!probe) {
@@ -6287,17 +6322,25 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
 
         UString nameTail = fileName + ((e.SubProgram != 0 || e.Instance != 0)
             ? usprintf(" (%X:%01X)", e.SubProgram, e.Instance) : "");
-        if (fileOffset == UINT32_MAX) {
+        if (e.Size == UINT32_MAX) {
+            // A value entry holds a value in its location field, there is no file
+        }
+        else if (fileOffset == UINT32_MAX) {
             if (!probe)
                 msg(usprintf("%s: invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", __FUNCTION__, e.Address, (UINT8)e.AddrMode) + fileName, entryIndex);
         }
         else {
             switch (e.Type) {
-                case AMD_BIOS_L2_PTR:
+                case AMD_BIOS_L2_PTR: {
+                    // A BIOS L2 directory pointed to by a BIOS directory is not in a slot
+                    const UINT32 slotBase = pspSlotBase;
+                    pspSlotBase = 0;
                     result = pspParseDirectory(amdImage, fileOffset, Subtypes::BIOSDirectory, entryIndex, childIndex, probe);
+                    pspSlotBase = slotBase;
                     if (result == U_SUCCESS)
                         nameTail.clear();
                     break;
+                }
                 // BIOS directory regular file
                 default:
                     pspFilesList.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw,
@@ -6323,6 +6366,9 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
 USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
     const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
+    // Entries are located in the address mode of their directory
+    const AMD_PSPBIOS_COMMON_HEADER* dirHeader = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
+    const UINT8 dirMode = dirHeader->Version ? dirHeader->v1.AddrMode : dirHeader->AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::PSPDirectory;
 
     for (int i = 0; i < numEntries; i++) {
@@ -6331,7 +6377,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
         const AMD_PSP_DIRECTORY_ENTRY& e = *(AMD_PSP_DIRECTORY_ENTRY*)(amdImage.constData() + entryOffset);
 
         const UString fileName = pspFileName(e.Type, e.SubProgram);
-        const UINT32 fileOffset = pspFileOffset(amdImage, offset, entryOffset, e.Size, e.AddressMode);
+        const UINT32 fileOffset = pspFileOffset(amdImage, offset, offset, dirMode, e.Size, e.AddressMode);
         // Add PSP table entry image tree item
         UModelIndex childIndex;
         if (!probe) {
@@ -6355,7 +6401,10 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
 
         UString nameTail = fileName + ((e.SubProgram != 0 || e.Instance != 0)
             ? usprintf(" (%X:%01X)", e.SubProgram, e.Instance) : "");
-        if (fileOffset == UINT32_MAX) {
+        if (e.Type == AMD_PSP_FUSE_CHAIN || e.Size == UINT32_MAX) {
+            // The soft fuse chain and other value entries hold a value in their location field, there is no file
+        }
+        else if (fileOffset == UINT32_MAX) {
             if (!probe)
                 msg(usprintf("%s: invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", __FUNCTION__, e.Address, (UINT8)e.AddrMode) + fileName, entryIndex);
         }
@@ -6372,11 +6421,16 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
                     if (result == U_SUCCESS)
                         nameTail.clear();
                     break;
-                case AMD_FW_BIOS_TABLE:
+                case AMD_FW_BIOS_TABLE: {
+                    // The BIOS directory of an A/B recovery slot is located from the PSP directory of the slot
+                    const UINT32 slotBase = pspSlotBase;
+                    pspSlotBase = offset;
                     result = pspParseDirectory(amdImage, fileOffset, Subtypes::BIOSDirectory, entryIndex, childIndex, probe);
+                    pspSlotBase = slotBase;
                     if (result == U_SUCCESS)
                         nameTail.clear();
                     break;
+                }
                 // PSP directory regular file
                 default:
                     pspFilesList.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw,
@@ -6477,6 +6531,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     USTATUS result;
     UINT32 spiEraseBlockSize = 0;
     UINT32 headerSize, tableSize, regionSize, numEntries;
+    UINT64 tableSize64;
     bool additionalInfoValid = true;
     switch (type) {
         case Subtypes::PSPDirectory:
@@ -6488,33 +6543,34 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             headerSize = (hdr->Version && additionalInfoValid)
                 ? (16 << hdr->v1.DirHeaderSize) : sizeof(AMD_PSPBIOS_COMMON_HEADER);
             numEntries = hdr->NumEntries;
-            tableSize = headerSize + numEntries * (type == Subtypes::PSPDirectory
+            tableSize64 = headerSize + (UINT64)numEntries * (type == Subtypes::PSPDirectory
                 ? sizeof(AMD_PSP_DIRECTORY_ENTRY) : sizeof(AMD_BIOS_DIRECTORY_ENTRY));
-            regionSize = additionalInfoValid ? ((hdr->Version ? hdr->v1.DirSize : hdr->DirSize) << 12) : tableSize;
+            regionSize = additionalInfoValid ? ((hdr->Version ? hdr->v1.DirSize : hdr->DirSize) << 12) : 0;
             break;
         }
         default:
             const AMD_PSP_COMBO_DIRECTORY_HEADER* hdr = (const AMD_PSP_COMBO_DIRECTORY_HEADER*)(amdImage.constData() + offset);
             headerSize = sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER);
             numEntries = hdr->NumEntries;
-            tableSize = headerSize + numEntries * sizeof(AMD_PSP_COMBO_ENTRY);
-            regionSize = tableSize; // Combo table does not have a region
+            tableSize64 = headerSize + (UINT64)numEntries * sizeof(AMD_PSP_COMBO_ENTRY);
+            regionSize = 0; // Combo table does not have a region
             break;
     }
 
-    // Full header is part of image?
-    if ((offset + headerSize) > amdImage.size()) {
+    // Full header is part of image? Sizes come from the image, so they are checked in 64 bits.
+    if ((UINT64)offset + headerSize > (UINT64)amdImage.size()) {
         if (!probe)
             msg(usprintf("%s: ", __FUNCTION__) + typeName + usprintf(" directory table header at offset %Xh is not within the image", offset), parent);
         return U_BUFFER_TOO_SMALL;
     }
 
     // Full table is part of image?
-    if ((offset + tableSize) > amdImage.size()) {
+    if ((UINT64)offset + tableSize64 > (UINT64)amdImage.size()) {
         if (!probe)
             msg(usprintf("%s: ", __FUNCTION__) + typeName + usprintf(" directory table at offset %Xh is not within the image", offset), parent);
         return U_BUFFER_TOO_SMALL;
     }
+    tableSize = (UINT32)tableSize64;
 
     // Validate table checksum ASAP
     const UINT32 checksum = ((AMD_COMMON_HEADER*)(amdImage.constData() + offset))->Checksum;
@@ -6530,7 +6586,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     // Validate table region size
     if (regionSize < tableSize)
         regionSize = tableSize;
-    if (offset + regionSize > amdImage.size()) {
+    if ((UINT64)offset + regionSize > (UINT64)amdImage.size()) {
         if (!probe)
             msg(usprintf("%s: ", __FUNCTION__) + typeName + usprintf(" directory region at offset %Xh is not fully within the image", offset), parent);
         regionSize = (UINT32)amdImage.size() - offset;
@@ -6606,10 +6662,13 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     return result;
 }
 
-static UINT64 bitMaskFromValue(UINT64 x)
+// The size of an AMD ROM holding this many bytes, a power of two up to 32 MB. Physical addresses are masked by it.
+static UINT32 amdRomSize(const UINT32 size)
 {
-    x |= x >> 1; x |= x >> 2; x |= x >> 4; x |= x >> 8; x |= x >> 16; x |= x >> 32;
-    return x;
+    UINT32 romSize = 0x10000;
+    while (romSize < size && romSize < 0x2000000)
+        romSize <<= 1;
+    return romSize;
 }
 
 USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset, const UModelIndex & parent, UModelIndex& index, const bool probe)
@@ -6622,68 +6681,45 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         return U_INVALID_FLASH_DESCRIPTOR;
 
     pspFilesList.clear();
-    UINT32 fetEndMarker = 1;
 
-    // Try to detect FET real size
-    auto fetCut = [&fetEndMarker](const char* ptr, const UINT32 size)->UINT32 {
-        UINT32 newSize = size;
-        UINT32 blankVal = 1;
-        while (newSize > offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory)) {
-            UINT32 val = readUnaligned((const UINT32*)(ptr + newSize - sizeof(UINT32)));
-            if (val == 0 || val == 0xFFFFFFFF) {
-                if (blankVal != UINT32_MAX && blankVal != 0) {
-                    blankVal = val;
-                    fetEndMarker = val;
-                }
-                if (val != blankVal)
-                    break;
-                newSize -= sizeof(UINT32);
-            }
-            else
-                break;
-        }
-        return newSize;
-    };
-    const char* const fetPtr = amdImage.constData() + offset;
+    // The structure has directory and firmware pointers up to 40h and SPI settings after them. It is cut short
+    // by the end of the image, or by a directory table it points to that starts inside it.
     const UINT32 fetHdrSize = sizeof(AMD_EMBEDDED_FIRMWARE::Signature);
-    UINT32 fetRawSize = offset + sizeof(AMD_EMBEDDED_FIRMWARE) > amdImage.size() ? (UINT32)amdImage.size() - offset : sizeof(AMD_EMBEDDED_FIRMWARE);
-    fetRawSize &= ~(UINT32)(sizeof(UINT32) - 1);
-    fetRawSize = fetCut(fetPtr, fetRawSize);
-    UINT32 fetNewSize = fetRawSize;
-    UINT32 fetTailSize = 0;
-    while (fetNewSize >= offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory)) {
-        UINT32 val = readUnaligned((const UINT32*)(fetPtr + fetNewSize - sizeof(UINT32)));
-        if (val == 0xFFFF5500 || val == 0x000E55AA) {
-            fetEndMarker = val;
-            fetTailSize = sizeof(UINT32);
-            break;
-        }
-        fetNewSize -= sizeof(UINT32);
-    }
-    if (fetNewSize >= offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory))
-        fetRawSize = fetNewSize;
-    if (fetRawSize - fetTailSize <= offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory)) {
-        msg(usprintf("%s: FET candidate found at offset %Xh, too small to contain at least one directory table pointer", __FUNCTION__, offset), parent);
+    const UINT32 fetFullSize = sizeof(AMD_EMBEDDED_FIRMWARE);
+    const UINT32 fetSpiSettingsOffset = 0x40;
+    UINT32 fetSize = (UINT32)std::min((UINT64)fetFullSize, (UINT64)amdImage.size() - offset);
+    fetSize &= ~(UINT32)(sizeof(UINT32) - 1);
+    if (fetSize <= offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory)) {
+        if (!probe)
+            msg(usprintf("%s: FET candidate found at offset %Xh, too small to contain at least one directory "
+                         "table pointer", __FUNCTION__, offset), parent);
         return U_INVALID_FLASH_DESCRIPTOR;
     }
-    UINT32 endOffset = offset + fetRawSize - fetTailSize;
+    UINT32 endOffset = offset + fetSize;
 
     // Get some info about root firmwares
     USTATUS result;
     struct ptrList { const char* name; const UINT32 ptrOffs; };
     if (!probe) {
-        UModelIndex containerIndex = imageIndex(parent);
-        result = insertByRange(model->base(parent) - model->base(containerIndex), Types::Image, Subtypes::AmdImage,
-            UString("Embedded firmware structure"), UString(), UString(),
-            0, (UINT32)amdImage.size(), 0,
-            parent, index);
-        if (result == U_DIR_ALREADY_EXIST) {
-            msg(usprintf("%s: ", __FUNCTION__) + model->name(index) + usprintf(" at offset %Xh was already parsed",
-                model->base(parent) - model->base(containerIndex)), index);
-            return U_SUCCESS;
+        // Its tables and files go right into the AMD image or bank, a copy in an EFS backup file gets its own item
+        if (model->type(parent) == Types::Image) {
+            index = parent;
         }
-        if (result != U_SUCCESS)
-            return result;
+        else {
+            UModelIndex containerIndex = imageIndex(parent);
+            result = insertByRange(model->base(parent) - model->base(containerIndex),
+                Types::Image, Subtypes::AmdImage, UString("Embedded firmware structure"), UString(), UString(),
+                0, (UINT32)amdImage.size(), 0,
+                parent, index);
+            if (result == U_DIR_ALREADY_EXIST) {
+                const UINT32 efsOffset = model->base(parent) - model->base(containerIndex);
+                msg(usprintf("%s: ", __FUNCTION__) + model->name(index)
+                    + usprintf(" at offset %Xh was already parsed", efsOffset), index);
+                return U_SUCCESS;
+            }
+            if (result != U_SUCCESS)
+                return result;
+        }
 
         const struct ptrList firmwares[] = {
             { "IMC", offsetof(AMD_EMBEDDED_FIRMWARE, IMC_Firmware) }, { "GEC", offsetof(AMD_EMBEDDED_FIRMWARE, GEC_Firmware) },
@@ -6793,25 +6829,25 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         // Group identical binaries with same offset and size, drop with same parents
         UINT32 prevParentBase, prevOffset, prevSize;
         prevParentBase = prevOffset = prevSize = UINT32_MAX;
-        std::vector<std::vector<PSP_FILE_SPEC*>*> quantiList;
+        std::vector<std::vector<PSP_FILE_SPEC*> > quantiList;
         for (auto& f : pspFilesList) {
             if (prevParentBase == f.parent)
                 continue;
             prevParentBase = f.parent;
             if (prevOffset != f.offset || prevSize != f.size)
-                quantiList.push_back(new std::vector<PSP_FILE_SPEC*>);
+                quantiList.push_back(std::vector<PSP_FILE_SPEC*>());
             prevOffset = f.offset;
             prevSize = f.size;
-            quantiList[quantiList.size() - 1]->push_back(&f);
+            quantiList.back().push_back(&f);
         }
         // This complicated logic is only to get informed
         // about dublicated binaries properties are identical or not
-        for (const auto* qf : quantiList) {
+        for (const auto& qf : quantiList) {
             int nameDiff, typeDiff, subDiff, instDiff, romDiff, dirDiff, wrDiff, flagsDiff,
                 rstDiff, cpyDiff, roDiff, compDiff, regDiff, destDiff;
             bool first = true;
             PSP_FILE_SPEC ref;
-            for (const auto* f : *qf) {
+            for (const auto* f : qf) {
                 if (first) {
                     ref = *f;
                     nameDiff = typeDiff = subDiff = instDiff = romDiff = dirDiff = wrDiff = flagsDiff
@@ -6874,92 +6910,78 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             if (instDiff || ref.inst)
                 textStr += ", Instance " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
             first = true;
-            for (const auto* f : *qf) {
-                UByteArray bin, binUncompressed;
-                bool compressed = false;
+            const UString directory = dirDiff ? "PSP/BIOS" : (ref.dir ? "BIOS" : "PSP");
+            for (const auto* f : qf) {
+                UINT32 fileSize = f->size;
+                UString entrySizeInfo;
+                const char* fileHeader = amdImage.constData() + f->offset;
+                const bool hasHeader = f->size >= AMD_PSP_FILE_HEADER_SIZE
+                    && f->offset + AMD_PSP_FILE_HEADER_SIZE <= (UINT32)amdImage.size();
+                if (f->type == AMD_BIOS_BIN && f->comp) {
+                    // A compressed BIOS binary has a header with the size of the data after it,
+                    // its entry states the uncompressed size
+                    const UINT32 dataSize = hasHeader ? readUnaligned((const UINT32*)(fileHeader + 0x14)) : 0;
+                    if (dataSize > 0 && dataSize <= f->size - AMD_PSP_FILE_HEADER_SIZE)
+                        fileSize = AMD_PSP_FILE_HEADER_SIZE + dataSize;
+                }
+                else if (hasHeader) {
+                    // The entry size can be the size of a slot, a file with a header states its own size
+                    const UINT32 romSize =
+                        readUnaligned((const UINT32*)(fileHeader + AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET));
+                    if (readUnaligned((const UINT32*)(fileHeader + AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET))
+                            == AMD_PSP_FILE_HEADER_SIGNATURE
+                        && romSize >= AMD_PSP_FILE_HEADER_SIZE && romSize < f->size)
+                        fileSize = romSize;
+                }
+                if (fileSize != f->size)
+                    entrySizeInfo = usprintf("Entry size: %Xh (%u)\n", f->size, f->size);
+
                 // Preprocess special file types
+                UByteArray uncompressed;
+                bool compressed = false;
                 if (first) {
                     first = false;
-                    switch (f->type) {
-                        case AMD_BIOS_BIN:
-                            bin = amdImage.mid(f->offset, f->size);
-                            if (f->comp) {
-                                result = decompressBios(bin, binUncompressed);
-                                if (result == U_SUCCESS) {
-                                    compressed = true;
-                                    infoStr += usprintf(
-                                        "Compression algorithm: Zlib\nDecompressed size: %Xh (%u)\n", (UINT32)bin.size(), (UINT32)bin.size());
-                                }
-                                else {
-                                    infoStr += "Compression algorithm: unknown\n";
-                                    msg(usprintf("%s: decompression failed with error: ", __FUNCTION__) + errorCodeToUString(result), childIndex);
-                                }
-                            }
-                            break;
-                    }
-                }
-                // Add file to tree
-                result = insertByRange(f->offset, Types::Region, Subtypes::PspDirectoryFile,
-                    nameStr, textStr, infoStr,
-                    0, f->size, 0,
-                    model->findByBase(f->parent, index), childIndex);
-                if (result != U_SUCCESS && result != U_DIR_ALREADY_EXIST) {
-                    msg(usprintf("%s: failed to create %s directory file: ",
-                            __FUNCTION__, dirDiff ? "PSP/BIOS" : (ref.dir ? "BIOS" : "PSP"))
-                        + nameStr, childIndex);
-                    continue;
-                }
-                if (result == U_DIR_ALREADY_EXIST)
-                    continue;
-                // Postprocess special file types
-                UModelIndex dumbIndex;
-                switch (f->type) {
-                    case AMD_EFS_BACKUP: {
-                        auto pspMaxOffsetSave = pspMaxOffset;
-                        auto pspFilesListSave = pspFilesList;
-                        pspParseEFStructure(amdImage.mid(f->offset, f->size), 0, childIndex, dumbIndex);
-                        pspMaxOffset = pspMaxOffsetSave;
-                        pspFilesList = pspFilesListSave;
-                    } break;
-                    case AMD_BIOS_BIN:
-                        if (compressed && !binUncompressed.isEmpty()) {
-                            model->setUncompressedData(childIndex, binUncompressed);
-                            model->setCompressed(childIndex, true);
-                            bin = binUncompressed;
+                    if (f->type == AMD_BIOS_BIN && f->comp) {
+                        result = decompressBios(amdImage.mid(f->offset, fileSize), uncompressed);
+                        if (result == U_SUCCESS) {
+                            compressed = true;
+                            infoStr += usprintf("Compression algorithm: Zlib\nDecompressed size: %Xh (%u)\n",
+                                (UINT32)uncompressed.size(), (UINT32)uncompressed.size());
                         }
-                        parseGenericImage(bin, 0, childIndex, dumbIndex);
-                        break;
+                        else {
+                            infoStr += "Compression algorithm: unknown\n";
+                            msg(usprintf("%s: decompression failed with error: ", __FUNCTION__)
+                                + errorCodeToUString(result), model->findByBase(f->parent, index));
+                        }
                     }
+                }
+                const PSP_FILE_ITEM file = { f->offset, fileSize, f->parent, f->type, compressed, uncompressed,
+                    nameStr, textStr, infoStr + entrySizeInfo, directory };
+
+                // A file in a volume is added once the volume is parsed, into the item that holds it
+                if (inAmdVolume(file.offset, file.size)) {
+                    pspDeferredFiles.push_back(file);
+                    continue;
+                }
+                UModelIndex fileIndex;
+                pspAddFile(amdImage, file, index, fileIndex);
             }
         }
-        UINT32 fetUpdSize = endOffset - offset + fetTailSize;
-        if (fetUpdSize < fetRawSize) {
-            fetRawSize = fetUpdSize;
-            fetTailSize = 0;
-        }
-        fetUpdSize = fetCut(fetPtr, fetRawSize);
-        if (fetUpdSize < fetRawSize) {
-            fetRawSize = fetUpdSize;
-            fetTailSize = 0;
-        }
+        fetSize = endOffset - offset;
         UString fetInfo = usprintf("Maximum PSP offset: %" PRIX64 "h\n", pspMaxOffset - 1);
-        if (fetRawSize < sizeof(AMD_EMBEDDED_FIRMWARE)) {
-            if (fetEndMarker == 1)
-                fetInfo += "Stripped by " + fetStrippedBy;
-            else {
-                fetInfo += "End marker: ";
-                if (fetEndMarker == 0 || fetEndMarker == 0xFFFFFFFF)
-                    fetInfo += usprintf("%02Xh\n", (UINT8)fetEndMarker);
-                else
-                    fetInfo += usprintf("%08Xh\n", fetEndMarker);
-            }
+        if (fetSize < fetFullSize && !fetStrippedBy.isEmpty())
+            fetInfo += "Stripped by " + fetStrippedBy + "\n";
+        if (fetSize > fetSpiSettingsOffset) {
+            fetInfo += "SPI settings:";
+            for (UINT32 i = fetSpiSettingsOffset; i < fetSize; i++)
+                fetInfo += usprintf(" %02X", (UINT8)amdImage.at(offset + i));
             fetInfo += "\n";
         }
         insertByRange(offset, Types::DirectoryTable, Subtypes::PSPDirectory,
             "Firmware entry table", UString(), fetInfo,
-            fetHdrSize, fetRawSize - fetHdrSize - fetTailSize, fetTailSize,
+            fetHdrSize, fetSize - fetHdrSize, 0,
             index, childIndex);
-        if (fetRawSize - fetTailSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry))
+        if (fetSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry))
             msg(usprintf("%s: EFS generation is %Xh", __FUNCTION__, fet->EFS_Generation), childIndex);
         else
             msg(usprintf("%s: ancient FET without EFS generation", __FUNCTION__), childIndex);
@@ -6971,78 +6993,83 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
 
 USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localOffset, const UModelIndex& parent, UModelIndex& index)
 {
-    USTATUS result = U_INVALID_IMAGE;
-    UINT32 probeOffset;
-    UModelIndex efsIndex;
-    struct efsDesc { UINT32 probe; UINT32 bank; UINT32 size; };
-    std::vector<struct efsDesc> efsDescsList;
+    // An embedded firmware structure follows four empty bytes, at one of the offsets the PSP looks for it at
+    // from the start of its ROM. A ROM is at most 32 MB, one starting at a 16 MB page of another is another bank.
+    // Of the offsets a structure can be at, the one its directories resolve inside the ROM with is taken. All
+    // structures of a ROM are parsed, the early one at 1000h of an AM5 ROM after the main one.
+    static const UINT32 efsOffsets[] = {
+        0x20000, 0xFA0000, 0xF20000, 0xE20000, 0xC20000, 0x820000, 0x120000, 0x1000 };
+    const UINT32 earlyEfsOffset = 0x1000;
+    const UINT32 pageSize = 0x1000000;
+    const UINT32 romSizeMax = 2 * pageSize;
+    const UINT32 imageSize = (UINT32)amdImage.size();
+    const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
+    const UByteArray signature((const char*)&efsSignature, sizeof(efsSignature));
+    std::vector<UINT32> structures;
+    for (int found = amdImage.indexOf(signature, sizeof(UINT32)); found >= 0;
+         found = amdImage.indexOf(signature, found + 1)) {
+        const UINT32 before = readUnaligned((const UINT32*)(amdImage.constData() + found - sizeof(UINT32)));
+        if (before == 0 || before == 0xFFFFFFFF)
+            structures.push_back((UINT32)found);
+    }
+    std::stable_sort(structures.begin(), structures.end(), [pageSize, earlyEfsOffset](UINT32 a, UINT32 b) {
+        return (a % pageSize != earlyEfsOffset) && (b % pageSize == earlyEfsOffset); });
 
-    // Probe all possible locations for the header
-    const UINT32 bankSizeMin = 0x200000;
-    UINT32 bankStep = bankSizeMin;
-    UINT32 bankSize = bankStep, bankOffset = 0;
-    for (probeOffset = AMD_EMBEDDED_FIRMWARE_OFFSET; (probeOffset + sizeof(AMD_EMBEDDED_FIRMWARE)) < amdImage.size(); probeOffset += 0x20000) {
-        UINT32 bankOffsetTemp = bankOffset;
-        while (bankOffsetTemp < probeOffset) {
-            while (bankSize <= amdImage.size() - bankOffsetTemp) {
-                const UByteArray bankImage = amdImage.mid(bankOffsetTemp, amdImage.size() - bankOffsetTemp);
-                pspSpiRomBase = UINT32_MAX - bankSize + 1;
-                pspMaxOffset = 0;
-                result = pspParseEFStructure(bankImage, probeOffset - bankOffsetTemp, UModelIndex(), efsIndex, true);
-                if (result == U_INVALID_FLASH_DESCRIPTOR)
+    struct AmdRom { UINT32 start; UINT32 end; std::vector<UINT32> efs; };
+    std::vector<AmdRom> roms;
+    UModelIndex efsIndex;
+    for (size_t k = 0; k < structures.size(); k++) {
+        const UINT32 efs = structures[k];
+        UINT32 bestStart = UINT32_MAX, bestOutOfRange = UINT32_MAX;
+        bool joined = false;
+        for (size_t i = 0; i < sizeof(efsOffsets) / sizeof(efsOffsets[0]) && !joined; i++) {
+            if (efs < efsOffsets[i])
+                continue;
+            const UINT32 start = efs - efsOffsets[i];
+            if (efsOffsets[i] == earlyEfsOffset && start % pageSize)
+                continue;
+            // Inside a ROM found already, it is another structure of it or one starting another page of it
+            AmdRom* holder = NULL;
+            for (size_t r = 0; r < roms.size(); r++) {
+                if (start >= roms[r].start && start - roms[r].start < romSizeMax)
+                    holder = &roms[r];
+            }
+            if (holder && start != holder->start && (start - holder->start) % pageSize)
+                continue;
+            const UINT32 span = std::min(imageSize - start, romSizeMax);
+            pspRomSize = amdRomSize(span);
+            pspSlotBase = 0;
+            pspMaxOffset = 0;
+            pspOutOfRange = 0;
+            const UByteArray romImage = amdImage.mid(start, span);
+            if (U_SUCCESS != pspParseEFStructure(romImage, efsOffsets[i], UModelIndex(), efsIndex, true))
+                continue;
+            if (holder && start == holder->start) {
+                holder->efs.push_back(efs);
+                joined = true;
+            }
+            else if (pspOutOfRange < bestOutOfRange) {
+                bestStart = start;
+                bestOutOfRange = pspOutOfRange;
+                if (bestOutOfRange == 0)
                     break;
-                if (result == U_SUCCESS) {
-                    // if pspMaxOffset is too high then it's probably near 0xFFxxxxxx meaning that pspSpiRomBase is not valid
-                    if (pspMaxOffset < INT32_MAX) {
-                        if (pspMaxOffset > amdImage.size() - bankOffsetTemp)
-                            pspMaxOffset = amdImage.size() - bankOffsetTemp;
-                        UINT32 bankSizeTemp = (UINT32)(bitMaskFromValue(pspMaxOffset - 1) + 1);
-                        // some files, such as BIOS binary, can be compressed, but it's size declared
-                        // is for uncompressed data; so, because BIOS binary usually (if not always)
-                        // is at the end of the bank, it's resulted end may be slightly ouside the bank
-                        if (pspMaxOffset < bankSizeTemp / 2 + bankSizeTemp / 8)
-                            bankSizeTemp /= 2;
-                        if (bankSize < bankSizeTemp)
-                            bankSize = bankSizeTemp;
-                        efsDescsList.push_back({ probeOffset, bankOffsetTemp, bankSize });
-                        break;
-                    }
-                }
-                bankSize *= 2;
-            }
-            if (result == U_SUCCESS) {
-                bankStep = bankSize;
-                break;
-            }
-            bankOffsetTemp += bankStep;
-            if (result == U_INVALID_FLASH_DESCRIPTOR) {
-                bankOffset = bankOffsetTemp;
-                break;
             }
         }
+        if (!joined && bestStart != UINT32_MAX) {
+            const UINT32 end = bestStart + std::min(imageSize - bestStart, romSizeMax);
+            AmdRom rom = { bestStart, end, std::vector<UINT32>() };
+            rom.efs.push_back(efs);
+            roms.push_back(rom);
+        }
     }
-    if (efsDescsList.empty()) {
+    if (roms.empty()) {
         // This is not an error to be reported here, as this is the way to stop parsing non-AMD images
         return U_ITEM_NOT_FOUND;
     }
-
-    // Add dummy bank if 1st detected bank is not at the beginning of the image
-    if (efsDescsList.at(0).bank > 0)
-        efsDescsList.insert(efsDescsList.begin(), { UINT32_MAX, 0, efsDescsList.at(0).bank });
-    UINT32 bankOffsetLast = (UINT32)(efsDescsList.back().bank);
-    UINT32 bankSizeLast = efsDescsList.back().size;
-    // ...and add dummy bank if last detected bank is not at the end of the image
-    if (bankOffsetLast + bankSizeLast < amdImage.size())
-        efsDescsList.push_back({ UINT32_MAX, bankOffsetLast + bankSizeLast, (UINT32)amdImage.size() - bankOffsetLast - bankSizeLast });
-
-    // Finally, try to detect/correct bank size
-    bankSize = 1;
-    for (int i = 0; i < efsDescsList.size(); i++) {
-        UINT32 currentSize = efsDescsList.at(i).size;
-        if (bankSize < currentSize)
-            bankSize = currentSize;
-    }
-    bool singleImage = amdImage.size() <= bankSize;
+    std::sort(roms.begin(), roms.end(), [](const AmdRom& a, const AmdRom& b) { return a.start < b.start; });
+    for (size_t i = 0; i + 1 < roms.size(); i++)
+        roms[i].end = std::min(roms[i].end, roms[i + 1].start);
+    const bool banks = roms.size() > 1 || roms[0].start > 0 || roms[0].end < imageSize;
 
     // Add AMD image tree item
     index = model->addItem(
@@ -7052,53 +7079,248 @@ USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localO
         Fixed, parent);
     UModelIndex amdIndex = index;
 
-    UINT32 efsInstance = 0;
-    for (int i = 0; i < efsDescsList.size(); i++) {
-        bankOffset = efsDescsList.at(i).bank;
-        probeOffset = (UINT32)(efsDescsList.at(i).probe) - bankOffset;
-        UString bankName = usprintf("Bank %u", bankOffset / bankSize);
-
+    for (size_t i = 0; i < roms.size(); i++) {
         UModelIndex bankIndex = amdIndex;
-        UByteArray bankImage = amdImage.mid(bankOffset, bankSize);
-        if (efsDescsList.size() > 1) {
+        const UByteArray bankImage = amdImage.mid(roms[i].start, roms[i].end - roms[i].start);
+        if (banks) {
             bankIndex = model->addItem(
-                bankOffset, Types::Image, Subtypes::AmdImage,
-                bankName, UString(), UString(),
+                roms[i].start, Types::Image, Subtypes::AmdImage,
+                usprintf("Bank %u", (UINT32)i), UString(), UString(),
                 UByteArray(), bankImage, UByteArray(),
-                Fixed, bankIndex);
-            efsInstance = 0;
+                Fixed, amdIndex);
         }
-        bool noEFS = true;
-        if (efsDescsList.at(i).probe != UINT32_MAX) {
-            noEFS = false;
-            pspSpiRomBase = UINT32_MAX - (UINT32)bitMaskFromValue(bankImage.size() - 1);
-            result = pspParseEFStructure(bankImage, probeOffset, bankIndex, efsIndex);
-            UString efsTitleSuffix = efsInstance > 0 ? usprintf(" #%u", efsInstance + 1) : UString();
-            if (model->rowCount(efsIndex) > 0) {
-                if (result != U_SUCCESS) {
-                    msg(usprintf("%s: ", __FUNCTION__) + model->name(efsIndex) + UString(" was not fully parsed")
-                        + (singleImage ? "" : usprintf(" (bank %u)", bankOffset / bankSize)), bankIndex);
-                }
-                else
-                    model->setName(efsIndex, model->name(efsIndex) + efsTitleSuffix);
+        pspRomSize = amdRomSize((UINT32)bankImage.size());
+        pspSlotBase = 0;
+        findAmdVolumes(bankImage, bankIndex);
+        pspDeferredFiles.clear();
+        for (size_t k = 0; k < roms[i].efs.size(); k++) {
+            if (U_SUCCESS != pspParseEFStructure(bankImage, roms[i].efs[k] - roms[i].start, bankIndex, efsIndex)) {
+                msg(usprintf("%s: embedded firmware structure at offset %Xh was not fully parsed", __FUNCTION__,
+                    roms[i].efs[k] - roms[i].start) + (banks ? usprintf(" (bank %u)", (UINT32)i) : UString()),
+                    bankIndex);
             }
         }
-        UModelIndex uefiIndex;
-        result = parseGenericImage(bankImage, 0, bankIndex, uefiIndex);
-        if (noEFS && (U_STORES_NOT_FOUND == result || model->rowCount(uefiIndex) <= 0)) {
-            model->setName(uefiIndex, "Padding");
-            model->setType(uefiIndex, Types::Padding);
-            model->setSubtype(uefiIndex, getPaddingType(bankImage));
-            result = U_SUCCESS;
-        }
+
+        // Volumes and everything else of the bank no PSP structure covers are found between them,
+        // then the PSP files inside volumes are added
+        imageBase = model->base(bankIndex);
+        protectedRegionsBase = imageBase;
+        parseAmdRawAreas(bankIndex);
+        pspAddDeferredFiles(bankImage, bankIndex);
+        amdVolumeRanges.clear();
+
         typename std::decay<decltype(indexesAddressDiffs)>::type::value_type p;
-        p.first = uefiIndex;
+        p.first = bankIndex;
         p.second = 0x100000000ULL - model->base(p.first) - model->fullSize(p.first);
         addressDiff = p.second;
         indexesAddressDiffs.push_back(p);
     }
+    // Bytes around and between banks are padding or anything else a raw area holds
+    if (banks) {
+        imageBase = model->base(amdIndex);
+        parseAmdRawAreas(amdIndex, false);
+    }
 
     pspFilesList.clear();
 
-    return result;
+    return U_SUCCESS;
+}
+
+// Parses the bytes of an AMD image, bank, directory region or PSP file no item covers as raw areas,
+// so volumes, microcode and padding fill the gaps between PSP structures. A PSP file without children
+// is parsed only if a raw area item is found in it, so firmware binaries stay single items.
+// An AMD image, bank, directory region or PSP file, which PSP structures are placed into by range
+bool FfsParser::isAmdContainer(const UModelIndex& index) const
+{
+    const UINT8 type = model->type(index);
+    const UINT8 subtype = model->subtype(index);
+    return (type == Types::Image && subtype == Subtypes::AmdImage)
+        || (type == Types::Region && (subtype == Subtypes::PspDirectoryFile
+                                      || subtype == Subtypes::PspL1DirectoryRegion
+                                      || subtype == Subtypes::PspL2DirectoryRegion));
+}
+
+USTATUS FfsParser::parseAmdRawAreas(const UModelIndex& index, const bool recursive)
+{
+    if (!isAmdContainer(index))
+        return U_SUCCESS;
+    const bool pspFile = model->type(index) == Types::Region
+        && model->subtype(index) == Subtypes::PspDirectoryFile;
+
+    if (model->rowCount(index) == 0 && pspFile) {
+        UINT8 itemType;
+        UINT32 itemOffset, itemSize, itemAltSize;
+        const UByteArray body = model->body(index);
+        if (U_SUCCESS == findNextRawAreaItem(index, body, 0, itemType, itemOffset, itemSize, itemAltSize))
+            return parseRawArea(index);
+        return U_SUCCESS;
+    }
+    parseAmdGaps(index, true, recursive);
+    return U_SUCCESS;
+}
+
+// Fills the gaps between the children of an item, which are in offset order, with raw area items or padding.
+// Gap items go right before the child that follows them.
+void FfsParser::parseAmdGaps(const UModelIndex& index, const bool rawArea, const bool recursive)
+{
+    std::vector<UModelIndex> children;
+    for (int i = 0; i < model->rowCount(index); i++)
+        children.push_back(model->index(i, 0, index));
+    const UINT32 headerSize = model->headerSize(index);
+    const UINT32 bodyEnd = headerSize + model->bodySize(index);
+    UINT32 covered = headerSize;
+    for (size_t i = 0; i <= children.size(); i++) {
+        const UINT32 next = i < children.size() ? model->offset(children[i]) : bodyEnd;
+        if (next > covered) {
+            const UModelIndex before = i < children.size() ? children[i] : UModelIndex();
+            parseAmdGap(index, covered - headerSize, next - covered, before, rawArea);
+        }
+        if (i < children.size()) {
+            if (recursive)
+                parseAmdRawAreas(children[i]);
+            covered = std::max(covered, next + model->fullSize(children[i]));
+        }
+    }
+}
+
+void FfsParser::parseAmdGap(const UModelIndex& index, const UINT32 areaOffset, const UINT32 areaSize,
+                            const UModelIndex& before, const bool rawArea)
+{
+    model->setInsertionPoint(before);
+    if (!rawArea || U_STORES_NOT_FOUND == parseRawArea(index, areaOffset, areaSize)) {
+        const UByteArray padding = model->body(index).mid(areaOffset, areaSize);
+        model->addItem(model->headerSize(index) + areaOffset, Types::Padding, getPaddingType(padding),
+                       UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(),
+                       Fixed, index);
+    }
+    model->setInsertionPoint(UModelIndex());
+}
+
+// Finds the volumes of a bank before its PSP structures are added, a PSP file in one is added into it later
+void FfsParser::findAmdVolumes(const UByteArray& bankImage, const UModelIndex& bankIndex)
+{
+    amdVolumeRanges.clear();
+    // What the search reports is reported again when the bank is parsed
+    const size_t messageCount = messagesVector.size();
+    const UINT64 bankSize = (UINT64)bankImage.size();
+    UINT8 itemType;
+    UINT32 itemOffset = 0, itemSize = 0, itemAltSize = 0;
+    USTATUS result = findNextRawAreaItem(bankIndex, bankImage, 0, itemType, itemOffset, itemSize, itemAltSize);
+    while (result == U_SUCCESS && itemSize > 0) {
+        const UINT64 itemEnd = std::min((UINT64)itemOffset + itemSize, bankSize);
+        if (itemType == Types::Volume)
+            amdVolumeRanges.push_back(std::make_pair(itemOffset, (UINT32)itemEnd));
+        if (itemEnd >= bankSize)
+            break;
+        result = findNextRawAreaItem(bankIndex, bankImage, (UINT32)itemEnd, itemType, itemOffset, itemSize,
+                                     itemAltSize);
+    }
+    messagesVector.resize(messageCount);
+}
+
+// A range inside a volume or across its boundary, but not one holding a whole volume
+bool FfsParser::inAmdVolume(const UINT32 offset, const UINT32 size) const
+{
+    const UINT64 end = (UINT64)offset + size;
+    for (size_t i = 0; i < amdVolumeRanges.size(); i++) {
+        const UINT32 volumeStart = amdVolumeRanges[i].first;
+        const UINT32 volumeEnd = amdVolumeRanges[i].second;
+        if (offset < volumeEnd && volumeStart < end && !(offset <= volumeStart && volumeEnd <= end))
+            return true;
+    }
+    return false;
+}
+
+// Adds a PSP or BIOS directory file into the item that holds its range, and parses what is known to be in it
+USTATUS FfsParser::pspAddFile(const UByteArray& amdImage, const PSP_FILE_ITEM& file, const UModelIndex& index,
+                              UModelIndex& fileIndex)
+{
+    const UModelIndex entryIndex = model->findByBase(file.parent, index);
+    USTATUS result = insertByRange(file.offset, Types::Region, Subtypes::PspDirectoryFile,
+        file.name, file.text, file.info, 0, file.size, 0, entryIndex, fileIndex);
+    if (result != U_SUCCESS)
+        return result;
+    pspParseFile(amdImage, file, fileIndex);
+    return U_SUCCESS;
+}
+
+// Parses what is known to be in a PSP or BIOS directory file
+void FfsParser::pspParseFile(const UByteArray& amdImage, const PSP_FILE_ITEM& file, const UModelIndex& fileIndex)
+{
+    UModelIndex dumbIndex;
+    switch (file.type) {
+        case AMD_EFS_BACKUP: {
+            // A copy of the structure is parsed with lists of its own, the ones of the outer structure stay
+            const UINT64 maxOffset = pspMaxOffset;
+            std::vector<PSP_FILE_SPEC> filesList;
+            std::vector<std::pair<UINT32, UINT32> > volumeRanges;
+            std::vector<PSP_FILE_ITEM> deferredFiles;
+            pspFilesList.swap(filesList);
+            amdVolumeRanges.swap(volumeRanges);
+            pspDeferredFiles.swap(deferredFiles);
+            pspParseEFStructure(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
+            pspFilesList.swap(filesList);
+            amdVolumeRanges.swap(volumeRanges);
+            pspDeferredFiles.swap(deferredFiles);
+            pspMaxOffset = maxOffset;
+            break;
+        }
+        case AMD_BIOS_BIN:
+            if (file.compressed && !file.uncompressed.isEmpty()) {
+                model->setUncompressedData(fileIndex, file.uncompressed);
+                model->setCompressed(fileIndex, true);
+                parseGenericImage(file.uncompressed, 0, fileIndex, dumbIndex);
+            }
+            else {
+                parseGenericImage(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
+            }
+            break;
+    }
+}
+
+// Adds the PSP files in volumes once the volumes are parsed: into the deepest item that holds each, padded
+// around. Padding of exactly its range becomes the file. Another item of its range, or one holding it with
+// decompressed contents, which already show what the file holds, gets a note about it.
+void FfsParser::pspAddDeferredFiles(const UByteArray& amdImage, const UModelIndex& index)
+{
+    std::vector<PSP_FILE_ITEM> files;
+    files.swap(pspDeferredFiles);
+    UINT32 notedOffset = UINT32_MAX, notedSize = 0;
+    pspInsertAnywhere = true;
+    for (size_t i = 0; i < files.size(); i++) {
+        const PSP_FILE_ITEM& file = files[i];
+        const UINT32 base = model->base(index) + file.offset;
+        UModelIndex found;
+        if (U_SUCCESS != findByRange(base, file.size, index, found) || !found.isValid()
+            || (model->type(found) == Types::Region && model->subtype(found) == Subtypes::PspDirectoryFile)) {
+            UModelIndex fileIndex;
+            if (U_SUCCESS == pspAddFile(amdImage, file, index, fileIndex))
+                parseAmdGaps(model->parent(fileIndex), false, false);
+            continue;
+        }
+        const bool exact = model->base(found) == base && model->fullSize(found) == file.size;
+        if (exact && model->type(found) == Types::Padding && model->rowCount(found) == 0) {
+            model->setType(found, Types::Region);
+            model->setSubtype(found, Subtypes::PspDirectoryFile);
+            model->setName(found, file.name);
+            model->setText(found, file.text);
+            model->setInfo(found, file.info);
+            pspParseFile(amdImage, file, found);
+        }
+        else if (exact || (model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found)))) {
+            if (file.offset != notedOffset || file.size != notedSize) {
+                model->addInfo(found, UString("\n") + file.directory
+                               + usprintf(" directory file at offset %Xh: ", file.offset) + file.name
+                               + UString(", ") + file.text + UString("\n"));
+                notedOffset = file.offset;
+                notedSize = file.size;
+            }
+        }
+        else {
+            UModelIndex fileIndex;
+            if (U_SUCCESS == pspAddFile(amdImage, file, index, fileIndex))
+                parseAmdGaps(model->parent(fileIndex), false, false);
+        }
+    }
+    pspInsertAnywhere = false;
 }

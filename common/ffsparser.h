@@ -82,6 +82,20 @@ typedef struct PSP_FILE_SPEC_ {
     UINT64 dest;    // BIOS only
 } PSP_FILE_SPEC;
 
+// AMD PSP file to add to the tree, now or once the volume it is in is parsed
+typedef struct PSP_FILE_ITEM_ {
+    UINT32 offset;
+    UINT32 size;
+    UINT32 parent;  // parent base
+    UINT8 type;
+    bool compressed;
+    UByteArray uncompressed;
+    UString name;
+    UString text;
+    UString info;
+    UString directory; // "PSP", "BIOS" or "PSP/BIOS"
+} PSP_FILE_ITEM;
+
 #define PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB       0x01
 #define PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB  0x02
 #define PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB       0x03
@@ -140,9 +154,14 @@ private:
     UINT32 imageBase;
     UINT64 addressDiff;
     UINT64 pspMaxOffset;
-    UINT32 pspSpiRomBase;
+    UINT32 pspRomSize;
+    UINT32 pspSlotBase;
+    UINT32 pspOutOfRange;
+    bool pspInsertAnywhere;
     std::vector<std::pair<UModelIndex, UINT64> > indexesAddressDiffs;
     std::vector<PSP_FILE_SPEC> pspFilesList;
+    std::vector<std::pair<UINT32, UINT32> > amdVolumeRanges;
+    std::vector<PSP_FILE_ITEM> pspDeferredFiles;
     UString securityInfo;
 
     std::vector<PROTECTED_RANGE> protectedRanges;
@@ -219,9 +238,9 @@ private:
 
     // AMD specific
     UString pspFileName(const UINT8 type, const UINT8 sub);
-    UINT32 pspFileOffset(const UByteArray& amdImage, const UINT32 offset, const UINT32 entryOffset,
-        const UINT32 size, const AMD_ADDRESS_ADDRESSMODE& addressMode);
-    UINT32 pspDirectoryOffset(const UByteArray& amdImage, const UINT32 offset);
+    UINT32 pspFileOffset(const UByteArray& amdImage, const UINT32 dirOffset, const UINT32 slotBase,
+        const UINT8 dirMode, const UINT32 size, const AMD_ADDRESS_ADDRESSMODE& location);
+    UINT32 pspDirectoryOffset(const UByteArray& amdImage, const UINT32 address);
     USTATUS decompressBios(const UByteArray& fileImage, UByteArray& decompressed);
     USTATUS pspParseISHDirectory(const UByteArray& amdImage, const UINT32 offset,
         const UModelIndex& parent, UModelIndex& index, const bool probe = false);
@@ -236,6 +255,17 @@ private:
         const UModelIndex& parent, UModelIndex& index, const bool probe = false);
     USTATUS pspParseEFStructure(const UByteArray& amdImage, const UINT32 offset, const UModelIndex& parent, UModelIndex& index, const bool probe = false);
     USTATUS parseAMDImage(const UByteArray& amdImage, const UINT32 localOffset, const UModelIndex& parent, UModelIndex& index);
+    bool isAmdContainer(const UModelIndex& index) const;
+    USTATUS parseAmdRawAreas(const UModelIndex& index, const bool recursive = true);
+    void parseAmdGaps(const UModelIndex& index, const bool rawArea, const bool recursive);
+    void parseAmdGap(const UModelIndex& index, const UINT32 areaOffset, const UINT32 areaSize,
+        const UModelIndex& before, const bool rawArea);
+    void findAmdVolumes(const UByteArray& bankImage, const UModelIndex& bankIndex);
+    bool inAmdVolume(const UINT32 offset, const UINT32 size) const;
+    USTATUS pspAddFile(const UByteArray& amdImage, const PSP_FILE_ITEM& file, const UModelIndex& index,
+        UModelIndex& fileIndex);
+    void pspAddDeferredFiles(const UByteArray& amdImage, const UModelIndex& index);
+    void pspParseFile(const UByteArray& amdImage, const PSP_FILE_ITEM& file, const UModelIndex& fileIndex);
     
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);
