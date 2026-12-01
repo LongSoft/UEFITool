@@ -21,6 +21,17 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Kaitai:** `common/ksy/*.ksy` are the sources of the Kaitai parsers in `common/generated/`. Regenerate
   with `./kaitai_regenerate.sh` and never edit generated files by hand.
 - **Tree:** `treemodel.*` and `treeitem.*`.
+  - An item's header, body and tail never change after it is created; there are deliberately no methods to
+    update them.
+  - Changes to the tree add new items and mark the old ones for removal (item actions), which keeps the tree's
+    state easy to reason about and the future builder simpler to write.
+  - Parsers create items from the bytes they find; they never rewrite the bytes of one already in the tree.
+- **Parsing data:** `parsingdata.h`, read and written with `TreeModel::parsingData` and `setParsingData`.
+  - It keeps facts found while parsing an item, such as a volume's empty byte, FFS version, used space or the
+    free space cut off its end, or a file's empty byte.
+  - The future image builder reads them from there instead of parsing items again.
+  - When a parser finds something the builder will need, store it in the item's parsing data, in a field
+    without padding before it (the size asserts in `parsingdata.h` guard that).
 - **Tree contract:** `parserinvariants.*` checks it on every parsed image:
   - items match their bytes in the image (base, offset and size);
   - children lie in their parent's body, in offset order, and cover it without gaps;
