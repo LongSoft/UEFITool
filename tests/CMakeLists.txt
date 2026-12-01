@@ -2,7 +2,7 @@ CMAKE_MINIMUM_REQUIRED(VERSION 3.22)
 
 PROJECT(UEFITool_tests LANGUAGES C CXX)
 
-# Standalone test project, like fuzzing/: cmake -G Ninja -S tests -B <build> [options]
+# Standalone test project, like fuzzing/: cmake -S tests -B <build> [options]
 # The common code is built once as a static library shared by all test executables.
 
 OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of bstrlib" OFF)
@@ -135,7 +135,7 @@ IF(UEFITOOL_TESTS_SANITIZE)
 ENDIF()
 
 IF(UEFITOOL_TESTS_FUZZ)
-  # Fuzzing build (needs a clang with libFuzzer, e.g. Homebrew LLVM): only the fuzz target is built
+  # Fuzzing build (needs a clang with libFuzzer, which Apple's clang lacks): only the fuzz target is built
   TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -fsanitize=fuzzer-no-link)
   ADD_EXECUTABLE(uefitool_treecheck_fuzzer fuzz/treecheck_fuzzer.cpp)
   TARGET_LINK_LIBRARIES(uefitool_treecheck_fuzzer PRIVATE uefitool_common)

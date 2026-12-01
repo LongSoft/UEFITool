@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs every input in the given directories once through the libFuzzer target.
 
-The fuzz build (Homebrew LLVM, ASan, UBSan, libFuzzer) fills new allocations with a pattern, which makes reads of
+The fuzz build (clang with libFuzzer, ASan, UBSan) fills new allocations with a pattern, which makes reads of
 uninitialized fields visible that the other builds don't show. Inputs run one by one, so a failure names its input
 and large inputs aren't cut to libFuzzer's corpus size limit.
 Usage: python3 -I replay.py <uefitool_treecheck_fuzzer> <dir>...
