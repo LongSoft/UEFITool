@@ -13,12 +13,14 @@
 #include "ffsparser.h"
 
 #include <map>
+#include <set>
 #include <algorithm>
 #include <iostream>
 
 #include "descriptor.h"
 #include "ffs.h"
 #include "gbe.h"
+#include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
 #include "nvram.h"
@@ -2177,35 +2179,26 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         fileOffset = ALIGN8(fileOffset);
     }
     
-    // Check for duplicate GUIDs
+    // Check for duplicate GUIDs: report a file once if an earlier file that isn't a pad file has its GUID.
+    // The GUIDs seen so far are kept in a set, as comparing every pair of files is quadratic, and
+    // a volume can hold thousands of small files
+    std::set<EFI_GUID, OperatorLessForGuids> seenGuids;
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = index.model()->index(i, 0, index);
         
-        // Skip non-file entries and padding files
-        if (model->type(current) != Types::File
-            || model->subtype(current) == EFI_FV_FILETYPE_PAD) {
+        // Skip non-file entries
+        if (model->type(current) != Types::File) {
             continue;
         }
         
-        // Get current file GUID
-        UByteArray currentGuid(model->header(current).constData(), sizeof(EFI_GUID));
+        EFI_GUID guid = readUnaligned((const EFI_GUID*)model->header(current).constData());
+        if (seenGuids.count(guid) > 0) {
+            msg(usprintf("%s: file with duplicate GUID ", __FUNCTION__) + guidToUString(guid), current);
+        }
         
-        // Check files after current for having an equal GUID
-        for (int j = i + 1; j < model->rowCount(index); j++) {
-            UModelIndex another = index.model()->index(j, 0, index);
-            
-            // Skip non-file entries
-            if (model->type(another) != Types::File) {
-                continue;
-            }
-            
-            // Get another file GUID
-            UByteArray anotherGuid(model->header(another).constData(), sizeof(EFI_GUID));
-            
-            // Check GUIDs for being equal
-            if (currentGuid == anotherGuid) {
-                msg(usprintf("%s: file with duplicate GUID ", __FUNCTION__) + guidToUString(readUnaligned((EFI_GUID*)(anotherGuid.data()))), another);
-            }
+        // Pad files usually share one GUID, so they are checked against earlier files, but not remembered
+        if (model->subtype(current) != EFI_FV_FILETYPE_PAD) {
+            seenGuids.insert(guid);
         }
     }
     
