@@ -9,8 +9,8 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- libFuzzer targets that wrap the input into an image where one parser finds it (FUZZ_TARGET_NVRAM, _ME or _FIT),
- then run the same checks as treecheck_fuzzer.cpp on the whole image.
+ libFuzzer targets that wrap the input into an image where one parser finds it (FUZZ_TARGET_NVRAM, _ME, _FIT
+ or _AMD), then run the same checks as treecheck_fuzzer.cpp on the whole image.
  */
 
 #include "fuzz_common.h"
@@ -31,8 +31,12 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     if (size < 2 * sizeof(INTEL_FIT_ENTRY) || size > FuzzImage::FIT_INPUT_MAX_SIZE)
         return 0;
     parseAndCheck(FuzzImage::fitVolume(UByteArray((const char*)data, (int32_t)size)));
+#elif defined(FUZZ_TARGET_AMD)
+    if (size < sizeof(AMD_EMBEDDED_FIRMWARE) || size > FuzzImage::AMD_INPUT_MAX_SIZE)
+        return 0;
+    parseAndCheck(FuzzImage::amdImage(UByteArray((const char*)data, (int32_t)size)));
 #else
-#error "Define FUZZ_TARGET_NVRAM, FUZZ_TARGET_ME or FUZZ_TARGET_FIT"
+#error "Define FUZZ_TARGET_NVRAM, FUZZ_TARGET_ME, FUZZ_TARGET_FIT or FUZZ_TARGET_AMD"
 #endif
     return 0;
 }

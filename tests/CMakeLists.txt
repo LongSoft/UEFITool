@@ -139,8 +139,8 @@ IF(UEFITOOL_TESTS_FUZZ)
   ADD_EXECUTABLE(uefitool_treecheck_fuzzer fuzz/treecheck_fuzzer.cpp)
   TARGET_LINK_LIBRARIES(uefitool_treecheck_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_treecheck_fuzzer PRIVATE -fsanitize=fuzzer)
-  # Targets that wrap the input into an image where the NVRAM, ME or FIT parser finds it
-  FOREACH(WRAPPED nvram me fit)
+  # Targets that wrap the input into an image where the NVRAM, ME, FIT or AMD parser finds it
+  FOREACH(WRAPPED nvram me fit amd)
     STRING(TOUPPER ${WRAPPED} WRAPPED_UPPER)
     ADD_EXECUTABLE(uefitool_${WRAPPED}_fuzzer fuzz/wrapped_fuzzer.cpp)
     TARGET_COMPILE_DEFINITIONS(uefitool_${WRAPPED}_fuzzer PRIVATE FUZZ_TARGET_${WRAPPED_UPPER})
