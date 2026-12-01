@@ -4585,7 +4585,9 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
         else {
             const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX* header = (const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX*)body.constData();
             if (header->Signature == BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX) {
-                if (size < sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX) + header->NumEntries * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY)) {
+                // In 64 bits, as an entry count from the image can overflow a 32-bit size_t
+                if ((UINT64)size < sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX)
+                    + (UINT64)header->NumEntries * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY)) {
                     msg(usprintf("%s: unknown or corrupted Phoenix protected ranges hash file", __FUNCTION__), index);
                 }
                 else {
@@ -4846,10 +4848,12 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
             }
         }
         
-        // We have more than 0 entries and they are all in the tail
+        // We have more than 0 entries and they are all in the tail,
+        // checked in 64 bits, as an entry count from the image can overflow a 32-bit size_t
         if (extendedReservedBytesValid
             && extendedHeader->EntryCount > 0
-            && (UINT32)tail.size() == sizeof(INTEL_MICROCODE_EXTENDED_HEADER) + extendedHeader->EntryCount * sizeof(INTEL_MICROCODE_EXTENDED_HEADER_ENTRY)) {
+            && (UINT64)tail.size() == sizeof(INTEL_MICROCODE_EXTENDED_HEADER)
+                + (UINT64)extendedHeader->EntryCount * sizeof(INTEL_MICROCODE_EXTENDED_HEADER_ENTRY)) {
             // Recalculate extended header checksum
             INTEL_MICROCODE_EXTENDED_HEADER* tempExtendedHeader = (INTEL_MICROCODE_EXTENDED_HEADER*)(tempMicrocode.data() + sizeof(INTEL_MICROCODE_HEADER) + dataSize);
             tempExtendedHeader->Checksum = 0;
@@ -5534,7 +5538,9 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 if (!partitions[i].ptEntry.Offset.HuffmanCompressed
                     && partitions[i].ptEntry.Length >= sizeof(CPD_MANIFEST_HEADER)) {
                     const CPD_MANIFEST_HEADER* manifestHeader = (const CPD_MANIFEST_HEADER*) partition.constData();
-                    if (manifestHeader->HeaderId == ME_MANIFEST_HEADER_ID && (manifestHeader->HeaderLength * sizeof(UINT32)) <= partition.size()) {
+                    // The header length check is done in 64 bits, as it can overflow a 32-bit size_t
+                    if (manifestHeader->HeaderId == ME_MANIFEST_HEADER_ID
+                        && (UINT64)manifestHeader->HeaderLength * sizeof(UINT32) <= (UINT64)partition.size()) {
                         UByteArray header = partition.left(manifestHeader->HeaderLength * sizeof(UINT32));
                         UByteArray body = partition.mid(manifestHeader->HeaderLength * sizeof(UINT32));
                         
