@@ -29,7 +29,7 @@ their own watchers and word-split paths.
   (`harness.py build --only fuzz`).
 - **Seeds:**
   - the `uefitool_seeds` tool of the tests project extracts items from corpus images;
-  - `make_amd_seeds.py` makes the AMD seeds;
+  - `scripts/make_amd_seeds.py <corpus> <out>` makes the AMD seeds;
   - the `fuzzreplay` CTest of the fuzz build replays `fuzz-regressions` and `crafted` through the image target.
 
 ## A campaign

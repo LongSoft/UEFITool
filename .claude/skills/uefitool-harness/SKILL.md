@@ -79,7 +79,7 @@ false positives on paths that earlier checks already rule out, so read the code 
 what the CMake builds don't show.
 
 Fuzzer findings become regression images through the `uefitool-fuzzing` skill. Bugs no real image or
-fuzzer input shows get a crafted image from `make_crafted.py`.
+fuzzer input shows get a crafted image from `scripts/make_crafted.py`.
 
 ## Code constraints
 

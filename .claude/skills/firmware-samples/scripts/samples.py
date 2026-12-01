@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Firmware samples for the UEFITool corpus: issue links, unpacking, candidates, checks and adding to the corpus.
 
-Run with python3 -I. UEFITOOL_CORPUS, UEFITOOL_BUILDS, UEFITOOL_CORPUS_SCRIPTS (unpack.py, curate.py) and
-UEFITOOL_CORPUS_TOOLS (BIOSUtilities/ and its venv/) override the folders below. A sample directory is
+Run with python3 -I. UEFITOOL_CORPUS, UEFITOOL_BUILDS and UEFITOOL_CORPUS_TOOLS (BIOSUtilities/ and its venv/)
+override the folders below; unpack.py and curate.py are next to this script. A sample directory is
 ROOT/<project>-<issue>-<label>/ with the downloads in dl/; unpacking writes x/ (innoextract, BIOSUtilities,
 7zz) and bu2/ (BIOSUtilities over what x/ holds).
   issues OWNER/REPO OUT.json           dump the issues and comments of a repo with gh (read only)
@@ -20,7 +20,7 @@ HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
 CORPUS = os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus'))
 BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds'))
-CORPUS_TOOLS = os.environ.get('UEFITOOL_CORPUS_SCRIPTS', os.path.join(HOME, 'UEFITool-corpus-tools', 'scripts'))
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.environ.get('UEFITOOL_CORPUS_TOOLS', os.path.join(HOME, 'UEFITool-corpus-tools'))
 BU_DIR = os.path.join(TOOLS, 'BIOSUtilities')
 BU_PYTHON = os.path.join(TOOLS, 'venv', 'bin', 'python')
@@ -199,14 +199,14 @@ def cmd_pick(a):
 
 def cmd_curate(a):
     old = {c['name']: c['sha256'] for c in json.load(open(os.path.join(CORPUS, 'corpus.json')))}
-    r = run([sys.executable, '-I', os.path.join(CORPUS_TOOLS, 'unpack.py'), 'downloads/projects-picked',
+    r = run([sys.executable, '-I', os.path.join(SCRIPTS, 'unpack.py'), 'downloads/projects-picked',
              'extracted/projects-picked', 'meta/manifest_projects.json'], cwd=CORPUS, timeout=7200)
     print(r.stdout.strip().splitlines()[-1] if r and r.stdout.strip() else 'unpack.py failed')
     images, backup = os.path.join(CORPUS, 'images'), os.path.join(CORPUS, 'images.bak')
     os.rename(images, backup)
     manifests = sorted(os.path.join('meta', f) for f in os.listdir(os.path.join(CORPUS, 'meta'))
                        if f.startswith('manifest_') and f.endswith('.json'))
-    r = run([sys.executable, '-I', os.path.join(CORPUS_TOOLS, 'curate.py'), CORPUS] + manifests, cwd=CORPUS)
+    r = run([sys.executable, '-I', os.path.join(SCRIPTS, 'curate.py'), CORPUS] + manifests, cwd=CORPUS)
     print((r.stdout if r else 'curate.py failed').strip().splitlines()[-1])
     new = {c['name']: c['sha256'] for c in json.load(open(os.path.join(CORPUS, 'corpus.json')))}
     changed = [n for n in old if new.get(n) != old[n]]

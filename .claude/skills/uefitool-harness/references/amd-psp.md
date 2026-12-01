@@ -78,5 +78,5 @@ These exist against malformed tables.
 ## Fuzzing it
 
 The `amd` target puts its input at 20000h of a 256 KB FF image, so physical address FFFE0000h is the input's
-start. Seeds come from `make_amd_seeds.py <corpus> <out>`, which rebuilds each
+start. Seeds come from the fuzzing skill's `scripts/make_amd_seeds.py <corpus> <out>`, which rebuilds each
 corpus ROM's tables compactly with physical pointers and zeroed region sizes.
