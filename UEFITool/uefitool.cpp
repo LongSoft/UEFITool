@@ -123,8 +123,8 @@ markingEnabled(true)
     connect(ui->actionUncompressedHashSm3, SIGNAL(triggered()), this, SLOT(hashUncompressedSm3()));
     connect(ui->actionResetDocks, SIGNAL(triggered()), this, SLOT(resetDocks()));
     for (auto dock : findChildren<QDockWidget*>()) {
-        connect(dock, SIGNAL(topLevelChanged(bool)), this, SLOT(onDockStateChange(bool)));
-        connect(dock, SIGNAL(visibilityChanged(bool)), this, SLOT(onDockStateChange(bool)));
+        connect(dock, SIGNAL(topLevelChanged(bool)), this, SLOT(onDockStateChange()));
+        connect(dock, SIGNAL(visibilityChanged(bool)), this, SLOT(onDockStateChange()));
     }
     connect(&dockTimer, SIGNAL(timeout()), this, SLOT(checkAndUpdateDocks()));
     connect(QCoreApplication::instance(), SIGNAL(aboutToQuit()), this, SLOT(writeSettings()));
@@ -844,7 +844,7 @@ void UEFITool::saveImageFile()
     
 }
 
-void UEFITool::onDockStateChange(const bool topLevel)
+void UEFITool::onDockStateChange()
 {
     QDockWidget* dock = qobject_cast<QDockWidget*>(sender());
     if (dock)

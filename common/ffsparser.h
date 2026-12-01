@@ -193,7 +193,7 @@ private:
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseMicrocodeVolumeBody(const UModelIndex & index);
-    USTATUS parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe = false);
+    USTATUS parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index);
     USTATUS parseFileBody(const UModelIndex & index);
     USTATUS parseSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe = false);
     USTATUS parseSectionBody(const UModelIndex & index);
@@ -241,7 +241,7 @@ private:
     USTATUS parseVendorHashFile(const UByteArray & fileGuid, const UModelIndex & index);
 
     // AMD specific
-    UString pspFileName(const UINT8 type, const UINT8 sub);
+    UString pspFileName(const UINT8 type);
     UINT32 pspFileOffset(const UByteArray& amdImage, const UINT32 dirOffset, const UINT32 slotBase,
         const UINT8 dirMode, const UINT32 size, const AMD_ADDRESS_ADDRESSMODE& location);
     UINT32 pspDirectoryOffset(const UByteArray& amdImage, const UINT32 address);
@@ -249,11 +249,11 @@ private:
     USTATUS pspParseISHDirectory(const UByteArray& amdImage, const UINT32 offset,
         const UModelIndex& parent, UModelIndex& index, const bool probe = false);
     USTATUS pspParseComboEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
-        const UModelIndex& parent, UModelIndex& index, const bool probe = false);
+        const UModelIndex& parent, const bool probe = false);
     USTATUS pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
-        const UModelIndex& parent, UModelIndex& index, const bool probe = false);
+        const UModelIndex& parent, const bool probe = false);
     USTATUS pspParsePSPEntries(const UByteArray& amdImage, const UINT32 offset, const UINT32 headerSize, const UINT32 numEntries,
-        const UModelIndex& parent, UModelIndex& index, const bool probe = false);
+        const UModelIndex& parent, const bool probe = false);
 
     USTATUS pspParseDirectory(const UByteArray& amdImage, const UINT32 offset, const Subtypes::DirectorySubtypes expected,
         const UModelIndex& parent, UModelIndex& index, const bool probe = false);

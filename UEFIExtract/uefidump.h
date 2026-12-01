@@ -26,7 +26,7 @@ public:
     explicit UEFIDumper() : model(), ffsParser(&model), ffsReport(&model), currentBuffer(), initialized(false), dumped(false) {}
     ~UEFIDumper() {}
 
-    USTATUS dump(const UByteArray & buffer, const UString & path, const UString & guid = UString());
+    USTATUS dump(const UByteArray & buffer, const UString & path);
 
 private:
     USTATUS recursiveDump(const UModelIndex & root);
