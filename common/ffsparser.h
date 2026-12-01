@@ -164,7 +164,9 @@ private:
     USTATUS parseSignedPackageInfoData(const UModelIndex & index);
     
     bool nestedTooDeep(const UModelIndex & index);
-    USTATUS parseRawArea(const UModelIndex & index);
+    // Parses the body of the item, or only areaSize bytes of it from areaOffset on
+    USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
+        const UINT32 areaSize = UINT32_MAX);
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseMicrocodeVolumeBody(const UModelIndex & index);
