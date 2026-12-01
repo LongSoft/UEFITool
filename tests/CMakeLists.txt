@@ -6,6 +6,7 @@ PROJECT(UEFITool_tests LANGUAGES C CXX)
 # The common code is built once as a static library shared by all test executables.
 
 OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of bstrlib" OFF)
+SET(UEFITOOL_TESTS_QT_MAJOR 6 CACHE STRING "Qt major version of the Qt build, 5 or 6")
 OPTION(UEFITOOL_TESTS_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 OPTION(UEFITOOL_TESTS_FUZZ "Build only the libFuzzer target (implies coverage instrumentation)" OFF)
 # Cached on the first configure, so the automatic reconfigure after a CMakeLists.txt change keeps the corpus tests
@@ -115,8 +116,8 @@ TARGET_COMPILE_DEFINITIONS(uefitool_common PUBLIC
 )
 
 IF(UEFITOOL_TESTS_USE_QT)
-  FIND_PACKAGE(Qt6 REQUIRED COMPONENTS Core)
-  TARGET_LINK_LIBRARIES(uefitool_common PUBLIC Qt6::Core)
+  FIND_PACKAGE(Qt${UEFITOOL_TESTS_QT_MAJOR} REQUIRED COMPONENTS Core)
+  TARGET_LINK_LIBRARIES(uefitool_common PUBLIC Qt${UEFITOOL_TESTS_QT_MAJOR}::Core)
   SET(UEFITOOL_BACKEND qt)
 ELSE()
   SET(UEFITOOL_BACKEND nonqt)
@@ -178,10 +179,10 @@ TARGET_LINK_LIBRARIES(uefitool_seeds PRIVATE uefitool_common)
 
 # Checks the tree models of parsed images with Qt's QAbstractItemModelTester, Qt builds only
 IF(UEFITOOL_TESTS_USE_QT)
-  FIND_PACKAGE(Qt6 COMPONENTS Test)
-  IF(Qt6Test_FOUND)
+  FIND_PACKAGE(Qt${UEFITOOL_TESTS_QT_MAJOR} COMPONENTS Test)
+  IF(Qt${UEFITOOL_TESTS_QT_MAJOR}Test_FOUND)
     ADD_EXECUTABLE(uefitool_modeltest modeltest/modeltest.cpp)
-    TARGET_LINK_LIBRARIES(uefitool_modeltest PRIVATE uefitool_common Qt6::Test)
+    TARGET_LINK_LIBRARIES(uefitool_modeltest PRIVATE uefitool_common Qt${UEFITOOL_TESTS_QT_MAJOR}::Test)
   ENDIF()
 ENDIF()
 
@@ -191,7 +192,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp 
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(TARGET uefitool_modeltest)
   # Qt builds also check the model signals of every insertion mode with QAbstractItemModelTester
-  TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE Qt6::Test)
+  TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE Qt${UEFITOOL_TESTS_QT_MAJOR}::Test)
   TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UNIT_TESTS_QTTEST)
 ENDIF()
 
