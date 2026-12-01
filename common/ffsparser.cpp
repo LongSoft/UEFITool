@@ -47,7 +47,8 @@
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel) : model(treeModel),
 imageBase(0), addressDiff(0x100000000ULL), protectedRegionsBase(0),
-pspMaxOffset(0), pspRomSize(0x1000000), pspSlotBase(0), pspOutOfRange(0), pspInsertAnywhere(false) {
+pspMaxOffset(0), pspRomSize(0x1000000), pspSlotBase(0), pspOutOfRange(0), pspInsertAnywhere(false),
+pspDirectoryDepth(0) {
     fitParser = new FitParser(treeModel, this);
     nvramParser = new NvramParser(treeModel, this);
     meParser = new MeParser(treeModel, this);
@@ -86,6 +87,10 @@ UString FfsParser::getSecurityInfo() const {
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64
+
+// Malformed PSP tables can point at one another in loops and long chains, and nest PSP files in one another,
+// while real AMD items are at most 7 levels deep, so directories and AMD items stop at 16 levels
+#define AMD_MAX_NESTING_LEVEL 16
 
 bool FfsParser::nestedTooDeep(const UModelIndex & index)
 {
@@ -5918,6 +5923,15 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
         }
         containerIndex = foundIndex;
     }
+    int level = 0;
+    for (UModelIndex current = containerIndex; current.isValid(); current = current.parent())
+        level++;
+    if (level > AMD_MAX_NESTING_LEVEL) {
+        msg(usprintf("%s: ", __FUNCTION__) + name + usprintf(" at offset %Xh would be nested more than %d levels "
+            "deep, skipped", offset, AMD_MAX_NESTING_LEVEL), parent);
+        return U_INVALID_PARAMETER;
+    }
+
     // What is in a volume or in the parsed contents of a PSP file is complete, a PSP structure in it is
     // skipped, except for a PSP file added into a volume after the volume is parsed
     if (!pspInsertAnywhere && !isAmdContainer(containerIndex)) {
@@ -6466,6 +6480,13 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         return U_BUFFER_TOO_SMALL;
     }
 
+    if (pspDirectoryDepth >= AMD_MAX_NESTING_LEVEL) {
+        if (!probe)
+            msg(usprintf("%s: directory table at offset %Xh is nested more than %d levels deep, skipped",
+                __FUNCTION__, offset, AMD_MAX_NESTING_LEVEL), parent);
+        return U_INVALID_PARAMETER;
+    }
+
     const UINT32* cookie = (const UINT32*)(amdImage.constData() + offset);
     switch (*cookie) {
         case AMD_PSP_DIRECTORY_HEADER_SIGNATURE:
@@ -6647,7 +6668,12 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             index = tableIndex;
     }
 
+    // A parse stops at a table already in the tree, a probe adds nothing to it and parses each table once
+    if (probe && !pspProbedDirectories.insert(offset).second)
+        return U_SUCCESS;
+
     UModelIndex dummyIndex;
+    pspDirectoryDepth++;
     switch (type) {
         case Subtypes::PSPDirectory:
             result = pspParsePSPEntries(amdImage, offset, headerSize, numEntries, tableIndex, dummyIndex, probe);
@@ -6661,8 +6687,10 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         default:
             if (!probe)
                 msg(usprintf("%s: unknown directory table", __FUNCTION__), parent);
-            return U_UNKNOWN_ITEM_TYPE;
+            result = U_UNKNOWN_ITEM_TYPE;
+            break;
     }
+    pspDirectoryDepth--;
 
     return result;
 }
@@ -7046,6 +7074,7 @@ USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localO
             pspSlotBase = 0;
             pspMaxOffset = 0;
             pspOutOfRange = 0;
+            pspProbedDirectories.clear();
             const UByteArray romImage = amdImage.mid(start, span);
             if (U_SUCCESS != pspParseEFStructure(romImage, efsOffsets[i], UModelIndex(), efsIndex, true))
                 continue;

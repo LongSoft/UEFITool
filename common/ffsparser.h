@@ -13,6 +13,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef FFSPARSER_H
 #define FFSPARSER_H
 
+#include <set>
 #include <vector>
 
 #include "basetypes.h"
@@ -158,6 +159,8 @@ private:
     UINT32 pspSlotBase;
     UINT32 pspOutOfRange;
     bool pspInsertAnywhere;
+    UINT32 pspDirectoryDepth;
+    std::set<UINT32> pspProbedDirectories;
     std::vector<std::pair<UModelIndex, UINT64> > indexesAddressDiffs;
     std::vector<PSP_FILE_SPEC> pspFilesList;
     std::vector<std::pair<UINT32, UINT32> > amdVolumeRanges;
