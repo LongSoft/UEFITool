@@ -6214,7 +6214,7 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32
         UString details = usprintf("Checksum: %08Xh, ", tbl->Checksum)
             + (checksum == tbl->Checksum ? "valid\n" : usprintf("invalid, should be %08Xh\n", checksum))
             + usprintf("PSP L2 location: %Xh, ", tbl->L2Address) + baseInfo;
-        details += usprintf("Boot priority: %08Xh (%s)\nSlot max size: %Xh (%u)\nPspId: %08Xh\n",
+        details += usprintf("Boot priority: %08Xh%s\nSlot max size: %Xh (%u)\nPspId: %08Xh\n",
             tbl->BootPriority, tbl->BootPriority == 0xFFFFFFFF ? " (primary)" : tbl->BootPriority == 1 ? " (secondary)" : "",
             tbl->SlotMaxSize, tbl->SlotMaxSize,
             tbl->PspId);
