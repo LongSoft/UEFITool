@@ -5121,83 +5121,73 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         }
     }
     
-make_partition_table_consistent:
+    // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
+    // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
+    // entries from taking quadratic time
+    std::stable_sort(partitions.begin(), partitions.end());
+    std::vector<BPDT_PARTITION_INFO> consistent;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        BPDT_PARTITION_INFO & partition = partitions[i];
+        
+        // Check intersection with the partition table header
+        if (partition.ptEntry.Offset < ptSize) {
+            msg(usprintf("%s: BPDT partition has intersection with BPDT partition table, skipped", __FUNCTION__),
+                partition.index);
+            continue;
+        }
+        
+        // Check that the partition is fully present in the image
+        if ((UINT64)partition.ptEntry.Offset + (UINT64)partition.ptEntry.Size > regionSize) {
+            if ((UINT64)partition.ptEntry.Offset >= (UINT64)region.size()) {
+                msg(usprintf("%s: BPDT partition is located outside of the opened image, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+            msg(usprintf("%s: BPDT partition can't fit into its region, truncated", __FUNCTION__),
+                partition.index);
+            partition.ptEntry.Size = regionSize - (UINT32)partition.ptEntry.Offset;
+        }
+        
+        // Check for intersection with the previous partition
+        const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
+            : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
+        if (partition.ptEntry.Offset < previousPartitionEnd) {
+            // Check if the partition is located inside the previous one
+            if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
+                msg(usprintf("%s: BPDT partition is located inside another BPDT partition, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+            else {
+                msg(usprintf("%s: BPDT partition intersects with previous one, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+        }
+        // Check for padding between the previous partition and this one
+        else if (partition.ptEntry.Offset > previousPartitionEnd) {
+            BPDT_PARTITION_INFO padding = {};
+            padding.ptEntry.Offset = previousPartitionEnd;
+            padding.ptEntry.Size = partition.ptEntry.Offset - previousPartitionEnd;
+            padding.type = Types::Padding;
+            consistent.push_back(padding);
+        }
+        consistent.push_back(partition);
+    }
+    partitions.swap(consistent);
+    
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
+    BPDT_PARTITION_INFO padding = {};
     if (partitions.empty()) {
-        BPDT_PARTITION_INFO padding = {};
         padding.ptEntry.Offset = ptSize;
         padding.ptEntry.Size = ptSize < regionSize ? regionSize - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    // Sort partitions by offset
-    std::sort(partitions.begin(), partitions.end());
-    
-    // Check for intersections and paddings between partitions
-    BPDT_PARTITION_INFO padding = {};
-    
-    // Check intersection with the partition table header
-    if (partitions.front().ptEntry.Offset < ptSize) {
-        msg(usprintf("%s: BPDT partition has intersection with BPDT partition table, skipped", __FUNCTION__),
-            partitions.front().index);
-        partitions.erase(partitions.begin());
-        goto make_partition_table_consistent;
-    }
-    // Check for padding between partition table and the first partition
-    else if (partitions.front().ptEntry.Offset > ptSize) {
-        padding.ptEntry.Offset = ptSize;
-        padding.ptEntry.Size = partitions.front().ptEntry.Offset - padding.ptEntry.Offset;
-        padding.type = Types::Padding;
-        partitions.insert(partitions.begin(), padding);
-    }
-    // Check for intersections/paddings between partitions
-    for (size_t i = 1; i < partitions.size(); i++) {
-        UINT32 previousPartitionEnd = partitions[i - 1].ptEntry.Offset + partitions[i - 1].ptEntry.Size;
-        
-        // Check that partition is fully present in the image
-        if ((UINT64)partitions[i].ptEntry.Offset + (UINT64)partitions[i].ptEntry.Size > regionSize) {
-            if ((UINT64)partitions[i].ptEntry.Offset >= (UINT64)region.size()) {
-                msg(usprintf("%s: BPDT partition is located outside of the opened image, skipped", __FUNCTION__), partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: BPDT partition can't fit into its region, truncated", __FUNCTION__), partitions[i].index);
-                partitions[i].ptEntry.Size = regionSize - (UINT32)partitions[i].ptEntry.Offset;
-            }
-        }
-        
-        // Check for intersection with previous partition
-        if (partitions[i].ptEntry.Offset < previousPartitionEnd) {
-            // Check if current partition is located inside previous one
-            if (partitions[i].ptEntry.Offset + partitions[i].ptEntry.Size <= previousPartitionEnd) {
-                msg(usprintf("%s: BPDT partition is located inside another BPDT partition, skipped", __FUNCTION__),
-                    partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: BPDT partition intersects with previous one, skipped", __FUNCTION__),
-                    partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-        }
-        
-        // Check for padding between current and previous partitions
-        else if (partitions[i].ptEntry.Offset > previousPartitionEnd) {
-            padding.ptEntry.Offset = previousPartitionEnd;
-            padding.ptEntry.Size = partitions[i].ptEntry.Offset - previousPartitionEnd;
-            padding.type = Types::Padding;
-            std::vector<BPDT_PARTITION_INFO>::iterator iter = partitions.begin();
-            std::advance(iter, i);
-            partitions.insert(iter, padding);
-        }
-    }
-    // Check for padding after the last region
+    // Check for padding after the last partition
     if ((UINT32)partitions.back().ptEntry.Offset + (UINT32)partitions.back().ptEntry.Size < regionSize) {
         padding.ptEntry.Offset = partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
-        padding.ptEntry.Size = (UINT32)(regionSize - padding.ptEntry.Offset);
+        padding.ptEntry.Size = regionSize - padding.ptEntry.Offset;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
@@ -5373,8 +5363,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         return U_SUCCESS;
     }
     
-    // Sort partitions by offset
-    std::sort(partitions.begin(), partitions.end());
+    // Sort partitions by offset, equal ones in table order
+    std::stable_sort(partitions.begin(), partitions.end());
     
     // Because lengths for all Huffmann-compressed partitions mean nothing at all, we need to split all partitions into 2 classes:
     // 1. CPD manifest
@@ -5448,94 +5438,86 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         i++;
     }
     
-make_partition_table_consistent:
+    // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
+    // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
+    // entries from taking quadratic time
+    std::stable_sort(partitions.begin(), partitions.end());
+    std::vector<CPD_PARTITION_INFO> consistent;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        CPD_PARTITION_INFO & partition = partitions[i];
+        
+        // Check intersection with the partition table header
+        if (partition.ptEntry.Offset.Offset < ptSize) {
+            msg(usprintf("%s: CPD partition has intersection with CPD partition table, skipped", __FUNCTION__),
+                partition.index);
+            continue;
+        }
+        
+        // Check that the partition is fully present in the image
+        if ((UINT64)partition.ptEntry.Offset.Offset + (UINT64)partition.ptEntry.Length > (UINT64)region.size()) {
+            if ((UINT64)partition.ptEntry.Offset.Offset >= (UINT64)region.size()) {
+                msg(usprintf("%s: CPD partition is located outside of the opened image, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+            if (!partition.hasMetaData && partition.ptEntry.Offset.HuffmanCompressed) {
+                msg(usprintf("%s: CPD partition is compressed but doesn't have metadata and can't fit into its "
+                             "region, length adjusted", __FUNCTION__), partition.index);
+            }
+            else {
+                msg(usprintf("%s: CPD partition can't fit into its region, truncated", __FUNCTION__),
+                    partition.index);
+            }
+            partition.ptEntry.Length = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset.Offset;
+        }
+        
+        // Check for intersection with the previous partition
+        const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
+            : consistent.back().ptEntry.Offset.Offset + consistent.back().ptEntry.Length;
+        if (partition.ptEntry.Offset.Offset < previousPartitionEnd) {
+            // A compressed partition without metadata has no real length, it ends where this one starts
+            CPD_PARTITION_INFO & previous = consistent.back();
+            if (!previous.hasMetaData && previous.ptEntry.Offset.HuffmanCompressed) {
+                msg(usprintf("%s: CPD partition is compressed but doesn't have metadata, length adjusted", __FUNCTION__),
+                    previous.index);
+                previous.ptEntry.Length = (UINT32)partition.ptEntry.Offset.Offset
+                    - (UINT32)previous.ptEntry.Offset.Offset;
+            }
+            // Check if the partition is located inside the previous one
+            else if (partition.ptEntry.Offset.Offset + partition.ptEntry.Length <= previousPartitionEnd) {
+                msg(usprintf("%s: CPD partition is located inside another CPD partition, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+            else {
+                msg(usprintf("%s: CPD partition intersects with previous one, skipped", __FUNCTION__),
+                    partition.index);
+                continue;
+            }
+        }
+        // Check for padding between the previous partition and this one
+        else if (partition.ptEntry.Offset.Offset > previousPartitionEnd) {
+            CPD_PARTITION_INFO padding = {};
+            padding.ptEntry.Offset.Offset = previousPartitionEnd;
+            padding.ptEntry.Length = partition.ptEntry.Offset.Offset - previousPartitionEnd;
+            padding.type = Types::Padding;
+            consistent.push_back(padding);
+        }
+        consistent.push_back(partition);
+    }
+    partitions.swap(consistent);
+    
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
+    CPD_PARTITION_INFO padding = {};
     if (partitions.empty()) {
-        CPD_PARTITION_INFO padding = {};
         padding.ptEntry.Offset.Offset = ptSize;
         padding.ptEntry.Length = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    // Sort partitions by offset
-    std::sort(partitions.begin(), partitions.end());
-    
-    // Check for intersections and paddings between partitions
-    CPD_PARTITION_INFO padding = {};
-    
-    // Check intersection with the partition table header
-    if (partitions.front().ptEntry.Offset.Offset < ptSize) {
-        msg(usprintf("%s: CPD partition has intersection with CPD partition table, skipped", __FUNCTION__),
-            partitions.front().index);
-        partitions.erase(partitions.begin());
-        goto make_partition_table_consistent;
-    }
-    // Check for padding between partition table and the first partition
-    else if (partitions.front().ptEntry.Offset.Offset > ptSize) {
-        padding.ptEntry.Offset.Offset = ptSize;
-        padding.ptEntry.Length = partitions.front().ptEntry.Offset.Offset - padding.ptEntry.Offset.Offset;
-        padding.type = Types::Padding;
-        partitions.insert(partitions.begin(), padding);
-    }
-    // Check for intersections/paddings between partitions
-    for (size_t i = 1; i < partitions.size(); i++) {
-        UINT32 previousPartitionEnd = partitions[i - 1].ptEntry.Offset.Offset + partitions[i - 1].ptEntry.Length;
-        
-        // Check that current region is fully present in the image
-        if ((UINT64)partitions[i].ptEntry.Offset.Offset + (UINT64)partitions[i].ptEntry.Length > (UINT64)region.size()) {
-            if ((UINT64)partitions[i].ptEntry.Offset.Offset >= (UINT64)region.size()) {
-                msg(usprintf("%s: CPD partition is located outside of the opened image, skipped", __FUNCTION__), partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                if (!partitions[i].hasMetaData && partitions[i].ptEntry.Offset.HuffmanCompressed) {
-                    msg(usprintf("%s: CPD partition is compressed but doesn't have metadata and can't fit into its region, length adjusted", __FUNCTION__),
-                        partitions[i].index);
-                }
-                else {
-                    msg(usprintf("%s: CPD partition can't fit into its region, truncated", __FUNCTION__), partitions[i].index);
-                }
-                partitions[i].ptEntry.Length = (UINT32)region.size() - (UINT32)partitions[i].ptEntry.Offset.Offset;
-            }
-        }
-        
-        // Check for intersection with previous partition
-        if (partitions[i].ptEntry.Offset.Offset < previousPartitionEnd) {
-            // Check if previous partition was compressed but did not have metadata
-            if (!partitions[i - 1].hasMetaData && partitions[i - 1].ptEntry.Offset.HuffmanCompressed) {
-                msg(usprintf("%s: CPD partition is compressed but doesn't have metadata, length adjusted", __FUNCTION__),
-                    partitions[i - 1].index);
-                partitions[i - 1].ptEntry.Length = (UINT32)partitions[i].ptEntry.Offset.Offset - (UINT32)partitions[i - 1].ptEntry.Offset.Offset;
-                goto make_partition_table_consistent;
-            }
-            
-            // Check if current partition is located inside previous one
-            if (partitions[i].ptEntry.Offset.Offset + partitions[i].ptEntry.Length <= previousPartitionEnd) {
-                msg(usprintf("%s: CPD partition is located inside another CPD partition, skipped", __FUNCTION__),
-                    partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-            else {
-                msg(usprintf("%s: CPD partition intersects with previous one, skipped", __FUNCTION__),
-                    partitions[i].index);
-                partitions.erase(partitions.begin() + i);
-                goto make_partition_table_consistent;
-            }
-        }
-        // Check for padding between current and previous partitions
-        else if (partitions[i].ptEntry.Offset.Offset > previousPartitionEnd) {
-            padding.ptEntry.Offset.Offset = previousPartitionEnd;
-            padding.ptEntry.Length = partitions[i].ptEntry.Offset.Offset - previousPartitionEnd;
-            padding.type = Types::Padding;
-            std::vector<CPD_PARTITION_INFO>::iterator iter = partitions.begin();
-            std::advance(iter, i);
-            partitions.insert(iter, padding);
-        }
-    }
-    // Check for padding after the last region
-    if ((UINT64)partitions.back().ptEntry.Offset.Offset + (UINT64)partitions.back().ptEntry.Length < (UINT64)region.size()) {
+    // Check for padding after the last partition
+    if ((UINT64)partitions.back().ptEntry.Offset.Offset + (UINT64)partitions.back().ptEntry.Length
+        < (UINT64)region.size()) {
         padding.ptEntry.Offset.Offset = partitions.back().ptEntry.Offset.Offset + partitions.back().ptEntry.Length;
         padding.ptEntry.Length = (UINT32)region.size() - padding.ptEntry.Offset.Offset;
         padding.type = Types::Padding;
