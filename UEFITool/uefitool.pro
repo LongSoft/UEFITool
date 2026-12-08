@@ -25,6 +25,7 @@ HEADERS += uefitool.h \
  ../common/meparser.h \
  ../common/ffsops.h \
  ../common/basetypes.h \
+ ../common/bounds_safety.h \
  ../common/descriptor.h \
  ../common/gbe.h \
  ../common/me.h \

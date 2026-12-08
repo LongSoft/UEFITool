@@ -70,7 +70,7 @@ struct sha256_state {
 };
 
 /* compress 512-bits */
-static int s_sha256_compress(struct sha256_state * md, const unsigned char *buf)
+static int s_sha256_compress(struct sha256_state * md, const unsigned char *U_COUNTED_BY(64) buf)
 {
     ulong32 S[8], W[64], t0, t1;
     int i;
@@ -186,7 +186,8 @@ static int sha256_init(struct sha256_state * md)
     return 0;
 }
 
-static int sha256_process(struct sha256_state * md, const unsigned char *in, unsigned long inlen)
+static int sha256_process(struct sha256_state * md, const unsigned char *U_COUNTED_BY(inlen) in,
+                          unsigned long inlen)
 {
     unsigned long n;
     int err;
@@ -225,7 +226,7 @@ static int sha256_process(struct sha256_state * md, const unsigned char *in, uns
     return 0;
 }
 
-static int sha256_done(struct sha256_state * md, unsigned char *out)
+static int sha256_done(struct sha256_state * md, unsigned char *U_COUNTED_BY(32) out)
 {
     int i;
 
@@ -270,7 +271,7 @@ static int sha256_done(struct sha256_state * md, unsigned char *out)
     return 0;
 }
 
-void sha256(const void *in, unsigned long inlen, void* out)
+void sha256(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(32) out)
 {
     struct sha256_state ctx;
     sha256_init(&ctx);

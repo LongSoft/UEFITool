@@ -108,6 +108,17 @@ ELSE()
 ENDIF()
 
 ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES})
+# Apple clang checks the bounds annotations of the decompressors and digests, which read image data with raw
+# pointers, and traps on a violation. Other compilers don't have the flag, and it is C only.
+INCLUDE(CheckCCompilerFlag)
+CHECK_C_COMPILER_FLAG(-fbounds-safety UEFITOOL_HAVE_BOUNDS_SAFETY)
+IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
+  SET_SOURCE_FILES_PROPERTIES(
+    ${COMMON}/LZMA/LzmaDecompress.c ${COMMON}/Tiano/EfiTianoDecompress.c
+    ${COMMON}/digest/sha1.c ${COMMON}/digest/sha256.c ${COMMON}/digest/sha512.c ${COMMON}/digest/sm3.c
+    PROPERTIES COMPILE_OPTIONS -fbounds-safety)
+ENDIF()
+MESSAGE(STATUS "UEFITool tests: bounds safety ${UEFITOOL_HAVE_BOUNDS_SAFETY}")
 TARGET_COMPILE_DEFINITIONS(uefitool_common PUBLIC
  U_ENABLE_NVRAM_PARSING_SUPPORT
  U_ENABLE_ME_PARSING_SUPPORT

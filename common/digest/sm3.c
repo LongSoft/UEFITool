@@ -14,8 +14,8 @@ struct sm3_context {
 };
 
 static void sm3_init(struct sm3_context *ctx);
-static void sm3_update(struct sm3_context *ctx, const uint8_t *input, size_t ilen);
-static void sm3_final(struct sm3_context *ctx, uint8_t* output);
+static void sm3_update(struct sm3_context *ctx, const uint8_t *U_COUNTED_BY(ilen) input, size_t ilen);
+static void sm3_final(struct sm3_context *ctx, uint8_t *U_COUNTED_BY(32) output);
 
 #define GET_UINT32_BE(n, b, i)				\
 	do {						\
@@ -156,7 +156,7 @@ static void sm3_process(struct sm3_context *ctx, const uint8_t data[64])
 	ctx->state[7] ^= H;
 }
 
-static void sm3_update(struct sm3_context *ctx, const uint8_t *input, size_t ilen)
+static void sm3_update(struct sm3_context *ctx, const uint8_t *U_COUNTED_BY(ilen) input, size_t ilen)
 {
 	size_t fill;
 	size_t left;
@@ -197,7 +197,7 @@ static const uint8_t sm3_padding[64] = {
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
-static void sm3_final(struct sm3_context *ctx, uint8_t* output)
+static void sm3_final(struct sm3_context *ctx, uint8_t *U_COUNTED_BY(32) output)
 {
 	uint32_t last, padn;
 	uint32_t high, low;
@@ -225,7 +225,7 @@ static void sm3_final(struct sm3_context *ctx, uint8_t* output)
 	PUT_UINT32_BE(ctx->state[7], output, 28);
 }
 
-void sm3(const void *in, unsigned long inlen, void* out)
+void sm3(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(32) out)
 {
 	struct sm3_context ctx;
 	sm3_init(&ctx);
