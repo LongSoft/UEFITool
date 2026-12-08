@@ -93,6 +93,15 @@ types:
     - id: hash
       type: hash
 
+  pmda_entry_v2:
+    seq:
+    - id: base
+      type: u4
+    - id: size
+      type: u4
+    - id: hash
+      type: hash
+
   pmda_body:
     seq:
     - id: reserved
@@ -101,10 +110,17 @@ types:
       type: u2
     - id: version
       type: u4
-      valid: 3
+      valid:
+        any-of: [2, 3]
     - id: num_entries
       type: u4
-    - id: entries
+    - id: entries_v2
+      if: version == 2
+      type: pmda_entry_v2
+      repeat: expr
+      repeat-expr: num_entries
+    - id: entries_v3
+      if: version == 3
       type: pmda_entry_v3
       repeat: expr
       repeat-expr: num_entries
