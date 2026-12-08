@@ -551,14 +551,22 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     }
 
     const IFWI_17_LAYOUT_HEADER* ifwiHeader = (const IFWI_17_LAYOUT_HEADER*)region.constData();
-    // TODO: add check for HeaderSize to be 0x40
+
+    // HeaderSize counts from the end of the ROM bypass vector. Newer images set it to 48h for one more entry,
+    // the error log, which the data partition also holds as its ELOG partition. A size reaching into the data
+    // partition is not taken, so a broken field can't push every partition out
+    UINT32 ptSize = sizeof(IFWI_17_LAYOUT_HEADER);
+    const UINT32 declaredSize = (UINT32)sizeof(ifwiHeader->RomBypassVector) + ifwiHeader->HeaderSize;
+    if (declaredSize > ptSize && declaredSize <= ifwiHeader->DataPartition.Offset
+        && declaredSize <= (UINT32)region.size()) {
+        ptSize = declaredSize;
+    }
 
     // Add header
-    UINT32 ptSize = sizeof(IFWI_17_LAYOUT_HEADER);
     UByteArray header = region.left(ptSize);
 
     UString name = UString("IFWI 1.7 header");
-    UString info = usprintf("Flags: %02Xh\n"
+    UString info = usprintf("Header size: %Xh\n", ifwiHeader->HeaderSize) + usprintf("Flags: %02Xh\n"
                             "Reserved: %02Xh\n"
                             "Checksum: %Xh\n"
                             "Data  partition offset: %Xh\nData  partition size:   %Xh\n"
@@ -578,6 +586,12 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                             ifwiHeader->BootPartition[3].Offset, ifwiHeader->BootPartition[3].Size,
                             ifwiHeader->BootPartition[4].Offset, ifwiHeader->BootPartition[4].Size,
                             ifwiHeader->TempPage.Offset, ifwiHeader->TempPage.Size);
+    if (ptSize >= sizeof(IFWI_17_LAYOUT_HEADER) + sizeof(IFWI_HEADER_ENTRY)) {
+        const IFWI_HEADER_ENTRY* errorLog = (const IFWI_HEADER_ENTRY*)(region.constData()
+                                                                       + sizeof(IFWI_17_LAYOUT_HEADER));
+        info += usprintf("Error log offset:       %Xh\nError log size:         %Xh\n",
+                         errorLog->Offset, errorLog->Size);
+    }
     // Add tree item
     index = model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header, UByteArray(), Fixed, parent);
 
