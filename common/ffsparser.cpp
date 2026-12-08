@@ -1112,7 +1112,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         // Add info
                         UINT32 entrySize = (UINT32)header.size() + (UINT32)body.size();
                         info = UString("Region type: ") + guidToUString(guid, false) + "\n";
-                        info += UString("Region id: ");
+                        info += UString("Region ID: ");
                         for (UINT8 i = 0; i < 16; i++) {
                             info += usprintf("%02X", *(const UINT8*)(entry->region_id().c_str() + i));
                         }
@@ -4899,7 +4899,7 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                 tempUcodeHeader->ProcessorSignature = entry->ProcessorSignature;
                 UINT32 entryCalculated = calculateChecksum32((const UINT32*)tempMicrocode.constData(), sizeof(INTEL_MICROCODE_HEADER) + dataSize);
                 
-                extendedHeaderInfo += usprintf("\nCPU signature #%u: %08Xh\nCPU platform Id #%u: %08Xh\nChecksum #%u: %08Xh, ",
+                extendedHeaderInfo += usprintf("\nCPU signature #%u: %08Xh\nCPU platform ID #%u: %08Xh\nChecksum #%u: %08Xh, ",
                                                i + 1, entry->ProcessorSignature,
                                                i + 1, entry->PlatformIds,
                                                i + 1, entry->Checksum)
@@ -4919,7 +4919,7 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
     
     // Add info
     UString name("Intel microcode");
-    UString info = usprintf("Date: %02X.%02X.%04x\nCPU signature: %08Xh\nRevision: %08Xh\nMinimal update revision: %08Xh\nCPU platform Id: %08Xh\nChecksum: %08Xh, ",
+    UString info = usprintf("Date: %02X.%02X.%04x\nCPU signature: %08Xh\nRevision: %08Xh\nMinimal update revision: %08Xh\nCPU platform ID: %08Xh\nChecksum: %08Xh, ",
                             ucodeHeader->DateDay,
                             ucodeHeader->DateMonth,
                             ucodeHeader->DateYear,
@@ -6290,7 +6290,7 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray& amdImage, const UINT32
         const UINT32 dirOffset = pspDirectoryOffset(amdImage, e.L2Address);
         if (!probe) {
             const UString baseInfo = dirOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, dirOffset)) : "invalid\n";
-            const UString entryInfo = usprintf("Id select: %08Xh (by %sId)\nId: %08Xh\nL2 location: %Xh, ",
+            const UString entryInfo = usprintf("ID select: %08Xh (by %sId)\nID: %08Xh\nL2 location: %Xh, ",
                 e.IdSel, e.IdSel ? "Family" : "Psp", e.Id, e.L2Address) + baseInfo;
             entryText = usprintf("%sId %08Xh", e.IdSel == 0 ? "Psp" : "Family", e.Id);
             childIndex = model->addItem(
@@ -6343,16 +6343,16 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
         if (!probe) {
             const UString baseInfo = fileOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, fileOffset)) : "invalid\n";
             UString entryInfo = usprintf("Type: %02Xh\nRegion type: %02Xh\nFlags: %04Xh\n"
-                "  SubProgram: %01Xh\n  Instance: %01Xh\n  RomId: %01Xh\n  Reset-image: %s\n"
+                "  SubProgram: %01Xh\n  Instance: %01Xh\n  RomId: %01Xh\n  Reset image: %s\n"
                 "  Copy image: %s\n  Read only: %s\n  Writable: %s\n  Compressed: %s\n"
                 "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
                     e.Type, e.RegionType, e.Flags.raw,
                     e.SubProgram, e.Instance, e.RomId,
-                    (e.ResetImage) ? "true" : "false",
-                    (e.CopyImage) ? "true" : "false",
-                    (e.ReadOnly) ? "true" : "false",
-                    (e.Writable) ? "true" : "false",
-                    (e.Compressed) ? "true" : "false",
+                    (e.ResetImage) ? "Yes" : "No",
+                    (e.CopyImage) ? "Yes" : "No",
+                    (e.ReadOnly) ? "Yes" : "No",
+                    (e.Writable) ? "Yes" : "No",
+                    (e.Compressed) ? "Yes" : "No",
                     e.Size, e.Size, e.Address) + baseInfo;
             entryInfo += usprintf("Address mode: %01Xh\nDestination: %" PRIX64 "h\n", (UINT8)e.AddrMode, e.Destination);
             const UString entryText = usprintf("Type %02Xh", e.Type)
@@ -6431,7 +6431,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
                 "  Instance: %01Xh\n  RomId: %01Xh\n  Writable: %s\n"
                 "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
                     e.Type, e.SubProgram, e.Flags.raw,
-                    e.Instance, e.RomId, (e.Writable) ? "true" : "false",
+                    e.Instance, e.RomId, (e.Writable) ? "Yes" : "No",
                     e.Size, e.Size, e.Address) + baseInfo;
             entryInfo += usprintf("Address mode: %01Xh\n", (UINT8)e.AddrMode);
             const UString entryText = usprintf("Type %02Xh", e.Type)
@@ -6956,14 +6956,14 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             const UString subStr   = "SubProgram: " + UString(subDiff ? "*" : usprintf("%02Xh", ref.sub));
             const UString instStr  = "Instance: " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
             const UString romStr   = "RomId: " + UString(romDiff ? "*" : usprintf("%01Xh", ref.rom));
-            const UString wrStr    = "Writable: " + UString(wrDiff ? "*" : ref.wr ? "true" : "false");
+            const UString wrStr    = "Writable: " + UString(wrDiff ? "*" : ref.wr ? "Yes" : "No");
             const UString flagsStr = "Flags: " + UString(flagsDiff ? "*" : usprintf("%04Xh", ref.flags));
             UString infoStr = typeStr + "\n" + subStr + "\n" + instStr + "\n" + romStr + "\n" + wrStr + "\n";
             if (!dirDiff && ref.dir) {
-                const UString rstStr  = "Reset-image: " + UString(rstDiff ? "*" : ref.rst ? "true" : "false");
-                const UString cpyStr  = "Copy image: " + UString(cpyDiff ? "*" : ref.cpy ? "true" : "false");
-                const UString roStr   = "Read only: " + UString(roDiff ? "*" : ref.ro ? "true" : "false");
-                const UString compStr = "Compressed: " + UString(compDiff ? "*" : ref.comp ? "true" : "false");
+                const UString rstStr  = "Reset image: " + UString(rstDiff ? "*" : ref.rst ? "Yes" : "No");
+                const UString cpyStr  = "Copy image: " + UString(cpyDiff ? "*" : ref.cpy ? "Yes" : "No");
+                const UString roStr   = "Read only: " + UString(roDiff ? "*" : ref.ro ? "Yes" : "No");
+                const UString compStr = "Compressed: " + UString(compDiff ? "*" : ref.comp ? "Yes" : "No");
                 const UString regStr  = "Region type: " + UString(regDiff ? "*" : usprintf("%02Xh", ref.reg));
                 const UString destStr = "Destination: " + UString(destDiff ? "*" : usprintf("%" PRIX64 "h", ref.dest));
                 infoStr += rstStr + "\n" + cpyStr + "\n" + roStr + "\n" + compStr + "\n" + flagsStr + "\n" + regStr + "\n" + destStr + "\n";
