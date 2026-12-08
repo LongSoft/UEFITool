@@ -5647,7 +5647,18 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 info += UString("\nHash: ") + UString(hash.toHex().constData());
 
                 UModelIndex codeIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition, Subtypes::CodeCpdPartition, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, parent);
-                (void) parseRawArea(codeIndex);
+
+                // Some modules, like the oem.key of a Bring Up partition, are a CPD of their own with its manifest
+                if ((UINT32)partition.size() >= sizeof(UINT32)
+                    && readUnaligned((const UINT32*)partition.constData()) == CPD_SIGNATURE) {
+                    if (!nestedTooDeep(codeIndex)) {
+                        UModelIndex nestedIndex;
+                        parseCpdRegion(partition, 0, codeIndex, nestedIndex);
+                    }
+                }
+                else {
+                    (void) parseRawArea(codeIndex);
+                }
             }
         }
         else if (partitions[i].type == Types::Padding) {
