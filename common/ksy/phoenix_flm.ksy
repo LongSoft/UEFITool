@@ -8,7 +8,7 @@ meta:
   license: CC0-1.0
   ks-version: 0.9
   endian: le
-  
+
 seq:
 - id: signature
   size: 10
@@ -20,7 +20,7 @@ seq:
   type: flm_entry
   repeat: expr
   repeat-expr: num_entries
-  
+
 instances:
   len_flm_store_header:
     value: 16

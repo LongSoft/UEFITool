@@ -49,7 +49,7 @@ private:
     USTATUS buildPadFile(const UModelIndex & index, UByteArray & padFile);
     USTATUS buildFile(const UModelIndex & index, UByteArray & file);
     USTATUS buildSection(const UModelIndex & index, UByteArray & section);
-    
+
     // Utility functions
     USTATUS erase(const UModelIndex & index, UByteArray & erased);
 };

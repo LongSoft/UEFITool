@@ -86,7 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Get Qt
-        run: | 
+        run: |
           sudo apt update
           sudo apt-get install -qq zip cmake libgl1-mesa-dev qt6-base-dev
       - name: Create build directory
@@ -166,7 +166,7 @@ jobs:
     name: Release build (Win32, static Qt 5.6.3)
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v6 
+      - uses: actions/checkout@v6
       - name: Get Qt 5.6.3
         uses: actions/checkout@v6
         with:
@@ -261,7 +261,7 @@ jobs:
     name: Release build (Win64, static Qt 6.5.0)
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v6 
+      - uses: actions/checkout@v6
       - name: Get Qt 6.5.0
         uses: actions/checkout@v6
         with:
@@ -313,7 +313,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Get Deps
-        run: | 
+        run: |
           sudo apt update
           sudo apt-get install -qq cmake meson zlib1g-dev qtbase5-dev
       - name: Configure build

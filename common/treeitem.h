@@ -70,14 +70,14 @@ public:
     const UByteArray & tail() const { return itemTail; };
     bool hasEmptyTail() const { return itemTail.isEmpty(); }
     UINT32 tailSize() const {return (UINT32)itemTail.size();}
-    
+
     UByteArray full() const { return itemHeader + itemBody + itemTail; }
     UINT32 fullSize() const { return (UINT32)(itemHeader.size() + itemBody.size() + itemTail.size()); }
 
     UString info() const { return itemInfo; }
     void addInfo(const UString &info, const bool append) { if (append) itemInfo += info; else itemInfo = info + itemInfo; }
     void setInfo(const UString &info) { itemInfo = info; }
-    
+
     UINT8 action() const {return itemAction; }
     void setAction(const UINT8 action) { itemAction = action; }
 
@@ -94,11 +94,11 @@ public:
     UByteArray uncompressedData() const { return itemUncompressedData; };
     bool hasEmptyUncompressedData() const { return itemUncompressedData.isEmpty(); }
     void setUncompressedData(const UByteArray & ucdata) { itemUncompressedData = ucdata; }
-    
+
     UByteArray alignmentBytes() const { return itemAlignmentBytes; };
     bool hasEmptyAlignmentBytes() const { return itemAlignmentBytes.isEmpty(); }
     void setAlignmentBytes(const UByteArray & abytes) { itemAlignmentBytes = abytes; }
-    
+
     UINT8 marking() const { return itemMarking; }
     void setMarking(const UINT8 marking) { itemMarking = marking; }
 

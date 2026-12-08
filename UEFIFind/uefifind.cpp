@@ -122,7 +122,7 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
     USTATUS returned = findFileRecursive(root, hexPattern, mode, files);
     if (returned)
         return returned;
-    
+
     if (count) {
         if (!files.empty())
             result += usprintf("%lu\n", files.size());
@@ -141,7 +141,7 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
             data = model->header(indexes.second);
             result += UString(" ") + (guidToUString(readUnaligned((const EFI_GUID*)(data.constData() + sizeof(EFI_COMMON_SECTION_HEADER)))));
         }
-        
+
         result += UString("\n");
     }
     return U_SUCCESS;

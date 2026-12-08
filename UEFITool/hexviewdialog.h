@@ -29,14 +29,14 @@ public:
         bodyHexView,
         uncompressedHexView
     };
-    
+
     HexViewDialog(QWidget *parent = 0);
     ~HexViewDialog();
     Ui::HexViewDialog* ui;
 
     void setItem(const UModelIndex & index, HexViewType dataType);
     void setFont(const QFont &font);
-    
+
 private:
     QHexView * hexView;
 };

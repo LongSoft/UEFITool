@@ -8,7 +8,7 @@ meta:
   license: CC0-1.0
   ks-version: 0.9
   endian: le
-  
+
 seq:
 - id: type
   type: u1
@@ -67,7 +67,7 @@ types:
      type: b1le
    - id: reserved1
      type: b3le
-     
+
   evsa_data:
    seq:
    - id: guid_id
@@ -125,7 +125,7 @@ types:
         0xE3: evsa_data
         0x83: evsa_data
         _: evsa_unknown
-        
+
   evsa_body:
    seq:
    - id: entries

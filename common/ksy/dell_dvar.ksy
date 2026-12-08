@@ -69,7 +69,7 @@ types:
   - id: data_16
     size: len_data_16
     if: state_c != 0xFF and type == 5
-    
+
   instances:
    state:
     value: 0xFF - state_c

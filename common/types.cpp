@@ -1,11 +1,11 @@
 /* types.cpp
- 
+
  Copyright (c) 2016, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php
- 
+
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
  */
@@ -36,7 +36,7 @@ UString regionTypeToUString(const UINT8 type)
         case Subtypes::Reserved2Region:   return UString("Reserved2");
         case Subtypes::PttRegion:         return UString("PTT");
     };
-    
+
     return  usprintf("Unknown %02Xh", type);
 }
 
@@ -92,7 +92,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::DirectoryRegion:            return UString("Directory region");
         case Types::PspFile:                    return UString("PSP file");
     }
-    
+
     return usprintf("Unknown %02Xh", type);
 }
 
@@ -207,7 +207,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::AnyDirectory)                 return UString("PSP/BIOS directory");
             break;
     }
-    
+
     return UString();
 }
 
@@ -225,7 +225,7 @@ UString compressionTypeToUString(const UINT8 algorithm)
         case COMPRESSION_ALGORITHM_ZLIB:                    return UString("Zlib");
         case COMPRESSION_ALGORITHM_BROTLI:                  return UString("Brotli");
     }
-    
+
     return usprintf("Unknown %02Xh", algorithm);
 }
 
@@ -240,7 +240,7 @@ UString actionTypeToUString(const UINT8 action)
         case Actions::Rebuild:       return UString("Rebuild");
         case Actions::Rebase:        return UString("Rebase");
     }
-    
+
     return usprintf("Unknown %02Xh", action);
 }
 
@@ -270,7 +270,7 @@ UString fitEntryTypeToUString(const UINT8 type)
         case INTEL_FIT_TYPE_JMP_DEBUG_POLICY:           return UString("JMP Debug Policy");
         case INTEL_FIT_TYPE_EMPTY:                      return UString("Empty");
     }
-    
+
     return usprintf("Unknown %02Xh", (type & 0x7F));
 }
 
@@ -284,7 +284,7 @@ UString hashTypeToUString(const UINT16 algorithm_id)
         case TCG_HASH_ALGORITHM_ID_NULL:   return UString("NULL");
         case TCG_HASH_ALGORITHM_ID_SM3:    return UString("SM3");
     }
-    
+
     return usprintf("Unknown %04Xh", algorithm_id);
 }
 
@@ -323,7 +323,7 @@ UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
     if (baGuid == INSYDE_FLASH_MAP_REGION_OPTION_ROM_GUID)       return UString("Option ROM");
     if (baGuid == INSYDE_FLASH_MAP_REGION_BDF_OPTION_ROM_GUID)   return UString("BusDeviceFunction Option ROM");
     if (baGuid == INSYDE_FLASH_MAP_REGION_VERB_TABLE_GUID)       return UString("Verb Table");
-    
+
     // Lenovo-specific
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE1_GUID)           return UString("Lenovo Variable1");
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE2_GUID)           return UString("Lenovo Variable2");
@@ -339,6 +339,6 @@ UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_DEBUG_GUID)      return UString("Lenovo Variable Debug");
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_SUB1_GUID)       return UString("Lenovo Variable Sub1");
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_SUB2_GUID)       return UString("Lenovo Variable Sub2");
-    
+
     return guidToUString(guid);
 }

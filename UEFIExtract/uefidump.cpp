@@ -55,10 +55,10 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
             }
             ofs.close();
         }
-        
+
         initialized = true;
     }
-    
+
     // Check for dump directory existence
     if (isExistOnFs(path))
         return U_DIR_ALREADY_EXIST;
@@ -69,7 +69,7 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
 
     if (!changeDirectory(path))
         return U_DIR_CHANGE;
-    
+
     dumped = false;
     USTATUS result = recursiveDump(model.index(0,0));
     if (result)
@@ -96,12 +96,12 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
         }
         name = orgName + UString("_") + usprintf("%03d", i);
     }
-    
+
     if (!nameFound) {
         printf("Cannot find unique name for \"%s\".\n", (const char*)orgName.toLocal8Bit());
         return U_ITEM_NOT_FOUND;
     }
-    
+
     // Add header and body only for leaf sections
     if (model.rowCount(index) == 0) {
         // Header
@@ -113,7 +113,7 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
             file.write(data.constData(), data.size());
             file.close();
         }
-        
+
         // Body
         data = model.body(index);
         if (!data.isEmpty()) {
@@ -130,15 +130,15 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
     if (model.text(index).length() > 0)
         info += "Text: " + model.text(index) + "\n";
     info += model.info(index) + "\n";
-    
+
     std::ofstream file;
     UString str = name + UString("_info.txt");
     file.open(str.toLocal8Bit(), std::ios::out);
     file.write(info.toLocal8Bit(), info.length());
     file.close();
-    
+
     dumped = true;
-    
+
     // Process child items
     USTATUS result;
     for (int i = 0; i < model.rowCount(index); i++) {

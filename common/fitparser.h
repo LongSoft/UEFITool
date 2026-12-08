@@ -43,18 +43,18 @@ public:
 
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex> > getFitTable() const { return fitTable; }
-    
+
     // Obtain security info
     UString getSecurityInfo() const { return securityInfo; }
-    
+
     // FIT parsing
     USTATUS parseFit(const UModelIndex & index);
-        
+
 private:
     TreeModel *model;
     FfsParser *ffsParser;
     std::vector<std::pair<UString, UModelIndex> > messagesVector;
-    
+
     std::vector<std::pair<std::vector<UString>, UModelIndex> > fitTable;
     bool bgAcmFound;
     bool bgKeyManifestFound;
@@ -63,11 +63,11 @@ private:
     UByteArray bgBpHashSha256;
     UByteArray bgBpHashSha384;
     UString securityInfo;
-    
+
     void msg(const UString message, const UModelIndex index = UModelIndex()) {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     }
-    
+
     void findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset);
     USTATUS parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
     USTATUS parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
@@ -89,10 +89,10 @@ public:
 
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex> > getFitTable() const { return std::vector<std::pair<std::vector<UString>, UModelIndex> >(); }
-    
+
     // Obtain security info
     UString getSecurityInfo() const { return UString(); }
-    
+
     // FIT parsing
     USTATUS parseFit(const UModelIndex & index) { U_UNUSED_PARAMETER(index); return U_SUCCESS; }
 };

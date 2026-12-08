@@ -54,7 +54,7 @@ int main(int argc, char *argv[])
         print_usage();
         return 1;
     }
-    
+
     // Help and version
     if (argc == 2) {
         UString arg = UString(argv[1]);
@@ -67,20 +67,20 @@ int main(int argc, char *argv[])
             return 0;
         }
     }
-    
+
     // Check that input file exists
     USTATUS result;
     UByteArray buffer;
     UString path = getAbsPath(argv[1]);
     if (false == readFileIntoBuffer(path, buffer))
         return U_FILE_OPEN;
-    
+
     // Hack to support legacy UEFIDump mode
     if (argc == 3 && !std::strcmp(argv[2], "unpack")) {
         UEFIDumper uefidumper;
         return (uefidumper.dump(buffer, UString(argv[1])) != U_SUCCESS);
     }
-    
+
     // Create model and ffsParser
     TreeModel model;
     FfsParser ffsParser(&model);
@@ -88,12 +88,12 @@ int main(int argc, char *argv[])
     result = ffsParser.parse(buffer);
     if (result)
         return (int)result;
-    
+
     ffsParser.outputInfo();
-    
+
     // Create ffsDumper
     FfsDumper ffsDumper(&model);
-    
+
     // Dump only leaf elements, no report or GUID database
     if (argc == 3 && !std::strcmp(argv[2], "dump")) {
         return (ffsDumper.dump(model.index(0, 0), path + UString(".dump")) != U_SUCCESS);
@@ -129,13 +129,13 @@ int main(int argc, char *argv[])
             for (size_t i = 0; i < report.size(); i++)
                 file << report[i].toLocal8Bit() << '\n';
         }
-        
+
         // Create GUID database
         GuidDatabase db = guidDatabaseFromTreeRecursive(&model, model.index(0, 0));
         if (!db.empty()) {
             guidDatabaseExportToFile(path + UString(".guids.csv"), db);
         }
-        
+
         // Dump all non-leaf elements, with report and GUID database, default
         if (argc == 2) {
             return (ffsDumper.dump(model.index(0, 0), path + UString(".dump")) != U_SUCCESS);
@@ -165,7 +165,7 @@ int main(int argc, char *argv[])
                 readType = READ_SECTION;
                 continue;
             }
-            
+
             if (readType == READ_INPUT) {
                 inputs.push_back(arg);
             } else if (readType == READ_OUTPUT) {
@@ -197,7 +197,7 @@ int main(int argc, char *argv[])
             (!modes.empty() && inputs.size() != modes.size()) ||
             (!sectionTypes.empty() && inputs.size() != sectionTypes.size()))
             return U_INVALID_PARAMETER;
-        
+
         USTATUS lastError = U_SUCCESS;
         for (size_t i = 0; i < inputs.size(); i++) {
             UString outPath = outputs.empty() ? path + UString(".dump") : outputs[i];
@@ -209,10 +209,10 @@ int main(int argc, char *argv[])
                 lastError = result;
             }
         }
-        
+
         return (int)lastError;
     }
-    
+
     // If parameters are different, show version and usage information
     print_usage();
     return 1;

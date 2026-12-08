@@ -1,15 +1,15 @@
 /* nvramparser.cpp
- 
+
  Copyright (c) 2016, Nikolaj Schlej. All rights reserved.
- 
+
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php.
- 
+
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
- 
+
  */
 
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
@@ -68,7 +68,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
             emptyByte = pdata->emptyByte;
         }
     }
-    
+
     // End of the last entry added to the tree, Kaitai instances are lazy and can fail after that
     UINT32 parsedSize = 0;
     try {
@@ -336,7 +336,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Obtain required fields from parsing data
     UINT8 emptyByte = 0xFF;
     if (model->hasEmptyParsingData(index) == false) {
@@ -346,10 +346,10 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             emptyByte = pdata->emptyByte;
         }
     }
-    
+
     // Get local offset
     const UINT32 localOffset = model->headerSize(index);
-    
+
     // Get item data
     UByteArray volumeBody = model->body(index);
     const UINT32 volumeBodySize = (UINT32)volumeBody.size();
@@ -386,7 +386,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 // No need to parse further, the rest of the volume is too small
                 goto not_vss;
             }
-            
+
             // Perform initial sanity check
             const VSS_VARIABLE_STORE_HEADER* storeHeader = (const VSS_VARIABLE_STORE_HEADER*)(volumeBody.constData() + storeOffset);
             if ((storeHeader->Signature != NVRAM_VSS_STORE_SIGNATURE
@@ -397,10 +397,10 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 goto not_vss;
             }
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size); //TODO: consider this check to become hard bail as it was before
-            
+
             // This copy is required for possible FDC workaround
             UByteArray vss = volumeBody.mid(storeOffset, storeSize);
-            
+
             // Check if we are here to parse a special case of FDC store with size override
             UINT32 originalStoreSize = 0;
             bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && storeHeader->Signature == NVRAM_VSS_STORE_SIGNATURE && storeHeader->Size == 0xFFFFFFFF);
@@ -409,12 +409,12 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 originalStoreSize = vssHeader->Size;
                 vssHeader->Size = fdcStoreSizeOverride;
             }
-            
+
             // Try parsing VSS store candidate
             umemstream is(vss.constData(), vss.size());
             kaitai::kstream ks(&is);
             edk2_vss_t parsed(&ks);
-            
+
             // Restore original store size, if needed
             if (fdcHeaderSizeOverrideRequired) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = (VSS_VARIABLE_STORE_HEADER*)vss.data();
@@ -428,7 +428,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             // Construct header and body
             header = vss.left(parsed.len_vss_store_header());
             body = vss.mid(header.size(), storeSize - header.size());
-            
+
             // Add info
             if (parsed.signature() == NVRAM_APPLE_SVS_STORE_SIGNATURE) {
                 name = UString("Apple SVS store");
@@ -439,21 +439,21 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             else {
                 name = UString("VSS store");
             }
-            
+
             info = usprintf("Format: %02Xh\nState: %02Xh\nReserved: %02Xh\nReserved1: %04Xh",
                             parsed.format(),
                             parsed.state(),
                             parsed.reserved(),
                             parsed.reserved1());
-            
+
             // Add header tree item
             UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::VssStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-            
+
             // Add variables
             UINT32 entryOffset = parsed.len_vss_store_header();
             for (const auto & variable : *parsed.body()->variables()) {
                 UINT8 subtype;
-                
+
                 // This is the terminating entry, needs special processing
                 if (variable->_is_null_signature_last()) {
                     // Add free space or padding after all variables, if needed
@@ -471,7 +471,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     }
                     break;
                 }
-                
+
                 // This is a normal entry
                 UINT32 variableSize;
                 if (variable->is_intel_legacy()) { // Intel legacy
@@ -516,14 +516,14 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
                 }
-                
+
                 // Override variable type to Invalid, if needed
                 if (!variable->is_valid()) {
                     subtype = Subtypes::InvalidVssEntry;
                     name = UString("Invalid");
                     text.clear();
                 }
-                
+
                 const UINT32 variableAttributes = variable->attributes()->non_volatile()
                 + (variable->attributes()->boot_service() << 1)
                 + (variable->attributes()->runtime() << 2)
@@ -533,7 +533,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 + (variable->attributes()->append_write() << 6)
                 + (UINT32)(variable->attributes()->reserved() << 7)
                 + (UINT32)(variable->attributes()->apple_data_checksum() << 31);
-                
+
                 // Add generic info
                 info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh",
                                  variable->state(),
@@ -542,7 +542,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 const UString attributesText = vssAttributesToUString(variableAttributes);
                 if (!attributesText.isEmpty())
                     info += UString(" (") + attributesText + UString(")");
-                
+
                 // Add specific info
                 if (variable->is_auth()) {
                     UINT64 monotonicCounter = (UINT64)variable->len_name() + ((UINT64)variable->len_data() << 32);
@@ -552,17 +552,17 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 else if (!variable->_is_null_apple_data_crc32()) {
                     // Calculate CRC32 of the variable data
                     UINT32 calculatedCrc32 = (UINT32)crc32(0, (const UINT8*)body.constData(), (uInt)body.size());
-                    
+
                     info += usprintf("\nData checksum: %08Xh", variable->apple_data_crc32()) +
                     (variable->apple_data_crc32() != calculatedCrc32 ? usprintf(", invalid, should be %08Xh", calculatedCrc32) : UString(", valid"));
                 }
-                
+
                 // Add tree item
                 model->addItem(entryOffset, Types::VssEntry, subtype, name, text, info, header, body, UByteArray(), Fixed, headerIndex);
-                
+
                 entryOffset += variableSize;
             }
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -576,7 +576,7 @@ not_vss:
                 // No need to parse further, the rest of the volume is too small
                 goto not_vss2;
             }
-            
+
             // Perform initial sanity check
             const VSS2_VARIABLE_STORE_HEADER* storeHeader = (const VSS2_VARIABLE_STORE_HEADER*)(volumeBody.constData() + storeOffset);
             const bool isFdcStore = bytesEqual(&storeHeader->Signature, NVRAM_FDC_STORE_GUID);
@@ -589,10 +589,10 @@ not_vss:
                 goto not_vss2;
             }
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size);
-            
+
             // This copy is required for possible FDC workaround
             UByteArray vss2 = volumeBody.mid(storeOffset, storeSize);
-            
+
             // Check if we are here to parse a special case of FDC store with size override
             UINT32 originalStoreSize = 0;
             bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && isFdcStore
@@ -602,18 +602,18 @@ not_vss:
                 originalStoreSize = vss2Header->Size;
                 vss2Header->Size = fdcStoreSizeOverride;
             }
-            
+
             // Try parsing VSS store candidate
             umemstream is(vss2.constData(), vss2.size());
             kaitai::kstream ks(&is);
             edk2_vss2_t parsed(&ks);
-            
+
             // Restore original store size, if needed
             if (fdcHeaderSizeOverrideRequired) {
                 VSS2_VARIABLE_STORE_HEADER* vss2Header = (VSS2_VARIABLE_STORE_HEADER*)vss2.data();
                 vss2Header->Size = originalStoreSize;
             }
-            
+
             // VSS2 store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
@@ -621,7 +621,7 @@ not_vss:
             // Construct header and body
             header = vss2.left(parsed.len_vss2_store_header());
             body = vss2.mid(header.size(), storeSize - header.size());
-            
+
             // Add info
             name = UString("VSS2 store");
             info = usprintf("Format: %02Xh\nState: %02Xh\nReserved: %02Xh\nReserved1: %04Xh",
@@ -629,21 +629,21 @@ not_vss:
                             parsed.state(),
                             parsed.reserved(),
                             parsed.reserved1());
-            
+
             // Add header tree item
             UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::Vss2Store, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-            
+
             // Add variables
             UINT32 entryOffset = parsed.len_vss2_store_header();
             for (const auto & variable : *parsed.body()->variables()) {
                 UINT8 subtype;
-                
+
                 // This is the terminating entry, needs special processing
                 if (variable->_is_null_signature_last()) {
                     // Add free space or padding after all variables, if needed
                     if (entryOffset < storeSize) {
                         UByteArray freeSpace = vss2.mid(entryOffset, storeSize - entryOffset);
-                        
+
                         // Check that remaining unparsed bytes are actually empty
                         if (isUniformByte(freeSpace, emptyByte)) { // Free space
                             // Add tree item
@@ -656,7 +656,7 @@ not_vss:
                     }
                     break;
                 }
-                
+
                 // This is a normal entry
                 UINT32 variableSize;
                 UINT32 alignmentSize;
@@ -682,14 +682,14 @@ not_vss:
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
                 }
-                
+
                 // Override variable type to Invalid if needed
                 if (!variable->is_valid()) {
                     subtype = Subtypes::InvalidVssEntry;
                     name = UString("Invalid");
                     text.clear();
                 }
-                
+
                 const UINT32 variableAttributes = variable->attributes()->non_volatile()
                 + (variable->attributes()->boot_service() << 1)
                 + (variable->attributes()->runtime() << 2)
@@ -698,7 +698,7 @@ not_vss:
                 + (variable->attributes()->time_based_auth() << 5)
                 + (variable->attributes()->append_write() << 6)
                 + (UINT32)(variable->attributes()->reserved() << 7);
-                
+
                 // Add generic info
                 info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh",
                                  variable->state(),
@@ -707,26 +707,26 @@ not_vss:
                 const UString attributesText = vssAttributesToUString(variableAttributes);
                 if (!attributesText.isEmpty())
                     info += UString(" (") + attributesText + UString(")");
-                
+
                 // Add specific info
                 if (variable->is_auth()) {
                     UINT64 monotonicCounter = (UINT64)variable->len_name() + ((UINT64)variable->len_data() << 32);
                     info += usprintf("\nMonotonic counter: %" PRIX64 "h\nTimestamp: ", monotonicCounter) + efiTimeToUString(*(const EFI_TIME*)variable->timestamp().c_str())
                     + usprintf("\nPubKey index: %u", variable->pubkey_index());
                 }
-                
+
                 // Add tree item
                 UModelIndex entryIndex = model->addItem(entryOffset, Types::VssEntry, subtype, name, text, info,
                                                         header, body, UByteArray(), Fixed, headerIndex);
-                
+
                 // Store alignment bytes to uphold parsing pre/post-conditions (aka "every byte is accounted for")
                 if (alignmentSize > 0) {
                     model->setAlignmentBytes(entryIndex, vss2.mid(entryOffset + variableSize, alignmentSize));
                 }
-                
+
                 entryOffset += (variableSize + alignmentSize);
             }
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -738,7 +738,7 @@ not_vss2:
         if (fdcStoreSizeOverride != 0) {
             goto not_ffs_volume;
         }
-        
+
         // FTW
         try {
             if (volumeBodySize - storeOffset < sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32)) {
@@ -772,18 +772,18 @@ not_vss2:
                 goto not_ftw;
             }
             storeSize = MIN(volumeBodySize - storeOffset, storeSize);
-        
+
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             edk2_ftw_t parsed(&ks);
-            
+
             // Construct header and calculate header checksum
             UINT32 headerSize;
             UINT32 calculatedCrc;
             if (parsed._is_null_len_write_queue_64()) {
                 headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32);
                 header = volumeBody.mid(storeOffset, headerSize);
-                
+
                 // Check block header checksum
                 UByteArray crcHeader = header;
                 EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* crcFtwBlockHeader = (EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*)crcHeader.data();
@@ -794,7 +794,7 @@ not_vss2:
             else {
                 headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64);
                 header = volumeBody.mid(storeOffset, headerSize);
-                
+
                 // Check block header checksum
                 UByteArray crcHeader = header;
                 EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64* crcFtwBlockHeader = (EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64*)crcHeader.data();
@@ -802,23 +802,23 @@ not_vss2:
                 crcFtwBlockHeader->State = emptyByte ? 0xFF : 0;
                 calculatedCrc = (UINT32)crc32(0, (const UINT8*)crcFtwBlockHeader, (UINT32)headerSize);
             }
-            
+
             // FTW store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct body
             body = volumeBody.mid(storeOffset + header.size(), (UINT32)storeSize - header.size());
-            
+
             // Add info
             name = UString("FTW store");
             info = usprintf("State: %02Xh\nHeader CRC32: %08Xh",
                              parsed.state(),
                              parsed.crc()) + (parsed.crc() != calculatedCrc ? usprintf(", invalid, should be %08Xh", calculatedCrc) : UString(", valid"));
-            
+
             // Add header tree item
             model->addItem(localOffset + storeOffset, Types::FtwStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -839,28 +839,28 @@ not_ftw:
                 goto not_fdc;
             }
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size);
-            
+
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             insyde_fdc_t parsed(&ks);
-            
+
             // Insyde FDC store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(INSYDE_FDC_STORE_HEADER));
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-            
+
             // Add info
             name = UString("Insyde FDC store");
-            
+
             // Add header tree item
             UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::FdcStore, 0, name, UString(), UString(), header, body, UByteArray(), Fixed, index);
-            
+
             // Parse FDC body as normal VSS/VSS2 storage with size override
             parseNvramVolumeBody(headerIndex, (UINT32)body.size());
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -882,22 +882,22 @@ not_fdc:
                 goto not_sysf;
             }
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size);
-            
+
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             apple_sysf_t parsed(&ks);
-            
+
             // Apple SysF/Diag store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(APPLE_SYSF_STORE_HEADER));
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-            
+
             // Check store checksum
             UINT32 calculatedCrc = (UINT32)crc32(0, (const UINT8*)(volumeBody.constData() + storeOffset), storeSize - sizeof(UINT32));
-            
+
             // Add info
             if (storeHeader->Signature == NVRAM_APPLE_SYSF_STORE_SIGNATURE) {
                 name = UString("Apple SysF store");
@@ -909,15 +909,15 @@ not_fdc:
                             parsed.unknown(),
                             parsed.unknown1(),
                             parsed.crc())  + (parsed.crc() != calculatedCrc ? usprintf(", invalid, should be %08Xh", calculatedCrc) : UString(", valid"));
-            
+
             // Add header tree item
             UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::SysFStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-            
+
             // Add variables
             UINT32 entryOffset = sizeof(APPLE_SYSF_STORE_HEADER);
             for (const auto & variable : *parsed.body()->variables()) {
                 UINT8 subtype;
-                
+
                 if (variable->invalid_flag()) {
                     subtype = Subtypes::InvalidSysFEntry;
                     name = UString("Invalid");
@@ -926,7 +926,7 @@ not_fdc:
                     subtype = Subtypes::NormalSysFEntry;
                     name = uFromLatin1(variable->name().c_str(), variable->name().size());
                 }
-                
+
                 // The parser reads no data length after a name that reads as "EOF", whatever its length is,
                 // so len_data() isn't set then
                 if (variable->_is_null_len_data()) {
@@ -943,14 +943,14 @@ not_fdc:
 
                 // Add tree item
                 model->addItem(entryOffset, Types::SysFEntry, subtype, name, UString(), UString(), header, body, UByteArray(), Fixed, headerIndex);
-                
+
                 entryOffset += variableSize;
             }
-            
+
             // Add free space or padding after all variables, if needed
             if (entryOffset < storeSize) {
                 UByteArray freeSpace = volumeBody.mid(storeOffset + entryOffset, storeSize - entryOffset);
-                
+
                 // Check that remaining unparsed bytes are actually zeroes
                 if (isUniformByte(freeSpace.left(freeSpace.size() - 4), 0)) { // Free space, 4 last bytes are always CRC32
                     // Add tree item
@@ -961,7 +961,7 @@ not_fdc:
                     model->addItem(entryOffset, Types::Padding, getPaddingType(freeSpace), UString("Padding"), UString(), UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
                 }
             }
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -985,33 +985,33 @@ not_sysf:
             // The entries can claim more space than is left in the volume, the parser must not read past it
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, sizeof(PHOENIX_FLASH_MAP_HEADER)
                                    + storeHeader->NumEntries * sizeof(PHOENIX_FLASH_MAP_ENTRY));
-            
+
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             phoenix_flm_t parsed(&ks);
-            
+
             // Phoenix FlashMap store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(PHOENIX_FLASH_MAP_HEADER));
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-            
+
             // Add info
             name = UString("Phoenix SCT flash map");
             info = usprintf("Entries: %u\nReserved: %08Xh",
                             parsed.num_entries(),
                             parsed.reserved());
-            
+
             // Add header tree item
             UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::PhoenixFlashMapStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-            
+
             // Add entries
             UINT32 entryOffset = sizeof(PHOENIX_FLASH_MAP_HEADER);
             for (const auto & entry : *parsed.entries()) {
                 UINT8 subtype;
-                
+
                 if (entry->data_type() == NVRAM_PHOENIX_FLASH_MAP_ENTRY_DATA_TYPE_VOLUME) {
                     subtype = Subtypes::VolumeFlashMapEntry;
                 }
@@ -1021,7 +1021,7 @@ not_sysf:
                 else {
                     subtype = Subtypes::UnknownFlashMapEntry;
                 }
-                
+
                 const EFI_GUID guid = readUnaligned((const EFI_GUID*)entry->guid().c_str());
                 name = guidToUString(guid);
                 text = phoenixFlashMapGuidToUString(guid);
@@ -1035,13 +1035,13 @@ not_sysf:
                                 entry->size(),
                                 entry->offset(),
                                 entry->physical_address());
-                
+
                 // Add tree item
                 model->addItem(entryOffset, Types::PhoenixFlashMapEntry, subtype, name, text, info, header, UByteArray(), UByteArray(), Fixed, headerIndex);
-                
+
                 entryOffset += entrySize;
             }
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -1064,22 +1064,22 @@ not_flm:
                 goto not_evsa;
             }
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->StoreSize);
-            
+
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             phoenix_evsa_t parsed(&ks);
-            
+
             // Phoenix EVSA store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct header and body
             header = volumeBody.mid(storeOffset, sizeof(EVSA_STORE_ENTRY));
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-            
+
             // Calculate header checksum
             UINT8 calculated = calculateChecksum8(((const UINT8*)storeHeader) + 2, storeHeader->Header.Size - 2);
-            
+
             // Add info
             name = UString("Phoenix EVSA store");
             info = usprintf("Attributes: %08Xh\nReserved: %08Xh\nChecksum: %02Xh",
@@ -1087,10 +1087,10 @@ not_flm:
                             parsed.reserved(),
                             parsed.checksum())
             + (parsed.checksum() != calculated ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid"));
-            
+
             // Add header tree item
             UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::EvsaStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-            
+
             // Add entries
             std::map<UINT16, EFI_GUID> guidMap;
             std::map<UINT16, UString> nameMap;
@@ -1098,7 +1098,7 @@ not_flm:
             for (const auto & entry : *parsed.body()->entries()) {
                 UINT8 subtype = 0;
                 UINT32 entrySize = 0;
-                
+
                 // This is the terminating entry, needs special processing
                 if (entry->_is_null_checksum()) {
                     // Add free space or padding after all variables, if needed
@@ -1117,7 +1117,7 @@ not_flm:
                     }
                     break;
                 }
-                
+
                 const EVSA_ENTRY_HEADER* entryHeader =
                     (const EVSA_ENTRY_HEADER*)(volumeBody.constData() + storeOffset + entryOffset);
                 // The checksum covers Size bytes of the entry, but extended data entries don't need a sane Size
@@ -1128,7 +1128,7 @@ not_flm:
                     checksumInfo = entry->checksum() != calculated
                         ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid");
                 }
-                
+
                 // GUID entry
                 if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID1 || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID2) {
                     const phoenix_evsa_t::evsa_guid_t* guidEntry = (const phoenix_evsa_t::evsa_guid_t*)(entry->body());
@@ -1178,7 +1178,7 @@ not_flm:
                     entrySize = (UINT32)(header.size() + body.size());
                     name = UString("Data");
                     subtype = Subtypes::DataEvsaEntry;
-                    
+
                     const UINT32 attributes = dataEntry->attributes()->non_volatile()
                     + (dataEntry->attributes()->boot_service() << 1)
                     + (dataEntry->attributes()->runtime() << 2)
@@ -1189,7 +1189,7 @@ not_flm:
                     + (UINT32)(dataEntry->attributes()->reserved() << 7)
                     + (dataEntry->attributes()->extended_header() << 28)
                     + (UINT32)(dataEntry->attributes()->reserved1() << 29);
-                    
+
                     info = usprintf("Type: %02Xh\nChecksum: %02Xh",
                                     entry->entry_type(),
                                     entry->checksum())
@@ -1202,17 +1202,17 @@ not_flm:
                     if (!attributesText.isEmpty())
                         info += UString(" (") + attributesText + UString(")");
                 }
-                
+
                 // Add tree item
                 model->addItem(entryOffset, Types::EvsaEntry, subtype, name, text, info, header, body, UByteArray(), Fixed, headerIndex);
-                
+
                 entryOffset += entrySize;
             }
-            
+
             // Reparse all data variables to detect invalid ones and assign name and text to valid ones
             for (int i = 0; i < model->rowCount(headerIndex); i++) {
                 UModelIndex current = headerIndex.model()->index(i, 0, headerIndex);
-                
+
                 if (model->subtype(current) == Subtypes::DataEvsaEntry) {
                     UByteArray header = model->header(current);
                     const EVSA_DATA_ENTRY* dataHeader = (const EVSA_DATA_ENTRY*)header.constData();
@@ -1222,7 +1222,7 @@ not_flm:
                     UString name;
                     if (nameMap.count(dataHeader->VarId))
                         name = nameMap[dataHeader->VarId];
-                    
+
                     // Check for variable validity
                     if (guid.isEmpty() && name.isEmpty()) { // Both name and guid aren't found
                         model->setSubtype(current, Subtypes::InvalidEvsaEntry);
@@ -1256,7 +1256,7 @@ not_flm:
                     }
                 }
             }
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -1288,17 +1288,17 @@ not_flm:
             // CMDB store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct header and body
             header = volumeBody.mid(storeOffset, storeHeader->TotalSize);
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-            
+
             // Add info
             name = UString("Phoenix CMDB store");
-            
+
             // Add tree item
             model->addItem(localOffset + storeOffset, Types::CmdbStore, 0, name, UString(), UString(), header, body, UByteArray(), Fixed, index);
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -1321,18 +1321,18 @@ not_cmdb:
                 goto not_pubkey;
             }
             UINT32 storeSize = sizeof(OEM_ACTIVATION_PUBKEY);
-            
+
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             ms_slic_pubkey_t parsed(&ks);
-            
+
             // SLIC PubKey at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct header
             header = volumeBody.mid(storeOffset, storeSize);
-            
+
             // Add info
             name = UString("SLIC pubkey");
             info = usprintf("Type: 0h\nKey type: %02Xh\nVersion: %02Xh\nAlgorithm: %08Xh\nMagic: RSA1\nBit length: %08Xh\nExponent: %08Xh",
@@ -1341,10 +1341,10 @@ not_cmdb:
                             parsed.algorithm(),
                             parsed.bit_length(),
                             parsed.exponent());
-            
+
             // Add tree item
             model->addItem(localOffset + storeOffset, Types::SlicData, Subtypes::PubkeySlicData, name, UString(), info, header, UByteArray(), UByteArray(), Fixed, index);
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -1374,28 +1374,28 @@ not_pubkey:
                 }
             }
             UINT32 storeSize = sizeof(OEM_ACTIVATION_MARKER);
-            
+
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             ms_slic_marker_t parsed(&ks);
-            
+
             // SLIC marker at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Construct header
             header = volumeBody.mid(storeOffset, storeSize);
-            
+
             // Add info
             name = UString("SLIC marker");
             info = usprintf("Type: 1h\nVersion: %08Xh\nOEM ID: ", parsed.version())
                 + uFromLatin1(parsed.oem_id().c_str(), parsed.oem_id().size()) + UString("\nOEM table ID: ")
                 + uFromLatin1(parsed.oem_table_id().c_str(), parsed.oem_table_id().size())
                 + usprintf("\nWindows flag: WINDOWS \nSLIC version: %08Xh", parsed.slic_version());
-            
+
             // Add tree item
             model->addItem(localOffset + storeOffset, Types::SlicData, Subtypes::MarkerSlicData, name, UString(), info, header, UByteArray(), UByteArray(), Fixed, index);
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -1409,40 +1409,40 @@ not_marker:
             if (volumeBodySize - storeOffset < sizeof(INTEL_MICROCODE_HEADER)) {
                 goto not_ucode;
             }
-            
+
             const UINT32 currentUint32 = readUnaligned((const UINT32*)(volumeBody.constData() + storeOffset));
             if (currentUint32 != INTEL_MICROCODE_HEADER_VERSION_1) {
                 goto not_ucode;
             }
-            
+
             // Check microcode header candidate
             const INTEL_MICROCODE_HEADER* ucodeHeader = (const INTEL_MICROCODE_HEADER*)(volumeBody.constData() + storeOffset);
             if (FALSE == ffsParser->intelMicrocodeHeaderValid(ucodeHeader)) {
                 goto not_ucode;
             }
-            
+
             // Check candidate size
             if (ucodeHeader->TotalSize == 0) {
                 goto not_ucode;
             }
-            
+
             // We still have enough data left to fit the whole TotalSize
             UINT32 storeSize = ucodeHeader->TotalSize;
             if (volumeBodySize - storeOffset < storeSize) {
                 goto not_ucode;
             }
-            
+
             // All checks passed, microcode found
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            
+
             // Parse microcode header
             UByteArray ucode = volumeBody.mid(storeOffset);
             UModelIndex ucodeIndex;
             if (U_SUCCESS != ffsParser->parseIntelMicrocodeHeader(ucode, localOffset + storeOffset, index, ucodeIndex)) {
                 goto not_ucode;
             }
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -1456,13 +1456,13 @@ not_ucode:
             if (volumeBodySize - storeOffset < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
                 goto not_ffs_volume;
             }
-            
+
             // Check volume header candidate
             const EFI_FIRMWARE_VOLUME_HEADER* volumeHeader = (const EFI_FIRMWARE_VOLUME_HEADER*)(volumeBody.constData() + storeOffset);
             if (volumeHeader->Signature != EFI_FV_SIGNATURE) {
                 goto not_ffs_volume;
             }
-            
+
             // All checks passed, volume found
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
@@ -1471,10 +1471,10 @@ not_ucode:
             if (U_SUCCESS != ffsParser->parseVolumeHeader(volume, localOffset + storeOffset, index, volumeIndex)) {
                 goto not_ffs_volume;
             }
-            
+
             (VOID)ffsParser->parseVolumeBody(volumeIndex);
             UINT32 storeSize = (UINT32)(model->header(volumeIndex).size() + model->body(volumeIndex).size());
-            
+
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
             continue;
@@ -1492,7 +1492,7 @@ not_ffs_volume:
     if (fdcStoreSizeOverride != 0 && model->rowCount(index) == 0) {
         outerPadding.clear();
     }
-    
+
     // Add padding at the very end
     if (!outerPadding.isEmpty()) {
         // Check that remaining unparsed bytes are actually empty

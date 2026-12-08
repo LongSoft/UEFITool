@@ -1,14 +1,14 @@
 /* nvram.cpp
  Copyright (c) 2016, Nikolaj Schlej. All rights reserved.
- 
+
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php.
- 
+
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
- 
+
  */
 
 #include "nvram.h"
@@ -81,7 +81,7 @@ UString nvarAttributesToUString(const UINT8 attributes)
 {
     if (attributes == 0x00 || attributes == 0xFF)
         return UString();
-    
+
     UString str;
     if (attributes & NVRAM_NVAR_ENTRY_RUNTIME)         str += UString(", Runtime");
     if (attributes & NVRAM_NVAR_ENTRY_ASCII_NAME)      str += UString(", AsciiName");
@@ -91,7 +91,7 @@ UString nvarAttributesToUString(const UINT8 attributes)
     if (attributes & NVRAM_NVAR_ENTRY_HW_ERROR_RECORD) str += UString(", HwErrorRecord");
     if (attributes & NVRAM_NVAR_ENTRY_AUTH_WRITE)      str += UString(", AuthWrite");
     if (attributes & NVRAM_NVAR_ENTRY_VALID)           str += UString(", Valid");
-    
+
     str.remove(0, 2); // Remove first comma and space
     return str;
 }
@@ -103,7 +103,7 @@ UString nvarExtendedAttributesToUString(const UINT8 attributes)
     if (attributes & NVRAM_NVAR_ENTRY_EXT_AUTH_WRITE)      str += UString(", AuthWrite");
     if (attributes & NVRAM_NVAR_ENTRY_EXT_TIME_BASED)      str += UString(", TimeBasedAuthWrite");
     if (attributes & NVRAM_NVAR_ENTRY_EXT_UNKNOWN_MASK)    str += UString(", Unknown");
-    
+
     str.remove(0, 2); // Remove first comma and space
     return str;
 }
@@ -120,7 +120,7 @@ extern UString vssAttributesToUString(const UINT32 attributes)
     if (attributes & NVRAM_VSS_VARIABLE_APPEND_WRITE)                          str += UString(", AppendWrite");
     if (attributes & NVRAM_VSS_VARIABLE_APPLE_DATA_CHECKSUM)                   str += UString(", AppleChecksum");
     if (attributes & NVRAM_VSS_VARIABLE_UNKNOWN_MASK)                          str += UString(", Unknown");
-    
+
     str.remove(0, 2); // Remove first comma and space
     return str;
 }
@@ -137,7 +137,7 @@ UString evsaAttributesToUString(const UINT32 attributes)
     if (attributes & NVRAM_EVSA_DATA_APPEND_WRITE)                          str += UString(", AppendWrite");
     if (attributes & NVRAM_EVSA_DATA_EXTENDED_HEADER)                       str += UString(", ExtendedHeader");
     if (attributes & NVRAM_EVSA_DATA_UNKNOWN_MASK)                          str += UString(", Unknown");
-    
+
     str.remove(0, 2); // Remove first comma and space
     return str;
 }

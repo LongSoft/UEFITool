@@ -8,7 +8,7 @@ meta:
   license: CC0-1.0
   ks-version: 0.9
   endian: le
-  
+
 seq:
 - id: signature
   type: u4
@@ -38,7 +38,7 @@ types:
   - id: zeroes
     type: u1
     repeat: eos
-    
+
  sysf_variable:
   seq:
   - id: len_name
@@ -55,4 +55,4 @@ types:
   - id: data
     size: len_data
     if: name != "EOF"
- 
+

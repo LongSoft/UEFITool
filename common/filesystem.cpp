@@ -15,7 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <sys/stat.h>
 #include <fstream>
 
-bool readFileIntoBuffer(const UString& inPath, UByteArray& buf) 
+bool readFileIntoBuffer(const UString& inPath, UByteArray& buf)
 {
     if (!isExistOnFs(inPath))
         return false;
@@ -35,23 +35,23 @@ bool readFileIntoBuffer(const UString& inPath, UByteArray& buf)
 #if defined(_WIN32) || defined(__MINGW32__)
 #include <direct.h>
 #include <stdlib.h>
-bool isExistOnFs(const UString & path) 
+bool isExistOnFs(const UString & path)
 {
     struct _stat buf;
     return (_stat(path.toLocal8Bit(), &buf) == 0);
 }
 
-bool makeDirectory(const UString & dir) 
+bool makeDirectory(const UString & dir)
 {
     return (_mkdir(dir.toLocal8Bit()) == 0);
 }
 
-bool changeDirectory(const UString & dir) 
+bool changeDirectory(const UString & dir)
 {
     return (_chdir(dir.toLocal8Bit()) == 0);
 }
 
-bool removeDirectory(const UString & dir) 
+bool removeDirectory(const UString & dir)
 {
     int r = _rmdir(dir.toLocal8Bit());
     // Hack: unlike *nix, Windows does not permit deleting current directories
@@ -61,7 +61,7 @@ bool removeDirectory(const UString & dir)
     return (r == 0);
 }
 
-UString getAbsPath(const UString & path) 
+UString getAbsPath(const UString & path)
 {
     char * abs = (char*)calloc(0x8000, 1);
     UString new_path;
@@ -78,23 +78,23 @@ UString getAbsPath(const UString & path)
 #if !defined(ACCESSPERMS)
 #define ACCESSPERMS (S_IRWXU|S_IRWXG|S_IRWXO)
 #endif
-bool isExistOnFs(const UString & path) 
+bool isExistOnFs(const UString & path)
 {
     struct stat buf;
     return (stat(path.toLocal8Bit(), &buf) == 0);
 }
 
-bool makeDirectory(const UString & dir) 
+bool makeDirectory(const UString & dir)
 {
     return (mkdir(dir.toLocal8Bit(), ACCESSPERMS) == 0);
 }
 
-bool removeDirectory(const UString & dir) 
+bool removeDirectory(const UString & dir)
 {
     return (rmdir(dir.toLocal8Bit()) == 0);
 }
 
-bool changeDirectory(const UString & dir) 
+bool changeDirectory(const UString & dir)
 {
     return (chdir(dir.toLocal8Bit()) == 0);
 }
