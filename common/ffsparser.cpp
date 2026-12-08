@@ -5245,17 +5245,27 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             }
 
             // Special case of S-BPDT
-            if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_S_BPDT) {
+            if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_S_BPDT && !nestedTooDeep(partitionIndex)) {
                 UModelIndex sbpdtIndex;
                 UString meVersion;
                 parseBpdtRegion(partition, 0, partitions[i].ptEntry.Offset, partitionIndex, sbpdtIndex, meVersion); // Third parameter is a fixup for S-BPDT offset entries, because they are calculated from the start of BIOS region
             }
 
             // Parse code partitions
-            if (readUnaligned((const UINT32*)partition.constData()) == CPD_SIGNATURE) {
+            const UINT32 partitionSignature = (UINT32)signature.size() == sizeof(UINT32)
+                ? readUnaligned((const UINT32*)signature.constData()) : 0;
+            if (partitionSignature == CPD_SIGNATURE) {
                 // Parse code partition contents
                 UModelIndex cpdIndex;
                 parseCpdRegion(partition, 0, partitionIndex, cpdIndex);
+            }
+            // An EFW partition, and some of unknown type, hold a BPDT of their own with offsets from their start
+            else if (partitions[i].ptEntry.Type != BPDT_ENTRY_TYPE_S_BPDT
+                     && (partitionSignature == BPDT_GREEN_SIGNATURE || partitionSignature == BPDT_YELLOW_SIGNATURE)
+                     && !nestedTooDeep(partitionIndex)) {
+                UModelIndex nestedIndex;
+                UString nestedVersion;
+                parseBpdtRegion(partition, 0, 0, partitionIndex, nestedIndex, nestedVersion);
             }
 
             // Check for entry type to be known
