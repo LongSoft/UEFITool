@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Writes the crafted test images into <corpus>/crafted/images.
 
-Each image triggers one parser bug that real images in the corpus don't reach,
+Each image triggers a parser bug, or reaches parser code, that real images in the corpus don't reach,
 and the crafted snapshot set (CTest crafted_<backend>) pins down how it parses.
 Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFITool-corpus
 """
+import hashlib
+import json
+import lzma
 import os
 import struct
 import sys
 import uuid
+import zlib
 
 FFS2_GUID = uuid.UUID('8C8CE578-8A3D-4F1C-9935-896185C32DD3').bytes_le
 NVAR_STORE_FILE_GUID = uuid.UUID('CEF5B9A3-476D-497F-9FDC-E98143E0422C').bytes_le
@@ -186,6 +190,322 @@ def amd_every_entry_type():
     return bytes(b)
 
 
+def guid_bytes(text):
+    return uuid.UUID(text).bytes_le
+
+
+FFS3_GUID = guid_bytes('5473C07A-3DCB-4DCA-BD6F-1E9689E7349A')
+OTHER_GUID = '22222222-0000-0000-0000-000000000001'
+
+
+def ffs_file(name, ftype, body):
+    """An FFS file with a valid header checksum, no data checksum, and its state for erase polarity 1."""
+    size = 24 + len(body)
+    hdr = bytearray(guid_bytes(name) + b'\0\0' + bytes([ftype, 0]) + size.to_bytes(3, 'little') + b'\0')
+    hdr[16] = (-sum(hdr)) & 0xFF
+    hdr[17] = 0xAA
+    hdr[23] = 0xF8
+    return bytes(hdr) + body
+
+
+def section(stype, body):
+    return (4 + len(body)).to_bytes(3, 'little') + bytes([stype]) + body
+
+
+def ext_section(stype, body, size=None):
+    """A section with the extended header of FFSv3 volumes, Size FFFFFFh and the real size after it."""
+    return b'\xff\xff\xff' + bytes([stype]) + struct.pack('<I', 8 + len(body) if size is None else size) + body
+
+
+def sections(*secs):
+    """Sections one after another, each aligned to 4 bytes with zeros as the PI spec asks."""
+    out = b''
+    for s in secs:
+        out += b'\0' * (-len(out) % 4) + s
+    return out
+
+
+def raw_section(tag):
+    return section(0x19, tag)
+
+
+def volume(files, size=0x2000, fs_guid=None):
+    """An FFSv2 volume, or a volume of the given file system GUID, holding files aligned to 8 bytes."""
+    h = bytearray(volume_header(size, checksum=True))
+    if fs_guid:
+        h[0x10:0x20] = fs_guid
+        struct.pack_into('<H', h, 0x32, 0)
+        struct.pack_into('<H', h, 0x32, (-sum(struct.unpack('<36H', h))) & 0xFFFF)
+    body = b''.join(f + b'\xff' * (-len(f) % 8) for f in files)
+    v = bytes(h) + body
+    assert len(v) <= size
+    return v + b'\xff' * (size - len(v))
+
+
+def lzma_alone(data):
+    """LZMA data with the 13-byte header EDK2 uses, the decompressed size in it and an end marker."""
+    b = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE,
+                                filters=[{'id': lzma.FILTER_LZMA1, 'dict_size': 1 << 16}]))
+    b[5:13] = struct.pack('<Q', len(data))
+    return bytes(b)
+
+
+def short_section_headers():
+    """Compressed, version and postcode sections too short for their headers, in an FFSv2 volume and with
+    extended headers in an FFSv3 one. Their fields were read before the size check, past the section's end."""
+    v2 = sections(section(0x01, b''), section(0x14, b''), section(0x14, b'\x07'), section(0xF0, b''),
+                  section(0x20, b'\x01\x02'), raw_section(b'end2'))
+    v3 = sections(*[ext_section(t, b'', 8) for t in (0x01, 0x14, 0xF0, 0x20, 0x18, 0x02)], raw_section(b'end3'))
+    return (volume([ffs_file('11111111-0000-0000-0000-000000000005', 0x02, v2)], 0x1000)
+            + volume([ffs_file('11111111-0000-0000-0000-000000000006', 0x02, v3)], 0x1000, FFS3_GUID))
+
+
+def depex_expressions():
+    """A driver with a DXE dependency section for every opcode and every error, and PEI and MM ones. The
+    expressions of BEFORE and AFTER sections were dropped, and one with END before its last opcode showed
+    the opcodes after END as the whole expression."""
+    BEFORE, AFTER, PUSH, AND, OR, NOT, TRUE, FALSE, END, SOR = range(10)
+    g1, g2, g3 = (guid_bytes('33333333-0000-0000-0000-00000000000%d' % k) for k in (1, 2, 3))
+    bodies = [
+        bytes([END]),                                           # too short
+        bytes([BEFORE]) + g1 + bytes([END]),
+        bytes([BEFORE]) + g1 + bytes([END, END]),               # too long for BEFORE
+        bytes([BEFORE]) + g1 + bytes([TRUE]),                   # BEFORE without END
+        bytes([AFTER]) + g2 + bytes([END]),
+        bytes([AFTER]) + g2 + bytes([END, END]),                # too long for AFTER
+        bytes([AFTER]) + g2 + bytes([TRUE]),                    # AFTER without END
+        bytes([SOR, END]),                                      # too short for SOR
+        bytes([SOR, PUSH]) + g3 + bytes([END]),
+        bytes([PUSH]) + g3,                                     # too short for PUSH
+        bytes([TRUE, END, FALSE, END]),                         # END before the last opcode
+        bytes([TRUE, BEFORE]) + g1 + bytes([END]),              # misplaced BEFORE
+        bytes([TRUE, AFTER]) + g1 + bytes([END]),               # misplaced AFTER
+        bytes([TRUE, SOR, END]),                                # misplaced SOR
+        bytes([PUSH]) + g1 + bytes([PUSH]) + g2 + bytes([AND, PUSH]) + g3
+        + bytes([NOT, OR, TRUE, AND, FALSE, OR, END]),
+        bytes([TRUE, 0x42, END]),                               # unknown opcode
+    ]
+    secs = sections(*[section(0x13, b) for b in bodies], section(0x1B, bytes([TRUE, END])),
+                    section(0x1C, bytes([FALSE, END])))
+    return volume([ffs_file('11111111-0000-0000-0000-000000000007', 0x07, secs)])
+
+
+def pe_header_offset_wraps():
+    """A PE32 section whose DOS header puts the PE header at FFFFFFF8h. A 32-bit build added that to the body
+    pointer, wrapped around to 8 bytes before the body, and passed the size check."""
+    dos = bytearray(64)
+    dos[0:2] = b'MZ'
+    dos[0x3C:0x40] = struct.pack('<I', 0xFFFFFFF8)
+    secs = section(0x10, bytes(dos) + b'PE\0\0' + bytes(60))
+    return volume([ffs_file('11111111-0000-0000-0000-000000000002', 0x07, secs)])
+
+
+def guided(guid, attrs, extra, body, data_offset=None, ext=False):
+    """A GUIDed section with extra bytes (a CRC or a certificate) between its header and the data."""
+    if data_offset is None:
+        data_offset = (8 if ext else 4) + 20 + len(extra)
+    rest = guid_bytes(guid) + struct.pack('<HH', data_offset, attrs) + extra + body
+    return ext_section(0x02, rest) if ext else section(0x02, rest)
+
+
+def guided_sections():
+    """GUIDed sections with valid and invalid CRC32, RSA2048/SHA256 signatures with every certificate type
+    and subtype, ProcessingRequired on an unknown GUID, Intel legacy and empty LZMA data, broken Tiano data,
+    and an empty and a valid LZMA compressed section. The section GUID was missing from the parsing data, and
+    the LZMA info had stray newlines."""
+    crc_guid, signed_guid, rsa_guid = ('FC1BCDB0-7D31-49AA-936A-A4600D9DD083',
+                                       '0F9D89E8-9259-4F76-A5AF-0C89E34023DF',
+                                       'A7717414-C616-4977-9420-844712A735BF')
+    lzma_guid, tiano_guid = 'EE4E5898-3914-4259-9D6E-DC7BD79403CF', 'A31280AD-481E-41B6-95E8-127F4C984779'
+    inner = raw_section(b'data')
+    crc = raw_section(b'crc!')
+    rsa_cert = struct.pack('<IHH', 24 + 528, 0x200, 0x0EF1) + guid_bytes(rsa_guid) + b'\x5a' * 528
+    secs = sections(
+        guided(crc_guid, 0x00, struct.pack('<I', zlib.crc32(crc)), crc),          # no AuthStatusValid
+        guided(crc_guid, 0x02, struct.pack('<I', 0x12345678), crc),               # invalid CRC32
+        guided(rsa_guid, 0x00, b'\x5a' * 528, inner, 24),                         # no ProcessingRequired
+        guided(signed_guid, 0x01, rsa_cert, inner, 24),
+        guided(signed_guid, 0x01, struct.pack('<IHH', 24, 0x200, 0x0EF1) + guid_bytes(OTHER_GUID), inner, 24),
+        guided(signed_guid, 0x01, struct.pack('<IHH', 8, 0x200, 0x0002), inner, 24),
+        guided(OTHER_GUID, 0x01, b'', inner),
+        guided(lzma_guid, 0x01, b'', b'\0\0\0\0' + lzma_alone(raw_section(b'lgcy'))),
+        guided(lzma_guid, 0x01, b'', lzma_alone(b'')),
+        guided(tiano_guid, 0x01, b'', struct.pack('<II', 8, 0x10) + b'\x55' * 8),
+        section(0x01, struct.pack('<IB', 0, 2) + lzma_alone(b'')),
+        section(0x01, struct.pack('<IB', 8, 2) + lzma_alone(raw_section(b'lzma'))),
+    )
+    return volume([ffs_file('11111111-0000-0000-0000-000000000003', 0x02, secs)])
+
+
+def ffs3_extended_section_headers():
+    """An FFSv3 volume with GUIDed, freeform, version, Phoenix and Insyde postcode, compressed and raw
+    sections, each with the extended section header."""
+    secs = sections(
+        guided(OTHER_GUID, 0x00, b'', raw_section(b'in3!'), ext=True),
+        ext_section(0x18, guid_bytes(OTHER_GUID) + b'free'),
+        ext_section(0x14, struct.pack('<H', 7) + 'v1\0'.encode('utf-16-le')),
+        ext_section(0xF0, struct.pack('<I', 0xAB)),
+        ext_section(0x20, struct.pack('<I', 0xCD)),
+        ext_section(0x01, struct.pack('<IB', 8, 2) + lzma_alone(raw_section(b'lz3!'))),
+        ext_section(0x19, b'raw3'),
+    )
+    return volume([ffs_file('11111111-0000-0000-0000-000000000004', 0x02, secs)], fs_guid=FFS3_GUID)
+
+
+def nvar_ext_entry(data, ext_attrs, middle=b'', good=True):
+    """A valid NVAR entry with a GUID and an ASCII name, whose extended header ends in a checksum."""
+    attrs = 0x96
+    size = 10 + 16 + 4 + len(data) + 1 + len(middle) + 1 + 2
+    ext_size = 1 + len(middle) + 1 + 2
+    partial = sum(data) + ext_attrs + sum(middle) + sum(struct.pack('<HH', ext_size, size)) + attrs
+    checksum = (-partial) & 0xFF if good else 0x10
+    ext = bytes([ext_attrs]) + middle + bytes([checksum]) + struct.pack('<H', ext_size)
+    body = guid_bytes(OTHER_GUID) + b'Ext\0' + data + ext
+    return b'NVAR' + struct.pack('<H', 10 + len(body)) + b'\xff\xff\xff' + bytes([attrs]) + body
+
+
+def nvar_extended_headers():
+    """An NVAR store with entries whose extended headers hold a valid checksum, an invalid one, and a time
+    based authentication timestamp and hash. The checksum info doubled its comma, and the checksum it asked for
+    was right only when the stored one was zero."""
+    store = (nvar_ext_entry(b'\x11\x22\x33\x44', 0x01) + nvar_ext_entry(b'\x11\x22\x33\x44', 0x01, good=False)
+             + nvar_ext_entry(b'\x55\x66', 0x21, struct.pack('<Q', 0x1122334455667788) + bytes(range(32))))
+    store += b'\xff' * (0x100 - len(store))
+    return volume([ffs_file('CEF5B9A3-476D-497F-9FDC-E98143E0422C', 0x01, store)], 0x1000)
+
+
+def vss_variable(name, data, align=1):
+    n = (name + '\0').encode('utf-16-le')
+    v = b'\xaa\x55\x3f\x00' + struct.pack('<III', 7, len(n), len(data)) + guid_bytes(OTHER_GUID) + n + data
+    return v + b'\xff' * (-len(v) % align)
+
+
+def nvram_nss_and_fdc_vss2():
+    """An NVRAM volume with an Apple NSS store, and an Insyde FDC store holding a VSS2 store with the FDC GUID
+    and an erased size, which takes the size of the FDC store."""
+    nss_vars = vss_variable('Nss', b'\x01\x02')
+    nss = struct.pack('<IIBBHI', 0x53534E24, 16 + len(nss_vars) + 0x10, 0x5A, 0xFE, 0, 0)
+    nss += nss_vars + b'\xff' * 0x10
+    vss2 = guid_bytes('DDCF3616-3275-4164-98B6-FE85707FFE7D') + struct.pack('<IBBHI', 0xFFFFFFFF, 0x5A, 0xFE, 0, 0)
+    fdc = struct.pack('<II', 0x4344465F, 0x400) + volume_header(0x3F8, checksum=True)[:0x48]
+    fdc += vss2 + vss_variable('Fdc', b'\x03\x04\x05', 4)
+    fdc += b'\xff' * (0x400 - len(fdc))
+    return volume([], 0x1000, guid_bytes('FFF12B8D-7696-4C8B-A985-2747075B4F50'))[:0x48] + nss + fdc + \
+        b'\xff' * (0x1000 - 0x48 - len(nss) - len(fdc))
+
+
+def capsules():
+    """A Toshiba capsule, and Toshiba, UEFI and Aptio capsules whose headers fail, which are parsed as
+    plain images."""
+    toshiba = guid_bytes('3BE07062-1D51-45D2-832B-F093257ED461')
+    uefi = guid_bytes('3B6686BD-0D76-4030-B70E-B5519E2FC5A0')
+    aptio_signed = guid_bytes('4A3CA68B-7723-48FB-803D-578CC1FEC44D')
+    aptio_unsigned = guid_bytes('14EEBB90-890A-43DB-AED1-5D3C4588A418')
+    body = volume([ffs_file('11111111-0000-0000-0000-000000000008', 0x01, b'toshiba!')], 0x1000)
+    empty = volume([], 0x1000)
+    return {
+        'crafted-toshiba-capsule.bin': toshiba + struct.pack('<III', 0x1C, 0x1C + len(body), 4) + body,
+        'crafted-toshiba-capsule-bad-header-size.bin': toshiba + struct.pack('<III', 0x10, 0x1C + len(body), 4)
+        + body,
+        'crafted-uefi-capsule-image-size-too-big.bin': uefi + struct.pack('<III', 0x1C, 0, 0x102C) + empty,
+        'crafted-aptio-capsule-too-small.bin': aptio_signed + struct.pack('<IIIHH', 0x1C, 0, 0x20, 0x20, 0),
+        'crafted-aptio-capsule-bad-offset.bin': aptio_unsigned + struct.pack('<IIIHH', 0x1C, 0, 0x1020, 0x10, 0)
+        + empty,
+    }
+
+
+def descriptor(regions, v2=False, vscc=(), version=0xFFFFFFFF):
+    """A descriptor with the given {region number: (base, limit)} in 4 KB blocks, and other regions unused."""
+    d = bytearray(b'\xff' * 0x1000)
+    d[0x10:0x14] = struct.pack('<I', 0x0FF0A55A)
+    # Component section at 30h, region section at 40h, master section at 80h
+    struct.pack_into('<IIII', d, 0x14, 0x00040003, 0x00000008, 0, version)
+    struct.pack_into('<I', d, 0x30, 0x00020000 if v2 else 0)      # ReadClockFrequency is 0 only in v1
+    for k in range(16):
+        struct.pack_into('<HH', d, 0x40 + 4 * k, *regions.get(k, (0x7FFF, 0)))
+    struct.pack_into('<IIII', d, 0x80, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF)
+    struct.pack_into('<BBH', d, 0xEFC, 0xE0 if vscc else 0, 2 * len(vscc), 0)
+    for k, (vendor, dev0, dev1) in enumerate(vscc):
+        struct.pack_into('<BBBBI', d, 0xE00 + 8 * k, vendor, dev0, dev1, 0, 0x20052005)
+    return bytes(d)
+
+
+def intel_region_limit_below_base():
+    """A descriptor whose GbE region has base 3 and limit 1, the mark of an unused region. Its size wrapped
+    around, and the padding after it covered the region itself and the BIOS region before it."""
+    b = bytearray(b'\xff' * 0x5000)
+    b[0:0x1000] = descriptor({2: (1, 1), 1: (2, 2), 3: (3, 1), 4: (4, 4)})
+    b[0x2000:0x3000] = volume([], 0x1000)
+    return bytes(b)
+
+
+def intel_descriptor_v2_every_region():
+    """A v2 descriptor with every region in blocks 1 to 14 and the PTT region after a zero-filled block, and
+    a VSCC table with a known and an unknown flash chip."""
+    regions = {k: (k, k) for k in range(1, 15)}
+    regions[15] = (16, 16)
+    b = bytearray(b'\xff' * 0x11000)
+    b[0:0x1000] = descriptor(regions, v2=True, vscc=((0xEF, 0x40, 0x18), (0xAB, 0xCD, 0xEF)), version=0x00200000)
+    for k in range(3, 16):
+        start = regions[k][0] * 0x1000
+        b[start:start + 0x1000] = bytes([k]) * 0x10 + b'\x5a' * 0xFF0
+    b[0x1000:0x2000] = volume([], 0x1000)
+    b[0xF000:0x10000] = b'\0' * 0x1000
+    return bytes(b)
+
+
+def bpm_v1_with_pmda(data_addr, data):
+    """A Boot Guard v1 boot policy without IBB segments, with PMDA elements of versions 1 and 2."""
+    sha256, sha1 = hashlib.sha256(data).digest(), hashlib.sha1(data).digest()
+    acbp = b'__ACBP__' + struct.pack('<BBBBBBH', 0x10, 0, 1, 0, 0, 0, 0x10)
+    ibbs = (b'__IBBS__\x01' + bytes(3) + struct.pack('<IQQIIQQ', 0, 0, 0, 0, 0, 0, 0)
+            + struct.pack('<HH', 0x0B, 0) + bytes(32) + struct.pack('<I', 0xFFFFFFF0)
+            + struct.pack('<HH', 0x0B, 32) + sha256 + b'\0')
+    v1 = [(sha256, ), (b'\x5a' * 32, )]
+    pmda1 = b'__PMDA__\x01' + struct.pack('<HII', 0, 1, len(v1)) + b''.join(
+        struct.pack('<II', data_addr, len(data)) + h for h, in v1)
+    v2 = [(0x0004, 20, sha1 + bytes(12)), (0x000B, 32, sha256), (0x1234, 32, sha256)]
+    pmda2 = b'__PMDA__\x01' + struct.pack('<HII', 0, 2, len(v2)) + b''.join(
+        struct.pack('<IIHH', data_addr, len(data), alg, n) + h for alg, n, h in v2)
+    pmsg = (b'__PMSG__\x01' + struct.pack('<BHBHI', 1, 0, 1, 2048, 0x10001) + b'\x11' * 256
+            + struct.pack('<HBHH', 0x14, 1, 2048, 0x0B) + b'\x22' * 256)
+    return acbp + ibbs + pmda1 + pmda2 + pmsg
+
+
+def boot_guard_v1_pmda():
+    """A 64 KB volume at the top of 4 GB with a FIT pointing to a Boot Guard v1 policy whose PMDA entries hash
+    the data of the first file: right and wrong SHA256 in version 1, and SHA1, SHA256 and an unknown algorithm
+    in version 2. A SHA1 digest was compared with the whole 32-byte hash field, and an unknown algorithm was
+    also reported as a hash mismatch."""
+    size = 0x10000
+    base = 0x100000000 - size
+    data = bytes(range(0x40))
+    data_file = ffs_file('44444444-0000-0000-0000-000000000001', 0x01, data)
+    bpm = bpm_v1_with_pmda(base + 0x48 + 24, data)
+    bpm_file = ffs_file('44444444-0000-0000-0000-000000000002', 0x01, bpm)
+    bpm_offset = 0x48 + len(data_file) + (-len(data_file) % 8) + 24
+    fit_offset = bpm_offset - 24 + len(bpm_file) + (-len(bpm_file) % 8) + 24
+    fit = (b'_FIT_   ' + struct.pack('<IHBB', 2, 0x0100, 0, 0)
+           + struct.pack('<QIHBB', base + bpm_offset, len(bpm), 0x0100, 0x0C, 0))
+    fit_file = ffs_file('44444444-0000-0000-0000-000000000003', 0x01, fit)
+    vtf_body = bytearray(0xE8)
+    struct.pack_into('<I', vtf_body, len(vtf_body) - 0x40, base + fit_offset)
+    vtf = ffs_file('1BA0062E-C779-4582-8566-336AE8F78F09', 0x03, bytes(vtf_body))
+    files = b''.join(f + b'\xff' * (-len(f) % 8) for f in (data_file, bpm_file, fit_file))
+    pad_size = size - 0x48 - len(files) - len(vtf) - 24
+    pad = ffs_file('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 0xF0, b'\xff' * pad_size)
+    return volume([], size)[:0x48] + files + pad + vtf
+
+
+def insyde_range_hash_mismatch(corpus):
+    """The Insyde base image with one byte of DxeIpl's TE image changed, inside a range that both of
+    its Insyde Flash Device Maps mark as HashVerified."""
+    b = bytearray(open(corpus_image(corpus, INSYDE_BASE), 'rb').read())
+    assert b[0x1E346A8:0x1E346AA] == b'VZ', 'unexpected base image content'
+    b[0x1E356A4] ^= 0xFF
+    return bytes(b)
+
+
 def main():
     default = os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus')
     corpus = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else default)
@@ -200,7 +520,19 @@ def main():
         'crafted-cpd-short-module-attributes.bin': cpd_short_module_attributes(),
         'crafted-ifwi16-partition-size-wrap.bin': ifwi16_partition_size_wrap(),
         'crafted-amd-every-entry-type.bin': amd_every_entry_type(),
+        'crafted-short-section-headers.bin': short_section_headers(),
+        'crafted-depex-expressions.bin': depex_expressions(),
+        'crafted-pe-header-offset-wraps.bin': pe_header_offset_wraps(),
+        'crafted-guided-sections.bin': guided_sections(),
+        'crafted-ffs3-extended-section-headers.bin': ffs3_extended_section_headers(),
+        'crafted-nvar-extended-headers.bin': nvar_extended_headers(),
+        'crafted-nvram-nss-and-fdc-vss2.bin': nvram_nss_and_fdc_vss2(),
+        'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base(),
+        'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
+        'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
+        'crafted-insyde-range-hash-mismatch.bin': insyde_range_hash_mismatch(corpus),
     }
+    images.update(capsules())
     for name, data in images.items():
         with open(os.path.join(out, name), 'wb') as f:
             f.write(data)
