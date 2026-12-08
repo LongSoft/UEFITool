@@ -5273,8 +5273,8 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
                 (void) parseRawArea(partitionIndex);
             }
 
-            // Check for entry type to be known
-            if (partitions[i].ptEntry.Type > BPDT_ENTRY_TYPE_EFWP && partitions[i].ptEntry.Type != BPDT_ENTRY_TYPE_ADSP) {
+            // Known types have gaps between them, so the name table decides which ones are known
+            if (name.startsWith("Unknown")) {
                 msg(usprintf("%s: BPDT entry of unknown type found", __FUNCTION__), partitionIndex);
             }
         }

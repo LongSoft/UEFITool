@@ -434,8 +434,18 @@ UString bpdtEntryTypeToUString(const UINT16 type)
         case BPDT_ENTRY_TYPE_GBST:        return UString("GBST");
         case BPDT_ENTRY_TYPE_TCCP:        return UString("TCC");
         case BPDT_ENTRY_TYPE_PSEP:        return UString("PSE");
-        case BPDT_ENTRY_TYPE_EFWP:        return UString("EFW");
+        case BPDT_ENTRY_TYPE_EFW:         return UString("EFW");
+        // Named after the CPD partitions they hold, as found in Intel images
+        case BPDT_ENTRY_TYPE_EFWP:        return UString("EFWP");
+        case BPDT_ENTRY_TYPE_DCOD:        return UString("DCOD");
+        case BPDT_ENTRY_TYPE_PCOD:        return UString("PCOD");
         case BPDT_ENTRY_TYPE_ADSP:        return UString("ADSP");
+        case BPDT_ENTRY_TYPE_SOCC:        return UString("SOCC");
+        case BPDT_ENTRY_TYPE_EFWS:        return UString("EFWS");
+        case BPDT_ENTRY_TYPE_SSPH:        return UString("SSPH");
+        case BPDT_ENTRY_TYPE_PMCS:        return UString("PMCS");
+        case BPDT_ENTRY_TYPE_ACOD:        return UString("ACOD");
+        case BPDT_ENTRY_TYPE_CNVI:        return UString("CNVI");
     }
     return usprintf("Unknown %04Xh", type);
 }
