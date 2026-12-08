@@ -719,11 +719,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                 // Add padding between regions
                 UByteArray padding = intelImage.mid(region.offset, region.length);
 
-                // Get info
-                name = UString("Padding");
-
                 // Add tree item
-                regionIndex = model->addItem(region.offset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+                regionIndex = addPadding(model, region.offset, padding, index);
                 result = U_SUCCESS;
             } break;
             default:
@@ -939,7 +936,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     if (prevItemOffset > 0) {
         UByteArray padding = data.left(prevItemOffset);
         // Add tree item
-        model->addItem(headerSize, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+        addPadding(model, headerSize, padding, index);
     }
 
     // Search for and parse all items
@@ -956,7 +953,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             UByteArray padding = data.mid(paddingOffset, paddingSize);
 
             // Add tree item
-            model->addItem(headerSize + paddingOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+            addPadding(model, headerSize + paddingOffset, padding, index);
         }
 
         // Check that item is fully present in input. A volume cut short in its free space is parsed as far as
@@ -972,7 +969,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             UByteArray padding = data.mid(itemOffset);
 
             // Add tree item
-            UModelIndex paddingIndex = model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+            UModelIndex paddingIndex = addPadding(model, headerSize + itemOffset, padding, index);
             msg(usprintf("%s: one of objects inside overlaps the end of data", __FUNCTION__), paddingIndex);
 
             // Update variables
@@ -990,9 +987,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 msg(usprintf("%s: volume header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
                 // Parsing failed, need to add the candidate as Padding
                 if (!volumeIndex.isValid()) {
-                    model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(volume),
-                                   UString("Padding"), UString(), UString(), UByteArray(), volume, UByteArray(),
-                                   Fixed, index);
+                    addPadding(model, headerSize + itemOffset, volume, index);
                 }
             } else {
                 // Show messages, and keep the cut for the builder
@@ -1019,9 +1014,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 msg(usprintf("%s: Intel microcode header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
                 // Parsing failed, need to add the candidate as Padding
                 if (!microcodeIndex.isValid()) {
-                    model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(microcode),
-                                   UString("Padding"), UString(), UString(), UByteArray(), microcode, UByteArray(),
-                                   Fixed, index);
+                    addPadding(model, headerSize + itemOffset, microcode, index);
                 }
             }
         }
@@ -1033,9 +1026,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 msg(usprintf("%s: AMD microcode header parsing failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
                 // Parsing failed, need to add the candidate as Padding
                 if (!microcodeIndex.isValid()) {
-                    model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(microcode),
-                                   UString("Padding"), UString(), UString(), UByteArray(), microcode, UByteArray(),
-                                   Fixed, index);
+                    addPadding(model, headerSize + itemOffset, microcode, index);
                 }
             }
         }
@@ -1183,7 +1174,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 UByteArray padding = data.mid(itemOffset, itemSize);
 
                 // Add tree item
-                model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+                addPadding(model, headerSize + itemOffset, padding, index);
             }
         }
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
@@ -1222,7 +1213,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                             }
                             else {
                                 // Add tree item
-                                model->addItem(entryOffset, Types::Padding, getPaddingType(freeSpace), UString("Padding"), UString(), UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
+                                addPadding(model, entryOffset, freeSpace, headerIndex);
                             }
                         }
                         break;
@@ -1259,11 +1250,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         // No way to continue from here, because we can not be sure that the rest of the store got parsed correctly
                         UByteArray padding = dvar.mid(entryOffset, storeSize - entryOffset);
 
-                        // Get info
-                        name = UString("Padding");
-
                         // Add tree item
-                        model->addItem(entryOffset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, headerIndex);
+                        addPadding(model, entryOffset, padding, headerIndex);
                         break;
                     }
                     // This is a normal entry
@@ -1395,7 +1383,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 UByteArray padding = data.mid(itemOffset, itemSize);
 
                 // Add tree item
-                model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+                addPadding(model, headerSize + itemOffset, padding, index);
             }
         }
 #endif
@@ -1420,7 +1408,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         UByteArray padding = data.mid(itemOffset);
 
         // Add tree item
-        model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+        addPadding(model, headerSize + itemOffset, padding, index);
     }
 
     return U_SUCCESS;
@@ -4794,11 +4782,8 @@ USTATUS FfsParser::parseMicrocodeVolumeBody(const UModelIndex & index)
         // Add the rest as padding
         if (result) {
             if (offset < bodySize) {
-                // Get info
-                UString name = UString("Padding");
-
                 // Add tree item
-                model->addItem(headerSize + offset, Types::Padding, getPaddingType(ucode), name, UString(), UString(), UByteArray(), ucode, UByteArray(), Fixed, index);
+                addPadding(model, headerSize + offset, ucode, index);
             }
             return U_SUCCESS;
         }
@@ -4984,8 +4969,7 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex &index) {
 
         if (offset > paddingOffset) {
             UByteArray padding = body.mid(paddingOffset, offset - paddingOffset);
-            model->addItem(headerSize + paddingOffset, Types::Padding, getPaddingType(padding), UString("Padding"),
-                           UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+            addPadding(model, headerSize + paddingOffset, padding, index);
         }
         UModelIndex microcodeIndex;
         if (parseAmdMicrocodeHeader(body.mid(offset, microcodeSize), headerSize + offset, index, microcodeIndex)) {
@@ -5001,8 +4985,7 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex &index) {
     // Padding after the last patch, only if any were found, so other images stay without children
     if (status == U_SUCCESS && paddingOffset < dataSize) {
         UByteArray padding = body.mid(paddingOffset);
-        model->addItem(headerSize + paddingOffset, Types::Padding, getPaddingType(padding), UString("Padding"),
-                       UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+        addPadding(model, headerSize + paddingOffset, padding, index);
     }
 
     return status;
@@ -5281,11 +5264,8 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         else if (partitions[i].type == Types::Padding) {
             UByteArray padding = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
 
-            // Get info
-            name = UString("Padding");
-
             // Add tree item
-            model->addItem(localOffset + partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, parent);
+            addPadding(model, localOffset + partitions[i].ptEntry.Offset, padding, parent);
         }
     }
 
@@ -5397,11 +5377,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     if (partitions.size() == 0) {
         UByteArray partition = region.mid(ptSize);
 
-        // Get info
-        name = UString("Padding");
-
         // Add tree item
-        model->addItem(localOffset + ptSize, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
+        addPadding(model, localOffset + ptSize, partition, parent);
 
         return U_SUCCESS;
     }
@@ -5664,11 +5641,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         else if (partitions[i].type == Types::Padding) {
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
 
-            // Get info
-            name = UString("Padding");
-
             // Add tree item
-            model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
+            addPadding(model, localOffset + partitions[i].ptEntry.Offset.Offset, partition, parent);
         }
         else {
             msg(usprintf("%s: CPD partition of unknown type found", __FUNCTION__), parent);
@@ -5814,11 +5788,8 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
     if (offset < bodySize) {
         UByteArray padding = body.mid(offset, bodySize - offset);
 
-        // Get info
-        UString name = UString("Padding");
-
         // Add tree item
-        model->addItem(offset + localOffset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+        addPadding(model, offset + localOffset, padding, index);
     }
 
     return U_SUCCESS;
@@ -5863,12 +5834,8 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
     if (offset < bodySize) {
         UByteArray padding = body.mid(offset, bodySize - offset);
 
-        // Get info
-        UString name = UString("Padding");
-
         // Add tree item
-        model->addItem(headerSize + offset, Types::Padding, getPaddingType(padding), name, UString(), UString(),
-                       UByteArray(), padding, UByteArray(), Fixed, index);
+        addPadding(model, headerSize + offset, padding, index);
     }
 
     return U_SUCCESS;
@@ -7373,9 +7340,7 @@ void FfsParser::parseAmdGap(const UModelIndex& index, const UINT32 areaOffset, c
     model->setInsertionPoint(before);
     if (!rawArea || U_STORES_NOT_FOUND == parseRawArea(index, areaOffset, areaSize)) {
         const UByteArray padding = model->body(index).mid(areaOffset, areaSize);
-        model->addItem(model->headerSize(index) + areaOffset, Types::Padding, getPaddingType(padding),
-                       UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(),
-                       Fixed, index);
+        addPadding(model, model->headerSize(index) + areaOffset, padding, index);
     }
     model->setInsertionPoint(UModelIndex());
 }

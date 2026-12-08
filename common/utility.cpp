@@ -474,6 +474,13 @@ UINT8 getPaddingType(const UByteArray & padding)
     return Subtypes::DataPadding;
 }
 
+UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray & padding,
+                       const UModelIndex & parent)
+{
+    return model->addItem(offset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(),
+                          UString(), UByteArray(), padding, UByteArray(), Fixed, parent);
+}
+
 static inline int char2hex(char c)
 {
     if (c >= '0' && c <= '9')

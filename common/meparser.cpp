@@ -531,11 +531,8 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
             }
         }
         else if (partitions[i].type == Types::Padding) {
-            // Get info
-            name = UString("Padding");
-
             // Add tree item
-            model->addItem(partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
+            addPadding(model, partitions[i].ptEntry.Offset, partition, parent);
         }
     }
 
@@ -731,11 +728,8 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
             }
         }
         else if (partitions[i].type == Types::Padding) {
-            // Get info
-            name = UString("Padding");
-
             // Add tree item
-            model->addItem(partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
+            addPadding(model, partitions[i].ptEntry.Offset, partition, parent);
         }
     }
 
