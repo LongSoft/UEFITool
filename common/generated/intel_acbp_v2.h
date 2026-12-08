@@ -24,6 +24,7 @@ public:
     class ibbs_body_t;
     class key_signature_t;
     class pmda_body_t;
+    class pmda_entry_v2_t;
     class pmda_entry_v3_t;
     class public_key_t;
     class signature_t;
@@ -312,7 +313,20 @@ public:
         uint16_t m_total_size;
         uint32_t m_version;
         uint32_t m_num_entries;
-        std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v3_t>>> m_entries;
+        std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v2_t>>> m_entries_v2;
+        bool n_entries_v2;
+
+    public:
+        bool _is_null_entries_v2() { entries_v2(); return n_entries_v2; };
+
+    private:
+        std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v3_t>>> m_entries_v3;
+        bool n_entries_v3;
+
+    public:
+        bool _is_null_entries_v3() { entries_v3(); return n_entries_v3; };
+
+    private:
         intel_acbp_v2_t* m__root;
         intel_acbp_v2_t::acbp_element_t* m__parent;
 
@@ -321,9 +335,38 @@ public:
         uint16_t total_size() const { return m_total_size; }
         uint32_t version() const { return m_version; }
         uint32_t num_entries() const { return m_num_entries; }
-        std::vector<std::unique_ptr<pmda_entry_v3_t>>* entries() const { return m_entries.get(); }
+        std::vector<std::unique_ptr<pmda_entry_v2_t>>* entries_v2() const { return m_entries_v2.get(); }
+        std::vector<std::unique_ptr<pmda_entry_v3_t>>* entries_v3() const { return m_entries_v3.get(); }
         intel_acbp_v2_t* _root() const { return m__root; }
         intel_acbp_v2_t::acbp_element_t* _parent() const { return m__parent; }
+    };
+
+    class pmda_entry_v2_t : public kaitai::kstruct {
+
+    public:
+
+        pmda_entry_v2_t(kaitai::kstream* p__io, intel_acbp_v2_t::pmda_body_t* p__parent = nullptr, intel_acbp_v2_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~pmda_entry_v2_t();
+
+    private:
+        uint32_t m_base;
+        uint32_t m_size;
+        std::unique_ptr<hash_t> m_hash;
+        intel_acbp_v2_t* m__root;
+        intel_acbp_v2_t::pmda_body_t* m__parent;
+
+    public:
+        uint32_t base() const { return m_base; }
+        uint32_t size() const { return m_size; }
+        hash_t* hash() const { return m_hash.get(); }
+        intel_acbp_v2_t* _root() const { return m__root; }
+        intel_acbp_v2_t::pmda_body_t* _parent() const { return m__parent; }
     };
 
     class pmda_entry_v3_t : public kaitai::kstruct {

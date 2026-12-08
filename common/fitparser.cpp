@@ -1051,7 +1051,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             }
             // PMDA
             else if (element->_is_null_pmda_body() == false) {
-                const intel_acbp_v2_t::pmda_body_t* pmda_body = element->pmda_body();
+                intel_acbp_v2_t::pmda_body_t* pmda_body = element->pmda_body();
 
                 // Valid Microsoft PMDA element found
                 bpInfo += usprintf("TotalSize: %04Xh\n"
@@ -1064,10 +1064,40 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 if (pmda_body->num_entries() == 0) {
                     bpInfo += UString("PMDA Entries: N/A\n");
                 }
+                else if (pmda_body->_is_null_entries_v2() == false) {
+                    // Version 2 entries have no entry ID or version
+                    bpInfo += UString("PMDA Entries:\n");
+                    for (UINT32 i = 0; i < pmda_body->num_entries(); i++) {
+                        const auto & current_entry = pmda_body->entries_v2()->at(i);
+                        const std::string hashBytes = current_entry->hash()->hash();
+
+                        // Add element
+                        bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n",
+                                           current_entry->base(),
+                                           current_entry->size());
+
+                        // Add hash
+                        bpInfo += hashTypeToUString(current_entry->hash()->hash_algorithm_id()) + ": ";
+                        bpInfo += hexBytes(hashBytes);
+                        bpInfo += "\n";
+
+                        // Add protected range
+                        if (current_entry->base() != 0xFFFFFFFF && current_entry->size() != 0
+                            && current_entry->size() != 0xFFFFFFFF) {
+                            PROTECTED_RANGE range = {};
+                            range.Offset = current_entry->base();
+                            range.Size = current_entry->size();
+                            range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
+                            range.AlgorithmId = current_entry->hash()->hash_algorithm_id();
+                            range.Hash = UByteArray(hashBytes.data(), (int)hashBytes.size());
+                            ffsParser->protectedRanges.push_back(range);
+                        }
+                    }
+                }
                 else {
                     bpInfo += UString("PMDA Entries:\n");
                     for (UINT32 i = 0; i < pmda_body->num_entries(); i++) {
-                        const auto & current_entry = pmda_body->entries()->at(i);
+                        const auto & current_entry = pmda_body->entries_v3()->at(i);
 
                         UINT64 entry_id = current_entry->entry_id();
                         const char* entry_id_bytes = (const char*)&entry_id;

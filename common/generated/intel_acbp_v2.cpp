@@ -252,7 +252,8 @@ void intel_acbp_v2_t::key_signature_t::_clean_up() {
 intel_acbp_v2_t::pmda_body_t::pmda_body_t(kaitai::kstream* p__io, intel_acbp_v2_t::acbp_element_t* p__parent, intel_acbp_v2_t* p__root) : kaitai::kstruct(p__io) {
     m__parent = p__parent;
     m__root = p__root;
-    m_entries = nullptr;
+    m_entries_v2 = nullptr;
+    m_entries_v3 = nullptr;
     _read();
 }
 
@@ -260,14 +261,27 @@ void intel_acbp_v2_t::pmda_body_t::_read() {
     m_reserved = m__io->read_u2le();
     m_total_size = m__io->read_u2le();
     m_version = m__io->read_u4le();
-    if (!(m_version == 3)) {
-        throw kaitai::validation_not_equal_error<uint32_t>(3, m_version, m__io, std::string("/types/pmda_body/seq/2"));
+    if (!( ((m_version == 2) || (m_version == 3)) )) {
+        throw kaitai::validation_not_any_of_error<uint32_t>(m_version, m__io, std::string("/types/pmda_body/seq/2"));
     }
     m_num_entries = m__io->read_u4le();
-    m_entries = std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v3_t>>>(new std::vector<std::unique_ptr<pmda_entry_v3_t>>());
-    const int l_entries = num_entries();
-    for (int i = 0; i < l_entries; i++) {
-        m_entries->push_back(std::move(std::unique_ptr<pmda_entry_v3_t>(new pmda_entry_v3_t(m__io, this, m__root))));
+    n_entries_v2 = true;
+    if (version() == 2) {
+        n_entries_v2 = false;
+        m_entries_v2 = std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v2_t>>>(new std::vector<std::unique_ptr<pmda_entry_v2_t>>());
+        const int l_entries_v2 = num_entries();
+        for (int i = 0; i < l_entries_v2; i++) {
+            m_entries_v2->push_back(std::move(std::unique_ptr<pmda_entry_v2_t>(new pmda_entry_v2_t(m__io, this, m__root))));
+        }
+    }
+    n_entries_v3 = true;
+    if (version() == 3) {
+        n_entries_v3 = false;
+        m_entries_v3 = std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v3_t>>>(new std::vector<std::unique_ptr<pmda_entry_v3_t>>());
+        const int l_entries_v3 = num_entries();
+        for (int i = 0; i < l_entries_v3; i++) {
+            m_entries_v3->push_back(std::move(std::unique_ptr<pmda_entry_v3_t>(new pmda_entry_v3_t(m__io, this, m__root))));
+        }
     }
 }
 
@@ -276,6 +290,30 @@ intel_acbp_v2_t::pmda_body_t::~pmda_body_t() {
 }
 
 void intel_acbp_v2_t::pmda_body_t::_clean_up() {
+    if (!n_entries_v2) {
+    }
+    if (!n_entries_v3) {
+    }
+}
+
+intel_acbp_v2_t::pmda_entry_v2_t::pmda_entry_v2_t(kaitai::kstream* p__io, intel_acbp_v2_t::pmda_body_t* p__parent, intel_acbp_v2_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    m_hash = nullptr;
+    _read();
+}
+
+void intel_acbp_v2_t::pmda_entry_v2_t::_read() {
+    m_base = m__io->read_u4le();
+    m_size = m__io->read_u4le();
+    m_hash = std::unique_ptr<hash_t>(new hash_t(m__io, this, m__root));
+}
+
+intel_acbp_v2_t::pmda_entry_v2_t::~pmda_entry_v2_t() {
+    _clean_up();
+}
+
+void intel_acbp_v2_t::pmda_entry_v2_t::_clean_up() {
 }
 
 intel_acbp_v2_t::pmda_entry_v3_t::pmda_entry_v3_t(kaitai::kstream* p__io, intel_acbp_v2_t::pmda_body_t* p__parent, intel_acbp_v2_t* p__root) : kaitai::kstruct(p__io) {
