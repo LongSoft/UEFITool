@@ -76,6 +76,10 @@ UINT32 isUniformByte(const UByteArray& a, const UINT8 value);
 // Returns padding type from it's contents
 UINT8 getPaddingType(const UByteArray & padding);
 
+// Adds a padding item, with its subtype taken from its contents
+UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray & padding,
+                       const UModelIndex & parent);
+
 // Make pattern from a hexstring with an assumption of . being any char
 bool makePattern(const CHAR8 *textPattern, std::vector<UINT8> &pattern, std::vector<UINT8> &patternMask);
 

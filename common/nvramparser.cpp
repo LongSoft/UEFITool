@@ -118,7 +118,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
                     }
 
                     // Add tree item
-                    model->addItem(localOffset + entry->offset(), Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+                    addPadding(model, localOffset + entry->offset(), padding, index);
                 }
 
                 // Add GUID store area
@@ -326,9 +326,7 @@ processing_done:
         // Entries added before the failure stay, the rest of the store becomes padding
         if (parsedSize > 0 && parsedSize < (UINT32)nvar.size()) {
             UByteArray padding = nvar.mid(parsedSize);
-            model->addItem(model->headerSize(index) + parsedSize, Types::Padding, getPaddingType(padding),
-                           UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed,
-                           index);
+            addPadding(model, model->headerSize(index) + parsedSize, padding, index);
         }
         return U_INVALID_STORE;
     }
@@ -366,9 +364,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
     // so a candidate that fails to parse later can't produce overlapping padding items
     auto flushOuterPadding = [&](const UINT32 candidateOffset) {
         if (!outerPadding.isEmpty()) {
-            model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding),
-                           UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(),
-                           Fixed, index);
+            addPadding(model, localOffset + previousStoreEndOffset, outerPadding, index);
             outerPadding.clear();
         }
         previousStoreEndOffset = candidateOffset;
@@ -471,7 +467,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                         }
                         else {
                             // Add tree item
-                            model->addItem(entryOffset, Types::Padding, getPaddingType(freeSpace), UString("Padding"), UString(), UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
+                            addPadding(model, entryOffset, freeSpace, headerIndex);
                         }
                     }
                     break;
@@ -656,7 +652,7 @@ not_vss:
                         }
                         else {
                             // Add tree item
-                            model->addItem(entryOffset, Types::Padding, getPaddingType(freeSpace), UString("Padding"), UString(), UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
+                            addPadding(model, entryOffset, freeSpace, headerIndex);
                         }
                     }
                     break;
@@ -963,7 +959,7 @@ not_fdc:
                 }
                 else {
                     // Add tree item
-                    model->addItem(entryOffset, Types::Padding, getPaddingType(freeSpace), UString("Padding"), UString(), UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
+                    addPadding(model, entryOffset, freeSpace, headerIndex);
                 }
             }
 
@@ -1117,7 +1113,7 @@ not_flm:
                         }
                         else {
                             // Add tree item
-                            model->addItem(entryOffset, Types::Padding, getPaddingType(freeSpace), UString("Padding"), UString(), UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
+                            addPadding(model, entryOffset, freeSpace, headerIndex);
                         }
                     }
                     break;
@@ -1507,7 +1503,7 @@ not_ffs_volume:
         }
         else {
             // Add tree item
-            model->addItem(localOffset + previousStoreEndOffset, Types::Padding, getPaddingType(outerPadding), UString("Padding"), UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
+            addPadding(model, localOffset + previousStoreEndOffset, outerPadding, index);
         }
     }
 
