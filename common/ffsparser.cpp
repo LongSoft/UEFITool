@@ -5267,6 +5267,11 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
                 UString nestedVersion;
                 parseBpdtRegion(partition, 0, 0, partitionIndex, nestedIndex, nestedVersion);
             }
+            // The second part of a split sub-partition goes on where the first part, listed in another BPDT,
+            // stops, so its modules can't be placed from here. Volumes in it, like the NVRAM of an OBB, are found
+            else if (partitions[i].ptEntry.SplitSubPartitionSecondPart) {
+                (void) parseRawArea(partitionIndex);
+            }
 
             // Check for entry type to be known
             if (partitions[i].ptEntry.Type > BPDT_ENTRY_TYPE_EFWP && partitions[i].ptEntry.Type != BPDT_ENTRY_TYPE_ADSP) {
