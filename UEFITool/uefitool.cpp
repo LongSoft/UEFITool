@@ -1,14 +1,14 @@
 /* uefitool.cpp
- 
+
  Copyright (c) 2022, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php
- 
+
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
- 
+
  */
 
 #include "../version.h"
@@ -65,7 +65,7 @@ markingEnabled(true)
     ffsOps = NULL;
     ffsBuilder = NULL;
     ffsReport = NULL;
-    
+
     // Connect signals to slots
     connect(ui->actionOpenImageFile, SIGNAL(triggered()), this, SLOT(openImageFile()));
     connect(ui->actionOpenImageFileInNewWindow, SIGNAL(triggered()), this, SLOT(openImageFileInNewWindow()));
@@ -128,22 +128,22 @@ markingEnabled(true)
     }
     connect(&dockTimer, SIGNAL(timeout()), this, SLOT(checkAndUpdateDocks()));
     connect(QCoreApplication::instance(), SIGNAL(aboutToQuit()), this, SLOT(writeSettings()));
-    
+
     // Enable Drag-and-Drop actions
     setAcceptDrops(true);
-    
+
     // Disable Builder tab, doesn't work right now
     enableDock(ui->builderMessagesDock, false);
-    
+
     // Set current directory
     currentDir = ".";
-    
+
     // Load built-in GUID database
     initGuidDatabase(":/guids.csv");
-    
+
     // Initialize non-persistent data
     init();
-    
+
     // Read stored settings
     readSettings();
 }
@@ -183,10 +183,10 @@ void UEFITool::init()
         if (wayland)
             dock->setFeatures(dock->features() & ~QDockWidget::DockWidgetFloatable);
     }
-    
+
     // Set window title
     setWindowTitle(tr("UEFITool %1").arg(version));
-    
+
     // Disable menus
     ui->actionSearch->setEnabled(false);
     ui->actionGoToBase->setEnabled(false);
@@ -204,7 +204,7 @@ void UEFITool::init()
     ui->menuHashActions->setEnabled(false);
     ui->menuHashBodyActions->setEnabled(false);
     ui->menuHashUncompressedActions->setEnabled(false);
-    
+
     // Create new model ...
     delete model;
     model = new TreeModel();
@@ -212,11 +212,11 @@ void UEFITool::init()
     // ... and ffsParser
     delete ffsParser;
     ffsParser = new FfsParser(model);
-    
+
     // Set proper marking state
     model->setMarkingEnabled(markingEnabled);
     ui->actionToggleBootGuardMarking->setChecked(markingEnabled);
-    
+
     // Connect signals to slots
     connect(ui->structureTreeView->selectionModel(), SIGNAL(currentChanged(const QModelIndex &, const QModelIndex &)),
             this, SLOT(populateUi(const QModelIndex &)));
@@ -229,7 +229,7 @@ void UEFITool::init()
     connect(ui->builderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this, SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)),       this, SLOT(enableMessagesCopyActions(QListWidgetItem*)));
     connect(ui->fitTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this, SLOT(scrollTreeView(QTableWidgetItem*)));
-    
+
     // Allow enter/return pressing to scroll tree view
     ui->parserMessagesListWidget->installEventFilter(this);
     ui->finderMessagesListWidget->installEventFilter(this);
@@ -303,7 +303,7 @@ void UEFITool::updateRecentFilesMenu(const QString& fileName)
 
         // Enable "Clear recently opened files list" action
         ui->actionClearRecentlyOpenedFilesList->setEnabled(true);
-        
+
         // Insert new actions before "Clear recently opened files list"
         for (const QString& path : recentFiles) {
             QAction* action = new QAction(QDir::toNativeSeparators(path), this);
@@ -331,7 +331,7 @@ void UEFITool::populateUi(const QItemSelection &selected)
     if (selected.isEmpty()) {
         return;
     }
-    
+
     populateUi(selected.indexes().at(0));
 }
 
@@ -341,21 +341,21 @@ void UEFITool::populateUi(const QModelIndex &current)
     if (!current.isValid()) {
         return;
     }
-    
+
     UINT8 type = model->type(current);
     UINT8 subtype = model->subtype(current);
-    
+
     // Set info text
     ui->infoEdit->setPlainText(model->info(current));
     enableDock(ui->infoDock, true);
-    
+
     // Set Hex view
     selectedHexView.clearMetadata();
     selectedHexView.setBackground(0, model->headerSize(current),
                                   model->markingDarkMode() ? Qt::darkGreen : Qt::green);
     selectedHexView.setData(model->full(current));
     enableDock(ui->hexViewDock, true);
-    
+
     // Enable menus
     ui->menuCapsuleActions->setEnabled(type == Types::Capsule);
     ui->menuImageActions->setEnabled(type == Types::Image);
@@ -402,12 +402,12 @@ void UEFITool::populateUi(const QModelIndex &current)
                                      || type == Types::BpdtStore
                                      || type == Types::CpdStore
                                      );
-    
+
     bool empty = model->hasEmptyHeader(current) && model->hasEmptyBody(current) && model->hasEmptyTail(current);
     ui->menuHashActions->setDisabled(empty);
     ui->menuHashBodyActions->setDisabled(model->hasEmptyBody(current));
     ui->menuHashUncompressedActions->setDisabled(model->hasEmptyUncompressedData(current));
-    
+
     // Enable actions
     ui->actionHexView->setDisabled(empty);
     ui->actionBodyHexView->setDisabled(model->hasEmptyBody(current));
@@ -435,11 +435,11 @@ void UEFITool::populateUi(const QModelIndex &current)
     ui->actionUncompressedHashSha384->setDisabled(model->hasEmptyUncompressedData(current));
     ui->actionUncompressedHashSha512->setDisabled(model->hasEmptyUncompressedData(current));
     ui->actionUncompressedHashSm3->setDisabled(model->hasEmptyUncompressedData(current));
-    
+
     // Disable rebuild for now
     //ui->actionRebuild->setDisabled(type == Types::Region && subtype == Subtypes::DescriptorRegion);
     //ui->actionReplace->setDisabled(type == Types::Region && subtype == Subtypes::DescriptorRegion);
-    
+
     //ui->actionRebuild->setEnabled(type == Types::Volume || type == Types::File || type == Types::Section);
     ui->actionExtractBody->setDisabled(model->hasEmptyBody(current));
     ui->actionExtractUncompressed->setDisabled(model->hasEmptyUncompressedData(current));
@@ -451,7 +451,7 @@ void UEFITool::populateUi(const QModelIndex &current)
     //ui->actionInsertAfter->setEnabled(type == Types::File || type == Types::Section);
     //ui->actionReplace->setEnabled((type == Types::Region && subtype != Subtypes::DescriptorRegion) || type == Types::Volume || type == Types::File || type == Types::Section);
     //ui->actionReplaceBody->setEnabled(type == Types::Volume || type == Types::File || type == Types::Section);
-    
+
     ui->menuMessageActions->setEnabled(false);
 }
 
@@ -478,7 +478,7 @@ void UEFITool::search()
 
     if (searchDialog->exec() != QDialog::Accepted)
         return;
-    
+
     settings.setValue("searchDialog/geometry", searchDialog->saveGeometry());
     settings.setValue("searchDialog/currentScopeMode", searchDialog->ui->tabWidget->currentIndex());
     if (searchDialog->ui->hexScopeHeaderRadioButton->isChecked())
@@ -564,7 +564,7 @@ void UEFITool::hexView()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     hexViewDialog->setItem(index, HexViewDialog::HexViewType::fullHexView);
     hexViewDialog->exec();
 }
@@ -574,7 +574,7 @@ void UEFITool::bodyHexView()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     hexViewDialog->setItem(index, HexViewDialog::HexViewType::bodyHexView);
     hexViewDialog->exec();
 }
@@ -584,7 +584,7 @@ void UEFITool::uncompressedHexView()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     hexViewDialog->setItem(index, HexViewDialog::HexViewType::uncompressedHexView);
     hexViewDialog->exec();
 }
@@ -595,7 +595,7 @@ void UEFITool::goToBase()
     goToBaseDialog->ui->hexSpinBox->selectAll();
     if (goToBaseDialog->exec() != QDialog::Accepted)
         return;
-    
+
     UINT32 offset = (UINT32)goToBaseDialog->ui->hexSpinBox->value();
     QModelIndex index = model->findByBase(offset);
     if (index.isValid()) {
@@ -618,7 +618,7 @@ void UEFITool::goToAddress()
         goToAddressDialog->ui->bankComboBox->setVisible(false);
         if (goToAddressDialog->exec() != QDialog::Accepted)
             return;
-    
+
         address = (UINT32)goToAddressDialog->ui->hexSpinBox->value();
         index = model->findByBase(address - (UINT32)ffsParser->getAddressDiff());
     }
@@ -648,14 +648,14 @@ void UEFITool::goToData()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid() || model->type(index) != Types::NvarEntry || model->subtype(index) != Subtypes::LinkNvarEntry)
         return;
-    
+
     // Get parent
     QModelIndex parent = model->parent(index);
-    
+
     for (int i = index.row(); i < model->rowCount(parent); i++) {
         if (model->hasEmptyParsingData(index))
             continue;
-        
+
         UByteArray rdata = model->parsingData(index);
         const NVAR_ENTRY_PARSING_DATA* pdata = (const NVAR_ENTRY_PARSING_DATA*)rdata.constData();
         UINT32 offset = model->offset(index);
@@ -663,13 +663,13 @@ void UEFITool::goToData()
             ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
             ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
         }
-        
+
         for (int j = i + 1; j < model->rowCount(parent); j++) {
             QModelIndex currentIndex = parent.model()->index(j, 0, parent);
-            
+
             if (model->hasEmptyParsingData(currentIndex))
                 continue;
-            
+
             if (model->offset(currentIndex) == offset + pdata->next) {
                 index = currentIndex;
                 break;
@@ -733,7 +733,7 @@ void UEFITool::extract(const UINT8 mode)
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray extracted;
     QString name;
     USTATUS result = ffsOps->extract(index, name, extracted, mode);
@@ -741,11 +741,11 @@ void UEFITool::extract(const UINT8 mode)
         QMessageBox::critical(this, tr("Extraction failed"), errorCodeToUString(result), QMessageBox::Ok);
         return;
     }
-    
+
     name = QDir::toNativeSeparators(extractDir + QDir::separator() + name);
-    
+
     //ui->statusBar->showMessage(name);
-    
+
     UINT8 type = model->type(index);
     UINT8 subtype = model->subtype(index);
     QString path;
@@ -781,10 +781,10 @@ void UEFITool::extract(const UINT8 mode)
         }
     }
     else path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin", tr("Binary files (*.bin);;All files (*)"));
-    
+
     if (path.trimmed().isEmpty())
         return;
-    
+
     QFile outputFile;
     outputFile.setFileName(path);
     if (!outputFile.open(QFile::WriteOnly)) {
@@ -800,12 +800,12 @@ void UEFITool::extract(const UINT8 mode)
 
 void UEFITool::rebuild()
 {
-    
+
 }
 
 void UEFITool::remove()
 {
-    
+
 }
 
 void UEFITool::about()
@@ -844,7 +844,7 @@ void UEFITool::exit()
 
 void UEFITool::saveImageFile()
 {
-    
+
 }
 
 void UEFITool::onDockStateChange()
@@ -1014,28 +1014,28 @@ void UEFITool::openImageFile(QString path)
 {
     if (path.trimmed().isEmpty())
         return;
-    
+
     QFileInfo fileInfo = QFileInfo(path);
-    
+
     if (!fileInfo.exists()) {
         ui->statusBar->showMessage(tr("Please select existing file"));
         return;
     }
-    
+
     QFile inputFile;
     inputFile.setFileName(path);
-    
+
     if (!inputFile.open(QFile::ReadOnly)) {
         QMessageBox::critical(this, tr("Image parsing failed"), tr("Can't open input file for reading"), QMessageBox::Ok);
         return;
     }
-    
+
     QByteArray buffer = inputFile.readAll();
     inputFile.close();
-    
+
     init();
     setWindowTitle(tr("UEFITool %1 - %2").arg(version).arg(fileInfo.fileName()));
-    
+
     // Parse the image
     USTATUS result = ffsParser->parse(buffer);
     showParserMessages();
@@ -1048,13 +1048,13 @@ void UEFITool::openImageFile(QString path)
     }
     ffsParser->outputInfo();
     enableDock(ui->structureTreeDock, true);
-    
+
     // Enable or disable FIT tab
     showFitTable();
-    
+
     // Enable or disable Security tab
     showSecurityInfo();
-    
+
     // Enable search ...
     delete ffsFinder;
     ffsFinder = new FfsFinder(model);
@@ -1065,18 +1065,18 @@ void UEFITool::openImageFile(QString path)
     // ... and reports
     delete ffsReport;
     ffsReport = new FfsReport(model);
-    
+
     // Enable goToBase and goToAddress
     ui->actionGoToBase->setEnabled(true);
     if (ffsParser->getAddressDiff() <= 0xFFFFFFFFUL)
         ui->actionGoToAddress->setEnabled(true);
-    
+
     // Enable generateReport
     ui->actionGenerateReport->setEnabled(true);
-    
+
     // Enable saving GUIDs
     ui->actionExportDiscoveredGuids->setEnabled(true);
-    
+
     // Set current directory
     currentDir = fileInfo.absolutePath();
     openImageDir = currentDir;
@@ -1147,7 +1147,7 @@ void UEFITool::clearMessages()
         if (ffsBuilder) ffsBuilder->clearMessages();
         ui->builderMessagesListWidget->clear();
     }
-    
+
     ui->menuMessageActions->setEnabled(false);
     ui->actionMessagesCopy->setEnabled(false);
     ui->actionMessagesCopyAll->setEnabled(false);
@@ -1165,15 +1165,15 @@ bool UEFITool::eventFilter(QObject* obj, QEvent* event)
 {
     if (event->type() == QEvent::KeyPress) {
         QKeyEvent* key = static_cast<QKeyEvent*>(event);
-        
+
         if (key->key() == Qt::Key_Enter || key->key() == Qt::Key_Return) {
             QListWidget* list = qobject_cast<QListWidget*>(obj);
-            
+
             if (list != NULL && list->currentItem() != NULL)
                 emit list->itemDoubleClicked(list->currentItem());
         }
     }
-    
+
     return QObject::eventFilter(obj, event);
 }
 
@@ -1194,15 +1194,15 @@ void UEFITool::showParserMessages()
     ui->parserMessagesListWidget->clear();
     if (!ffsParser)
         return;
-    
+
     std::vector<std::pair<QString, QModelIndex> > messages = ffsParser->getMessages();
-    
+
     for (const auto &msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
         item->setData(Qt::UserRole, QByteArray((const char*)&msg.second, sizeof(msg.second)));
         ui->parserMessagesListWidget->addItem(item);
     }
-        
+
     enableDock(ui->parserMessagesDock, true);
     ui->parserMessagesDock->raise();
     ui->parserMessagesListWidget->scrollToBottom();
@@ -1213,15 +1213,15 @@ void UEFITool::showFinderMessages()
     ui->finderMessagesListWidget->clear();
     if (!ffsParser)
         return;
-    
+
     std::vector<std::pair<QString, QModelIndex> > messages = ffsFinder->getMessages();
-    
+
     for (const auto &msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
         item->setData(Qt::UserRole, QByteArray((const char*)&msg.second, sizeof(msg.second)));;
         ui->finderMessagesListWidget->addItem(item);
     }
-    
+
     enableDock(ui->finderMessagesDock, true);
     ui->finderMessagesDock->raise();
     ui->finderMessagesListWidget->scrollToBottom();
@@ -1232,15 +1232,15 @@ void UEFITool::showBuilderMessages()
     ui->builderMessagesListWidget->clear();
     if (!ffsBuilder)
         return;
-    
+
     std::vector<std::pair<QString, QModelIndex> > messages = ffsBuilder->getMessages();
-    
+
     for (const auto &msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
         item->setData(Qt::UserRole, QByteArray((const char*)&msg.second, sizeof(msg.second)));
         ui->builderMessagesListWidget->addItem(item);
     }
-    
+
     enableDock(ui->builderMessagesDock, true);
     ui->builderMessagesDock->raise();
     ui->builderMessagesListWidget->scrollToBottom();
@@ -1292,7 +1292,7 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
             break;
         }
     }
-    
+
     QPoint pt = event->pos();
     if (!ui->structureTreeView->rect().contains(ui->structureTreeView->mapFromGlobal(gp))) {
         QWidget* widget = childAt(pt);
@@ -1307,12 +1307,12 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
             menu->deleteLater();
         }
     }
-    
+
     QModelIndex index = ui->structureTreeView->indexAt(ui->structureTreeView->viewport()->mapFrom(this, pt));
     if (!index.isValid()) {
         return;
     }
-    
+
     QMenu* menu = nullptr;
     switch (model->type(index)) {
         case Types::Capsule:        menu = ui->menuCapsuleActions;                         break;
@@ -1398,7 +1398,7 @@ void UEFITool::readSettings()
     QFont hexFont = currentFont;
     hexFont.setStretch(QFont::SemiCondensed);
     selectedHexView.setFont(hexFont);
-    
+
     // Update recent files list in menu
     updateRecentFilesMenu();
 }
@@ -1429,10 +1429,10 @@ void UEFITool::showFitTable()
         enableDock(ui->fitDock, false);
         return;
     }
-    
+
     // Enable FIT tab
     enableDock(ui->fitDock, true);
-    
+
     // Set up the FIT table
     ui->fitTableWidget->clear();
     ui->fitTableWidget->setRowCount((int)fitTable.size());
@@ -1442,7 +1442,7 @@ void UEFITool::showFitTable()
     ui->fitTableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->fitTableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     ui->fitTableWidget->horizontalHeader()->setStretchLastSection(true);
-    
+
     // Add all data to the table widget
     for (size_t i = 0; i < fitTable.size(); i++) {
         for (UINT8 j = 0; j < 6; j++) {
@@ -1451,7 +1451,7 @@ void UEFITool::showFitTable()
             ui->fitTableWidget->setItem((int)i, j, item);
         }
     }
-    
+
     ui->fitTableWidget->resizeColumnsToContents();
     ui->fitTableWidget->resizeRowsToContents();
     ui->fitDock->raise();
@@ -1465,7 +1465,7 @@ void UEFITool::showSecurityInfo()
         enableDock(ui->securityDock, false);
         return;
     }
-    
+
     enableDock(ui->securityDock, true);
     ui->securityEdit->setPlainText(secInfo);
     ui->securityDock->raise();
@@ -1535,7 +1535,7 @@ void UEFITool::copyItemName()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     clipboard->clear();
     clipboard->setText(model->name(index));
 }
@@ -1545,7 +1545,7 @@ void UEFITool::expandItemRecursively()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     // Expand the whole section
     recursivelyUpdateItemExpandedState(index, true);
 }
@@ -1555,7 +1555,7 @@ void UEFITool::collapseItemRecursively()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     // Collapse the whole section
     ui->structureTreeView->collapse(index);
     recursivelyUpdateItemExpandedState(index, false);
@@ -1565,9 +1565,9 @@ void UEFITool::recursivelyUpdateItemExpandedState(QModelIndex index, bool state)
 {
     if (!index.isValid())
         return;
-    
+
     ui->structureTreeView->setExpanded(index, state);
-    
+
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = model->index(i, 0, index);
         recursivelyUpdateItemExpandedState(current, state);
@@ -1579,7 +1579,7 @@ void UEFITool::hashCrc32()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->full(index);
     doCrc32(data);
 }
@@ -1589,7 +1589,7 @@ void UEFITool::hashSha1()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->full(index);
     doSha1(data);
 }
@@ -1599,7 +1599,7 @@ void UEFITool::hashSha256()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->full(index);
     doSha256(data);
 }
@@ -1609,7 +1609,7 @@ void UEFITool::hashSha384()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->full(index);
     doSha384(data);
 }
@@ -1619,7 +1619,7 @@ void UEFITool::hashSha512()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->full(index);
     doSha512(data);
 }
@@ -1629,7 +1629,7 @@ void UEFITool::hashSm3()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->full(index);
     doSm3(data);
 }
@@ -1639,7 +1639,7 @@ void UEFITool::hashBodyCrc32()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->body(index);
     doCrc32(data);
 }
@@ -1649,7 +1649,7 @@ void UEFITool::hashBodySha1()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->body(index);
     doSha1(data);
 }
@@ -1659,7 +1659,7 @@ void UEFITool::hashBodySha256()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->body(index);
     doSha256(data);
 }
@@ -1669,7 +1669,7 @@ void UEFITool::hashBodySha384()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->body(index);
     doSha384(data);
 }
@@ -1679,7 +1679,7 @@ void UEFITool::hashBodySha512()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->body(index);
     doSha512(data);
 }
@@ -1689,7 +1689,7 @@ void UEFITool::hashBodySm3()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->body(index);
     doSm3(data);
 }
@@ -1699,7 +1699,7 @@ void UEFITool::hashUncompressedCrc32()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->uncompressedData(index);
     doCrc32(data);
 }
@@ -1709,7 +1709,7 @@ void UEFITool::hashUncompressedSha1()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->uncompressedData(index);
     doSha1(data);
 }
@@ -1719,7 +1719,7 @@ void UEFITool::hashUncompressedSha256()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->uncompressedData(index);
     doSha256(data);
 }
@@ -1729,7 +1729,7 @@ void UEFITool::hashUncompressedSha384()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->uncompressedData(index);
     doSha384(data);
 }
@@ -1739,7 +1739,7 @@ void UEFITool::hashUncompressedSha512()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->uncompressedData(index);
     doSha512(data);
 }
@@ -1749,7 +1749,7 @@ void UEFITool::hashUncompressedSm3()
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
     if (!index.isValid())
         return;
-    
+
     QByteArray data = model->uncompressedData(index);
     doSm3(data);
 }
@@ -1758,7 +1758,7 @@ void UEFITool::doCrc32(QByteArray data)
 {
     uint32_t crc = (uint32_t)crc32(0, (const uint8_t*)data.constData(), (unsigned int)data.size());
     QString value = usprintf("%08X", crc);
-    
+
     clipboard->clear();
     clipboard->setText(value);
     QMessageBox::information(this, tr("CRC32"), value, QMessageBox::Ok);
@@ -1774,7 +1774,7 @@ void UEFITool::doSha1(QByteArray data)
     for (UINT8 i = 0; i < SHA1_HASH_SIZE; i++) {
         value += usprintf("%02X", digest[i]);
     }
-    
+
     clipboard->clear();
     clipboard->setText(value);
     QMessageBox::information(this, tr("SHA1"), value, QMessageBox::Ok);
@@ -1790,7 +1790,7 @@ void UEFITool::doSha256(QByteArray data)
     for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
         value += usprintf("%02X", digest[i]);
     }
-    
+
     clipboard->clear();
     clipboard->setText(value);
     QMessageBox::information(this, tr("SHA2-256"), value, QMessageBox::Ok);
@@ -1806,7 +1806,7 @@ void UEFITool::doSha384(QByteArray data)
     for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
         value += usprintf("%02X", digest[i]);
     }
-    
+
     clipboard->clear();
     clipboard->setText(value);
     QMessageBox::information(this, tr("SHA2-384"), value, QMessageBox::Ok);
@@ -1822,7 +1822,7 @@ void UEFITool::doSha512(QByteArray data)
     for (UINT8 i = 0; i < SHA512_HASH_SIZE; i++) {
         value += usprintf("%02X", digest[i]);
     }
-    
+
     clipboard->clear();
     clipboard->setText(value);
     QMessageBox::information(this, tr("SHA2-512"), value, QMessageBox::Ok);
@@ -1838,7 +1838,7 @@ void UEFITool::doSm3(QByteArray data)
     for (UINT8 i = 0; i < SM3_HASH_SIZE; i++) {
         value += usprintf("%02X", digest[i]);
     }
-    
+
     clipboard->clear();
     clipboard->setText(value);
     QMessageBox::information(this, tr("SM3"), value, QMessageBox::Ok);

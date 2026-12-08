@@ -27,7 +27,7 @@ seq:
 - id: body
   type: vss2_store_body
   size: vss2_size - len_vss2_store_header
-  
+
 instances:
   len_vss2_store_header:
     value: 7 * sizeof<u4>

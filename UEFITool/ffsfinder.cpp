@@ -5,10 +5,10 @@
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php
- 
+
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
- 
+
  */
 
 #include "ffsfinder.h"
@@ -32,21 +32,21 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
 {
     if (!index.isValid())
         return U_SUCCESS;
-    
+
     if (hexPattern.isEmpty())
         return U_INVALID_PARAMETER;
-    
+
     // Check for "all substrings" pattern
     if (isUniformByte(hexPattern, '.'))
         return U_SUCCESS;
-    
+
     USTATUS ret = U_ITEM_NOT_FOUND;
     bool hasChildren = (model->rowCount(index) > 0);
     for (int i = 0; i < model->rowCount(index); i++) {
         if (U_SUCCESS == findHexPattern(index.model()->index(i, index.column(), index), hexPattern, mode))
             ret = U_SUCCESS;
     }
-    
+
     UByteArray data;
     if (hasChildren) {
         if (mode == SEARCH_MODE_HEADER)
@@ -62,13 +62,13 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
         else
             data = model->header(index) + model->body(index);
     }
-    
+
     UString hexBody = UString(data.toHex());
 #if QT_VERSION_MAJOR >= 6
     QRegularExpression regexp = QRegularExpression(UString(hexPattern));
     regexp.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
     QRegularExpressionMatch regexpmatch;
-    
+
     INT32 offset = (INT32)hexBody.indexOf(regexp, 0, &regexpmatch);
 #else
     QRegExp regexp = QRegExp(UString(hexPattern), Qt::CaseInsensitive);
@@ -240,7 +240,7 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             searchPattern = UString::fromLatin1((const char*)pattern.utf16(), pattern.length() * 2);
         else
             searchPattern = pattern;
-        
+
         if (!info.isEmpty() && info.indexOf(searchPattern, 0, caseSensitive) >= 0) {
             UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
             UString name = model->name(index);

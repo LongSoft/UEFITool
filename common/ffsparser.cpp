@@ -1,11 +1,11 @@
 /* ffsparser.cpp
- 
+
  Copyright (c) 2018, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php
- 
+
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
  */
@@ -117,7 +117,7 @@ bool FfsParser::onlyFreeSpaceIsCutOff(const UByteArray & volume)
     if (scratchParser.parseVolumeHeader(volume, 0, UModelIndex(), volumeIndex) != U_SUCCESS
         || scratchModel.hasEmptyParsingData(volumeIndex))
         return false;
-    
+
     // Only FFS volumes can tell free space from data
     const VOLUME_PARSING_DATA pdata = readUnaligned((const VOLUME_PARSING_DATA*)
                                                     scratchModel.parsingData(volumeIndex).constData());
@@ -130,7 +130,7 @@ bool FfsParser::onlyFreeSpaceIsCutOff(const UByteArray & volume)
 USTATUS FfsParser::parse(const UByteArray & buffer)
 {
     UModelIndex root;
-    
+
     // Reset global parser state
     openedImage = buffer;
     imageBase = 0;
@@ -142,7 +142,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     lastVtf = UModelIndex();
     dxeCore = UModelIndex();
-    
+
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
@@ -153,9 +153,9 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
             msg(usprintf("%s: not a single Volume Top File is found, the image may be corrupted", __FUNCTION__));
         }
     }
-    
+
     addInfoRecursive(root);
-    
+
     // Make sure all parsers upheld the invariants from parserinvariants.h, tell the user if they didn't
     if (root.isValid())
         verifyParserInvariants(buffer);
@@ -168,7 +168,7 @@ void FfsParser::verifyParserInvariants(const UByteArray & buffer)
     const std::vector<InvariantViolation> violations = invariants.verify(buffer);
     if (violations.empty())
         return;
-    
+
     // Show the first few violations next to their items, the rest is usually more of the same
     const size_t maxShown = 16;
     for (size_t i = 0; i < violations.size() && i < maxShown; i++) {
@@ -186,7 +186,7 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
     if (buffer.isEmpty()) {
         return U_INVALID_PARAMETER;
     }
-    
+
     // Try parsing as UEFI Capsule, once the capsule is in the tree its image can't be parsed as another root
     USTATUS result = parseCapsule(buffer, 0, UModelIndex(), index);
     if (result == U_SUCCESS || index.isValid()) {
@@ -195,7 +195,7 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
     // Try parsing as some image
     return parseImage(buffer, 0, UModelIndex(), index);
 }
-    
+
 USTATUS FfsParser::parseImage(const UByteArray& buffer, const UINT32 localOffset, const UModelIndex& parent, UModelIndex& index)
 {
     // Try parsing as Intel image, once the image is in the tree its data can't be parsed as another image
@@ -206,7 +206,7 @@ USTATUS FfsParser::parseImage(const UByteArray& buffer, const UINT32 localOffset
         if (U_SUCCESS != result && !index.isValid())
             result = parseGenericImage(buffer, localOffset, parent, index);
     }
-    
+
     return result;
 }
 
@@ -214,10 +214,10 @@ USTATUS FfsParser::parseGenericImage(const UByteArray & buffer, const UINT32 loc
 {
     // Parse as generic UEFI image
     UString name("UEFI image");
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::Image, Subtypes::UefiImage, name, UString(), UString(), UByteArray(), buffer, UByteArray(), Fixed, parent);
-    
+
     // Parse the image as raw area
     imageBase = model->base(parent) + localOffset;
     protectedRegionsBase = imageBase;
@@ -230,7 +230,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
     if ((UINT32)capsule.size() < sizeof(EFI_CAPSULE_HEADER)) {
         return U_ITEM_NOT_FOUND;
     }
-    
+
     UINT32 capsuleHeaderSize = 0;
     // Check buffer for being normal EFI capsule header
     if (capsule.startsWith(EFI_CAPSULE_GUID)
@@ -240,7 +240,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         || capsule.startsWith(LENOVO2_CAPSULE_GUID)) {
         // Get info
         const EFI_CAPSULE_HEADER* capsuleHeader = (const EFI_CAPSULE_HEADER*)capsule.constData();
-        
+
         // Check sanity of HeaderSize and CapsuleImageSize values
         if (capsuleHeader->HeaderSize < sizeof(EFI_CAPSULE_HEADER)
             || capsuleHeader->HeaderSize > (UINT32)capsule.size()
@@ -256,7 +256,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
                          capsuleHeader->CapsuleImageSize));
             return U_INVALID_CAPSULE;
         }
-        
+
         capsuleHeaderSize = capsuleHeader->HeaderSize;
         UByteArray header = capsule.left(capsuleHeaderSize);
         UByteArray body = capsule.mid(capsuleHeaderSize);
@@ -265,7 +265,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh",
                  capsuleHeader->CapsuleImageSize - capsuleHeaderSize, capsuleHeader->CapsuleImageSize - capsuleHeaderSize,
                  capsuleHeader->Flags);
-        
+
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, Subtypes::UefiCapsule, name, UString(), info, header, body, UByteArray(), Fixed, parent);
     }
@@ -273,7 +273,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
     else if (capsule.startsWith(TOSHIBA_CAPSULE_GUID)) {
         // Get info
         const TOSHIBA_CAPSULE_HEADER* capsuleHeader = (const TOSHIBA_CAPSULE_HEADER*)capsule.constData();
-        
+
         // Check sanity of HeaderSize and FullSize values
         if (capsuleHeader->HeaderSize < sizeof(TOSHIBA_CAPSULE_HEADER)
             || capsuleHeader->HeaderSize > (UINT32)capsule.size()
@@ -287,7 +287,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
                          capsuleHeader->FullSize, capsuleHeader->FullSize));
             return U_INVALID_CAPSULE;
         }
-        
+
         capsuleHeaderSize = capsuleHeader->HeaderSize;
         UByteArray header = capsule.left(capsuleHeaderSize);
         UByteArray body = capsule.mid(capsuleHeaderSize);
@@ -296,7 +296,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh",
                  capsuleHeader->FullSize - capsuleHeaderSize, capsuleHeader->FullSize - capsuleHeaderSize,
                  capsuleHeader->Flags);
-        
+
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, Subtypes::ToshibaCapsule, name, UString(), info, header, body, UByteArray(), Fixed, parent);
     }
@@ -304,15 +304,15 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
     else if (capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID)
              || capsule.startsWith(APTIO_UNSIGNED_CAPSULE_GUID)) {
         bool signedCapsule = capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID);
-        
+
         if ((UINT32)capsule.size() <= sizeof(APTIO_CAPSULE_HEADER)) {
             msg(usprintf("%s: AMI capsule image file is smaller than minimum size of 20h (32) bytes", __FUNCTION__));
             return U_INVALID_CAPSULE;
         }
-        
+
         // Get info
         const APTIO_CAPSULE_HEADER* capsuleHeader = (const APTIO_CAPSULE_HEADER*)capsule.constData();
-        
+
         // Check sanity of RomImageOffset and CapsuleImageSize values
         if (capsuleHeader->RomImageOffset < sizeof(APTIO_CAPSULE_HEADER)
             || capsuleHeader->RomImageOffset > (UINT32)capsule.size()
@@ -327,7 +327,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
                          capsuleHeader->CapsuleHeader.CapsuleImageSize));
             return U_INVALID_CAPSULE;
         }
-        
+
         capsuleHeaderSize = capsuleHeader->RomImageOffset;
         UByteArray header = capsule.left(capsuleHeaderSize);
         UByteArray body = capsule.mid(capsuleHeaderSize);
@@ -336,24 +336,24 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh",
                  capsuleHeader->CapsuleHeader.CapsuleImageSize - capsuleHeaderSize, capsuleHeader->CapsuleHeader.CapsuleImageSize - capsuleHeaderSize,
                  capsuleHeader->CapsuleHeader.Flags);
-        
+
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule, name, UString(), info, header, body, UByteArray(), Fixed, parent);
-        
+
         // Show message about possible Aptio signature break
         if (signedCapsule) {
             msg(usprintf("%s: Aptio capsule signature may become invalid after image modifications", __FUNCTION__), index);
         }
     }
-    
+
     // Capsule present
     if (capsuleHeaderSize > 0) {
         UModelIndex imageIndex;
-        
+
         // Try parsing as some image
         return parseImage(capsule.mid(capsuleHeaderSize), capsuleHeaderSize, index, imageIndex);
     }
-    
+
     return U_ITEM_NOT_FOUND;
 }
 
@@ -364,19 +364,19 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         msg(usprintf("%s: input file is smaller than minimum descriptor size of %Xh (%u) bytes", __FUNCTION__, FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE));
         return U_ITEM_NOT_FOUND;
     }
-    
+
     // Store the beginning of descriptor as descriptor base address
     const FLASH_DESCRIPTOR_HEADER* descriptor = (const FLASH_DESCRIPTOR_HEADER*)intelImage.constData();
-    
+
     // Check descriptor signature
     if (descriptor->Signature != FLASH_DESCRIPTOR_SIGNATURE) {
         return U_ITEM_NOT_FOUND;
     }
-    
+
     // Parse descriptor map
     const FLASH_DESCRIPTOR_MAP* descriptorMap = (const FLASH_DESCRIPTOR_MAP*)((UINT8*)descriptor + sizeof(FLASH_DESCRIPTOR_HEADER));
     const FLASH_DESCRIPTOR_UPPER_MAP* upperMap = (const FLASH_DESCRIPTOR_UPPER_MAP*)((UINT8*)descriptor + FLASH_DESCRIPTOR_UPPER_MAP_BASE);
-    
+
     // Check sanity of base values
     if (descriptorMap->MasterBase > FLASH_DESCRIPTOR_MAX_BASE
         || descriptorMap->MasterBase == descriptorMap->RegionBase
@@ -393,18 +393,18 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         msg(usprintf("%s: invalid descriptor component base %02Xh", __FUNCTION__, descriptorMap->ComponentBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
-    
+
     const FLASH_DESCRIPTOR_REGION_SECTION* regionSection = (const FLASH_DESCRIPTOR_REGION_SECTION*)calculateAddress8((UINT8*)descriptor, descriptorMap->RegionBase);
     const FLASH_DESCRIPTOR_COMPONENT_SECTION* componentSection = (const FLASH_DESCRIPTOR_COMPONENT_SECTION*)calculateAddress8((UINT8*)descriptor, descriptorMap->ComponentBase);
-    
+
     UINT8 descriptorVersion = 2;
     // Check descriptor version by getting hardcoded value of zero in FlashParameters.ReadClockFrequency
     if (componentSection->FlashParameters.ReadClockFrequency == 0)
         descriptorVersion = 1;
-    
+
     // Regions
     std::vector<REGION_INFO> regions;
-    
+
     // ME region
     REGION_INFO me;
     me.type = Subtypes::MeRegion;
@@ -429,14 +429,14 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             regions.push_back(me);
         }
     }
-    
+
     // BIOS region
     if (regionSection->BiosLimit) {
         REGION_INFO bios;
         bios.type = Subtypes::BiosRegion;
         bios.offset = calculateRegionOffset(regionSection->BiosBase);
         bios.length = calculateRegionSize(regionSection->BiosBase, regionSection->BiosLimit);
-        
+
         // Check for Gigabyte specific descriptor map
         if (bios.length == (UINT32)intelImage.size()) {
             if (!me.offset) {
@@ -465,12 +465,12 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         msg(usprintf("%s: descriptor parsing failed, BIOS region not found in descriptor", __FUNCTION__));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
-    
+
     // Add all other regions
     for (UINT8 i = Subtypes::GbeRegion; i <= Subtypes::PttRegion; i++) {
         if (descriptorVersion == 1 && i == Subtypes::MicrocodeRegion)
             break; // Do not parse Microcode and other following regions for legacy descriptors
-        
+
         const UINT16* RegionBase = ((const UINT16*)regionSection) + 2 * i;
         const UINT16* RegionLimit = ((const UINT16*)regionSection) + 2 * i + 1;
         if (*RegionLimit && !(*RegionBase == 0xFFFF && *RegionLimit == 0xFFFF)) {
@@ -494,16 +494,16 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             }
         }
     }
-    
+
     // Regions can not be empty here
     if (regions.empty()) {
         msg(usprintf("%s: descriptor parsing failed, no regions found", __FUNCTION__));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
-    
+
     // Sort regions in ascending order
     std::sort(regions.begin(), regions.end());
-    
+
     // Check for intersections and paddings between regions
     REGION_INFO region;
     // Check intersection with the descriptor
@@ -553,9 +553,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         region.type = getPaddingType(region.data);
         regions.push_back(region);
     }
-    
+
     // Region map is consistent
-    
+
     // Intel image
     UString name("Intel image");
     UString info = usprintf("Flash chips: %u\nRegions: %u\nMasters: %u\nPCH straps: %u\nPROC straps: %u",
@@ -564,13 +564,13 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                             descriptorMap->NumberOfMasters + 1,    //
                             descriptorMap->NumberOfPchStraps,
                             descriptorMap->NumberOfProcStraps);
-    
+
     // Set image base
     imageBase = model->base(parent) + localOffset;
-    
+
     // Add Intel image tree item
     index = model->addItem(localOffset, Types::Image, Subtypes::IntelImage, name, UString(), info, UByteArray(), intelImage, UByteArray(), Fixed, parent);
-    
+
     // Descriptor
     // Get descriptor info
     UByteArray body = intelImage.left(FLASH_DESCRIPTOR_SIZE);
@@ -581,14 +581,14 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                     descriptor->ReservedVector[4],  descriptor->ReservedVector[5],  descriptor->ReservedVector[6],  descriptor->ReservedVector[7],
                     descriptor->ReservedVector[8],  descriptor->ReservedVector[9],  descriptor->ReservedVector[10], descriptor->ReservedVector[11],
                     descriptor->ReservedVector[12], descriptor->ReservedVector[13], descriptor->ReservedVector[14], descriptor->ReservedVector[15]);
-    
+
     // Add offsets of actual regions
     for (size_t i = 0; i < regions.size(); i++) {
         if (regions[i].type != Subtypes::ZeroPadding && regions[i].type != Subtypes::OnePadding && regions[i].type != Subtypes::DataPadding)
             info += "\n" + itemSubtypeToUString(Types::Region, regions[i].type)
             + usprintf(" region offset: %Xh", regions[i].offset + localOffset);
     }
-    
+
     // Region access settings
     if (descriptorVersion == 1) {
         const FLASH_DESCRIPTOR_MASTER_SECTION* masterSection = (const FLASH_DESCRIPTOR_MASTER_SECTION*)calculateAddress8((UINT8*)descriptor, descriptorMap->MasterBase);
@@ -600,7 +600,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                          masterSection->MeWrite,
                          masterSection->GbeRead,
                          masterSection->GbeWrite);
-        
+
         // BIOS access table
         info  += UString("\nBIOS access table:")
         + UString("\n      Read  Write")
@@ -629,7 +629,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                          masterSection->GbeWrite,
                          masterSection->EcRead,
                          masterSection->EcWrite);
-        
+
         // BIOS access table
         info  += UString("\nBIOS access table:")
         + UString("\n      Read  Write")
@@ -649,7 +649,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         info += usprintf("\nEC    %s  %s",
                          masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
                          masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
-        
+
         // Prepend descriptor version if present
         if (descriptorMap->DescriptorVersion != FLASH_DESCRIPTOR_VERSION_INVALID) {
             const FLASH_DESCRIPTOR_VERSION* version = (const FLASH_DESCRIPTOR_VERSION*)&descriptorMap->DescriptorVersion;
@@ -661,7 +661,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             info = versionStr + "\n" + info;
         }
     }
-    
+
     // VSCC table
     const VSCC_TABLE_ENTRY* vsccTableEntry = (const VSCC_TABLE_ENTRY*)((UINT8*)descriptor + ((UINT16)upperMap->VsccTableBase << 4));
     info += UString("\nFlash chips in VSCC table:");
@@ -677,10 +677,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         }
         vsccTableEntry++;
     }
-    
+
     // Add descriptor tree item
     UModelIndex regionIndex = model->addItem(0, Types::Region, Subtypes::DescriptorRegion, name, UString(), info, UByteArray(), body, UByteArray(), Fixed, index);
-    
+
     // Parse regions
     USTATUS result = U_SUCCESS;
     USTATUS parseResult = U_SUCCESS;
@@ -719,10 +719,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             case Subtypes::DataPadding: {
                 // Add padding between regions
                 UByteArray padding = intelImage.mid(region.offset, region.length);
-                
+
                 // Get info
                 name = UString("Padding");
-                
+
                 // Add tree item
                 regionIndex = model->addItem(region.offset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
                 result = U_SUCCESS;
@@ -736,7 +736,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             parseResult = result;
         }
     }
-    
+
     return parseResult;
 }
 
@@ -747,7 +747,7 @@ USTATUS FfsParser::parseGbeRegion(const UByteArray & gbe, const UINT32 localOffs
         return U_EMPTY_REGION;
     if ((UINT32)gbe.size() < GBE_VERSION_OFFSET + sizeof(GBE_VERSION))
         return U_INVALID_REGION;
-    
+
     // Get info
     UString name("GbE region");
     const GBE_MAC_ADDRESS* mac = (const GBE_MAC_ADDRESS*)gbe.constData();
@@ -757,10 +757,10 @@ USTATUS FfsParser::parseGbeRegion(const UByteArray & gbe, const UINT32 localOffs
                             mac->device[0], mac->device[1], mac->device[2],
                             version->major,
                             version->minor);
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::GbeRegion, name, UString(), info, UByteArray(), gbe, UByteArray(), Fixed, parent);
-    
+
     return U_SUCCESS;
 }
 
@@ -769,11 +769,11 @@ USTATUS FfsParser::parseMeRegion(const UByteArray & me, const UINT32 localOffset
     // Check sanity
     if (me.isEmpty())
         return U_EMPTY_REGION;
-    
+
     // Get info
     UString name("ME region");
     UString info;
-    
+
     // Parse region
     bool emptyRegion = false;
     // Check for empty region
@@ -783,10 +783,10 @@ USTATUS FfsParser::parseMeRegion(const UByteArray & me, const UINT32 localOffset
         emptyRegion = true;
         info = usprintf("State: empty (%02Xh)", (UINT8)c);
     }
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::MeRegion, name, UString(), info, UByteArray(), me, UByteArray(), Fixed, parent);
-    
+
     // Show messages
     if (emptyRegion) {
         msg(usprintf("%s: ME region is empty", __FUNCTION__), index);
@@ -794,7 +794,7 @@ USTATUS FfsParser::parseMeRegion(const UByteArray & me, const UINT32 localOffset
     else {
         meParser->parseMeRegionBody(index);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -803,11 +803,11 @@ USTATUS FfsParser::parsePdrRegion(const UByteArray & pdr, const UINT32 localOffs
     // Check sanity
     if (pdr.isEmpty())
         return U_EMPTY_REGION;
-    
+
     // Get info
     UString name("PDR region");
     UString info;
-    
+
     // Check for empty region
     bool emptyRegion = false;
     auto c = uniformByte(pdr);
@@ -819,14 +819,14 @@ USTATUS FfsParser::parsePdrRegion(const UByteArray & pdr, const UINT32 localOffs
 
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::PdrRegion, name, UString(), info, UByteArray(), pdr, UByteArray(), Fixed, parent);
-    
+
     if (!emptyRegion) {
         // Parse PDR region as raw area
         USTATUS result = parseRawArea(index);
         if (result && result != U_VOLUMES_NOT_FOUND && result != U_INVALID_VOLUME && result != U_STORES_NOT_FOUND)
             return result;
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -835,11 +835,11 @@ USTATUS FfsParser::parseDevExp1Region(const UByteArray & devExp1, const UINT32 l
     // Check sanity
     if (devExp1.isEmpty())
         return U_EMPTY_REGION;
-    
+
     // Get info
     UString name("DevExp1 region");
     UString info;
-    
+
     // Check for empty region
     bool emptyRegion = false;
     auto c = uniformByte(devExp1);
@@ -848,10 +848,10 @@ USTATUS FfsParser::parseDevExp1Region(const UByteArray & devExp1, const UINT32 l
         emptyRegion = true;
         info = usprintf("State: empty (%02Xh)", (UINT8)c);
     }
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::DevExp1Region, name, UString(), info, UByteArray(), devExp1, UByteArray(), Fixed, parent);
-    
+
     if (!emptyRegion) {
         meParser->parseMeRegionBody(index);
     }
@@ -863,11 +863,11 @@ USTATUS FfsParser::parseGenericRegion(const UINT8 subtype, const UByteArray & re
     // Check sanity
     if (region.isEmpty())
         return U_EMPTY_REGION;
-    
+
     // Get info
     UString name = itemSubtypeToUString(Types::Region, subtype) + UString(" region");
     UString info;
-    
+
     // Check for empty region
     auto c = uniformByte(region);
     if (c <= UINT8_MAX) {
@@ -877,7 +877,7 @@ USTATUS FfsParser::parseGenericRegion(const UINT8 subtype, const UByteArray & re
 
     // Add tree item
     index = model->addItem(localOffset, Types::Region, subtype, name, UString(), info, UByteArray(), region, UByteArray(), Fixed, parent);
-    
+
     return U_SUCCESS;
 }
 
@@ -886,13 +886,13 @@ USTATUS FfsParser::parseBiosRegion(const UByteArray & bios, const UINT32 localOf
     // Sanity check
     if (bios.isEmpty())
         return U_EMPTY_REGION;
-    
+
     // Get info
     UString name("BIOS region");
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::BiosRegion, name, UString(), UString(), UByteArray(), bios, UByteArray(), Fixed, parent);
-    
+
     return parseRawArea(index);
 }
 
@@ -907,7 +907,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     // Get item data, items of a part of the body are at their offset from the start of the item as well
     UByteArray data = model->body(index).mid(areaOffset, areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize);
     UINT32 headerSize = model->headerSize(index) + areaOffset;
-    
+
     // Obtain required information from parent volume, if it exists
     UINT8 emptyByte = 0xFF;
     UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
@@ -916,50 +916,50 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         emptyByte = pdata->emptyByte;
     }
-    
+
     // Search for the first item
     UINT8  prevItemType = 0;
     UINT32 prevItemOffset = 0;
     UINT32 prevItemSize = 0;
     UINT32 prevItemAltSize = 0;
-    
+
     USTATUS result = findNextRawAreaItem(index, data, 0, prevItemType, prevItemOffset, prevItemSize,
                                          prevItemAltSize);
     if (result) {
         // No need to parse further
         return U_STORES_NOT_FOUND;
     }
-    
+
     // Set base of protected regions to be the first volume
     if (model->type(index) == Types::Region
         && model->subtype(index) == Subtypes::BiosRegion) {
         protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
     }
-    
+
     // First item is not at the beginning of this raw area
     if (prevItemOffset > 0) {
         UByteArray padding = data.left(prevItemOffset);
         // Add tree item
         model->addItem(headerSize, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
     }
-    
+
     // Search for and parse all items
     UINT8  itemType = prevItemType;
     UINT32 itemOffset = prevItemOffset;
     UINT32 itemSize = prevItemSize;
     UINT32 itemAltSize = prevItemAltSize;
-    
+
     while (!result) {
         // Padding between items, the size of the first item isn't checked yet and its end can wrap 32 bits
         if ((UINT64)itemOffset > (UINT64)prevItemOffset + prevItemSize) {
             UINT32 paddingOffset = prevItemOffset + prevItemSize;
             UINT32 paddingSize = itemOffset - paddingOffset;
             UByteArray padding = data.mid(paddingOffset, paddingSize);
-            
+
             // Add tree item
             model->addItem(headerSize + paddingOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
         }
-        
+
         // Check that item is fully present in input. A volume cut short in its free space is parsed as far as
         // it goes, Intel FIT builds IFWI 2.0 images with the last volume cut like that.
         UINT32 cutSize = 0;
@@ -971,17 +971,17 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         if (itemSize > (UINT32)data.size() || itemOffset + itemSize > (UINT32)data.size()) {
             // Mark the rest as padding and finish parsing
             UByteArray padding = data.mid(itemOffset);
-            
+
             // Add tree item
             UModelIndex paddingIndex = model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
             msg(usprintf("%s: one of objects inside overlaps the end of data", __FUNCTION__), paddingIndex);
-            
+
             // Update variables
             prevItemOffset = itemOffset;
             prevItemSize = (UINT32)padding.size();
             break;
         }
-        
+
         // Parse current volume header
         if (itemType == Types::Volume) {
             UModelIndex volumeIndex;
@@ -1007,7 +1007,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 }
                 if (itemSize + cutSize != itemAltSize)
                     msg(usprintf("%s: volume size stored in header %Xh differs from calculated using block map %Xh", __FUNCTION__, itemSize + cutSize, itemAltSize), volumeIndex);
-                
+
                 // Parse volume body
                 parseVolumeBody(volumeIndex);
             }
@@ -1042,10 +1042,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         }
         else if (itemType == Types::BpdtStore) {
             UByteArray bpdtStore = data.mid(itemOffset, itemSize);
-            
+
             // Add tree item
             UModelIndex bpdtIndex = model->addItem(headerSize + itemOffset, Types::BpdtStore, 0, UString("BPDT region"), UString(), UString(), UByteArray(), bpdtStore, UByteArray(), Fixed, index);
-            
+
             // Parse BPDT region
             UModelIndex bpdtPtIndex;
             UString meVersion;
@@ -1063,11 +1063,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 // Entries are parsed lazily, parse them before adding any items, so a failure only adds padding
                 (void)parsed.entries();
                 UINT32 storeSize = (UINT32)fdm.size();
-                
+
                 // Construct header and body
                 UByteArray header = fdm.left(parsed.data_offset());
                 UByteArray body = fdm.mid(header.size(), storeSize - header.size());
-                
+
                 // Add info
                 UString name = UString("Insyde H2O FlashDeviceMap");
                 UString info = usprintf("Entry size: %Xh (%u)\nEntry format: %02Xh\nRevision: %02Xh\nExtension count: %u\nFlash descriptor base address: %08Xh\nChecksum: %02Xh",
@@ -1090,10 +1090,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         info += usprintf(", invalid, should be %02Xh", calculated);
                     }
                 }
-                
+
                 // Add header tree item
                 UModelIndex headerIndex = model->addItem(headerSize + itemOffset, Types::InsydeFlashDeviceMapStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-                
+
                 // Check if we can add entries
                 if (parsed._is_null_entries()) {
                     msg(usprintf("%s: FlashDeviceMap store with unknown entry format or size", __FUNCTION__), headerIndex);
@@ -1108,7 +1108,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         UString text;
                         header = data.mid(itemOffset + entryOffset, sizeof(INSYDE_FLASH_DEVICE_MAP_ENTRY));
                         body = data.mid(itemOffset + entryOffset + header.size(), parsed.entry_size() - header.size());
-                        
+
                         // Add info
                         UINT32 entrySize = (UINT32)header.size() + (UINT32)body.size();
                         info = UString("Region type: ") + guidToUString(guid, false) + "\n";
@@ -1120,7 +1120,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                          (UINT32)entry->region_base(),
                                          (UINT32)entry->region_size(),
                                          entry->attributes());
-                        
+
                         // Add attributes
                         // Ignored or Valid
                         if ((entry->attributes() & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED) == 0) {
@@ -1143,19 +1143,19 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                             msg(usprintf("%s: FlashDeviceMap entry with unknown attributes %08Xh", __FUNCTION__, unknown_attributes), headerIndex);
                         }
                         info += UString(")");
-                        
+
                         // Add hash
                         info += UString("\nSHA256: ");
                         for (UINT16 j = 0; j < (UINT16)body.size(); j++) {
                             info += usprintf("%02X", (UINT8)body.constData()[j]);
                         }
-                        
+
                         if ((entry->attributes() & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE) == 0) {
                             if (!protectedRangeFound) {
                                 securityInfo += usprintf("Insyde Flash Device Map found at base %08Xh\nProtected ranges:\n", model->base(headerIndex));
                                 protectedRangeFound = true;
                             }
-                            
+
                             // Add this region to the list of Insyde protected regions
                             PROTECTED_RANGE range = {};
                             range.Offset = (UINT32)entry->region_base();
@@ -1164,16 +1164,16 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                             range.Type = PROTECTED_RANGE_VENDOR_HASH_INSYDE;
                             range.Hash = body;
                             protectedRanges.push_back(range);
-                            
+
                             securityInfo += usprintf("Address: %08Xh Size: %Xh\nHash: ", range.Offset, range.Size) + UString(body.toHex().constData()) + "\n";
                         }
-                        
+
                         // Add tree item
                         model->addItem(entryOffset, Types::InsydeFlashDeviceMapEntry, 0, name, text, info, header, body, UByteArray(), Fixed, headerIndex);
-                        
+
                         entryOffset += entrySize;
                     }
-                    
+
                     if (protectedRangeFound) {
                         securityInfo += "\n";
                     }
@@ -1182,7 +1182,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             catch (...) {
                 // Parsing failed, need to add the candidate as Padding
                 UByteArray padding = data.mid(itemOffset, itemSize);
-                
+
                 // Add tree item
                 model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
             }
@@ -1195,18 +1195,18 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 kaitai::kstream ks(&is);
                 dell_dvar_t parsed(&ks);
                 UINT32 storeSize = (UINT32)dvar.size();
-                
+
                 // Construct header and body
                 UByteArray header = dvar.left(parsed.data_offset());
                 UByteArray body = dvar.mid(header.size(), storeSize - header.size());
-                
+
                 // Add info
                 UString name = UString("Dell DVAR Store");
                 UString info = usprintf("Flags: %02Xh", parsed.flags());
-                
+
                 // Add header tree item
                 UModelIndex headerIndex = model->addItem(headerSize + itemOffset, Types::DellDvarStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-                
+
                 // Add entries
                 std::map<UINT16, EFI_GUID> guidMap;
                 UINT32 entryOffset = parsed.data_offset();
@@ -1228,7 +1228,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         }
                         break;
                     }
-                    
+
                     // Check entry format to be known
                     bool formatKnown = true;
                     // Check state to be known
@@ -1239,14 +1239,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         formatKnown = false;
                         msg(usprintf("%s: DVAR entry with unknown state %02X", __FUNCTION__, entry->state()), headerIndex);
                     }
-                    
+
                     // Check flags to be known
                     if (entry->flags() != DVAR_ENTRY_FLAG_NAME_ID &&
                         entry->flags() != DVAR_ENTRY_FLAG_NAME_ID + DVAR_ENTRY_FLAG_NAMESPACE_GUID) {
                         formatKnown = false;
                         msg(usprintf("%s: DVAR entry with unknown flags %02X", __FUNCTION__, entry->flags()), headerIndex);
                     }
-                    
+
                     // Check type to be known
                     if (entry->type() != DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8 &&
                         entry->type() != DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8 &&
@@ -1254,15 +1254,15 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         formatKnown = false;
                         msg(usprintf("%s: DVAR entry with unknown type %02X", __FUNCTION__, entry->type()), headerIndex);
                     }
-                    
+
                     // This is an unknown entry
                     if (!formatKnown) {
                         // No way to continue from here, because we can not be sure that the rest of the store got parsed correctly
                         UByteArray padding = dvar.mid(entryOffset, storeSize - entryOffset);
-                        
+
                         // Get info
                         name = UString("Padding");
-                        
+
                         // Add tree item
                         model->addItem(entryOffset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, headerIndex);
                         break;
@@ -1275,7 +1275,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         UINT32 nameId = 0;
                         UINT8 subtype;
                         UString text;
-                        
+
                         // NamespaceGUID entry
                         if (entry->flags() == DVAR_ENTRY_FLAG_NAME_ID + DVAR_ENTRY_FLAG_NAMESPACE_GUID) {
                             // State of this variable only applies to the NameId part, not the NamespaceGuid part
@@ -1298,11 +1298,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                 bodySize = entry->len_data_16();
                                 headerSize += sizeof(UINT16) + sizeof(UINT16);
                             }
-                            
+
                             entrySize = headerSize + bodySize;
                             header = dvar.mid(entryOffset, headerSize);
                             body = dvar.mid(entryOffset + headerSize, bodySize);
-                            
+
                             name = guidToUString(guid);
                             text = usprintf("%X", nameId);
                             info = usprintf("State: %02Xh\nFlags: %02Xh\nType: %02Xh\nNamespaceId: %Xh\nNameId: %Xh\n",
@@ -1312,7 +1312,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                             entry->namespace_id(),
                                             nameId)
                             + UString("NamespaceGuid: ") + guidToUString(guid, false);
-                            
+
                             guidMap.insert(std::pair<UINT8, EFI_GUID>(entry->namespace_id(), guid));
                         }
                         // NameId entry
@@ -1334,11 +1334,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                 bodySize = entry->len_data_16();
                                 headerSize += sizeof(UINT16) + sizeof(UINT16);
                             }
-                            
+
                             entrySize = headerSize + bodySize;
                             header = dvar.mid(entryOffset, headerSize);
                             body = dvar.mid(entryOffset + headerSize, bodySize);
-                            
+
                             name.clear();
                             text = usprintf("%X", nameId);
                             info = usprintf("State: %02Xh\nFlags: %02Xh\nType: %02Xh\nNamespaceId: %Xh\nNameId: %Xh\n",
@@ -1348,7 +1348,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                             entry->namespace_id(),
                                             nameId);
                         }
-                        
+
                         // Mark NameId entries that are not stored as Invalid
                         if (entry->flags() != DVAR_ENTRY_FLAG_NAME_ID + DVAR_ENTRY_FLAG_NAMESPACE_GUID &&
                             (entry->state() == DVAR_ENTRY_STATE_STORING ||
@@ -1358,18 +1358,18 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                             name = UString("Invalid");
                             text.clear();
                         }
-                        
+
                         // Add tree item
                         model->addItem(entryOffset, Types::DellDvarEntry, subtype, name, text, info, header, body, UByteArray(), Fixed, headerIndex);
-                        
+
                         entryOffset += entrySize;
                     }
                 }
-                
+
                 // Reparse all NameId variables to detect invalid ones and assign name and text to valid ones
                 for (int i = 0; i < model->rowCount(headerIndex); i++) {
                     UModelIndex current = headerIndex.model()->index(i, 0, headerIndex);
-                    
+
                     if (model->subtype(current) == Subtypes::NameIdDvarEntry) {
                         UByteArray header = model->header(current);
                         const DVAR_ENTRY_HEADER* nameIdHeader = (const DVAR_ENTRY_HEADER*)header.constData();
@@ -1377,7 +1377,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         UString guid;
                         if (guidMap.count(id))
                             guid = guidToUString(guidMap[id]);
-                        
+
                         // Check for variable validity
                         if (guid.isEmpty()) { // Guid not found
                             model->setName(current, UString("Invalid"));
@@ -1394,7 +1394,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             catch (...) {
                 // Parsing failed, need to add the candidate as Padding
                 UByteArray padding = data.mid(itemOffset, itemSize);
-                
+
                 // Add tree item
                 model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
             }
@@ -1403,18 +1403,18 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         else {
             return U_UNKNOWN_ITEM_TYPE;
         }
-        
+
         // Go to next item
         prevItemOffset = itemOffset;
         prevItemSize = itemSize;
         prevItemType = itemType;
         result = findNextRawAreaItem(index, data, itemOffset + prevItemSize, itemType, itemOffset, itemSize,
                                      itemAltSize);
-        
+
         // Silence value not used after assignment warning
         (void)prevItemType;
     }
-    
+
     // Padding at the end of raw area
     itemOffset = prevItemOffset + prevItemSize;
     if ((UINT32)data.size() > itemOffset) {
@@ -1423,7 +1423,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         // Add tree item
         model->addItem(headerSize + itemOffset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -1432,16 +1432,16 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     // Sanity check
     if (volume.isEmpty())
         return U_INVALID_PARAMETER;
-    
+
     // Check that there is space for the volume header
     if ((UINT32)volume.size() < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
         msg(usprintf("%s: input volume size %Xh (%u) is smaller than volume header size 40h (64)", __FUNCTION__, (UINT32)volume.size(), (UINT32)volume.size()));
         return U_INVALID_VOLUME;
     }
-    
+
     // Populate volume header
     const EFI_FIRMWARE_VOLUME_HEADER* volumeHeader = (const EFI_FIRMWARE_VOLUME_HEADER*)(volume.constData());
-    
+
     // Check sanity of HeaderLength value
     if ((UINT32)ALIGN8(volumeHeader->HeaderLength) > (UINT32)volume.size()) {
         msg(usprintf("%s: volume header overlaps the end of data", __FUNCTION__));
@@ -1453,7 +1453,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         msg(usprintf("%s: extended volume header overlaps the end of data", __FUNCTION__));
         return U_INVALID_VOLUME;
     }
-    
+
     // Calculate volume header size
     UINT32 headerSize;
     EFI_GUID extendedHeaderGuid = {0, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0 }};
@@ -1467,16 +1467,16 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     else {
         headerSize = volumeHeader->HeaderLength;
     }
-    
+
     // Extended header end can be unaligned
     headerSize = ALIGN8(headerSize);
-    
+
     // Check for volume structure to be known
     bool isUnknown = true;
     bool isNvramVolume = false;
     bool isAppleMicrocodeVolume = false;
     UINT8 ffsVersion = 0;
-    
+
     // Check for FFS v2 volume
     UByteArray guid = UByteArray((const char*)&volumeHeader->FileSystemGuid, sizeof(EFI_GUID));
     if (std::find(FFSv2Volumes.begin(), FFSv2Volumes.end(), guid) != FFSv2Volumes.end()) {
@@ -1499,7 +1499,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         isAppleMicrocodeVolume = true;
         headerSize = EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE;
     }
-    
+
     // Check volume revision and alignment
     bool msgAlignmentBitsSet = false;
     bool msgUnaligned = false;
@@ -1527,11 +1527,11 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     else {
         msgUnknownRevision = true;
     }
-    
+
     // Check attributes
     // Determine value of empty byte
     UINT8 emptyByte = volumeHeader->Attributes & EFI_FVB_ERASE_POLARITY ? 0xFF : 0x00;
-    
+
     // Check for AppleCRC32 and UsedSpace in ZeroVector
     bool hasAppleCrc32 = false;
     UINT32 volumeSize = (UINT32)volume.size();
@@ -1544,7 +1544,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
             hasAppleCrc32 = true;
         }
     }
-    
+
     // Check header checksum by recalculating it
     bool msgInvalidChecksum = false;
 
@@ -1557,7 +1557,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     UINT16 calculated = calculateChecksum16((const UINT16*)tempHeader.constData(), volumeHeader->HeaderLength);
     if (volumeHeader->Checksum != calculated)
         msgInvalidChecksum = true;
-    
+
     // Get info
     if (headerSize >= (UINT32)volume.size()) {
         return U_INVALID_VOLUME;
@@ -1578,7 +1578,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
                (emptyByte ? 1 : 0),
                volumeHeader->Checksum) +
     (msgInvalidChecksum ? usprintf(", invalid, should be %04Xh", calculated) : UString(", valid"));
-    
+
     // Block size and blocks number
     const EFI_FV_BLOCK_MAP_ENTRY* entry = (const EFI_FV_BLOCK_MAP_ENTRY*)(volume.constData() + sizeof(EFI_FIRMWARE_VOLUME_HEADER));
     UString infoNumBlocks = usprintf("NumBlocks: %Xh (%u)", entry->NumBlocks, entry->NumBlocks);
@@ -1607,7 +1607,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         }
     }
     info += "\n" + infoNumBlocks + "\n" + infoLength;
-    
+
     // Extended header
     if (volumeHeader->Revision > 1 && volumeHeader->ExtHeaderOffset) {
         if ((UINT32)volume.size() < volumeHeader->ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER)) {
@@ -1618,12 +1618,12 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
                          extendedHeader->ExtHeaderSize, extendedHeader->ExtHeaderSize) + guidToUString(extendedHeader->FvName, false);
         name = guidToUString(extendedHeader->FvName); // Replace FFS GUID with volume GUID
     }
-    
+
     // Add text
     UString text;
     if (hasAppleCrc32)
         text += UString("AppleCRC32 ");
-    
+
     // Add tree item
     UINT8 subtype = Subtypes::UnknownVolume;
     if (!isUnknown) {
@@ -1637,7 +1637,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
             subtype = Subtypes::AppleMicrocodeVolume;
     }
     index = model->addItem(localOffset, Types::Volume, subtype, name, text, info, header, body, UByteArray(), Movable, parent);
-    
+
     // Set parsing data for created volume
     VOLUME_PARSING_DATA pdata = {};
     pdata.emptyByte = emptyByte;
@@ -1651,7 +1651,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     pdata.usedSpace = usedSpace;
     pdata.isWeakAligned = (volumeHeader->Revision > 1 && (volumeHeader->Attributes & EFI_FVB2_WEAK_ALIGNMENT));
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
-    
+
     // Show messages
     if (isUnknown)
         msg(usprintf("%s: unknown file system ", __FUNCTION__) + guidToUString(volumeHeader->FileSystemGuid), index);
@@ -1663,7 +1663,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         msg(usprintf("%s: unaligned volume", __FUNCTION__), index);
     if (msgUnknownRevision)
         msg(usprintf("%s: unknown volume revision %u", __FUNCTION__, volumeHeader->Revision), index);
-    
+
     return U_SUCCESS;
 }
 
@@ -1674,13 +1674,13 @@ bool FfsParser::intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHea
         ucodeHeader->DataSize > 0xFFFFFF) {
         return false;
     }
-    
+
     // Check TotalSize to be greater or equal than DataSize and less than 0x1000000
     if (ucodeHeader->TotalSize < ucodeHeader->DataSize ||
         ucodeHeader->TotalSize > 0xFFFFFF) {
         return false;
     }
-    
+
     // Check date to be sane
     // Check day to be in 0x01-0x09, 0x10-0x19, 0x20-0x29, 0x30-0x31
     if (ucodeHeader->DateDay < 0x01 ||
@@ -1714,7 +1714,7 @@ bool FfsParser::intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHea
     if (ucodeHeader->LoaderRevision != 1) {
         return false;
     }
-    
+
     return true;
 }
 
@@ -1783,10 +1783,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                                        UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize)
 {
     UINT32 dataSize = (UINT32)data.size();
-    
+
     if (dataSize < sizeof(UINT32))
         return U_STORES_NOT_FOUND;
-    
+
     UINT32 offset = localOffset;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         const UINT32* currentPos = (const UINT32*)(data.constData() + offset);
@@ -1796,17 +1796,17 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             if (restSize < sizeof(INTEL_MICROCODE_HEADER)) {
                 continue;
             }
-            
+
             // Check microcode header candidate
             const INTEL_MICROCODE_HEADER* ucodeHeader = (const INTEL_MICROCODE_HEADER*)currentPos;
             if (FALSE == intelMicrocodeHeaderValid(ucodeHeader)) {
                 continue;
             }
-            
+
             // Check size candidate
             if (ucodeHeader->TotalSize == 0)
                 continue;
-            
+
             // All checks passed, microcode found
             nextItemType = Types::IntelMicrocode;
             nextItemSize = ucodeHeader->TotalSize;
@@ -1831,7 +1831,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             if (volumeHeader->Revision != 1 && volumeHeader->Revision != 2) {
                 continue;
             }
-            
+
             // Calculate alternative volume size using its BlockMap
             nextItemAlternativeSize = 0;
 
@@ -1847,12 +1847,12 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                     // This volume is broken, but we can't use continue here because we need to continue the outer loop
                     goto continue_searching;
                 }
-                
+
                 nextItemAlternativeSize += entry->NumBlocks * entry->Length;
                 restSize -= sizeof(EFI_FV_BLOCK_MAP_ENTRY);
                 entry += 1;
             }
-            
+
             // All checks passed, volume found
             nextItemType = Types::Volume;
             nextItemSize = (UINT32)volumeHeader->FvLength;
@@ -1865,27 +1865,27 @@ continue_searching: {}
             // Check data size
             if (restSize < sizeof(BPDT_HEADER))
                 continue;
-            
+
             const BPDT_HEADER *bpdtHeader = (const BPDT_HEADER *)currentPos;
-                        
+
             // Check NumEntries to be sane
             if (bpdtHeader->NumEntries > 0x100)
                 continue;
-            
+
             // Check HeaderVersion to be 1
             if (bpdtHeader->HeaderVersion != BPDT_HEADER_VERSION_1) // Check only for IFWI 2.0 headers in raw areas
                 continue;
-            
+
             // Check RedundancyFlag to be 0 or 1
             if (bpdtHeader->RedundancyFlag != 0 && bpdtHeader->RedundancyFlag != 1) // Check only for IFWI 2.0 headers in raw areas
                 continue;
-            
+
             UINT32 ptBodySize = bpdtHeader->NumEntries * sizeof(BPDT_ENTRY);
             UINT32 ptSize = sizeof(BPDT_HEADER) + ptBodySize;
             // Check data size again
             if (restSize < ptSize)
                 continue;
-            
+
             UINT32 sizeCandidate = 0;
             // Parse partition table
             const BPDT_ENTRY* firstPtEntry = (const BPDT_ENTRY*)((const UINT8*)bpdtHeader + sizeof(BPDT_HEADER));
@@ -1900,13 +1900,13 @@ continue_searching: {}
                     sizeCandidate = ptEntry->Offset + ptEntry->Size;
                 }
             }
-            
+
             // Check size candidate
             if (sizeCandidate == 0 || sizeCandidate > restSize) {
                 msg(usprintf("%s: invalid BpdtStore size (sizeCandidate = %Xh, restSize = %Xh)", __FUNCTION__, sizeCandidate, restSize), index);
                 continue;
             }
-            
+
             // All checks passed, BPDT found
             nextItemType = Types::BpdtStore;
             nextItemSize = sizeCandidate;
@@ -1918,18 +1918,18 @@ continue_searching: {}
             // Check data size
             if (restSize < sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER))
                 continue;
-            
+
             const INSYDE_FLASH_DEVICE_MAP_HEADER *fdmHeader = (const INSYDE_FLASH_DEVICE_MAP_HEADER *)currentPos;
-            
+
             // A store can't be smaller than its header, a zero size would also find the same store again forever
             if (fdmHeader->Size < sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) || restSize < fdmHeader->Size)
                 continue;
-            
+
             if (fdmHeader->Revision > 4) {
                 msg(usprintf("%s: Insyde Flash Device Map candidate with unknown revision %u", __FUNCTION__, fdmHeader->Revision), index);
                 continue;
             }
-            
+
             // All checks passed, FDM found
             nextItemType = Types::InsydeFlashDeviceMapStore;
             nextItemSize = fdmHeader->Size;
@@ -1942,13 +1942,13 @@ continue_searching: {}
             // Check data size
             if (restSize < sizeof(DVAR_STORE_HEADER))
                 continue;
-            
+
             const DVAR_STORE_HEADER *dvarHeader = (const DVAR_STORE_HEADER *)currentPos;
             UINT32 storeSize = 0xFFFFFFFF - dvarHeader->StoreSizeC;
             // A store can't be smaller than its header, a zero size would also find the same store again forever
             if (storeSize < sizeof(DVAR_STORE_HEADER) || restSize < storeSize)
                 continue;
-            
+
             // All checks passed, DVAR store found
             nextItemType = Types::DellDvarStore;
             nextItemSize = storeSize;
@@ -1978,12 +1978,12 @@ continue_searching: {}
             break;
         }
     }
-    
+
     // No more stores found
     if (offset >= dataSize - sizeof(UINT32)) {
         return U_STORES_NOT_FOUND;
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -1992,11 +1992,11 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Add padding tree item
     UModelIndex paddingIndex = model->addItem(localOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(), UString(), UByteArray(), data, UByteArray(), Fixed, index);
     msg(usprintf("%s: non-UEFI data found in volume free space", __FUNCTION__), paddingIndex);
-    
+
     // Parse contents as raw area
     return parseRawArea(paddingIndex);
 }
@@ -2010,21 +2010,21 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
     if (!probe && nestedTooDeep(index)) {
         return U_SUCCESS;
     }
-    
+
     // Get volume header size and body
     UByteArray volumeBody = model->body(index);
     UINT32 volumeHeaderSize = model->headerSize(index);
-    
+
     // Parse NVRAM volume with a dedicated function
     if (model->subtype(index) == Subtypes::NvramVolume) {
         return nvramParser->parseNvramVolumeBody(index);
     }
-    
+
     // Parse Microcode volume with a dedicated function
     if (model->subtype(index) == Subtypes::AppleMicrocodeVolume) {
         return parseMicrocodeVolumeBody(index);
     }
-    
+
     // Get required values from parsing data
     UINT8 emptyByte = 0xFF;
     UINT8 ffsVersion = 2;
@@ -2038,20 +2038,20 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         usedSpace = pdata->usedSpace;
         revision = pdata->revision;
     }
-    
+
     // Check for unknown FFS version
     if (ffsVersion != 2 && ffsVersion != 3) {
         msg(usprintf("%s: unknown FFS version %d", __FUNCTION__, ffsVersion), index);
         return U_SUCCESS;
     }
-    
+
     // Search for and parse all files
     UINT32 volumeBodySize = (UINT32)volumeBody.size();
     UINT32 fileOffset = 0;
-    
+
     while (fileOffset < volumeBodySize) {
         UINT32 fileSize = getFileSize(volumeBody, fileOffset, ffsVersion, revision);
-        
+
         // Check that we are at the empty space
         UByteArray header = volumeBody.mid(fileOffset, (int)std::min(sizeof(EFI_FFS_FILE_HEADER), (size_t)volumeBodySize - fileOffset));
         if (isUniformByte(header, emptyByte)) { // Empty space
@@ -2065,7 +2065,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                     model->setText(index, model->text(index) + "UsedSpace ");
                 }
             }
-            
+
             // Check free space to be actually free
             UByteArray freeSpace = volumeBody.mid(fileOffset);
             if (!isUniformByte(freeSpace, emptyByte)) {
@@ -2078,23 +2078,23 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                         break; // Exit from parsing loop
                     }
                 }
-                
+
                 // Align found index to file alignment
                 // It must be possible because minimum 16 bytes of empty were found before
                 if (i != ALIGN8(i)) {
                     i = ALIGN8(i) - 8;
                 }
-                
+
                 // Add all bytes before as free space
                 if (i > 0) {
                     if (probe)
                         return U_STORES_NOT_FOUND;
                     UByteArray free = freeSpace.left(i);
-                    
+
                     // Add free space item
                     model->addItem(volumeHeaderSize + fileOffset, Types::FreeSpace, 0, UString("Volume free space"), UString(), UString(), UByteArray(), free, UByteArray(), Movable, index);
                 }
-                
+
                 // Parse non-UEFI data
                 parseVolumeNonUefiData(freeSpace.mid(i), volumeHeaderSize + fileOffset + i, index);
             }
@@ -2102,10 +2102,10 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 // Add free space item
                 model->addItem(volumeHeaderSize + fileOffset, Types::FreeSpace, 0, UString("Volume free space"), UString(), UString(), UByteArray(), freeSpace, UByteArray(), Movable, index);
             }
-            
+
             break; // Exit from parsing loop
         }
-        
+
         // A size that can't even hold a file header means there is no file here, so the rest is non-UEFI data
         if (fileSize < sizeof(EFI_FFS_FILE_HEADER)) {
             if (probe)
@@ -2114,7 +2114,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
             parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
             break; // Exit from parsing loop
         }
-        
+
         // We aren't at the end of empty space
         // Check that the remaining space can still have a file in it
         if (volumeBodySize - fileOffset < sizeof(EFI_FFS_FILE_HEADER) // Remaining space is smaller than the smallest possible file
@@ -2123,10 +2123,10 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 return U_STORES_NOT_FOUND;
             // Parse non-UEFI data
             parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
-            
+
             break; // Exit from parsing loop
         }
-        
+
         // Parse current file's header
         UModelIndex fileIndex;
         USTATUS result = parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex);
@@ -2141,27 +2141,27 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                                            volumeBody.mid(fileOffset, fileSize), UByteArray(), Fixed, index);
             }
         }
-        
+
         // Move to next file
         fileOffset += fileSize;
-        
+
         if (!probe) {
             // Check for alignment bytes after the current file
             // Files must be aligned to 8 bytes boundary inside the FFS volume
             // The alignment byte should be equal to 0xFF (erasePolarity = 1) or 0x00 (erasePolarity = 0)
             UINT32 numAlignmentBytes = ALIGN8(fileOffset) - fileOffset;
-            
+
             // We might be at the very end of the volume, need a check for it
             if (volumeBodySize < fileOffset + numAlignmentBytes) {
                 numAlignmentBytes = volumeBodySize - fileOffset;
             }
-            
+
             if (numAlignmentBytes > 0) {
                 UByteArray alignmentBytes = volumeBody.mid(fileOffset, numAlignmentBytes);
                 // Check alignment bytes to be sane
                 if (!isUniformByte(alignmentBytes, emptyByte)) {
                     msg(usprintf("%s: unexpected bytes found in file alignment area, should all be %s", __FUNCTION__, emptyByte ? "0xFF" : "0x00"), fileIndex);
-                    
+
                     // Add unexpected alignment bytes to tree item info
                     UString info;
                     for (UINT8 i = 0; i < numAlignmentBytes; i++) {
@@ -2169,43 +2169,43 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                     }
                     model->addInfo(fileIndex, UString("\nAlignment bytes: ") + info);
                 }
-                
+
                 // Store alignment bytes for upholding parsing pre/post-conditions (aka "every byte is accounted for")
                 model->setAlignmentBytes(fileIndex, alignmentBytes);
             }
         }
-        
+
         // Adjust fileOffset
         fileOffset = ALIGN8(fileOffset);
     }
-    
+
     // Check for duplicate GUIDs: report a file once if an earlier file that isn't a pad file has its GUID.
     // The GUIDs seen so far are kept in a set, as comparing every pair of files is quadratic, and
     // a volume can hold thousands of small files
     std::set<EFI_GUID, OperatorLessForGuids> seenGuids;
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = index.model()->index(i, 0, index);
-        
+
         // Skip non-file entries
         if (model->type(current) != Types::File) {
             continue;
         }
-        
+
         EFI_GUID guid = readUnaligned((const EFI_GUID*)model->header(current).constData());
         if (seenGuids.count(guid) > 0) {
             msg(usprintf("%s: file with duplicate GUID ", __FUNCTION__) + guidToUString(guid), current);
         }
-        
+
         // Pad files usually share one GUID, so they are checked against earlier files, but not remembered
         if (model->subtype(current) != EFI_FV_FILETYPE_PAD) {
             seenGuids.insert(guid);
         }
     }
-    
+
     // Parse bodies
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = index.model()->index(i, 0, index);
-        
+
         switch (model->type(current)) {
             case Types::File:
                 parseFileBody(current);
@@ -2218,7 +2218,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 return U_UNKNOWN_ITEM_TYPE;
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -2227,9 +2227,9 @@ UINT32 FfsParser::getFileSize(const UByteArray & volume, const UINT32 fileOffset
     if ((UINT32)volume.size() < fileOffset + sizeof(EFI_FFS_FILE_HEADER)) {
         return 0;
     }
-    
+
     const EFI_FFS_FILE_HEADER* fileHeader = (const EFI_FFS_FILE_HEADER*)(volume.constData() + fileOffset);
-    
+
     if (ffsVersion == 2) {
         UINT32 size = uint24ToUint32(fileHeader->Size);
         // Special case of Lenovo large file insize FFSv2 Rev2 volume
@@ -2237,11 +2237,11 @@ UINT32 FfsParser::getFileSize(const UByteArray & volume, const UINT32 fileOffset
             if ((UINT32)volume.size() < fileOffset + sizeof(EFI_FFS_FILE_HEADER2_LENOVO)) {
                 return 0;
             }
-            
+
             const EFI_FFS_FILE_HEADER2_LENOVO* fileHeader2Lenovo = (const EFI_FFS_FILE_HEADER2_LENOVO*)(volume.constData() + fileOffset);
             return (UINT32)fileHeader2Lenovo->ExtendedSize;
         }
-        
+
         return size;
     }
     else if (ffsVersion == 3) {
@@ -2249,14 +2249,14 @@ UINT32 FfsParser::getFileSize(const UByteArray & volume, const UINT32 fileOffset
             if ((UINT32)volume.size() < fileOffset + sizeof(EFI_FFS_FILE_HEADER2)) {
                 return 0;
             }
-            
+
             const EFI_FFS_FILE_HEADER2* fileHeader2 = (const EFI_FFS_FILE_HEADER2*)(volume.constData() + fileOffset);
             return (UINT32)fileHeader2->ExtendedSize;
         }
-        
+
         return uint24ToUint32(fileHeader->Size);
     }
-    
+
     return 0;
 }
 
@@ -2269,7 +2269,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     if ((UINT32)file.size() < sizeof(EFI_FFS_FILE_HEADER)) {
         return U_INVALID_FILE;
     }
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     bool isWeakAligned = false;
@@ -2284,7 +2284,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
         volumeRevision = pdata->revision;
         isWeakAligned = pdata->isWeakAligned;
     }
-    
+
     // Get file header
     UByteArray header = file.left(sizeof(EFI_FFS_FILE_HEADER));
     EFI_FFS_FILE_HEADER* tempFileHeader = (EFI_FFS_FILE_HEADER*)header.data();
@@ -2301,32 +2301,32 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
         }
     }
     const EFI_FFS_FILE_HEADER* fileHeader = (const EFI_FFS_FILE_HEADER*)header.constData();
-    
+
     // Check file alignment
     bool msgUnalignedFile = false;
     UINT8 alignmentPower = ffsAlignmentTable[(fileHeader->Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
     if (volumeRevision > 1 && (fileHeader->Attributes & FFS_ATTRIB_DATA_ALIGNMENT2)) {
         alignmentPower = ffsAlignment2Table[(fileHeader->Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
     }
-    
+
     UINT32 alignment = (UINT32)(1UL << alignmentPower);
     if ((localOffset + header.size()) % alignment) {
         msgUnalignedFile = true;
     }
-    
+
     // Check file alignment against volume alignment
     bool msgFileAlignmentIsGreaterThanVolumeAlignment = false;
     if (!isWeakAligned && volumeAlignment < alignment) {
         msgFileAlignmentIsGreaterThanVolumeAlignment = true;
     }
-    
+
     // Get file body
     UByteArray body;
     // Zero-body-sized files are OK per UEFI PI spec
     if (file.size() > header.size()) {
         body = file.mid(header.size());
     }
-    
+
     // Check for file tail presence
     UByteArray tail;
     bool msgInvalidTailValue = false;
@@ -2341,20 +2341,20 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
             UINT16 tailValue = readUnaligned((const UINT16*)body.right(sizeof(UINT16)).constData());
             if (fileHeader->IntegrityCheck.TailReference != (UINT16)~tailValue)
                 msgInvalidTailValue = true;
-            
+
             // Get tail and remove it from file body
             tail = body.right(sizeof(UINT16));
             body = body.left(body.size() - sizeof(UINT16));
         }
     }
-    
+
     // Check header checksum
     UINT8 calculatedHeader = 0x100 - (calculateSum8((const UINT8*)header.constData(), (UINT32)header.size()) - fileHeader->IntegrityCheck.Checksum.Header - fileHeader->IntegrityCheck.Checksum.File - fileHeader->State);
     bool msgInvalidHeaderChecksum = false;
     if (fileHeader->IntegrityCheck.Checksum.Header != calculatedHeader) {
         msgInvalidHeaderChecksum = true;
     }
-    
+
     // Check data checksum
     // Data checksum must be calculated
     bool msgInvalidDataChecksum = false;
@@ -2371,17 +2371,17 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     else {
         calculatedData = FFS_FIXED_CHECKSUM2;
     }
-    
+
     if (body.size() > 0 && fileHeader->IntegrityCheck.Checksum.File != calculatedData) {
         msgInvalidDataChecksum = true;
     }
-    
+
     // Check file type
     bool msgUnknownType = false;
     if (fileHeader->Type > EFI_FV_FILETYPE_MM_CORE_STANDALONE && fileHeader->Type != EFI_FV_FILETYPE_PAD) {
         msgUnknownType = true;
     };
-    
+
     // Get info
     UString name;
     if (fileHeader->Type != EFI_FV_FILETYPE_PAD) {
@@ -2389,7 +2389,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     } else {
         name = UString("Padding file");
     }
-    
+
     UString info = UString("File GUID: ") + guidToUString(fileHeader->Name, false) +
     usprintf("\nType: %02Xh\nAttributes: %02Xh\nState: %02Xh",
              fileHeader->Type,
@@ -2397,7 +2397,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
              fileHeader->State) +
     usprintf("\nHeader checksum: %02Xh", fileHeader->IntegrityCheck.Checksum.Header) + (msgInvalidHeaderChecksum ? usprintf(", invalid, should be %02Xh", calculatedHeader) : UString(", valid")) +
     usprintf("\nData checksum: %02Xh", fileHeader->IntegrityCheck.Checksum.File) + (msgInvalidDataChecksum ? usprintf(", invalid, should be %02Xh", calculatedData) : UString(", valid"));
-    
+
     UString text;
     bool isVtf = false;
     bool isDxeCore = false;
@@ -2416,29 +2416,29 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
         // This information may be used to determine DXE volume offset for old AMI or post-IBB protected ranges
         isDxeCore = true;
     }
-    
+
     // Construct fixed state
     ItemFixedState fixed = (ItemFixedState)((fileHeader->Attributes & FFS_ATTRIB_FIXED) != 0);
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::File, fileHeader->Type, name, text, info, header, body, tail, fixed, parent);
-    
+
     // Set parsing data for created file
     FILE_PARSING_DATA pdata = {};
     pdata.emptyByte = (fileHeader->State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
     pdata.guid = fileHeader->Name;
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
-    
+
     // Override lastVtf index, if needed
     if (isVtf) {
         lastVtf = index;
     }
-    
+
     // Override first DXE core index, if needed
     if (isDxeCore && !dxeCore.isValid()) {
         dxeCore = index;
     }
-    
+
     // Show messages
     if (msgUnalignedFile)
         msg(usprintf("%s: unaligned file", __FUNCTION__), index);
@@ -2457,7 +2457,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
         msg(usprintf("%s: tailed file too small", __FUNCTION__), index);
     if(msgDataChecksumForEmptyFile)
         msg(usprintf("%s: data checksum attribute set for empty file", __FUNCTION__), index);
-    
+
     return U_SUCCESS;
 }
 
@@ -2467,7 +2467,7 @@ UINT32 FfsParser::getSectionSize(const UByteArray & file, const UINT32 sectionOf
         return 0;
     }
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(file.constData() + sectionOffset);
-    
+
     if (ffsVersion == 2) {
         return uint24ToUint32(sectionHeader->Size);
     }
@@ -2480,10 +2480,10 @@ UINT32 FfsParser::getSectionSize(const UByteArray & file, const UINT32 sectionOf
             const EFI_COMMON_SECTION_HEADER2* sectionHeader2 = (const EFI_COMMON_SECTION_HEADER2*)(file.constData() + sectionOffset);
             return sectionHeader2->ExtendedSize;
         }
-        
+
         return size;
     }
-    
+
     return 0;
 }
 
@@ -2492,19 +2492,19 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Do not parse non-file bodies
     if (model->type(index) != Types::File)
         return U_SUCCESS;
-    
+
     // Parse padding file body
     if (model->subtype(index) == EFI_FV_FILETYPE_PAD)
         return parsePadFileBody(index);
-    
+
     // Parse raw files as raw areas
     if (model->subtype(index) == EFI_FV_FILETYPE_RAW || model->subtype(index) == EFI_FV_FILETYPE_ALL) {
         UByteArray fileGuid = UByteArray(model->header(index).constData(), sizeof(EFI_GUID));
-        
+
         // Parse NVAR store
         if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID) {
             model->setText(index, UString("NVAR store"));
@@ -2545,12 +2545,12 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             // No need to parse further
             return U_SUCCESS;
         }
-        
+
         if (parseSections(model->body(index), index, true) != U_SUCCESS) {
             return parseRawArea(index);
         }
     }
-    
+
     // Parse sections
     return parseSections(model->body(index), index);
 }
@@ -2560,9 +2560,9 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     UByteArray body = model->body(index);
-    
+
     // Check if all bytes of the file are empty
     // Obtain required information from parent file
     UINT8 emptyByte = 0xFF;
@@ -2572,11 +2572,11 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
         const FILE_PARSING_DATA* pdata = (const FILE_PARSING_DATA*)data.constData();
         emptyByte = pdata->emptyByte;
     }
-    
+
     // Check if the whole padding file is empty
     if (isUniformByte(body, emptyByte))
         return U_SUCCESS;
-    
+
     // Search for the first non-empty byte
     UINT32 nonEmptyByteOffset;
     UINT32 size = (UINT32)body.size();
@@ -2585,52 +2585,52 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
         if (*current++ != emptyByte)
             break;
     }
-    
+
     // Add all bytes before as free space...
     UINT32 headerSize = model->headerSize(index);
     if (nonEmptyByteOffset >= 8) {
         // Align free space to 8 bytes boundary
         if (nonEmptyByteOffset != ALIGN8(nonEmptyByteOffset))
             nonEmptyByteOffset = ALIGN8(nonEmptyByteOffset) - 8;
-        
+
         UByteArray free = body.left(nonEmptyByteOffset);
-        
+
         // Add tree item
         model->addItem(headerSize, Types::FreeSpace, 0, UString("Free space"), UString(), UString(), UByteArray(), free, UByteArray(), Movable, index);
     }
     else {
         nonEmptyByteOffset = 0;
     }
-    
+
     // ... and all bytes after as a padding
     UByteArray padding = body.mid(nonEmptyByteOffset);
-    
+
     // Check for that data to be recovery startup AP data for x86
     // https://github.com/tianocore/edk2/blob/stable/202011/BaseTools/Source/C/GenFv/GenFvInternalLib.c#L106
     if (padding.left(RECOVERY_STARTUP_AP_DATA_X86_SIZE) == RECOVERY_STARTUP_AP_DATA_X86_128K) {
         // Add tree item
         (void)model->addItem(headerSize + nonEmptyByteOffset, Types::StartupApDataEntry, Subtypes::x86128kStartupApDataEntry, UString("Startup AP data"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
-        
+
         // Rename the file
         model->setName(index, UString("Startup AP data padding file"));
-        
+
         // Do not parse contents
         return U_SUCCESS;
     }
     else { // Not a data array
         // Add tree item
         UModelIndex dataIndex = model->addItem(headerSize + nonEmptyByteOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
-        
+
         // Show message
         msg(usprintf("%s: non-UEFI data found in padding file", __FUNCTION__), dataIndex);
-        
+
         // Rename the file
         model->setName(index, UString("Non-empty padding file"));
-        
+
         // Do not parse contents
         return U_SUCCESS;
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -2641,13 +2641,13 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
         return U_INVALID_PARAMETER;
     if (!probe && nestedTooDeep(index))
         return U_SUCCESS;
-    
+
     // Search for and parse all sections
     UINT32 fileBodySize = (UINT32)sections.size();
     UINT32 fileHeaderSize = model->headerSize(index);
     UINT32 sectionOffset = 0;
     USTATUS result = U_SUCCESS;
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
@@ -2656,13 +2656,13 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         ffsVersion = pdata->ffsVersion;
     }
-    
+
     // Iterate over sections
     UINT32 sectionSize = 0;
     while (sectionOffset < fileBodySize) {
         // Get section size
         sectionSize = getSectionSize(sections, sectionOffset, ffsVersion);
-        
+
         // Check section size to be sane
         if (sectionSize < sizeof(EFI_COMMON_SECTION_HEADER)
             || sectionSize > (fileBodySize - sectionOffset)) {
@@ -2673,10 +2673,10 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
 
                 // Add tree item
                 UModelIndex dataIndex = model->addItem(fileHeaderSize + sectionOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
-                
+
                 // Show message
                 msg(usprintf("%s: non-UEFI data found in sections area", __FUNCTION__), dataIndex);
-                
+
                 // Exit from parsing loop
                 break;
             }
@@ -2685,7 +2685,7 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                 return U_INVALID_SECTION;
             }
         }
-        
+
         // Parse section header
         UModelIndex sectionIndex;
         result = parseSectionHeader(sections.mid(sectionOffset, sectionSize), fileHeaderSize + sectionOffset, index, sectionIndex, probe);
@@ -2702,27 +2702,27 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                                               UByteArray(), Fixed, index);
             }
         }
-        
+
         // Move to next section
         sectionOffset += sectionSize;
-    
+
         if (!probe) {
             // Check for alignment bytes after the current section
             // Sections must be aligned to 4 bytes boundary inside the FFS file
             // The alignment byte should be equal to 0x00 regardless of erasePolarity
             UINT32 numAlignmentBytes = ALIGN4(sectionOffset) - sectionOffset;
-            
+
             // We might be at the very end of the file, need a check for it
             if (fileBodySize < sectionOffset + numAlignmentBytes) {
                 numAlignmentBytes = fileBodySize - sectionOffset;
             }
-            
+
             if (numAlignmentBytes > 0) {
                 UByteArray alignmentBytes = sections.mid(sectionOffset, numAlignmentBytes);
                 // Check alignment bytes to be sane
                 if (!isUniformByte(alignmentBytes, 0x00)) {
                     msg(usprintf("%s: unexpected bytes found in section alignment area, should all be 0x00", __FUNCTION__), sectionIndex);
-                    
+
                     // Add unexpected alignment bytes to tree item info
                     UString info;
                     for (UINT8 i = 0; i < numAlignmentBytes; i++) {
@@ -2730,16 +2730,16 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                     }
                     model->addInfo(sectionIndex, UString("\nAlignment bytes: ") + info);
                 }
-                
+
                 // Store alignment bytes for upholding parsing pre/post-conditions (aka "every byte is accounted for")
                 model->setAlignmentBytes(sectionIndex, alignmentBytes);
             }
         }
-        
+
         // Adjust sectionOffset
         sectionOffset = ALIGN4(sectionOffset);
     }
-    
+
 #if 0 // Do not enable this in production for now, as it needs further investigation.
     // The PI spec requires sections to be aligned by 4 byte boundary with bytes that are all exactly zeroes
     // Some images interpret "must be aligned by 4" as "every section needs to be padded for sectionSize to be divisible by 4".
@@ -2759,11 +2759,11 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
         }
     }
 #endif
-    
+
     // Parse bodies, will be skipped if probing
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = index.model()->index(i, 0, index);
-        
+
         switch (model->type(current)) {
             case Types::Section:
                 parseSectionBody(current);
@@ -2775,7 +2775,7 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                 return U_UNKNOWN_ITEM_TYPE;
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -2785,7 +2785,7 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
     if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER)) {
         return U_INVALID_SECTION;
     }
-    
+
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     switch (sectionHeader->Type) {
         // Special
@@ -2822,7 +2822,7 @@ USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UI
     if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER)) {
         return U_INVALID_SECTION;
     }
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
@@ -2831,31 +2831,31 @@ USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UI
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         ffsVersion = pdata->ffsVersion;
     }
-    
+
     // Obtain header fields
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED)
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER2);
     UINT8 type = sectionHeader->Type;
-    
+
     // Check sanity again
     if ((UINT32)section.size() < headerSize) {
         return U_INVALID_SECTION;
     }
-    
+
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
-    
+
     // Get info
     UString name = sectionTypeToUString(type) + UString(" section");
     UString info = usprintf("Type: %02Xh", type);
-    
+
     // Add tree item
     if (!probe) {
         index = model->addItem(localOffset, Types::Section, type, name, UString(), info, header, body, UByteArray(), Movable, parent);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -2864,7 +2864,7 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
     // Check sanity
     if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
         return U_INVALID_SECTION;
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
@@ -2873,14 +2873,14 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         ffsVersion = pdata->ffsVersion;
     }
-    
+
     // Obtain header fields
     UINT32 headerSize;
     UINT8 compressionType;
     UINT32 uncompressedLength;
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-    
+
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
         const EFI_COMPRESSION_SECTION* compressedSectionHeader = (const EFI_COMPRESSION_SECTION*)(section2Header + 1);
         if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_COMPRESSION_SECTION))
@@ -2895,33 +2895,33 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
         compressionType = compressedSectionHeader->CompressionType;
         uncompressedLength = compressedSectionHeader->UncompressedLength;
     }
-    
+
     // Check sanity again
     if ((UINT32)section.size() < headerSize) {
         return U_INVALID_SECTION;
     }
-    
+
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
-    
+
     // Get info
     UString name = sectionTypeToUString(sectionHeader->Type) + UString(" section");
     UString info = usprintf("Type: %02Xh\nCompression type: %02Xh\nDecompressed size: %Xh (%u)",
                             sectionHeader->Type,
                             compressionType,
                             uncompressedLength, uncompressedLength);
-    
+
     // Add tree item
     if (!probe) {
         index = model->addItem(localOffset, Types::Section, sectionHeader->Type, name, UString(), info, header, body, UByteArray(), Movable, parent);
-        
+
         // Set section parsing data
         COMPRESSED_SECTION_PARSING_DATA pdata = {};
         pdata.compressionType = compressionType;
         pdata.uncompressedSize = uncompressedLength;
         model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -2930,7 +2930,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     // Check sanity
     if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
         return U_INVALID_SECTION;
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
@@ -2939,7 +2939,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         ffsVersion = pdata->ffsVersion;
     }
-    
+
     // Obtain header fields
     UINT32 headerSize;
     EFI_GUID guid;
@@ -2947,7 +2947,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     UINT16 attributes;
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-    
+
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
         const EFI_GUID_DEFINED_SECTION* guidDefinedSectionHeader = (const EFI_GUID_DEFINED_SECTION*)(section2Header + 1);
         if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_GUID_DEFINED_SECTION))
@@ -2970,7 +2970,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     // Check sanity again
     if ((UINT32)section.size() < headerSize || section.size() < dataOffset)
         return U_INVALID_SECTION;
-    
+
     // Check for special GUIDed sections
     UString additionalInfo;
     UByteArray baGuid((const char*)&guid, sizeof(EFI_GUID));
@@ -2987,10 +2987,10 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         if ((attributes & EFI_GUIDED_SECTION_AUTH_STATUS_VALID) == 0) { // Check that AuthStatusValid attribute is set on compressed GUIDed sections
             msgNoAuthStatusAttribute = true;
         }
-        
+
         if ((UINT32)section.size() < headerSize + sizeof(UINT32))
             return U_INVALID_SECTION;
-        
+
         UINT32 crc = readUnaligned((const UINT32*)(section.constData() + headerSize));
         additionalInfo += UString("\nChecksum type: CRC32");
         // Calculate CRC32 of section data
@@ -3049,11 +3049,11 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         if ((attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == 0) { // Check that ProcessingRequired attribute is set on signed GUIDed sections
             msgNoProcessingRequiredAttributeSigned = true;
         }
-        
+
         // Get certificate type and length
         if ((UINT32)section.size() < headerSize + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256))
             return U_INVALID_SECTION;
-        
+
         // Adjust dataOffset
         dataOffset += sizeof(EFI_CERT_BLOCK_RSA2048_SHA256);
         additionalInfo += UString("\nCertificate type: RSA2048/SHA256");
@@ -3063,26 +3063,26 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         if ((attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == 0) { // Check that ProcessingRequired attribute is set on signed GUIDed sections
             msgNoProcessingRequiredAttributeSigned = true;
         }
-        
+
         // Get certificate type and length
         if ((UINT32)section.size() < headerSize + sizeof(WIN_CERTIFICATE))
             return U_INVALID_SECTION;
-        
+
         const WIN_CERTIFICATE* winCertificate = (const WIN_CERTIFICATE*)(section.constData() + headerSize);
         UINT32 certLength = winCertificate->Length;
         UINT16 certType = winCertificate->CertificateType;
-        
+
         // Adjust dataOffset
         dataOffset += certLength;
-        
+
         // Check section size once again
         if ((UINT32)section.size() < dataOffset)
             return U_INVALID_SECTION;
-        
+
         // Check certificate type
         if (certType == WIN_CERT_TYPE_EFI_GUID) {
             additionalInfo += UString("\nCertificate type: UEFI");
-            
+
             // Sanity check
             if ((UINT32)section.size() < headerSize + sizeof(WIN_CERTIFICATE_UEFI_GUID))
                 return U_INVALID_SECTION;
@@ -3090,7 +3090,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
             // Get certificate GUID
             const WIN_CERTIFICATE_UEFI_GUID* winCertificateUefiGuid = (const WIN_CERTIFICATE_UEFI_GUID*)(section.constData() + headerSize);
             UByteArray certTypeGuid((const char*)&winCertificateUefiGuid->CertType, sizeof(EFI_GUID));
-            
+
             if (certTypeGuid == EFI_CERT_TYPE_RSA2048_SHA256_GUID) {
                 additionalInfo += UString("\nCertificate subtype: RSA2048/SHA256");
             }
@@ -3109,29 +3109,29 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     else if ((attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == EFI_GUIDED_SECTION_PROCESSING_REQUIRED) {
         msgProcessingRequiredAttributeOnUnknownGuidedSection = true;
     }
-    
+
     UByteArray header = section.left(dataOffset);
     UByteArray body = section.mid(dataOffset);
-    
+
     // Get info
     UString name = guidToUString(guid);
     UString info = UString("Section GUID: ") + guidToUString(guid, false) +
     usprintf("\nType: %02Xh\nAttributes: %04Xh",
              sectionHeader->Type,
              attributes);
-    
+
     // Append additional info
     info += additionalInfo;
-    
+
     // Add tree item
     if (!probe) {
         index = model->addItem(localOffset, Types::Section, sectionHeader->Type, name, UString(), info, header, body, UByteArray(), Movable, parent);
-        
+
         // Set parsing data
         GUIDED_SECTION_PARSING_DATA pdata = {};
         pdata.guid = guid;
         model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
-        
+
         // Show messages
         if (msgSignedSectionFound)
             msg(usprintf("%s: GUIDed section signature may become invalid after modification", __FUNCTION__), index);
@@ -3152,7 +3152,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         if (msgInvalidCompressedSize)
             msg(usprintf("%s: AMD Zlib-compressed section with invalid compressed size", __FUNCTION__), index);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -3161,7 +3161,7 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
     // Check sanity
     if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_FREEFORM_SUBTYPE_GUID_SECTION))
         return U_INVALID_SECTION;
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
@@ -3170,14 +3170,14 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         ffsVersion = pdata->ffsVersion;
     }
-    
+
     // Obtain header fields
     UINT32 headerSize;
     EFI_GUID guid;
     UINT8 type;
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-    
+
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
         const EFI_FREEFORM_SUBTYPE_GUID_SECTION* fsgSectionHeader = (const EFI_FREEFORM_SUBTYPE_GUID_SECTION*)(section2Header + 1);
         if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_FREEFORM_SUBTYPE_GUID_SECTION))
@@ -3192,31 +3192,31 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
         guid = fsgSectionHeader->SubTypeGuid;
         type = sectionHeader->Type;
     }
-    
+
     // Check sanity again
     if ((UINT32)section.size() < headerSize)
         return U_INVALID_SECTION;
-    
+
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
-    
+
     // Get info
     UString name = sectionTypeToUString(type) + (" section");
     UString info = usprintf("Type: %02Xh\nSubtype GUID: ", type) + guidToUString(guid, false);
-    
+
     // Add tree item
     if (!probe) {
         index = model->addItem(localOffset, Types::Section, type, name, UString(), info, header, body, UByteArray(), Movable, parent);
-        
+
         // Set parsing data
         FREEFORM_GUIDED_SECTION_PARSING_DATA pdata = {};
         pdata.guid = guid;
         model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
-        
+
         // Rename section
         model->setName(index, guidToUString(guid));
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -3225,7 +3225,7 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
     // Check sanity
     if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
         return U_INVALID_SECTION;
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
@@ -3234,14 +3234,14 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         ffsVersion = pdata->ffsVersion;
     }
-    
+
     // Obtain header fields
     UINT32 headerSize;
     UINT16 buildNumber;
     UINT8 type;
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-    
+
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
         const EFI_VERSION_SECTION* versionHeader = (const EFI_VERSION_SECTION*)(section2Header + 1);
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_VERSION_SECTION);
@@ -3254,25 +3254,25 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
         buildNumber = versionHeader->BuildNumber;
         type = sectionHeader->Type;
     }
-    
+
     // Check sanity again
     if ((UINT32)section.size() < headerSize)
         return U_INVALID_SECTION;
-    
+
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
-    
+
     // Get info
     UString name = sectionTypeToUString(type) + (" section");
     UString info = usprintf("Type: %02Xh\nBuild number: %u",
                             type,
                             buildNumber);
-    
+
     // Add tree item
     if (!probe) {
         index = model->addItem(localOffset, Types::Section, type, name, UString(), info, header, body, UByteArray(), Movable, parent);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -3281,7 +3281,7 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
     // Check sanity
     if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
         return U_INVALID_SECTION;
-    
+
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
@@ -3290,14 +3290,14 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
         const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
         ffsVersion = pdata->ffsVersion;
     }
-    
+
     // Obtain header fields
     UINT32 headerSize;
     UINT32 postCode;
     UINT8 type;
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-    
+
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
         const POSTCODE_SECTION* postcodeHeader = (const POSTCODE_SECTION*)(section2Header + 1);
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(POSTCODE_SECTION);
@@ -3310,25 +3310,25 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
         postCode = postcodeHeader->Postcode;
         type = sectionHeader->Type;
     }
-    
+
     // Check sanity again
     if ((UINT32)section.size() < headerSize)
         return U_INVALID_SECTION;
-    
+
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
-    
+
     // Get info
     UString name = sectionTypeToUString(type) + (" section");
     UString info = usprintf("Type: %02Xh\nPostcode: %Xh",
                             type,
                             postCode);
-    
+
     // Add tree item
     if (!probe) {
         index = model->addItem(localOffset, Types::Section, sectionHeader->Type, name, UString(), info, header, body, UByteArray(), Movable, parent);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -3340,9 +3340,9 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
     UByteArray header = model->header(index);
     if ((UINT32)header.size() < sizeof(EFI_COMMON_SECTION_HEADER))
         return U_INVALID_SECTION;
-    
+
     const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(header.constData());
-    
+
     switch (sectionHeader->Type) {
         // Encapsulation
         case EFI_SECTION_COMPRESSION:           return parseCompressedSectionBody(index);
@@ -3374,7 +3374,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Obtain required information from parsing data
     UINT8 compressionType = EFI_NOT_COMPRESSED;
     UINT32 uncompressedSize = model->bodySize(index);
@@ -3384,7 +3384,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
         compressionType = readUnaligned(pdata).compressionType;
         uncompressedSize = readUnaligned(pdata).uncompressedSize;
     }
-    
+
     // Decompress section
     UINT8 algorithm = COMPRESSION_ALGORITHM_NONE;
     UINT32 dictionarySize = 0;
@@ -3395,7 +3395,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
         msg(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
         return U_SUCCESS;
     }
-    
+
     // Check reported uncompressed size
     if (uncompressedSize != (UINT32)decompressed.size()) {
         msg(usprintf("%s: decompressed size stored in header %Xh (%u) differs from actual %Xh (%u)",
@@ -3405,7 +3405,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
             index);
         model->addInfo(index, usprintf("\nActual decompressed size: %Xh (%u)", (UINT32)decompressed.size(), (UINT32)decompressed.size()));
     }
-    
+
     // Check for undecided compression algorithm, this is a special case
     if (algorithm == COMPRESSION_ALGORITHM_UNDECIDED) {
         // Try preparse of sections decompressed with Tiano algorithm
@@ -3421,13 +3421,13 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
             msg(usprintf("%s: can't guess the correct decompression algorithm, both preparse steps are failed", __FUNCTION__), index);
         }
     }
-    
+
     // Add info
     model->addInfo(index, UString("\nCompression algorithm: ") + compressionTypeToUString(algorithm));
     if (algorithm == COMPRESSION_ALGORITHM_LZMA || algorithm == COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY) {
         model->addInfo(index, usprintf("\nLZMA dictionary size: %Xh", dictionarySize));
     }
-    
+
     // Set compression data, an item without uncompressed data can't be a compression boundary
     if (algorithm != COMPRESSION_ALGORITHM_NONE && decompressed.isEmpty()) {
         msg(usprintf("%s: decompressed data is empty", __FUNCTION__), index);
@@ -3436,7 +3436,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
         model->setUncompressedData(index, decompressed);
         model->setCompressed(index, true);
     }
-    
+
     // Set parsing data
     COMPRESSED_SECTION_PARSING_DATA pdata = {};
     pdata.algorithm = algorithm;
@@ -3444,7 +3444,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
     pdata.compressionType = compressionType;
     pdata.uncompressedSize = uncompressedSize;
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
-    
+
     // Parse decompressed data
     return parseSections(decompressed, index);
 }
@@ -3454,7 +3454,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Obtain required information from parsing data
     EFI_GUID guid = { 0, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0 }};
     if (model->hasEmptyParsingData(index) == false) {
@@ -3462,7 +3462,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         const GUIDED_SECTION_PARSING_DATA* pdata = (const GUIDED_SECTION_PARSING_DATA*)data.constData();
         guid = readUnaligned(pdata).guid;
     }
-    
+
     // Check if section requires processing
     UByteArray processed = model->body(index);
     UByteArray efiDecompressed;
@@ -3478,7 +3478,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
             msg(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
-        
+
         // Check for undecided compression algorithm, this is a special case
         if (algorithm == COMPRESSION_ALGORITHM_UNDECIDED) {
             // Try preparse of sections decompressed with Tiano algorithm
@@ -3495,7 +3495,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
                 parseCurrentSection = false;
             }
         }
-        
+
         info = UString("\nCompression algorithm: ") + compressionTypeToUString(algorithm)
             + usprintf("\nDecompressed size: %Xh (%u)", (UINT32)processed.size(), (UINT32)processed.size());
     }
@@ -3508,7 +3508,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
             msg(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
-        
+
         if (algorithm == COMPRESSION_ALGORITHM_LZMA) {
             info = UString("\nCompression algorithm: LZMA")
                 + usprintf("\nDecompressed size: %Xh (%u)", (UINT32)processed.size(), (UINT32)processed.size())
@@ -3526,7 +3526,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
             msg(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
-        
+
         if (algorithm == COMPRESSION_ALGORITHM_LZMAF86) {
             info = UString("\nCompression algorithm: LZMAF86")
                 + usprintf("\nDecompressed size: %Xh (%u)", (UINT32)processed.size(), (UINT32)processed.size())
@@ -3574,15 +3574,15 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         info = UString("\nCompression algorithm: Brotli")
             + usprintf("\nDecompressed size: %Xh (%u)", (UINT32)processed.size(), (UINT32)processed.size());
     }
-    
+
     // Add info
     model->addInfo(index, info);
-    
+
     // Set parsing data
     GUIDED_SECTION_PARSING_DATA pdata = {};
     pdata.dictionarySize = dictionarySize;
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
-    
+
     // Set compression data, an item without uncompressed data can't be a compression boundary
     if (algorithm != COMPRESSION_ALGORITHM_NONE && processed.isEmpty()) {
         msg(usprintf("%s: decompressed data is empty", __FUNCTION__), index);
@@ -3591,12 +3591,12 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         model->setUncompressedData(index, processed);
         model->setCompressed(index, true);
     }
-    
+
     if (!parseCurrentSection) {
         msg(usprintf("%s: GUID defined section can not be processed", __FUNCTION__), index);
         return U_SUCCESS;
     }
-    
+
     return parseSections(processed, index, false);
 }
 
@@ -3605,11 +3605,11 @@ USTATUS FfsParser::parseVersionSectionBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Add info
     UByteArray body = model->body(index);
     model->addInfo(index, UString("\nVersion string: ") + uFromUcs2(body.constData(), body.size()));
-    
+
     return U_SUCCESS;
 }
 
@@ -3618,19 +3618,19 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     UByteArray body = model->body(index);
     UString parsed;
-    
+
     // Check data to be present
     if (body.size() < 2) { // 2 is a minimal sane value, i.e TRUE + END
         msg(usprintf("%s: DEPEX section too short", __FUNCTION__), index);
         return U_DEPEX_PARSE_FAILED;
     }
-    
+
     const EFI_GUID * guid;
     const UINT8* current = (const UINT8*)body.constData();
-    
+
     // Special cases of first opcode
     switch (*current) {
         case EFI_DEP_BEFORE:
@@ -3670,7 +3670,7 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
             current += EFI_DEP_OPCODE_SIZE;
             break;
     }
-    
+
     // Parse the rest of depex
     while (current - (const UINT8*)body.constData() < body.size()) {
         switch (*current) {
@@ -3732,10 +3732,10 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
                 return U_SUCCESS;
         }
     }
-    
+
     // Add info
     model->addInfo(index, UString("\nParsed expression:") + parsed);
-    
+
     return U_SUCCESS;
 }
 
@@ -3747,13 +3747,13 @@ USTATUS FfsParser::parseUiSectionBody(const UModelIndex & index)
 
     const auto body = model->body(index);
     UString text = uFromUcs2(body.constData(), body.size());
-    
+
     // Add info
     model->addInfo(index, UString("\nText: ") + text);
-    
+
     // Rename parent file
     model->setText(model->findParentOfType(index, Types::File), text);
-    
+
     return U_SUCCESS;
 }
 
@@ -3771,7 +3771,7 @@ USTATUS FfsParser::parseAprioriRawSection(const UByteArray & body, UString & par
             parsed += "\n" + guidToUString(readUnaligned(guid));
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -3780,12 +3780,12 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Check for apriori file
     UModelIndex parentFile = model->findParentOfType(index, Types::File);
     if (!parentFile.isValid())
         return U_INVALID_RAW_AREA;
-    
+
     // Get parent file parsing data
     UByteArray parentFileGuid(model->header(parentFile).constData(), sizeof(EFI_GUID));
     if (parentFileGuid == EFI_PEI_APRIORI_FILE_GUID) { // PEI apriori file
@@ -3850,7 +3850,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Get section body
     UByteArray body = model->body(index);
     if ((UINT32)body.size() < sizeof(EFI_IMAGE_DOS_HEADER)) {
@@ -3859,7 +3859,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         msg(usprintf("%s: section body size is smaller than DOS header size", __FUNCTION__), index);
         return U_SUCCESS;
     }
-    
+
     UString info;
     const EFI_IMAGE_DOS_HEADER* dosHeader = (const EFI_IMAGE_DOS_HEADER*)body.constData();
     if (dosHeader->e_magic != EFI_IMAGE_DOS_SIGNATURE) {
@@ -3870,7 +3870,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
-    
+
     const EFI_IMAGE_PE_HEADER* peHeader = (EFI_IMAGE_PE_HEADER*)(body.constData() + dosHeader->e_lfanew);
     if (body.size() < (UINT8*)peHeader - (UINT8*)dosHeader + sizeof(EFI_IMAGE_PE_HEADER)) {
         if (probe)
@@ -3880,7 +3880,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
-    
+
     if (peHeader->Signature != EFI_IMAGE_PE_SIGNATURE) {
         if (probe)
             return U_INVALID_IMAGE;
@@ -3889,7 +3889,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
-    
+
     const EFI_IMAGE_FILE_HEADER* imageFileHeader = (const EFI_IMAGE_FILE_HEADER*)(peHeader + 1);
     if (body.size() < (UINT8*)imageFileHeader - (UINT8*)dosHeader + sizeof(EFI_IMAGE_FILE_HEADER)) {
         if (probe)
@@ -3899,7 +3899,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
-    
+
     info += usprintf("\nDOS signature: %04Xh\nPE signature: %08Xh",
                      dosHeader->e_magic,
                      peHeader->Signature) +
@@ -3907,7 +3907,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     usprintf("\nNumber of sections: %u\nCharacteristics: %04Xh",
              imageFileHeader->NumberOfSections,
              imageFileHeader->Characteristics);
-    
+
     EFI_IMAGE_OPTIONAL_HEADER_POINTERS_UNION optionalHeader = {};
     optionalHeader.H32 = (const EFI_IMAGE_OPTIONAL_HEADER32*)(imageFileHeader + 1);
     if (body.size() < (UINT8*)optionalHeader.H32 - (UINT8*)dosHeader + sizeof(EFI_IMAGE_OPTIONAL_HEADER32)) {
@@ -3918,7 +3918,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
-    
+
     if (optionalHeader.H32->Magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC) {
         info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\nBase of code: %Xh\nImage base: %Xh",
                          optionalHeader.H32->Magic,
@@ -3941,7 +3941,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         info += usprintf("\nOptional header signature: %04Xh, unknown", optionalHeader.H32->Magic);
         msg(usprintf("%s: PE32 image with invalid optional PE header signature", __FUNCTION__), index);
     }
-    
+
     model->addInfo(index, info);
 
     // Search for AMD Microcode in certain PE images
@@ -3956,7 +3956,7 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     // Check sanity
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Get section body
     UByteArray body = model->body(index);
     if ((UINT32)body.size() < sizeof(EFI_IMAGE_TE_HEADER)) {
@@ -3965,7 +3965,7 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
         msg(usprintf("%s: section body size is smaller than TE header size", __FUNCTION__), index);
         return U_SUCCESS;
     }
-    
+
     UString info;
     const EFI_IMAGE_TE_HEADER* teHeader = (const EFI_IMAGE_TE_HEADER*)body.constData();
     if (teHeader->Signature != EFI_IMAGE_TE_SIGNATURE) {
@@ -3987,14 +3987,14 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
                  teHeader->ImageBase,
                  teHeader->ImageBase + teHeader->StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
     }
-    
+
     // Update parsing data
     TE_IMAGE_SECTION_PARSING_DATA pdata = {};
     pdata.imageBaseType = EFI_IMAGE_TE_BASE_OTHER; // Will be determined later
     pdata.originalImageBase = (UINT32)teHeader->ImageBase;
     pdata.adjustedImageBase = (UINT32)(teHeader->ImageBase + teHeader->StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
-    
+
     // Add TE info
     model->addInfo(index, info);
 
@@ -4010,29 +4010,29 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     // Sanity check
     if (!index.isValid() || !lastVtf.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Check for compressed lastVtf
     if (model->compressed(lastVtf)) {
         msg(usprintf("%s: the last VTF appears inside compressed item", __FUNCTION__), lastVtf);
         return U_SUCCESS;
     }
-    
+
     // Calculate address difference
     const UINT32 vtfSize = model->fullSize(lastVtf);
     addressDiff = 0xFFFFFFFFULL - model->base(lastVtf) - vtfSize + 1;
-    
+
     // Parse reset vector data
     parseResetVectorData();
-    
+
     // Find and parse FIT
     fitParser->parseFit(index);
-    
+
     // Check protected ranges
     checkProtectedRanges(index);
-    
+
     // Check TE files to have original or adjusted base
     checkTeImageBase(index);
-    
+
     return U_SUCCESS;
 }
 
@@ -4041,14 +4041,14 @@ USTATUS FfsParser::parseResetVectorData()
     // Sanity check
     if (!lastVtf.isValid())
         return U_SUCCESS;
-    
+
     // Check VTF to have enough space at the end to fit Reset Vector Data
     UByteArray vtf = model->full(lastVtf);
     if ((UINT32)vtf.size() < sizeof(X86_RESET_VECTOR_DATA))
         return U_SUCCESS;
-    
+
     const X86_RESET_VECTOR_DATA* resetVectorData = (const X86_RESET_VECTOR_DATA*)(vtf.constData() + vtf.size() - sizeof(X86_RESET_VECTOR_DATA));
-    
+
     // Add info
     UString info = usprintf("\nAP entry vector: %02X %02X %02X %02X %02X %02X %02X %02X\n"
                             "Reset vector: %02X %02X %02X %02X %02X %02X %02X %02X\n"
@@ -4062,7 +4062,7 @@ USTATUS FfsParser::parseResetVectorData()
                             resetVectorData->PeiCoreEntryPoint,
                             resetVectorData->ApStartupSegment,
                             resetVectorData->BootFvBaseAddress);
-    
+
     model->addInfo(lastVtf, info);
     return U_SUCCESS;
 }
@@ -4073,7 +4073,7 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
     if (!index.isValid()) {
         return U_INVALID_PARAMETER;
     }
-    
+
     // Determine relocation type of uncompressed TE image sections
     if (model->compressed(index) == false
         && model->type(index) == Types::Section
@@ -4088,12 +4088,12 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
             originalImageBase = readUnaligned(pdata).originalImageBase;
             adjustedImageBase = readUnaligned(pdata).adjustedImageBase;
         }
-        
+
         if (originalImageBase != 0 || adjustedImageBase != 0) {
             // Check data memory address to be equal to either OriginalImageBase or AdjustedImageBase
             UINT64 address = addressDiff + model->base(index);
             UINT32 base = (UINT32)(address + model->headerSize(index));
-            
+
             if (originalImageBase == base) {
                 imageBaseType = EFI_IMAGE_TE_BASE_ORIGINAL;
             }
@@ -4113,12 +4113,12 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
                     }
                 }
             }
-            
+
             // Show message if imageBaseType is still unknown
             if (imageBaseType == EFI_IMAGE_TE_BASE_OTHER) {
                 msg(usprintf("%s: TE image base is neither zero, nor original, nor adjusted, nor top-swapped", __FUNCTION__), index);
             }
-            
+
             // Update parsing data
             TE_IMAGE_SECTION_PARSING_DATA pdata = {};
             pdata.imageBaseType = imageBaseType;
@@ -4127,12 +4127,12 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
             model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
         }
     }
-    
+
     // Process child items
     for (int i = 0; i < model->rowCount(index); i++) {
         checkTeImageBase(index.model()->index(i, 0, index));
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -4141,25 +4141,25 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Add tail size for elements with non-empty tails
     if (!model->hasEmptyTail(index)) {
         UINT32 tailSize = model->tailSize(index);
         model->addInfo(index, usprintf("Tail size: %Xh (%u)\n", tailSize, tailSize), false);
     }
-    
+
     // Add body size for elements with non-empty bodies
     if (!model->hasEmptyBody(index)) {
         UINT32 bodySize = model->bodySize(index);
         model->addInfo(index, usprintf("Body size: %Xh (%u)\n", bodySize, bodySize), false);
     }
-    
+
     // Add header size for elements with non-empty headers
     if (!model->hasEmptyHeader(index)) {
         UINT32 headerSize = model->headerSize(index);
         model->addInfo(index, usprintf("Header size: %Xh (%u)\n", headerSize, headerSize), false);
     }
-    
+
     // Add full size for all elements
     {
         UINT32 fullSize = model->fullSize(index);
@@ -4167,7 +4167,7 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
         if (fullSize == 0)
             msg(usprintf("%s: tree item of zero size", __FUNCTION__), index);
     }
-    
+
     // Add offset
     model->addInfo(index, usprintf("Offset: %Xh\n", model->offset(index)), false);
 
@@ -4198,15 +4198,15 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
         // Add base
         model->addInfo(index, usprintf("Base: %Xh\n", model->base(index)), false);
     }
-    
+
     // TODO: add Fixed information once the new builder is ready
     // model->addInfo(index, usprintf("Fixed: %s\n", model->fixed(index) ? "Yes" : "No"), false);
-    
+
     // Process child items
     for (int i = 0; i < model->rowCount(index); i++) {
         addInfoRecursive(index.model()->index(i, 0, index), enableCpuAddresses);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -4215,7 +4215,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     // Protected ranges come from the image itself and can point anywhere, only hash ones inside the opened image
     const char* function = __FUNCTION__;
     auto protectedRangeOutsideImage = [&](const PROTECTED_RANGE & range, const char* kind) -> bool {
@@ -4225,7 +4225,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                      function, kind, range.Offset, range.Offset + range.Size), index);
         return true;
     };
-    
+
     // Calculate digest for BG-protected ranges
     UByteArray protectedParts;
     bool bgProtectedRangeFound = false;
@@ -4249,7 +4249,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     } catch (...) {
         bgProtectedRangeFound = false;
     }
-    
+
     if (bgProtectedRangeFound) {
         UINT8 digest[SHA512_HASH_SIZE] = {};
         UString digestString;
@@ -4289,10 +4289,10 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             digestString += usprintf("%02X", digest[i]);
         }
         ibbDigests += UString("Computed IBB Hash (SM3): ") + digestString + "\n";
-        
+
         securityInfo += ibbDigests + "\n";
     }
-    
+
     // Calculate digests for vendor-protected ranges
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
         if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB) {
@@ -4312,7 +4312,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         if (protectedRangeOutsideImage(protectedRanges[i], "post-IBB"))
                             continue;
                         protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                        
+
                         // Calculate the hash
                         UByteArray digest(SHA512_HASH_SIZE, '\x00');
                         if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA1) {
@@ -4340,14 +4340,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                          protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size, protectedRanges[i].AlgorithmId),
                                 model->findByBase(protectedRanges[i].Offset));
                         }
-                        
+
                         // Check the hash
                         if (digest != protectedRanges[i].Hash) {
                             msg(usprintf("%s: post-IBB protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot", __FUNCTION__,
                                          protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                                 model->findByBase(protectedRanges[i].Offset));
                         }
-                        
+
                         markProtectedRangeRecursive(index, protectedRanges[i]);
                     }
                     catch(...) {
@@ -4396,16 +4396,16 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (protectedRangeOutsideImage(protectedRanges[i], "AMI v2"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                
+
                 UByteArray digest(SHA256_HASH_SIZE, '\x00');
                 sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                
+
                 if (digest != protectedRanges[i].Hash) {
                     msg(usprintf("%s: AMI v2 protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot", __FUNCTION__,
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                
+
                 markProtectedRangeRecursive(index, protectedRanges[i]);
             }
             catch(...) {
@@ -4466,16 +4466,16 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (protectedRangeOutsideImage(protectedRanges[i], "Phoenix"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                
+
                 UByteArray digest(SHA256_HASH_SIZE, '\x00');
                 sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                
+
                 if (digest != protectedRanges[i].Hash) {
                     msg(usprintf("%s: Phoenix protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot", __FUNCTION__,
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                
+
                 markProtectedRangeRecursive(index, protectedRanges[i]);
             }
             catch(...) {
@@ -4488,7 +4488,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (protectedRangeOutsideImage(protectedRanges[i], "Microsoft PMDA"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                
+
                 // Calculate the hash
                 UByteArray digest(SHA512_HASH_SIZE, '\x00');
                 if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA1) {
@@ -4516,14 +4516,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size, protectedRanges[i].AlgorithmId),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                
+
                 // Check the hash
                 if (digest != protectedRanges[i].Hash) {
                     msg(usprintf("%s: Microsoft PMDA protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot", __FUNCTION__,
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                
+
                 markProtectedRangeRecursive(index, protectedRanges[i]);
             }
             catch(...) {
@@ -4536,16 +4536,16 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (protectedRangeOutsideImage(protectedRanges[i], "Insyde"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                
+
                 UByteArray digest(SHA256_HASH_SIZE, '\x00');
                 sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                
+
                 if (digest != protectedRanges[i].Hash) {
                     msg(usprintf("%s: Insyde protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot", __FUNCTION__,
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                
+
                 markProtectedRangeRecursive(index, protectedRanges[i]);
             }
             catch(...) {
@@ -4553,7 +4553,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             }
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -4561,7 +4561,7 @@ USTATUS FfsParser::markProtectedRangeRecursive(const UModelIndex & index, const 
 {
     if (!index.isValid())
         return U_SUCCESS;
-    
+
     // Mark compressed items
     UModelIndex parentIndex = model->parent(index);
     if (parentIndex.isValid() && model->compressed(index) && model->compressed(parentIndex)) {
@@ -4571,7 +4571,7 @@ USTATUS FfsParser::markProtectedRangeRecursive(const UModelIndex & index, const 
     else {
         UINT32 currentOffset = model->base(index);
         UINT32 currentSize = model->fullSize(index);
-        
+
         if (std::min(currentOffset + currentSize, range.Offset + range.Size) > std::max(currentOffset, range.Offset)) {
             if (range.Offset <= currentOffset && currentOffset + currentSize <= range.Offset + range.Size) { // Mark as fully in range
                 if (range.Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
@@ -4586,11 +4586,11 @@ USTATUS FfsParser::markProtectedRangeRecursive(const UModelIndex & index, const 
             }
         }
     }
-    
+
     for (int i = 0; i < model->rowCount(index); i++) {
         markProtectedRangeRecursive(index.model()->index(i, 0, index), range);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -4600,7 +4600,7 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
     if (!index.isValid()) {
         return U_INVALID_PARAMETER;
     }
-    
+
     const UByteArray& body = model->body(index);
     UINT32 size = (UINT32)body.size();
     if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX) {
@@ -4778,12 +4778,12 @@ USTATUS FfsParser::parseMicrocodeVolumeBody(const UModelIndex & index)
     const UINT32 bodySize = model->bodySize(index);
     UINT32 offset = 0;
     USTATUS result = U_SUCCESS;
-    
+
     while(true) {
         // Parse current microcode
         UModelIndex currentMicrocode;
         UByteArray ucode = model->body(index).mid(offset);
-        
+
         // Check for empty area
         if (getPaddingType(ucode) != Subtypes::DataPadding) {
             result = U_INVALID_MICROCODE;
@@ -4791,19 +4791,19 @@ USTATUS FfsParser::parseMicrocodeVolumeBody(const UModelIndex & index)
         else {
             result = parseIntelMicrocodeHeader(ucode, headerSize + offset, index, currentMicrocode);
         }
-        
+
         // Add the rest as padding
         if (result) {
             if (offset < bodySize) {
                 // Get info
                 UString name = UString("Padding");
-                
+
                 // Add tree item
                 model->addItem(headerSize + offset, Types::Padding, getPaddingType(ucode), name, UString(), UString(), UByteArray(), ucode, UByteArray(), Fixed, index);
             }
             return U_SUCCESS;
         }
-        
+
         // Get to next candidate
         offset += model->fullSize(currentMicrocode);
         if (offset >= bodySize)
@@ -4818,52 +4818,52 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
     if ((UINT32)microcode.size() <  sizeof(INTEL_MICROCODE_HEADER)) {
         return U_INVALID_MICROCODE;
     }
-    
+
     const INTEL_MICROCODE_HEADER* ucodeHeader = (const INTEL_MICROCODE_HEADER*)microcode.constData();
-    
+
     if (!intelMicrocodeHeaderValid(ucodeHeader)) {
         return U_INVALID_MICROCODE;
     }
-    
+
     // We have enough data to fit the whole TotalSize
     if ((UINT32)microcode.size() < ucodeHeader->TotalSize) {
         return U_INVALID_MICROCODE;
     }
-    
+
     // Valid microcode found
     UINT32 dataSize = ucodeHeader->DataSize;
     if (dataSize == 0) {
         dataSize = INTEL_MICROCODE_REAL_DATA_SIZE_ON_ZERO;
     }
-    
+
     // Cross check DataSize and TotalSize
     if (ucodeHeader->TotalSize < sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
         return U_INVALID_MICROCODE;
     }
-    
+
     // Recalculate the whole microcode checksum
     UByteArray tempMicrocode = microcode;
     INTEL_MICROCODE_HEADER* tempUcodeHeader = (INTEL_MICROCODE_HEADER*)(tempMicrocode.data());
     tempUcodeHeader->Checksum = 0;
     UINT32 calculated = calculateChecksum32((const UINT32*)tempMicrocode.constData(), tempUcodeHeader->TotalSize);
     bool msgInvalidChecksum = (ucodeHeader->Checksum != calculated);
-    
+
     // Construct header, body and tail
     UByteArray header = microcode.left(sizeof(INTEL_MICROCODE_HEADER));
     UByteArray body = microcode.mid(sizeof(INTEL_MICROCODE_HEADER), dataSize);
     UByteArray tail;
-    
+
     // Check if the tail is present
     if (ucodeHeader->TotalSize > sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
         tail = microcode.mid(sizeof(INTEL_MICROCODE_HEADER) + dataSize, ucodeHeader->TotalSize - (sizeof(INTEL_MICROCODE_HEADER) + dataSize));
     }
-    
+
     // Check if we have extended header in the tail
     UString extendedHeaderInfo;
     bool msgUnknownOrDamagedMicrocodeTail = false;
     if ((UINT32)tail.size() >= sizeof(INTEL_MICROCODE_EXTENDED_HEADER)) {
         const INTEL_MICROCODE_EXTENDED_HEADER* extendedHeader = (const INTEL_MICROCODE_EXTENDED_HEADER*)tail.constData();
-        
+
         // Reserved bytes are all zeroes
         bool extendedReservedBytesValid = true;
         for (UINT8 i = 0; i < sizeof(extendedHeader->Reserved); i++) {
@@ -4872,7 +4872,7 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                 break;
             }
         }
-        
+
         // We have more than 0 entries and they are all in the tail,
         // checked in 64 bits, as an entry count from the image can overflow a 32-bit size_t
         if (extendedReservedBytesValid
@@ -4883,22 +4883,22 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
             INTEL_MICROCODE_EXTENDED_HEADER* tempExtendedHeader = (INTEL_MICROCODE_EXTENDED_HEADER*)(tempMicrocode.data() + sizeof(INTEL_MICROCODE_HEADER) + dataSize);
             tempExtendedHeader->Checksum = 0;
             UINT32 extendedCalculated = calculateChecksum32((const UINT32*)tempExtendedHeader, sizeof(INTEL_MICROCODE_EXTENDED_HEADER) + extendedHeader->EntryCount * sizeof(INTEL_MICROCODE_EXTENDED_HEADER_ENTRY));
-            
+
             extendedHeaderInfo = usprintf("\nExtended header entries: %u\nExtended header checksum: %08Xh, ",
                                           extendedHeader->EntryCount,
                                           extendedHeader->Checksum)
             + (extendedHeader->Checksum == extendedCalculated ? UString("valid") : usprintf("invalid, should be %08Xh", extendedCalculated));
-            
+
             const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY* firstEntry = (const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY*)(extendedHeader + 1);
             for (UINT32 i = 0; i < extendedHeader->EntryCount; i++) {
                 const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY* entry = (const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY*)(firstEntry + i);
-                
+
                 // Recalculate checksum after patching
                 tempUcodeHeader->Checksum = 0;
                 tempUcodeHeader->PlatformIds = entry->PlatformIds;
                 tempUcodeHeader->ProcessorSignature = entry->ProcessorSignature;
                 UINT32 entryCalculated = calculateChecksum32((const UINT32*)tempMicrocode.constData(), sizeof(INTEL_MICROCODE_HEADER) + dataSize);
-                
+
                 extendedHeaderInfo += usprintf("\nCPU signature #%u: %08Xh\nCPU platform ID #%u: %08Xh\nChecksum #%u: %08Xh, ",
                                                i + 1, entry->ProcessorSignature,
                                                i + 1, entry->PlatformIds,
@@ -4913,10 +4913,10 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
     else if (tail.size() != 0) {
         msgUnknownOrDamagedMicrocodeTail = true;
     }
-    
+
     // Get microcode binary
     UByteArray microcodeBinary = microcode.left(ucodeHeader->TotalSize);
-    
+
     // Add info
     UString name("Intel microcode");
     UString info = usprintf("Date: %02X.%02X.%04x\nCPU signature: %08Xh\nRevision: %08Xh\nMinimal update revision: %08Xh\nCPU platform ID: %08Xh\nChecksum: %08Xh, ",
@@ -4930,14 +4930,14 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                             ucodeHeader->Checksum)
     + (ucodeHeader->Checksum == calculated ? UString("valid") : usprintf("invalid, should be %08Xh", calculated))
     + extendedHeaderInfo;
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::IntelMicrocode, 0, name, UString(), info, UByteArray(), microcodeBinary, UByteArray(), Fixed, parent);
     if (msgInvalidChecksum)
         msg(usprintf("%s: invalid microcode checksum %08Xh, should be %08Xh", __FUNCTION__, ucodeHeader->Checksum, calculated), index);
     if (msgUnknownOrDamagedMicrocodeTail)
         msg(usprintf("%s: extended header of size %Xh (%u) found, but it's damaged or has unknown format", __FUNCTION__, (UINT32)tail.size(), (UINT32)tail.size()), index);
-    
+
     // No need to parse the body further for now
     return U_SUCCESS;
 }
@@ -5060,7 +5060,7 @@ UString FfsParser::getMeVersionFromPartition(const UByteArray & partition)
             return UString("");
         }
     }
-    
+
     if ((UINT32)vOff + sizeof(ME_VERSION) > (UINT32)partition.size())
         return UString(""); // Not enough data
 
@@ -5071,22 +5071,22 @@ UString FfsParser::getMeVersionFromPartition(const UByteArray & partition)
 USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 localOffset, const UINT32 sbpdtOffsetFixup, const UModelIndex & parent, UModelIndex & index, UString & meVersion)
 {
     UINT32 regionSize = (UINT32)region.size();
-    
+
     // Check region size
     if (regionSize < sizeof(BPDT_HEADER)) {
         msg(usprintf("%s: BPDT region too small to fit BPDT partition table header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Populate partition table header
     const BPDT_HEADER* ptHeader = (const BPDT_HEADER*)(region.constData());
-    
+
     // Check numEntries to be sane
     if (ptHeader->NumEntries >= 0x100) {
         msg(usprintf("%s: too many BPDT partition table entries", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Check region size again
     UINT32 ptBodySize = ptHeader->NumEntries * sizeof(BPDT_ENTRY);
     UINT32 ptSize = sizeof(BPDT_HEADER) + ptBodySize;
@@ -5094,11 +5094,11 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         msg(usprintf("%s: BPDT region too small to fit BPDT partition table", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Get info
     UByteArray header = region.left(sizeof(BPDT_HEADER));
     UByteArray body = region.mid(sizeof(BPDT_HEADER), ptBodySize);
-    
+
     UString name = UString("BPDT partition table");
     UString info = usprintf("Number of entries: %u\nVersion: %02Xh\nRedundancyFlag: %Xh\n"
                             "IFWI version: %Xh\nFITC version: %u.%u.%u.%u",
@@ -5107,13 +5107,13 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
                             ptHeader->RedundancyFlag,
                             ptHeader->IfwiVersion,
                             ptHeader->FitcMajor, ptHeader->FitcMinor, ptHeader->FitcHotfix, ptHeader->FitcBuild);
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::BpdtStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, parent);
-    
+
     // Adjust offset
     UINT32 offset = sizeof(BPDT_HEADER);
-    
+
     // Add partition table entries
     std::vector<BPDT_PARTITION_INFO> partitions;
     const BPDT_ENTRY* firstPtEntry = (const BPDT_ENTRY*)((const UINT8*)ptHeader + sizeof(BPDT_HEADER));
@@ -5121,7 +5121,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
     for (UINT16 i = 0; i < numEntries; i++) {
         // Populate entry header
         const BPDT_ENTRY* ptEntry = firstPtEntry + i;
-        
+
         // Get info
         name = bpdtEntryTypeToUString(ptEntry->Type);
         info = usprintf("Type: %Xh\nPartition offset: %Xh\nPartition length: %Xh",
@@ -5132,13 +5132,13 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         UString("\nSplit sub-partition second part: ") + (ptEntry->SplitSubPartitionSecondPart ? "Yes" : "No") +
         UString("\nCode sub-partition: ") + (ptEntry->CodeSubPartition ? "Yes" : "No") +
         UString("\nUMA cacheable: ") + (ptEntry->UmaCacheable ? "Yes" : "No");
-        
+
         // Add tree item
         UModelIndex entryIndex = model->addItem(localOffset + offset, Types::BpdtEntry, 0, name, UString(), info, UByteArray(), UByteArray((const char*)ptEntry, sizeof(BPDT_ENTRY)), UByteArray(), Fixed, index);
-        
+
         // Adjust offset
         offset += sizeof(BPDT_ENTRY);
-        
+
         if (ptEntry->Offset != 0 && ptEntry->Offset != 0xFFFFFFFF && ptEntry->Size != 0) {
             // Add to partitions vector
             BPDT_PARTITION_INFO partition = {};
@@ -5149,7 +5149,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             partitions.push_back(partition);
         }
     }
-    
+
     // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
     // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
     // entries from taking quadratic time
@@ -5157,14 +5157,14 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
     std::vector<BPDT_PARTITION_INFO> consistent;
     for (size_t i = 0; i < partitions.size(); i++) {
         BPDT_PARTITION_INFO & partition = partitions[i];
-        
+
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
             msg(usprintf("%s: BPDT partition has intersection with BPDT partition table, skipped", __FUNCTION__),
                 partition.index);
             continue;
         }
-        
+
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + (UINT64)partition.ptEntry.Size > regionSize) {
             if ((UINT64)partition.ptEntry.Offset >= (UINT64)region.size()) {
@@ -5176,7 +5176,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
                 partition.index);
             partition.ptEntry.Size = regionSize - (UINT32)partition.ptEntry.Offset;
         }
-        
+
         // Check for intersection with the previous partition
         const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
             : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
@@ -5204,7 +5204,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         consistent.push_back(partition);
     }
     partitions.swap(consistent);
-    
+
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
     BPDT_PARTITION_INFO padding = {};
     if (partitions.empty()) {
@@ -5220,7 +5220,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    
+
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
         if (partitions[i].type == Types::BpdtPartition) {
@@ -5228,37 +5228,37 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             UString name = bpdtEntryTypeToUString(partitions[i].ptEntry.Type);
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
             UByteArray signature = partition.left(sizeof(UINT32));
-            
+
             UString info = usprintf("Type: %Xh", partitions[i].ptEntry.Type) +
             UString("\nSplit sub-partition first part: ") + (partitions[i].ptEntry.SplitSubPartitionFirstPart ? "Yes" : "No") +
             UString("\nSplit sub-partition second part: ") + (partitions[i].ptEntry.SplitSubPartitionSecondPart ? "Yes" : "No") +
             UString("\nCode sub-partition: ") + (partitions[i].ptEntry.CodeSubPartition ? "Yes" : "No") +
             UString("\nUMA cacheable: ") + (partitions[i].ptEntry.UmaCacheable ? "Yes" : "No");
-            
+
             UString text = name;
-            
+
             // Add tree item
             UModelIndex partitionIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset, Types::BpdtPartition, 0, name, text, info, UByteArray(), partition, UByteArray(), Fixed, parent);
-            
+
             // Populate ME version from FTPR partition
             if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_FTPR) {
                 meVersion = getMeVersionFromPartition(partition);
             }
-            
+
             // Special case of S-BPDT
             if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_S_BPDT) {
                 UModelIndex sbpdtIndex;
                 UString meVersion;
                 parseBpdtRegion(partition, 0, partitions[i].ptEntry.Offset, partitionIndex, sbpdtIndex, meVersion); // Third parameter is a fixup for S-BPDT offset entries, because they are calculated from the start of BIOS region
             }
-            
+
             // Parse code partitions
             if (readUnaligned((const UINT32*)partition.constData()) == CPD_SIGNATURE) {
                 // Parse code partition contents
                 UModelIndex cpdIndex;
                 parseCpdRegion(partition, 0, partitionIndex, cpdIndex);
             }
-            
+
             // Check for entry type to be known
             if (partitions[i].ptEntry.Type > BPDT_ENTRY_TYPE_EFWP && partitions[i].ptEntry.Type != BPDT_ENTRY_TYPE_ADSP) {
                 msg(usprintf("%s: BPDT entry of unknown type found", __FUNCTION__), partitionIndex);
@@ -5266,15 +5266,15 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         }
         else if (partitions[i].type == Types::Padding) {
             UByteArray padding = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
-            
+
             // Get info
             name = UString("Padding");
-            
+
             // Add tree item
             model->addItem(localOffset + partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, parent);
         }
     }
-    
+
     // Try getting ME version from RBEP partition if it's still not found
     if (meVersion.isEmpty()) {
         for (size_t i = 0; i < partitions.size(); i++) {
@@ -5287,7 +5287,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             }
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -5298,10 +5298,10 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         msg(usprintf("%s: CPD too small to fit rev1 partition table header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Populate partition table header
     const CPD_REV1_HEADER* cpdHeader = (const CPD_REV1_HEADER*)region.constData();
-    
+
     // Check header version to be known
     UINT32 ptHeaderSize = 0;
     if (cpdHeader->HeaderVersion == 2) {
@@ -5309,13 +5309,13 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             msg(usprintf("%s: CPD too small to fit rev2 partition table header", __FUNCTION__), parent);
             return U_INVALID_ME_PARTITION_TABLE;
         }
-        
+
         ptHeaderSize = sizeof(CPD_REV2_HEADER);
     }
     else if (cpdHeader->HeaderVersion == 1) {
         ptHeaderSize = sizeof(CPD_REV1_HEADER);
     }
-    
+
     // Check directory size again, NumEntries * sizeof(CPD_ENTRY) can overflow 32 bits
     const UINT64 ptBodySize64 = (UINT64)cpdHeader->NumEntries * sizeof(CPD_ENTRY);
     if ((UINT64)region.size() < ptHeaderSize + ptBodySize64) {
@@ -5328,7 +5328,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         msg(usprintf("%s: CPD too small to fit the whole partition table", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Get info
     UByteArray header = region.left(ptHeaderSize);
     UByteArray body = region.mid(ptHeaderSize, ptBodySize);
@@ -5337,10 +5337,10 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                             cpdHeader->NumEntries,
                             cpdHeader->HeaderVersion,
                             cpdHeader->EntryVersion);
-    
+
     // Add tree item
     index = model->addItem(localOffset, Types::CpdStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, parent);
-    
+
     // Add partition table entries
     std::vector<CPD_PARTITION_INFO> partitions;
     UINT32 offset = ptHeaderSize;
@@ -5354,20 +5354,20 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         // Populate entry header
         const CPD_ENTRY* cpdEntry = firstCpdEntry + i;
         UByteArray entry((const char*)cpdEntry, sizeof(CPD_ENTRY));
-        
+
         // Get info
         name = uFromLatin1((const char*)cpdEntry->EntryName, sizeof(cpdEntry->EntryName));
         info = usprintf("Entry offset: %Xh\nEntry length: %Xh\nHuffman compressed: ",
                         cpdEntry->Offset.Offset,
                         cpdEntry->Length)
         + (cpdEntry->Offset.HuffmanCompressed ? "Yes" : "No");
-        
+
         // Add tree item
         UModelIndex entryIndex = model->addItem(offset, Types::CpdEntry, 0, name, UString(), info, UByteArray(), entry, UByteArray(), Fixed, index);
-        
+
         // Adjust offset
         offset += sizeof(CPD_ENTRY);
-        
+
         if (cpdEntry->Offset.Offset != 0 && cpdEntry->Length != 0) {
             // Add to partitions vector
             CPD_PARTITION_INFO partition;
@@ -5378,23 +5378,23 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             partitions.push_back(partition);
         }
     }
-    
+
     // Add padding if there are no partitions to add
     if (partitions.size() == 0) {
         UByteArray partition = region.mid(ptSize);
-        
+
         // Get info
         name = UString("Padding");
 
         // Add tree item
         model->addItem(localOffset + ptSize, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
-        
+
         return U_SUCCESS;
     }
-    
+
     // Sort partitions by offset, equal ones in table order
     std::stable_sort(partitions.begin(), partitions.end());
-    
+
     // Because lengths for all Huffmann-compressed partitions mean nothing at all, we need to split all partitions into 2 classes:
     // 1. CPD manifest
     // 2. Metadata entries
@@ -5408,13 +5408,13 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     while (i < partitions.size()) {
         name = uFromLatin1((const char*)partitions[i].ptEntry.EntryName,
                            sizeof(partitions[i].ptEntry.EntryName));
-        
+
         // Check if the current entry is metadata entry
         if (!name.endsWith(".met")) {
             // No need to parse further, all metadata partitions are parsed
             break;
         }
-        
+
         // Parse into data block, find Module Attributes extension, and get compressed size from there
         UINT32 offset = 0;
         UINT32 length = 0xFFFFFFFF; // Special guardian value
@@ -5437,7 +5437,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             }
             else break;
         }
-        
+
         // Find the corresponding code partition by its name without the .met suffix
         name.chop(4);
         std::map<UString, size_t>::const_iterator found = partitionsByName.find(name);
@@ -5457,11 +5457,11 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         else {
             msg(usprintf("%s: no code partition", __FUNCTION__), partitions[i].index);
         }
-        
+
         // Check the next partition
         i++;
     }
-    
+
     // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
     // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
     // entries from taking quadratic time
@@ -5469,14 +5469,14 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     std::vector<CPD_PARTITION_INFO> consistent;
     for (size_t i = 0; i < partitions.size(); i++) {
         CPD_PARTITION_INFO & partition = partitions[i];
-        
+
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset.Offset < ptSize) {
             msg(usprintf("%s: CPD partition has intersection with CPD partition table, skipped", __FUNCTION__),
                 partition.index);
             continue;
         }
-        
+
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset.Offset + (UINT64)partition.ptEntry.Length > (UINT64)region.size()) {
             if ((UINT64)partition.ptEntry.Offset.Offset >= (UINT64)region.size()) {
@@ -5494,7 +5494,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             }
             partition.ptEntry.Length = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset.Offset;
         }
-        
+
         // Check for intersection with the previous partition
         const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
             : consistent.back().ptEntry.Offset.Offset + consistent.back().ptEntry.Length;
@@ -5530,7 +5530,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         consistent.push_back(partition);
     }
     partitions.swap(consistent);
-    
+
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
     CPD_PARTITION_INFO padding = {};
     if (partitions.empty()) {
@@ -5547,16 +5547,16 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    
+
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
         if (partitions[i].type == Types::CpdPartition) {
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
-            
+
             // Get info
             name = uFromLatin1((const char*)partitions[i].ptEntry.EntryName,
                                sizeof(partitions[i].ptEntry.EntryName));
-            
+
             // It's a manifest
             if (name.endsWith(".man")) {
                 bool manifestParsed = false;
@@ -5568,7 +5568,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                         && (UINT64)manifestHeader->HeaderLength * sizeof(UINT32) <= (UINT64)partition.size()) {
                         UByteArray header = partition.left(manifestHeader->HeaderLength * sizeof(UINT32));
                         UByteArray body = partition.mid(manifestHeader->HeaderLength * sizeof(UINT32));
-                        
+
                         info = usprintf("Header type: %u\nHeader length: %Xh (%u)\nHeader version: %Xh\nFlags: %08Xh\nVendor: %Xh\n"
                                         "Date: %Xh\nSize: %Xh (%u)\nVersion: %u.%u.%u.%u\nSecurity version number: %u\nModulus size: %Xh (%u)\nExponent size: %Xh (%u)",
                                         manifestHeader->HeaderType,
@@ -5582,10 +5582,10 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                                         manifestHeader->SecurityVersion,
                                         manifestHeader->ModulusSize * (UINT32)sizeof(UINT32), manifestHeader->ModulusSize * (UINT32)sizeof(UINT32),
                                         manifestHeader->ExponentSize * (UINT32)sizeof(UINT32), manifestHeader->ExponentSize * (UINT32)sizeof(UINT32));
-                        
+
                         // Add tree item
                         UModelIndex partitionIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name, UString(), info, header, body, UByteArray(), Fixed, parent);
-                        
+
                         // Parse data as extensions area
                         // Add the header size as a local offset
                         // Since the body starts after the header length
@@ -5610,15 +5610,15 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             else if (name.endsWith(".met")) {
                 info = UString("Huffman compressed: ")
                 + (partitions[i].ptEntry.Offset.HuffmanCompressed ? "Yes" : "No");
-                
+
                 // Calculate SHA256 hash over the metadata and add it to its info
                 UByteArray hash(SHA256_HASH_SIZE, '\x00');
                 sha256(partition.constData(), partition.size(), hash.data());
                 info += UString("\nMetadata hash: ") + UString(hash.toHex().constData());
-                
+
                 // Add three item
                 UModelIndex partitionIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition,  Subtypes::MetadataCpdPartition, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, parent);
-                
+
                 // Parse data as extensions area
                 parseCpdExtensionsArea(partitionIndex, 0);
             }
@@ -5626,22 +5626,22 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             else {
                 info = UString("Huffman compressed: ")
                 + (partitions[i].ptEntry.Offset.HuffmanCompressed ? "Yes" : "No");
-                
+
                 // Calculate SHA256 hash over the code and add it to its info
                 UByteArray hash(SHA256_HASH_SIZE, '\x00');
                 sha256(partition.constData(), partition.size(), hash.data());
                 info += UString("\nHash: ") + UString(hash.toHex().constData());
-                
+
                 UModelIndex codeIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition, Subtypes::CodeCpdPartition, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, parent);
                 (void) parseRawArea(codeIndex);
             }
         }
         else if (partitions[i].type == Types::Padding) {
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
-            
+
             // Get info
             name = UString("Padding");
-            
+
             // Add tree item
             model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
         }
@@ -5650,7 +5650,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             return U_INVALID_ME_PARTITION_TABLE;
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -5659,7 +5659,7 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
     if (!index.isValid()) {
         return U_INVALID_PARAMETER;
     }
-    
+
     UByteArray body = model->body(index);
     UINT32 offset = 0;
     UINT32 bodySize = (UINT32)body.size();
@@ -5667,10 +5667,10 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
         const CPD_EXTENTION_HEADER* extHeader = (const CPD_EXTENTION_HEADER*)(body.constData() + offset);
         if (extHeader->Length > 0 && bodySize - offset >= extHeader->Length) {
             UByteArray partition = body.mid(offset, extHeader->Length);
-            
+
             UString name = cpdExtensionTypeToUstring(extHeader->Type);
             UString info = usprintf("Type: %Xh", extHeader->Type);
-            
+
             // Parse Signed Package Info a bit further
             UModelIndex extIndex;
             if (extHeader->Type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO) {
@@ -5703,7 +5703,7 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
             // Parse IFWI Partition Manifest a bit further
             else if (extHeader->Type == CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST && partition.size() >= sizeof(CPD_EXT_IFWI_PARTITION_MANIFEST)) {
                 const CPD_EXT_IFWI_PARTITION_MANIFEST* attrHeader = (const CPD_EXT_IFWI_PARTITION_MANIFEST*)partition.constData();
-                
+
                 // Check HashSize to be sane.
                 UINT32 hashSize = attrHeader->HashSize;
                 bool msgHashSizeMismatch = false;
@@ -5711,12 +5711,12 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                     hashSize = sizeof(attrHeader->CompletePartitionHash);
                     msgHashSizeMismatch = true;
                 }
-                
+
                 // This hash is stored reversed
                 // Need to reverse it back to normal
                 UByteArray hash((const char*)&attrHeader->CompletePartitionHash, hashSize);
                 std::reverse(hash.begin(), hash.end());
-                
+
                 info = usprintf("Type: %Xh\nPartition name: ", attrHeader->ExtensionType)
                 + uFromLatin1((const char*)attrHeader->PartitionName, sizeof(attrHeader->PartitionName))
                 + usprintf("\nPartition length: %Xh\nPartition version major: %Xh\nPartition version minor: %Xh\n"
@@ -5736,7 +5736,7 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 + UString("\nAllow cross hotfix update: ") + (attrHeader->AllowCrossHotfixUpdate ? "Yes" : "No")
                 + UString("\nPartial update only: ") + (attrHeader->PartialUpdateOnly ? "Yes" : "No")
                 + UString("\nPartition hash: ") +  UString(hash.toHex().constData());
-                
+
                 // Add tree item
                 extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, index);
                 if (msgHashSizeMismatch) {
@@ -5752,7 +5752,7 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 // Need to reverse it back to normal
                 UByteArray hash((const char*)attrHeader + CpdExtModuleImageHashOffset, hashSize);
                 std::reverse(hash.begin(), hash.end());
-                
+
                 info = usprintf("Type: %Xh\n"
                                 "Compression type: %Xh\nUncompressed size: %Xh (%u)\nCompressed size: %Xh (%u)\nGlobal module ID: %Xh\nImage hash: ",
                                 attrHeader->ExtensionType,
@@ -5760,7 +5760,7 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                                 attrHeader->UncompressedSize, attrHeader->UncompressedSize,
                                 attrHeader->CompressedSize, attrHeader->CompressedSize,
                                 attrHeader->GlobalModuleId) + UString(hash.toHex().constData());
-                
+
                 // Add tree item
                 extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, index);
             }
@@ -5769,7 +5769,7 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 // Add tree item, if needed
                 extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, index);
             }
-            
+
             // There needs to be a more generic way to do it, but it is fine for now
             if (extHeader->Type > CPD_EXT_TYPE_TBT_METADATA
                 && extHeader->Type != CPD_EXT_TYPE_GMF_CERTIFICATE
@@ -5779,23 +5779,23 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 && extHeader->Type != CPD_EXT_TYPE_SPS_PLATFORM_ID) {
                 msg(usprintf("%s: CPD extension of unknown type found", __FUNCTION__), extIndex);
             }
-            
+
             offset += extHeader->Length;
         }
         else break;
     }
-    
+
     // Check if we parsed everything, add the rest at the end as padding
     if (offset < bodySize) {
         UByteArray padding = body.mid(offset, bodySize - offset);
-        
+
         // Get info
         UString name = UString("Padding");
-        
+
         // Add tree item
         model->addItem(offset + localOffset, Types::Padding, getPaddingType(padding), name, UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -5804,7 +5804,7 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
     if (!index.isValid()) {
         return U_INVALID_PARAMETER;
     }
-    
+
     UByteArray body = model->body(index);
     // Child offsets are relative to the start of this item, so they include its header
     const UINT32 headerSize = model->headerSize(index);
@@ -5815,12 +5815,12 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
         if (bodySize - offset >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO_MODULE) + moduleHeader->HashSize) {
             UByteArray mdl((const char*)moduleHeader, CpdExtSignedPkgMetadataHashOffset + moduleHeader->HashSize);
             UString name = uFromLatin1((const char*)moduleHeader->Name, sizeof(moduleHeader->Name));
-            
+
             // This hash is stored reversed
             // Need to reverse it back to normal
             UByteArray hash((const char*)moduleHeader + CpdExtSignedPkgMetadataHashOffset, moduleHeader->HashSize);
             std::reverse(hash.begin(), hash.end());
-            
+
             UString info = usprintf("Type: %Xh\nHash algorithm: %Xh\nHash size: %Xh (%u)\nMetadata size: %Xh (%u)\nMetadata hash: ",
                                     moduleHeader->Type,
                                     moduleHeader->HashAlgorithm,
@@ -5833,19 +5833,19 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
         }
         else break;
     }
-    
+
     // Check if we parsed everything, add the rest at the end as padding
     if (offset < bodySize) {
         UByteArray padding = body.mid(offset, bodySize - offset);
-        
+
         // Get info
         UString name = UString("Padding");
-        
+
         // Add tree item
         model->addItem(headerSize + offset, Types::Padding, getPaddingType(padding), name, UString(), UString(),
                        UByteArray(), padding, UByteArray(), Fixed, index);
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -5855,7 +5855,7 @@ void FfsParser::outputInfo(void) {
     for (size_t i = 0; i < messages.size(); i++) {
         std::cout << (const char *)messages[i].first.toLocal8Bit() << std::endl;
     }
-    
+
     // Get last VTF
     std::vector<std::pair<std::vector<UString>, UModelIndex > > fitTable = getFitTable();
     if (fitTable.size()) {
@@ -5872,7 +5872,7 @@ void FfsParser::outputInfo(void) {
             << (const char *)fitTable[i].first[5].toLocal8Bit() << std::endl;
         }
     }
-    
+
     // Get security info
     UString secInfo = getSecurityInfo();
     if (!secInfo.isEmpty()) {

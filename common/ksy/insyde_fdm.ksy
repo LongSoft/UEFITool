@@ -45,7 +45,7 @@ types:
    - id: entries
      type: fdm_entry
      repeat: eos
-     
+
  fdm_entry:
   seq:
   - id: guid

@@ -29,7 +29,7 @@ seq:
 - id: write_queue_64
   size: ((len_write_queue_64.as<u8>) << 32) + len_write_queue_32
   if: len_write_queue_32 % 0x10 == 0
-  
+
 instances:
   len_ftw_store_header_32:
    value: 28

@@ -186,11 +186,11 @@ public:
 
     bool compressed(const UModelIndex &index) const;
     void setCompressed(const UModelIndex &index, const bool compressed);
-    
+
     UByteArray uncompressedData(const UModelIndex &index) const;
     bool hasEmptyUncompressedData(const UModelIndex &index) const;
     void setUncompressedData(const UModelIndex &index, const UByteArray &ucdata);
-    
+
     UINT8 marking(const UModelIndex &index) const;
     void setMarking(const UModelIndex &index, const UINT8 marking);
 
@@ -200,7 +200,7 @@ public:
     UByteArray header(const UModelIndex &index) const;
     bool hasEmptyHeader(const UModelIndex &index) const;
     UINT32 headerSize(const UModelIndex& index) const;
-    
+
     UByteArray body(const UModelIndex &index) const;
     bool hasEmptyBody(const UModelIndex &index) const;
     UINT32 bodySize(const UModelIndex& index) const;
@@ -216,7 +216,7 @@ public:
     UByteArray alignmentBytes(const UModelIndex &index) const;
     bool hasEmptyAlignmentBytes(const UModelIndex &index) const;
     void setAlignmentBytes(const UModelIndex &index, const UByteArray &abytes);
-    
+
     UModelIndex addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype,
         const UString & name, const UString & text, const UString & info,
         const UByteArray & header, const UByteArray & body, const UByteArray & tail,

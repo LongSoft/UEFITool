@@ -33,7 +33,7 @@ public:
 
 private:
     TreeModel* model;
-    
+
     USTATUS generateRecursive(std::vector<UString> & report, const UModelIndex & index, const UINT32 level = 0);
 };
 

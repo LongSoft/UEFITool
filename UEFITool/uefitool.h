@@ -72,7 +72,7 @@ public:
 
     void readSettings();
     void readWindowSettings();
-    
+
 private slots:
     void init();
     void populateUi(const QItemSelection &selected);
@@ -86,7 +86,7 @@ private slots:
     void saveImageFile();
 
     void clearRecentlyOpenedFilesList();
-    
+
     void search();
     void goToBase();
     void goToAddress();
@@ -149,25 +149,25 @@ private slots:
     void hashSha384();
     void hashSha512();
     void hashSm3();
-    
+
     void hashBodyCrc32();
     void hashBodySha1();
     void hashBodySha256();
     void hashBodySha384();
     void hashBodySha512();
     void hashBodySm3();
-    
+
     void hashUncompressedCrc32();
     void hashUncompressedSha1();
     void hashUncompressedSha256();
     void hashUncompressedSha384();
     void hashUncompressedSha512();
     void hashUncompressedSm3();
-    
+
 #if QT_VERSION_MAJOR >= 6 && QT_VERSION_MINOR >= 5
     void updateUiForNewColorScheme(Qt::ColorScheme scheme);
 #endif
-    
+
 private:
     Ui::UEFITool* ui;
     TreeModel* model;
@@ -209,7 +209,7 @@ private:
     void showBuilderMessages();
 
     void recursivelyUpdateItemExpandedState(QModelIndex root, bool state);
-    
+
     void doCrc32(QByteArray data);
     void doSha1(QByteArray data);
     void doSha256(QByteArray data);

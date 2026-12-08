@@ -34,7 +34,7 @@ private:
     TreeModel model;
     FfsParser ffsParser;
     FfsReport ffsReport;
-    
+
     UByteArray currentBuffer;
     bool initialized;
     bool dumped;

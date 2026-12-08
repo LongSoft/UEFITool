@@ -165,7 +165,7 @@ namespace Subtypes {
         InvalidSysFEntry = 150,
         NormalSysFEntry,
     };
-    
+
     enum DirectorySubtypes {
         PSPDirectory = 155,
         ComboDirectory,
@@ -173,7 +173,7 @@ namespace Subtypes {
         ISHDirectory,
         AnyDirectory,
     };
-    
+
     enum EvsaEntrySubtypes {
         InvalidEvsaEntry = 160,
         UnknownEvsaEntry,

@@ -133,7 +133,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
                 dumped = true;
             }
-            
+
             if (dumpMode == DUMP_FILE) {
                 UModelIndex fileIndex = index;
                 if (model->type(fileIndex) != Types::File) {

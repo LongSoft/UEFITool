@@ -126,7 +126,7 @@ public:
 
     // Parse firmware image
     USTATUS parse(const UByteArray &buffer);
-    
+
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex> > getFitTable() const;
 
@@ -150,7 +150,7 @@ private:
     FitParser* fitParser;
     NvramParser* nvramParser;
     MeParser* meParser;
- 
+
     UByteArray openedImage;
     UModelIndex lastVtf;
     UINT32 imageBase;
@@ -185,7 +185,7 @@ private:
     USTATUS parseCpdRegion(const UByteArray & region, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index);
     USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
     USTATUS parseSignedPackageInfoData(const UModelIndex & index);
-    
+
     bool nestedTooDeep(const UModelIndex & index);
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
     // Parses the body of the item, or only areaSize bytes of it from areaOffset on
@@ -231,7 +231,7 @@ private:
         UINT8 & nextItemType, UINT32 & nextItemOffset, UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize);
     UINT32  getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion, const UINT8 revision);
     UINT32  getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);
-    
+
     USTATUS parseIntelMicrocodeHeader(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index);
     bool intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHeader);
 
@@ -272,18 +272,18 @@ private:
         UModelIndex& fileIndex);
     void pspAddDeferredFiles(const UByteArray& amdImage, const UModelIndex& index);
     void pspParseFile(const UByteArray& amdImage, const PSP_FILE_ITEM& file, const UModelIndex& fileIndex);
-    
+
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);
     void verifyParserInvariants(const UByteArray & buffer);
     USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false);
     USTATUS checkTeImageBase(const UModelIndex & index);
-    
+
     USTATUS checkProtectedRanges(const UModelIndex & index);
     USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
 
     USTATUS parseResetVectorData();
-    
+
     UModelIndex imageIndex(const UModelIndex & index) const
         { return model->type(index) == Types::Image ? index : model->findParentOfType(index, Types::Image); }
     UINT32 offsetToBase(const UModelIndex& index, const UINT32 offset) const
@@ -293,7 +293,7 @@ private:
         const UString name, const UString text, const UString info,
         const UINT32 hdrSize, const UINT32 bodySize, const UINT32 tailSize,
         const UModelIndex& parent, UModelIndex& index);
-    
+
 #ifdef U_ENABLE_FIT_PARSING_SUPPORT
     friend class FitParser; // Make FFS parsing routines accessible to FitParser
 #endif
@@ -301,7 +301,7 @@ private:
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
     friend class NvramParser; // Make FFS parsing routines accessible to NvramParser
 #endif
-    
+
 #ifdef U_ENABLE_ME_PARSING_SUPPORT
     friend class MeParser; // Make FFS parsing routines accessible to MeParser
 #endif

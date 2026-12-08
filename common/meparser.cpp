@@ -1,15 +1,15 @@
 /* meparser.cpp
- 
+
  Copyright (c) 2019, Nikolaj Schlej. All rights reserved.
- 
+
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php.
- 
+
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
- 
+
  */
 
 #include <algorithm>
@@ -42,15 +42,15 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    
+
     UString meVersion;
     USTATUS status = U_INVALID_ME_PARTITION_TABLE;
     bool parsing_done = false;
-    
+
     // Obtain ME region
     UByteArray meRegion = model->body(index);
     UINT32 regionSize = (UINT32)meRegion.size();
-    
+
     // Check ME signature to determine its version
     // Try ME v11 and older layout
     {
@@ -60,7 +60,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-        
+
         if (!parsing_done &&
             (readUnaligned((const UINT32*)meRegion.constData()) == FPT_HEADER_SIGNATURE
              || readUnaligned((const UINT32*)(meRegion.constData() + ME_ROM_BYPASS_VECTOR_SIZE))
@@ -70,7 +70,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             parsing_done = true;
         }
     }
-    
+
     // Try IFWI 1.6
     if (!parsing_done) {
         // Check region size
@@ -79,7 +79,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-        
+
         const IFWI_16_LAYOUT_HEADER* ifwi16Header = (const IFWI_16_LAYOUT_HEADER*)meRegion.constData();
         // Check region size again
         // In 64 bits, an offset from the image plus 4 can wrap a 32-bit size_t
@@ -97,7 +97,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             parsing_done = true;
         }
     }
-    
+
     // Try IFWI 1.7
     if (!parsing_done) {
         // Check region size
@@ -106,7 +106,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-        
+
         const IFWI_17_LAYOUT_HEADER* ifwi17Header = (const IFWI_17_LAYOUT_HEADER*)meRegion.constData();
         // Check region size agan
         // In 64 bits, an offset from the image plus 4 can wrap a 32-bit size_t
@@ -124,7 +124,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             parsing_done = true;
         }
     }
-    
+
     // Something else entirely
     if (!parsing_done) {
         msg(usprintf("%s: unknown ME region format", __FUNCTION__), index);
@@ -137,7 +137,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
     else {
         model->addInfo(index, UString("Version: ") + meVersion + UString("\n"));
     }
-    
+
     return status;
 }
 
@@ -148,7 +148,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         msg(usprintf("%s: region too small to fit the FPT partition table header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Populate partition table header
     const FPT_HEADER* ptHeader = (const FPT_HEADER*)region.constData();
     UINT32 romBypassVectorSize = 0;
@@ -157,13 +157,13 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         romBypassVectorSize = ME_ROM_BYPASS_VECTOR_SIZE;
         ptHeader = (const FPT_HEADER*)(region.constData() + romBypassVectorSize);
     }
-    
+
     // Check numEntries to be sane
     if (ptHeader->NumEntries >= 0x100) {
         msg(usprintf("%s: too many FPT partition table entries", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Check region size again
     UINT32 ptBodySize = ptHeader->NumEntries * sizeof(FPT_HEADER_ENTRY);
     UINT32 ptSize = romBypassVectorSize + sizeof(FPT_HEADER) + ptBodySize;
@@ -171,18 +171,18 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         msg(usprintf("%s: ME region too small to fit the FPT partition table", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     // Get info
     UByteArray header = region.left(romBypassVectorSize + sizeof(FPT_HEADER));
     UByteArray body = region.mid(header.size(), ptBodySize);
-    
+
     UString name = UString("FPT partition table");
     UString info;
-    
+
     // Special case of FPT header version 2.1
     if (ptHeader->HeaderVersion == FPT_HEADER_VERSION_21) {
         const FPT_HEADER_21* ptHeader21 = (const FPT_HEADER_21*)ptHeader;
-        
+
         info = usprintf("ROM bypass vector: %s\nNumber of entries: %u\nHeader version: %02Xh\nEntry version: %02Xh\n"
                         "Header length: %02Xh\nFlags: %Xh\nTicks to add: %04Xh\nTokens to add: %04Xh\nSPS flags: %Xh\nFITC version: %u.%u.%u.%u\nCRC32 checksum: %08Xh",
                         (romBypassVectorSize ? "present" : "absent"),
@@ -215,10 +215,10 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
                         ptHeader->HeaderChecksum);
         // TODO: verify header checksum8
     }
-    
+
     // Add tree item
     index = model->addItem(0, Types::FptStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, parent);
-    
+
     // Add partition table entries
     std::vector<FPT_PARTITION_INFO> partitions;
     UINT32 offset = (UINT32)header.size();
@@ -233,21 +233,21 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     for (UINT32 i = 0; i < numEntries; i++) {
         // Populate entry header
         const FPT_HEADER_ENTRY* ptEntry = firstPtEntry + i;
-        
+
         // Get info
         name = visibleAsciiOrHex((UINT8*)ptEntry->Name, 4);
         info = usprintf("Partition offset: %Xh\nPartition length: %Xh\nPartition type: %02Xh",
                         ptEntry->Offset,
                         ptEntry->Size,
                         ptEntry->Type);
-        
+
         // Add tree item
         const UINT8 type = (ptEntry->Offset != 0 && ptEntry->Offset != 0xFFFFFFFF && ptEntry->Size != 0 && ptEntry->EntryValid != 0xFF) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry;
         UModelIndex entryIndex = model->addItem(offset, Types::FptEntry, type, name, UString(), info, UByteArray(), UByteArray((const char*)ptEntry, sizeof(FPT_HEADER_ENTRY)), UByteArray(), Fixed, index);
-        
+
         // Adjust offset
         offset += sizeof(FPT_HEADER_ENTRY);
-        
+
         // Add valid partitions
         if (type == Subtypes::ValidFptEntry) { // Skip absent and invalid partitions
             // Add to partitions vector
@@ -265,14 +265,14 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     std::vector<FPT_PARTITION_INFO> consistent;
     for (size_t i = 0; i < partitions.size(); i++) {
         FPT_PARTITION_INFO & partition = partitions[i];
-        
+
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
             msg(usprintf("%s: ME partition has intersection with ME partition table, skipped", __FUNCTION__),
                 partition.index);
             continue;
         }
-        
+
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
@@ -283,7 +283,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             msg(usprintf("%s: FPT partition can't fit into the region, truncated", __FUNCTION__), partition.index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
-        
+
         // Check for intersection with the previous partition
         const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
             : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
@@ -311,7 +311,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         consistent.push_back(partition);
     }
     partitions.swap(consistent);
-    
+
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
     FPT_PARTITION_INFO padding = {};
     if (partitions.empty()) {
@@ -327,7 +327,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    
+
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
         UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
@@ -337,16 +337,16 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             name = visibleAsciiOrHex((UINT8*) partitions[i].ptEntry.Name, 4);
             info = usprintf("Partition type: %02Xh\n",
                             partitions[i].ptEntry.Type);
-            
+
             // Add tree item
             UINT8 type = Subtypes::CodeFptPartition + partitions[i].ptEntry.Type;
             partitionIndex = model->addItem(partitions[i].ptEntry.Offset, Types::FptPartition, type, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, parent);
-            
+
             // Populate ME version from FTPR partition
             if (name == UString("FTPR")) {
                 meVersion = ffsParser->getMeVersionFromPartition(partition);
             }
-            
+
             // Parse code partition contents
             if (type == Subtypes::CodeFptPartition && partition.size() >= (int) sizeof(UINT32) && readUnaligned((const UINT32*)partition.constData()) == CPD_SIGNATURE) {
                 UModelIndex cpdIndex;
@@ -361,7 +361,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             model->addItem(partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
         }
     }
-    
+
     // Try getting ME version from RBEP partition if it's still not found
     if (meVersion.isEmpty()) {
         for (size_t i = 0; i < partitions.size(); i++) {
@@ -375,7 +375,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             }
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -386,13 +386,13 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         msg(usprintf("%s: ME region too small to fit IFWI 1.6 layout header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     const IFWI_16_LAYOUT_HEADER* ifwiHeader = (const IFWI_16_LAYOUT_HEADER*)region.constData();
-    
+
     // Add header
     UINT32 ptSize = sizeof(IFWI_16_LAYOUT_HEADER);
     UByteArray header = region.left(ptSize);
-    
+
     UString name = UString("IFWI 1.6 header");
     UString info = usprintf("Data  partition offset: %Xh\nData  partition size:   %Xh\n"
                             "Boot1 partition offset: %Xh\nBoot1 partition size:   %Xh\n"
@@ -410,7 +410,7 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
                             ifwiHeader->Checksum);
     // Add tree item
     index = model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header, UByteArray(), Fixed, parent);
-    
+
     std::vector<IFWI_PARTITION_INFO> partitions;
     // Add data partition
     {
@@ -430,7 +430,7 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
             partitions.push_back(partition);
         }
     }
-    
+
     // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
     // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
     // entries from taking quadratic time
@@ -438,14 +438,14 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
     std::vector<IFWI_PARTITION_INFO> consistent;
     for (size_t i = 0; i < partitions.size(); i++) {
         IFWI_PARTITION_INFO & partition = partitions[i];
-        
+
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
             msg(usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__),
                 index);
             continue;
         }
-        
+
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
@@ -456,7 +456,7 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
             msg(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
-        
+
         // Check for intersection with the previous partition
         const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
             : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
@@ -483,7 +483,7 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         consistent.push_back(partition);
     }
     partitions.swap(consistent);
-    
+
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
     IFWI_PARTITION_INFO padding = {};
     if (partitions.empty()) {
@@ -499,13 +499,13 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    
+
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
         // Sanity check
         if (partitions[i].ptEntry.Offset >= region.size())
             break;
-        
+
         UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
         if (partitions[i].type == Types::IfwiPartition) {
             UModelIndex partitionIndex;
@@ -515,10 +515,10 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 name = "Boot partition";
             }
-            
+
             // Add tree item
             partitionIndex = model->addItem(partitions[i].ptEntry.Offset, partitions[i].type, partitions[i].subtype, name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
-            
+
             // Parse partition further
             if (partitions[i].subtype == Subtypes::DataIfwiPartition) {
                 UModelIndex dataPartitionFptRegionIndex;
@@ -533,12 +533,12 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         else if (partitions[i].type == Types::Padding) {
             // Get info
             name = UString("Padding");
-            
+
             // Add tree item
             model->addItem(partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
         }
     }
-    
+
     return U_SUCCESS;
 }
 
@@ -549,14 +549,14 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         msg(usprintf("%s: ME region too small to fit IFWI 1.7 layout header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    
+
     const IFWI_17_LAYOUT_HEADER* ifwiHeader = (const IFWI_17_LAYOUT_HEADER*)region.constData();
     // TODO: add check for HeaderSize to be 0x40
-    
+
     // Add header
     UINT32 ptSize = sizeof(IFWI_17_LAYOUT_HEADER);
     UByteArray header = region.left(ptSize);
-    
+
     UString name = UString("IFWI 1.7 header");
     UString info = usprintf("Flags: %02Xh\n"
                             "Reserved: %02Xh\n"
@@ -580,7 +580,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                             ifwiHeader->TempPage.Offset, ifwiHeader->TempPage.Size);
     // Add tree item
     index = model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header, UByteArray(), Fixed, parent);
-    
+
     std::vector<IFWI_PARTITION_INFO> partitions;
     // Add data partition
     {
@@ -608,7 +608,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         partition.ptEntry = ifwiHeader->TempPage;
         partitions.push_back(partition);
     }
-    
+
     // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
     // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
     // entries from taking quadratic time
@@ -616,14 +616,14 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     std::vector<IFWI_PARTITION_INFO> consistent;
     for (size_t i = 0; i < partitions.size(); i++) {
         IFWI_PARTITION_INFO & partition = partitions[i];
-        
+
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
             msg(usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__),
                 index);
             continue;
         }
-        
+
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
@@ -634,7 +634,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
             msg(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
-        
+
         // Check for intersection with the previous partition
         const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
             : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
@@ -661,7 +661,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         consistent.push_back(partition);
     }
     partitions.swap(consistent);
-    
+
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
     IFWI_PARTITION_INFO padding = {};
     if (partitions.empty()) {
@@ -677,7 +677,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    
+
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
         UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
@@ -685,7 +685,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
             UModelIndex partitionIndex;
             if (partitions[i].subtype == Subtypes::DataIfwiPartition) {
                 name = "Data partition";
-                
+
             }
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 name = "Boot partition";
@@ -693,10 +693,10 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
             else {
                 name = "Temp page";
             }
-            
+
             // Add tree item
             partitionIndex = model->addItem(partitions[i].ptEntry.Offset, partitions[i].type, partitions[i].subtype, name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
-            
+
             // Parse partition further
             if (partitions[i].subtype == Subtypes::DataIfwiPartition) {
                 UModelIndex dataPartitionFptRegionIndex;
@@ -719,12 +719,12 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         else if (partitions[i].type == Types::Padding) {
             // Get info
             name = UString("Padding");
-            
+
             // Add tree item
             model->addItem(partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
         }
     }
-    
+
     return U_SUCCESS;
 }
 
