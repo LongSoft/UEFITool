@@ -651,8 +651,17 @@ typedef struct BPDT_ENTRY_ {
 #define BPDT_ENTRY_TYPE_GBST        43
 #define BPDT_ENTRY_TYPE_TCCP        44
 #define BPDT_ENTRY_TYPE_PSEP        45
-#define BPDT_ENTRY_TYPE_EFWP        46
+#define BPDT_ENTRY_TYPE_EFW         46
+#define BPDT_ENTRY_TYPE_EFWP        47
+#define BPDT_ENTRY_TYPE_DCOD        48
+#define BPDT_ENTRY_TYPE_PCOD        49
 #define BPDT_ENTRY_TYPE_ADSP        50
+#define BPDT_ENTRY_TYPE_SOCC        51
+#define BPDT_ENTRY_TYPE_EFWS        53
+#define BPDT_ENTRY_TYPE_SSPH        54
+#define BPDT_ENTRY_TYPE_PMCS        55
+#define BPDT_ENTRY_TYPE_ACOD        56
+#define BPDT_ENTRY_TYPE_CNVI        57
 
 // CPD
 #define CPD_SIGNATURE 0x44504324 //$CPD
