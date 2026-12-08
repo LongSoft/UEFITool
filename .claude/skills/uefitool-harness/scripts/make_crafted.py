@@ -161,20 +161,26 @@ def fletcher32(b):
 
 def amd_every_entry_type():
     """A 256 KB AMD ROM whose PSP and BIOS directories have an entry of every type, 00h to FFh, each with a
-    16-byte file of its own. PSP entries from 60h had BIOS names, and PSP 62h and BIOS 46h files were parsed
-    by type alone."""
-    rom_base, efs, psp, bios, psp_files, bios_files = 0xFFFC0000, 0x20000, 0x21000, 0x23000, 0x26000, 0x28000
+    16-byte file of its own, and a last 48h entry whose valid ISH table points to no directory. PSP entries from
+    60h had BIOS names, PSP 62h and BIOS 46h files were parsed by type alone, and an entry was named twice."""
+    rom_base, efs, psp, bios, psp_files, bios_files, ish = (
+        0xFFFC0000, 0x20000, 0x21000, 0x23000, 0x26000, 0x28000, 0x2A000)
     b = bytearray(b'\xff' * 0x40000)
     struct.pack_into('<4I', b, efs, 0x55AA55AA, 0, 0, 0)    # no IMC, GEC and xHCI firmware
     struct.pack_into('<I', b, efs + 0x10, rom_base + psp)    # PSP directory
     struct.pack_into('<I', b, efs + 0x1C, rom_base + bios)   # BIOS directory, BIOS1 pointer
-    for offset, cookie, files, entry in (
-            (psp, b'$PSP', psp_files, lambda t, a: struct.pack('<BBHIQ', t, 0, 0, 0x10, a)),
-            (bios, b'$BHD', bios_files, lambda t, a: struct.pack('<BBHIQQ', t, 0, 0, 0x10, a, 2 ** 64 - 1))):
-        table = bytearray(cookie + struct.pack('<III', 0, 0x100, 0))
+    ish_table = bytearray(struct.pack('<IIIB3xIIII', 0, 0xFFFFFFFF, 0, 0, rom_base + ish + 0x100, 0, 0x1000, 0))
+    struct.pack_into('<I', ish_table, 0, fletcher32(bytes(ish_table[4:])))
+    b[ish:ish + 0x20] = ish_table
+    for offset, cookie, files, entry, extra in (
+            (psp, b'$PSP', psp_files, lambda t, a, n=0x10: struct.pack('<BBHIQ', t, 0, 0, n, a), 1),
+            (bios, b'$BHD', bios_files, lambda t, a: struct.pack('<BBHIQQ', t, 0, 0, 0x10, a, 2 ** 64 - 1), 0)):
+        table = bytearray(cookie + struct.pack('<III', 0, 0x100 + extra, 0))
         for t in range(0x100):
             table += entry(t, rom_base + files + t * 0x10)
             b[files + t * 0x10:files + (t + 1) * 0x10] = (cookie[1:2] + bytes([t])) * 8
+        if extra:
+            table += entry(0x48, rom_base + ish, 0x20)
         struct.pack_into('<I', table, 4, fletcher32(bytes(table[8:])))
         b[offset:offset + len(table)] = table
     return bytes(b)
