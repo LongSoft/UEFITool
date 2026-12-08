@@ -2891,14 +2891,11 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
     }
     else { // Normal section
         const EFI_COMPRESSION_SECTION* compressedSectionHeader = (const EFI_COMPRESSION_SECTION*)(sectionHeader + 1);
+        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_COMPRESSION_SECTION))
+            return U_INVALID_SECTION;
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_COMPRESSION_SECTION);
         compressionType = compressedSectionHeader->CompressionType;
         uncompressedLength = compressedSectionHeader->UncompressedLength;
-    }
-
-    // Check sanity again
-    if ((UINT32)section.size() < headerSize) {
-        return U_INVALID_SECTION;
     }
 
     UByteArray header = section.left(headerSize);
@@ -3244,20 +3241,20 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
 
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
         const EFI_VERSION_SECTION* versionHeader = (const EFI_VERSION_SECTION*)(section2Header + 1);
+        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_VERSION_SECTION))
+            return U_INVALID_SECTION;
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_VERSION_SECTION);
         buildNumber = versionHeader->BuildNumber;
         type = section2Header->Type;
     }
     else { // Normal section
         const EFI_VERSION_SECTION* versionHeader = (const EFI_VERSION_SECTION*)(sectionHeader + 1);
+        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_VERSION_SECTION))
+            return U_INVALID_SECTION;
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_VERSION_SECTION);
         buildNumber = versionHeader->BuildNumber;
         type = sectionHeader->Type;
     }
-
-    // Check sanity again
-    if ((UINT32)section.size() < headerSize)
-        return U_INVALID_SECTION;
 
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
@@ -3300,20 +3297,20 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
 
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
         const POSTCODE_SECTION* postcodeHeader = (const POSTCODE_SECTION*)(section2Header + 1);
+        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(POSTCODE_SECTION))
+            return U_INVALID_SECTION;
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(POSTCODE_SECTION);
         postCode = postcodeHeader->Postcode;
         type = section2Header->Type;
     }
     else { // Normal section
         const POSTCODE_SECTION* postcodeHeader = (const POSTCODE_SECTION*)(sectionHeader + 1);
+        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(POSTCODE_SECTION))
+            return U_INVALID_SECTION;
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(POSTCODE_SECTION);
         postCode = postcodeHeader->Postcode;
         type = sectionHeader->Type;
     }
-
-    // Check sanity again
-    if ((UINT32)section.size() < headerSize)
-        return U_INVALID_SECTION;
 
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
