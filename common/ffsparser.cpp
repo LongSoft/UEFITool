@@ -6238,8 +6238,14 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32
             msg(usprintf("%s: ISH directory table at offset %Xh checksum is invalid", __FUNCTION__, offset), parent);
     }
 
+    // A physical address always lands in the ROM, so with an invalid checksum only a PSP directory at the
+    // L2 location shows that these bytes are an ISH table
     const UINT32 dirOffset = pspDirectoryOffset(amdImage, tbl->L2Address);
-    if (checksum != tbl->Checksum && dirOffset == UINT32_MAX) {
+    const bool dirInImage = dirOffset < UINT32_MAX
+        && (UINT64)dirOffset + sizeof(UINT32) <= (UINT64)amdImage.size();
+    const UINT32 dirCookie = dirInImage ? readUnaligned((const UINT32*)(amdImage.constData() + dirOffset)) : 0;
+    if (checksum != tbl->Checksum && dirCookie != AMD_PSP_DIRECTORY_HEADER_SIGNATURE
+        && dirCookie != AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE) {
         if (!probe)
             msg(usprintf("%s: unknown directory table at offset %Xh", __FUNCTION__, offset), parent);
         return U_INVALID_PARAMETER;
@@ -6249,8 +6255,6 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32
     USTATUS result;
     if (!probe) {
         const UString dirName = "ISH directory table";
-        if (model->type(parent) == Types::DirectoryTableEntry)
-            model->setName(parent, model->name(parent) + dirName);
         const UString baseInfo = dirOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, dirOffset)) : "invalid\n";
         UString details = usprintf("Checksum: %08Xh, ", tbl->Checksum)
             + (checksum == tbl->Checksum ? "valid\n" : usprintf("invalid, should be %08Xh\n", checksum))
@@ -6265,18 +6269,20 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32
             parent, index);
         if (result != U_SUCCESS && result != U_DIR_ALREADY_EXIST)
             return result;
+        // Once the table is in the tree the entry is named after it, the caller names it only on a failure
+        if (model->type(parent) == Types::DirectoryTableEntry)
+            model->setName(parent, model->name(parent) + dirName);
         if (result == U_DIR_ALREADY_EXIST)
             return U_SUCCESS;
     }
 
     if (dirOffset < UINT32_MAX) {
-        // Add PSP L2 directory tree item
+        // Add PSP L2 directory tree item, a failure is reported here and the ISH table stays as parsed
         UModelIndex childIndex;
         result = pspParseDirectory(amdImage, dirOffset, Subtypes::PSPDirectory, index, childIndex, probe);
         if (result != U_SUCCESS) {
             if (!probe)
                 msg(usprintf("%s: failed to parse PSP directory table pointed to by ISH directory table", __FUNCTION__), index);
-            return result;
         }
     }
     else {
