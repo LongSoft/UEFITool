@@ -3509,10 +3509,10 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         if (algorithm == COMPRESSION_ALGORITHM_LZMA) {
             info = UString("\nCompression algorithm: LZMA")
                 + usprintf("\nDecompressed size: %Xh (%u)", (UINT32)processed.size(), (UINT32)processed.size())
-                + usprintf("\nLZMA dictionary size: %Xh\n", dictionarySize);
+                + usprintf("\nLZMA dictionary size: %Xh", dictionarySize);
         }
         else {
-            info = UString("Compression algorithm: unknown");
+            info = UString("\nCompression algorithm: unknown");
             parseCurrentSection = false;
         }
     }
