@@ -89,6 +89,7 @@ typedef struct PSP_FILE_ITEM_ {
     UINT32 size;
     UINT32 parent;  // parent base
     UINT8 type;
+    bool biosDirectory; // the type is a BIOS directory type
     bool compressed;
     UByteArray uncompressed;
     UString name;
@@ -242,6 +243,7 @@ private:
 
     // AMD specific
     UString pspFileName(const UINT8 type);
+    UString biosFileName(const UINT8 type);
     UINT32 pspFileOffset(const UByteArray& amdImage, const UINT32 dirOffset, const UINT32 slotBase,
         const UINT8 dirMode, const UINT32 size, const AMD_ADDRESS_ADDRESSMODE& location);
     UINT32 pspDirectoryOffset(const UByteArray& amdImage, const UINT32 address);

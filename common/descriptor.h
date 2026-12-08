@@ -224,6 +224,7 @@ typedef enum AMD_FW_TYPE_ {
     AMD_FW_PSP_NVRAM = 0x04,
     AMD_FW_RTM_PUBKEY = 0x05,
     AMD_FW_BIOS_RTM = 0x06,
+    AMD_FW_BIOS_RTM_SIG = 0x07,
     AMD_FW_PSP_SMU_FIRMWARE = 0x08,
     AMD_FW_PSP_SECURED_DEBUG = 0x09,
     AMD_FW_ABL_PUBKEY = 0x0a,
@@ -313,6 +314,7 @@ typedef enum AMD_FW_TYPE_ {
 } AMD_FW_TYPE;
 
 typedef enum AMD_BIOS_TYPE_ {
+    AMD_BIOS_RTM_PUBKEY = 0x05,
     AMD_BIOS_SIG = 0x07,
     AMD_BIOS_APCB = 0x60,
     AMD_BIOS_APOB = 0x61,
