@@ -410,12 +410,11 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     me.type = Subtypes::MeRegion;
     me.offset = 0;
     me.length = 0;
-    if (regionSection->MeLimit) {
+    // A limit below the base marks an unused region. Its size would wrap around, and
+    // the region's end would come before its start, so that padding after it covered the region itself.
+    if (regionSection->MeLimit && regionSection->MeLimit >= regionSection->MeBase) {
         me.offset = calculateRegionOffset(regionSection->MeBase);
         me.length = calculateRegionSize(regionSection->MeBase, regionSection->MeLimit);
-        if (me.offset + me.length < me.offset) {
-            return U_INVALID_FLASH_DESCRIPTOR;
-        }
         if ((UINT32)intelImage.size() < me.offset + me.length) {
             msg(usprintf("%s: ", __FUNCTION__)
                 + itemSubtypeToUString(Types::Region, me.type)
@@ -431,7 +430,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // BIOS region
-    if (regionSection->BiosLimit) {
+    if (regionSection->BiosLimit && regionSection->BiosLimit >= regionSection->BiosBase) {
         REGION_INFO bios;
         bios.type = Subtypes::BiosRegion;
         bios.offset = calculateRegionOffset(regionSection->BiosBase);
@@ -473,7 +472,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
         const UINT16* RegionBase = ((const UINT16*)regionSection) + 2 * i;
         const UINT16* RegionLimit = ((const UINT16*)regionSection) + 2 * i + 1;
-        if (*RegionLimit && !(*RegionBase == 0xFFFF && *RegionLimit == 0xFFFF)) {
+        if (*RegionLimit && *RegionLimit >= *RegionBase && !(*RegionBase == 0xFFFF && *RegionLimit == 0xFFFF)) {
             REGION_INFO region;
             region.type = i;
             region.offset = calculateRegionOffset(*RegionBase);
