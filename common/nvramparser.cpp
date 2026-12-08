@@ -286,8 +286,13 @@ processing_done:
                     }
                     // Include entry attributes
                     calculatedChecksum += entryHeader.Attributes;
-                    info += usprintf("\nChecksum: %02Xh, ", entry_body->extended_header_checksum())
-                     + (calculatedChecksum ? usprintf(", invalid, should be %02Xh", 0x100 - calculatedChecksum) : UString(", valid"));
+                    // The sum includes the stored checksum, so a valid entry sums to zero and the right checksum
+                    // is the stored one less the sum
+                    const UINT8 storedChecksum = entry_body->extended_header_checksum();
+                    info += usprintf("\nChecksum: %02Xh", storedChecksum)
+                        + (calculatedChecksum ? usprintf(", invalid, should be %02Xh",
+                                                         (UINT8)(storedChecksum - calculatedChecksum))
+                                              : UString(", valid"));
                 }
 
                 // Add timestamp
