@@ -3642,8 +3642,7 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
                 msg(usprintf("%s: DEPEX section ends with non-END opcode", __FUNCTION__), index);
                 return U_SUCCESS;
             }
-            // No further parsing required
-            return U_SUCCESS;
+            break;
         case EFI_DEP_AFTER:
             if (body.size() != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)){
                 msg(usprintf("%s: DEPEX section too long for a section starting with AFTER opcode", __FUNCTION__), index);
@@ -3656,8 +3655,7 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
                 msg(usprintf("%s: DEPEX section ends with non-END opcode", __FUNCTION__), index);
                 return U_SUCCESS;
             }
-            // No further parsing required
-            return U_SUCCESS;
+            break;
         case EFI_DEP_SOR:
             if (body.size() <= 2 * EFI_DEP_OPCODE_SIZE) {
                 msg(usprintf("%s: DEPEX section too short for a section starting with SOR opcode", __FUNCTION__), index);
