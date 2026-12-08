@@ -50,6 +50,8 @@ private:
     }
 
     USTATUS parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion);
+    UModelIndex addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry, const UINT32 cpdSize,
+                                const UINT32 offset, const UModelIndex & parent, UString & meVersion);
     USTATUS parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion);
     USTATUS parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion);
 };
