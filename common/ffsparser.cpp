@@ -4488,6 +4488,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                 // Calculate the hash
                 UByteArray digest(SHA512_HASH_SIZE, '\x00');
+                bool knownAlgorithm = true;
                 if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA1) {
                     sha1(protectedParts.constData(), protectedParts.size(), digest.data());
                     digest = digest.left(SHA1_HASH_SIZE);
@@ -4509,13 +4510,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     digest = digest.left(SM3_HASH_SIZE);
                 }
                 else {
+                    knownAlgorithm = false;
                     msg(usprintf("%s: Microsoft PMDA protected range [%Xh:%Xh] uses unknown hash algorithm %04Xh", __FUNCTION__,
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size, protectedRanges[i].AlgorithmId),
                         model->findByBase(protectedRanges[i].Offset));
                 }
 
                 // Check the hash
-                if (digest != protectedRanges[i].Hash) {
+                if (knownAlgorithm && digest != protectedRanges[i].Hash) {
                     msg(usprintf("%s: Microsoft PMDA protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot", __FUNCTION__,
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
