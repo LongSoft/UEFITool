@@ -144,6 +144,42 @@ def ifwi16_partition_size_wrap():
     return me_image(bytes(me))
 
 
+def fletcher32(b):
+    """Fletcher-32 over 16-bit words, the checksum of PSP and BIOS directory tables."""
+    c0 = c1 = 0xFFFF
+    words = struct.unpack_from('<%dH' % (len(b) // 2), b)
+    for i in range(0, len(words), 359):
+        for w in words[i:i + 359]:
+            c0 += w
+            c1 += c0
+        c0 = (c0 & 0xFFFF) + (c0 >> 16)
+        c1 = (c1 & 0xFFFF) + (c1 >> 16)
+    c0 = (c0 & 0xFFFF) + (c0 >> 16)
+    c1 = (c1 & 0xFFFF) + (c1 >> 16)
+    return (c1 << 16) | c0
+
+
+def amd_every_entry_type():
+    """A 256 KB AMD ROM whose PSP and BIOS directories have an entry of every type, 00h to FFh, each with a
+    16-byte file of its own. PSP entries from 60h had BIOS names, and PSP 62h and BIOS 46h files were parsed
+    by type alone."""
+    rom_base, efs, psp, bios, psp_files, bios_files = 0xFFFC0000, 0x20000, 0x21000, 0x23000, 0x26000, 0x28000
+    b = bytearray(b'\xff' * 0x40000)
+    struct.pack_into('<4I', b, efs, 0x55AA55AA, 0, 0, 0)    # no IMC, GEC and xHCI firmware
+    struct.pack_into('<I', b, efs + 0x10, rom_base + psp)    # PSP directory
+    struct.pack_into('<I', b, efs + 0x1C, rom_base + bios)   # BIOS directory, BIOS1 pointer
+    for offset, cookie, files, entry in (
+            (psp, b'$PSP', psp_files, lambda t, a: struct.pack('<BBHIQ', t, 0, 0, 0x10, a)),
+            (bios, b'$BHD', bios_files, lambda t, a: struct.pack('<BBHIQQ', t, 0, 0, 0x10, a, 2 ** 64 - 1))):
+        table = bytearray(cookie + struct.pack('<III', 0, 0x100, 0))
+        for t in range(0x100):
+            table += entry(t, rom_base + files + t * 0x10)
+            b[files + t * 0x10:files + (t + 1) * 0x10] = (cookie[1:2] + bytes([t])) * 8
+        struct.pack_into('<I', table, 4, fletcher32(bytes(table[8:])))
+        b[offset:offset + len(table)] = table
+    return bytes(b)
+
+
 def main():
     default = os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus')
     corpus = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else default)
@@ -157,6 +193,7 @@ def main():
         'crafted-intel-image-without-volumes.bin': intel_image_without_volumes(),
         'crafted-cpd-short-module-attributes.bin': cpd_short_module_attributes(),
         'crafted-ifwi16-partition-size-wrap.bin': ifwi16_partition_size_wrap(),
+        'crafted-amd-every-entry-type.bin': amd_every_entry_type(),
     }
     for name, data in images.items():
         with open(os.path.join(out, name), 'wb') as f:

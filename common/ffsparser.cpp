@@ -6017,13 +6017,13 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
 }
 
 
-// Convert the ID to known file names
+// PSP and BIOS directories number their entry types separately, so the same value can name
+// different files in each, and each directory has its own names
 UString FfsParser::pspFileName(const UINT8 type)
 {
     UString fileName;
 
     switch (type) {
-        // PSP types
         case AMD_FW_PSP_PUBKEY:         fileName = "PSP public key"; break;
         case AMD_FW_PSP_BOOTLOADER:     fileName = "PSP initial bootloader"; break;
         case AMD_FW_PSP_SECURED_OS:     fileName = "PSP secured OS"; break;
@@ -6031,6 +6031,7 @@ UString FfsParser::pspFileName(const UINT8 type)
         case AMD_FW_PSP_NVRAM:          fileName = "PSP NVRAM"; break;
         case AMD_FW_RTM_PUBKEY:         fileName = "BIOS RTM public key"; break;
         case AMD_FW_BIOS_RTM:           fileName = "BIOS RTM firmware"; break;
+        case AMD_FW_BIOS_RTM_SIG:       fileName = "BIOS signature"; break;
         case AMD_FW_PSP_SMU_FIRMWARE:   fileName = "SMU firmware"; break;
         case AMD_FW_PSP_SECURED_DEBUG:  fileName = "PSP secured debug"; break;
         case AMD_FW_ABL_PUBKEY:         fileName = "AGESA bootloader public key"; break;
@@ -6115,7 +6116,19 @@ UString FfsParser::pspFileName(const UINT8 type)
         case AMD_FW_USBDP:              fileName = "USB DisplayPort"; break;
         case AMD_FW_USBSS:              fileName = "USB SuperSpeed"; break;
         case AMD_FW_USB4:               fileName = "USB4"; break;
-        // BIOS types
+        // Unknown type
+        default:                        fileName = usprintf("unknown"); break;
+    }
+
+    return fileName;
+}
+
+UString FfsParser::biosFileName(const UINT8 type)
+{
+    UString fileName;
+
+    switch (type) {
+        case AMD_BIOS_RTM_PUBKEY:       fileName = "BIOS RTM public key"; break;
         case AMD_BIOS_SIG:              fileName = "BIOS signature"; break;
         case AMD_BIOS_APCB:             fileName = "AMD Platform Configuration Block"; break;
         case AMD_BIOS_APOB:             fileName = "AMD Platform Override Block"; break;
@@ -6336,7 +6349,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_BIOS_DIRECTORY_ENTRY);
         const AMD_BIOS_DIRECTORY_ENTRY& e = *(AMD_BIOS_DIRECTORY_ENTRY*)(amdImage.constData() + entryOffset);
 
-        const UString fileName = pspFileName(e.Type);
+        const UString fileName = biosFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(amdImage, offset, pspSlotBase, dirMode, e.Size, e.AddressMode);
         // Add BIOS table entry image tree item
         UModelIndex childIndex;
@@ -7021,8 +7034,8 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                         }
                     }
                 }
-                const PSP_FILE_ITEM file = { f->offset, fileSize, f->parent, f->type, compressed, uncompressed,
-                    nameStr, textStr, infoStr + entrySizeInfo, directory };
+                const PSP_FILE_ITEM file = { f->offset, fileSize, f->parent, f->type, f->dir != 0,
+                    compressed, uncompressed, nameStr, textStr, infoStr + entrySizeInfo, directory };
 
                 // A file in a volume is added once the volume is parsed, into the item that holds it
                 if (inAmdVolume(file.offset, file.size)) {
@@ -7331,33 +7344,30 @@ USTATUS FfsParser::pspAddFile(const UByteArray& amdImage, const PSP_FILE_ITEM& f
 void FfsParser::pspParseFile(const UByteArray& amdImage, const PSP_FILE_ITEM& file, const UModelIndex& fileIndex)
 {
     UModelIndex dumbIndex;
-    switch (file.type) {
-        case AMD_EFS_BACKUP: {
-            // A copy of the structure is parsed with lists of its own, the ones of the outer structure stay
-            const UINT64 maxOffset = pspMaxOffset;
-            std::vector<PSP_FILE_SPEC> filesList;
-            std::vector<std::pair<UINT32, UINT32> > volumeRanges;
-            std::vector<PSP_FILE_ITEM> deferredFiles;
-            pspFilesList.swap(filesList);
-            amdVolumeRanges.swap(volumeRanges);
-            pspDeferredFiles.swap(deferredFiles);
-            pspParseEFStructure(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
-            pspFilesList.swap(filesList);
-            amdVolumeRanges.swap(volumeRanges);
-            pspDeferredFiles.swap(deferredFiles);
-            pspMaxOffset = maxOffset;
-            break;
+    if (!file.biosDirectory && file.type == AMD_EFS_BACKUP) {
+        // A copy of the structure is parsed with lists of its own, the ones of the outer structure stay
+        const UINT64 maxOffset = pspMaxOffset;
+        std::vector<PSP_FILE_SPEC> filesList;
+        std::vector<std::pair<UINT32, UINT32> > volumeRanges;
+        std::vector<PSP_FILE_ITEM> deferredFiles;
+        pspFilesList.swap(filesList);
+        amdVolumeRanges.swap(volumeRanges);
+        pspDeferredFiles.swap(deferredFiles);
+        pspParseEFStructure(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
+        pspFilesList.swap(filesList);
+        amdVolumeRanges.swap(volumeRanges);
+        pspDeferredFiles.swap(deferredFiles);
+        pspMaxOffset = maxOffset;
+    }
+    else if (file.biosDirectory && file.type == AMD_BIOS_BIN) {
+        if (file.compressed && !file.uncompressed.isEmpty()) {
+            model->setUncompressedData(fileIndex, file.uncompressed);
+            model->setCompressed(fileIndex, true);
+            parseGenericImage(file.uncompressed, 0, fileIndex, dumbIndex);
         }
-        case AMD_BIOS_BIN:
-            if (file.compressed && !file.uncompressed.isEmpty()) {
-                model->setUncompressedData(fileIndex, file.uncompressed);
-                model->setCompressed(fileIndex, true);
-                parseGenericImage(file.uncompressed, 0, fileIndex, dumbIndex);
-            }
-            else {
-                parseGenericImage(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
-            }
-            break;
+        else {
+            parseGenericImage(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
+        }
     }
 }
 
