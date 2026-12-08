@@ -29,7 +29,7 @@ instances:
  data_offset:
   value: 9
 
-#TODO: find samples with different flags and types to make them flags insead of immediates
+#TODO: find samples with different flags and types to make them flags instead of immediates
 
 types:
  dvar_entry:

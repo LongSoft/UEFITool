@@ -28,7 +28,7 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
     if (initialized) {
         // Check if called with a different buffer as before
         if (buffer != currentBuffer) {
-            // Reinitalize if so
+            // Reinitialize if so
             initialized = false;
         }
     }
