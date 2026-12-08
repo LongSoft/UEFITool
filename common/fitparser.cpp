@@ -807,9 +807,13 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                                current_element->base(),
                                                current_element->size());
 
-                            // Add hash
+                            // Add hash. The v1 hash field is 32 bytes long, and a shorter digest like SHA-1 fills
+                            // only the start of it, as the length field states
+                            const std::string hashBytes = current_element->hash()->hash();
+                            const size_t hashSize = std::min(hashBytes.size(),
+                                                             (size_t)current_element->hash()->len_hash());
                             bpInfo += hashTypeToUString(current_element->hash()->hash_algorithm_id()) + ": ";
-                            bpInfo += hexBytes(current_element->hash()->hash());
+                            bpInfo += hexBytes(hashBytes, false, hashSize);
                             bpInfo += "\n";
 
                             // Add protected range
@@ -819,7 +823,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                 range.Size = current_element->size();
                                 range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
                                 range.AlgorithmId = current_element->hash()->hash_algorithm_id();
-                                range.Hash = UByteArray(current_element->hash()->hash().data(), (UINT32)current_element->hash()->hash().size());
+                                range.Hash = UByteArray(hashBytes.data(), (int)hashSize);
                                 ffsParser->protectedRanges.push_back(range);
                             }
                         }
