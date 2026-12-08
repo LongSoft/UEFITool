@@ -6579,7 +6579,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     Subtypes::DirectorySubtypes type;
-    Subtypes::RegionSubtypes subtype;
+    Subtypes::DirectoryRegionSubtypes subtype;
     UString typeName;
 
     if (offset % 16) {
@@ -6615,12 +6615,12 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             break;
         case AMD_BIOS_HEADER_SIGNATURE:
             type = Subtypes::BIOSDirectory;
-            subtype = Subtypes::PspL1DirectoryRegion;
+            subtype = Subtypes::BiosL1DirectoryRegion;
             typeName = "BIOS";
             break;
         case AMD_BHDL2_HEADER_SIGNATURE:
             type = Subtypes::BIOSDirectory;
-            subtype = Subtypes::PspL2DirectoryRegion;
+            subtype = Subtypes::BiosL2DirectoryRegion;
             typeName = "BIOS L2";
             break;
         case AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE:
@@ -6630,7 +6630,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             break;
         case AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE:
             type = Subtypes::ComboDirectory;
-            subtype = Subtypes::PspL1DirectoryRegion;
+            subtype = Subtypes::BiosL1DirectoryRegion;
             typeName = "BIOS Combo";
             break;
         case 0:
@@ -6740,7 +6740,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         bool regionAdded = false;
         if (regionSize > tableSize) {
             const UString dirName = typeName + UString(" directory region");
-            result = insertByRange(offset, Types::Region, subtype,
+            result = insertByRange(offset, Types::DirectoryRegion, subtype,
                 dirName, UString(), UString(),
                 0, regionSize, 0,
                 parent, index);
@@ -7054,7 +7054,8 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             if (instDiff || ref.inst)
                 textStr += ", Instance " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
             first = true;
-            const UString directory = dirDiff ? "PSP/BIOS" : (ref.dir ? "BIOS" : "PSP");
+            const UINT8 subtype = dirDiff ? Subtypes::AnyDirectory
+                : (ref.dir ? Subtypes::BIOSDirectory : Subtypes::PSPDirectory);
             for (const auto* f : qf) {
                 UINT32 fileSize = f->size;
                 UString entrySizeInfo;
@@ -7100,7 +7101,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                     }
                 }
                 const PSP_FILE_ITEM file = { f->offset, fileSize, f->parent, f->type, f->dir != 0,
-                    compressed, uncompressed, nameStr, textStr, infoStr + entrySizeInfo, directory };
+                    compressed, uncompressed, nameStr, textStr, infoStr + entrySizeInfo, subtype };
 
                 // A file in a volume is added once the volume is parsed, into the item that holds it
                 if (inAmdVolume(file.offset, file.size)) {
@@ -7121,7 +7122,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                 fetInfo += usprintf(" %02X", (UINT8)amdImage.at(offset + i));
             fetInfo += "\n";
         }
-        insertByRange(offset, Types::DirectoryTable, Subtypes::PSPDirectory,
+        insertByRange(offset, Types::DirectoryTable, Subtypes::FirmwareEntryTable,
             "Firmware entry table", UString(), fetInfo,
             fetHdrSize, fetSize - fetHdrSize, 0,
             index, childIndex);
@@ -7296,17 +7297,14 @@ bool FfsParser::isAmdContainer(const UModelIndex& index) const
     const UINT8 type = model->type(index);
     const UINT8 subtype = model->subtype(index);
     return (type == Types::Image && subtype == Subtypes::AmdImage)
-        || (type == Types::Region && (subtype == Subtypes::PspDirectoryFile
-                                      || subtype == Subtypes::PspL1DirectoryRegion
-                                      || subtype == Subtypes::PspL2DirectoryRegion));
+        || type == Types::DirectoryRegion || type == Types::PspFile;
 }
 
 USTATUS FfsParser::parseAmdRawAreas(const UModelIndex& index, const bool recursive)
 {
     if (!isAmdContainer(index))
         return U_SUCCESS;
-    const bool pspFile = model->type(index) == Types::Region
-        && model->subtype(index) == Subtypes::PspDirectoryFile;
+    const bool pspFile = model->type(index) == Types::PspFile;
 
     if (model->rowCount(index) == 0 && pspFile) {
         UINT8 itemType;
@@ -7397,7 +7395,7 @@ USTATUS FfsParser::pspAddFile(const UByteArray& amdImage, const PSP_FILE_ITEM& f
                               UModelIndex& fileIndex)
 {
     const UModelIndex entryIndex = model->findByBase(file.parent, index);
-    USTATUS result = insertByRange(file.offset, Types::Region, Subtypes::PspDirectoryFile,
+    USTATUS result = insertByRange(file.offset, Types::PspFile, file.subtype,
         file.name, file.text, file.info, 0, file.size, 0, entryIndex, fileIndex);
     if (result != U_SUCCESS)
         return result;
@@ -7450,7 +7448,7 @@ void FfsParser::pspAddDeferredFiles(const UByteArray& amdImage, const UModelInde
         const UINT32 base = model->base(index) + file.offset;
         UModelIndex found;
         if (U_SUCCESS != findByRange(base, file.size, index, found) || !found.isValid()
-            || (model->type(found) == Types::Region && model->subtype(found) == Subtypes::PspDirectoryFile)) {
+            || model->type(found) == Types::PspFile) {
             UModelIndex fileIndex;
             if (U_SUCCESS == pspAddFile(amdImage, file, index, fileIndex))
                 parseAmdGaps(model->parent(fileIndex), false, false);
@@ -7458,8 +7456,8 @@ void FfsParser::pspAddDeferredFiles(const UByteArray& amdImage, const UModelInde
         }
         const bool exact = model->base(found) == base && model->fullSize(found) == file.size;
         if (exact && model->type(found) == Types::Padding && model->rowCount(found) == 0) {
-            model->setType(found, Types::Region);
-            model->setSubtype(found, Subtypes::PspDirectoryFile);
+            model->setType(found, Types::PspFile);
+            model->setSubtype(found, file.subtype);
             model->setName(found, file.name);
             model->setText(found, file.text);
             model->setInfo(found, file.info);
@@ -7467,8 +7465,8 @@ void FfsParser::pspAddDeferredFiles(const UByteArray& amdImage, const UModelInde
         }
         else if (exact || (model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found)))) {
             if (file.offset != notedOffset || file.size != notedSize) {
-                model->addInfo(found, UString("\n") + file.directory
-                               + usprintf(" directory file at offset %Xh: ", file.offset) + file.name
+                model->addInfo(found, UString("\n") + itemSubtypeToUString(Types::PspFile, file.subtype)
+                               + usprintf(" file at offset %Xh: ", file.offset) + file.name
                                + UString(", ") + file.text + UString("\n"));
                 notedOffset = file.offset;
                 notedSize = file.size;
