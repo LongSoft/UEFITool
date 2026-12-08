@@ -3717,8 +3717,8 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
                 current += EFI_DEP_OPCODE_SIZE;
                 // Check that END is the last opcode
                 if (current - (const UINT8*)body.constData() < body.size()) {
-                    parsed.clear();
-                    msg(usprintf("%s: DEPEX section ends with non-END opcode", __FUNCTION__), index);
+                    msg(usprintf("%s: DEPEX section has opcodes after END opcode", __FUNCTION__), index);
+                    return U_SUCCESS;
                 }
                 break;
             default:
