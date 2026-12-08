@@ -13,13 +13,15 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #ifndef SHA2_H
 #define SHA2_H
+#include "../bounds_safety.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void sha256(const void *in, unsigned long inlen, void* out);
-void sha384(const void *in, unsigned long inlen, void* out);
-void sha512(const void *in, unsigned long inlen, void* out);
+void sha256(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(32) out);
+void sha384(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(48) out);
+void sha512(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(64) out);
 
 #ifdef __cplusplus
 }

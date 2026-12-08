@@ -40,7 +40,7 @@ Get the size of the uncompressed buffer by parsing EncodeData header.
 */
 UINT64
 GetDecodedSizeOfBuf (
-    UINT8 *EncodedData
+    UINT8 *U_COUNTED_BY(LZMA_HEADER_SIZE) EncodedData
     )
 {
     UINT64 DecodedSize;
@@ -88,7 +88,7 @@ buffer was returned ScratchSize.
 USTATUS
 EFIAPI
 LzmaGetInfo (
-    CONST VOID  *Source,
+    CONST VOID  *U_SIZED_BY(SourceSize) Source,
     UINT32       SourceSize,
     UINT32       *DestinationSize
     )
@@ -131,7 +131,7 @@ The source buffer specified by Source is corrupted
 USTATUS
 EFIAPI
 LzmaDecompress (
-    CONST VOID  *Source,
+    CONST VOID  *U_SIZED_BY(SourceSize) Source,
     UINT32      SourceSize,
     VOID        *Destination
     )
@@ -140,6 +140,11 @@ LzmaDecompress (
     ELzmaStatus       Status;
     SizeT             DecodedBufSize;
     SizeT             EncodedDataSize;
+
+    // A shorter source would make the size of the encoded data below wrap around
+    if (SourceSize <= LZMA_HEADER_SIZE) {
+        return U_BUFFER_TOO_SMALL;
+    }
 
     DecodedBufSize = (SizeT)GetDecodedSizeOfBuf((UINT8*)Source);
     EncodedDataSize = (SizeT)(SourceSize - LZMA_HEADER_SIZE);

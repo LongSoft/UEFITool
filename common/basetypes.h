@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <stdarg.h>
 #include <stdint.h>
 #include <stddef.h>
+#include "bounds_safety.h"
 
 // TODO: improve
 typedef size_t USTATUS;

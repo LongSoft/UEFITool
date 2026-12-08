@@ -51,8 +51,8 @@ UEFI Decompress Library implementation refer to UEFI specification.
 #endif
 
 typedef struct {
-    UINT8   *mSrcBase;  // Starting address of compressed data
-    UINT8   *mDstBase;  // Starting address of decompressed data
+    UINT8   *U_COUNTED_BY(mCompSize) mSrcBase;  // Starting address of compressed data
+    UINT8   *U_COUNTED_BY(mOrigSize) mDstBase;  // Starting address of decompressed data
     UINT32  mOutBuf;
     UINT32  mInBuf;
 
@@ -91,41 +91,40 @@ LShiftU64 (
     return Operand << Count;
 }
 
+// These return nothing: no caller uses the result, and a checked build can't return a pointer to an empty
+// range at the end of an array, which ReadCLen clears once it has read every length
 STATIC
-VOID *
+VOID
 EFIAPI
 SetMem (
-    OUT VOID   *Buffer,
+    OUT VOID   *U_SIZED_BY(Length) Buffer,
     IN UINTN   Length,
     IN UINT8   Value
     )
 {
-    return memset (Buffer, Value, Length);
+    memset (Buffer, Value, Length);
 }
 
 STATIC
-VOID *
+VOID
 EFIAPI
 SetMem16 (
-    OUT VOID   *Buffer,
+    OUT VOID   *U_SIZED_BY(Length) Buffer,
     IN UINTN   Length,
     IN UINT16  Value
     )
 {
     UINTN Index;
     UINT16* Buf = (UINT16*)Buffer;
+    const UINTN Count = Length / sizeof(UINT16);
 
     if (Buffer == NULL || Length == 0) {
-        return Buffer;
+        return;
     }
 
-    Length /= sizeof(UINT16);
-
-    for (Index = 0; Index < Length; Index++) {
+    for (Index = 0; Index < Count; Index++) {
         Buf[Index] = Value;
     }
-
-    return Buffer;
 }
 
 /**
@@ -156,11 +155,11 @@ FillBuf (
         NumOfBits = (UINT16)(NumOfBits - Sd->mBitCount);
         Sd->mBitBuf |= (UINT32)LShiftU64 (((UINT64)Sd->mSubBitBuf), NumOfBits);
 
-        if (Sd->mCompSize > 0) {
+        // mCompSize stays the size of the data, so that it can be the bound of mSrcBase
+        if (Sd->mInBuf < Sd->mCompSize) {
             //
             // Get 1 byte into SubBitBuf
             //
-            Sd->mCompSize--;
             Sd->mSubBitBuf = Sd->mSrcBase[Sd->mInBuf++];
             Sd->mBitCount = 8;
         }
@@ -241,9 +240,9 @@ UINT16
 MakeTable (
     IN  SCRATCH_DATA  *Sd,
     IN  UINT16        NumOfChar,
-    IN  UINT8         *BitLen,
+    IN  UINT8         *U_COUNTED_BY(NumOfChar) BitLen,
     IN  UINT16        TableBits,
-    OUT UINT16        *Table
+    OUT UINT16        *U_COUNTED_BY(1U << TableBits) Table
     )
 {
     UINT16  Count[17];
@@ -820,7 +819,7 @@ Done:
 EFI_STATUS
 EFIAPI
 GetInfo (
-    IN  CONST VOID  *Source,
+    IN  CONST VOID  *U_SIZED_BY(SourceSize) Source,
     IN  UINT32      SourceSize,
     OUT UINT32      *DestinationSize,
     OUT UINT32      *ScratchSize
@@ -871,11 +870,11 @@ GetInfo (
 EFI_STATUS
 EFIAPI
 Decompress (
-    IN      CONST VOID *Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
     IN      UINT32     ScratchSize,
     IN      UINT8      Version
     )
@@ -907,7 +906,8 @@ Decompress (
         return Status;
     }
 
-    if (SrcSize < CompSize + 8) {
+    // The compressed size comes from the data, the sum is taken in 64 bits so that it can't wrap
+    if ((UINT64)SrcSize < (UINT64)CompSize + 8) {
         return EFI_INVALID_PARAMETER;
     }
 
@@ -939,12 +939,12 @@ Decompress (
         return EFI_INVALID_PARAMETER;
     }
 
+    //
+    // CompSize and OrigSize are calculated in bytes, each is set with the buffer it bounds
+    //
     Sd->mSrcBase = (UINT8*)Src;
-    Sd->mDstBase = Dst;
-    //
-    // CompSize and OrigSize are calculated in bytes
-    //
     Sd->mCompSize = CompSize;
+    Sd->mDstBase = Dst;
     Sd->mOrigSize = OrigSize;
 
     //
@@ -990,7 +990,7 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 EfiTianoGetInfo (
-    IN      CONST VOID *Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
     IN      UINT32      SrcSize,
     OUT     UINT32      *DstSize,
     OUT     UINT32      *ScratchSize
@@ -1024,11 +1024,11 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 EfiDecompress (
-    IN      CONST VOID *Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
     IN      UINT32     ScratchSize
     )
 {
@@ -1071,11 +1071,11 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 TianoDecompress (
-    IN      CONST VOID *Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
     IN      UINT32     ScratchSize
     )
 {

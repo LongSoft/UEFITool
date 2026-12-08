@@ -54,7 +54,7 @@ extern "C" {
     USTATUS
         EFIAPI
         LzmaGetInfo (
-            CONST VOID  *Source,
+            CONST VOID  *U_SIZED_BY(SourceSize) Source,
             UINT32       SourceSize,
             UINT32       *DestinationSize
         );
@@ -81,7 +81,7 @@ extern "C" {
     USTATUS
         EFIAPI
         LzmaDecompress (
-            CONST VOID  *Source,
+            CONST VOID  *U_SIZED_BY(SourceSize) Source,
             UINT32        SourceSize,
             VOID         *Destination
         );

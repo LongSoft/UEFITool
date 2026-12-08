@@ -13,11 +13,13 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #ifndef SHA1_H
 #define SHA1_H
+#include "../bounds_safety.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void sha1(const void *in, unsigned long inlen, void* out);
+void sha1(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(20) out);
 
 #ifdef __cplusplus
 }
