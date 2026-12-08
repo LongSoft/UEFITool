@@ -80,6 +80,8 @@ namespace Types {
         DirectoryTable,
         DirectoryTableEntry,
         AmdMicrocode,
+        DirectoryRegion,
+        PspFile,
     };
 }
 
@@ -123,10 +125,18 @@ namespace Subtypes {
         Reserved1Region,
         Reserved2Region,
         PttRegion,
-        // AMD
-        PspL1DirectoryRegion,
+    };
+
+    // AMD directory regions, after room for more Intel descriptor regions
+    enum DirectoryRegionSubtypes {
+        PspL1DirectoryRegion = 80,
         PspL2DirectoryRegion,
-        PspDirectoryFile,
+        BiosL1DirectoryRegion,
+        BiosL2DirectoryRegion,
+    };
+
+    enum DirectoryTableSubtypes {
+        FirmwareEntryTable = 85,
     };
 
     enum PaddingSubtypes {

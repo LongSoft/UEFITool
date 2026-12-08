@@ -359,7 +359,8 @@ void UEFITool::populateUi(const QModelIndex &current)
     // Enable menus
     ui->menuCapsuleActions->setEnabled(type == Types::Capsule);
     ui->menuImageActions->setEnabled(type == Types::Image);
-    ui->menuRegionActions->setEnabled(type == Types::Region);
+    ui->menuRegionActions->setEnabled(type == Types::Region || type == Types::DirectoryRegion
+                                      || type == Types::PspFile);
     ui->menuPaddingActions->setEnabled(type == Types::Padding);
     ui->menuVolumeActions->setEnabled(type == Types::Volume);
     ui->menuFileActions->setEnabled(type == Types::File);
@@ -752,7 +753,9 @@ void UEFITool::extract(const UINT8 mode)
         switch (type) {
             case Types::Capsule: path = QFileDialog::getSaveFileName(this, tr("Save capsule to file"), name + ".cap",  tr("Capsule files (*.cap *.bin);;All files (*)")); break;
             case Types::Image:   path = QFileDialog::getSaveFileName(this, tr("Save image to file"), name + ".rom",  tr("Image files (*.rom *.bin);;All files (*)")); break;
-            case Types::Region:  path = QFileDialog::getSaveFileName(this, tr("Save region to file"), name + ".rgn",  tr("Region files (*.rgn *.bin);;All files (*)")); break;
+            case Types::Region:
+            case Types::DirectoryRegion:
+                                 path = QFileDialog::getSaveFileName(this, tr("Save region to file"), name + ".rgn",  tr("Region files (*.rgn *.bin);;All files (*)")); break;
             case Types::Padding: path = QFileDialog::getSaveFileName(this, tr("Save padding to file"), name + ".pad",  tr("Padding files (*.pad *.bin);;All files (*)")); break;
             case Types::Volume:  path = QFileDialog::getSaveFileName(this, tr("Save volume to file"), name + ".vol",  tr("Volume files (*.vol *.bin);;All files (*)")); break;
             case Types::File:    path = QFileDialog::getSaveFileName(this, tr("Save FFS file to file"), name + ".ffs",  tr("FFS files (*.ffs *.bin);;All files (*)")); break;
@@ -1314,7 +1317,10 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
     switch (model->type(index)) {
         case Types::Capsule:        menu = ui->menuCapsuleActions;                         break;
         case Types::Image:          menu = ui->menuImageActions;                           break;
-        case Types::Region:         menu = ui->menuRegionActions;                          break;
+        case Types::Region:
+        case Types::DirectoryRegion:
+        case Types::PspFile:
+                                    menu = ui->menuRegionActions;                          break;
         case Types::Padding:        menu = ui->menuPaddingActions;                         break;
         case Types::Volume:         menu = ui->menuVolumeActions;                          break;
         case Types::File:           menu = ui->menuFileActions;                            break;

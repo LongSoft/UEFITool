@@ -95,7 +95,7 @@ typedef struct PSP_FILE_ITEM_ {
     UString name;
     UString text;
     UString info;
-    UString directory; // "PSP", "BIOS" or "PSP/BIOS"
+    UINT8 subtype;      // the directory of the file: PSP, BIOS or both (AnyDirectory)
 } PSP_FILE_ITEM;
 
 #define PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB       0x01
