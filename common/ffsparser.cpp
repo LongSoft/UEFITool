@@ -3866,8 +3866,9 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         return U_SUCCESS;
     }
 
-    const EFI_IMAGE_PE_HEADER* peHeader = (EFI_IMAGE_PE_HEADER*)(body.constData() + dosHeader->e_lfanew);
-    if (body.size() < (UINT8*)peHeader - (UINT8*)dosHeader + sizeof(EFI_IMAGE_PE_HEADER)) {
+    // Check the offset in 64 bits before adding it to a pointer, where a 32-bit build would wrap an offset like
+    // FFFFFFF8h around to a header in front of the body
+    if ((UINT64)body.size() < (UINT64)dosHeader->e_lfanew + sizeof(EFI_IMAGE_PE_HEADER)) {
         if (probe)
             return U_INVALID_IMAGE;
         info += UString("\nDOS header: invalid");
@@ -3875,6 +3876,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
+    const EFI_IMAGE_PE_HEADER* peHeader = (const EFI_IMAGE_PE_HEADER*)(body.constData() + dosHeader->e_lfanew);
 
     if (peHeader->Signature != EFI_IMAGE_PE_SIGNATURE) {
         if (probe)
