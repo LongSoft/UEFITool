@@ -27,8 +27,21 @@ struct FPT_PARTITION_INFO {
     FPT_HEADER_ENTRY ptEntry;
     UINT8 type;
     UModelIndex index;
-    friend bool operator< (const FPT_PARTITION_INFO & lhs, const FPT_PARTITION_INFO & rhs){ return lhs.ptEntry.Offset < rhs.ptEntry.Offset; }
+    size_t container; // For a partition nested in another one, the index of that one in the partition map
+    // A partition goes before the ones it holds, which start where it does or later and are smaller
+    friend bool operator< (const FPT_PARTITION_INFO & lhs, const FPT_PARTITION_INFO & rhs) {
+        return lhs.ptEntry.Offset < rhs.ptEntry.Offset
+            || (lhs.ptEntry.Offset == rhs.ptEntry.Offset && lhs.ptEntry.Size > rhs.ptEntry.Size);
+    }
 };
+
+// Code partitions that start with a CPD get its modules as children
+static bool fptPartitionHasCpd(const UByteArray & region, const FPT_HEADER_ENTRY & entry)
+{
+    return entry.Type == 0 && entry.Size >= sizeof(UINT32)
+        && (UINT64)entry.Offset + sizeof(UINT32) <= (UINT64)region.size()
+        && readUnaligned((const UINT32*)(region.constData() + entry.Offset)) == CPD_SIGNATURE;
+}
 
 struct IFWI_PARTITION_INFO {
     IFWI_HEADER_ENTRY ptEntry;
@@ -139,6 +152,31 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
     }
 
     return status;
+}
+
+// Adds an FPT partition, with the CPD of a code partition parsed over its first cpdSize bytes
+UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry,
+                                      const UINT32 cpdSize, const UINT32 offset, const UModelIndex & parent,
+                                      UString & meVersion)
+{
+    UByteArray partition = region.mid(entry.Offset, entry.Size);
+    UString name = visibleAsciiOrHex((UINT8*)entry.Name, 4);
+    const UINT8 subtype = (UINT8)(Subtypes::CodeFptPartition + entry.Type);
+    UModelIndex index = model->addItem(offset, Types::FptPartition, subtype, name, UString(),
+                                       usprintf("Partition type: %02Xh\n", entry.Type), UByteArray(), partition,
+                                       UByteArray(), Fixed, parent);
+
+    // Populate ME version from FTPR partition
+    if (name == UString("FTPR")) {
+        meVersion = ffsParser->getMeVersionFromPartition(partition);
+    }
+
+    // Parse code partition contents
+    if (cpdSize > 0 && fptPartitionHasCpd(region, entry)) {
+        UModelIndex cpdIndex;
+        ffsParser->parseCpdRegion(partition.left(cpdSize), 0, index, cpdIndex);
+    }
+    return index;
 }
 
 USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion)
@@ -263,6 +301,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     // entries from taking quadratic time
     std::stable_sort(partitions.begin(), partitions.end());
     std::vector<FPT_PARTITION_INFO> consistent;
+    std::vector<FPT_PARTITION_INFO> nested;
     for (size_t i = 0; i < partitions.size(); i++) {
         FPT_PARTITION_INFO & partition = partitions[i];
 
@@ -287,6 +326,28 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         // Check for intersection with the previous partition
         const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
             : consistent.back().ptEntry.Offset + consistent.back().ptEntry.Size;
+
+        // A partition with children that starts in the previous one takes precedence there as its child, cut at
+        // its end. Update partitions hold the code partitions they update, and a debug launch module can sit in
+        // the unused end of a code partition. Copies of the previous partition add nothing and are skipped
+        if (partition.ptEntry.Offset < previousPartitionEnd) {
+            const FPT_PARTITION_INFO & previous = consistent.back();
+            const size_t container = consistent.size() - 1;
+            const UINT32 nestedEnd = (!nested.empty() && nested.back().container == container)
+                ? nested.back().ptEntry.Offset + nested.back().ptEntry.Size : previous.ptEntry.Offset;
+            if (partition.ptEntry.Offset >= nestedEnd && fptPartitionHasCpd(region, partition.ptEntry)
+                && (partition.ptEntry.Offset != previous.ptEntry.Offset
+                    || partition.ptEntry.Size != previous.ptEntry.Size)) {
+                if (partition.ptEntry.Offset + partition.ptEntry.Size > previousPartitionEnd) {
+                    msg(usprintf("%s: FPT partition crosses the end of the one it starts in, truncated",
+                                 __FUNCTION__), partition.index);
+                    partition.ptEntry.Size = previousPartitionEnd - partition.ptEntry.Offset;
+                }
+                partition.container = container;
+                nested.push_back(partition);
+                continue;
+            }
+        }
         if (partition.ptEntry.Offset < previousPartitionEnd) {
             // Check if the partition is located inside the previous one
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
@@ -329,36 +390,44 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     }
 
     // Partition map is consistent
+    size_t nextNested = 0;
     for (size_t i = 0; i < partitions.size(); i++) {
-        UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
         if (partitions[i].type == Types::FptPartition) {
-            UModelIndex partitionIndex;
-            // Get info
-            name = visibleAsciiOrHex((UINT8*) partitions[i].ptEntry.Name, 4);
-            info = usprintf("Partition type: %02Xh\n",
-                            partitions[i].ptEntry.Type);
-
-            // Add tree item
-            UINT8 type = Subtypes::CodeFptPartition + partitions[i].ptEntry.Type;
-            partitionIndex = model->addItem(partitions[i].ptEntry.Offset, Types::FptPartition, type, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, parent);
-
-            // Populate ME version from FTPR partition
-            if (name == UString("FTPR")) {
-                meVersion = ffsParser->getMeVersionFromPartition(partition);
+            // Partitions nested in this one follow it in offset order, and its own contents end where they start
+            const size_t firstNested = nextNested;
+            while (nextNested < nested.size() && nested[nextNested].container == i) {
+                nextNested++;
+            }
+            const UINT32 start = partitions[i].ptEntry.Offset;
+            const UINT32 ownSize = firstNested < nextNested ? nested[firstNested].ptEntry.Offset - start
+                : partitions[i].ptEntry.Size;
+            UModelIndex partitionIndex = addFptPartition(region, partitions[i].ptEntry, ownSize, start, parent,
+                                                          meVersion);
+            if (firstNested == nextNested) {
+                continue;
             }
 
-            // Parse code partition contents
-            if (type == Subtypes::CodeFptPartition && partition.size() >= (int) sizeof(UINT32) && readUnaligned((const UINT32*)partition.constData()) == CPD_SIGNATURE) {
-                UModelIndex cpdIndex;
-                ffsParser->parseCpdRegion(partition, 0, partitionIndex, cpdIndex);
+            // Without a CPD of its own, the start of the partition before the nested ones becomes a padding
+            if (ownSize > 0 && !fptPartitionHasCpd(region, partitions[i].ptEntry)) {
+                addPadding(model, 0, region.mid(start, ownSize), partitionIndex);
+            }
+            UINT32 end = ownSize;
+            for (size_t j = firstNested; j < nextNested; j++) {
+                const UINT32 nestedOffset = nested[j].ptEntry.Offset - start;
+                if (nestedOffset > end) {
+                    addPadding(model, end, region.mid(start + end, nestedOffset - end), partitionIndex);
+                }
+                addFptPartition(region, nested[j].ptEntry, nested[j].ptEntry.Size, nestedOffset, partitionIndex,
+                                meVersion);
+                end = nestedOffset + nested[j].ptEntry.Size;
+            }
+            if (end < partitions[i].ptEntry.Size) {
+                addPadding(model, end, region.mid(start + end, partitions[i].ptEntry.Size - end), partitionIndex);
             }
         }
         else if (partitions[i].type == Types::Padding) {
-            // Get info
-            name = UString("Padding");
-
-            // Add tree item
-            model->addItem(partitions[i].ptEntry.Offset, Types::Padding, getPaddingType(partition), name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
+            const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
+            addPadding(model, entry.Offset, region.mid(entry.Offset, entry.Size), parent);
         }
     }
 
