@@ -264,7 +264,10 @@ processing_done:
                                  entry_body->extended_header_size(), entry_body->extended_header_size());
 
                 const UINT8 extendedAttributes = *tail.constData();
-                info += usprintf("\nExtended attributes: %02Xh (", extendedAttributes) + nvarExtendedAttributesToUString(extendedAttributes) + UString(")");
+                info += usprintf("\nExtended attributes: %02Xh", extendedAttributes);
+                const UString extendedAttributesText = nvarExtendedAttributesToUString(extendedAttributes);
+                if (!extendedAttributesText.isEmpty())
+                    info += UString(" (") + extendedAttributesText + UString(")");
 
                 // Add checksum
                 if (!entry_body->_is_null_extended_header_checksum()) {
@@ -532,10 +535,13 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 + (UINT32)(variable->attributes()->apple_data_checksum() << 31);
                 
                 // Add generic info
-                info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh (",
+                info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh",
                                  variable->state(),
                                  variable->reserved(),
-                                 variableAttributes) + vssAttributesToUString(variableAttributes) + UString(")");
+                                 variableAttributes);
+                const UString attributesText = vssAttributesToUString(variableAttributes);
+                if (!attributesText.isEmpty())
+                    info += UString(" (") + attributesText + UString(")");
                 
                 // Add specific info
                 if (variable->is_auth()) {
@@ -694,10 +700,13 @@ not_vss:
                 + (UINT32)(variable->attributes()->reserved() << 7);
                 
                 // Add generic info
-                info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh (",
+                info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh",
                                  variable->state(),
                                  variable->reserved(),
-                                 variableAttributes) + vssAttributesToUString(variableAttributes) + UString(")");
+                                 variableAttributes);
+                const UString attributesText = vssAttributesToUString(variableAttributes);
+                if (!attributesText.isEmpty())
+                    info += UString(" (") + attributesText + UString(")");
                 
                 // Add specific info
                 if (variable->is_auth()) {
@@ -1185,11 +1194,13 @@ not_flm:
                                     entry->entry_type(),
                                     entry->checksum())
                     + checksumInfo
-                    + usprintf("\nVarId: %04Xh\nGuidId: %04Xh\nAttributes: %08Xh (",
+                    + usprintf("\nVarId: %04Xh\nGuidId: %04Xh\nAttributes: %08Xh",
                                dataEntry->var_id(),
                                dataEntry->guid_id(),
-                               attributes)
-                    + evsaAttributesToUString(attributes) + UString(")");
+                               attributes);
+                    const UString attributesText = evsaAttributesToUString(attributes);
+                    if (!attributesText.isEmpty())
+                        info += UString(" (") + attributesText + UString(")");
                 }
                 
                 // Add tree item

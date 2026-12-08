@@ -2165,7 +2165,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                     // Add unexpected alignment bytes to tree item info
                     UString info;
                     for (UINT8 i = 0; i < numAlignmentBytes; i++) {
-                        info += usprintf("%02X ", (UINT8)alignmentBytes.at(i));
+                        info += usprintf(i ? " %02X" : "%02X", (UINT8)alignmentBytes.at(i));
                     }
                     model->addInfo(fileIndex, UString("\nAlignment bytes: ") + info);
                 }
@@ -2726,7 +2726,7 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                     // Add unexpected alignment bytes to tree item info
                     UString info;
                     for (UINT8 i = 0; i < numAlignmentBytes; i++) {
-                        info += usprintf("%02X ", (UINT8)alignmentBytes.at(i));
+                        info += usprintf(i ? " %02X" : "%02X", (UINT8)alignmentBytes.at(i));
                     }
                     model->addInfo(sectionIndex, UString("\nAlignment bytes: ") + info);
                 }
@@ -5379,7 +5379,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         }
     }
     
-    // Add padding if there's no partions to add
+    // Add padding if there are no partitions to add
     if (partitions.size() == 0) {
         UByteArray partition = region.mid(ptSize);
         
@@ -6907,7 +6907,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             quantiList.back().push_back(&f);
         }
         // This complicated logic is only to get informed
-        // about dublicated binaries properties are identical or not
+        // about duplicated binaries properties are identical or not
         for (const auto& qf : quantiList) {
             int nameDiff, typeDiff, subDiff, instDiff, romDiff, dirDiff, wrDiff, flagsDiff,
                 rstDiff, cpyDiff, roDiff, compDiff, regDiff, destDiff;
@@ -6965,7 +6965,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                 const UString roStr   = "Read only: " + UString(roDiff ? "*" : ref.ro ? "true" : "false");
                 const UString compStr = "Compressed: " + UString(compDiff ? "*" : ref.comp ? "true" : "false");
                 const UString regStr  = "Region type: " + UString(regDiff ? "*" : usprintf("%02Xh", ref.reg));
-                const UString destStr = "Destination: " + UString(destDiff ? "*" : usprintf("%" PRIX64 "Xh", ref.dest));
+                const UString destStr = "Destination: " + UString(destDiff ? "*" : usprintf("%" PRIX64 "h", ref.dest));
                 infoStr += rstStr + "\n" + cpyStr + "\n" + roStr + "\n" + compStr + "\n" + flagsStr + "\n" + regStr + "\n" + destStr + "\n";
             }
             else
