@@ -40,29 +40,29 @@ public:
         if (bytes)
             assign(bytes, size < 0 ? strlen(bytes) : (size_t)size);
     }
-    UByteArray(const size_t n, char c) { if (n) d = std::make_shared<String>(n, c); }
+    UByteArray(const size_t n, char c) { if (n) { d = std::make_shared<Bytes>(n + 1, c); d->back() = '\0'; } }
     ~UByteArray() {}
 
     bool isEmpty() const { return size() == 0; }
 
-    char* data() { if (isEmpty()) return NULL; detach(); return &(*d)[0]; }
+    char* data() { if (isEmpty()) return NULL; detach(); return d->data(); }
     const char* data() const { return constData(); }
-    const char* constData() const { return d ? d->c_str() : ""; }
+    const char* constData() const { return d ? d->data() : ""; }
     void clear() { d.reset(); }
 
     UByteArray toUpper() {
-        String s(constData(), (size_t)size());
+        std::string s(constData(), (size_t)size());
         std::transform(s.begin(), s.end(), s.begin(), ::toupper);
         return UByteArray(s);
     }
 
-    int32_t size() const { return d ? (int32_t)d->size() : 0; }
+    int32_t size() const { return d ? (int32_t)d->size() - 1 : 0; }
     char at(uint32_t i) const {
         if (i >= (uint32_t)size())
             throw std::out_of_range("UByteArray::at");
         return (*d)[i];
     }
-    char operator[](uint32_t i) const { return constData()[i]; }
+    char operator[](uint32_t i) const { return d ? (*d)[i] : '\0'; }
     char& operator[](uint32_t i) { detach(); return (*d)[i]; }
 
     bool startsWith(const UByteArray & ba) const {
@@ -78,8 +78,18 @@ public:
             return from;
         if (isEmpty())
             return -1;
-        size_t index = d->find(*ba.d, (size_t)from);
-        return index == String::npos ? -1 : (int)index;
+        // Like std::string::find: memchr finds each candidate first byte, memcmp checks the rest
+        const char* bytes = constData();
+        const size_t n = (size_t)size(), m = (size_t)ba.size();
+        for (size_t i = (size_t)from; i + m <= n; i++) {
+            const char* p = (const char*)memchr(bytes + i, ba.constData()[0], n - m - i + 1);
+            if (!p)
+                return -1;
+            i = (size_t)(p - bytes);
+            if (memcmp(p, ba.constData(), m) == 0)
+                return (int)i;
+        }
+        return -1;
     }
     // Searches backwards like QByteArray: a negative from counts from the end for a one-byte pattern,
     // but means the very end for a longer one
@@ -108,8 +118,11 @@ public:
             if (from > delta)
                 from = delta;
         }
-        size_t index = d->rfind(*ba.d, (size_t)from);
-        return index == String::npos ? -1 : (int)index;
+        // The last match that starts at from or before it, like std::string::rfind
+        const char* bytes = constData();
+        const char* end = bytes + std::min((size_t)from + (size_t)ba.size(), (size_t)size());
+        const char* p = std::find_end(bytes, end, ba.constData(), ba.constData() + ba.size());
+        return p == end ? -1 : (int)(p - bytes);
     }
 
     // left, right and mid clamp out-of-range arguments exactly like QByteArray, they never throw
@@ -153,18 +166,21 @@ public:
             d = ba.d;
             return *this;
         }
+        // The size is taken first and the bytes are copied after the resize, so appending to itself works
+        const size_t old = (size_t)size(), n = (size_t)ba.size();
         detach();
-        d->append(*ba.d);
+        d->resize(old + n + 1);
+        memcpy(d->data() + old, ba.constData(), n);
         return *this;
     }
-    UByteArray & operator+=(const char c) { detach(); d->push_back(c); return *this; }
+    UByteArray & operator+=(const char c) { detach(); d->back() = c; d->push_back('\0'); return *this; }
     bool operator== (const UByteArray & ba) const {
         return size() == ba.size() && 0 == memcmp(constData(), ba.constData(), (size_t)size());
     }
     bool operator!= (const UByteArray & ba) const { return !(*this == ba); }
     inline void swap(UByteArray &other) { d.swap(other.d); }
     UByteArray toHex() {
-        String hex(size() * 2, '\x00');
+        std::string hex(size() * 2, '\x00');
         const char* bytes = constData();
         for (int32_t i = 0; i < size(); i++) {
             uint8_t low  = bytes[i] & 0x0F;
@@ -183,17 +199,24 @@ public:
     const char* end() const { return constData() + size(); }
 
 private:
-    typedef std::basic_string<char> String;
+    // The bytes are followed by a NUL, as in QByteArray. They are kept in a vector and not a string, because
+    // ASan reports reads past a vector's end, but not past a string's end into its spare capacity.
+    typedef std::vector<char> Bytes;
 
     // Copies share the bytes like QByteArray copies do, a writer gets its own copy first. Null means empty.
-    std::shared_ptr<String> d;
+    std::shared_ptr<Bytes> d;
 
-    void assign(const char* bytes, size_t size) { if (size) d = std::make_shared<String>(bytes, size); }
+    void assign(const char* bytes, size_t size) {
+        if (size) {
+            d = std::make_shared<Bytes>(size + 1, '\0');
+            memcpy(d->data(), bytes, size);
+        }
+    }
     void detach() {
         if (!d)
-            d = std::make_shared<String>();
+            d = std::make_shared<Bytes>(1, '\0');
         else if (d.use_count() > 1)
-            d = std::make_shared<String>(*d);
+            d = std::make_shared<Bytes>(*d);
     }
 };
 

@@ -79,6 +79,23 @@ TEST_CASE("Writing to a copy leaves the original unchanged")
     CHECK(d == ba("abcdefabcdef"));
 }
 
+// QByteArray keeps a NUL after its bytes, and the parsers rely on it when they read toHex() as a C string
+TEST_CASE("The bytes are followed by a NUL after every change")
+{
+    UByteArray a = ba("abc");
+    CHECK(a.constData()[3] == '\0');
+    a += ba("de");
+    CHECK(a.constData()[5] == '\0');
+    a += 'f';
+    CHECK(a.constData()[6] == '\0');
+    a += a;
+    CHECK(a == ba("abcdefabcdef"));
+    CHECK(a.constData()[12] == '\0');
+    CHECK(a.mid(1, 2).constData()[2] == '\0');
+    CHECK(UByteArray(3, 'x').constData()[3] == '\0');
+    CHECK(ba("\x01\xAB").toHex().constData()[4] == '\0');
+}
+
 #if !defined(QT_CORE_LIB)
 TEST_CASE("Copies and whole-range slices share data until one of them is written")
 {
