@@ -56,6 +56,7 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     }
 
     currentPath = path;
+    dumpPath = path;
 
     USTATUS result = recursiveDump(root, path, dumpMode, sectionType, selector);
     if (result) {
@@ -93,6 +94,29 @@ bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) 
     return false;
 }
 
+// Folders are made only on the way to an item that is dumped, so dumping a few items leaves no empty folders for
+// the rest of the tree. Names of item folders have no slashes, so the path below the dump folder splits at them
+bool FfsDumper::makePath(const UString & path) const
+{
+    if (changeDirectory(path))
+        return true;
+    const std::string full(static_cast<const char*>(path.toLocal8Bit()));
+    const std::string base(static_cast<const char*>(dumpPath.toLocal8Bit()));
+    if (full.compare(0, base.size(), base) != 0)
+        return false;
+    size_t end = base.size();
+    while (true) {
+        const UString folder(full.substr(0, end).c_str());
+        if (!changeDirectory(folder) && !makeDirectory(folder))
+            return false;
+        if (end >= full.size())
+            return true;
+        end = full.find('/', end + 1);
+        if (end == std::string::npos)
+            end = full.size();
+    }
+}
+
 USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path, const DumpMode dumpMode,
                                  const UINT8 sectionType, const UString & selector)
 {
@@ -101,7 +125,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
     if (isSelected(index, selector)) {
 
-        if (!changeDirectory(path) && !makeDirectory(path)) {
+        if (!makePath(path)) {
             fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
             return U_DIR_CREATE;
         }
@@ -234,11 +258,6 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
         UString childPath = path;
         if (dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT) {
-            if (!changeDirectory(path) && !makeDirectory(path)) {
-                fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
-                return U_DIR_CREATE;
-            }
-
             UString name = usprintf("%d %s", i, (useText ? model->text(childIndex) : model->name(childIndex)).toLocal8Bit());
             fixFileName (name, false);
             childPath = usprintf("%s/%s", path.toLocal8Bit(), name.toLocal8Bit());
