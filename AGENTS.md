@@ -59,6 +59,10 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   bits there.
 - **Untrusted input:** every size, count and offset comes from an untrusted image. Check it against the data
   before reading, and bound loops and recursion; nesting limits exist for this.
+- **Reading image bytes:** read structures through `ByteReader` (`common/bytereader.h`), which checks the
+  range, instead of casting pointers into the data. Structures read from images are packed, because image
+  data has no alignment; `readUnaligned` is for plain integers.
+- **Casts:** write pointer casts as `reinterpret_cast` or `static_cast`, so a search finds them.
 - **Kaitai getters** return byte fields by value. Take a copy once instead of calling a getter per byte.
 - **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and explain why.
 - **Issue numbers:** don't put them in code.
@@ -74,6 +78,7 @@ The project skills in `.claude/skills/` hold the procedures, with Python scripts
 
 A parser change is done when:
 - every snapshot difference it makes is intended and recorded;
+- `harness.py lint` reports nothing;
 - no corpus image loses a volume or file;
 - the plain, Qt and sanitizer suites pass.
 
