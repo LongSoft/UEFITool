@@ -106,3 +106,17 @@ UString leakedKeyLookup(const UByteArray & pem)
     std::map<std::string, UString>::const_iterator found = gLeakedKeys.find(base64);
     return found == gLeakedKeys.end() ? UString() : found->second;
 }
+
+USTATUS keyDatabaseExportToFile(const UString & path, const std::vector<std::pair<UString, UByteArray>> & keys)
+{
+    std::ofstream file(path.toLocal8Bit(), std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!file)
+        return U_FILE_OPEN;
+    file << "# Public keys, each as a PEM block after a line that says what the key is\n";
+    for (size_t i = 0; i < keys.size(); i++) {
+        const std::string description(keys[i].first.toLocal8Bit());
+        file << '\n' << description << '\n';
+        file.write(keys[i].second.constData(), keys[i].second.size());
+    }
+    return file ? U_SUCCESS : U_FILE_WRITE;
+}

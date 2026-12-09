@@ -143,6 +143,11 @@ private slots:
     void loadDefaultGuidDatabase();
     void exportDiscoveredGuids();
 
+    void loadKeyDatabase();
+    void unloadKeyDatabase();
+    void loadDefaultKeyDatabase();
+    void exportDiscoveredKeys();
+
     void generateReport();
     void exportAcmKey();
     void exportKeyManifestKey();
@@ -196,6 +201,7 @@ private:
     QString currentProgramPath;
     QString openImageDir;
     QString openGuidDatabaseDir;
+    QString openKeyDatabaseDir;
     QString extractDir;
     QFont currentFont;
     const QString version;

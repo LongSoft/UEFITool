@@ -298,6 +298,11 @@
     <addaction name="actionUnloadGuidDatabase"/>
     <addaction name="actionExportDiscoveredGuids"/>
     <addaction name="separator"/>
+    <addaction name="actionLoadKeyDatabase"/>
+    <addaction name="actionLoadDefaultKeyDatabase"/>
+    <addaction name="actionUnloadKeyDatabase"/>
+    <addaction name="actionExportDiscoveredKeys"/>
+    <addaction name="separator"/>
     <addaction name="actionClearRecentlyOpenedFilesList"/>
     <addaction name="separator"/>
     <addaction name="actionQuit"/>
@@ -942,6 +947,41 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Alt+O</string>
+   </property>
+  </action>
+  <action name="actionLoadKeyDatabase">
+   <property name="text">
+    <string>Load &amp;leaked key database...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+L</string>
+   </property>
+  </action>
+  <action name="actionLoadDefaultKeyDatabase">
+   <property name="text">
+    <string>Lo&amp;ad default leaked key database</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+A</string>
+   </property>
+  </action>
+  <action name="actionUnloadKeyDatabase">
+   <property name="text">
+    <string>U&amp;nload leaked key database</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+N</string>
+   </property>
+  </action>
+  <action name="actionExportDiscoveredKeys">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>E&amp;xport discovered keys...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+K</string>
    </property>
   </action>
   <action name="actionCopyItemName">

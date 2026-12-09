@@ -97,6 +97,10 @@ markingEnabled(true)
     connect(ui->actionUnloadGuidDatabase, SIGNAL(triggered()), this, SLOT(unloadGuidDatabase()));
     connect(ui->actionLoadDefaultGuidDatabase, SIGNAL(triggered()), this, SLOT(loadDefaultGuidDatabase()));
     connect(ui->actionExportDiscoveredGuids, SIGNAL(triggered()), this, SLOT(exportDiscoveredGuids()));
+    connect(ui->actionLoadKeyDatabase, SIGNAL(triggered()), this, SLOT(loadKeyDatabase()));
+    connect(ui->actionUnloadKeyDatabase, SIGNAL(triggered()), this, SLOT(unloadKeyDatabase()));
+    connect(ui->actionLoadDefaultKeyDatabase, SIGNAL(triggered()), this, SLOT(loadDefaultKeyDatabase()));
+    connect(ui->actionExportDiscoveredKeys, SIGNAL(triggered()), this, SLOT(exportDiscoveredKeys()));
     connect(ui->actionGenerateReport, SIGNAL(triggered()), this, SLOT(generateReport()));
     connect(ui->actionExportAcmKey, SIGNAL(triggered()), this, SLOT(exportAcmKey()));
     connect(ui->actionExportKeyManifestKey, SIGNAL(triggered()), this, SLOT(exportKeyManifestKey()));
@@ -200,6 +204,7 @@ void UEFITool::init()
     ui->actionExportAcmKey->setEnabled(false);
     ui->actionExportKeyManifestKey->setEnabled(false);
     ui->actionExportBootPolicyKey->setEnabled(false);
+    ui->actionExportDiscoveredKeys->setEnabled(false);
     ui->menuCapsuleActions->setEnabled(false);
     ui->menuImageActions->setEnabled(false);
     ui->menuRegionActions->setEnabled(false);
@@ -1117,6 +1122,7 @@ void UEFITool::openImageFile(QString path)
     ui->actionExportKeyManifestKey->setEnabled(keyManifestKey);
     ui->actionExportBootPolicyKey->setEnabled(bootPolicyKey);
     ui->menuExportBootGuardKey->setEnabled(!keys.empty());
+    ui->actionExportDiscoveredKeys->setEnabled(!keys.empty());
 
     // Enable saving GUIDs
     ui->actionExportDiscoveredGuids->setEnabled(true);
@@ -1423,6 +1429,7 @@ void UEFITool::readSettings()
     ui->actionLockDocks->setChecked(settings.value("mainWindow/docksLocked", false).toBool());
     openImageDir = settings.value("paths/openImageDir", ".").toString();
     openGuidDatabaseDir = settings.value("paths/openGuidDatabaseDir", ".").toString();
+    openKeyDatabaseDir = settings.value("paths/openKeyDatabaseDir", ".").toString();
     extractDir = settings.value("paths/extractDir", ".").toString();
     recentFiles = settings.value("paths/recentFiles").toStringList();
 
@@ -1465,6 +1472,7 @@ void UEFITool::writeSettings()
     settings.setValue("mainWindow/fontSize", currentFont.pointSize());
     settings.setValue("paths/openImageDir", openImageDir);
     settings.setValue("paths/openGuidDatabaseDir", openGuidDatabaseDir);
+    settings.setValue("paths/openKeyDatabaseDir", openKeyDatabaseDir);
     settings.setValue("paths/extractDir", extractDir);
     settings.setValue("paths/recentFiles", recentFiles);
 }
@@ -1553,6 +1561,62 @@ void UEFITool::exportDiscoveredGuids()
         if (!path.isEmpty())
             guidDatabaseExportToFile(path, db);
     }
+}
+
+void UEFITool::loadKeyDatabase()
+{
+    QString path = QFileDialog::getOpenFileName(this, tr("Select leaked key database file to load"),
+                                                openKeyDatabaseDir, tr("PEM files (*.pem);;All files (*)"));
+    if (!path.isEmpty()) {
+        initKeyDatabase(path);
+        if (!currentPath.isEmpty()
+            && QMessageBox::Yes
+                == QMessageBox::information(this, tr("New leaked key database loaded"),
+                                            tr("Apply new leaked key database on the opened file?\nUnsaved "
+                                               "changes and tree position will be lost."),
+                                            QMessageBox::Yes, QMessageBox::No))
+            openImageFile(currentPath);
+        openKeyDatabaseDir = QFileInfo(path).absolutePath();
+    }
+}
+
+void UEFITool::unloadKeyDatabase()
+{
+    initKeyDatabase(QString());
+    if (!currentPath.isEmpty()
+        && QMessageBox::Yes
+            == QMessageBox::information(this, tr("Leaked key database unloaded"),
+                                        tr("Apply changes on the opened file?\nUnsaved changes and tree "
+                                           "position will be lost."),
+                                        QMessageBox::Yes, QMessageBox::No))
+        openImageFile(currentPath);
+}
+
+void UEFITool::loadDefaultKeyDatabase()
+{
+    initKeyDatabase(":/leakedkeys.pem");
+    if (!currentPath.isEmpty()
+        && QMessageBox::Yes
+            == QMessageBox::information(this, tr("Default leaked key database loaded"),
+                                        tr("Apply default leaked key database on the opened file?\nUnsaved "
+                                           "changes and tree position will be lost."),
+                                        QMessageBox::Yes, QMessageBox::No))
+        openImageFile(currentPath);
+}
+
+// Each key gets a line naming it and the image it came from, which the user can edit before loading the list
+void UEFITool::exportDiscoveredKeys()
+{
+    std::vector<std::pair<QString, QByteArray>> keys = ffsParser->getPublicKeys();
+    if (keys.empty())
+        return;
+    const QString fileName = QFileInfo(currentPath).fileName();
+    for (size_t i = 0; i < keys.size(); i++)
+        keys[i].first = tr("%1 key from %2").arg(keys[i].first, fileName);
+    QString path = QFileDialog::getSaveFileName(this, tr("Save discovered keys to leaked key database"),
+                                                currentPath + ".keys.pem", tr("PEM files (*.pem);;All files (*)"));
+    if (!path.isEmpty() && keyDatabaseExportToFile(path, keys) != U_SUCCESS)
+        QMessageBox::critical(this, tr("Export failed"), tr("Can't write %1").arg(path), QMessageBox::Ok);
 }
 
 void UEFITool::generateReport()
