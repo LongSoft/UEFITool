@@ -390,6 +390,23 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
     return U_ITEM_NOT_FOUND;
 }
 
+// Tiger Lake and later ME regions start with an IFWI 1.7 layout. Tried after IFWI 1.6, as MeParser does: both
+// keep an FPT at the start of their data partition
+static bool isIfwi17MeRegion(const UByteArray & region)
+{
+    const ByteReader reader(region);
+    IFWI_16_LAYOUT_HEADER header16;
+    IFWI_17_LAYOUT_HEADER header17;
+    UINT32 signature = 0;
+    if (reader.read(0, header16)
+        && reader.read(header16.DataPartition.Offset, signature)
+        && signature == FPT_HEADER_SIGNATURE)
+        return false;
+    return reader.read(0, header17)
+        && reader.read(header17.DataPartition.Offset, signature)
+        && signature == FPT_HEADER_SIGNATURE;
+}
+
 // Region 10 holds the Innovation Engine on servers, and on Lunar Lake and later the OSSE: an IFWI 1.7 layout
 // whose data partition is empty and whose boot partitions start with a BPDT
 static bool isOsseRegion(const UByteArray & region)
@@ -649,7 +666,27 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     info += usprintf("\nMasters: %u", descriptorMap.NumberOfMasters + 1);
     info += usprintf("\nPCH straps: %u", descriptorMap.NumberOfPchStraps);
 
-    info += usprintf("\nPROC straps: %u", descriptorMap.NumberOfProcStraps);
+    // Tiger Lake and later keep the CPU straps after the MIP table, with their offset from it and their count in
+    // FLMAP2. Nothing in the descriptor marks that form: an IFWI 1.7 ME region and the bits it reserves tell it
+    // from the older strap base and count, which Meteor Lake S and some servers keep
+    UINT32 flmap2 = 0;
+    if (!reader.read(descriptorMapOffset + 2 * sizeof(UINT32), flmap2)) {
+        return U_INVALID_FLASH_DESCRIPTOR;
+    }
+    const UINT32 cpuStraps = (flmap2 >> FLASH_DESCRIPTOR_CPU_STRAPS_COUNT_SHIFT) & 0xFF;
+    if (descriptorVersion == 2
+        && cpuStraps != 0
+        && (flmap2 & FLASH_DESCRIPTOR_CPU_STRAPS_RESERVED) == 0
+        && upperMap.MipTableBase != 0
+        && upperMap.MipTableBase != 0xFF
+        && isIfwi17MeRegion(me.data)) {
+        const UINT32 cpuStrapsOffset =
+            ((UINT32)upperMap.MipTableBase << 4) + (flmap2 & FLASH_DESCRIPTOR_CPU_STRAPS_OFFSET_MASK);
+        info += usprintf("\nCPU straps: %u at %Xh", cpuStraps, cpuStrapsOffset + localOffset);
+    }
+    else {
+        info += usprintf("\nPROC straps: %u", descriptorMap.NumberOfProcStraps);
+    }
 
     // Set image base
     imageBase = model->base(parent) + localOffset;
