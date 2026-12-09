@@ -1,7 +1,8 @@
 project('UEFITool', ['c', 'cpp'],
-  version: 'A77',
+  # version.py reads the version from version.h, so it is written down in one place
+  version: run_command('version.py', check: true).stdout().strip(),
   license: 'BSD-2-Clause',
-  meson_version: '>=0.45.0',
+  meson_version: '>=0.47.0',
   default_options : ['c_std=c11', 'cpp_std=c++11'],
 )
 
