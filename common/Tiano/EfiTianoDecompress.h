@@ -59,10 +59,10 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 EfiTianoGetInfo (
-    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
+    IN      CONST VOID *U_SIZED_BY_OR_NULL(SrcSize) U_NULLABLE Source,
     IN      UINT32      SrcSize,
-    OUT     UINT32      *DstSize,
-    OUT     UINT32      *ScratchSize
+    OUT     UINT32      *U_NULLABLE DstSize,
+    OUT     UINT32      *U_NULLABLE ScratchSize
     );
 
 
@@ -90,11 +90,11 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 EfiDecompress(
-    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) U_NONNULL Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) U_NONNULL Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) U_NONNULL Scratch,
     IN      UINT32     ScratchSize
 );
 
@@ -122,11 +122,11 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 TianoDecompress(
-    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) U_NONNULL Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) U_NONNULL Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) U_NONNULL Scratch,
     IN      UINT32     ScratchSize
     );
 

@@ -13,9 +13,10 @@ struct sm3_context {
     uint8_t opad[64];    /* HMAC: outer padding */
 };
 
-static void sm3_init(struct sm3_context *ctx);
-static void sm3_update(struct sm3_context *ctx, const uint8_t *U_COUNTED_BY(ilen) input, size_t ilen);
-static void sm3_final(struct sm3_context *ctx, uint8_t *U_COUNTED_BY(32) output);
+static void sm3_init(struct sm3_context *U_NONNULL ctx);
+static void sm3_update(struct sm3_context *U_NONNULL ctx,
+                       const uint8_t *U_COUNTED_BY(ilen) U_NULLABLE input, size_t ilen);
+static void sm3_final(struct sm3_context *U_NONNULL ctx, uint8_t *U_COUNTED_BY(32) U_NONNULL output);
 
 #define GET_UINT32_BE(n, b, i)				\
 	do {						\
@@ -33,7 +34,7 @@ static void sm3_final(struct sm3_context *ctx, uint8_t *U_COUNTED_BY(32) output)
 		(b)[(i) + 3] = (uint8_t)((n));		\
 	} while (0)
 
-static void sm3_init(struct sm3_context *ctx)
+static void sm3_init(struct sm3_context *U_NONNULL ctx)
 {
 	ctx->total[0] = 0;
 	ctx->total[1] = 0;
@@ -48,7 +49,7 @@ static void sm3_init(struct sm3_context *ctx)
 	ctx->state[7] = 0xB0FB0E4E;
 }
 
-static void sm3_process(struct sm3_context *ctx, const uint8_t data[64])
+static void sm3_process(struct sm3_context *U_NONNULL ctx, const uint8_t *U_COUNTED_BY(64) U_NONNULL data)
 {
 	uint32_t SS1, SS2, TT1, TT2, W[68], W1[64];
 	uint32_t A, B, C, D, E, F, G, H;
@@ -156,7 +157,8 @@ static void sm3_process(struct sm3_context *ctx, const uint8_t data[64])
 	ctx->state[7] ^= H;
 }
 
-static void sm3_update(struct sm3_context *ctx, const uint8_t *U_COUNTED_BY(ilen) input, size_t ilen)
+static void sm3_update(struct sm3_context *U_NONNULL ctx,
+                       const uint8_t *U_COUNTED_BY(ilen) U_NULLABLE input, size_t ilen)
 {
 	size_t fill;
 	size_t left;
@@ -197,7 +199,7 @@ static const uint8_t sm3_padding[64] = {
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
-static void sm3_final(struct sm3_context *ctx, uint8_t *U_COUNTED_BY(32) output)
+static void sm3_final(struct sm3_context *U_NONNULL ctx, uint8_t *U_COUNTED_BY(32) U_NONNULL output)
 {
 	uint32_t last, padn;
 	uint32_t high, low;
@@ -225,7 +227,7 @@ static void sm3_final(struct sm3_context *ctx, uint8_t *U_COUNTED_BY(32) output)
 	PUT_UINT32_BE(ctx->state[7], output, 28);
 }
 
-void sm3(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(32) out)
+void sm3(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(32) U_NONNULL out)
 {
 	struct sm3_context ctx;
 	sm3_init(&ctx);

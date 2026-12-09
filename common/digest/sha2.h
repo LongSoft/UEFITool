@@ -19,9 +19,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 extern "C" {
 #endif
 
-void sha256(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(32) out);
-void sha384(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(48) out);
-void sha512(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(64) out);
+void sha256(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(32) U_NONNULL out);
+void sha384(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(48) U_NONNULL out);
+void sha512(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(64) U_NONNULL out);
 
 #ifdef __cplusplus
 }

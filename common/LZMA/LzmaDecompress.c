@@ -27,8 +27,8 @@ LShiftU64 (
     return Operand << Count;
 }
 
-static void * AllocForLzma(ISzAllocPtr p, size_t size) { (void)p; return malloc(size); }
-static void FreeForLzma(ISzAllocPtr p, void *address) { (void)p; free(address); }
+static void *U_NULLABLE AllocForLzma(ISzAllocPtr p, size_t size) { (void)p; return malloc(size); }
+static void FreeForLzma(ISzAllocPtr p, void *U_NULLABLE address) { (void)p; free(address); }
 static ISzAlloc SzAllocForLzma = { &AllocForLzma, &FreeForLzma };
 
 /*
@@ -40,7 +40,7 @@ Get the size of the uncompressed buffer by parsing EncodeData header.
 */
 UINT64
 GetDecodedSizeOfBuf (
-    UINT8 *U_COUNTED_BY(LZMA_HEADER_SIZE) EncodedData
+    UINT8 *U_COUNTED_BY(LZMA_HEADER_SIZE) U_NONNULL EncodedData
     )
 {
     UINT64 DecodedSize;
@@ -88,9 +88,9 @@ buffer was returned ScratchSize.
 USTATUS
 EFIAPI
 LzmaGetInfo (
-    CONST VOID  *U_SIZED_BY(SourceSize) Source,
+    CONST VOID  *U_SIZED_BY(SourceSize) U_NONNULL Source,
     UINT32       SourceSize,
-    UINT32       *DestinationSize
+    UINT32       *U_NONNULL DestinationSize
     )
 {
     UINT64 DecodedSize;
@@ -131,9 +131,9 @@ The source buffer specified by Source is corrupted
 USTATUS
 EFIAPI
 LzmaDecompress (
-    CONST VOID  *U_SIZED_BY(SourceSize) Source,
+    CONST VOID  *U_SIZED_BY(SourceSize) U_NONNULL Source,
     UINT32      SourceSize,
-    VOID        *Destination
+    VOID        *U_NONNULL Destination
     )
 {
     SRes              LzmaResult;
