@@ -58,7 +58,7 @@ typedef struct PROTECTED_RANGE_ {
     UINT32     Size;
     UINT16     AlgorithmId;
     UINT8      Type;
-    UINT8      : 8;
+    UINT8      IbbSet;  // Boot Guard 2 can define several IBBs, the ACM measures each set of segments on its own
     UByteArray Hash;
 } PROTECTED_RANGE;
 
@@ -170,6 +170,8 @@ private:
     UString securityInfo;
 
     std::vector<PROTECTED_RANGE> protectedRanges;
+    // IBB digests the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
+    std::vector<PROTECTED_RANGE> ibbDigests;
     UINT64 protectedRegionsBase;
     UModelIndex dxeCore;
 

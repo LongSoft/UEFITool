@@ -732,6 +732,12 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += UString("IBB Hash (") + hashTypeToUString(ibbs_body->ibb_hash()->hash_algorithm_id()) + "): ";
                 bpInfo += hexBytes(ibbs_body->ibb_hash()->hash(), false, ibbs_body->ibb_hash()->len_hash());
                 bpInfo += "\n";
+                const std::string ibbHash = ibbs_body->ibb_hash()->hash();
+                PROTECTED_RANGE ibbDigest = {};
+                ibbDigest.AlgorithmId = ibbs_body->ibb_hash()->hash_algorithm_id();
+                const size_t ibbHashSize = std::min((size_t)ibbs_body->ibb_hash()->len_hash(), ibbHash.size());
+                ibbDigest.Hash = UByteArray(ibbHash.data(), (int)ibbHashSize);
+                ffsParser->ibbDigests.push_back(ibbDigest);
 
                 // Check for non-empty IbbSegments
                 if (ibbs_body->num_ibb_segments() == 0) {
@@ -1022,9 +1028,15 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     bpInfo += UString("IBB Hashes:\n");
                     for (UINT16 i = 0; i < ibbs_body->num_ibb_digests(); i++) {
                         const auto & current_hash = ibbs_body->ibb_digests()->at(i);
+                        const std::string hash = current_hash->hash();
                         bpInfo += hashTypeToUString(current_hash->hash_algorithm_id()) + ": ";
-                        bpInfo += hexBytes(current_hash->hash(), false, current_hash->len_hash());
+                        bpInfo += hexBytes(hash, false, current_hash->len_hash());
                         bpInfo += "\n";
+                        PROTECTED_RANGE ibbDigest = {};
+                        ibbDigest.AlgorithmId = current_hash->hash_algorithm_id();
+                        ibbDigest.IbbSet = ibbs_body->set_number();
+                        ibbDigest.Hash = UByteArray(hash.data(), (int)hash.size());
+                        ffsParser->ibbDigests.push_back(ibbDigest);
                     }
                 }
 
@@ -1049,6 +1061,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             range.Offset = current_segment->base();
                             range.Size =current_segment->size();
                             range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB;
+                            range.IbbSet = ibbs_body->set_number();
                             range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
                             ffsParser->protectedRanges.push_back(range);
                         }
