@@ -109,12 +109,20 @@ def sha256(path):
 
 # Firmware hints: signatures UEFITool's parser recognizes
 HINTS = {
-    b'_FVH': 'fv', b'\x5a\xa5\xf0\x0f': 'ifd', b'$FPT': 'fpt', b'$BPDT': 'bpdt', b'\xaa\x55\xaa\x55': 'bpdt?',
+    b'_FVH': 'fv', b'\x5a\xa5\xf0\x0f': 'ifd', b'$FPT': 'fpt', b'$BPDT': 'bpdt',
     b'$CPD': 'cpd', b'$_IFLASH': 'iflash',
     b'\xbd\x86\x66\x3b\x76\x0d\x30\x40\xb7\x0e\xb5\x51\x9e\x2f\xc5\xa0': 'capsule',
-    b'\x8b\xa6\x3c\x4a\x23\x77\xfb\x48\x80\x3d\x57\x8c\xc1\xfe\xc4\x4d': 'aptio_capsule',
-    b'\x90\xbb\xee\x14\x0a\x89\xdb\x43\xae\xd1\x5d\x3c\x45\x88\xa4\x18': 'aptio_capsule_signed',
+    b'\x8b\xa6\x3c\x4a\x23\x77\xfb\x48\x80\x3d\x57\x8c\xc1\xfe\xc4\x4d': 'aptio_capsule_signed',
+    b'\x90\xbb\xee\x14\x0a\x89\xdb\x43\xae\xd1\x5d\x3c\x45\x88\xa4\x18': 'aptio_capsule',
     b'$PSP': 'amd_psp', b'$BHD': 'amd_bhd', b'\xaa\x55\xaa\x55': 'amd_ef?', b'NVAR': 'nvar', b'$VSS': 'vss',
+}
+# The other capsule GUIDs parseCapsule accepts count only at the start of a file: drivers hold them as data
+START_HINTS = {
+    b'\xed\xd5\xcb\x6d\x2d\xe8\x44\x4c\xbd\xa1\x71\x94\x19\x9a\xd9\x2a': 'fmp_capsule',
+    b'\xb9\x82\x91\x53\xb5\xab\x91\x43\xb6\x9a\xe3\xa9\x43\xf7\x2f\xcc': 'intel_capsule',
+    b'\xd3\xaf\x0b\xe2\x14\x99\x4f\x4f\x95\x37\x31\x29\xe0\x90\xeb\x3c': 'lenovo_capsule',
+    b'\x76\xfe\xb5\x25\x43\x82\x5c\x4a\xa9\xbd\x7e\xe3\x24\x61\x98\xb5': 'lenovo_capsule',
+    b'\x62\x70\xe0\x3b\x51\x1d\xd2\x45\x83\x2b\xf0\x93\x25\x7e\xd4\x61': 'toshiba_capsule',
 }
 
 def hints(path):
@@ -124,6 +132,8 @@ def hints(path):
     for sig, name in HINTS.items():
         if sig in data:
             found.add(name)
+    if data[:16] in START_HINTS:
+        found.add(START_HINTS[data[:16]])
     return sorted(found)
 
 def main():
@@ -193,4 +203,5 @@ def main():
     for e in errors:
         print('  ERR', e['origin'], e['kind'], e['error'][:150])
 
-main()
+if __name__ == '__main__':
+    main()

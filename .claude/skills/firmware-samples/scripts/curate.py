@@ -85,7 +85,8 @@ for mpath in sorted(sys.argv[2:]):
         if project:
             name = re.sub(r'[^A-Za-z0-9._+-]+', '_', e['origin'])[:110]
         elif issue is None:
-            # Local collection: name after the relative path, e.g. L-Acer-Aspire_3830TG-1.05-file.bin
+            # Local collection: named after the relative path with every run of other characters, slashes
+            # too, made one '_', e.g. L-_Vendor_Model.zip_file.bin; corpus names must never change
             rel = e['origin'] + ('/' + '/'.join(e['chain']) if e['chain'] else '')
             name = 'L-' + re.sub(r'[^A-Za-z0-9._+-]+', '_',
                                  rel.replace('BIOS Files/', '', 1)).replace('/', '-')[-110:]

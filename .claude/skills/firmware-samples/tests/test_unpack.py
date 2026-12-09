@@ -1,0 +1,91 @@
+"""Tests of unpack.py: safe unpacking and the manifest. Run: harness.py selftest (uefitool-harness)"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts')
+sys.path.insert(0, SCRIPTS)
+import unpack  # noqa: E402
+
+FIRMWARE = b'\0' * 0x28 + b'_FVH' + b'\xff' * 0x1000
+
+
+class Unpack(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.downloads = os.path.join(self.dir, 'downloads')
+        os.makedirs(self.downloads)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def run_unpack(self):
+        manifest = os.path.join(self.dir, 'manifest.json')
+        r = subprocess.run([sys.executable, '-I', os.path.join(SCRIPTS, 'unpack.py'), self.downloads,
+                            os.path.join(self.dir, 'extracted'), manifest], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(manifest) as f:
+            return json.load(f)
+
+    def test_magic(self):
+        path = os.path.join(self.dir, 'x')
+        for start, kind in ((b'PK\x03\x04', 'zip'), (b'Rar!\x1a\x07\x00', 'rar'), (b'MZ', 'pe'), (b'\xff', None)):
+            with open(path, 'wb') as f:
+                f.write(start + b'\0' * 8)
+            self.assertEqual(unpack.magic(path), kind)
+
+    def test_zip_members_become_leaves_with_hints(self):
+        with zipfile.ZipFile(os.path.join(self.downloads, '123-bios.zip'), 'w') as z:
+            z.writestr('inner/BIOS.ROM', FIRMWARE)
+            z.writestr('readme.txt', 'text')
+        with open(os.path.join(self.downloads, '124-plain.bin'), 'wb') as f:
+            f.write(FIRMWARE)
+        m = self.run_unpack()
+        leaves = {os.path.basename(e['path']): e for e in m['entries']}
+        self.assertEqual(set(leaves), {'BIOS.ROM', 'readme.txt', '124-plain.bin'})
+        self.assertEqual(leaves['BIOS.ROM']['origin'], '123-bios.zip')
+        self.assertEqual(leaves['BIOS.ROM']['chain'], ['inner/BIOS.ROM'])
+        self.assertEqual(leaves['BIOS.ROM']['hints'], ['fv'])
+        self.assertEqual(m['errors'], [])
+
+    def test_nothing_lands_outside_the_extracted_folder(self):
+        with zipfile.ZipFile(os.path.join(self.downloads, '125-evil.zip'), 'w') as z:
+            z.writestr('../../escaped.bin', FIRMWARE)
+        self.run_unpack()
+        for root, _, files in os.walk(self.dir):
+            for f in files:
+                path = os.path.join(root, f)
+                self.assertTrue(path.startswith(os.path.join(self.dir, 'extracted')) or
+                                path.startswith(self.downloads) or f == 'manifest.json', path)
+
+    def test_safe_zip_refuses_parent_paths(self):
+        path = os.path.join(self.dir, 'evil.zip')
+        with zipfile.ZipFile(path, 'w') as z:
+            z.writestr('a/../../x', b'')
+        with self.assertRaises(ValueError):
+            unpack.safe_zip(path, os.path.join(self.dir, 'out'))
+
+
+
+class Hints(unittest.TestCase):
+    def test_capsule_guids_count_at_the_start_only(self):
+        fmp = bytes.fromhex('edd5cb6d2de8444cbda17194199ad92a')
+        path = os.path.join(tempfile.mkdtemp(), 'f.cap')
+        try:
+            with open(path, 'wb') as f:
+                f.write(fmp + b'\0' * 0x1000)
+            self.assertEqual(unpack.hints(path), ['fmp_capsule'])
+            with open(path, 'wb') as f:
+                f.write(b'\0' * 16 + fmp + b'\0' * 0x1000)
+            self.assertEqual(unpack.hints(path), [])
+        finally:
+            shutil.rmtree(os.path.dirname(path))
+
+
+if __name__ == '__main__':
+    unittest.main()
