@@ -50,6 +50,14 @@ def classify(issue, base, has_fw):
         return 'crash-regression'
     return 'firmware' if has_fw else 'unknown'
 
+# An origin that starts with a known tag but doesn't match the project pattern would be named as a local
+# collection, and corpus names never change: stop before naming anything
+untagged = sorted({e['origin'] for mpath in sys.argv[2:] for e in json.load(open(mpath))['entries']
+                   if re.match(r'^([a-z]+)-', e['origin']) and re.match(r'^([a-z]+)-', e['origin']).group(1)
+                   in PROJECTS and not re.match(r'^([a-z]+)-(\d{1,6})-', e['origin'])})
+if untagged:
+    sys.exit('origins with a project tag but no issue or topic number of 1 to 6 digits: %s' % untagged[:5])
+
 out = os.path.join(root, 'images')
 os.makedirs(out, exist_ok=True)
 import collections

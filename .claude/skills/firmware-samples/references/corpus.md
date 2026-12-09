@@ -31,6 +31,10 @@ Names never change once an image is in: baselines are stored by name.
 - `L-<path>`: from a local collection, the relative path with every run of other characters made one `_`.
 - A name already taken gets the first 8 hex digits of the file's sha256 after its prefix.
 
+Images just added under a wrong name, before anything refers to them, can still be renamed: move their
+baselines aside, drop their records from `corpus.json`, fix what named them (the sample folder or the tag),
+curate again, and compare the new baselines with the old ones, which must differ in nothing.
+
 ## Classes in corpus.json
 
 - `firmware`: at least one strong UEFI, Intel, AMD or NVRAM signature (hints without `?`).

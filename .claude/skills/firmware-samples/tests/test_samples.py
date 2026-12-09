@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 
 # samples.py reads its folders from the environment when it is imported; no unpackers are installed there
 ROOT = tempfile.mkdtemp()
@@ -33,6 +34,16 @@ class Discourse(unittest.TestCase):
             dict(post_number=8, cooked='<p>no files</p>')]))
         self.assertEqual(samples.discourse_attachments(page, 'https://forum.example.com'),
                          [('ME&TXE.rar', 7, 'https://forum.example.com/uploads/short-url/abc.rar')])
+
+    def test_links_to_other_sites_come_with_their_post(self):
+        page = dict(post_stream=dict(posts=[
+            dict(post_number=3, cooked='<p>Board 7 dumps: <a href="https://drive.example.net/f/1">dump</a>, '
+                                       '<a class="attachment" href="/uploads/short-url/a.zip">a.zip</a>, '
+                                       '<a href="https://forum.example.com/t/9">other topic</a>, '
+                                       '<a href="https://img.example.net/p.png">shot</a></p>')]))
+        self.assertEqual(samples.discourse_links(page, 'https://forum.example.com'),
+                         [('https://drive.example.net/f/1', 3, 'dump',
+                           'Board 7 dumps: dump , a.zip , other topic , shot')])
 
 
 class Issues(unittest.TestCase):
@@ -192,6 +203,45 @@ class Files(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(sample, 'x', 'board.rom')))
         self.assertFalse(os.path.exists(os.path.join(sample, 'x', 'Tools')))
         self.assertIn('not installed, skipped', err.getvalue())
+        self.assertIn('skipped folder %s' % os.path.join(sample, 'dl', 'Tools'), err.getvalue())
+
+    def test_stage_copies_files_and_zips_folders(self):
+        write(os.path.join(self.dir, 'in', 'board.rom'), b'rom')
+        write(os.path.join(self.dir, 'in', 'Package', 'sub', 'image.bin'), b'image')
+        folder = os.path.join(self.dir, 'tag-0-board')
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_stage(argparse.Namespace(sources=[os.path.join(self.dir, 'in', 'board.rom'),
+                                                          os.path.join(self.dir, 'in', 'Package') + '/'],
+                                                 folder=folder))
+        self.assertEqual(sorted(os.listdir(os.path.join(folder, 'dl'))), ['Package.zip', 'board.rom'])
+        with zipfile.ZipFile(os.path.join(folder, 'dl', 'Package.zip')) as z:
+            self.assertEqual(z.namelist(), ['Package/sub/image.bin'])
+            self.assertEqual(z.getinfo('Package/sub/image.bin').compress_type, zipfile.ZIP_STORED)
+
+    def test_tag_adds_a_project_once(self):
+        path = os.path.join(os.environ['UEFITOOL_CORPUS'], 'meta', 'projects.json')
+        samples.write_json(path, {'zeta': 'Z'})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                samples.cmd_tag(argparse.Namespace(tag='alpha', description='A downloads'))
+                samples.cmd_tag(argparse.Namespace(tag='alpha', description='A downloads'))
+            self.assertEqual(samples.read_json(path), {'alpha': 'A downloads', 'zeta': 'Z'})
+            for tag, description in (('alpha', 'other'), ('Bad-Tag', 'x')):
+                with self.assertRaises(SystemExit):
+                    samples.cmd_tag(argparse.Namespace(tag=tag, description=description))
+        finally:
+            os.remove(path)
+
+    def test_snapshot_facts_find_no_firmware_and_leaked_keys(self):
+        root_only = ('## tree\n[0] Image / UEFI | UEFI image\n  offset=0h base=0h fixed=1 compressed=0 marking=0\n'
+                     '  header=0 body=10000h:0 tail=0\n[0.0] Padding / Empty (0xFF) | Padding\n'
+                     '  offset=0h base=0h fixed=0 compressed=0 marking=0\n  header=0 body=10000h:0 tail=0\n'
+                     '## messages\n[0] parseRawArea: Stores not found\n## result\nparse=39\n')
+        self.assertEqual(samples.snapshot_facts(root_only), (True, 1, []))
+        with_volume = root_only.replace('Padding / Empty (0xFF) | Padding', 'Volume / FFSv2 | X').replace(
+            'Stores not found', 'signed with a leaked key (debug)')
+        self.assertEqual(samples.snapshot_facts(with_volume), (False, 1, ['parseRawArea: signed with a leaked key '
+                                                                          '(debug)']))
 
     def test_collect_keeps_new_images_only(self):
         image = b'\x5a\xa5\xf0\x0f' + b'\xff' * 0x10000

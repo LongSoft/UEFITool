@@ -9,17 +9,22 @@ ROOT/<project>-<issue>-<label>/ with the downloads in dl/; unpacking writes x/ (
                                        gh's paginated REST API (read only)
   links ISSUES.json... [--wide]        download links in issue texts, one per line: <file> #<issue> <url>;
                                        --wide keeps every link that isn't a picture or a repo page
-  discourse TOPIC_URL                  attachments of a Discourse forum topic, every page, one per
-                                       line: <host>-<topic> #<post> <url> <file name>
+  discourse TOPIC_URL [--links]        attachments of a Discourse forum topic, every page, one per
+                                       line: <host>-<topic> #<post> <url> <file name>; --links lists the
+                                       links to other sites instead, with the link's and the post's text
+  stage SOURCE... FOLDER               copy downloaded files into FOLDER/dl, and folders as stored zips,
+                                       since unpack skips folders in dl/
   unpack ROOT...                       unpack every sample directory that has dl/ and no x/ yet
   collect ROOT... --out LIST [--exclude LIST...]   images not yet in the corpus, one path per line
-  check LIST                           parse each with the plain, sanitizer and Qt builds of the harness
+  check LIST                           parse each with the plain, sanitizer and Qt builds of the harness;
+                                       marks files the parser finds no firmware in, lists leaked-key messages
   pick LIST                            copy into the corpus downloads as <project>-<issue>-<file>
+  tag TAG DESCRIPTION                  add a project tag to the corpus's meta/projects.json
   curate                               rebuild the corpus images, keep every old name, record new baselines
   rehint                               recompute the hints in every manifest after a change of unpack.py's
                                        HINTS (curate rebuilds only the projects manifest); then run curate
 """
-import argparse, gzip, hashlib, html, json, lzma, os, re, shutil, subprocess, sys, time
+import argparse, gzip, hashlib, html, json, lzma, os, re, shutil, subprocess, sys, time, zipfile
 import urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -32,6 +37,9 @@ TOOLS = os.environ.get('UEFITOOL_CORPUS_TOOLS', os.path.join(HOME, 'UEFITool-cor
 BU_DIR = os.path.join(TOOLS, 'BIOSUtilities')
 BU_PYTHON = os.path.join(TOOLS, 'venv', 'bin', 'python')
 HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(HARNESS))
+import snapread  # noqa: E402  (the harness skill's snapshot reader)
 ARCHIVES = ('.zip', '.rar', '.7z', '.gz', '.tgz', '.tar', '.cab', '.bz2', '.xz')
 PICTURES = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg')
 NOT_IMAGES = ('.txt', '.xml', '.pdf', '.htm', '.html', '.json', '.inf', '.cat', '.ini', '.log', '.md', '.sig',
@@ -181,6 +189,30 @@ def discourse_attachments(page, base):
     return found
 
 
+def discourse_links(page, base):
+    """(URL, post number, link text, the post's text) of the links to other sites in one page of a Discourse
+    topic's JSON; downloads behind cloud drive links are often gone, and the post says what each one held"""
+    host = urllib.parse.urlparse(base).netloc
+    found = []
+    for post in page.get('post_stream', {}).get('posts', []):
+        cooked = post.get('cooked', '')
+        text = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', cooked))).strip()
+        for attrs, label in re.findall(r'<a ([^>]*)>(.*?)</a>', cooked, re.S):
+            href = re.search(r'href="(https?://[^"]+)"', attrs)
+            if not href or 'class="attachment"' in attrs or 'class="mention' in attrs:
+                continue
+            url = html.unescape(href.group(1))
+            if urllib.parse.urlparse(url).netloc == host or is_picture_url(url):
+                continue
+            label = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', label))).strip()
+            found.append((url, post['post_number'], label, text))
+    return found
+
+
+def is_picture_url(url):
+    return urllib.parse.urlparse(url).path.lower().endswith(PICTURES)
+
+
 def fetch(url):
     # A generic client name: nothing that identifies who runs it
     request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
@@ -197,11 +229,52 @@ def cmd_discourse(a):
     while page <= pages:
         data = json.loads(fetch('%s/t/%s.json?page=%d' % (base, topic, page)))
         pages = max(1, -(-data.get('posts_count', 0) // data.get('chunk_size', 20)))
-        found += discourse_attachments(data, base)
+        found += discourse_links(data, base) if a.links else discourse_attachments(data, base)
         page += 1
+    if a.links:
+        # A post's links can come in another order than the files it names, so keep one link per download
+        # folder and read the post before naming the folder
+        for url, post, label, text in found:
+            print('%s-%s #%d %s %s | %s' % (host, topic, post, url, label[:60], text[:120]))
+        print(len(found), 'links to other sites', file=sys.stderr)
+        return
     for name, post, url in found:
         print('%s-%s #%d %s %s' % (host, topic, post, url, name))  # full URLs, used to download
     print(len(found), 'attachments', file=sys.stderr)
+
+
+def cmd_stage(a):
+    """Copies downloads into FOLDER/dl: files as they are, folders as zips with stored entries, which unpack
+    opens like any archive"""
+    dl = os.path.join(a.folder, 'dl')
+    os.makedirs(dl, exist_ok=True)
+    for source in a.sources:
+        name = os.path.basename(os.path.normpath(source))
+        if os.path.isdir(source):
+            target = os.path.join(dl, name + '.zip')
+            with zipfile.ZipFile(target, 'w', zipfile.ZIP_STORED) as z:
+                for d, dirs, files in os.walk(source):
+                    dirs.sort()
+                    for f in sorted(files):
+                        path = os.path.join(d, f)
+                        z.write(path, os.path.relpath(path, os.path.dirname(os.path.normpath(source))))
+        else:
+            target = os.path.join(dl, name)
+            shutil.copy2(source, target)
+        print('staged ' + target)
+
+
+def cmd_tag(a):
+    """Adds a project tag; a tag names where picked images came from, and starts their sample folders"""
+    if not re.match(r'^[a-z]+$', a.tag):
+        sys.exit('a tag is lowercase letters only: ' + a.tag)
+    path = os.path.join(CORPUS, 'meta', 'projects.json')
+    projects = read_json(path) if os.path.exists(path) else {}
+    if projects.get(a.tag, a.description) != a.description:
+        sys.exit('%s is already the tag of "%s"' % (a.tag, projects[a.tag]))
+    projects[a.tag] = a.description
+    write_json(path, dict(sorted(projects.items())))
+    print('%s: %s' % (a.tag, a.description))
 
 
 def biosutilities(source, out):
@@ -349,8 +422,14 @@ def cmd_unpack(a):
             os.makedirs(x, exist_ok=True)
             for name in sorted(os.listdir(dl)):
                 path, low = os.path.join(dl, name), name.lower()
+                if os.path.isdir(path) and not os.path.islink(path):
+                    # Download tools leave folders of their own here (megadl's Tools/); a download saved as
+                    # a folder would be lost without a word
+                    print('skipped folder %s: if it is a download, stage it as a zip (samples.py stage)' % path,
+                          file=sys.stderr)
+                    continue
                 if not os.path.isfile(path) or os.path.islink(path):
-                    continue  # download tools leave folders of their own here (megadl's Tools/)
+                    continue
                 if low.endswith('.exe') or low.endswith('_decompress'):
                     # Vendor installers and packages: try every unpacker, each into a directory of its own;
                     # unar opens the RAR self-extractors 7zz can't
@@ -439,7 +518,18 @@ def check_one(path):
     r, _ = timed([os.path.join(BUILDS, 'plain', 'uefitool_snapshot'), path])
     m = re.search(r'^\[0\] ([^|\n]+)', r.stdout if r else '', re.M)
     res['root'] = m.group(1).strip() if m else '-'
+    res['nofw'], res['messages'], res['leaked'] = snapshot_facts(r.stdout if r else '')
     return path, res
+
+
+def snapshot_facts(text):
+    """(no firmware found, message count, leaked-key messages) of a snapshot. A file with nothing but its root,
+    padding and free space parses fine, yet holds no firmware the parser knows: a second SPI chip's dump, or
+    an ME update image."""
+    items = snapread.parse(text)
+    messages = [m for i in items for m in i['messages']]
+    nofw = not any(i['type'] not in ('Image', 'Padding', 'Free space') for i in items)
+    return nofw, len(messages), sorted(set(m for m in messages if 'leaked' in m))
 
 
 def cmd_check(a):
@@ -447,14 +537,18 @@ def cmd_check(a):
     bad = 0
     env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')
     os.environ.update(env)
+    nofw = 0
     with ThreadPoolExecutor(a.jobs) as pool:
         for path, r in pool.map(check_one, paths):
             failed = r['viol'] != 0 or r['asan'] != 'ok' or r['qt'] != 0 or r['time'] > 30
             bad += failed
-            print('%s parse=%s viol=%d asan=%s qt=%d time=%.1f root=%-14s %s' % (
-                'BAD' if failed else 'ok ', r['parse'], r['viol'], r['asan'][:60], r['qt'], r['time'],
-                r['root'][:14], path), flush=True)
-    print('%d checked, %d bad' % (len(paths), bad))
+            nofw += r['nofw'] and not failed
+            print('%s parse=%s viol=%d asan=%s qt=%d time=%.1f msgs=%d root=%-14s %s' % (
+                'BAD ' if failed else 'NOFW' if r['nofw'] else 'ok  ', r['parse'], r['viol'], r['asan'][:60],
+                r['qt'], r['time'], r['messages'], r['root'][:14], path), flush=True)
+            for message in r['leaked']:
+                print('     ' + message[:200])
+    print('%d checked, %d bad, %d with no firmware found (not to be picked)' % (len(paths), bad, nofw))
 
 
 def cmd_pick(a):
@@ -490,7 +584,11 @@ def cmd_curate(a):
     manifests = sorted(os.path.join('meta', f) for f in os.listdir(os.path.join(CORPUS, 'meta'))
                        if f.startswith('manifest_') and f.endswith('.json'))
     r = run([sys.executable, '-I', os.path.join(SCRIPTS, 'curate.py'), CORPUS] + manifests, cwd=CORPUS)
-    print((r.stdout if r else 'curate.py failed').strip().splitlines()[-1])
+    if not r or r.returncode:
+        shutil.rmtree(images, ignore_errors=True)
+        os.rename(backup, images)
+        sys.exit('curate.py failed, images/ restored:\n' + ((r.stdout + r.stderr).strip() if r else 'timeout'))
+    print(r.stdout.strip().splitlines()[-1])
     new = {c['name']: c['sha256'] for c in read_json(os.path.join(CORPUS, 'corpus.json'))}
     changed = [n for n in old if new.get(n) != old[n]]
     if changed:
@@ -501,6 +599,10 @@ def cmd_curate(a):
     shutil.rmtree(backup)
     added = sorted(set(new) - set(old))
     print('%d images, %d new' % (len(new), len(added)))
+    # Names never change once recorded, so read each new one, and the project it was given, now
+    projects = {c['name']: c.get('project') for c in read_json(os.path.join(CORPUS, 'corpus.json'))}
+    for n in added:
+        print('  %s  (%s)' % (n, projects.get(n) or 'no project'))
     if added:
         subprocess.run([sys.executable, '-I', HARNESS, 'record', '--set', 'corpus', '--backends',
                         'nonqt,qt,treecheck-nonqt,treecheck-qt,modeltest-qt'] + added)
@@ -529,7 +631,9 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('issues'); s.add_argument('repo'); s.add_argument('out')
     s = sub.add_parser('links'); s.add_argument('files', nargs='+'); s.add_argument('--wide', action='store_true')
-    s = sub.add_parser('discourse'); s.add_argument('url')
+    s = sub.add_parser('discourse'); s.add_argument('url'); s.add_argument('--links', action='store_true')
+    s = sub.add_parser('stage'); s.add_argument('sources', nargs='+'); s.add_argument('folder')
+    s = sub.add_parser('tag'); s.add_argument('tag'); s.add_argument('description')
     s = sub.add_parser('unpack'); s.add_argument('roots', nargs='+')
     s = sub.add_parser('collect'); s.add_argument('roots', nargs='+'); s.add_argument('--out', required=True)
     s.add_argument('--exclude', nargs='*', default=[])

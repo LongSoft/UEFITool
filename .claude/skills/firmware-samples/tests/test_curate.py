@@ -80,6 +80,20 @@ class Curate(unittest.TestCase):
         self.assertEqual(os.stat(image).st_ino,
                          os.stat(os.path.join(self.root, 'extracted/005-bios.zip/BIOS.ROM')).st_ino)
 
+    def test_an_origin_with_a_tag_but_no_number_stops_before_naming(self):
+        # It would get a local collection's name, and corpus names never change
+        manifest = os.path.join(self.root, 'meta', 'manifest_test.json')
+        with open(manifest) as f:
+            data = json.load(f)
+        data['entries'].append(leaf(self.root, 'downloads/projects/topics-1234567-board.bin', IFD + b'5',
+                                    'topics-1234567-board.bin', ['ifd']))
+        write_json(manifest, data)
+        r = subprocess.run([sys.executable, '-I', os.path.join(SCRIPTS, 'curate.py'), self.root, manifest],
+                           capture_output=True, text=True, cwd=self.root)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('topics-1234567-board.bin', r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'images')))
+
 
 if __name__ == '__main__':
     unittest.main()
