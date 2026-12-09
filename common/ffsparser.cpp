@@ -2993,7 +2993,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         return U_INVALID_SECTION;
     const UINT32 headerSize = commonHeaderSize + sizeof(EFI_GUID_DEFINED_SECTION);
     const EFI_GUID guid = guidDefinedSectionHeader.SectionDefinitionGuid;
-    UINT16 dataOffset = guidDefinedSectionHeader.DataOffset;
+    UINT32 dataOffset = guidDefinedSectionHeader.DataOffset;
     const UINT16 attributes = guidDefinedSectionHeader.Attributes;
 
     // Check sanity again
@@ -3101,12 +3101,11 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         UINT32 certLength = winCertificate.Length;
         UINT16 certType = winCertificate.CertificateType;
 
-        // Adjust dataOffset
-        dataOffset += certLength;
-
-        // Check section size once again
-        if ((UINT32)section.size() < dataOffset)
+        // Adjust dataOffset. The certificate length comes from the image, so the sum is checked in 64 bits;
+        // in 16 bits it wrapped, and the section data started inside the header
+        if ((UINT64)dataOffset + certLength > (UINT64)section.size())
             return U_INVALID_SECTION;
+        dataOffset += certLength;
 
         // Check certificate type
         if (certType == WIN_CERT_TYPE_EFI_GUID) {
