@@ -1156,7 +1156,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     bool protectedRangeFound = false;
                     for (const auto & entry : *parsed.entries()->entries()) {
                         const EFI_GUID guid =
-                            readUnaligned(reinterpret_cast<const EFI_GUID*>(entry->guid().c_str()));
+                            *reinterpret_cast<const EFI_GUID*>(entry->guid().c_str());
                         name = insydeFlashDeviceMapEntryTypeGuidToUString(guid);
                         UString text;
                         header = data.mid(itemOffset + entryOffset, sizeof(INSYDE_FLASH_DEVICE_MAP_ENTRY));
