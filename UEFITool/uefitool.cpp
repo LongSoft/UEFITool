@@ -314,7 +314,9 @@ void UEFITool::updateRecentFilesMenu(const QString& fileName)
 
         // Insert new actions before "Clear recently opened files list"
         for (const QString& path : recentFiles) {
-            QAction* action = new QAction(QDir::toNativeSeparators(path), this);
+            // A menu shows a single & as the underlined access key that follows it, so a path shows its & doubled
+            QString text = QDir::toNativeSeparators(path);
+            QAction* action = new QAction(text.replace(QChar('&'), QString("&&")), this);
             if (++key < 10)
                 action->setShortcut(QKeySequence(Qt::ALT | (Qt::Key_0 + key)));
             else if (key == 10)
