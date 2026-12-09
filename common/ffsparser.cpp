@@ -5377,6 +5377,11 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     else if (cpdHeader.HeaderVersion == 1) {
         ptHeaderSize = sizeof(CPD_REV1_HEADER);
     }
+    else {
+        msg(usprintf("%s: unknown CPD partition table header version %u", __FUNCTION__, cpdHeader.HeaderVersion),
+            parent);
+        return U_INVALID_ME_PARTITION_TABLE;
+    }
 
     // Check directory size again
     std::vector<CPD_ENTRY> cpdEntries;
