@@ -153,6 +153,7 @@ private:
 
     UByteArray openedImage;
     UModelIndex lastVtf;
+    bool x86SecCoreFound;
     UINT32 imageBase;
     UINT64 addressDiff;
     UINT32 fitPointer;
@@ -229,6 +230,7 @@ private:
     USTATUS parseAcpiTableBody(const UModelIndex & index);
     USTATUS parsePeImageSectionBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseTeImageSectionBody(const UModelIndex & index, const bool probe = false);
+    void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     USTATUS findNextRawAreaItem(const UModelIndex & index, const UByteArray & data, const UINT32 localOffset,
