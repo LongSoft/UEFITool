@@ -290,6 +290,7 @@
     <addaction name="actionSaveImageFile"/>
     <addaction name="separator"/>
     <addaction name="actionGenerateReport"/>
+    <addaction name="separator"/>
     <addaction name="menuExportBootGuardKey"/>
     <addaction name="separator"/>
     <addaction name="actionLoadGuidDatabase"/>
