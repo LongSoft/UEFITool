@@ -1418,8 +1418,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
 
                     if (model->subtype(current) == Subtypes::NameIdDvarEntry) {
                         UByteArray header = model->header(current);
-                        const DVAR_ENTRY_HEADER* nameIdHeader = (const DVAR_ENTRY_HEADER*)header.constData();
-                        UINT8 id = 0xFF - nameIdHeader->NamespaceIdC;
+                        DVAR_ENTRY_HEADER nameIdHeader;
+                        if (!ByteReader(header).read(0, nameIdHeader))
+                            continue;
+                        UINT8 id = 0xFF - nameIdHeader.NamespaceIdC;
                         UString guid;
                         if (guidMap.count(id))
                             guid = guidToUString(guidMap[id]);
@@ -1479,23 +1481,27 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     if (volume.isEmpty())
         return U_INVALID_PARAMETER;
 
-    // Check that there is space for the volume header
-    if ((UINT32)volume.size() < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
+    // Check that there is space for the volume header and the first entry of its block map
+    const ByteReader reader(volume);
+    EFI_FIRMWARE_VOLUME_HEADER volumeHeader;
+    EFI_FV_BLOCK_MAP_ENTRY entry;
+    if (!reader.read(0, volumeHeader) || !reader.read(sizeof(EFI_FIRMWARE_VOLUME_HEADER), entry)) {
         msg(usprintf("%s: input volume size %Xh (%u) is smaller than volume header size 40h (64)", __FUNCTION__, (UINT32)volume.size(), (UINT32)volume.size()));
         return U_INVALID_VOLUME;
     }
 
-    // Populate volume header
-    const EFI_FIRMWARE_VOLUME_HEADER* volumeHeader = (const EFI_FIRMWARE_VOLUME_HEADER*)(volume.constData());
-
     // Check sanity of HeaderLength value
-    if ((UINT32)ALIGN8(volumeHeader->HeaderLength) > (UINT32)volume.size()) {
+    if ((UINT32)ALIGN8(volumeHeader.HeaderLength) > (UINT32)volume.size()) {
         msg(usprintf("%s: volume header overlaps the end of data", __FUNCTION__));
         return U_INVALID_VOLUME;
     }
     // Check sanity of ExtHeaderOffset value
-    if (volumeHeader->Revision > 1 && volumeHeader->ExtHeaderOffset
-        && (UINT32)ALIGN8(volumeHeader->ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER)) > (UINT32)volume.size()) {
+    const bool hasExtendedHeader = volumeHeader.Revision > 1 && volumeHeader.ExtHeaderOffset;
+    EFI_FIRMWARE_VOLUME_EXT_HEADER extendedHeader;
+    if (hasExtendedHeader
+        && ((UINT32)ALIGN8(volumeHeader.ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER))
+                > (UINT32)volume.size()
+            || !reader.read(volumeHeader.ExtHeaderOffset, extendedHeader))) {
         msg(usprintf("%s: extended volume header overlaps the end of data", __FUNCTION__));
         return U_INVALID_VOLUME;
     }
@@ -1503,15 +1509,12 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     // Calculate volume header size
     UINT32 headerSize;
     EFI_GUID extendedHeaderGuid = {0, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0 }};
-    bool hasExtendedHeader = false;
-    if (volumeHeader->Revision > 1 && volumeHeader->ExtHeaderOffset) {
-        hasExtendedHeader = true;
-        const EFI_FIRMWARE_VOLUME_EXT_HEADER* extendedHeader = (const EFI_FIRMWARE_VOLUME_EXT_HEADER*)(volume.constData() + volumeHeader->ExtHeaderOffset);
-        headerSize = volumeHeader->ExtHeaderOffset + extendedHeader->ExtHeaderSize;
-        extendedHeaderGuid = extendedHeader->FvName;
+    if (hasExtendedHeader) {
+        headerSize = volumeHeader.ExtHeaderOffset + extendedHeader.ExtHeaderSize;
+        extendedHeaderGuid = extendedHeader.FvName;
     }
     else {
-        headerSize = volumeHeader->HeaderLength;
+        headerSize = volumeHeader.HeaderLength;
     }
 
     // Extended header end can be unaligned
@@ -1524,7 +1527,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     UINT8 ffsVersion = 0;
 
     // Check for FFS v2 volume
-    UByteArray guid = UByteArray((const char*)&volumeHeader->FileSystemGuid, sizeof(EFI_GUID));
+    UByteArray guid = UByteArray((const char*)&volumeHeader.FileSystemGuid, sizeof(EFI_GUID));
     if (std::find(FFSv2Volumes.begin(), FFSv2Volumes.end(), guid) != FFSv2Volumes.end()) {
         isUnknown = false;
         ffsVersion = 2;
@@ -1551,19 +1554,19 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     bool msgUnaligned = false;
     bool msgUnknownRevision = false;
     UINT32 alignment = 0x10000; // Default volume alignment is 64K
-    if (volumeHeader->Revision == 1) {
+    if (volumeHeader.Revision == 1) {
         // Acquire alignment capability bit
-        bool alignmentCap = (volumeHeader->Attributes & EFI_FVB_ALIGNMENT_CAP) != 0;
+        bool alignmentCap = (volumeHeader.Attributes & EFI_FVB_ALIGNMENT_CAP) != 0;
         if (!alignmentCap) {
-            if (volumeHeader->Attributes & 0xFFFF0000)
+            if (volumeHeader.Attributes & 0xFFFF0000)
                 msgAlignmentBitsSet = true;
         }
         // Do not check for volume alignment on revision 1 volumes
         // No one gives a single damn about setting it correctly
     }
-    else if (volumeHeader->Revision == 2) {
+    else if (volumeHeader.Revision == 2) {
         // Acquire alignment
-        alignment = (UINT32)(1UL << ((volumeHeader->Attributes & EFI_FVB2_ALIGNMENT) >> 16));
+        alignment = (UINT32)(1UL << ((volumeHeader.Attributes & EFI_FVB2_ALIGNMENT) >> 16));
         // Check alignment
         if (!isUnknown
             && !model->compressed(parent) // Alignment checks don't really make sense for compressed volumes because they have to be extracted into memory, and by that point it's unlikely that the module doing such extraction will misalign them
@@ -1576,16 +1579,19 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
 
     // Check attributes
     // Determine value of empty byte
-    UINT8 emptyByte = volumeHeader->Attributes & EFI_FVB_ERASE_POLARITY ? 0xFF : 0x00;
+    UINT8 emptyByte = volumeHeader.Attributes & EFI_FVB_ERASE_POLARITY ? 0xFF : 0x00;
 
     // Check for AppleCRC32 and UsedSpace in ZeroVector
     bool hasAppleCrc32 = false;
     UINT32 volumeSize = (UINT32)volume.size();
-    UINT32 appleCrc32 = readUnaligned((UINT32*)(volume.constData() + 8));
-    UINT32 usedSpace =  readUnaligned((UINT32*)(volume.constData() + 12));
+    UINT32 appleCrc32;
+    UINT32 usedSpace;
+    memcpy(&appleCrc32, volumeHeader.ZeroVector + 8, sizeof(appleCrc32));
+    memcpy(&usedSpace, volumeHeader.ZeroVector + 12, sizeof(usedSpace));
     if (appleCrc32 != 0) {
         // Calculate CRC32 of the volume body
-        UINT32 crc = (UINT32)crc32(0, (const UINT8*)(volume.constData() + volumeHeader->HeaderLength), volumeSize - volumeHeader->HeaderLength);
+        UINT32 crc = (UINT32)crc32(0, (const UINT8*)(volume.constData() + volumeHeader.HeaderLength),
+                                   volumeSize - volumeHeader.HeaderLength);
         if (crc == appleCrc32) {
             hasAppleCrc32 = true;
         }
@@ -1594,14 +1600,15 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     // Check header checksum by recalculating it
     bool msgInvalidChecksum = false;
 
-    if (volumeHeader->HeaderLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
-        msg(usprintf("%s: input volume header length %04Xh (%hu) is smaller than volume header size", __FUNCTION__, volumeHeader->HeaderLength, volumeHeader->HeaderLength));
+    if (volumeHeader.HeaderLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
+        msg(usprintf("%s: input volume header length %04Xh (%hu) is smaller than volume header size", __FUNCTION__,
+                     volumeHeader.HeaderLength, volumeHeader.HeaderLength));
         return U_INVALID_VOLUME;
     }
-    UByteArray tempHeader((const char*)volumeHeader, volumeHeader->HeaderLength);
+    UByteArray tempHeader = volume.left(volumeHeader.HeaderLength);
     ((EFI_FIRMWARE_VOLUME_HEADER*)tempHeader.data())->Checksum = 0;
-    UINT16 calculated = calculateChecksum16((const UINT16*)tempHeader.constData(), volumeHeader->HeaderLength);
-    if (volumeHeader->Checksum != calculated)
+    UINT16 calculated = calculateChecksum16((const UINT16*)tempHeader.constData(), volumeHeader.HeaderLength);
+    if (volumeHeader.Checksum != calculated)
         msgInvalidChecksum = true;
 
     // Get info
@@ -1610,41 +1617,41 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     }
     UByteArray header = volume.left(headerSize);
     UByteArray body = volume.mid(headerSize);
-    UString name = guidToUString(volumeHeader->FileSystemGuid);
+    UString name = guidToUString(volumeHeader.FileSystemGuid);
+    const UINT8* zeroVector = volumeHeader.ZeroVector;
     UString info = usprintf("ZeroVector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
                             "%02X %02X %02X %02X %02X %02X %02X %02X\nFileSystem GUID: ",
-                            volumeHeader->ZeroVector[0], volumeHeader->ZeroVector[1], volumeHeader->ZeroVector[2], volumeHeader->ZeroVector[3],
-                            volumeHeader->ZeroVector[4], volumeHeader->ZeroVector[5], volumeHeader->ZeroVector[6], volumeHeader->ZeroVector[7],
-                            volumeHeader->ZeroVector[8], volumeHeader->ZeroVector[9], volumeHeader->ZeroVector[10], volumeHeader->ZeroVector[11],
-                            volumeHeader->ZeroVector[12], volumeHeader->ZeroVector[13], volumeHeader->ZeroVector[14], volumeHeader->ZeroVector[15])
-    + guidToUString(volumeHeader->FileSystemGuid, false) \
+                            zeroVector[0], zeroVector[1], zeroVector[2], zeroVector[3],
+                            zeroVector[4], zeroVector[5], zeroVector[6], zeroVector[7],
+                            zeroVector[8], zeroVector[9], zeroVector[10], zeroVector[11],
+                            zeroVector[12], zeroVector[13], zeroVector[14], zeroVector[15])
+    + guidToUString(volumeHeader.FileSystemGuid, false) \
     + usprintf("\nRevision: %u\nAttributes: %08Xh\nErase polarity: %u\nChecksum: %04Xh",
-               volumeHeader->Revision,
-               volumeHeader->Attributes,
+               volumeHeader.Revision,
+               volumeHeader.Attributes,
                (emptyByte ? 1 : 0),
-               volumeHeader->Checksum) +
+               volumeHeader.Checksum) +
     (msgInvalidChecksum ? usprintf(", invalid, should be %04Xh", calculated) : UString(", valid"));
 
     // Block size and blocks number
-    const EFI_FV_BLOCK_MAP_ENTRY* entry = (const EFI_FV_BLOCK_MAP_ENTRY*)(volume.constData() + sizeof(EFI_FIRMWARE_VOLUME_HEADER));
-    UString infoNumBlocks = usprintf("NumBlocks: %Xh (%u)", entry->NumBlocks, entry->NumBlocks);
-    UString infoLength = usprintf("Length: %Xh (%u)", entry->Length, entry->Length);
-    if (entry->NumBlocks == 0) {
+    UString infoNumBlocks = usprintf("NumBlocks: %Xh (%u)", entry.NumBlocks, entry.NumBlocks);
+    UString infoLength = usprintf("Length: %Xh (%u)", entry.Length, entry.Length);
+    if (entry.NumBlocks == 0) {
         infoNumBlocks += UString(", invalid, can not be zero");
     }
-    if (entry->Length == 0)  {
+    if (entry.Length == 0)  {
         infoLength += UString(", invalid, can not be zero");
     }
-    if (entry->NumBlocks != 0 && entry->Length != 0) {
-        UINT32 volumeAltSize = entry->NumBlocks * entry->Length;
+    if (entry.NumBlocks != 0 && entry.Length != 0) {
+        UINT32 volumeAltSize = entry.NumBlocks * entry.Length;
         if (volumeSize != volumeAltSize) {
-            if (volumeAltSize % entry->Length == 0 && volumeSize % entry->Length == 0) {
-                infoNumBlocks += usprintf(", invalid, should be %Xh", volumeSize / entry->Length);
+            if (volumeAltSize % entry.Length == 0 && volumeSize % entry.Length == 0) {
+                infoNumBlocks += usprintf(", invalid, should be %Xh", volumeSize / entry.Length);
                 infoLength += ", valid";
             }
-            else if (volumeAltSize % entry->NumBlocks == 0 && volumeSize % entry->NumBlocks == 0) {
+            else if (volumeAltSize % entry.NumBlocks == 0 && volumeSize % entry.NumBlocks == 0) {
                 infoNumBlocks += ", valid";
-                infoLength += usprintf(", invalid, should be %Xh", volumeSize / entry->NumBlocks);
+                infoLength += usprintf(", invalid, should be %Xh", volumeSize / entry.NumBlocks);
             }
         }
         else {
@@ -1655,14 +1662,11 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     info += "\n" + infoNumBlocks + "\n" + infoLength;
 
     // Extended header
-    if (volumeHeader->Revision > 1 && volumeHeader->ExtHeaderOffset) {
-        if ((UINT32)volume.size() < volumeHeader->ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER)) {
-            return U_INVALID_VOLUME;
-        }
-        const EFI_FIRMWARE_VOLUME_EXT_HEADER* extendedHeader = (const EFI_FIRMWARE_VOLUME_EXT_HEADER*)(volume.constData() + volumeHeader->ExtHeaderOffset);
+    if (hasExtendedHeader) {
         info += usprintf("\nExtended header size: %Xh (%u)\nVolume GUID: ",
-                         extendedHeader->ExtHeaderSize, extendedHeader->ExtHeaderSize) + guidToUString(extendedHeader->FvName, false);
-        name = guidToUString(extendedHeader->FvName); // Replace FFS GUID with volume GUID
+                         extendedHeader.ExtHeaderSize, extendedHeader.ExtHeaderSize)
+            + guidToUString(extendedHeader.FvName, false);
+        name = guidToUString(extendedHeader.FvName); // Replace FFS GUID with volume GUID
     }
 
     // Add text
@@ -1691,16 +1695,17 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     pdata.hasExtendedHeader = hasExtendedHeader ? TRUE : FALSE;
     pdata.extendedHeaderGuid = extendedHeaderGuid;
     pdata.alignment = alignment;
-    pdata.revision = volumeHeader->Revision;
+    pdata.revision = volumeHeader.Revision;
     pdata.hasAppleCrc32 = hasAppleCrc32;
     pdata.hasValidUsedSpace = FALSE; // Will be updated later, if needed
     pdata.usedSpace = usedSpace;
-    pdata.isWeakAligned = (volumeHeader->Revision > 1 && (volumeHeader->Attributes & EFI_FVB2_WEAK_ALIGNMENT));
+    pdata.isWeakAligned = (volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT));
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
 
     // Show messages
     if (isUnknown)
-        msg(usprintf("%s: unknown file system ", __FUNCTION__) + guidToUString(volumeHeader->FileSystemGuid), index);
+        msg(usprintf("%s: unknown file system ", __FUNCTION__) + guidToUString(volumeHeader.FileSystemGuid),
+            index);
     if (msgInvalidChecksum)
         msg(usprintf("%s: volume header checksum is invalid", __FUNCTION__), index);
     if (msgAlignmentBitsSet)
@@ -1708,7 +1713,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     if (msgUnaligned)
         msg(usprintf("%s: unaligned volume", __FUNCTION__), index);
     if (msgUnknownRevision)
-        msg(usprintf("%s: unknown volume revision %u", __FUNCTION__, volumeHeader->Revision), index);
+        msg(usprintf("%s: unknown volume revision %u", __FUNCTION__, volumeHeader.Revision), index);
 
     return U_SUCCESS;
 }
@@ -1836,32 +1841,28 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
     const ByteReader reader(data);
     UINT32 offset = localOffset;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
-        const UINT32* currentPos = (const UINT32*)(data.constData() + offset);
+        UINT32 signature = 0;
+        (void)reader.read(offset, signature);
         UINT32 restSize = dataSize - offset;
-        if (readUnaligned(currentPos) == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
-            // Check data size
-            if (restSize < sizeof(INTEL_MICROCODE_HEADER)) {
-                continue;
-            }
-
+        if (signature == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
             // Check microcode header candidate
-            const INTEL_MICROCODE_HEADER* ucodeHeader = (const INTEL_MICROCODE_HEADER*)currentPos;
-            if (FALSE == intelMicrocodeHeaderValid(ucodeHeader)) {
+            INTEL_MICROCODE_HEADER ucodeHeader;
+            if (!reader.read(offset, ucodeHeader) || FALSE == intelMicrocodeHeaderValid(&ucodeHeader)) {
                 continue;
             }
 
             // Check size candidate
-            if (ucodeHeader->TotalSize == 0)
+            if (ucodeHeader.TotalSize == 0)
                 continue;
 
             // All checks passed, microcode found
             nextItemType = Types::IntelMicrocode;
-            nextItemSize = ucodeHeader->TotalSize;
-            nextItemAlternativeSize = ucodeHeader->TotalSize;
+            nextItemSize = ucodeHeader.TotalSize;
+            nextItemAlternativeSize = ucodeHeader.TotalSize;
             nextItemOffset = offset;
             break;
         }
-        else if (readUnaligned(currentPos) == EFI_FV_SIGNATURE) {
+        else if (signature == EFI_FV_SIGNATURE) {
             // The signature is inside the header, so the volume must not start before the search start
             if (offset < localOffset + EFI_FV_SIGNATURE_OFFSET)
                 continue;
@@ -1904,44 +1905,38 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = volumeOffset;
             break;
         }
-        else if (readUnaligned(currentPos) == BPDT_GREEN_SIGNATURE
-                 || readUnaligned(currentPos) == BPDT_YELLOW_SIGNATURE) {
-            // Check data size
-            if (restSize < sizeof(BPDT_HEADER))
+        else if (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE) {
+            BPDT_HEADER bpdtHeader;
+            if (!reader.read(offset, bpdtHeader))
                 continue;
 
-            const BPDT_HEADER *bpdtHeader = (const BPDT_HEADER *)currentPos;
-
             // Check NumEntries to be sane
-            if (bpdtHeader->NumEntries > 0x100)
+            if (bpdtHeader.NumEntries > 0x100)
                 continue;
 
             // Check HeaderVersion to be 1
-            if (bpdtHeader->HeaderVersion != BPDT_HEADER_VERSION_1) // Check only for IFWI 2.0 headers in raw areas
+            if (bpdtHeader.HeaderVersion != BPDT_HEADER_VERSION_1) // Check only for IFWI 2.0 headers in raw areas
                 continue;
 
-            // Check RedundancyFlag to be 0 or 1
-            if (bpdtHeader->RedundancyFlag != 0 && bpdtHeader->RedundancyFlag != 1) // Check only for IFWI 2.0 headers in raw areas
+            // Check RedundancyFlag to be 0 or 1, only for IFWI 2.0 headers in raw areas
+            if (bpdtHeader.RedundancyFlag != 0 && bpdtHeader.RedundancyFlag != 1)
                 continue;
 
-            UINT32 ptBodySize = bpdtHeader->NumEntries * sizeof(BPDT_ENTRY);
-            UINT32 ptSize = sizeof(BPDT_HEADER) + ptBodySize;
             // Check data size again
-            if (restSize < ptSize)
+            std::vector<BPDT_ENTRY> ptEntries;
+            if (!reader.readArray(offset + sizeof(BPDT_HEADER), bpdtHeader.NumEntries, ptEntries))
                 continue;
 
             UINT32 sizeCandidate = 0;
             // Parse partition table
-            const BPDT_ENTRY* firstPtEntry = (const BPDT_ENTRY*)((const UINT8*)bpdtHeader + sizeof(BPDT_HEADER));
-            for (UINT16 i = 0; i < bpdtHeader->NumEntries; i++) {
-                // Populate entry header
-                const BPDT_ENTRY* ptEntry = firstPtEntry + i;
+            for (UINT16 i = 0; i < bpdtHeader.NumEntries; i++) {
+                const BPDT_ENTRY & ptEntry = ptEntries[i];
                 // Check that entry is present in the image
-                if (ptEntry->Offset != 0
-                    && ptEntry->Offset != 0xFFFFFFFF
-                    && ptEntry->Size != 0
-                    && sizeCandidate < ptEntry->Offset + ptEntry->Size) {
-                    sizeCandidate = ptEntry->Offset + ptEntry->Size;
+                if (ptEntry.Offset != 0
+                    && ptEntry.Offset != 0xFFFFFFFF
+                    && ptEntry.Size != 0
+                    && sizeCandidate < ptEntry.Offset + ptEntry.Size) {
+                    sizeCandidate = ptEntry.Offset + ptEntry.Size;
                 }
             }
 
@@ -1958,37 +1953,34 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-        else if (readUnaligned(currentPos) == INSYDE_FLASH_DEVICE_MAP_SIGNATURE) {
-            // Check data size
-            if (restSize < sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER))
+        else if (signature == INSYDE_FLASH_DEVICE_MAP_SIGNATURE) {
+            INSYDE_FLASH_DEVICE_MAP_HEADER fdmHeader;
+            if (!reader.read(offset, fdmHeader))
                 continue;
-
-            const INSYDE_FLASH_DEVICE_MAP_HEADER *fdmHeader = (const INSYDE_FLASH_DEVICE_MAP_HEADER *)currentPos;
 
             // A store can't be smaller than its header, a zero size would also find the same store again forever
-            if (fdmHeader->Size < sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) || restSize < fdmHeader->Size)
+            if (fdmHeader.Size < sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) || restSize < fdmHeader.Size)
                 continue;
 
-            if (fdmHeader->Revision > 4) {
-                msg(usprintf("%s: Insyde Flash Device Map candidate with unknown revision %u", __FUNCTION__, fdmHeader->Revision), index);
+            if (fdmHeader.Revision > 4) {
+                msg(usprintf("%s: Insyde Flash Device Map candidate with unknown revision %u", __FUNCTION__,
+                             fdmHeader.Revision), index);
                 continue;
             }
 
             // All checks passed, FDM found
             nextItemType = Types::InsydeFlashDeviceMapStore;
-            nextItemSize = fdmHeader->Size;
-            nextItemAlternativeSize = fdmHeader->Size;
+            nextItemSize = fdmHeader.Size;
+            nextItemAlternativeSize = fdmHeader.Size;
             nextItemOffset = offset;
             break;
         }
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
-        else if (readUnaligned(currentPos) == DVAR_STORE_SIGNATURE) {
-            // Check data size
-            if (restSize < sizeof(DVAR_STORE_HEADER))
+        else if (signature == DVAR_STORE_SIGNATURE) {
+            DVAR_STORE_HEADER dvarHeader;
+            if (!reader.read(offset, dvarHeader))
                 continue;
-
-            const DVAR_STORE_HEADER *dvarHeader = (const DVAR_STORE_HEADER *)currentPos;
-            UINT32 storeSize = 0xFFFFFFFF - dvarHeader->StoreSizeC;
+            UINT32 storeSize = 0xFFFFFFFF - dvarHeader.StoreSizeC;
             // A store can't be smaller than its header, a zero size would also find the same store again forever
             if (storeSize < sizeof(DVAR_STORE_HEADER) || restSize < storeSize)
                 continue;
@@ -2003,13 +1995,13 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
 #endif
 
         // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort
-        else if (restSize >= sizeof(AMD_MICROCODE_HEADER)) {
-            const AMD_MICROCODE_HEADER* ucodeHeader = (const AMD_MICROCODE_HEADER*)currentPos;
-            if (FALSE == amdMicrocodeHeaderValid(ucodeHeader)) {
+        else {
+            AMD_MICROCODE_HEADER ucodeHeader;
+            if (!reader.read(offset, ucodeHeader) || FALSE == amdMicrocodeHeaderValid(&ucodeHeader)) {
                 continue;
             }
 
-            UINT32 microcodeLen = amdMicrocodeGetSize(ucodeHeader);
+            UINT32 microcodeLen = amdMicrocodeGetSize(&ucodeHeader);
             // A microcode can't be smaller than its own header, parseAmdMicrocodeHeader() would reject it anyway
             if (microcodeLen < sizeof(AMD_MICROCODE_HEADER) || restSize < microcodeLen) {
                 continue;
