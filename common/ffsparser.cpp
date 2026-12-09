@@ -2495,8 +2495,10 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     pdata.guid = fileHeader.Name;
     model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
 
-    // Override lastVtf index, if needed
-    if (isVtf) {
+    // Override lastVtf index, if needed. A VTF in compressed data never replaces one outside it, because only
+    // that one ends right below 4 GB, where the image is mapped from
+    const bool keepUncompressedVtf = lastVtf.isValid() && !model->compressed(lastVtf) && model->compressed(index);
+    if (isVtf && !keepUncompressedVtf) {
         lastVtf = index;
     }
 
