@@ -2932,6 +2932,22 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
         }
 
         if (parseSections(model->body(index), index, true) != U_SUCCESS) {
+            // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
+            // NVAR stores and ACPI tables into raw files without a section around them
+            if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
+                model->setText(index, UString("NVAR store"));
+                return U_SUCCESS;
+            }
+            if (parsePeImageSectionBody(index, true) == U_SUCCESS) {
+                model->setText(index, UString("PE32 image"));
+                return U_SUCCESS;
+            }
+            if (parseTeImageSectionBody(index, true) == U_SUCCESS) {
+                model->setText(index, UString("TE image"));
+                return U_SUCCESS;
+            }
+            if (parseAcpiTableBody(index) == U_SUCCESS)
+                return U_SUCCESS;
             return parseRawArea(index);
         }
     }

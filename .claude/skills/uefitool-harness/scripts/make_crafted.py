@@ -297,6 +297,18 @@ def pad_files_erase_polarity_0():
     return volume([pad, pad_with_data, raw], empty=0x00)
 
 
+def raw_file_probes():
+    """Raw files without sections that hold a TE image and an ACPI table. Raw files were searched only for
+    volumes and stores, so the images and tables in them showed as plain data."""
+    te = struct.pack('<HHBBHIIQ', 0x5A56, 0x8664, 1, 0x0B, 0x200, 0x1000, 0x1000, 0xFFF00000) + bytes(16)
+    aml = b'\x10\x0a' * 8
+    acpi = bytearray(b'SSDT' + struct.pack('<IBB', 36 + len(aml), 2, 0) + b'OEMID ' + b'RAWPROBE'
+                     + struct.pack('<I4sI', 1, b'INTL', 0x20200925) + aml)
+    acpi[9] = (-sum(acpi)) & 0xFF
+    return volume([ffs_file('11111111-0000-0000-0000-000000000010', 0x01, te + b'code' * 8),
+                   ffs_file('11111111-0000-0000-0000-000000000011', 0x01, bytes(acpi))])
+
+
 def lzma_alone(data):
     """LZMA data with the 13-byte header EDK2 uses, the decompressed size in it and an end marker."""
     b = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE,
@@ -846,6 +858,7 @@ def main():
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0(),
         'crafted-leaked-keys.bin': leaked_keys(),
+        'crafted-raw-file-probes.bin': raw_file_probes(),
     }
     images.update(capsules())
     # Images made by changing a corpus image, only when that image is there
