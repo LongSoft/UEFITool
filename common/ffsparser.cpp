@@ -712,8 +712,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                          masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
                          masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
 
-        // Prepend descriptor version if present
-        if (descriptorMap.DescriptorVersion != FLASH_DESCRIPTOR_VERSION_INVALID) {
+        // Prepend descriptor version if present. Some Coffee Lake and later descriptors leave the field zero,
+        // which is no version either
+        if (descriptorMap.DescriptorVersion != FLASH_DESCRIPTOR_VERSION_INVALID
+            && descriptorMap.DescriptorVersion != 0) {
             const FLASH_DESCRIPTOR_VERSION* version =
                 reinterpret_cast<const FLASH_DESCRIPTOR_VERSION*>(&descriptorMap.DescriptorVersion);
             UString versionStr = usprintf("Flash descriptor version: %d.%d", version->Major, version->Minor);
