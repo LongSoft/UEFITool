@@ -1,6 +1,6 @@
 ---
 name: uefitool-fuzzing
-description: Run, watch, triage and stop libFuzzer campaigns for UEFITool's parsers, and turn their findings into regression images. Use it whenever the user mentions fuzzing, a campaign, crash/oom/timeout/slow-unit artifacts, fuzzer coverage, adding a fuzz target, or asks how a fuzzing run is going, even without saying "libFuzzer".
+description: Run, watch, triage and stop libFuzzer campaigns for UEFITool's parsers, and turn their findings into regression images. Use it whenever the user mentions fuzzing, a campaign, crash/oom/timeout/slow-unit artifacts, fuzzer coverage, adding a fuzz target, or asks how a fuzzing run is going, even without saying "libFuzzer", and for AFL++ builds of the targets.
 ---
 
 # UEFITool fuzzing
@@ -49,6 +49,19 @@ their own watchers and word-split paths.
    3. Rebuild the campaign build.
    4. Start again.
 
+## AFL++
+
+The same targets build with AFL++, a second engine with other mutations. `fuzz.py` drives libFuzzer only.
+- **Build:** `CC=afl-clang-fast CXX=afl-clang-fast++ cmake -S tests -B ~/UEFITool-builds/afl
+  -DUEFITOOL_TESTS_FUZZ=ON`, then `cmake --build`. Sanitizers are optional. The tests project leaves
+  libFuzzer's instrumentation out for AFL++'s compilers: AFL++'s driver lacks its callbacks, and with it every
+  target crashed in a sanitizer coverage constructor before reading any input.
+- **Smoke run:** `afl-fuzz -V 45 -i SEEDS -o OUT -- ~/UEFITool-builds/afl/uefitool_treecheck_fuzzer` runs for 45
+  seconds. On macOS it needs `AFL_SKIP_CPUFREQ=1 AFL_NO_AFFINITY=1`, `AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1`
+  instead of turning ReportCrash off, and `AFL_NO_UI=1` for a plain log.
+- **Findings:** replay an input from `OUT/default/crashes` with the libFuzzer build's binary of the same target,
+  then triage it as below.
+
 ## Triage
 
 1. **Group:** `fuzz.py triage <artifact dirs> --build <fuzz build> --images <dir>`. It reproduces every
@@ -60,6 +73,8 @@ their own watchers and word-split paths.
    - Leave it out to reproduce the original failure on the campaign build.
 2. **Look at an image:** run `~/UEFITool-builds/plain/uefitool_snapshot <image>` and
    `uefitool_treecheck <image>` on it.
+3. **Backtrace of a crash:** `lldb --batch -k 'bt 12' -k quit -o run -- <binary> <input>`. Commands given with
+   `-o` stop at the crash; `-k` ones run after it.
 
 Patterns seen before:
 - **Short reads past a slice's end:** UByteArray keeps its bytes in a `std::vector`, so ASan sees a read even
