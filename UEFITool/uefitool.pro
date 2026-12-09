@@ -8,6 +8,9 @@ TEMPLATE = app
 
 CONFIG += c++11
 
+# The macOS release targets 11.0; the default of Qt 5 is older than the C++ library of current SDKs supports
+macx: QMAKE_MACOSX_DEPLOYMENT_TARGET = 11.0
+
 DEFINES += "U_ENABLE_FIT_PARSING_SUPPORT"
 DEFINES += "U_ENABLE_NVRAM_PARSING_SUPPORT"
 DEFINES += "U_ENABLE_ME_PARSING_SUPPORT"
