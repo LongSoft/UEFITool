@@ -125,6 +125,7 @@ markingEnabled(true)
     connect(ui->actionUncompressedHashSha512, SIGNAL(triggered()), this, SLOT(hashUncompressedSha512()));
     connect(ui->actionUncompressedHashSm3, SIGNAL(triggered()), this, SLOT(hashUncompressedSm3()));
     connect(ui->actionResetDocks, SIGNAL(triggered()), this, SLOT(resetDocks()));
+    connect(ui->actionLockDocks, SIGNAL(toggled(bool)), this, SLOT(lockDocks(bool)));
     for (auto dock : findChildren<QDockWidget*>()) {
         connect(dock, SIGNAL(topLevelChanged(bool)), this, SLOT(onDockStateChange()));
         connect(dock, SIGNAL(visibilityChanged(bool)), this, SLOT(onDockStateChange()));
@@ -958,6 +959,21 @@ void UEFITool::checkAndUpdateDocks()
     }
 }
 
+// A locked dock can't be moved, floated or closed by an accidental drag, while Reset docks layout still
+// arranges them. A floating dock is docked first, as it couldn't be docked again by hand once locked
+void UEFITool::lockDocks(const bool locked)
+{
+    QDockWidget::DockWidgetFeatures unlocked = QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable;
+    // floating QDockWidgets are defective in Wayland
+    if (!QGuiApplication::platformName().contains("wayland", Qt::CaseInsensitive))
+        unlocked |= QDockWidget::DockWidgetFloatable;
+    for (auto dock : findChildren<QDockWidget*>()) {
+        if (locked && dock->isFloating())
+            dock->setFloating(false);
+        dock->setFeatures(locked ? QDockWidget::NoDockWidgetFeatures : unlocked);
+    }
+}
+
 void UEFITool::resetDocks()
 {
     selectedHexView.setReadOnly(true);
@@ -1401,6 +1417,7 @@ void UEFITool::readSettings()
     ui->structureTreeView->setColumnWidth(3, settings.value("tree/columnWidth3", ui->structureTreeView->columnWidth(3)).toInt());
     markingEnabled = settings.value("tree/markingEnabled", true).toBool();
     ui->actionToggleBootGuardMarking->setChecked(markingEnabled);
+    ui->actionLockDocks->setChecked(settings.value("mainWindow/docksLocked", false).toBool());
     openImageDir = settings.value("paths/openImageDir", ".").toString();
     openGuidDatabaseDir = settings.value("paths/openGuidDatabaseDir", ".").toString();
     extractDir = settings.value("paths/extractDir", ".").toString();
@@ -1440,6 +1457,7 @@ void UEFITool::writeSettings()
     settings.setValue("tree/columnWidth2", ui->structureTreeView->columnWidth(2));
     settings.setValue("tree/columnWidth3", ui->structureTreeView->columnWidth(3));
     settings.setValue("tree/markingEnabled", markingEnabled);
+    settings.setValue("mainWindow/docksLocked", ui->actionLockDocks->isChecked());
     settings.setValue("mainWindow/fontName", currentFont.family());
     settings.setValue("mainWindow/fontSize", currentFont.pointSize());
     settings.setValue("paths/openImageDir", openImageDir);
