@@ -1002,6 +1002,7 @@ std::string kaitai::kstream::bytes_to_str(const std::string src, const char *src
 }
 #elif defined(KS_STR_ENCODING_NONE)
 std::string kaitai::kstream::bytes_to_str(const std::string src, const char *src_enc) {
+    (void)src_enc;
     return src;
 }
 #elif defined(KS_STR_ENCODING_WIN32API)
