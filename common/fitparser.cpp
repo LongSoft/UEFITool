@@ -99,7 +99,17 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         tempFitHeader->Checksum = 0;
         UINT8 calculated = calculateChecksum8((const UINT8*)tempFitHeader, fitSize);
         if (calculated != fitHeader->Checksum) {
-            msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh", __FUNCTION__, fitHeader->Checksum, calculated), fitIndex);
+            // Some build tools calculate the checksum before they set the ChecksumValid bit,
+            // say so, as such a table differs from a corrupted one
+            tempFitHeader->ChecksumValid = 0;
+            if (calculateChecksum8((const UINT8*)tempFitHeader, fitSize) == fitHeader->Checksum) {
+                msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
+                             "ChecksumValid bit clear", __FUNCTION__, fitHeader->Checksum, calculated), fitIndex);
+            }
+            else {
+                msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh", __FUNCTION__,
+                             fitHeader->Checksum, calculated), fitIndex);
+            }
         }
     }
 
