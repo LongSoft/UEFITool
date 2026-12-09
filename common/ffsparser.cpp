@@ -4939,6 +4939,10 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
             + (extendedHeader.Checksum == extendedCalculated
                ? UString("valid") : usprintf("invalid, should be %08Xh", extendedCalculated));
 
+            // Real updates carry a few entries, but the count is bounded only by the tail size, so a large one
+            // made the info text over a hundred megabytes long. The first entries are listed, the rest counted.
+            const UINT32 listedEntries = 16;
+            UINT32 invalidUnlisted = 0;
             for (UINT32 i = 0; i < extendedHeader.EntryCount; i++) {
                 const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY & entry = entries[i];
 
@@ -4949,6 +4953,11 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                 const UINT32 entryCalculated = dataCalculated
                     + calculateChecksum32(reinterpret_cast<const UINT32*>(tempMicrocode.constData()),
                                           sizeof(INTEL_MICROCODE_HEADER));
+                if (i >= listedEntries) {
+                    if (entry.Checksum != entryCalculated)
+                        invalidUnlisted++;
+                    continue;
+                }
 
                 extendedHeaderInfo += usprintf("\nCPU signature #%u: %08Xh\nCPU platform ID #%u: %08Xh\n"
                                                "Checksum #%u: %08Xh, ",
@@ -4957,6 +4966,10 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                                                i + 1, entry.Checksum)
                 + (entry.Checksum == entryCalculated ? UString("valid")
                                                      : usprintf("invalid, should be %08Xh", entryCalculated));
+            }
+            if (extendedHeader.EntryCount > listedEntries) {
+                extendedHeaderInfo += usprintf("\n%u more entries not listed, %u of them with invalid checksums",
+                                               extendedHeader.EntryCount - listedEntries, invalidUnlisted);
             }
         }
         else {
