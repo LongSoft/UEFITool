@@ -6317,29 +6317,29 @@ USTATUS FfsParser::decompressBios(const UByteArray& fileImage, UByteArray& decom
 
 USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32 offset, const UModelIndex& parent, UModelIndex& index, const bool probe)
 {
-    if (offset + sizeof(AMD_ISH_DIRECTORY_TABLE) > amdImage.size())
-        return U_BUFFER_TOO_SMALL;
-
     // Parse ISH table
-    const AMD_ISH_DIRECTORY_TABLE* tbl = (const AMD_ISH_DIRECTORY_TABLE*)(amdImage.constData() + offset);
+    const ByteReader reader(amdImage);
+    AMD_ISH_DIRECTORY_TABLE tbl;
+    if (!reader.read(offset, tbl))
+        return U_BUFFER_TOO_SMALL;
     const UINT32 length = sizeof(AMD_ISH_DIRECTORY_TABLE);
 
     // Checksum starts right after checksum field
     const UINT32 checksumOffset = offsetof(AMD_ISH_DIRECTORY_TABLE, Checksum) + sizeof(AMD_ISH_DIRECTORY_TABLE::Checksum); // Start after checksum field
     UByteArray data = amdImage.mid(offset + checksumOffset, length - checksumOffset);
     const UINT32 checksum = fletcher32(data);
-    if (checksum != tbl->Checksum) {
+    if (checksum != tbl.Checksum) {
         if (!probe)
             msg(usprintf("%s: ISH directory table at offset %Xh checksum is invalid", __FUNCTION__, offset), parent);
     }
 
     // A physical address always lands in the ROM, so with an invalid checksum only a PSP directory at the
     // L2 location shows that these bytes are an ISH table
-    const UINT32 dirOffset = pspDirectoryOffset(amdImage, tbl->L2Address);
-    const bool dirInImage = dirOffset < UINT32_MAX
-        && (UINT64)dirOffset + sizeof(UINT32) <= (UINT64)amdImage.size();
-    const UINT32 dirCookie = dirInImage ? readUnaligned((const UINT32*)(amdImage.constData() + dirOffset)) : 0;
-    if (checksum != tbl->Checksum && dirCookie != AMD_PSP_DIRECTORY_HEADER_SIGNATURE
+    const UINT32 dirOffset = pspDirectoryOffset(amdImage, tbl.L2Address);
+    UINT32 dirCookie = 0;
+    if (dirOffset < UINT32_MAX)
+        (void)reader.read(dirOffset, dirCookie);
+    if (checksum != tbl.Checksum && dirCookie != AMD_PSP_DIRECTORY_HEADER_SIGNATURE
         && dirCookie != AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE) {
         if (!probe)
             msg(usprintf("%s: unknown directory table at offset %Xh", __FUNCTION__, offset), parent);
@@ -6351,13 +6351,14 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32
     if (!probe) {
         const UString dirName = "ISH directory table";
         const UString baseInfo = dirOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, dirOffset)) : "invalid\n";
-        UString details = usprintf("Checksum: %08Xh, ", tbl->Checksum)
-            + (checksum == tbl->Checksum ? "valid\n" : usprintf("invalid, should be %08Xh\n", checksum))
-            + usprintf("PSP L2 location: %Xh, ", tbl->L2Address) + baseInfo;
+        UString details = usprintf("Checksum: %08Xh, ", tbl.Checksum)
+            + (checksum == tbl.Checksum ? "valid\n" : usprintf("invalid, should be %08Xh\n", checksum))
+            + usprintf("PSP L2 location: %Xh, ", tbl.L2Address) + baseInfo;
         details += usprintf("Boot priority: %08Xh%s\nSlot max size: %Xh (%u)\nPspId: %08Xh\n",
-            tbl->BootPriority, tbl->BootPriority == 0xFFFFFFFF ? " (primary)" : tbl->BootPriority == 1 ? " (secondary)" : "",
-            tbl->SlotMaxSize, tbl->SlotMaxSize,
-            tbl->PspId);
+            tbl.BootPriority,
+            tbl.BootPriority == 0xFFFFFFFF ? " (primary)" : tbl.BootPriority == 1 ? " (secondary)" : "",
+            tbl.SlotMaxSize, tbl.SlotMaxSize,
+            tbl.PspId);
         result = insertByRange(offset, Types::DirectoryTable, Subtypes::ISHDirectory,
             dirName, UString(), details,
             0, length, 0,
@@ -6382,7 +6383,8 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray& amdImage, const UINT32
     }
     else {
         if (!probe)
-            msg(usprintf("%s: PSP directory table location (%Xh) is invalid", __FUNCTION__, tbl->L2Address), parent);
+            msg(usprintf("%s: PSP directory table location (%Xh) is invalid", __FUNCTION__, tbl.L2Address),
+                parent);
     }
 
     return U_SUCCESS;
@@ -6393,10 +6395,13 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray& amdImage, const UINT32
 {
     const Subtypes::DirectorySubtypes type = Subtypes::ComboDirectory;
 
+    const ByteReader reader(amdImage);
     for (int i = 0; i < numEntries; i++) {
         USTATUS result = U_ELEMENTS_NOT_FOUND;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_PSP_COMBO_ENTRY);
-        const AMD_PSP_COMBO_ENTRY& e = *(AMD_PSP_COMBO_ENTRY*)(amdImage.constData() + entryOffset);
+        AMD_PSP_COMBO_ENTRY e;
+        if (!reader.read(entryOffset, e))
+            break;
 
         // Add PSP table entry image tree item
         UString entryText;
@@ -6441,14 +6446,19 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
     const UModelIndex & parent, const bool probe)
 {
     // Entries are located in the address mode of their directory
-    const AMD_PSPBIOS_COMMON_HEADER* dirHeader = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
-    const UINT8 dirMode = dirHeader->Version ? dirHeader->v1.AddrMode : dirHeader->AddrMode;
+    const ByteReader reader(amdImage);
+    AMD_PSPBIOS_COMMON_HEADER dirHeader;
+    if (!reader.read(offset, dirHeader))
+        return U_BUFFER_TOO_SMALL;
+    const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::BIOSDirectory;
 
     for (int i = 0; i < numEntries; i++) {
         USTATUS result;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_BIOS_DIRECTORY_ENTRY);
-        const AMD_BIOS_DIRECTORY_ENTRY& e = *(AMD_BIOS_DIRECTORY_ENTRY*)(amdImage.constData() + entryOffset);
+        AMD_BIOS_DIRECTORY_ENTRY e;
+        if (!reader.read(entryOffset, e))
+            break;
 
         const UString fileName = biosFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(amdImage, offset, pspSlotBase, dirMode, e.Size, e.AddressMode);
@@ -6526,14 +6536,19 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
     const UModelIndex & parent, const bool probe)
 {
     // Entries are located in the address mode of their directory
-    const AMD_PSPBIOS_COMMON_HEADER* dirHeader = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
-    const UINT8 dirMode = dirHeader->Version ? dirHeader->v1.AddrMode : dirHeader->AddrMode;
+    const ByteReader reader(amdImage);
+    AMD_PSPBIOS_COMMON_HEADER dirHeader;
+    if (!reader.read(offset, dirHeader))
+        return U_BUFFER_TOO_SMALL;
+    const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::PSPDirectory;
 
     for (int i = 0; i < numEntries; i++) {
         USTATUS result;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_PSP_DIRECTORY_ENTRY);
-        const AMD_PSP_DIRECTORY_ENTRY& e = *(AMD_PSP_DIRECTORY_ENTRY*)(amdImage.constData() + entryOffset);
+        AMD_PSP_DIRECTORY_ENTRY e;
+        if (!reader.read(entryOffset, e))
+            break;
 
         const UString fileName = pspFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(amdImage, offset, offset, dirMode, e.Size, e.AddressMode);
@@ -6637,8 +6652,10 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         return U_INVALID_PARAMETER;
     }
 
-    const UINT32* cookie = (const UINT32*)(amdImage.constData() + offset);
-    switch (*cookie) {
+    const ByteReader reader(amdImage);
+    UINT32 cookie = 0;
+    (void)reader.read(offset, cookie);
+    switch (cookie) {
         case AMD_PSP_DIRECTORY_HEADER_SIGNATURE:
             type = Subtypes::PSPDirectory;
             subtype = Subtypes::PspL1DirectoryRegion;
@@ -6676,7 +6693,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             return U_UNKNOWN_ITEM_TYPE;
         default:
             if (!probe)
-                msg(usprintf("%s: directory table header at offset %Xh has unsupported cookie %08Xh", __FUNCTION__, offset, *cookie), parent);
+                msg(usprintf("%s: directory table header at offset %Xh has unsupported cookie %08Xh", __FUNCTION__,
+                             offset, cookie), parent);
             return U_UNKNOWN_ITEM_TYPE;
     }
 
@@ -6694,6 +6712,16 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             break;
     }
 
+    // The fixed part of the header has to be in the image before its fields tell how large all of it is
+    const UINT32 fixedHeaderSize = type == Subtypes::ComboDirectory
+        ? sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER) : sizeof(AMD_PSPBIOS_COMMON_HEADER);
+    if (!reader.fits(offset, fixedHeaderSize)) {
+        if (!probe)
+            msg(usprintf("%s: ", __FUNCTION__) + typeName
+                + usprintf(" directory table header at offset %Xh is not within the image", offset), parent);
+        return U_BUFFER_TOO_SMALL;
+    }
+
     USTATUS result;
     UINT32 spiEraseBlockSize = 0;
     UINT32 headerSize, tableSize, regionSize, numEntries;
@@ -6703,24 +6731,28 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         case Subtypes::PSPDirectory:
         case Subtypes::BIOSDirectory:
         {
-            const AMD_PSPBIOS_COMMON_HEADER* hdr = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
-            spiEraseBlockSize = 4096 << (hdr->Version ? hdr->v1.SpiBlockSize : hdr->SpiBlockSize);
+            AMD_PSPBIOS_COMMON_HEADER hdr;
+            (void)reader.read(offset, hdr);
+            spiEraseBlockSize = 4096 << (hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize);
             additionalInfoValid = spiEraseBlockSize < amdImage.size() / 2;
-            headerSize = (hdr->Version && additionalInfoValid)
-                ? (16 << hdr->v1.DirHeaderSize) : sizeof(AMD_PSPBIOS_COMMON_HEADER);
-            numEntries = hdr->NumEntries;
+            headerSize = (hdr.Version && additionalInfoValid)
+                ? (16 << hdr.v1.DirHeaderSize) : sizeof(AMD_PSPBIOS_COMMON_HEADER);
+            numEntries = hdr.NumEntries;
             tableSize64 = headerSize + (UINT64)numEntries * (type == Subtypes::PSPDirectory
                 ? sizeof(AMD_PSP_DIRECTORY_ENTRY) : sizeof(AMD_BIOS_DIRECTORY_ENTRY));
-            regionSize = additionalInfoValid ? ((hdr->Version ? hdr->v1.DirSize : hdr->DirSize) << 12) : 0;
+            regionSize = additionalInfoValid ? ((hdr.Version ? hdr.v1.DirSize : hdr.DirSize) << 12) : 0;
             break;
         }
         default:
-            const AMD_PSP_COMBO_DIRECTORY_HEADER* hdr = (const AMD_PSP_COMBO_DIRECTORY_HEADER*)(amdImage.constData() + offset);
+        {
+            AMD_PSP_COMBO_DIRECTORY_HEADER hdr;
+            (void)reader.read(offset, hdr);
             headerSize = sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER);
-            numEntries = hdr->NumEntries;
+            numEntries = hdr.NumEntries;
             tableSize64 = headerSize + (UINT64)numEntries * sizeof(AMD_PSP_COMBO_ENTRY);
             regionSize = 0; // Combo table does not have a region
             break;
+        }
     }
 
     // Full header is part of image? Sizes come from the image, so they are checked in 64 bits.
@@ -6739,7 +6771,9 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     tableSize = (UINT32)tableSize64;
 
     // Validate table checksum ASAP
-    const UINT32 checksum = ((AMD_COMMON_HEADER*)(amdImage.constData() + offset))->Checksum;
+    AMD_COMMON_HEADER commonHeader;
+    (void)reader.read(offset, commonHeader);
+    const UINT32 checksum = commonHeader.Checksum;
     const UINT32 checksumOffset = offsetof(AMD_COMMON_HEADER, Checksum) + sizeof(AMD_COMMON_HEADER::Checksum); // Start after checksum field
     const UINT32 calcChecksum = fletcher32(amdImage.mid(offset + checksumOffset, tableSize - checksumOffset));
     UINT64 crc = ((UINT64)calcChecksum << 32) + checksum;
@@ -6796,11 +6830,13 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             case Subtypes::PSPDirectory:
             case Subtypes::BIOSDirectory:
             {
-                const AMD_PSPBIOS_COMMON_HEADER* hdr = (const AMD_PSPBIOS_COMMON_HEADER*)(amdImage.constData() + offset);
-                details += usprintf("Additional info: %08Xh", hdr->AdditionalInfo.raw)
+                AMD_PSPBIOS_COMMON_HEADER hdr;
+                (void)reader.read(offset, hdr);
+                details += usprintf("Additional info: %08Xh", hdr.AdditionalInfo.raw)
                     + (!additionalInfoValid ? UString(", invalid or not present\n")
                         : usprintf("\n  Info version: %01u\n  SPI erase block size: %Xh (%u)\n  Address mode: %01Xh\n",
-                            hdr->Version, spiEraseBlockSize, spiEraseBlockSize, hdr->Version ? hdr->v1.AddrMode : hdr->AddrMode));
+                            hdr.Version, spiEraseBlockSize, spiEraseBlockSize,
+                            hdr.Version ? hdr.v1.AddrMode : hdr.AddrMode));
                 break;
             }
             default:
@@ -6858,8 +6894,9 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
     if (offset + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) > amdImage.size())
         return U_INVALID_FLASH_DESCRIPTOR;
 
-    AMD_EMBEDDED_FIRMWARE* fet = (AMD_EMBEDDED_FIRMWARE*)(amdImage.constData() + offset);
-    if (fet->Signature != AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+    const ByteReader reader(amdImage);
+    UINT32 fetSignature = 0;
+    if (!reader.read(offset, fetSignature) || fetSignature != AMD_EMBEDDED_FIRMWARE_SIGNATURE)
         return U_INVALID_FLASH_DESCRIPTOR;
 
     pspFilesList.clear();
@@ -6908,7 +6945,8 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             { "xHCI", offsetof(AMD_EMBEDDED_FIRMWARE, xHCI_Firmware) } };
         for (const auto& fw : firmwares) {
             const UINT32 fwPtrOffs = fw.ptrOffs + offset;
-            const UINT32 fwPtr = readUnaligned((const UINT32*)(amdImage.constData() + fwPtrOffs));
+            UINT32 fwPtr = 0;
+            (void)reader.read(fwPtrOffs, fwPtr);
             const UINT32 fwOffs = pspDirectoryOffset(amdImage, fwPtr);
             if (fwOffs == 0 || fwOffs == UINT32_MAX)
                 msg(usprintf("%s: %s firmware is not provided", __FUNCTION__, fw.name), index);
@@ -6935,7 +6973,8 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         const UINT32 dirPtrOffs = dir.ptrOffs + offset;
         if (dirPtrOffs < endOffset) {
             result = U_INVALID_PARAMETER;
-            const UINT32 dirPtr = readUnaligned((const UINT32*)(amdImage.constData() + dirPtrOffs));
+            UINT32 dirPtr = 0;
+            (void)reader.read(dirPtrOffs, dirPtr);
             const UINT32 dirOffs = pspDirectoryOffset(amdImage, dirPtr);
             if (dirOffs < UINT32_MAX)
                 result = pspParseDirectory(amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
@@ -6969,7 +7008,8 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         const UINT32 dirPtrOffs = dir.ptrOffs + offset;
         if (dirPtrOffs < endOffset) {
             result = U_INVALID_PARAMETER;
-            const UINT32 dirPtr = readUnaligned((const UINT32*)(amdImage.constData() + dirPtrOffs));
+            UINT32 dirPtr = 0;
+            (void)reader.read(dirPtrOffs, dirPtr);
             const UINT32 dirOffs = pspDirectoryOffset(amdImage, dirPtr);
             if (dirOffs < UINT32_MAX)
                 result = pspParseDirectory(amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
@@ -7095,22 +7135,24 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             for (const auto* f : qf) {
                 UINT32 fileSize = f->size;
                 UString entrySizeInfo;
-                const char* fileHeader = amdImage.constData() + f->offset;
                 const bool hasHeader = f->size >= AMD_PSP_FILE_HEADER_SIZE
-                    && f->offset + AMD_PSP_FILE_HEADER_SIZE <= (UINT32)amdImage.size();
+                    && reader.fits(f->offset, AMD_PSP_FILE_HEADER_SIZE);
                 if (f->type == AMD_BIOS_BIN && f->comp) {
                     // A compressed BIOS binary has a header with the size of the data after it,
                     // its entry states the uncompressed size
-                    const UINT32 dataSize = hasHeader ? readUnaligned((const UINT32*)(fileHeader + 0x14)) : 0;
+                    UINT32 dataSize = 0;
+                    if (hasHeader)
+                        (void)reader.read((UINT64)f->offset + 0x14, dataSize);
                     if (dataSize > 0 && dataSize <= f->size - AMD_PSP_FILE_HEADER_SIZE)
                         fileSize = AMD_PSP_FILE_HEADER_SIZE + dataSize;
                 }
                 else if (hasHeader) {
                     // The entry size can be the size of a slot, a file with a header states its own size
-                    const UINT32 romSize =
-                        readUnaligned((const UINT32*)(fileHeader + AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET));
-                    if (readUnaligned((const UINT32*)(fileHeader + AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET))
-                            == AMD_PSP_FILE_HEADER_SIGNATURE
+                    UINT32 romSize = 0;
+                    UINT32 fileSignature = 0;
+                    (void)reader.read((UINT64)f->offset + AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET, romSize);
+                    (void)reader.read((UINT64)f->offset + AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET, fileSignature);
+                    if (fileSignature == AMD_PSP_FILE_HEADER_SIGNATURE
                         && romSize >= AMD_PSP_FILE_HEADER_SIZE && romSize < f->size)
                         fileSize = romSize;
                 }
@@ -7162,8 +7204,10 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             "Firmware entry table", UString(), fetInfo,
             fetHdrSize, fetSize - fetHdrSize, 0,
             index, childIndex);
-        if (fetSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry))
-            msg(usprintf("%s: EFS generation is %Xh", __FUNCTION__, fet->EFS_Generation), childIndex);
+        UINT32 efsGeneration = 0;
+        if (fetSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry)
+            && reader.read(offset + offsetof(AMD_EMBEDDED_FIRMWARE, EFS_Generation), efsGeneration))
+            msg(usprintf("%s: EFS generation is %Xh", __FUNCTION__, efsGeneration), childIndex);
         else
             msg(usprintf("%s: ancient FET without EFS generation", __FUNCTION__), childIndex);
     }
@@ -7187,9 +7231,11 @@ USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localO
     const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
     const UByteArray signature((const char*)&efsSignature, sizeof(efsSignature));
     std::vector<UINT32> structures;
+    const ByteReader reader(amdImage);
     for (int found = amdImage.indexOf(signature, sizeof(UINT32)); found >= 0;
          found = amdImage.indexOf(signature, found + 1)) {
-        const UINT32 before = readUnaligned((const UINT32*)(amdImage.constData() + found - sizeof(UINT32)));
+        UINT32 before = 0;
+        (void)reader.read((UINT32)found - sizeof(UINT32), before);
         if (before == 0 || before == 0xFFFFFFFF)
             structures.push_back((UINT32)found);
     }
