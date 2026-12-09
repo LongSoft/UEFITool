@@ -136,10 +136,12 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
         }
 
         // Outside DUMP_ALL only leaves are dumped, but a section type names the sections wanted, and those with
-        // children, such as volume images and compressed sections, must be dumped too
+        // children, such as volume images and compressed sections, must be dumped too. Only items with children
+        // keep uncompressed data, as it is parsed into them, so unc_data mode takes every item that has some
         const bool typedSection = sectionType != IgnoreSectionType && model->type(index) == Types::Section;
+        const bool uncompressed = dumpMode == DUMP_UNC_DATA && !model->hasEmptyUncompressedData(index);
         if (fileList.count(index) == 0
-            && (dumpMode == DUMP_ALL || model->rowCount(index) == 0 || typedSection)
+            && (dumpMode == DUMP_ALL || model->rowCount(index) == 0 || typedSection || uncompressed)
             && (sectionType == IgnoreSectionType || model->subtype(index) == sectionType)) {
 
             if ((dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT || dumpMode == DUMP_HEADER)

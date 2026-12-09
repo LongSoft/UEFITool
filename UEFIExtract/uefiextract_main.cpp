@@ -51,8 +51,9 @@ void print_usage()
         << "         with it, any other text the items with that name or text, such as ME partitions." << std::endl
         << "         Every item selected is dumped with everything inside it." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
-        << "         Modes other than all and info skip items with children, except sections of the given type."
+        << "         Modes other than all and info skip items with children, except sections of the given type,"
         << std::endl
+        << "         and in unc_data mode items with uncompressed data, which always have children." << std::endl
         << "         Return value is 0 if every item was dumped, else the error code of the last one that failed."
         << std::endl;
 }
