@@ -2147,7 +2147,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 UByteArray alignmentBytes = volumeBody.mid(fileOffset, numAlignmentBytes);
                 // Check alignment bytes to be sane
                 if (!isUniformByte(alignmentBytes, emptyByte)) {
-                    msg(usprintf("%s: unexpected bytes found in file alignment area, should all be %s", __FUNCTION__, emptyByte ? "0xFF" : "0x00"), fileIndex);
+                    msg(usprintf("%s: unexpected bytes found in file alignment area, should all be %s",
+                                 __FUNCTION__, emptyByte ? "FFh" : "00h"), fileIndex);
 
                     // Add unexpected alignment bytes to tree item info
                     UString info;
@@ -2708,7 +2709,8 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                 UByteArray alignmentBytes = sections.mid(sectionOffset, numAlignmentBytes);
                 // Check alignment bytes to be sane
                 if (!isUniformByte(alignmentBytes, 0x00)) {
-                    msg(usprintf("%s: unexpected bytes found in section alignment area, should all be 0x00", __FUNCTION__), sectionIndex);
+                    msg(usprintf("%s: unexpected bytes found in section alignment area, should all be 00h",
+                                 __FUNCTION__), sectionIndex);
 
                     // Add unexpected alignment bytes to tree item info
                     UString info;
