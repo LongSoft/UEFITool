@@ -18,11 +18,11 @@ void dell_dvar_t::_read() {
     m_flags_c = m__io->read_u1();
     m_entries = std::unique_ptr<std::vector<std::unique_ptr<dvar_entry_t>>>(new std::vector<std::unique_ptr<dvar_entry_t>>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         dvar_entry_t* _;
         do {
             _ = new dvar_entry_t(m__io, this, m__root);
-            m_entries->push_back(std::move(std::unique_ptr<dvar_entry_t>(_)));
+            m_entries->push_back(std::unique_ptr<dvar_entry_t>(_));
             i++;
         } while (!(_->state_c() == 255));
     }

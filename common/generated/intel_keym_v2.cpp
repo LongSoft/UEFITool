@@ -44,7 +44,7 @@ void intel_keym_v2_t::_read() {
     m_km_hashes = std::unique_ptr<std::vector<std::unique_ptr<km_hash_t>>>(new std::vector<std::unique_ptr<km_hash_t>>());
     const int l_km_hashes = num_km_hashes();
     for (int i = 0; i < l_km_hashes; i++) {
-        m_km_hashes->push_back(std::move(std::unique_ptr<km_hash_t>(new km_hash_t(m__io, this, m__root))));
+        m_km_hashes->push_back(std::unique_ptr<km_hash_t>(new km_hash_t(m__io, this, m__root)));
     }
     m_key_signature = std::unique_ptr<key_signature_t>(new key_signature_t(m__io, this, m__root));
 }

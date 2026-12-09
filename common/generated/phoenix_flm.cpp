@@ -18,7 +18,7 @@ void phoenix_flm_t::_read() {
     m_entries = std::unique_ptr<std::vector<std::unique_ptr<flm_entry_t>>>(new std::vector<std::unique_ptr<flm_entry_t>>());
     const int l_entries = num_entries();
     for (int i = 0; i < l_entries; i++) {
-        m_entries->push_back(std::move(std::unique_ptr<flm_entry_t>(new flm_entry_t(m__io, this, m__root))));
+        m_entries->push_back(std::unique_ptr<flm_entry_t>(new flm_entry_t(m__io, this, m__root)));
     }
 }
 

@@ -30,7 +30,7 @@ seq:
   type: u8
 instances:
  valid_entry_size:
-  value: 0x54
+  value: 0x54.as<u4>
  valid_entry_format:
   value: 0
  entries:

@@ -109,7 +109,7 @@ void intel_acm_t::chipset_id_list_t::_read() {
     m_chipset_ids = std::unique_ptr<std::vector<std::unique_ptr<chipset_id_t>>>(new std::vector<std::unique_ptr<chipset_id_t>>());
     const int l_chipset_ids = count();
     for (int i = 0; i < l_chipset_ids; i++) {
-        m_chipset_ids->push_back(std::move(std::unique_ptr<chipset_id_t>(new chipset_id_t(m__io, this, m__root))));
+        m_chipset_ids->push_back(std::unique_ptr<chipset_id_t>(new chipset_id_t(m__io, this, m__root)));
     }
 }
 
@@ -176,11 +176,11 @@ void intel_acm_t::header_t::_clean_up() {
     }
 }
 
-int32_t intel_acm_t::header_t::fields_size() {
+uint32_t intel_acm_t::header_t::fields_size() {
     if (f_fields_size)
         return m_fields_size;
     f_fields_size = true;
-    m_fields_size = (128 + 8 * key_size()) + ((header_version() == 0) ? (4) : (0));
+    m_fields_size = static_cast<uint32_t>((128 + 8 * key_size()) + ((header_version() == 0) ? (4) : (0)));
     return m_fields_size;
 }
 
@@ -313,7 +313,7 @@ void intel_acm_t::processor_id_list_t::_read() {
     m_processor_ids = std::unique_ptr<std::vector<std::unique_ptr<processor_id_t>>>(new std::vector<std::unique_ptr<processor_id_t>>());
     const int l_processor_ids = count();
     for (int i = 0; i < l_processor_ids; i++) {
-        m_processor_ids->push_back(std::move(std::unique_ptr<processor_id_t>(new processor_id_t(m__io, this, m__root))));
+        m_processor_ids->push_back(std::unique_ptr<processor_id_t>(new processor_id_t(m__io, this, m__root)));
     }
 }
 
@@ -348,10 +348,10 @@ intel_acm_t::tpm_info_list_t::~tpm_info_list_t() {
 void intel_acm_t::tpm_info_list_t::_clean_up() {
 }
 
-int32_t intel_acm_t::body_offset() {
+uint32_t intel_acm_t::body_offset() {
     if (f_body_offset)
         return m_body_offset;
     f_body_offset = true;
-    m_body_offset = 4 * (header()->header_size() + header()->scratch_space_size());
+    m_body_offset = static_cast<uint32_t>(4 * (header()->header_size() + header()->scratch_space_size()));
     return m_body_offset;
 }

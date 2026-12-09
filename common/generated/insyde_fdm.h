@@ -115,10 +115,10 @@ public:
 
 private:
     bool f_valid_entry_size;
-    int8_t m_valid_entry_size;
+    uint32_t m_valid_entry_size;
 
 public:
-    int8_t valid_entry_size();
+    uint32_t valid_entry_size();
 
 private:
     uint32_t m_signature;

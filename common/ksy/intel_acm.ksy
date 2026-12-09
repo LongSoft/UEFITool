@@ -30,7 +30,7 @@ seq:
 
 instances:
   body_offset:
-    value: 4 * (header.header_size + header.scratch_space_size)
+    value: (4 * (header.header_size + header.scratch_space_size)).as<u4>
     doc: the lists of the information table are at offsets from the start of the module, not of the body
 
 types:
@@ -104,7 +104,7 @@ types:
       size: (4 * scratch_space_size)
     instances:
       fields_size:
-        value: '128 + 8 * key_size + (header_version == 0 ? 4 : 0)'
+        value: '(128 + 8 * key_size + (header_version == 0 ? 4 : 0)).as<u4>'
         doc: the fixed fields, the RSA key and signature, and the exponent of version 0
 
   body:

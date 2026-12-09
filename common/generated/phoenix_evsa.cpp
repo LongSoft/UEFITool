@@ -42,17 +42,17 @@ phoenix_evsa_t::evsa_body_t::evsa_body_t(kaitai::kstream* p__io, phoenix_evsa_t*
 void phoenix_evsa_t::evsa_body_t::_read() {
     m_entries = std::unique_ptr<std::vector<std::unique_ptr<evsa_entry_t>>>(new std::vector<std::unique_ptr<evsa_entry_t>>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         evsa_entry_t* _;
         do {
             _ = new evsa_entry_t(m__io, this, m__root);
-            m_entries->push_back(std::move(std::unique_ptr<evsa_entry_t>(_)));
+            m_entries->push_back(std::unique_ptr<evsa_entry_t>(_));
             i++;
         } while (!( (( ((_->entry_type() != 237) && (_->entry_type() != 238) && (_->entry_type() != 239) && (_->entry_type() != 225) && (_->entry_type() != 226) && (_->entry_type() != 227) && (_->entry_type() != 131)) ) || (_io()->is_eof())) ));
     }
     m_free_space = std::unique_ptr<std::vector<uint8_t>>(new std::vector<uint8_t>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         while (!m__io->is_eof()) {
             m_free_space->push_back(std::move(m__io->read_u1()));
             i++;
