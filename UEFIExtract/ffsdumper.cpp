@@ -12,9 +12,20 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include "ffsdumper.h"
+#include "../common/bytereader.h"
 #include "../common/utility.h"
 
 #include <fstream>
+
+// The GUID in an item's header at the given offset, or an empty string when the header is too short for one.
+// Padding has no header and most sections a 4-byte one, so the GUID can't be read without checking.
+static UString headerGuid(const UByteArray & header, const UINT32 offset)
+{
+    EFI_GUID guid;
+    if (!ByteReader(header).read(offset, guid))
+        return UString();
+    return guidToUString(guid);
+}
 
 USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode, const UINT8 sectionType, const UString & guid)
 {
@@ -50,13 +61,11 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    if (guid.isEmpty() ||
-        (model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID &&
-            guidToUString(*reinterpret_cast<const EFI_GUID*>(
-                model->header(index).constData() + sizeof(EFI_COMMON_SECTION_HEADER))) == guid) ||
-        guidToUString(*reinterpret_cast<const EFI_GUID*>(model->header(index).constData())) == guid ||
-        guidToUString(*reinterpret_cast<const EFI_GUID*>(
-            model->header(model->findParentOfType(index, Types::File)).constData())) == guid) {
+    if (guid.isEmpty()
+        || (model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID
+            && headerGuid(model->header(index), sizeof(EFI_COMMON_SECTION_HEADER)) == guid)
+        || headerGuid(model->header(index), 0) == guid
+        || headerGuid(model->header(model->findParentOfType(index, Types::File)), 0) == guid) {
 
         if (!changeDirectory(path) && !makeDirectory(path)) {
             fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
