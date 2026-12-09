@@ -88,6 +88,11 @@ SET(PROJECT_SOURCES
 
 ADD_EXECUTABLE(UEFIFind ${PROJECT_SOURCES} uefifind.manifest)
 
+# The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
+IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+ TARGET_COMPILE_OPTIONS(UEFIFind PRIVATE -Wall -Wextra)
+ENDIF()
+
 IF(UNIX)
  SET_TARGET_PROPERTIES(UEFIFind PROPERTIES OUTPUT_NAME uefifind)
 ENDIF()
