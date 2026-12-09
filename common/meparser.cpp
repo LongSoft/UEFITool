@@ -217,7 +217,14 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
                         ptHeader21.SPSFlags,
                         ptHeader21.FitcMajor, ptHeader21.FitcMinor, ptHeader21.FitcHotfix, ptHeader21.FitcBuild,
                         ptHeader21.HeaderCrc32);
-        // TODO: verify header crc32
+
+        // The CRC32 covers the header and the entries, with its own field zeroed
+        UByteArray covered = region.mid(romBypassVectorSize, sizeof(FPT_HEADER_21) + ptBodySize);
+        memset(covered.data() + offsetof(FPT_HEADER_21, HeaderCrc32), 0, sizeof(ptHeader21.HeaderCrc32));
+        const UINT32 calculated =
+            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
+        info += (calculated == ptHeader21.HeaderCrc32) ? UString(", valid")
+                                                       : usprintf(", invalid, should be %08Xh", calculated);
     }
     // Default handling for all other versions, may be too generic in some corner cases
     else {
@@ -234,7 +241,20 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
                         ptHeader.Flags,
                         ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild,
                         ptHeader.HeaderChecksum);
-        // TODO: verify header checksum8
+
+        // The checksum covers the header length bytes up to the end of the header, so a header length of 30h
+        // takes in the ROM bypass vector. Another length leaves nothing known to check
+        if (ptHeader.HeaderLength >= sizeof(FPT_HEADER)
+            && ptHeader.HeaderLength <= romBypassVectorSize + sizeof(FPT_HEADER)) {
+            const UINT32 bypassBytes = ptHeader.HeaderLength - sizeof(FPT_HEADER);
+            UByteArray covered = region.mid(romBypassVectorSize - bypassBytes, ptHeader.HeaderLength);
+            memset(covered.data() + bypassBytes + offsetof(FPT_HEADER, HeaderChecksum), 0,
+                   sizeof(ptHeader.HeaderChecksum));
+            const UINT8 calculated =
+                calculateChecksum8(reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
+            info += (calculated == ptHeader.HeaderChecksum) ? UString(", valid")
+                                                            : usprintf(", invalid, should be %02Xh", calculated);
+        }
     }
 
     // Add tree item

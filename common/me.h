@@ -64,7 +64,7 @@ typedef struct FPT_HEADER_21_ {
     UINT16 TicksToAdd;
     UINT16 TokensToAdd;
     UINT32 SPSFlags;
-    UINT32 HeaderCrc32;    // Header + Entries sums to 0
+    UINT32 HeaderCrc32; // CRC32 of the header and entries, with this field zeroed
     UINT16 FitcMajor;
     UINT16 FitcMinor;
     UINT16 FitcHotfix;
