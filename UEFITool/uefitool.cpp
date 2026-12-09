@@ -393,7 +393,8 @@ void UEFITool::populateUi(const QModelIndex &current)
                                      || type == Types::CpdSpiEntry
                                      || type == Types::StartupApDataEntry
                                      || type == Types::AmdMicrocode
-                                     || type == Types::AcpiTable);
+                                     || type == Types::AcpiTable
+                                     || type == Types::FlashDescriptor);
     ui->menuStoreActions->setEnabled(type == Types::VssStore
                                      || type == Types::Vss2Store
                                      || type == Types::FdcStore

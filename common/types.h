@@ -83,6 +83,8 @@ namespace Types {
         DirectoryRegion,
         PspFile,
         AcpiTable,
+        // The 4 KB parts of the 16 KB descriptor region of Meteor Lake and later
+        FlashDescriptor,
     };
 }
 
@@ -245,6 +247,12 @@ namespace Subtypes {
 
     enum StartupApDataEntrySubtypes {
         x86128kStartupApDataEntry = 250,
+    };
+
+    enum FlashDescriptorSubtypes {
+        MainFlashDescriptor = 30,
+        BackupFlashDescriptor,
+        SpareFlashDescriptor,
     };
 }
 
