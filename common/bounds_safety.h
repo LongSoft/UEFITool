@@ -21,10 +21,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #if defined(__has_feature)
 #if __has_feature(bounds_attributes)
 #include <ptrcheck.h>
-#define U_COUNTED_BY(N) __counted_by(N)
-#define U_SIZED_BY(N) __sized_by(N)
+#define U_COUNTED_BY(N)         __counted_by(N)
+#define U_SIZED_BY(N)           __sized_by(N)
 #define U_COUNTED_BY_OR_NULL(N) __counted_by_or_null(N)
-#define U_SIZED_BY_OR_NULL(N) __sized_by_or_null(N)
+#define U_SIZED_BY_OR_NULL(N)   __sized_by_or_null(N)
 #endif
 #endif
 
@@ -40,7 +40,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // a function attribute, hence our name.
 #if defined(__has_feature)
 #if __has_feature(nullability)
-#define U_NONNULL _Nonnull
+#define U_NONNULL  _Nonnull
 #define U_NULLABLE _Nullable
 #endif
 #endif

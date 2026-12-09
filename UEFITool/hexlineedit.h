@@ -23,29 +23,23 @@
 
 #include "../common/basetypes.h"
 
-class HexLineEdit : public QLineEdit
-{
-     Q_OBJECT
-     Q_PROPERTY(bool editAsGuid READ editAsGuid WRITE setEditAsGuid)
+class HexLineEdit : public QLineEdit {
+    Q_OBJECT
+    Q_PROPERTY(bool editAsGuid READ editAsGuid WRITE setEditAsGuid)
 
 public:
-    HexLineEdit(QWidget * parent = 0);
-    HexLineEdit(const QString & contents, QWidget * parent = 0);
+    HexLineEdit(QWidget* parent = 0);
+    HexLineEdit(const QString & contents, QWidget* parent = 0);
     ~HexLineEdit();
 
-    void setEditAsGuid(bool editAsGuid)
-    {
-        m_editAsGuid = editAsGuid;
-    }
-    bool editAsGuid() const
-    { return m_editAsGuid; }
+    void setEditAsGuid(bool editAsGuid) { m_editAsGuid = editAsGuid; }
+    bool editAsGuid() const { return m_editAsGuid; }
 
 private:
     bool m_editAsGuid;
 
 protected:
-    void keyPressEvent(QKeyEvent * event);
-
+    void keyPressEvent(QKeyEvent* event);
 };
 
 #endif // HEXLINEEDIT_H

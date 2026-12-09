@@ -15,7 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <sys/stat.h>
 #include <fstream>
 
-bool readFileIntoBuffer(const UString& inPath, UByteArray& buf)
+bool readFileIntoBuffer(const UString & inPath, UByteArray & buf)
 {
     if (!isExistOnFs(inPath))
         return false;
@@ -23,8 +23,7 @@ bool readFileIntoBuffer(const UString& inPath, UByteArray& buf)
     std::ifstream inputFile(inPath.toLocal8Bit(), std::ios::in | std::ios::binary);
     if (!inputFile)
         return false;
-    std::vector<char> buffer(std::istreambuf_iterator<char>(inputFile),
-        (std::istreambuf_iterator<char>()));
+    std::vector<char> buffer(std::istreambuf_iterator<char>(inputFile), (std::istreambuf_iterator<char>()));
     inputFile.close();
 
     buf = buffer;
@@ -63,7 +62,7 @@ bool removeDirectory(const UString & dir)
 
 UString getAbsPath(const UString & path)
 {
-    char * abs = static_cast<char*>(calloc(0x8000, 1));
+    char* abs = static_cast<char*>(calloc(0x8000, 1));
     UString new_path;
     if (_fullpath(abs, path.toLocal8Bit(), 0x8000))
         new_path = UString(abs);
@@ -76,7 +75,7 @@ UString getAbsPath(const UString & path)
 #include <unistd.h>
 #include <stdlib.h>
 #if !defined(ACCESSPERMS)
-#define ACCESSPERMS (S_IRWXU|S_IRWXG|S_IRWXO)
+#define ACCESSPERMS (S_IRWXU | S_IRWXG | S_IRWXO)
 #endif
 bool isExistOnFs(const UString & path)
 {
@@ -99,8 +98,9 @@ bool changeDirectory(const UString & dir)
     return (chdir(dir.toLocal8Bit()) == 0);
 }
 
-UString getAbsPath(const UString & path) {
-    char * abs = realpath(path.toLocal8Bit(), nullptr);
+UString getAbsPath(const UString & path)
+{
+    char* abs = realpath(path.toLocal8Bit(), nullptr);
     // Last is a non-standard extension for non-existent files
     UString new_path;
     if (abs)

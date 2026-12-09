@@ -71,7 +71,7 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
         return U_DIR_CHANGE;
 
     dumped = false;
-    USTATUS result = recursiveDump(model.index(0,0));
+    USTATUS result = recursiveDump(model.index(0, 0));
     if (result)
         return result;
     else if (!dumped)
@@ -125,8 +125,12 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
         }
     }
     // Info
-    UString info = "Type: " + itemTypeToUString(model.type(index)) + "\n" +
-    "Subtype: " + itemSubtypeToUString(model.type(index), model.subtype(index)) + "\n";
+    UString info = "Type: "
+        + itemTypeToUString(model.type(index))
+        + "\n"
+        + "Subtype: "
+        + itemSubtypeToUString(model.type(index), model.subtype(index))
+        + "\n";
     if (model.text(index).length() > 0)
         info += "Text: " + model.text(index) + "\n";
     info += model.info(index) + "\n";

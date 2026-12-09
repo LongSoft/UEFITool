@@ -22,12 +22,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 
 
-class FfsReport
-{
+class FfsReport {
 public:
-
-    FfsReport(TreeModel * treeModel) : model(treeModel) {}
-    ~FfsReport() {};
+    FfsReport(TreeModel* treeModel) : model(treeModel) { }
+    ~FfsReport() { };
 
     std::vector<UString> generate();
 
@@ -38,4 +36,3 @@ private:
 };
 
 #endif // FFSREPORT_H
-

@@ -13,10 +13,10 @@
 
 #include "hexviewdialog.h"
 
-HexViewDialog::HexViewDialog(QWidget *parent) :
-QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
-ui(new Ui::HexViewDialog),
-hexView(NULL)
+HexViewDialog::HexViewDialog(QWidget* parent)
+    : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
+      ui(new Ui::HexViewDialog),
+      hexView(NULL)
 {
     // Create UI
     ui->setupUi(this);
@@ -31,14 +31,14 @@ HexViewDialog::~HexViewDialog()
     delete ui;
 }
 
-void HexViewDialog::setFont(const QFont &font)
+void HexViewDialog::setFont(const QFont & font)
 {
     hexView->setFont(font);
 }
 
 void HexViewDialog::setItem(const UModelIndex & index, HexViewType type)
 {
-    const TreeModel * model = static_cast<const TreeModel*>(index.model());
+    const TreeModel* model = static_cast<const TreeModel*>(index.model());
     UString itemName = model->name(index);
     UString itemText = model->text(index);
 

@@ -119,8 +119,7 @@ static void lines(std::ostream & out, const std::string & prefix, const std::str
 }
 
 // Parsing data is a raw struct copy; decode field by field so padding bytes don't matter
-template <typename T>
-static bool getPdata(const UByteArray & data, T & out)
+template <typename T> static bool getPdata(const UByteArray & data, T & out)
 {
     if ((size_t)data.size() != sizeof(T))
         return false;
@@ -139,10 +138,21 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
     if (type == Types::Volume) {
         VOLUME_PARSING_DATA p;
         if (getPdata(data, p)) {
-            o << "volume ffsVersion=" << (unsigned)p.ffsVersion << " revision=" << (unsigned)p.revision
-              << " emptyByte=" << hex(p.emptyByte) << " alignment=" << hex(p.alignment)
-              << " usedSpace=" << hex(p.usedSpace) << " hasValidUsedSpace=" << (unsigned)p.hasValidUsedSpace
-              << " hasExtendedHeader=" << (unsigned)p.hasExtendedHeader;
+            o
+                << "volume ffsVersion="
+                << (unsigned)p.ffsVersion
+                << " revision="
+                << (unsigned)p.revision
+                << " emptyByte="
+                << hex(p.emptyByte)
+                << " alignment="
+                << hex(p.alignment)
+                << " usedSpace="
+                << hex(p.usedSpace)
+                << " hasValidUsedSpace="
+                << (unsigned)p.hasValidUsedSpace
+                << " hasExtendedHeader="
+                << (unsigned)p.hasExtendedHeader;
             if (p.cutSize)
                 o << " cutSize=" << hex(p.cutSize);
             if (p.hasExtendedHeader)
@@ -161,9 +171,15 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
     else if (type == Types::Section && subtype == EFI_SECTION_COMPRESSION) {
         COMPRESSED_SECTION_PARSING_DATA p;
         if (getPdata(data, p)) {
-            o << "compressed uncompressedSize=" << hex(p.uncompressedSize)
-              << " compressionType=" << (unsigned)p.compressionType << " algorithm=" << (unsigned)p.algorithm
-              << " dictionarySize=" << hex(p.dictionarySize);
+            o
+                << "compressed uncompressedSize="
+                << hex(p.uncompressedSize)
+                << " compressionType="
+                << (unsigned)p.compressionType
+                << " algorithm="
+                << (unsigned)p.algorithm
+                << " dictionarySize="
+                << hex(p.dictionarySize);
             return o.str();
         }
     }
@@ -184,17 +200,26 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
     else if (type == Types::Section && subtype == EFI_SECTION_TE) {
         TE_IMAGE_SECTION_PARSING_DATA p;
         if (getPdata(data, p)) {
-            o << "te originalImageBase=" << hex(p.originalImageBase)
-              << " adjustedImageBase=" << hex(p.adjustedImageBase)
-              << " imageBaseType=" << (unsigned)p.imageBaseType;
+            o
+                << "te originalImageBase="
+                << hex(p.originalImageBase)
+                << " adjustedImageBase="
+                << hex(p.adjustedImageBase)
+                << " imageBaseType="
+                << (unsigned)p.imageBaseType;
             return o.str();
         }
     }
     else if (type == Types::NvarEntry) {
         NVAR_ENTRY_PARSING_DATA p;
         if (getPdata(data, p)) {
-            o << "nvar emptyByte=" << hex(p.emptyByte) << " isValid=" << (unsigned)p.isValid
-              << " next=" << hex(p.next);
+            o
+                << "nvar emptyByte="
+                << hex(p.emptyByte)
+                << " isValid="
+                << (unsigned)p.isValid
+                << " next="
+                << hex(p.next);
             return o.str();
         }
     }
@@ -207,8 +232,15 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
     const UINT8 type = model.type(index);
     const UINT8 subtype = model.subtype(index);
 
-    out << '[' << path(index) << "] " << str(itemTypeToUString(type)) << " / "
-        << str(itemSubtypeToUString(type, subtype)) << " | " << esc(str(model.name(index)));
+    out
+        << '['
+        << path(index)
+        << "] "
+        << str(itemTypeToUString(type))
+        << " / "
+        << str(itemSubtypeToUString(type, subtype))
+        << " | "
+        << esc(str(model.name(index)));
     if (!model.text(index).isEmpty())
         out << " | " << esc(str(model.text(index)));
     out << '\n';
@@ -216,9 +248,17 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
     // Base is only valid for items physically present in the image, not for children of compressed ones
     const UModelIndex parent = index.parent();
     const bool hasBase = !model.compressed(index) || (parent.isValid() && !model.compressed(parent));
-    out << "  offset=" << hex(model.offset(index)) << " base=" << (hasBase ? hex(model.base(index)) : "-")
-        << " fixed=" << (model.fixed(index) ? 1 : 0) << " compressed=" << (model.compressed(index) ? 1 : 0)
-        << " marking=" << (unsigned)model.marking(index);
+    out
+        << "  offset="
+        << hex(model.offset(index))
+        << " base="
+        << (hasBase ? hex(model.base(index)) : "-")
+        << " fixed="
+        << (model.fixed(index) ? 1 : 0)
+        << " compressed="
+        << (model.compressed(index) ? 1 : 0)
+        << " marking="
+        << (unsigned)model.marking(index);
     if (model.action(index) != Actions::NoAction)
         out << " action=" << str(actionTypeToUString(model.action(index)));
     out << '\n';
@@ -247,12 +287,12 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
         dumpItem(out, model, model.index(i, 0));
 
     out << "## messages\n";
-    std::vector<std::pair<UString, UModelIndex> > messages = parser.getMessages();
+    std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++)
         out << '[' << path(messages[i].second) << "] " << esc(str(messages[i].first)) << '\n';
 
     out << "## fit\n";
-    std::vector<std::pair<std::vector<UString>, UModelIndex> > fit = parser.getFitTable();
+    std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
     for (size_t i = 0; i < fit.size(); i++) {
         out << '[' << path(fit[i].second) << ']';
         for (size_t j = 0; j < fit[i].first.size(); j++)
@@ -264,7 +304,7 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
     lines(out, "| ", str(parser.getSecurityInfo()));
 
     out << "## addresses\naddressDiff=" << hex(parser.getAddressDiff()) << '\n';
-    std::vector<std::pair<UModelIndex, UINT64> > diffs = parser.getIndexesAddressDiffs();
+    std::vector<std::pair<UModelIndex, UINT64>> diffs = parser.getIndexesAddressDiffs();
     for (size_t i = 0; i < diffs.size(); i++)
         out << '[' << path(diffs[i].first) << "] " << hex(diffs[i].second) << '\n';
 

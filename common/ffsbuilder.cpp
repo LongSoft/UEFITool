@@ -77,15 +77,16 @@ USTATUS FfsBuilder::buildCapsule(const UModelIndex & index, UByteArray & capsule
     }
 
     // Rebuild or Replace
-    else if (model->action(index) == Actions::Rebuild
-             || model->action(index) == Actions::Replace) {
+    else if (model->action(index) == Actions::Rebuild || model->action(index) == Actions::Replace) {
         if (model->rowCount(index)) {
             // Clear the supplied UByteArray
             capsule.clear();
 
             // Right now there is only one capsule image element supported
             if (model->rowCount(index) != 1) {
-                msg(usprintf("buildCapsule: building of capsules with %d items is not yet supported", model->rowCount(index)), index);
+                msg(usprintf("buildCapsule: building of capsules with %d items is not yet supported",
+                             model->rowCount(index)),
+                    index);
                 return U_NOT_IMPLEMENTED;
             }
 
@@ -103,20 +104,27 @@ USTATUS FfsBuilder::buildCapsule(const UModelIndex & index, UByteArray & capsule
                     result = buildRawArea(imageIndex, imageData);
                 }
                 else {
-                    msg(UString("buildCapsule: unexpected item subtype ") + itemSubtypeToUString(model->type(imageIndex), model->subtype(imageIndex)), imageIndex);
+                    msg(UString("buildCapsule: unexpected item subtype ")
+                            + itemSubtypeToUString(model->type(imageIndex), model->subtype(imageIndex)),
+                        imageIndex);
                     return U_UNKNOWN_ITEM_TYPE;
                 }
 
                 // Check build result
                 if (result) {
-                    msg(UString("buildCapsule: building of ") + model->name(imageIndex) + UString(" failed with error ") + errorCodeToUString(result), imageIndex);
+                    msg(UString("buildCapsule: building of ")
+                            + model->name(imageIndex)
+                            + UString(" failed with error ")
+                            + errorCodeToUString(result),
+                        imageIndex);
                     return result;
                 }
                 else
                     capsule += imageData;
             }
             else {
-                msg(UString("buildCapsule: unexpected item type ") + itemTypeToUString(model->type(imageIndex)), imageIndex);
+                msg(UString("buildCapsule: unexpected item type ") + itemTypeToUString(model->type(imageIndex)),
+                    imageIndex);
                 return U_UNKNOWN_ITEM_TYPE;
             }
 
@@ -124,11 +132,15 @@ USTATUS FfsBuilder::buildCapsule(const UModelIndex & index, UByteArray & capsule
             UINT32 newSize = (UINT32)capsule.size();
             UINT32 oldSize = model->bodySize(index);
             if (newSize > oldSize) {
-                msg(usprintf("buildCapsule: new capsule size %Xh (%u) is bigger than the original %Xh (%u)", newSize, newSize, oldSize, oldSize), index);
+                msg(usprintf("buildCapsule: new capsule size %Xh (%u) is bigger than the original %Xh (%u)",
+                             newSize, newSize, oldSize, oldSize),
+                    index);
                 return U_INVALID_CAPSULE;
             }
             else if (newSize < oldSize) {
-                msg(usprintf("buildCapsule: new capsule size %Xh (%u) is smaller than the original %Xh (%u)", newSize, newSize, oldSize, oldSize), index);
+                msg(usprintf("buildCapsule: new capsule size %Xh (%u) is smaller than the original %Xh (%u)",
+                             newSize, newSize, oldSize, oldSize),
+                    index);
                 return U_INVALID_CAPSULE;
             }
         }
@@ -190,7 +202,11 @@ USTATUS FfsBuilder::buildIntelImage(const UModelIndex & index, UByteArray & inte
                 case Subtypes::PdrRegion:
                     result = buildRawArea(currentRegion, region);
                     if (result) {
-                        msg(UString("buildIntelImage: building of region ") + regionTypeToUString(regionType) + UString(" failed with error ") + errorCodeToUString(result), currentRegion);
+                        msg(UString("buildIntelImage: building of region ")
+                                + regionTypeToUString(regionType)
+                                + UString(" failed with error ")
+                                + errorCodeToUString(result),
+                            currentRegion);
                         return result;
                     }
                     break;
@@ -226,11 +242,15 @@ USTATUS FfsBuilder::buildIntelImage(const UModelIndex & index, UByteArray & inte
         UINT32 newSize = (UINT32)intelImage.size();
         UINT32 oldSize = model->bodySize(index);
         if (newSize > oldSize) {
-            msg(usprintf("buildIntelImage: new image size %Xh (%u) is bigger than the original %Xh (%u)", newSize, newSize, oldSize, oldSize), index);
+            msg(usprintf("buildIntelImage: new image size %Xh (%u) is bigger than the original %Xh (%u)", newSize,
+                         newSize, oldSize, oldSize),
+                index);
             return U_INVALID_IMAGE;
         }
         else if (newSize < oldSize) {
-            msg(usprintf("buildIntelImage: new image size %Xh (%u) is smaller than the original %Xh (%u)", newSize, newSize, oldSize, oldSize), index);
+            msg(usprintf("buildIntelImage: new image size %Xh (%u) is smaller than the original %Xh (%u)", newSize,
+                         newSize, oldSize, oldSize),
+                index);
             return U_INVALID_IMAGE;
         }
 
@@ -260,8 +280,7 @@ USTATUS FfsBuilder::buildRawArea(const UModelIndex & index, UByteArray & rawArea
         return U_SUCCESS;
     }
     // Rebuild or Replace
-    else if (model->action(index) == Actions::Rebuild
-             || model->action(index) == Actions::Replace) {
+    else if (model->action(index) == Actions::Rebuild || model->action(index) == Actions::Replace) {
         // Rebuild if there is at least 1 child
         if (model->rowCount(index)) {
             // Clear the supplied UByteArray
@@ -281,12 +300,18 @@ USTATUS FfsBuilder::buildRawArea(const UModelIndex & index, UByteArray & rawArea
                     result = buildPadding(currentChild, currentData);
                 }
                 else {
-                    msg(UString("buildRawArea: unexpected item type ") + itemTypeToUString(model->type(currentChild)), currentChild);
+                    msg(UString("buildRawArea: unexpected item type ")
+                            + itemTypeToUString(model->type(currentChild)),
+                        currentChild);
                     return U_UNKNOWN_ITEM_TYPE;
                 }
                 // Check build result
                 if (result) {
-                    msg(UString("buildRawArea: building of ") + model->name(currentChild) + UString(" failed with error ") + errorCodeToUString(result), currentChild);
+                    msg(UString("buildRawArea: building of ")
+                            + model->name(currentChild)
+                            + UString(" failed with error ")
+                            + errorCodeToUString(result),
+                        currentChild);
                     return result;
                 }
                 // Append current data
@@ -297,11 +322,15 @@ USTATUS FfsBuilder::buildRawArea(const UModelIndex & index, UByteArray & rawArea
             UINT32 newSize = (UINT32)rawArea.size();
             UINT32 oldSize = model->bodySize(index);
             if (newSize > oldSize) {
-                msg(usprintf("buildRawArea: new area size %Xh (%u) is bigger than the original %Xh (%u)", newSize, newSize, oldSize, oldSize), index);
+                msg(usprintf("buildRawArea: new area size %Xh (%u) is bigger than the original %Xh (%u)", newSize,
+                             newSize, oldSize, oldSize),
+                    index);
                 return U_INVALID_RAW_AREA;
             }
             else if (newSize < oldSize) {
-                msg(usprintf("buildRawArea: new area size %Xh (%u) is smaller than the original %Xh (%u)", newSize, newSize, oldSize, oldSize), index);
+                msg(usprintf("buildRawArea: new area size %Xh (%u) is smaller than the original %Xh (%u)", newSize,
+                             newSize, oldSize, oldSize),
+                    index);
                 return U_INVALID_RAW_AREA;
             }
         }
@@ -411,5 +440,3 @@ USTATUS FfsBuilder::buildSection(const UModelIndex & index, UByteArray & section
 
     return U_NOT_IMPLEMENTED;
 }
-
-

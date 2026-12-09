@@ -20,10 +20,10 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ustring.h"
 
 // Make sure we use right packing rules
-#pragma pack(push,1)
+#pragma pack(push, 1)
 
 extern UString guidToUString(const EFI_GUID guid, bool convertToString = true);
-extern bool ustringToGuid(const UString& str, EFI_GUID& guid);
+extern bool ustringToGuid(const UString & str, EFI_GUID & guid);
 extern UString fileTypeToUString(const UINT8 type);
 extern UString sectionTypeToUString(const UINT8 type);
 extern UString bpdtEntryTypeToUString(const UINT16 type);
@@ -34,18 +34,18 @@ extern UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadat
 // Capsule header
 typedef struct EFI_CAPSULE_HEADER_ {
     EFI_GUID CapsuleGuid;
-    UINT32   HeaderSize;
-    UINT32   Flags;
-    UINT32   CapsuleImageSize;
+    UINT32 HeaderSize;
+    UINT32 Flags;
+    UINT32 CapsuleImageSize;
 } EFI_CAPSULE_HEADER;
 
 // Capsule flags
-#define EFI_CAPSULE_HEADER_FLAG_SETUP                   0x00000001
-#define EFI_CAPSULE_HEADER_FLAG_PERSIST_ACROSS_RESET    0x00010000
-#define EFI_CAPSULE_HEADER_FLAG_POPULATE_SYSTEM_TABLE   0x00020000
-#define EFI_CAPSULE_HEADER_FLAG_INITIATE_RESET          0x00040000
+#define EFI_CAPSULE_HEADER_FLAG_SETUP                 0x00000001
+#define EFI_CAPSULE_HEADER_FLAG_PERSIST_ACROSS_RESET  0x00010000
+#define EFI_CAPSULE_HEADER_FLAG_POPULATE_SYSTEM_TABLE 0x00020000
+#define EFI_CAPSULE_HEADER_FLAG_INITIATE_RESET        0x00040000
 // The upper 16 bits are the UEFI specification's, and it defines none above these three
-#define EFI_CAPSULE_HEADER_FLAG_RESERVED                0xFFF80000
+#define EFI_CAPSULE_HEADER_FLAG_RESERVED 0xFFF80000
 
 // Standard FMP capsule GUID
 extern const UByteArray EFI_FMP_CAPSULE_GUID; // 6DCBD5ED-E82D-4C44-BDA1-7194199AD92A
@@ -65,9 +65,9 @@ extern const UByteArray LENOVO2_CAPSULE_GUID; // 25B5FE76-8243-4A5C-A9BD-7EE3246
 // Toshiba EFI Capsule header
 typedef struct TOSHIBA_CAPSULE_HEADER_ {
     EFI_GUID CapsuleGuid;
-    UINT32   HeaderSize;
-    UINT32   FullSize;
-    UINT32   Flags;
+    UINT32 HeaderSize;
+    UINT32 FullSize;
+    UINT32 Flags;
 } TOSHIBA_CAPSULE_HEADER;
 
 // Toshiba capsule GUID
@@ -77,9 +77,9 @@ extern const UByteArray TOSHIBA_CAPSULE_GUID; // 3BE07062-1D51-45D2-832B-F093257
 typedef struct APTIO_CAPSULE_HEADER_ {
     EFI_CAPSULE_HEADER CapsuleHeader;
     // offset in bytes from the beginning of the capsule header to the start of the capsule volume
-    UINT16             RomImageOffset;
+    UINT16 RomImageOffset;
     // offset to the table of the module descriptors in the capsule's volume that are included in the signature calculation
-    UINT16             RomLayoutOffset;
+    UINT16 RomLayoutOffset;
     //FW_CERTIFICATE   FWCert;
     //ROM_AREA         RomAreaMap[];
 } APTIO_CAPSULE_HEADER;
@@ -106,16 +106,16 @@ typedef struct EFI_FV_BLOCK_MAP_ENTRY_ {
 
 // Volume header
 typedef struct EFI_FIRMWARE_VOLUME_HEADER_ {
-    UINT8    ZeroVector[16];
+    UINT8 ZeroVector[16];
     EFI_GUID FileSystemGuid;
-    UINT64   FvLength;
-    UINT32   Signature;
-    UINT32   Attributes;
-    UINT16   HeaderLength;
-    UINT16   Checksum;
-    UINT16   ExtHeaderOffset;  //Reserved in Revision 1
-    UINT8    Reserved;
-    UINT8    Revision;
+    UINT64 FvLength;
+    UINT32 Signature;
+    UINT32 Attributes;
+    UINT16 HeaderLength;
+    UINT16 Checksum;
+    UINT16 ExtHeaderOffset; //Reserved in Revision 1
+    UINT8 Reserved;
+    UINT8 Revision;
     //EFI_FV_BLOCK_MAP_ENTRY FvBlockMap[2];
 } EFI_FIRMWARE_VOLUME_HEADER;
 
@@ -149,39 +149,39 @@ extern const std::vector<UByteArray> FFSv2Volumes;
 extern const std::vector<UByteArray> FFSv3Volumes;
 
 // Firmware volume signature
-#define EFI_FV_SIGNATURE 0x4856465F // _FVH
+#define EFI_FV_SIGNATURE        0x4856465F // _FVH
 #define EFI_FV_SIGNATURE_OFFSET 0x28
 
 // Firmware volume attributes
 // Revision 1
-#define EFI_FVB_READ_DISABLED_CAP   0x00000001
-#define EFI_FVB_READ_ENABLED_CAP    0x00000002
-#define EFI_FVB_READ_STATUS         0x00000004
-#define EFI_FVB_WRITE_DISABLED_CAP  0x00000008
-#define EFI_FVB_WRITE_ENABLED_CAP   0x00000010
-#define EFI_FVB_WRITE_STATUS        0x00000020
-#define EFI_FVB_LOCK_CAP            0x00000040
-#define EFI_FVB_LOCK_STATUS         0x00000080
-#define EFI_FVB_STICKY_WRITE        0x00000200
-#define EFI_FVB_MEMORY_MAPPED       0x00000400
-#define EFI_FVB_ERASE_POLARITY      0x00000800
-#define EFI_FVB_ALIGNMENT_CAP       0x00008000
-#define EFI_FVB_ALIGNMENT_2         0x00010000
-#define EFI_FVB_ALIGNMENT_4         0x00020000
-#define EFI_FVB_ALIGNMENT_8         0x00040000
-#define EFI_FVB_ALIGNMENT_16        0x00080000
-#define EFI_FVB_ALIGNMENT_32        0x00100000
-#define EFI_FVB_ALIGNMENT_64        0x00200000
-#define EFI_FVB_ALIGNMENT_128       0x00400000
-#define EFI_FVB_ALIGNMENT_256       0x00800000
-#define EFI_FVB_ALIGNMENT_512       0x01000000
-#define EFI_FVB_ALIGNMENT_1K        0x02000000
-#define EFI_FVB_ALIGNMENT_2K        0x04000000
-#define EFI_FVB_ALIGNMENT_4K        0x08000000
-#define EFI_FVB_ALIGNMENT_8K        0x10000000
-#define EFI_FVB_ALIGNMENT_16K       0x20000000
-#define EFI_FVB_ALIGNMENT_32K       0x40000000
-#define EFI_FVB_ALIGNMENT_64K       0x80000000
+#define EFI_FVB_READ_DISABLED_CAP  0x00000001
+#define EFI_FVB_READ_ENABLED_CAP   0x00000002
+#define EFI_FVB_READ_STATUS        0x00000004
+#define EFI_FVB_WRITE_DISABLED_CAP 0x00000008
+#define EFI_FVB_WRITE_ENABLED_CAP  0x00000010
+#define EFI_FVB_WRITE_STATUS       0x00000020
+#define EFI_FVB_LOCK_CAP           0x00000040
+#define EFI_FVB_LOCK_STATUS        0x00000080
+#define EFI_FVB_STICKY_WRITE       0x00000200
+#define EFI_FVB_MEMORY_MAPPED      0x00000400
+#define EFI_FVB_ERASE_POLARITY     0x00000800
+#define EFI_FVB_ALIGNMENT_CAP      0x00008000
+#define EFI_FVB_ALIGNMENT_2        0x00010000
+#define EFI_FVB_ALIGNMENT_4        0x00020000
+#define EFI_FVB_ALIGNMENT_8        0x00040000
+#define EFI_FVB_ALIGNMENT_16       0x00080000
+#define EFI_FVB_ALIGNMENT_32       0x00100000
+#define EFI_FVB_ALIGNMENT_64       0x00200000
+#define EFI_FVB_ALIGNMENT_128      0x00400000
+#define EFI_FVB_ALIGNMENT_256      0x00800000
+#define EFI_FVB_ALIGNMENT_512      0x01000000
+#define EFI_FVB_ALIGNMENT_1K       0x02000000
+#define EFI_FVB_ALIGNMENT_2K       0x04000000
+#define EFI_FVB_ALIGNMENT_4K       0x08000000
+#define EFI_FVB_ALIGNMENT_8K       0x10000000
+#define EFI_FVB_ALIGNMENT_16K      0x20000000
+#define EFI_FVB_ALIGNMENT_32K      0x40000000
+#define EFI_FVB_ALIGNMENT_64K      0x80000000
 // Revision 2
 #define EFI_FVB2_READ_DISABLED_CAP  0x00000001
 #define EFI_FVB2_READ_ENABLED_CAP   0x00000002
@@ -236,27 +236,27 @@ extern const std::vector<UByteArray> FFSv3Volumes;
 // Extended firmware volume header
 typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_ {
     EFI_GUID FvName;
-    UINT32   ExtHeaderSize;
+    UINT32 ExtHeaderSize;
 } EFI_FIRMWARE_VOLUME_EXT_HEADER;
 
 // Extended header entry
 // The extended header entries follow each other and are
 // terminated by ExtHeaderType EFI_FV_EXT_TYPE_END
-#define EFI_FV_EXT_TYPE_END        0x0000
+#define EFI_FV_EXT_TYPE_END 0x0000
 typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_ {
     UINT16 ExtEntrySize;
     UINT16 ExtEntryType;
 } EFI_FIRMWARE_VOLUME_EXT_ENTRY;
 
 // GUID that maps OEM file types to GUIDs
-#define EFI_FV_EXT_TYPE_OEM_TYPE   0x0001
+#define EFI_FV_EXT_TYPE_OEM_TYPE 0x0001
 typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_OEM_TYPE_ {
     EFI_FIRMWARE_VOLUME_EXT_ENTRY Header;
-    UINT32                        TypeMask;
+    UINT32 TypeMask;
     //EFI_GUID                    Types[];
 } EFI_FIRMWARE_VOLUME_EXT_HEADER_OEM_TYPE;
 
-#define EFI_FV_EXT_TYPE_GUID_TYPE  0x0002
+#define EFI_FV_EXT_TYPE_GUID_TYPE 0x0002
 typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_GUID_TYPE_ {
     EFI_FIRMWARE_VOLUME_EXT_ENTRY Header;
     EFI_GUID FormatType;
@@ -272,78 +272,78 @@ typedef union {
         UINT8 Header;
         UINT8 File;
     } Checksum;
-    UINT16 TailReference;   // Revision 1
-    UINT16 Checksum16;      // Revision 2
+    UINT16 TailReference; // Revision 1
+    UINT16 Checksum16;    // Revision 2
 } EFI_FFS_INTEGRITY_CHECK;
 // File header
 typedef struct EFI_FFS_FILE_HEADER_ {
-    EFI_GUID                Name;
+    EFI_GUID Name;
     EFI_FFS_INTEGRITY_CHECK IntegrityCheck;
-    UINT8                   Type;
-    UINT8                   Attributes;
-    UINT8                   Size[3];
-    UINT8                   State;
+    UINT8 Type;
+    UINT8 Attributes;
+    UINT8 Size[3];
+    UINT8 State;
 } EFI_FFS_FILE_HEADER;
 
 // Large file header
 typedef struct EFI_FFS_FILE_HEADER2_ {
-EFI_GUID                Name;
-EFI_FFS_INTEGRITY_CHECK IntegrityCheck;
-UINT8                   Type;
-UINT8                   Attributes;
-UINT8                   Size[3]; // Set to 0xFFFFFF or 0x000000
-UINT8                   State;
-UINT64                  ExtendedSize;
+    EFI_GUID Name;
+    EFI_FFS_INTEGRITY_CHECK IntegrityCheck;
+    UINT8 Type;
+    UINT8 Attributes;
+    UINT8 Size[3]; // Set to 0xFFFFFF or 0x000000
+    UINT8 State;
+    UINT64 ExtendedSize;
 } EFI_FFS_FILE_HEADER2;
 
 // Lenovo large file header
 typedef struct EFI_FFS_FILE_HEADER2_LENOVO_ {
-EFI_GUID                Name;
-EFI_FFS_INTEGRITY_CHECK IntegrityCheck;
-UINT8                   Type;
-UINT8                   Attributes;
-UINT8                   Size[3]; // Set to 0x000000
-UINT8                   State;
-UINT32                  ExtendedSize;
+    EFI_GUID Name;
+    EFI_FFS_INTEGRITY_CHECK IntegrityCheck;
+    UINT8 Type;
+    UINT8 Attributes;
+    UINT8 Size[3]; // Set to 0x000000
+    UINT8 State;
+    UINT32 ExtendedSize;
 } EFI_FFS_FILE_HEADER2_LENOVO;
 
 // Standard data checksum, used if FFS_ATTRIB_CHECKSUM is clear
-#define FFS_FIXED_CHECKSUM   0x5A
-#define FFS_FIXED_CHECKSUM2  0xAA
+#define FFS_FIXED_CHECKSUM  0x5A
+#define FFS_FIXED_CHECKSUM2 0xAA
 
 // File types
-#define EFI_FV_FILETYPE_ALL                     0x00
-#define EFI_FV_FILETYPE_RAW                     0x01
-#define EFI_FV_FILETYPE_FREEFORM                0x02
-#define EFI_FV_FILETYPE_SECURITY_CORE           0x03
-#define EFI_FV_FILETYPE_PEI_CORE                0x04
-#define EFI_FV_FILETYPE_DXE_CORE                0x05
-#define EFI_FV_FILETYPE_PEIM                    0x06
-#define EFI_FV_FILETYPE_DRIVER                  0x07
-#define EFI_FV_FILETYPE_COMBINED_PEIM_DRIVER    0x08
-#define EFI_FV_FILETYPE_APPLICATION             0x09
-#define EFI_FV_FILETYPE_MM                      0x0A
-#define EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE   0x0B
-#define EFI_FV_FILETYPE_COMBINED_MM_DXE         0x0C
-#define EFI_FV_FILETYPE_MM_CORE                 0x0D
-#define EFI_FV_FILETYPE_MM_STANDALONE           0x0E
-#define EFI_FV_FILETYPE_MM_CORE_STANDALONE      0x0F
-#define EFI_FV_FILETYPE_OEM_MIN                 0xC0
-#define EFI_FV_FILETYPE_OEM_MAX                 0xDF
-#define EFI_FV_FILETYPE_DEBUG_MIN               0xE0
-#define EFI_FV_FILETYPE_DEBUG_MAX               0xEF
-#define EFI_FV_FILETYPE_PAD                     0xF0
-#define EFI_FV_FILETYPE_FFS_MIN                 0xF0
-#define EFI_FV_FILETYPE_FFS_MAX                 0xFF
+#define EFI_FV_FILETYPE_ALL                   0x00
+#define EFI_FV_FILETYPE_RAW                   0x01
+#define EFI_FV_FILETYPE_FREEFORM              0x02
+#define EFI_FV_FILETYPE_SECURITY_CORE         0x03
+#define EFI_FV_FILETYPE_PEI_CORE              0x04
+#define EFI_FV_FILETYPE_DXE_CORE              0x05
+#define EFI_FV_FILETYPE_PEIM                  0x06
+#define EFI_FV_FILETYPE_DRIVER                0x07
+#define EFI_FV_FILETYPE_COMBINED_PEIM_DRIVER  0x08
+#define EFI_FV_FILETYPE_APPLICATION           0x09
+#define EFI_FV_FILETYPE_MM                    0x0A
+#define EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE 0x0B
+#define EFI_FV_FILETYPE_COMBINED_MM_DXE       0x0C
+#define EFI_FV_FILETYPE_MM_CORE               0x0D
+#define EFI_FV_FILETYPE_MM_STANDALONE         0x0E
+#define EFI_FV_FILETYPE_MM_CORE_STANDALONE    0x0F
+#define EFI_FV_FILETYPE_OEM_MIN               0xC0
+#define EFI_FV_FILETYPE_OEM_MAX               0xDF
+#define EFI_FV_FILETYPE_DEBUG_MIN             0xE0
+#define EFI_FV_FILETYPE_DEBUG_MAX             0xEF
+#define EFI_FV_FILETYPE_PAD                   0xF0
+#define EFI_FV_FILETYPE_FFS_MIN               0xF0
+#define EFI_FV_FILETYPE_FFS_MAX               0xFF
 
 // File attributes
-#define FFS_ATTRIB_TAIL_PRESENT       0x01 // Valid only for revision 1 volumes
-#define FFS_ATTRIB_RECOVERY           0x02 // Valid only for revision 1 volumes
-#define FFS_ATTRIB_LARGE_FILE         0x01 // Valid only for FFSv3 volumes or FFSv2 volumes with Lenovo large files
-#define FFS_ATTRIB_DATA_ALIGNMENT2    0x02 // Valid only for revision 2 volumes, added in UEFI PI 1.6
-#define FFS_ATTRIB_FIXED              0x04
-#define FFS_ATTRIB_DATA_ALIGNMENT     0x38
-#define FFS_ATTRIB_CHECKSUM           0x40
+#define FFS_ATTRIB_TAIL_PRESENT    0x01 // Valid only for revision 1 volumes
+#define FFS_ATTRIB_RECOVERY        0x02 // Valid only for revision 1 volumes
+#define FFS_ATTRIB_LARGE_FILE      0x01 // Valid only for FFSv3 volumes or FFSv2 volumes with Lenovo large files
+#define FFS_ATTRIB_DATA_ALIGNMENT2 0x02 // Valid only for revision 2 volumes, added in UEFI PI 1.6
+#define FFS_ATTRIB_FIXED           0x04
+#define FFS_ATTRIB_DATA_ALIGNMENT  0x38
+#define FFS_ATTRIB_CHECKSUM        0x40
 
 // FFS alignment table
 extern const UINT8 ffsAlignmentTable[];
@@ -352,13 +352,13 @@ extern const UINT8 ffsAlignmentTable[];
 extern const UINT8 ffsAlignment2Table[];
 
 // File states
-#define EFI_FILE_HEADER_CONSTRUCTION    0x01
-#define EFI_FILE_HEADER_VALID           0x02
-#define EFI_FILE_DATA_VALID             0x04
-#define EFI_FILE_MARKED_FOR_UPDATE      0x08
-#define EFI_FILE_DELETED                0x10
-#define EFI_FILE_HEADER_INVALID         0x20
-#define EFI_FILE_ERASE_POLARITY         0x80 // Defined as "all other bits must be set to ERASE_POLARITY" in UEFI PI
+#define EFI_FILE_HEADER_CONSTRUCTION 0x01
+#define EFI_FILE_HEADER_VALID        0x02
+#define EFI_FILE_DATA_VALID          0x04
+#define EFI_FILE_MARKED_FOR_UPDATE   0x08
+#define EFI_FILE_DELETED             0x10
+#define EFI_FILE_HEADER_INVALID      0x20
+#define EFI_FILE_ERASE_POLARITY      0x80 // Defined as "all other bits must be set to ERASE_POLARITY" in UEFI PI
 
 // PEI apriori file
 extern const UByteArray EFI_PEI_APRIORI_FILE_GUID; // 1B45CC0A-156A-428A-AF62-49864DA0E6E6
@@ -399,8 +399,8 @@ typedef struct EFI_COMMON_SECTION_HEADER_ {
 
 // Large file common section header
 typedef struct EFI_COMMON_SECTION_HEADER2_ {
-    UINT8  Size[3];    // Must be 0xFFFFFF for this header to be used
-    UINT8  Type;
+    UINT8 Size[3]; // Must be 0xFFFFFF for this header to be used
+    UINT8 Type;
     UINT32 ExtendedSize;
 } EFI_COMMON_SECTION_HEADER2;
 
@@ -411,30 +411,30 @@ typedef struct EFI_COMMON_SECTION_HEADER2_ {
 #define EFI_SECTION_ALL 0x00 // Impossible attribute for file in the FS
 
 // Encapsulation section types
-#define EFI_SECTION_COMPRESSION     0x01
-#define EFI_SECTION_GUID_DEFINED    0x02
-#define EFI_SECTION_DISPOSABLE      0x03
+#define EFI_SECTION_COMPRESSION  0x01
+#define EFI_SECTION_GUID_DEFINED 0x02
+#define EFI_SECTION_DISPOSABLE   0x03
 
 // Leaf section types
-#define EFI_SECTION_PE32                    0x10
-#define EFI_SECTION_PIC                     0x11
-#define EFI_SECTION_TE                      0x12
-#define EFI_SECTION_DXE_DEPEX               0x13
-#define EFI_SECTION_VERSION                 0x14
-#define EFI_SECTION_USER_INTERFACE          0x15
-#define EFI_SECTION_COMPATIBILITY16         0x16
-#define EFI_SECTION_FIRMWARE_VOLUME_IMAGE   0x17
-#define EFI_SECTION_FREEFORM_SUBTYPE_GUID   0x18
-#define EFI_SECTION_RAW                     0x19
-#define EFI_SECTION_PEI_DEPEX               0x1B
-#define EFI_SECTION_MM_DEPEX                0x1C
-#define PHOENIX_SECTION_POSTCODE            0xF0 // Specific to Phoenix SCT images
-#define INSYDE_SECTION_POSTCODE             0x20 // Specific to Insyde H2O images
+#define EFI_SECTION_PE32                  0x10
+#define EFI_SECTION_PIC                   0x11
+#define EFI_SECTION_TE                    0x12
+#define EFI_SECTION_DXE_DEPEX             0x13
+#define EFI_SECTION_VERSION               0x14
+#define EFI_SECTION_USER_INTERFACE        0x15
+#define EFI_SECTION_COMPATIBILITY16       0x16
+#define EFI_SECTION_FIRMWARE_VOLUME_IMAGE 0x17
+#define EFI_SECTION_FREEFORM_SUBTYPE_GUID 0x18
+#define EFI_SECTION_RAW                   0x19
+#define EFI_SECTION_PEI_DEPEX             0x1B
+#define EFI_SECTION_MM_DEPEX              0x1C
+#define PHOENIX_SECTION_POSTCODE          0xF0 // Specific to Phoenix SCT images
+#define INSYDE_SECTION_POSTCODE           0x20 // Specific to Insyde H2O images
 
 // Compression section
 typedef struct EFI_COMPRESSION_SECTION_ {
     UINT32 UncompressedLength;
-    UINT8  CompressionType;
+    UINT8 CompressionType;
 } EFI_COMPRESSION_SECTION;
 
 // Compression types
@@ -446,54 +446,54 @@ typedef struct EFI_COMPRESSION_SECTION_ {
 //GUID defined section
 typedef struct EFI_GUID_DEFINED_SECTION_ {
     EFI_GUID SectionDefinitionGuid;
-    UINT16   DataOffset;
-    UINT16   Attributes;
+    UINT16 DataOffset;
+    UINT16 Attributes;
 } EFI_GUID_DEFINED_SECTION;
 
 // Attributes for GUID defined section
-#define EFI_GUIDED_SECTION_PROCESSING_REQUIRED  0x01
-#define EFI_GUIDED_SECTION_AUTH_STATUS_VALID    0x02
+#define EFI_GUIDED_SECTION_PROCESSING_REQUIRED 0x01
+#define EFI_GUIDED_SECTION_AUTH_STATUS_VALID   0x02
 
 // GUIDs of GUID-defined sections
-extern const UByteArray EFI_GUIDED_SECTION_CRC32; // FC1BCDB0-7D31-49AA-936A-A4600D9DD083
-extern const UByteArray EFI_GUIDED_SECTION_TIANO; // A31280AD-481E-41B6-95E8-127F4C984779
-extern const UByteArray EFI_GUIDED_SECTION_LZMA; // EE4E5898-3914-4259-9D6E-DC7BD79403CF
-extern const UByteArray EFI_GUIDED_SECTION_LZMA_HP; // 0ED85E23-F253-413F-A03C-901987B04397
-extern const UByteArray EFI_GUIDED_SECTION_LZMA_MS; // BD9921EA-ED91-404A-8B2F-B4D724747C8C
-extern const UByteArray EFI_GUIDED_SECTION_LZMAF86; // D42AE6BD-1352-4BFB-909A-CA72A6EAE889
-extern const UByteArray EFI_GUIDED_SECTION_GZIP; // 1D301FE9-BE79-4353-91C2-D23BC959AE0C
-extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD; // CE3233F5-2CD6-4D87-9152-4A238BB6D1C4
-extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD2; // 991EFAC0-E260-416B-A4B8-3B153072B804
-extern const UByteArray EFI_GUIDED_SECTION_BROTLI; // 3D532050-5CDA-4FD0-879E-0F7F630D5AFB
+extern const UByteArray EFI_GUIDED_SECTION_CRC32;          // FC1BCDB0-7D31-49AA-936A-A4600D9DD083
+extern const UByteArray EFI_GUIDED_SECTION_TIANO;          // A31280AD-481E-41B6-95E8-127F4C984779
+extern const UByteArray EFI_GUIDED_SECTION_LZMA;           // EE4E5898-3914-4259-9D6E-DC7BD79403CF
+extern const UByteArray EFI_GUIDED_SECTION_LZMA_HP;        // 0ED85E23-F253-413F-A03C-901987B04397
+extern const UByteArray EFI_GUIDED_SECTION_LZMA_MS;        // BD9921EA-ED91-404A-8B2F-B4D724747C8C
+extern const UByteArray EFI_GUIDED_SECTION_LZMAF86;        // D42AE6BD-1352-4BFB-909A-CA72A6EAE889
+extern const UByteArray EFI_GUIDED_SECTION_GZIP;           // 1D301FE9-BE79-4353-91C2-D23BC959AE0C
+extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD;       // CE3233F5-2CD6-4D87-9152-4A238BB6D1C4
+extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD2;      // 991EFAC0-E260-416B-A4B8-3B153072B804
+extern const UByteArray EFI_GUIDED_SECTION_BROTLI;         // 3D532050-5CDA-4FD0-879E-0F7F630D5AFB
 extern const UByteArray EFI_FIRMWARE_CONTENTS_SIGNED_GUID; // 0F9D89E8-9259-4F76-A5AF-0C89E34023DF
 
 #define WIN_CERT_TYPE_EFI_GUID 0x0EF1
 
 // AMD Zlib-compressed section header
 typedef struct EFI_AMD_ZLIB_SECTION_HEADER_ {
-    UINT8    ZeroHeader[0x14];
-    UINT32   CompressedSize;
-    UINT8    ZeroFooter[0x100 - sizeof(UINT32) - 0x14];
+    UINT8 ZeroHeader[0x14];
+    UINT32 CompressedSize;
+    UINT8 ZeroFooter[0x100 - sizeof(UINT32) - 0x14];
     //UINT8  CompressedData[]
 } EFI_AMD_ZLIB_SECTION_HEADER;
 
 // Brotli-compressed section header
 typedef struct EFI_BROTLI_SECTION_HEADER_ {
-    UINT64   DecompressedSize;
-    UINT64   ScratchBufferSize;
+    UINT64 DecompressedSize;
+    UINT64 ScratchBufferSize;
     //UINT8  CompressedData[]
 } EFI_BROTLI_SECTION_HEADER;
 
 typedef struct WIN_CERTIFICATE_ {
-    UINT32  Length;
-    UINT16  Revision;
-    UINT16  CertificateType;
+    UINT32 Length;
+    UINT16 Revision;
+    UINT16 CertificateType;
     //UINT8 CertData[];
 } WIN_CERTIFICATE;
 
 typedef struct WIN_CERTIFICATE_UEFI_GUID_ {
-    WIN_CERTIFICATE Header;     // Standard WIN_CERTIFICATE
-    EFI_GUID        CertType;   // Determines format of CertData
+    WIN_CERTIFICATE Header; // Standard WIN_CERTIFICATE
+    EFI_GUID CertType;      // Determines format of CertData
     // UINT8        CertData[]; // Certificate data follows
 } WIN_CERTIFICATE_UEFI_GUID;
 
@@ -503,8 +503,8 @@ extern const UByteArray EFI_CERT_TYPE_RSA2048_SHA256_GUID; // A7717414-C616-4977
 // WIN_CERTIFICATE_UEFI_GUID.CertData
 typedef struct EFI_CERT_BLOCK_RSA2048_SHA256_ {
     EFI_GUID HashType;
-    UINT8    PublicKey[256];
-    UINT8    Signature[256];
+    UINT8 PublicKey[256];
+    UINT8 Signature[256];
 } EFI_CERT_BLOCK_RSA2048_SHA256;
 
 extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID; // 51AA59DE-FDF2-4EA3-BC63-875FB7842EE9
@@ -527,34 +527,34 @@ typedef struct POSTCODE_SECTION_ {
 //*****************************************************************************
 // EFI DXE Dependency Expression
 //*****************************************************************************
-#define EFI_DEP_OPCODE_SIZE   1
+#define EFI_DEP_OPCODE_SIZE 1
 
 ///
 /// If present, this must be the first and only opcode,
 /// EFI_DEP_BEFORE is only used by DXE drivers
 ///
-#define EFI_DEP_BEFORE        0x00
+#define EFI_DEP_BEFORE 0x00
 
 ///
 /// If present, this must be the first and only opcode,
 /// EFI_DEP_AFTER is only used by DXE drivers
 ///
-#define EFI_DEP_AFTER         0x01
+#define EFI_DEP_AFTER 0x01
 
-#define EFI_DEP_PUSH          0x02
-#define EFI_DEP_AND           0x03
-#define EFI_DEP_OR            0x04
-#define EFI_DEP_NOT           0x05
-#define EFI_DEP_TRUE          0x06
-#define EFI_DEP_FALSE         0x07
-#define EFI_DEP_END           0x08
+#define EFI_DEP_PUSH  0x02
+#define EFI_DEP_AND   0x03
+#define EFI_DEP_OR    0x04
+#define EFI_DEP_NOT   0x05
+#define EFI_DEP_TRUE  0x06
+#define EFI_DEP_FALSE 0x07
+#define EFI_DEP_END   0x08
 
 
 ///
 /// If present, this must be the first opcode,
 /// EFI_DEP_SOR is only used by DXE drivers
 ///
-#define EFI_DEP_SOR           0x09
+#define EFI_DEP_SOR 0x09
 
 //*****************************************************************************
 // X86 Startup AP Data
@@ -567,13 +567,13 @@ extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_128K;
 // X86 Reset Vector Data
 //*****************************************************************************
 typedef struct X86_RESET_VECTOR_DATA_ {
-    UINT8  ApEntryVector[8];   // Base: 0xffffffd0
-    UINT8  Reserved0[8];
-    UINT32 PeiCoreEntryPoint;  // Base: 0xffffffe0
-    UINT8  Reserved1[12];
-    UINT8  ResetVector[8];     // Base: 0xfffffff0
-    UINT32 ApStartupSegment;   // Base: 0xfffffff8
-    UINT32 BootFvBaseAddress;  // Base: 0xfffffffc
+    UINT8 ApEntryVector[8]; // Base: 0xffffffd0
+    UINT8 Reserved0[8];
+    UINT32 PeiCoreEntryPoint; // Base: 0xffffffe0
+    UINT8 Reserved1[12];
+    UINT8 ResetVector[8];     // Base: 0xfffffff0
+    UINT32 ApStartupSegment;  // Base: 0xfffffff8
+    UINT32 BootFvBaseAddress; // Base: 0xfffffffc
 } X86_RESET_VECTOR_DATA;
 
 #define X86_RESET_VECTOR_DATA_UNPOPULATED 0x12345678
@@ -589,8 +589,8 @@ typedef struct X86_RESET_VECTOR_DATA_ {
 typedef struct BPDT_HEADER_ {
     UINT32 Signature;
     UINT16 NumEntries;
-    UINT8  HeaderVersion;
-    UINT8  RedundancyFlag; // Reserved zero in version 1
+    UINT8 HeaderVersion;
+    UINT8 RedundancyFlag; // Reserved zero in version 1
     UINT32 Checksum;
     UINT32 IfwiVersion;
     UINT16 FitcMajor;
@@ -608,7 +608,7 @@ typedef struct BPDT_ENTRY_ {
     UINT32 SplitSubPartitionSecondPart : 1;
     UINT32 CodeSubPartition : 1;
     UINT32 UmaCacheable : 1;
-    UINT32 Reserved: 12;
+    UINT32 Reserved : 12;
     UINT32 Offset;
     UINT32 Size;
 } BPDT_ENTRY;
@@ -685,26 +685,26 @@ typedef struct BPDT_ENTRY_ {
 typedef struct CPD_REV1_HEADER_ {
     UINT32 Signature;
     UINT32 NumEntries;
-    UINT8  HeaderVersion; // 1
-    UINT8  EntryVersion;
-    UINT8  HeaderLength;
-    UINT8  HeaderChecksum;
-    UINT8  ShortName[4];
+    UINT8 HeaderVersion; // 1
+    UINT8 EntryVersion;
+    UINT8 HeaderLength;
+    UINT8 HeaderChecksum;
+    UINT8 ShortName[4];
 } CPD_REV1_HEADER;
 
 typedef struct CPD_REV2_HEADER_ {
     UINT32 Signature;
     UINT32 NumEntries;
-    UINT8  HeaderVersion; // 2
-    UINT8  EntryVersion;
-    UINT8  HeaderLength;
-    UINT8  Reserved;
-    UINT8  ShortName[4];
+    UINT8 HeaderVersion; // 2
+    UINT8 EntryVersion;
+    UINT8 HeaderLength;
+    UINT8 Reserved;
+    UINT8 ShortName[4];
     UINT32 Checksum;
 } CPD_REV2_HEADER;
 
 typedef struct CPD_ENTRY_ {
-    UINT8  EntryName[12];
+    UINT8 EntryName[12];
     struct {
         UINT32 Offset : 25;
         UINT32 HuffmanCompressed : 1;
@@ -729,8 +729,8 @@ typedef struct CPD_MANIFEST_HEADER_ {
     UINT16 VersionBugfix;
     UINT16 VersionBuild;
     UINT32 SecurityVersion;
-    UINT8  Reserved2[8];
-    UINT8  Reserved3[64];
+    UINT8 Reserved2[8];
+    UINT8 Reserved3[64];
     UINT32 ModulusSize;
     UINT32 ExponentSize;
     //manifest_rsa_key_t public_key;
@@ -786,9 +786,9 @@ typedef struct CPD_EXTENTION_HEADER_ {
 #define CPD_EXT_TYPE_SE_SVN                  51
 
 typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_MODULE_ {
-    UINT8  Name[12];
-    UINT8  Type;
-    UINT8  HashAlgorithm;
+    UINT8 Name[12];
+    UINT8 Type;
+    UINT8 HashAlgorithm;
     UINT16 HashSize;
     UINT32 MetadataSize;
     // UINT8  MetadataHash[]; with the actual hash size is 32 or 48 bytes
@@ -799,9 +799,9 @@ static const size_t CpdExtSignedPkgMetadataHashOffset = sizeof(CPD_EXT_SIGNED_PA
 typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_ {
     UINT32 ExtensionType;
     UINT32 ExtensionLength;
-    UINT8  PackageName[4];
+    UINT8 PackageName[4];
     UINT32 Vcn;
-    UINT8  UsageBitmap[16];
+    UINT8 UsageBitmap[16];
     UINT32 Svn;
     UINT8 FwType;
     UINT8 FwSubType;
@@ -825,13 +825,13 @@ typedef struct CPD_EXT_MODULE_ATTRIBUTES_ {
 static const size_t CpdExtModuleImageHashOffset = sizeof(CPD_EXT_MODULE_ATTRIBUTES);
 
 #define CPD_EXT_MODULE_COMPRESSION_TYPE_UNCOMPRESSED 0
-#define CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN 1
-#define CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA 2
+#define CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN      1
+#define CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA         2
 
 typedef struct CPD_EXT_IFWI_PARTITION_MANIFEST_ {
     UINT32 ExtensionType;
     UINT32 ExtensionLength;
-    UINT8  PartitionName[4];
+    UINT8 PartitionName[4];
     UINT32 CompletePartitionLength;
     UINT16 PartitionVersionMinor;
     UINT16 PartitionVersionMajor;
@@ -849,8 +849,8 @@ typedef struct CPD_EXT_IFWI_PARTITION_MANIFEST_ {
     UINT32 ReservedFlags : 22;
     UINT32 HashAlgorithm : 8;
     UINT32 HashSize : 24;
-    UINT8  CompletePartitionHash[48];
-    UINT8  Reserved[4];
+    UINT8 CompletePartitionHash[48];
+    UINT8 Reserved[4];
 } CPD_EXT_IFWI_PARTITION_MANIFEST;
 
 // The private flags of an IFWI Partition Manifest extension follow its hash
@@ -1199,56 +1199,51 @@ extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX; // 389CC6
 
 extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI; // CBC91F44-A4BC-4A5B-8696-703451D0B053
 
-typedef struct BG_VENDOR_HASH_FILE_ENTRY
-{
-    UINT8  Hash[SHA256_HASH_SIZE];
+typedef struct BG_VENDOR_HASH_FILE_ENTRY {
+    UINT8 Hash[SHA256_HASH_SIZE];
     UINT32 Base;
     UINT32 Size;
 } PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY;
 
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX_
-{
+typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX_ {
     UINT64 Signature;
     UINT32 NumEntries;
     //BG_VENDOR_HASH_FILE_ENTRY Entries[];
 } PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX;
 
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1_
-{
-    UINT8  Hash[SHA256_HASH_SIZE];
+typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1_ {
+    UINT8 Hash[SHA256_HASH_SIZE];
     UINT32 Size;
     // Base is derived from flash map, will be detected as root volume with DXE core
 } PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1;
 
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2_
-{
+typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2_ {
     BG_VENDOR_HASH_FILE_ENTRY Hash0;
     BG_VENDOR_HASH_FILE_ENTRY Hash1;
 } PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2;
 
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3_
-{
+typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3_ {
     UINT8 Hash[SHA256_HASH_SIZE];
     UINT32 FvMainSegmentBase[3];
     UINT32 FvMainSegmentSize[3];
     UINT32 NestedFvBase;
     UINT32 NestedFvSize;
-    UINT8  Reserved[48];
+    UINT8 Reserved[48];
 } PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3;
 
 //
 // AMI ROM Hole files
 //
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_0; // 05CA01FC-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_1; // 05CA01FD-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_2; // 05CA01FE-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_3; // 05CA01FF-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_4; // 05CA0200-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_5; // 05CA0201-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_6; // 05CA0202-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_7; // 05CA0203-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_8; // 05CA0204-0FC1-11DC-9011-00173153EBA8
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_9; // 05CA0205-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_0;  // 05CA01FC-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_1;  // 05CA01FD-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_2;  // 05CA01FE-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_3;  // 05CA01FF-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_4;  // 05CA0200-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_5;  // 05CA0201-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_6;  // 05CA0202-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_7;  // 05CA0203-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_8;  // 05CA0204-0FC1-11DC-9011-00173153EBA8
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_9;  // 05CA0205-0FC1-11DC-9011-00173153EBA8
 extern const UByteArray AMI_ROM_HOLE_FILE_GUID_10; // 05CA0206-0FC1-11DC-9011-00173153EBA8
 extern const UByteArray AMI_ROM_HOLE_FILE_GUID_11; // 05CA0207-0FC1-11DC-9011-00173153EBA8
 extern const UByteArray AMI_ROM_HOLE_FILE_GUID_12; // 05CA0208-0FC1-11DC-9011-00173153EBA8
@@ -1262,30 +1257,30 @@ extern const UByteArray AMI_ROM_HOLE_FILE_GUID_15; // 05CA020B-0FC1-11DC-9011-00
 #define INSYDE_FLASH_DEVICE_MAP_SIGNATURE 0x4D444648 // HFDM
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_HEADER {
-  UINT32 Signature;
-  UINT32 Size;
-  UINT32 DataOffset;
-  UINT32 EntrySize;
-  UINT8  EntryFormat;
-  UINT8  Revision;
-  UINT8  ExtensionCount;
-  UINT8  Checksum;
-  UINT64 FdBaseAddress;
-//INSYDE_FLASH_DEVICE_MAP_EXTENSION Extensions[ExtensionCount];
+    UINT32 Signature;
+    UINT32 Size;
+    UINT32 DataOffset;
+    UINT32 EntrySize;
+    UINT8 EntryFormat;
+    UINT8 Revision;
+    UINT8 ExtensionCount;
+    UINT8 Checksum;
+    UINT64 FdBaseAddress;
+    //INSYDE_FLASH_DEVICE_MAP_EXTENSION Extensions[ExtensionCount];
 } INSYDE_FLASH_DEVICE_MAP_HEADER;
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_EXTENSION {
-  UINT16 EntryOffset;
-  UINT16 EntryCount;
+    UINT16 EntryOffset;
+    UINT16 EntryCount;
 } INSYDE_FLASH_DEVICE_MAP_EXTENSION;
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_ENTRY {
-  EFI_GUID RegionTypeGuid;
-  UINT8    RegionId[16];
-  UINT64   RegionOffset;
-  UINT64   RegionSize;
-  UINT32   Attributes;
-//UINT8    Hash[]; // Size depends on EntryFormat and EntrySize of the header
+    EFI_GUID RegionTypeGuid;
+    UINT8 RegionId[16];
+    UINT64 RegionOffset;
+    UINT64 RegionSize;
+    UINT32 Attributes;
+    //UINT8    Hash[]; // Size depends on EntryFormat and EntrySize of the header
 } INSYDE_FLASH_DEVICE_MAP_ENTRY;
 
 #define INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE 0x00000001
@@ -1345,10 +1340,10 @@ extern const UByteArray INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_SUB2_GUID;
 #define DVAR_STORE_SIGNATURE 0x52415644
 
 typedef struct _DVAR_STORE_HEADER {
-  UINT32 Signature;
-  UINT32 StoreSizeC;
-  UINT8  FlagsC;
-  // DVAR_ENTRY Entries[];
+    UINT32 Signature;
+    UINT32 StoreSizeC;
+    UINT8 FlagsC;
+    // DVAR_ENTRY Entries[];
 } DVAR_STORE_HEADER;
 
 typedef struct _DVAR_ENTRY_HEADER {
@@ -1370,7 +1365,7 @@ typedef struct _DVAR_ENTRY_HEADER {
 #define DVAR_ENTRY_STATE_DELETED  0x55
 
 //#define DVAR_ENTRY_FLAG_NAME_UTF8    0x01 // Haven't seen any samples yet, so this is a guesswork for now
-#define DVAR_ENTRY_FLAG_NAME_ID        0x02
+#define DVAR_ENTRY_FLAG_NAME_ID 0x02
 // This kind of variables is used to store namespace guids, the "deleted" state for them is ignored
 #define DVAR_ENTRY_FLAG_NAMESPACE_GUID 0x04
 

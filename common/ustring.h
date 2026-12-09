@@ -13,10 +13,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef USTRING_H
 #define USTRING_H
 
-#if defined (QT_CORE_LIB)
+#if defined(QT_CORE_LIB)
 // Use Qt class, if Qt is available
 #include <QString>
-#define UString QString
+#define UString     QString
 #define findreplace replace
 #else
 // Use Bstrlib
@@ -26,9 +26,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #endif // QT_CORE_LIB
 
 #if defined(__clang__) || defined(__GNUC__)
-#define ATTRIBUTE_FORMAT_(t,f,a) __attribute__((format(t, f, a)))
+#define ATTRIBUTE_FORMAT_(t, f, a) __attribute__((format(t, f, a)))
 #else
-#define ATTRIBUTE_FORMAT_(t,f,a)
+#define ATTRIBUTE_FORMAT_(t, f, a)
 #endif
 
 UString usprintf(const char* fmt, ...) ATTRIBUTE_FORMAT_(printf, 1, 2);

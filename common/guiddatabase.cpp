@@ -32,16 +32,18 @@ static GuidDatabase gLocalGuidDatabase;
 
 // This is required to be able to read Qt-embedded paths
 
-static std::string readGuidDatabase(const UString &path) {
+static std::string readGuidDatabase(const UString & path)
+{
     QFile guids(path);
     if (guids.open(QFile::ReadOnly | QFile::Text))
         return QTextStream(&guids).readAll().toStdString();
-    return std::string {};
+    return std::string { };
 }
 
 #else
 
-static std::string readGuidDatabase(const UString &path) {
+static std::string readGuidDatabase(const UString & path)
+{
     std::ifstream guids(path.toLocal8Bit());
     std::stringstream ret;
     if (ret)
@@ -69,11 +71,11 @@ void initGuidDatabase(const UString & path, UINT32* numEntries)
         std::vector<UString> lineParts;
         std::string::size_type prev = 0, curr = 0;
         while ((curr = line.find(',', curr)) != std::string::npos) {
-            std::string substring( line.substr(prev, curr-prev) );
+            std::string substring(line.substr(prev, curr - prev));
             lineParts.push_back(UString(substring.c_str()));
             prev = ++curr;
         }
-        lineParts.push_back(UString(line.substr(prev, curr-prev).c_str()));
+        lineParts.push_back(UString(line.substr(prev, curr - prev).c_str()));
 
         if (lineParts.size() < 2)
             continue;
@@ -109,7 +111,7 @@ UString guidDatabaseLookup(const EFI_GUID guid)
 }
 #endif
 
-GuidDatabase guidDatabaseFromTreeRecursive(TreeModel * model, const UModelIndex index)
+GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex index)
 {
     GuidDatabase db;
 
@@ -138,7 +140,7 @@ USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db)
     if (!outputFile)
         return U_FILE_OPEN;
     for (GuidDatabase::iterator it = db.begin(); it != db.end(); it++) {
-        std::string guid(guidToUString (it->first, false).toLocal8Bit());
+        std::string guid(guidToUString(it->first, false).toLocal8Bit());
         std::string name(it->second.toLocal8Bit());
         outputFile << guid << ',' << name << '\n';
     }

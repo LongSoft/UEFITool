@@ -19,83 +19,83 @@ UString regionTypeToUString(const UINT8 type)
 {
     switch (type) {
         // Intel specific
-        case Subtypes::DescriptorRegion:  return UString("Descriptor");
-        case Subtypes::BiosRegion:        return UString("BIOS");
-        case Subtypes::MeRegion:          return UString("ME");
-        case Subtypes::GbeRegion:         return UString("GbE");
-        case Subtypes::PdrRegion:         return UString("PDR");
-        case Subtypes::DevExp1Region:     return UString("DevExp1");
-        case Subtypes::Bios2Region:       return UString("BIOS2");
-        case Subtypes::MicrocodeRegion:   return UString("Microcode");
-        case Subtypes::EcRegion:          return UString("EC");
-        case Subtypes::DevExp2Region:     return UString("DevExp2");
-        case Subtypes::IeRegion:          return UString("IE");
-        case Subtypes::Tgbe1Region:       return UString("10GbE1");
-        case Subtypes::Tgbe2Region:       return UString("10GbE2");
-        case Subtypes::Reserved1Region:   return UString("Reserved1");
-        case Subtypes::Reserved2Region:   return UString("Reserved2");
-        case Subtypes::PttRegion:         return UString("PTT");
-        case Subtypes::OsseRegion:        return UString("OSSE");
-        case Subtypes::PaddingRegion:     return UString("Padding");
-        case Subtypes::EseRegion:         return UString("ESE");
+        case Subtypes::DescriptorRegion: return UString("Descriptor");
+        case Subtypes::BiosRegion:       return UString("BIOS");
+        case Subtypes::MeRegion:         return UString("ME");
+        case Subtypes::GbeRegion:        return UString("GbE");
+        case Subtypes::PdrRegion:        return UString("PDR");
+        case Subtypes::DevExp1Region:    return UString("DevExp1");
+        case Subtypes::Bios2Region:      return UString("BIOS2");
+        case Subtypes::MicrocodeRegion:  return UString("Microcode");
+        case Subtypes::EcRegion:         return UString("EC");
+        case Subtypes::DevExp2Region:    return UString("DevExp2");
+        case Subtypes::IeRegion:         return UString("IE");
+        case Subtypes::Tgbe1Region:      return UString("10GbE1");
+        case Subtypes::Tgbe2Region:      return UString("10GbE2");
+        case Subtypes::Reserved1Region:  return UString("Reserved1");
+        case Subtypes::Reserved2Region:  return UString("Reserved2");
+        case Subtypes::PttRegion:        return UString("PTT");
+        case Subtypes::OsseRegion:       return UString("OSSE");
+        case Subtypes::PaddingRegion:    return UString("Padding");
+        case Subtypes::EseRegion:        return UString("ESE");
     };
 
-    return  usprintf("Unknown %02Xh", type);
+    return usprintf("Unknown %02Xh", type);
 }
 
 UString itemTypeToUString(const UINT8 type)
 {
     switch (type) {
-        case Types::Root:                       return UString("Root");
-        case Types::Image:                      return UString("Image");
-        case Types::Capsule:                    return UString("Capsule");
-        case Types::Region:                     return UString("Region");
-        case Types::Volume:                     return UString("Volume");
-        case Types::Padding:                    return UString("Padding");
-        case Types::File:                       return UString("File");
-        case Types::Section:                    return UString("Section");
-        case Types::FreeSpace:                  return UString("Free space");
-        case Types::VssStore:                   return UString("VSS store");
-        case Types::Vss2Store:                  return UString("VSS2 store");
-        case Types::FtwStore:                   return UString("FTW store");
-        case Types::FdcStore:                   return UString("FDC store");
-        case Types::SysFStore:                  return UString("SysF store");
-        case Types::EvsaStore:                  return UString("EVSA store");
-        case Types::CmdbStore:                  return UString("CMDB store");
-        case Types::PhoenixFlashMapStore:       return UString("FlashMap store");
-        case Types::InsydeFlashDeviceMapStore:  return UString("FlashDeviceMap store");
-        case Types::DellDvarStore:              return UString("DVAR store");
-        case Types::NvarGuidStore:              return UString("NVAR GUID store");
-        case Types::NvarEntry:                  return UString("NVAR entry");
-        case Types::VssEntry:                   return UString("VSS entry");
-        case Types::SysFEntry:                  return UString("SysF entry");
-        case Types::EvsaEntry:                  return UString("EVSA entry");
-        case Types::PhoenixFlashMapEntry:       return UString("FlashMap entry");
-        case Types::InsydeFlashDeviceMapEntry:  return UString("FlashDeviceMap entry");
-        case Types::DellDvarEntry:              return UString("DVAR entry");
-        case Types::IntelMicrocode:             return UString("Intel microcode");
-        case Types::SlicData:                   return UString("SLIC data");
-        case Types::FptStore:                   return UString("FPT store");
-        case Types::FptEntry:                   return UString("FPT entry");
-        case Types::IfwiHeader:                 return UString("IFWI header");
-        case Types::IfwiPartition:              return UString("IFWI partition");
-        case Types::FptPartition:               return UString("FPT partition");
-        case Types::BpdtStore:                  return UString("BPDT store");
-        case Types::BpdtEntry:                  return UString("BPDT entry");
-        case Types::BpdtPartition:              return UString("BPDT partition");
-        case Types::CpdStore:                   return UString("CPD store");
-        case Types::CpdEntry:                   return UString("CPD entry");
-        case Types::CpdPartition:               return UString("CPD partition");
-        case Types::CpdExtension:               return UString("CPD extension");
-        case Types::CpdExtensionEntry:          return UString("CPD extension entry");
-        case Types::StartupApDataEntry:         return UString("Startup AP data");
-        case Types::DirectoryTable:             return UString("Table");
-        case Types::DirectoryTableEntry:        return UString("Table entry");
-        case Types::AmdMicrocode:               return UString("AMD microcode");
-        case Types::DirectoryRegion:            return UString("Directory region");
-        case Types::PspFile:                    return UString("PSP file");
-        case Types::AcpiTable:                  return UString("ACPI table");
-        case Types::FlashDescriptor:            return UString("Descriptor");
+        case Types::Root:                      return UString("Root");
+        case Types::Image:                     return UString("Image");
+        case Types::Capsule:                   return UString("Capsule");
+        case Types::Region:                    return UString("Region");
+        case Types::Volume:                    return UString("Volume");
+        case Types::Padding:                   return UString("Padding");
+        case Types::File:                      return UString("File");
+        case Types::Section:                   return UString("Section");
+        case Types::FreeSpace:                 return UString("Free space");
+        case Types::VssStore:                  return UString("VSS store");
+        case Types::Vss2Store:                 return UString("VSS2 store");
+        case Types::FtwStore:                  return UString("FTW store");
+        case Types::FdcStore:                  return UString("FDC store");
+        case Types::SysFStore:                 return UString("SysF store");
+        case Types::EvsaStore:                 return UString("EVSA store");
+        case Types::CmdbStore:                 return UString("CMDB store");
+        case Types::PhoenixFlashMapStore:      return UString("FlashMap store");
+        case Types::InsydeFlashDeviceMapStore: return UString("FlashDeviceMap store");
+        case Types::DellDvarStore:             return UString("DVAR store");
+        case Types::NvarGuidStore:             return UString("NVAR GUID store");
+        case Types::NvarEntry:                 return UString("NVAR entry");
+        case Types::VssEntry:                  return UString("VSS entry");
+        case Types::SysFEntry:                 return UString("SysF entry");
+        case Types::EvsaEntry:                 return UString("EVSA entry");
+        case Types::PhoenixFlashMapEntry:      return UString("FlashMap entry");
+        case Types::InsydeFlashDeviceMapEntry: return UString("FlashDeviceMap entry");
+        case Types::DellDvarEntry:             return UString("DVAR entry");
+        case Types::IntelMicrocode:            return UString("Intel microcode");
+        case Types::SlicData:                  return UString("SLIC data");
+        case Types::FptStore:                  return UString("FPT store");
+        case Types::FptEntry:                  return UString("FPT entry");
+        case Types::IfwiHeader:                return UString("IFWI header");
+        case Types::IfwiPartition:             return UString("IFWI partition");
+        case Types::FptPartition:              return UString("FPT partition");
+        case Types::BpdtStore:                 return UString("BPDT store");
+        case Types::BpdtEntry:                 return UString("BPDT entry");
+        case Types::BpdtPartition:             return UString("BPDT partition");
+        case Types::CpdStore:                  return UString("CPD store");
+        case Types::CpdEntry:                  return UString("CPD entry");
+        case Types::CpdPartition:              return UString("CPD partition");
+        case Types::CpdExtension:              return UString("CPD extension");
+        case Types::CpdExtensionEntry:         return UString("CPD extension entry");
+        case Types::StartupApDataEntry:        return UString("Startup AP data");
+        case Types::DirectoryTable:            return UString("Table");
+        case Types::DirectoryTableEntry:       return UString("Table entry");
+        case Types::AmdMicrocode:              return UString("AMD microcode");
+        case Types::DirectoryRegion:           return UString("Directory region");
+        case Types::PspFile:                   return UString("PSP file");
+        case Types::AcpiTable:                 return UString("ACPI table");
+        case Types::FlashDescriptor:           return UString("Descriptor");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -105,88 +105,139 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
 {
     switch (type) {
         case Types::Image:
-            if      (subtype == Subtypes::IntelImage)                   return UString("Intel");
-            else if (subtype == Subtypes::UefiImage)                    return UString("UEFI");
-            else if (subtype == Subtypes::AmdImage)                     return UString("AMD");
+            if (subtype == Subtypes::IntelImage)
+                return UString("Intel");
+            else if (subtype == Subtypes::UefiImage)
+                return UString("UEFI");
+            else if (subtype == Subtypes::AmdImage)
+                return UString("AMD");
             break;
         case Types::Padding:
-            if      (subtype == Subtypes::ZeroPadding)                  return UString("Empty (00h)");
-            else if (subtype == Subtypes::OnePadding)                   return UString("Empty (FFh)");
-            else if (subtype == Subtypes::DataPadding)                  return UString("Non-empty");
+            if (subtype == Subtypes::ZeroPadding)
+                return UString("Empty (00h)");
+            else if (subtype == Subtypes::OnePadding)
+                return UString("Empty (FFh)");
+            else if (subtype == Subtypes::DataPadding)
+                return UString("Non-empty");
             break;
         case Types::Volume:
-            if      (subtype == Subtypes::UnknownVolume)                return UString("Unknown");
-            else if (subtype == Subtypes::Ffs2Volume)                   return UString("FFSv2");
-            else if (subtype == Subtypes::Ffs3Volume)                   return UString("FFSv3");
-            else if (subtype == Subtypes::NvramVolume)                  return UString("NVRAM");
-            else if (subtype == Subtypes::AppleMicrocodeVolume)         return UString("Apple microcode");
+            if (subtype == Subtypes::UnknownVolume)
+                return UString("Unknown");
+            else if (subtype == Subtypes::Ffs2Volume)
+                return UString("FFSv2");
+            else if (subtype == Subtypes::Ffs3Volume)
+                return UString("FFSv3");
+            else if (subtype == Subtypes::NvramVolume)
+                return UString("NVRAM");
+            else if (subtype == Subtypes::AppleMicrocodeVolume)
+                return UString("Apple microcode");
             break;
         case Types::Capsule:
-            if      (subtype == Subtypes::AptioSignedCapsule)           return UString("Aptio signed");
-            else if (subtype == Subtypes::AptioUnsignedCapsule)         return UString("Aptio unsigned");
-            else if (subtype == Subtypes::UefiCapsule)                  return UString("UEFI 2.0");
-            else if (subtype == Subtypes::ToshibaCapsule)               return UString("Toshiba");
+            if (subtype == Subtypes::AptioSignedCapsule)
+                return UString("Aptio signed");
+            else if (subtype == Subtypes::AptioUnsignedCapsule)
+                return UString("Aptio unsigned");
+            else if (subtype == Subtypes::UefiCapsule)
+                return UString("UEFI 2.0");
+            else if (subtype == Subtypes::ToshibaCapsule)
+                return UString("Toshiba");
             break;
-        case Types::Region:                                             return regionTypeToUString(subtype);
-        case Types::File:                                               return fileTypeToUString(subtype);
-        case Types::Section:                                            return sectionTypeToUString(subtype);
+        case Types::Region:  return regionTypeToUString(subtype);
+        case Types::File:    return fileTypeToUString(subtype);
+        case Types::Section: return sectionTypeToUString(subtype);
         case Types::NvarEntry:
-            if      (subtype == Subtypes::InvalidNvarEntry)             return UString("Invalid");
-            else if (subtype == Subtypes::InvalidLinkNvarEntry)         return UString("Invalid link");
-            else if (subtype == Subtypes::LinkNvarEntry)                return UString("Link");
-            else if (subtype == Subtypes::DataNvarEntry)                return UString("Data");
-            else if (subtype == Subtypes::FullNvarEntry)                return UString("Full");
+            if (subtype == Subtypes::InvalidNvarEntry)
+                return UString("Invalid");
+            else if (subtype == Subtypes::InvalidLinkNvarEntry)
+                return UString("Invalid link");
+            else if (subtype == Subtypes::LinkNvarEntry)
+                return UString("Link");
+            else if (subtype == Subtypes::DataNvarEntry)
+                return UString("Data");
+            else if (subtype == Subtypes::FullNvarEntry)
+                return UString("Full");
             break;
         case Types::VssEntry:
-            if      (subtype == Subtypes::InvalidVssEntry)              return UString("Invalid");
-            else if (subtype == Subtypes::StandardVssEntry)             return UString("Standard");
-            else if (subtype == Subtypes::AppleVssEntry)                return UString("Apple");
-            else if (subtype == Subtypes::AuthVssEntry)                 return UString("Auth");
-            else if (subtype == Subtypes::IntelVssEntry)                return UString("Intel");
+            if (subtype == Subtypes::InvalidVssEntry)
+                return UString("Invalid");
+            else if (subtype == Subtypes::StandardVssEntry)
+                return UString("Standard");
+            else if (subtype == Subtypes::AppleVssEntry)
+                return UString("Apple");
+            else if (subtype == Subtypes::AuthVssEntry)
+                return UString("Auth");
+            else if (subtype == Subtypes::IntelVssEntry)
+                return UString("Intel");
             break;
         case Types::SysFEntry:
-            if      (subtype == Subtypes::InvalidSysFEntry)             return UString("Invalid");
-            else if (subtype == Subtypes::NormalSysFEntry)              return UString("Normal");
+            if (subtype == Subtypes::InvalidSysFEntry)
+                return UString("Invalid");
+            else if (subtype == Subtypes::NormalSysFEntry)
+                return UString("Normal");
             break;
         case Types::EvsaEntry:
-            if      (subtype == Subtypes::InvalidEvsaEntry)             return UString("Invalid");
-            else if (subtype == Subtypes::UnknownEvsaEntry)             return UString("Unknown");
-            else if (subtype == Subtypes::GuidEvsaEntry)                return UString("GUID");
-            else if (subtype == Subtypes::NameEvsaEntry)                return UString("Name");
-            else if (subtype == Subtypes::DataEvsaEntry)                return UString("Data");
+            if (subtype == Subtypes::InvalidEvsaEntry)
+                return UString("Invalid");
+            else if (subtype == Subtypes::UnknownEvsaEntry)
+                return UString("Unknown");
+            else if (subtype == Subtypes::GuidEvsaEntry)
+                return UString("GUID");
+            else if (subtype == Subtypes::NameEvsaEntry)
+                return UString("Name");
+            else if (subtype == Subtypes::DataEvsaEntry)
+                return UString("Data");
             break;
         case Types::PhoenixFlashMapEntry:
-            if      (subtype == Subtypes::VolumeFlashMapEntry)          return UString("Volume");
-            else if (subtype == Subtypes::DataFlashMapEntry)            return UString("Data");
-            else if (subtype == Subtypes::UnknownFlashMapEntry)         return UString("Unknown");
+            if (subtype == Subtypes::VolumeFlashMapEntry)
+                return UString("Volume");
+            else if (subtype == Subtypes::DataFlashMapEntry)
+                return UString("Data");
+            else if (subtype == Subtypes::UnknownFlashMapEntry)
+                return UString("Unknown");
             break;
         case Types::DellDvarEntry:
-            if      (subtype == Subtypes::InvalidDvarEntry)             return UString("Invalid");
-            else if (subtype == Subtypes::NamespaceGuidDvarEntry)       return UString("NamespaceGuid");
-            else if (subtype == Subtypes::NameIdDvarEntry)              return UString("NameId");
-            else if (subtype == Subtypes::UnknownDvarEntry)             return UString("Unknown");
+            if (subtype == Subtypes::InvalidDvarEntry)
+                return UString("Invalid");
+            else if (subtype == Subtypes::NamespaceGuidDvarEntry)
+                return UString("NamespaceGuid");
+            else if (subtype == Subtypes::NameIdDvarEntry)
+                return UString("NameId");
+            else if (subtype == Subtypes::UnknownDvarEntry)
+                return UString("Unknown");
             break;
         case Types::FptEntry:
-            if      (subtype == Subtypes::ValidFptEntry)                return UString("Valid");
-            else if (subtype == Subtypes::InvalidFptEntry)              return UString("Invalid");
+            if (subtype == Subtypes::ValidFptEntry)
+                return UString("Valid");
+            else if (subtype == Subtypes::InvalidFptEntry)
+                return UString("Invalid");
             break;
         case Types::FptPartition:
-            if      (subtype == Subtypes::CodeFptPartition)             return UString("Code");
-            else if (subtype == Subtypes::DataFptPartition)             return UString("Data");
-            else if (subtype == Subtypes::GlutFptPartition)             return UString("GLUT");
+            if (subtype == Subtypes::CodeFptPartition)
+                return UString("Code");
+            else if (subtype == Subtypes::DataFptPartition)
+                return UString("Data");
+            else if (subtype == Subtypes::GlutFptPartition)
+                return UString("GLUT");
             break;
         case Types::IfwiPartition:
-            if      (subtype == Subtypes::BootIfwiPartition)            return UString("Boot");
-            else if (subtype == Subtypes::DataIfwiPartition)            return UString("Data");
+            if (subtype == Subtypes::BootIfwiPartition)
+                return UString("Boot");
+            else if (subtype == Subtypes::DataIfwiPartition)
+                return UString("Data");
             break;
         case Types::CpdPartition:
-            if      (subtype == Subtypes::ManifestCpdPartition)         return UString("Manifest");
-            else if (subtype == Subtypes::MetadataCpdPartition)         return UString("Metadata");
-            else if (subtype == Subtypes::KeyCpdPartition)              return UString("Key");
-            else if (subtype == Subtypes::CodeCpdPartition)             return UString("Code");
+            if (subtype == Subtypes::ManifestCpdPartition)
+                return UString("Manifest");
+            else if (subtype == Subtypes::MetadataCpdPartition)
+                return UString("Metadata");
+            else if (subtype == Subtypes::KeyCpdPartition)
+                return UString("Key");
+            else if (subtype == Subtypes::CodeCpdPartition)
+                return UString("Code");
             break;
         case Types::StartupApDataEntry:
-            if      (subtype == Subtypes::x86128kStartupApDataEntry)    return UString("X86 128K");
+            if (subtype == Subtypes::x86128kStartupApDataEntry)
+                return UString("X86 128K");
             break;
         case Types::DirectoryTable:
             // clang-format off
@@ -243,16 +294,16 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
 UString compressionTypeToUString(const UINT8 algorithm)
 {
     switch (algorithm) {
-        case COMPRESSION_ALGORITHM_NONE:                    return UString("None");
-        case COMPRESSION_ALGORITHM_EFI11:                   return UString("EFI 1.1");
-        case COMPRESSION_ALGORITHM_TIANO:                   return UString("Tiano");
-        case COMPRESSION_ALGORITHM_UNDECIDED:               return UString("Undecided Tiano/EFI 1.1");
-        case COMPRESSION_ALGORITHM_LZMA:                    return UString("LZMA");
-        case COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY:       return UString("Intel legacy LZMA");
-        case COMPRESSION_ALGORITHM_LZMAF86:                 return UString("LZMAF86");
-        case COMPRESSION_ALGORITHM_GZIP:                    return UString("GZip");
-        case COMPRESSION_ALGORITHM_ZLIB:                    return UString("Zlib");
-        case COMPRESSION_ALGORITHM_BROTLI:                  return UString("Brotli");
+        case COMPRESSION_ALGORITHM_NONE:              return UString("None");
+        case COMPRESSION_ALGORITHM_EFI11:             return UString("EFI 1.1");
+        case COMPRESSION_ALGORITHM_TIANO:             return UString("Tiano");
+        case COMPRESSION_ALGORITHM_UNDECIDED:         return UString("Undecided Tiano/EFI 1.1");
+        case COMPRESSION_ALGORITHM_LZMA:              return UString("LZMA");
+        case COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY: return UString("Intel legacy LZMA");
+        case COMPRESSION_ALGORITHM_LZMAF86:           return UString("LZMAF86");
+        case COMPRESSION_ALGORITHM_GZIP:              return UString("GZip");
+        case COMPRESSION_ALGORITHM_ZLIB:              return UString("Zlib");
+        case COMPRESSION_ALGORITHM_BROTLI:            return UString("Brotli");
     }
 
     return usprintf("Unknown %02Xh", algorithm);
@@ -261,13 +312,13 @@ UString compressionTypeToUString(const UINT8 algorithm)
 UString actionTypeToUString(const UINT8 action)
 {
     switch (action) {
-        case Actions::NoAction:      return UString();
-        case Actions::Create:        return UString("Create");
-        case Actions::Insert:        return UString("Insert");
-        case Actions::Replace:       return UString("Replace");
-        case Actions::Remove:        return UString("Remove");
-        case Actions::Rebuild:       return UString("Rebuild");
-        case Actions::Rebase:        return UString("Rebase");
+        case Actions::NoAction: return UString();
+        case Actions::Create:   return UString("Create");
+        case Actions::Insert:   return UString("Insert");
+        case Actions::Replace:  return UString("Replace");
+        case Actions::Remove:   return UString("Remove");
+        case Actions::Rebuild:  return UString("Rebuild");
+        case Actions::Rebase:   return UString("Rebase");
     }
 
     return usprintf("Unknown %02Xh", action);

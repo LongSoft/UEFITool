@@ -14,10 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef TREEMODEL_H
 #define TREEMODEL_H
 
-enum ItemFixedState {
-    Movable,
-    Fixed
-};
+enum ItemFixedState { Movable, Fixed };
 
 enum BootGuardMarking {
     None = 0, // Needs to be zero
@@ -55,99 +52,110 @@ enum BootGuardMarking {
 
 class TreeModel;
 
-class UModelIndex
-{
+class UModelIndex {
     friend class TreeModel;
 
 public:
-    inline UModelIndex() : r(-1), c(-1), i(0), m(0) {}
+    inline UModelIndex() : r(-1), c(-1), i(0), m(0) { }
     // compiler-generated copy/move ctors/assignment operators are fine!
     inline int row() const { return r; }
     inline int column() const { return c; }
     inline uint64_t internalId() const { return i; }
-    inline void *internalPointer() const { return reinterpret_cast<void*>(i); }
+    inline void* internalPointer() const { return reinterpret_cast<void*>(i); }
     inline UModelIndex parent() const;
     inline UModelIndex child(int row, int column) const;
     inline CBString data(int role) const;
-    inline const TreeModel *model() const { return m; }
+    inline const TreeModel* model() const { return m; }
     inline bool isValid() const { return (r >= 0) && (c >= 0) && (m != 0); }
-    inline bool operator==(const UModelIndex &other) const { return (other.r == r) && (other.i == i) && (other.c == c) && (other.m == m); }
-    inline bool operator!=(const UModelIndex &other) const { return !(*this == other); }
-    inline bool operator<(const UModelIndex &other) const
+    inline bool operator==(const UModelIndex & other) const
     {
-        return  r <  other.r
-            || (r == other.r && (c <  other.c
-            || (c == other.c && (i <  other.i
-            || (i == other.i && m < other.m)))));
+        return (other.r == r) && (other.i == i) && (other.c == c) && (other.m == m);
+    }
+    inline bool operator!=(const UModelIndex & other) const { return !(*this == other); }
+    inline bool operator<(const UModelIndex & other) const
+    {
+        return r < other.r
+            || (r == other.r && (c < other.c || (c == other.c && (i < other.i || (i == other.i && m < other.m)))));
     }
 
 private:
-    inline UModelIndex(int arow, int acolumn, void *ptr, const TreeModel *amodel)
-        : r(arow), c(acolumn), i(reinterpret_cast<uint64_t>(ptr)), m(amodel) {}
-    inline UModelIndex(int arow, int acolumn, uint64_t id, const TreeModel *amodel)
-        : r(arow), c(acolumn), i(id), m(amodel) {}
+    inline UModelIndex(int arow, int acolumn, void* ptr, const TreeModel* amodel)
+        : r(arow),
+          c(acolumn),
+          i(reinterpret_cast<uint64_t>(ptr)),
+          m(amodel)
+    { }
+    inline UModelIndex(int arow, int acolumn, uint64_t id, const TreeModel* amodel)
+        : r(arow),
+          c(acolumn),
+          i(id),
+          m(amodel)
+    { }
     int r, c;
     uint64_t i;
-    const TreeModel *m;
+    const TreeModel* m;
 };
 #endif
 
 #if defined(QT_CORE_LIB)
-class TreeModel : public QAbstractItemModel
-{
+class TreeModel : public QAbstractItemModel {
 private:
-    TreeItem *rootItem;
+    TreeItem* rootItem;
     bool markingEnabledFlag;
     bool markingDarkModeFlag;
-    TreeItem *insertionPoint;
+    TreeItem* insertionPoint;
 
 public:
-    QVariant data(const UModelIndex &index, int role) const;
-    Qt::ItemFlags flags(const UModelIndex &index) const;
-    QVariant headerData(int section, Qt::Orientation orientation,
-        int role = Qt::DisplayRole) const;
-    TreeModel(QObject *parent = 0) : QAbstractItemModel(parent), markingEnabledFlag(true),
-        markingDarkModeFlag(false), insertionPoint(NULL) {
-        rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(), UByteArray(), true, false);
+    QVariant data(const UModelIndex & index, int role) const;
+    Qt::ItemFlags flags(const UModelIndex & index) const;
+    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const;
+    TreeModel(QObject* parent = 0)
+        : QAbstractItemModel(parent),
+          markingEnabledFlag(true),
+          markingDarkModeFlag(false),
+          insertionPoint(NULL)
+    {
+        rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
+                                UByteArray(), true, false);
     }
 
 #else
 #define emit
 
-class TreeModel
-{
+class TreeModel {
 private:
-    TreeItem *rootItem;
+    TreeItem* rootItem;
     bool markingEnabledFlag;
     bool markingDarkModeFlag;
-    TreeItem *insertionPoint;
+    TreeItem* insertionPoint;
 
-    void dataChanged(const UModelIndex &, const UModelIndex &) {}
-    void layoutAboutToBeChanged() {}
-    void layoutChanged() {}
-    void beginInsertRows(const UModelIndex &, int, int) {}
-    void endInsertRows() {}
+    void dataChanged(const UModelIndex &, const UModelIndex &) { }
+    void layoutAboutToBeChanged() { }
+    void layoutChanged() { }
+    void beginInsertRows(const UModelIndex &, int, int) { }
+    void endInsertRows() { }
 
 public:
-    UString data(const UModelIndex &index, int role) const;
+    UString data(const UModelIndex & index, int role) const;
     UString headerData(int section, int orientation, int role = 0) const;
 
-    TreeModel() : markingEnabledFlag(false), markingDarkModeFlag(false), insertionPoint(NULL) {
-        rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(), UByteArray(), true, false);
+    TreeModel() : markingEnabledFlag(false), markingDarkModeFlag(false), insertionPoint(NULL)
+    {
+        rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
+                                UByteArray(), true, false);
     }
 
-    bool hasIndex(int row, int column, const UModelIndex &parent = UModelIndex()) const {
+    bool hasIndex(int row, int column, const UModelIndex & parent = UModelIndex()) const
+    {
         if (row < 0 || column < 0)
             return false;
         return row < rowCount(parent) && column < columnCount(parent);
     }
 
-    UModelIndex createIndex(int row, int column, void *data) const { return UModelIndex(row, column, data, this); }
+    UModelIndex createIndex(int row, int column, void* data) const { return UModelIndex(row, column, data, this); }
 #endif
 
-    ~TreeModel() {
-        delete rootItem;
-    }
+    ~TreeModel() { delete rootItem; }
 
     bool markingEnabled() { return markingEnabledFlag; }
     void setMarkingEnabled(const bool enabled);
@@ -155,90 +163,91 @@ public:
     bool markingDarkMode() { return markingDarkModeFlag; }
     void setMarkingDarkMode(const bool enabled);
 
-    UModelIndex index(int row, int column, const UModelIndex &parent = UModelIndex()) const;
-    UModelIndex parent(const UModelIndex &index) const;
-    int rowCount(const UModelIndex &parent = UModelIndex()) const;
-    int columnCount(const UModelIndex &parent = UModelIndex()) const;
+    UModelIndex index(int row, int column, const UModelIndex & parent = UModelIndex()) const;
+    UModelIndex parent(const UModelIndex & index) const;
+    int rowCount(const UModelIndex & parent = UModelIndex()) const;
+    int columnCount(const UModelIndex & parent = UModelIndex()) const;
 
-    UINT8 action(const UModelIndex &index) const;
-    void setAction(const UModelIndex &index, const UINT8 action);
+    UINT8 action(const UModelIndex & index) const;
+    void setAction(const UModelIndex & index, const UINT8 action);
 
-    UINT32 base(const UModelIndex &index) const;
-    UINT32 offset(const UModelIndex &index) const;
-    void setOffset(const UModelIndex &index, const UINT32 offset);
+    UINT32 base(const UModelIndex & index) const;
+    UINT32 offset(const UModelIndex & index) const;
+    void setOffset(const UModelIndex & index, const UINT32 offset);
 
-    UINT8 type(const UModelIndex &index) const;
-    void setType(const UModelIndex &index, const UINT8 type);
+    UINT8 type(const UModelIndex & index) const;
+    void setType(const UModelIndex & index, const UINT8 type);
 
-    UINT8 subtype(const UModelIndex &index) const;
-    void setSubtype(const UModelIndex &index, const UINT8 subtype);
+    UINT8 subtype(const UModelIndex & index) const;
+    void setSubtype(const UModelIndex & index, const UINT8 subtype);
 
-    UString name(const UModelIndex &index) const;
-    void setName(const UModelIndex &index, const UString &name);
+    UString name(const UModelIndex & index) const;
+    void setName(const UModelIndex & index, const UString & name);
 
-    UString text(const UModelIndex &index) const;
-    void setText(const UModelIndex &index, const UString &text);
+    UString text(const UModelIndex & index) const;
+    void setText(const UModelIndex & index, const UString & text);
 
-    UString info(const UModelIndex &index) const;
-    void setInfo(const UModelIndex &index, const UString &info);
-    void addInfo(const UModelIndex &index, const UString &info, const bool append = true);
+    UString info(const UModelIndex & index) const;
+    void setInfo(const UModelIndex & index, const UString & info);
+    void addInfo(const UModelIndex & index, const UString & info, const bool append = true);
 
-    bool fixed(const UModelIndex &index) const;
-    void setFixed(const UModelIndex &index, const bool fixed);
+    bool fixed(const UModelIndex & index) const;
+    void setFixed(const UModelIndex & index, const bool fixed);
 
-    bool compressed(const UModelIndex &index) const;
-    void setCompressed(const UModelIndex &index, const bool compressed);
+    bool compressed(const UModelIndex & index) const;
+    void setCompressed(const UModelIndex & index, const bool compressed);
 
-    UByteArray uncompressedData(const UModelIndex &index) const;
-    bool hasEmptyUncompressedData(const UModelIndex &index) const;
-    void setUncompressedData(const UModelIndex &index, const UByteArray &ucdata);
+    UByteArray uncompressedData(const UModelIndex & index) const;
+    bool hasEmptyUncompressedData(const UModelIndex & index) const;
+    void setUncompressedData(const UModelIndex & index, const UByteArray & ucdata);
 
-    UINT8 marking(const UModelIndex &index) const;
-    void setMarking(const UModelIndex &index, const UINT8 marking);
+    UINT8 marking(const UModelIndex & index) const;
+    void setMarking(const UModelIndex & index, const UINT8 marking);
 
-    UByteArray full(const UModelIndex& index) const;
-    UINT32 fullSize(const UModelIndex& index) const;
+    UByteArray full(const UModelIndex & index) const;
+    UINT32 fullSize(const UModelIndex & index) const;
 
-    UByteArray header(const UModelIndex &index) const;
-    bool hasEmptyHeader(const UModelIndex &index) const;
-    UINT32 headerSize(const UModelIndex& index) const;
+    UByteArray header(const UModelIndex & index) const;
+    bool hasEmptyHeader(const UModelIndex & index) const;
+    UINT32 headerSize(const UModelIndex & index) const;
 
-    UByteArray body(const UModelIndex &index) const;
-    bool hasEmptyBody(const UModelIndex &index) const;
-    UINT32 bodySize(const UModelIndex& index) const;
+    UByteArray body(const UModelIndex & index) const;
+    bool hasEmptyBody(const UModelIndex & index) const;
+    UINT32 bodySize(const UModelIndex & index) const;
 
-    UByteArray tail(const UModelIndex &index) const;
-    bool hasEmptyTail(const UModelIndex &index) const;
-    UINT32 tailSize(const UModelIndex& index) const;
+    UByteArray tail(const UModelIndex & index) const;
+    bool hasEmptyTail(const UModelIndex & index) const;
+    UINT32 tailSize(const UModelIndex & index) const;
 
-    UByteArray parsingData(const UModelIndex &index) const;
-    bool hasEmptyParsingData(const UModelIndex &index) const;
-    void setParsingData(const UModelIndex &index, const UByteArray &pdata);
+    UByteArray parsingData(const UModelIndex & index) const;
+    bool hasEmptyParsingData(const UModelIndex & index) const;
+    void setParsingData(const UModelIndex & index, const UByteArray & pdata);
     // Copies the parsing data of an item into value, false when it holds less than a whole value
-    template <typename T>
-    bool parsingData(const UModelIndex &index, T &value) const {
+    template <typename T> bool parsingData(const UModelIndex & index, T & value) const
+    {
         const UByteArray data = parsingData(index);
         return ByteReader(data).read(0, value);
     }
 
-    UByteArray alignmentBytes(const UModelIndex &index) const;
-    bool hasEmptyAlignmentBytes(const UModelIndex &index) const;
-    void setAlignmentBytes(const UModelIndex &index, const UByteArray &abytes);
+    UByteArray alignmentBytes(const UModelIndex & index) const;
+    bool hasEmptyAlignmentBytes(const UModelIndex & index) const;
+    void setAlignmentBytes(const UModelIndex & index, const UByteArray & abytes);
 
-    UModelIndex addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype,
-        const UString & name, const UString & text, const UString & info,
-        const UByteArray & header, const UByteArray & body, const UByteArray & tail,
-        const ItemFixedState fixed,
-        const UModelIndex & parent = UModelIndex(), const UINT8 mode = CREATE_MODE_APPEND);
+    UModelIndex addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
+                        const UString & text, const UString & info, const UByteArray & header,
+                        const UByteArray & body, const UByteArray & tail, const ItemFixedState fixed,
+                        const UModelIndex & parent = UModelIndex(), const UINT8 mode = CREATE_MODE_APPEND);
 
     // While set, items appended to the parent of this item are inserted right before it instead,
     // so an area can be parsed into the gap before an item that is already in the tree
     void setInsertionPoint(const UModelIndex & before)
-        { insertionPoint = before.isValid() ? static_cast<TreeItem*>(before.internalPointer()) : NULL; }
+    {
+        insertionPoint = before.isValid() ? static_cast<TreeItem*>(before.internalPointer()) : NULL;
+    }
 
     UModelIndex findParentOfType(const UModelIndex & index, UINT8 type) const;
     UModelIndex findLastParentOfType(const UModelIndex & index, UINT8 type) const;
-    UModelIndex findByBase(const UINT32 base, const UModelIndex& parent = UModelIndex()) const;
+    UModelIndex findByBase(const UINT32 base, const UModelIndex & parent = UModelIndex()) const;
 
     UModelIndex updatedIndex(const UModelIndex* oldIndex) const;
 };
@@ -246,9 +255,18 @@ public:
 #if defined(QT_CORE_LIB)
 // Nothing required here
 #else
-inline UModelIndex UModelIndex::parent() const { return m ? m->parent(*this) : UModelIndex(); }
-inline UModelIndex UModelIndex::child(int row, int column) const { return m ? m->index(row, column, *this) : UModelIndex(); }
-inline UString UModelIndex::data(int role) const { return m ? m->data(*this, role) : UString(); }
+inline UModelIndex UModelIndex::parent() const
+{
+    return m ? m->parent(*this) : UModelIndex();
+}
+inline UModelIndex UModelIndex::child(int row, int column) const
+{
+    return m ? m->index(row, column, *this) : UModelIndex();
+}
+inline UString UModelIndex::data(int role) const
+{
+    return m ? m->data(*this, role) : UString();
+}
 #endif
 
 #endif // TREEMODEL_H

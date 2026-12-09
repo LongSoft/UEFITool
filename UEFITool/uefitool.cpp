@@ -28,12 +28,11 @@
 class DockProxyStyle : public QProxyStyle {
 public:
     using QProxyStyle::QProxyStyle;
-    void drawPrimitive(PrimitiveElement element, const QStyleOption* option,
-        QPainter* painter, const QWidget* widget) const override
+    void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
+                       const QWidget* widget) const override
     {
-        if (widget && (element == QStyle::PE_IndicatorDockWidgetResizeHandle
-            || element == QStyle::PE_FrameDockWidget))
-        {
+        if (widget
+            && (element == QStyle::PE_IndicatorDockWidgetResizeHandle || element == QStyle::PE_FrameDockWidget)) {
             // "drawing" invisible elements
             return;
         }
@@ -41,11 +40,11 @@ public:
     }
 };
 
-UEFITool::UEFITool(QWidget *parent) :
-QMainWindow(parent),
-ui(new Ui::UEFITool),
-version(tr(PROGRAM_VERSION)),
-markingEnabled(true)
+UEFITool::UEFITool(QWidget* parent)
+    : QMainWindow(parent),
+      ui(new Ui::UEFITool),
+      version(tr(PROGRAM_VERSION)),
+      markingEnabled(true)
 {
     clipboard = QApplication::clipboard();
 
@@ -109,7 +108,8 @@ markingEnabled(true)
     connect(ui->actionCopyItemName, SIGNAL(triggered()), this, SLOT(copyItemName()));
     connect(ui->actionExpandItemRecursively, SIGNAL(triggered()), this, SLOT(expandItemRecursively()));
     connect(ui->actionCollapseItemRecursively, SIGNAL(triggered()), this, SLOT(collapseItemRecursively()));
-    connect(ui->actionClearRecentlyOpenedFilesList, SIGNAL(triggered()), this, SLOT(clearRecentlyOpenedFilesList()));
+    connect(ui->actionClearRecentlyOpenedFilesList, SIGNAL(triggered()), this,
+            SLOT(clearRecentlyOpenedFilesList()));
     connect(ui->actionHashCrc32, SIGNAL(triggered()), this, SLOT(hashCrc32()));
     connect(ui->actionHashSha1, SIGNAL(triggered()), this, SLOT(hashSha1()));
     connect(ui->actionHashSha256, SIGNAL(triggered()), this, SLOT(hashSha256()));
@@ -169,8 +169,10 @@ UEFITool::~UEFITool()
     delete searchDialog;
     delete goToAddressDialog;
     delete goToBaseDialog;
-    setStatusBar(nullptr);          // workaround for a bug related to the use of addDockWidget() in GUI application (or in Qt internally)
-    ui->statusBar->deleteLater();   // with QDockWidget on macOS, causing exception EXC_BAD_ACCESS right after (or somewhere in) QMainWindow destructor
+    setStatusBar(
+        nullptr); // workaround for a bug related to the use of addDockWidget() in GUI application (or in Qt internally)
+    ui->statusBar
+        ->deleteLater(); // with QDockWidget on macOS, causing exception EXC_BAD_ACCESS right after (or somewhere in) QMainWindow destructor
     delete ui;
 }
 
@@ -232,17 +234,26 @@ void UEFITool::init()
     ui->actionToggleBootGuardMarking->setChecked(markingEnabled);
 
     // Connect signals to slots
-    connect(ui->structureTreeView->selectionModel(), SIGNAL(currentChanged(const QModelIndex &, const QModelIndex &)),
-            this, SLOT(populateUi(const QModelIndex &)));
-    connect(ui->structureTreeView->selectionModel(), SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
-            this, SLOT(populateUi(const QItemSelection &)));
-    connect(ui->parserMessagesListWidget,  SIGNAL(itemDoubleClicked(QListWidgetItem*)), this, SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->parserMessagesListWidget,  SIGNAL(itemEntered(QListWidgetItem*)),       this, SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->finderMessagesListWidget,  SIGNAL(itemDoubleClicked(QListWidgetItem*)), this, SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->finderMessagesListWidget,  SIGNAL(itemEntered(QListWidgetItem*)),       this, SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->builderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this, SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)),       this, SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->fitTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this, SLOT(scrollTreeView(QTableWidgetItem*)));
+    connect(ui->structureTreeView->selectionModel(),
+            SIGNAL(currentChanged(const QModelIndex &, const QModelIndex &)), this,
+            SLOT(populateUi(const QModelIndex &)));
+    connect(ui->structureTreeView->selectionModel(),
+            SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)), this,
+            SLOT(populateUi(const QItemSelection &)));
+    connect(ui->parserMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
+            SLOT(scrollTreeView(QListWidgetItem*)));
+    connect(ui->parserMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
+            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->finderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
+            SLOT(scrollTreeView(QListWidgetItem*)));
+    connect(ui->finderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
+            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->builderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
+            SLOT(scrollTreeView(QListWidgetItem*)));
+    connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
+            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->fitTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
+            SLOT(scrollTreeView(QTableWidgetItem*)));
 
     // Allow enter/return pressing to scroll tree view
     ui->parserMessagesListWidget->installEventFilter(this);
@@ -253,7 +264,8 @@ void UEFITool::init()
 #if QT_VERSION_MAJOR >= 6
 #if QT_VERSION_MINOR < 5
 #if defined Q_OS_WIN
-    QSettings settings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", QSettings::NativeFormat);
+    QSettings settings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                       QSettings::NativeFormat);
     if (settings.value("AppsUseLightTheme", 1).toInt() == 0) {
         model->setMarkingDarkMode(true);
         QApplication::setStyle(QStyleFactory::create("Fusion"));
@@ -261,17 +273,18 @@ void UEFITool::init()
     }
 #else
     const QPalette palette = QApplication::palette();
-    const QColor& color = palette.color(QPalette::Active, QPalette::Base);
+    const QColor & color = palette.color(QPalette::Active, QPalette::Base);
     if (color.lightness() < 127) { // TreeView has dark background
         model->setMarkingDarkMode(true);
     }
 #endif // defined Q_OS_WIN
-#else // QT_VERSION_MINOR >= 5
+#else  // QT_VERSION_MINOR >= 5
     // Qt 6.5.0 added proper support for dark UI mode, including detection and notification on mode change
     // It also supposed to work in all OSes, but still requires changing the default style on Windows from Vista to Fusion
     auto styleHints = QGuiApplication::styleHints();
     model->setMarkingDarkMode(styleHints->colorScheme() == Qt::ColorScheme::Dark);
-    connect(styleHints, SIGNAL(colorSchemeChanged(Qt::ColorScheme)), this, SLOT(updateUiForNewColorScheme(Qt::ColorScheme)));
+    connect(styleHints, SIGNAL(colorSchemeChanged(Qt::ColorScheme)), this,
+            SLOT(updateUiForNewColorScheme(Qt::ColorScheme)));
 
 #if defined Q_OS_WIN
     QApplication::setStyle(QStyleFactory::create("Fusion"));
@@ -289,11 +302,11 @@ void UEFITool::updateUiForNewColorScheme(Qt::ColorScheme scheme)
 
     QModelIndex current = ui->structureTreeView->selectionModel()->currentIndex();
     selectedHexView.setBackground(0, model->headerSize(current),
-        model->markingDarkMode() ? Qt::darkGreen : Qt::green);
+                                  model->markingDarkMode() ? Qt::darkGreen : Qt::green);
 }
 #endif
 
-void UEFITool::updateRecentFilesMenu(const QString& fileName)
+void UEFITool::updateRecentFilesMenu(const QString & fileName)
 {
     // Update list
     if (!fileName.isEmpty()) {
@@ -319,7 +332,7 @@ void UEFITool::updateRecentFilesMenu(const QString& fileName)
         ui->actionClearRecentlyOpenedFilesList->setEnabled(true);
 
         // Insert new actions before "Clear recently opened files list"
-        for (const QString& path : recentFiles) {
+        for (const QString & path : recentFiles) {
             // A menu shows a single & as the underlined access key that follows it, so a path shows its & doubled
             QString text = QDir::toNativeSeparators(path);
             QAction* action = new QAction(text.replace(QChar('&'), QString("&&")), this);
@@ -342,7 +355,7 @@ void UEFITool::updateRecentFilesMenu(const QString& fileName)
     }
 }
 
-void UEFITool::populateUi(const QItemSelection &selected)
+void UEFITool::populateUi(const QItemSelection & selected)
 {
     if (selected.isEmpty()) {
         return;
@@ -351,7 +364,7 @@ void UEFITool::populateUi(const QItemSelection &selected)
     populateUi(selected.indexes().at(0));
 }
 
-void UEFITool::populateUi(const QModelIndex &current)
+void UEFITool::populateUi(const QModelIndex & current)
 {
     // Check sanity
     if (!current.isValid()) {
@@ -375,8 +388,8 @@ void UEFITool::populateUi(const QModelIndex &current)
     // Enable menus
     ui->menuCapsuleActions->setEnabled(type == Types::Capsule);
     ui->menuImageActions->setEnabled(type == Types::Image);
-    ui->menuRegionActions->setEnabled(type == Types::Region || type == Types::DirectoryRegion
-                                      || type == Types::PspFile);
+    ui->menuRegionActions->setEnabled(
+        type == Types::Region || type == Types::DirectoryRegion || type == Types::PspFile);
     ui->menuPaddingActions->setEnabled(type == Types::Padding);
     ui->menuVolumeActions->setEnabled(type == Types::Volume);
     ui->menuFileActions->setEnabled(type == Types::File);
@@ -417,8 +430,7 @@ void UEFITool::populateUi(const QModelIndex &current)
                                      || type == Types::CmdbStore
                                      || type == Types::FptStore
                                      || type == Types::BpdtStore
-                                     || type == Types::CpdStore
-                                     );
+                                     || type == Types::CpdStore);
 
     bool empty = model->hasEmptyHeader(current) && model->hasEmptyBody(current) && model->hasEmptyTail(current);
     ui->menuHashActions->setDisabled(empty);
@@ -491,7 +503,8 @@ void UEFITool::search()
     searchDialog->ui->textScopeFullRadioButton->setChecked(mode == SEARCH_MODE_ALL);
     searchDialog->ui->textScopeInfoRadioButton->setChecked(mode == SEARCH_MODE_INFO);
     searchDialog->ui->textUnicodeCheckBox->setChecked(settings.value("searchDialog/textUnicode", true).toBool());
-    searchDialog->ui->textCaseSensitiveCheckBox->setChecked(settings.value("searchDialog/textCaseSensitive", false).toBool());
+    searchDialog->ui->textCaseSensitiveCheckBox->setChecked(
+        settings.value("searchDialog/textCaseSensitive", false).toBool());
 
     if (searchDialog->exec() != QDialog::Accepted)
         return;
@@ -571,7 +584,7 @@ void UEFITool::search()
         else
             mode = SEARCH_MODE_ALL;
         ffsFinder->findTextPattern(pattern, mode, searchDialog->ui->textUnicodeCheckBox->isChecked(),
-                                   (Qt::CaseSensitivity) searchDialog->ui->textCaseSensitiveCheckBox->isChecked());
+                                   (Qt::CaseSensitivity)searchDialog->ui->textCaseSensitiveCheckBox->isChecked());
         showFinderMessages();
     }
 }
@@ -617,7 +630,8 @@ void UEFITool::goToBase()
     QModelIndex index = model->findByBase(offset);
     if (index.isValid()) {
         ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        ui->structureTreeView->selectionModel()->select(
+            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
     }
 }
 
@@ -642,7 +656,8 @@ void UEFITool::goToAddress()
     else {
         for (int i = 0; i < indexesAddressDiffs.size(); i++) {
             index = indexesAddressDiffs.at(i).first;
-            goToAddressDialog->ui->bankComboBox->addItem(model->name(model->parent(index)) + " / " + model->name(index));
+            goToAddressDialog->ui->bankComboBox->addItem(
+                model->name(model->parent(index)) + " / " + model->name(index));
         }
         goToAddressDialog->ui->bankLabel->setVisible(true);
         goToAddressDialog->ui->bankComboBox->setVisible(true);
@@ -651,19 +666,23 @@ void UEFITool::goToAddress()
 
         int selected = goToAddressDialog->ui->bankComboBox->currentIndex();
         address = (UINT32)goToAddressDialog->ui->hexSpinBox->value();
-        index = model->findByBase((UINT32)(address - indexesAddressDiffs.at(selected).second), indexesAddressDiffs.at(selected).first);
+        index = model->findByBase((UINT32)(address - indexesAddressDiffs.at(selected).second),
+                                  indexesAddressDiffs.at(selected).first);
     }
 
     if (index.isValid()) {
         ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        ui->structureTreeView->selectionModel()->select(
+            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
     }
 }
 
 void UEFITool::goToData()
 {
     QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid() || model->type(index) != Types::NvarEntry || model->subtype(index) != Subtypes::LinkNvarEntry)
+    if (!index.isValid()
+        || model->type(index) != Types::NvarEntry
+        || model->subtype(index) != Subtypes::LinkNvarEntry)
         return;
 
     // Get parent
@@ -677,7 +696,8 @@ void UEFITool::goToData()
         UINT32 offset = model->offset(index);
         if (pdata.next == 0xFFFFFF) {
             ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-            ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+            ui->structureTreeView->selectionModel()->select(
+                index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
         }
 
         for (int j = i + 1; j < model->rowCount(parent); j++) {
@@ -767,41 +787,80 @@ void UEFITool::extract(const UINT8 mode)
     QString path;
     if (mode == EXTRACT_MODE_AS_IS) {
         switch (type) {
-            case Types::Capsule: path = QFileDialog::getSaveFileName(this, tr("Save capsule to file"), name + ".cap",  tr("Capsule files (*.cap *.bin);;All files (*)")); break;
-            case Types::Image:   path = QFileDialog::getSaveFileName(this, tr("Save image to file"), name + ".rom",  tr("Image files (*.rom *.bin);;All files (*)")); break;
+            case Types::Capsule:
+                path = QFileDialog::getSaveFileName(this, tr("Save capsule to file"), name + ".cap",
+                                                    tr("Capsule files (*.cap *.bin);;All files (*)"));
+                break;
+            case Types::Image:
+                path = QFileDialog::getSaveFileName(this, tr("Save image to file"), name + ".rom",
+                                                    tr("Image files (*.rom *.bin);;All files (*)"));
+                break;
             case Types::Region:
             case Types::DirectoryRegion:
-                                 path = QFileDialog::getSaveFileName(this, tr("Save region to file"), name + ".rgn",  tr("Region files (*.rgn *.bin);;All files (*)")); break;
-            case Types::Padding: path = QFileDialog::getSaveFileName(this, tr("Save padding to file"), name + ".pad",  tr("Padding files (*.pad *.bin);;All files (*)")); break;
-            case Types::Volume:  path = QFileDialog::getSaveFileName(this, tr("Save volume to file"), name + ".vol",  tr("Volume files (*.vol *.bin);;All files (*)")); break;
-            case Types::File:    path = QFileDialog::getSaveFileName(this, tr("Save FFS file to file"), name + ".ffs",  tr("FFS files (*.ffs *.bin);;All files (*)")); break;
-            case Types::Section: path = QFileDialog::getSaveFileName(this, tr("Save section to file"), name + ".sct",  tr("Section files (*.sct *.bin);;All files (*)")); break;
+                path = QFileDialog::getSaveFileName(this, tr("Save region to file"), name + ".rgn",
+                                                    tr("Region files (*.rgn *.bin);;All files (*)"));
+                break;
+            case Types::Padding:
+                path = QFileDialog::getSaveFileName(this, tr("Save padding to file"), name + ".pad",
+                                                    tr("Padding files (*.pad *.bin);;All files (*)"));
+                break;
+            case Types::Volume:
+                path = QFileDialog::getSaveFileName(this, tr("Save volume to file"), name + ".vol",
+                                                    tr("Volume files (*.vol *.bin);;All files (*)"));
+                break;
+            case Types::File:
+                path = QFileDialog::getSaveFileName(this, tr("Save FFS file to file"), name + ".ffs",
+                                                    tr("FFS files (*.ffs *.bin);;All files (*)"));
+                break;
+            case Types::Section:
+                path = QFileDialog::getSaveFileName(this, tr("Save section to file"), name + ".sct",
+                                                    tr("Section files (*.sct *.bin);;All files (*)"));
+                break;
             case Types::AcpiTable:
                 path = QFileDialog::getSaveFileName(this, tr("Save ACPI table to file"),
                                                     name + (subtype == Subtypes::AmlAcpiTable ? ".aml" : ".dat"),
                                                     tr("ACPI table files (*.aml *.dat *.bin);;All files (*)"));
                 break;
-            default:             path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin", tr("Binary files (*.bin);;All files (*)"));
+            default:
+                path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin",
+                                                    tr("Binary files (*.bin);;All files (*)"));
         }
     }
     else if (mode == EXTRACT_MODE_BODY) {
         switch (type) {
-            case Types::Capsule: path = QFileDialog::getSaveFileName(this, tr("Save capsule body to image file"), name + ".rom", tr("Image files (*.rom *.bin);;All files (*)")); break;
-            case Types::Volume:  path = QFileDialog::getSaveFileName(this, tr("Save volume body to file"), name + ".vbd", tr("Volume body files (*.vbd *.bin);;All files (*)")); break;
-            case Types::File:    path = QFileDialog::getSaveFileName(this, tr("Save FFS file body to file"), name + ".fbd", tr("FFS file body files (*.fbd *.bin);;All files (*)")); break;
+            case Types::Capsule:
+                path = QFileDialog::getSaveFileName(this, tr("Save capsule body to image file"), name + ".rom",
+                                                    tr("Image files (*.rom *.bin);;All files (*)"));
+                break;
+            case Types::Volume:
+                path = QFileDialog::getSaveFileName(this, tr("Save volume body to file"), name + ".vbd",
+                                                    tr("Volume body files (*.vbd *.bin);;All files (*)"));
+                break;
+            case Types::File:
+                path = QFileDialog::getSaveFileName(this, tr("Save FFS file body to file"), name + ".fbd",
+                                                    tr("FFS file body files (*.fbd *.bin);;All files (*)"));
+                break;
             case Types::Section:
                 if (subtype == EFI_SECTION_FIRMWARE_VOLUME_IMAGE) {
-                    path = QFileDialog::getSaveFileName(this, tr("Save section body to volume file"), name + ".vol", tr("Volume files (*.vol *.bin);;All files (*)")); break;
+                    path =
+                        QFileDialog::getSaveFileName(this, tr("Save section body to volume file"), name + ".vol",
+                                                     tr("Volume files (*.vol *.bin);;All files (*)"));
+                    break;
                 }
-                else if (subtype == EFI_SECTION_PE32
-                         || subtype == EFI_SECTION_TE
-                         || subtype == EFI_SECTION_PIC) {
-                    path = QFileDialog::getSaveFileName(this, tr("Save section body to EFI executable file"), name + ".efi", tr("EFI executable files (*.efi *.bin);;All files (*)")); break;
+                else if (subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE || subtype == EFI_SECTION_PIC) {
+                    path = QFileDialog::getSaveFileName(this, tr("Save section body to EFI executable file"),
+                                                        name + ".efi",
+                                                        tr("EFI executable files (*.efi *.bin);;All files (*)"));
+                    break;
                 }
-            default: path = QFileDialog::getSaveFileName(this, tr("Save object body to file"), name + ".bin", tr("Binary files (*.bin);;All files (*)"));
+            default:
+                path = QFileDialog::getSaveFileName(this, tr("Save object body to file"), name + ".bin",
+                                                    tr("Binary files (*.bin);;All files (*)"));
         }
     }
-    else path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin", tr("Binary files (*.bin);;All files (*)"));
+    else
+        path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin",
+                                            tr("Binary files (*.bin);;All files (*)"));
 
     if (path.trimmed().isEmpty())
         return;
@@ -809,7 +868,8 @@ void UEFITool::extract(const UINT8 mode)
     QFile outputFile;
     outputFile.setFileName(path);
     if (!outputFile.open(QFile::WriteOnly)) {
-        QMessageBox::critical(this, tr("Extraction failed"), tr("Can't open output file for rewriting"), QMessageBox::Ok);
+        QMessageBox::critical(this, tr("Extraction failed"), tr("Can't open output file for rewriting"),
+                              QMessageBox::Ok);
         return;
     }
     outputFile.resize(0);
@@ -819,38 +879,32 @@ void UEFITool::extract(const UINT8 mode)
     extractDir = QFileInfo(path).absolutePath();
 }
 
-void UEFITool::rebuild()
-{
+void UEFITool::rebuild() { }
 
-}
-
-void UEFITool::remove()
-{
-
-}
+void UEFITool::remove() { }
 
 void UEFITool::about()
 {
-    QMessageBox::about(this,
-                       tr("About UEFITool"),
-                       tr("<b>UEFITool %1.</b><br><br>"
-                          "Copyright (c) 2013-2026, Nikolaj (<b>CodeRush</b>) Schlej, Vitaly (<b>vit9696</b>) Cheptsov, <a href=https://github.com/LongSoft/UEFITool/graphs/contributors>et al</a>.<br><br>"
-                          "Program icon made by <a href=https://www.behance.net/alzhidkov>Alexander Zhidkov</a>.<br><br>"
-                          "GUI uses QHexView made by <a href=https://github.com/Dax89>Antonio Davide</a>.<br>"
-                          "Qt-less engine uses Bstrlib made by <a href=https://github.com/websnarf>Paul Hsieh</a>.<br>"
-                          "Engine uses Tiano compression code made by <a href=https://github.com/tianocore>TianoCore developers</a>.<br>"
-                          "Engine uses LZMA compression code made by <a href=https://www.7-zip.org/sdk.html>Igor Pavlov</a>.<br>"
-                          "Engine uses zlib compression code made by <a href=https://github.com/madler>Mark Adler</a>.<br>"
-                          "Engine uses LibTomCrypt hashing code made by <a href=https://github.com/libtom>LibTom developers</a>.<br>"
-                          "Engine uses KaitaiStruct runtime made by <a href=https://github.com/kaitai-io>Kaitai team</a>.<br><br>"
-                          "The program is dedicated to <b>RevoGirl</b>. Rest in peace, young genius.<br><br>"
-                          "The program and the accompanying materials are licensed and made available under the terms and conditions of the BSD-2-Clause License.<br>"
-                          "The full text of the license may be found at <a href=https://opensource.org/licenses/BSD-2-Clause>OpenSource.org</a>.<br><br>"
-                          "<b>THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN \"AS IS\" BASIS, "
-                          "WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, "
-                          "EITHER EXPRESS OR IMPLIED.</b>"
-                          "").arg(version)
-                       );
+    QMessageBox::about(
+        this, tr("About UEFITool"),
+        tr("<b>UEFITool %1.</b><br><br>"
+           "Copyright (c) 2013-2026, Nikolaj (<b>CodeRush</b>) Schlej, Vitaly (<b>vit9696</b>) Cheptsov, <a href=https://github.com/LongSoft/UEFITool/graphs/contributors>et al</a>.<br><br>"
+           "Program icon made by <a href=https://www.behance.net/alzhidkov>Alexander Zhidkov</a>.<br><br>"
+           "GUI uses QHexView made by <a href=https://github.com/Dax89>Antonio Davide</a>.<br>"
+           "Qt-less engine uses Bstrlib made by <a href=https://github.com/websnarf>Paul Hsieh</a>.<br>"
+           "Engine uses Tiano compression code made by <a href=https://github.com/tianocore>TianoCore developers</a>.<br>"
+           "Engine uses LZMA compression code made by <a href=https://www.7-zip.org/sdk.html>Igor Pavlov</a>.<br>"
+           "Engine uses zlib compression code made by <a href=https://github.com/madler>Mark Adler</a>.<br>"
+           "Engine uses LibTomCrypt hashing code made by <a href=https://github.com/libtom>LibTom developers</a>.<br>"
+           "Engine uses KaitaiStruct runtime made by <a href=https://github.com/kaitai-io>Kaitai team</a>.<br><br>"
+           "The program is dedicated to <b>RevoGirl</b>. Rest in peace, young genius.<br><br>"
+           "The program and the accompanying materials are licensed and made available under the terms and conditions of the BSD-2-Clause License.<br>"
+           "The full text of the license may be found at <a href=https://opensource.org/licenses/BSD-2-Clause>OpenSource.org</a>.<br><br>"
+           "<b>THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN \"AS IS\" BASIS, "
+           "WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, "
+           "EITHER EXPRESS OR IMPLIED.</b>"
+           "")
+            .arg(version));
 }
 
 void UEFITool::aboutQt()
@@ -863,10 +917,7 @@ void UEFITool::exit()
     QCoreApplication::exit(0);
 }
 
-void UEFITool::saveImageFile()
-{
-
-}
+void UEFITool::saveImageFile() { }
 
 void UEFITool::onDockStateChange()
 {
@@ -882,7 +933,7 @@ void UEFITool::updateDock(QDockWidget* const dock)
     if (!dock->widget() || !dock->widget()->layout())
         return;
 
-    QWidget *widget = dock->titleBarWidget();
+    QWidget* widget = dock->titleBarWidget();
     QMargins margins = dock->widget()->layout()->contentsMargins();
     int ref = margins.left();
     margins.setTop(ref);
@@ -912,11 +963,11 @@ void UEFITool::updateDock(QDockWidget* const dock)
                     layout->setContentsMargins(0, ref, 0, 0);
                     dock->widget()->layout()->setContentsMargins(ref, 0, ref, ref);
                     QPalette palette = QApplication::palette();
-                    tabBar->setTabTextColor(i, !dock->isEnabled()
-                        ? palette.color(QPalette::Disabled, QPalette::WindowText)
-                            : dock->isVisible()
-                                ? palette.color(QPalette::Active, QPalette::WindowText)
-                                    : palette.color(QPalette::Inactive, QPalette::WindowText));
+                    tabBar->setTabTextColor(
+                        i,
+                        !dock->isEnabled()      ? palette.color(QPalette::Disabled, QPalette::WindowText)
+                            : dock->isVisible() ? palette.color(QPalette::Active, QPalette::WindowText)
+                                                : palette.color(QPalette::Inactive, QPalette::WindowText));
                     return;
                 }
             }
@@ -1000,13 +1051,12 @@ void UEFITool::resetDocks()
     QSize mainSize = size();
     int totalWidth = mainSize.width();
     int leftWidth = totalWidth * 2 / 3;
-    resizeDocks({ ui->structureTreeDock, ui->infoDock },
-        { leftWidth, totalWidth - leftWidth }, Qt::Horizontal);
+    resizeDocks({ ui->structureTreeDock, ui->infoDock }, { leftWidth, totalWidth - leftWidth }, Qt::Horizontal);
 
     int totalHeight = mainSize.height();
     int topHeight = totalHeight * 4 / 5;
-    resizeDocks({ ui->structureTreeDock, ui->parserMessagesDock },
-        { topHeight, totalHeight - topHeight }, Qt::Vertical);
+    resizeDocks({ ui->structureTreeDock, ui->parserMessagesDock }, { topHeight, totalHeight - topHeight },
+                Qt::Vertical);
 
     QMargins margins = ui->structureTreeWidgetContents->layout()->contentsMargins();
 
@@ -1023,13 +1073,17 @@ void UEFITool::resetDocks()
 
 void UEFITool::openImageFile()
 {
-    QString path = QFileDialog::getOpenFileName(this, tr("Open BIOS image file"), openImageDir, tr("BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec);;All files (*)"));
+    QString path = QFileDialog::getOpenFileName(
+        this, tr("Open BIOS image file"), openImageDir,
+        tr("BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec);;All files (*)"));
     openImageFile(path);
 }
 
 void UEFITool::openImageFileInNewWindow()
 {
-    QString path = QFileDialog::getOpenFileName(this, tr("Open BIOS image file in new window"), openImageDir, tr("BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec);;All files (*)"));
+    QString path = QFileDialog::getOpenFileName(
+        this, tr("Open BIOS image file in new window"), openImageDir,
+        tr("BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec);;All files (*)"));
     if (path.trimmed().isEmpty())
         return;
     QProcess::startDetached(currentProgramPath, QStringList(path));
@@ -1062,7 +1116,8 @@ void UEFITool::openImageFile(QString path)
     inputFile.setFileName(path);
 
     if (!inputFile.open(QFile::ReadOnly)) {
-        QMessageBox::critical(this, tr("Image parsing failed"), tr("Can't open input file for reading"), QMessageBox::Ok);
+        QMessageBox::critical(this, tr("Image parsing failed"), tr("Can't open input file for reading"),
+                              QMessageBox::Ok);
         return;
     }
 
@@ -1138,7 +1193,8 @@ void UEFITool::openImageFile(QString path)
     updateRecentFilesMenu(currentPath);
 
     QModelIndex root = model->index(0, 0, QModelIndex());
-    ui->structureTreeView->selectionModel()->select(root, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+    ui->structureTreeView->selectionModel()->select(
+        root, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
 }
 
 void UEFITool::enableMessagesCopyActions(QListWidgetItem* item)
@@ -1171,12 +1227,12 @@ void UEFITool::copyAllMessages()
             text.append(ui->parserMessagesListWidget->item(i)->text()).append("\n");
         clipboard->setText(text);
     }
-    else if (contextEventWidget == ui->finderMessagesListWidget) {  // Search tab
+    else if (contextEventWidget == ui->finderMessagesListWidget) { // Search tab
         for (INT32 i = 0; i < ui->finderMessagesListWidget->count(); i++)
             text.append(ui->finderMessagesListWidget->item(i)->text()).append("\n");
         clipboard->setText(text);
     }
-    else if (contextEventWidget == ui->builderMessagesListWidget) {  // Builder tab
+    else if (contextEventWidget == ui->builderMessagesListWidget) { // Builder tab
         for (INT32 i = 0; i < ui->builderMessagesListWidget->count(); i++)
             text.append(ui->builderMessagesListWidget->item(i)->text()).append("\n");
         clipboard->setText(text);
@@ -1186,15 +1242,18 @@ void UEFITool::copyAllMessages()
 void UEFITool::clearMessages()
 {
     if (contextEventWidget == ui->parserMessagesListWidget) { // Parser tab
-        if (ffsParser) ffsParser->clearMessages();
+        if (ffsParser)
+            ffsParser->clearMessages();
         ui->parserMessagesListWidget->clear();
     }
-    else if (contextEventWidget == ui->finderMessagesListWidget) {  // Search tab
-        if (ffsFinder) ffsFinder->clearMessages();
+    else if (contextEventWidget == ui->finderMessagesListWidget) { // Search tab
+        if (ffsFinder)
+            ffsFinder->clearMessages();
         ui->finderMessagesListWidget->clear();
     }
-    else if (contextEventWidget == ui->builderMessagesListWidget) {  // Builder tab
-        if (ffsBuilder) ffsBuilder->clearMessages();
+    else if (contextEventWidget == ui->builderMessagesListWidget) { // Builder tab
+        if (ffsBuilder)
+            ffsBuilder->clearMessages();
         ui->builderMessagesListWidget->clear();
     }
 
@@ -1245,9 +1304,9 @@ void UEFITool::showParserMessages()
     if (!ffsParser)
         return;
 
-    std::vector<std::pair<QString, QModelIndex> > messages = ffsParser->getMessages();
+    std::vector<std::pair<QString, QModelIndex>> messages = ffsParser->getMessages();
 
-    for (const auto &msg : messages) {
+    for (const auto & msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
         item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
         ui->parserMessagesListWidget->addItem(item);
@@ -1264,9 +1323,9 @@ void UEFITool::showFinderMessages()
     if (!ffsParser)
         return;
 
-    std::vector<std::pair<QString, QModelIndex> > messages = ffsFinder->getMessages();
+    std::vector<std::pair<QString, QModelIndex>> messages = ffsFinder->getMessages();
 
-    for (const auto &msg : messages) {
+    for (const auto & msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
         item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
         ui->finderMessagesListWidget->addItem(item);
@@ -1283,9 +1342,9 @@ void UEFITool::showBuilderMessages()
     if (!ffsBuilder)
         return;
 
-    std::vector<std::pair<QString, QModelIndex> > messages = ffsBuilder->getMessages();
+    std::vector<std::pair<QString, QModelIndex>> messages = ffsBuilder->getMessages();
 
-    for (const auto &msg : messages) {
+    for (const auto & msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
         item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
         ui->builderMessagesListWidget->addItem(item);
@@ -1302,11 +1361,13 @@ void UEFITool::scrollTreeView(QListWidgetItem* item)
         return;
 
     QByteArray second = item->data(Qt::UserRole).toByteArray();
-    QModelIndex index = second.isEmpty() ? QModelIndex()
+    QModelIndex index = second.isEmpty()
+        ? QModelIndex()
         : model->updatedIndex(reinterpret_cast<const QModelIndex*>(second.constData()));
     if (index.isValid()) {
         ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        ui->structureTreeView->selectionModel()->select(
+            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
     }
 }
 
@@ -1316,11 +1377,13 @@ void UEFITool::scrollTreeView(QTableWidgetItem* item)
         return;
 
     QByteArray second = item->data(Qt::UserRole).toByteArray();
-    QModelIndex index = second.isEmpty() ? QModelIndex()
+    QModelIndex index = second.isEmpty()
+        ? QModelIndex()
         : model->updatedIndex(reinterpret_cast<const QModelIndex*>(second.constData()));
     if (index.isValid()) {
         ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        ui->structureTreeView->selectionModel()->select(
+            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
     }
 }
 
@@ -1330,7 +1393,8 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         return;
 
     QPoint gp = event->globalPos();
-    for (QListWidget* list : { ui->parserMessagesListWidget, ui->finderMessagesListWidget, ui->builderMessagesListWidget}) {
+    for (QListWidget* list :
+         { ui->parserMessagesListWidget, ui->finderMessagesListWidget, ui->builderMessagesListWidget }) {
         // The checks involving underMouse do not work well enough on macOS, and result in right-click sometimes
         // not showing any context menu at all. Most likely it is a bug in Qt, which does not affect other systems.
         // For this reason we reimplement this manually.
@@ -1367,16 +1431,15 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
 
     QMenu* menu = nullptr;
     switch (model->type(index)) {
-        case Types::Capsule:        menu = ui->menuCapsuleActions;                         break;
-        case Types::Image:          menu = ui->menuImageActions;                           break;
+        case Types::Capsule:                   menu = ui->menuCapsuleActions; break;
+        case Types::Image:                     menu = ui->menuImageActions; break;
         case Types::Region:
         case Types::DirectoryRegion:
-        case Types::PspFile:
-                                    menu = ui->menuRegionActions;                          break;
-        case Types::Padding:        menu = ui->menuPaddingActions;                         break;
-        case Types::Volume:         menu = ui->menuVolumeActions;                          break;
-        case Types::File:           menu = ui->menuFileActions;                            break;
-        case Types::Section:        menu = ui->menuSectionActions;                         break;
+        case Types::PspFile:                   menu = ui->menuRegionActions; break;
+        case Types::Padding:                   menu = ui->menuPaddingActions; break;
+        case Types::Volume:                    menu = ui->menuVolumeActions; break;
+        case Types::File:                      menu = ui->menuFileActions; break;
+        case Types::Section:                   menu = ui->menuSectionActions; break;
         case Types::VssStore:
         case Types::Vss2Store:
         case Types::FdcStore:
@@ -1390,17 +1453,17 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         case Types::CmdbStore:
         case Types::FptStore:
         case Types::CpdStore:
-        case Types::BpdtStore:      menu = ui->menuStoreActions;                           break;
-        case Types::FreeSpace:      break; // No menu needed for FreeSpace item
-        default:                    menu = ui->menuEntryActions;                           break;
+        case Types::BpdtStore:                 menu = ui->menuStoreActions; break;
+        case Types::FreeSpace:                 break; // No menu needed for FreeSpace item
+        default:                               menu = ui->menuEntryActions; break;
     }
 
     if (menu) {
         QList<QAction*> actions = menu->actions();
-        QAction *separator = new QAction(nullptr);
+        QAction* separator = new QAction(nullptr);
         separator->setSeparator(true);
-        QMenu::exec(
-            actions << separator << ui->actionExpandItemRecursively << ui->actionCollapseItemRecursively, gp);
+        QMenu::exec(actions << separator << ui->actionExpandItemRecursively << ui->actionCollapseItemRecursively,
+                    gp);
         delete separator;
     }
 }
@@ -1411,7 +1474,9 @@ void UEFITool::readWindowSettings()
 {
     QSettings settings(this);
     restoreGeometry(settings.value("mainWindow/geometry").toByteArray());
-    if (false == restoreState(settings.value("mainWindow/windowState").toByteArray(), 1)) { // Manually update the state version to 1
+    if (false
+        == restoreState(settings.value("mainWindow/windowState").toByteArray(),
+                        1)) { // Manually update the state version to 1
         // We need to reset the UI for state version transition here to prevent a possible crash
         resetDocks();
     }
@@ -1420,10 +1485,14 @@ void UEFITool::readWindowSettings()
 void UEFITool::readSettings()
 {
     QSettings settings(this);
-    ui->structureTreeView->setColumnWidth(0, settings.value("tree/columnWidth0", ui->structureTreeView->columnWidth(0)).toInt());
-    ui->structureTreeView->setColumnWidth(1, settings.value("tree/columnWidth1", ui->structureTreeView->columnWidth(1)).toInt());
-    ui->structureTreeView->setColumnWidth(2, settings.value("tree/columnWidth2", ui->structureTreeView->columnWidth(2)).toInt());
-    ui->structureTreeView->setColumnWidth(3, settings.value("tree/columnWidth3", ui->structureTreeView->columnWidth(3)).toInt());
+    ui->structureTreeView->setColumnWidth(
+        0, settings.value("tree/columnWidth0", ui->structureTreeView->columnWidth(0)).toInt());
+    ui->structureTreeView->setColumnWidth(
+        1, settings.value("tree/columnWidth1", ui->structureTreeView->columnWidth(1)).toInt());
+    ui->structureTreeView->setColumnWidth(
+        2, settings.value("tree/columnWidth2", ui->structureTreeView->columnWidth(2)).toInt());
+    ui->structureTreeView->setColumnWidth(
+        3, settings.value("tree/columnWidth3", ui->structureTreeView->columnWidth(3)).toInt());
     markingEnabled = settings.value("tree/markingEnabled", true).toBool();
     ui->actionToggleBootGuardMarking->setChecked(markingEnabled);
     ui->actionLockDocks->setChecked(settings.value("mainWindow/docksLocked", false).toBool());
@@ -1479,7 +1548,7 @@ void UEFITool::writeSettings()
 
 void UEFITool::showFitTable()
 {
-    std::vector<std::pair<std::vector<UString>, UModelIndex> > fitTable = ffsParser->getFitTable();
+    std::vector<std::pair<std::vector<UString>, UModelIndex>> fitTable = ffsParser->getFitTable();
     if (fitTable.empty()) {
         // Disable FIT tab
         enableDock(ui->fitDock, false);
@@ -1493,7 +1562,13 @@ void UEFITool::showFitTable()
     ui->fitTableWidget->clear();
     ui->fitTableWidget->setRowCount((int)fitTable.size());
     ui->fitTableWidget->setColumnCount(6);
-    ui->fitTableWidget->setHorizontalHeaderLabels(QStringList() << tr("Address") << tr("Size") << tr("Version") << tr("Checksum") << tr("Type") << tr("Information"));
+    ui->fitTableWidget->setHorizontalHeaderLabels(QStringList()
+                                                  << tr("Address")
+                                                  << tr("Size")
+                                                  << tr("Version")
+                                                  << tr("Checksum")
+                                                  << tr("Type")
+                                                  << tr("Information"));
     ui->fitTableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->fitTableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->fitTableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -1503,8 +1578,9 @@ void UEFITool::showFitTable()
     for (size_t i = 0; i < fitTable.size(); i++) {
         for (UINT8 j = 0; j < 6; j++) {
             QTableWidgetItem* item = new QTableWidgetItem(fitTable[i].first[j]);
-            item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&fitTable[i].second),
-                                                   sizeof(fitTable[i].second)));
+            item->setData(
+                Qt::UserRole,
+                QByteArray(reinterpret_cast<const char*>(&fitTable[i].second), sizeof(fitTable[i].second)));
             ui->fitTableWidget->setItem((int)i, j, item);
         }
     }
@@ -1530,10 +1606,16 @@ void UEFITool::showSecurityInfo()
 
 void UEFITool::loadGuidDatabase()
 {
-    QString path = QFileDialog::getOpenFileName(this, tr("Select GUID database file to load"), openGuidDatabaseDir, tr("Comma-separated values files (*.csv);;All files (*)"));
+    QString path = QFileDialog::getOpenFileName(this, tr("Select GUID database file to load"), openGuidDatabaseDir,
+                                                tr("Comma-separated values files (*.csv);;All files (*)"));
     if (!path.isEmpty()) {
         initGuidDatabase(path);
-        if (!currentPath.isEmpty() && QMessageBox::Yes == QMessageBox::information(this, tr("New GUID database loaded"), tr("Apply new GUID database on the opened file?\nUnsaved changes and tree position will be lost."), QMessageBox::Yes, QMessageBox::No))
+        if (!currentPath.isEmpty()
+            && QMessageBox::Yes
+                == QMessageBox::information(
+                    this, tr("New GUID database loaded"),
+                    tr("Apply new GUID database on the opened file?\nUnsaved changes and tree position will be lost."),
+                    QMessageBox::Yes, QMessageBox::No))
             openImageFile(currentPath);
         openGuidDatabaseDir = QFileInfo(path).absolutePath();
     }
@@ -1542,14 +1624,24 @@ void UEFITool::loadGuidDatabase()
 void UEFITool::unloadGuidDatabase()
 {
     initGuidDatabase();
-    if (!currentPath.isEmpty() && QMessageBox::Yes == QMessageBox::information(this, tr("GUID database unloaded"), tr("Apply changes on the opened file?\nUnsaved changes and tree position will be lost."), QMessageBox::Yes, QMessageBox::No))
+    if (!currentPath.isEmpty()
+        && QMessageBox::Yes
+            == QMessageBox::information(
+                this, tr("GUID database unloaded"),
+                tr("Apply changes on the opened file?\nUnsaved changes and tree position will be lost."),
+                QMessageBox::Yes, QMessageBox::No))
         openImageFile(currentPath);
 }
 
 void UEFITool::loadDefaultGuidDatabase()
 {
     initGuidDatabase(":/guids.csv");
-    if (!currentPath.isEmpty() && QMessageBox::Yes == QMessageBox::information(this, tr("Default GUID database loaded"), tr("Apply default GUID database on the opened file?\nUnsaved changes and tree position will be lost."), QMessageBox::Yes, QMessageBox::No))
+    if (!currentPath.isEmpty()
+        && QMessageBox::Yes
+            == QMessageBox::information(
+                this, tr("Default GUID database loaded"),
+                tr("Apply default GUID database on the opened file?\nUnsaved changes and tree position will be lost."),
+                QMessageBox::Yes, QMessageBox::No))
         openImageFile(currentPath);
 }
 
@@ -1557,7 +1649,9 @@ void UEFITool::exportDiscoveredGuids()
 {
     GuidDatabase db = guidDatabaseFromTreeRecursive(model, model->index(0, 0));
     if (!db.empty()) {
-        QString path = QFileDialog::getSaveFileName(this, tr("Save parsed GUIDs to database"), currentPath + ".guids.csv", tr("Comma-separated values files (*.csv);;All files (*)"));
+        QString path =
+            QFileDialog::getSaveFileName(this, tr("Save parsed GUIDs to database"), currentPath + ".guids.csv",
+                                         tr("Comma-separated values files (*.csv);;All files (*)"));
         if (!path.isEmpty())
             guidDatabaseExportToFile(path, db);
     }
@@ -1621,7 +1715,8 @@ void UEFITool::exportDiscoveredKeys()
 
 void UEFITool::generateReport()
 {
-    QString path = QFileDialog::getSaveFileName(this, tr("Save report to text file"), currentPath + ".report.txt", tr("Text files (*.txt);;All files (*)"));
+    QString path = QFileDialog::getSaveFileName(this, tr("Save report to text file"), currentPath + ".report.txt",
+                                                tr("Text files (*.txt);;All files (*)"));
     if (!path.isEmpty()) {
         std::vector<QString> report = ffsReport->generate();
         if (report.size()) {
@@ -1905,8 +2000,8 @@ void UEFITool::hashUncompressedSm3()
 
 void UEFITool::doCrc32(QByteArray data)
 {
-    uint32_t crc = (uint32_t)crc32(0, reinterpret_cast<const uint8_t*>(data.constData()),
-                                   (unsigned int)data.size());
+    uint32_t crc =
+        (uint32_t)crc32(0, reinterpret_cast<const uint8_t*>(data.constData()), (unsigned int)data.size());
     QString value = usprintf("%08X", crc);
 
     clipboard->clear();
@@ -1916,7 +2011,7 @@ void UEFITool::doCrc32(QByteArray data)
 
 void UEFITool::doSha1(QByteArray data)
 {
-    UINT8 digest[SHA1_HASH_SIZE] = {};
+    UINT8 digest[SHA1_HASH_SIZE] = { };
     QString value;
 
     // SHA1
@@ -1932,7 +2027,7 @@ void UEFITool::doSha1(QByteArray data)
 
 void UEFITool::doSha256(QByteArray data)
 {
-    UINT8 digest[SHA256_HASH_SIZE] = {};
+    UINT8 digest[SHA256_HASH_SIZE] = { };
     QString value;
 
     // SHA2-256
@@ -1948,7 +2043,7 @@ void UEFITool::doSha256(QByteArray data)
 
 void UEFITool::doSha384(QByteArray data)
 {
-    UINT8 digest[SHA384_HASH_SIZE] = {};
+    UINT8 digest[SHA384_HASH_SIZE] = { };
     QString value;
 
     // SHA2-384
@@ -1964,7 +2059,7 @@ void UEFITool::doSha384(QByteArray data)
 
 void UEFITool::doSha512(QByteArray data)
 {
-    UINT8 digest[SHA512_HASH_SIZE] = {};
+    UINT8 digest[SHA512_HASH_SIZE] = { };
     QString value;
 
     // SHA2-512
@@ -1980,7 +2075,7 @@ void UEFITool::doSha512(QByteArray data)
 
 void UEFITool::doSm3(QByteArray data)
 {
-    UINT8 digest[SM3_HASH_SIZE] = {};
+    UINT8 digest[SM3_HASH_SIZE] = { };
     QString value;
 
     // SM3

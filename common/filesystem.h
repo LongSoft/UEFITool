@@ -17,11 +17,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ustring.h"
 #include "ubytearray.h"
 
-bool isExistOnFs(const UString& path);
-bool makeDirectory(const UString& dir);
-bool changeDirectory(const UString& dir);
-bool removeDirectory(const UString& dir);
-bool readFileIntoBuffer(const UString& inPath, UByteArray& buf);
-UString getAbsPath(const UString& path);
+bool isExistOnFs(const UString & path);
+bool makeDirectory(const UString & dir);
+bool changeDirectory(const UString & dir);
+bool removeDirectory(const UString & dir);
+bool readFileIntoBuffer(const UString & inPath, UByteArray & buf);
+UString getAbsPath(const UString & path);
 
 #endif

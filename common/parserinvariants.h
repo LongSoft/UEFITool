@@ -36,10 +36,9 @@ struct InvariantViolation {
     UString text;
 };
 
-class ParserInvariants
-{
+class ParserInvariants {
 public:
-    explicit ParserInvariants(const TreeModel* treeModel) : model(treeModel) {}
+    explicit ParserInvariants(const TreeModel* treeModel) : model(treeModel) { }
 
     // Verifies the tree built from image, returns violations in tree order
     std::vector<InvariantViolation> verify(const UByteArray & image);

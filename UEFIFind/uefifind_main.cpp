@@ -41,7 +41,7 @@ void print_usage()
 }
 // clang-format on
 
-int main(int argc, char *argv[])
+int main(int argc, char* argv[])
 {
     UEFIFind w;
     USTATUS result;
@@ -144,11 +144,11 @@ int main(int argc, char *argv[])
             std::vector<UString> list;
             std::string::size_type prev = 0, curr = 0;
             while ((curr = line.find(' ', curr)) != std::string::npos) {
-                std::string substring( line.substr(prev, curr-prev) );
+                std::string substring(line.substr(prev, curr - prev));
                 list.push_back(UString(substring.c_str()));
                 prev = ++curr;
             }
-            list.push_back(UString(line.substr(prev, curr-prev).c_str()));
+            list.push_back(UString(line.substr(prev, curr - prev).c_str()));
 
             if (list.size() < 3) {
                 std::cout << line << std::endl << "skipped, too few arguments" << std::endl << std::endl;

@@ -28,21 +28,25 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 class FfsParser;
 
 #ifdef U_ENABLE_FIT_PARSING_SUPPORT
-class FitParser
-{
+class FitParser {
 public:
     // Default constructor and destructor
-    FitParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser),
-        bgAcmFound(false), bgKeyManifestFound(false), bgBootPolicyFound(false) {}
-    ~FitParser() {}
+    FitParser(TreeModel* treeModel, FfsParser* parser)
+        : model(treeModel),
+          ffsParser(parser),
+          bgAcmFound(false),
+          bgKeyManifestFound(false),
+          bgBootPolicyFound(false)
+    { }
+    ~FitParser() { }
 
     // Returns messages
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return messagesVector; }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
     // Clears messages
     void clearMessages() { messagesVector.clear(); }
 
     // Obtain parsed FIT table
-    std::vector<std::pair<std::vector<UString>, UModelIndex> > getFitTable() const { return fitTable; }
+    std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const { return fitTable; }
 
     // Obtain security info
     UString getSecurityInfo() const { return securityInfo; }
@@ -54,11 +58,11 @@ public:
     USTATUS parseFit(const UModelIndex & index);
 
 private:
-    TreeModel *model;
-    FfsParser *ffsParser;
-    std::vector<std::pair<UString, UModelIndex> > messagesVector;
+    TreeModel* model;
+    FfsParser* ffsParser;
+    std::vector<std::pair<UString, UModelIndex>> messagesVector;
 
-    std::vector<std::pair<std::vector<UString>, UModelIndex> > fitTable;
+    std::vector<std::pair<std::vector<UString>, UModelIndex>> fitTable;
     bool bgAcmFound;
     bool bgKeyManifestFound;
     bool bgBootPolicyFound;
@@ -69,15 +73,20 @@ private:
     UString securityInfo;
     std::vector<std::pair<UString, UByteArray>> publicKeys;
 
-    void msg(const UString message, const UModelIndex index = UModelIndex()) {
+    void msg(const UString message, const UModelIndex index = UModelIndex())
+    {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     }
 
     void findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset);
-    USTATUS parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
-    USTATUS parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
-    USTATUS parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
-    USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
+    USTATUS parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset,
+                                   const UModelIndex & parent, UString & info, UINT32 & realSize);
+    USTATUS parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent,
+                             UString & info, UINT32 & realSize);
+    USTATUS parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
+                                              const UModelIndex & parent, UString & info, UINT32 & realSize);
+    USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
+                                             const UModelIndex & parent, UString & info, UINT32 & realSize);
     void checkManifestSignature(const UString & manifest, const UByteArray & signedData, const UINT16 scheme,
                                 const UINT16 hashAlgorithm, const std::string & modulus, const UINT32 exponent,
                                 const std::string & signature, const UModelIndex & index, UString & info);
@@ -87,21 +96,30 @@ private:
                             UByteArray & keyHashSha256, UByteArray & keyHashSha384, UByteArray & keyHashSm3);
     void addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index, UString & info);
 };
-#else // U_ENABLE_FIT_PARSING_SUPPORT
-class FitParser
-{
+#else  // U_ENABLE_FIT_PARSING_SUPPORT
+class FitParser {
 public:
     // Default constructor and destructor
-    FitParser(TreeModel* treeModel, FfsParser* parser) { U_UNUSED_PARAMETER(treeModel); U_UNUSED_PARAMETER(parser); }
-    ~FitParser() {}
+    FitParser(TreeModel* treeModel, FfsParser* parser)
+    {
+        U_UNUSED_PARAMETER(treeModel);
+        U_UNUSED_PARAMETER(parser);
+    }
+    ~FitParser() { }
 
     // Returns messages
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return std::vector<std::pair<UString, UModelIndex> >(); }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const
+    {
+        return std::vector<std::pair<UString, UModelIndex>>();
+    }
     // Clears messages
-    void clearMessages() {}
+    void clearMessages() { }
 
     // Obtain parsed FIT table
-    std::vector<std::pair<std::vector<UString>, UModelIndex> > getFitTable() const { return std::vector<std::pair<std::vector<UString>, UModelIndex> >(); }
+    std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const
+    {
+        return std::vector<std::pair<std::vector<UString>, UModelIndex>>();
+    }
 
     // Obtain security info
     UString getSecurityInfo() const { return UString(); }
@@ -113,7 +131,11 @@ public:
     }
 
     // FIT parsing
-    USTATUS parseFit(const UModelIndex & index) { U_UNUSED_PARAMETER(index); return U_SUCCESS; }
+    USTATUS parseFit(const UModelIndex & index)
+    {
+        U_UNUSED_PARAMETER(index);
+        return U_SUCCESS;
+    }
 };
 #endif // U_ENABLE_FIT_PARSING_SUPPORT
 #endif // FITPARSER_H

@@ -24,8 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/ffs.h"
 #include "../common/utility.h"
 
-class UEFIFind
-{
+class UEFIFind {
 public:
     explicit UEFIFind();
     ~UEFIFind();

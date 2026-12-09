@@ -22,11 +22,13 @@
 
 class umembuf : public std::streambuf {
 public:
-    umembuf(const char *p, size_t l) {
+    umembuf(const char* p, size_t l)
+    {
         setg(const_cast<char*>(p), const_cast<char*>(p), const_cast<char*>(p) + l);
     }
 
-    pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode which = std::ios_base::in) override
+    pos_type seekoff(off_type off, std::ios_base::seekdir dir,
+                     std::ios_base::openmode which = std::ios_base::in) override
     {
         (void)which;
         // Kaitai seeks to offsets read from the image. A position outside the buffer fails like in a standard
@@ -48,13 +50,10 @@ public:
 
 class umemstream : public std::istream {
 public:
-  umemstream(const char *p, size_t l) : std::istream(&buffer_),
-    buffer_(p, l) {
-    rdbuf(&buffer_);
-  }
+    umemstream(const char* p, size_t l) : std::istream(&buffer_), buffer_(p, l) { rdbuf(&buffer_); }
 
 private:
-  umembuf buffer_;
+    umembuf buffer_;
 };
 
 #endif // UMEMSTREAM_H

@@ -16,35 +16,33 @@
 #include "treeitem.h"
 #include "types.h"
 
-TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype,
-                   const UString & name, const UString & text, const UString & info,
-                   const UByteArray & header, const UByteArray & body, const UByteArray & tail,
-                   const bool fixed, const bool compressed,
-                   TreeItem *parent) :
-itemOffset(offset),
-itemAction(Actions::NoAction),
-itemType(type),
-itemSubtype(subtype),
-itemMarking(0),
-itemName(name),
-itemText(text),
-itemInfo(info),
-itemHeader(header),
-itemBody(body),
-itemTail(tail),
-itemFixed(fixed),
-itemCompressed(compressed),
-parentItem(parent),
-rowHint(0)
-{
-}
+TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
+                   const UString & text, const UString & info, const UByteArray & header, const UByteArray & body,
+                   const UByteArray & tail, const bool fixed, const bool compressed, TreeItem* parent)
+    : itemOffset(offset),
+      itemAction(Actions::NoAction),
+      itemType(type),
+      itemSubtype(subtype),
+      itemMarking(0),
+      itemName(name),
+      itemText(text),
+      itemInfo(info),
+      itemHeader(header),
+      itemBody(body),
+      itemTail(tail),
+      itemFixed(fixed),
+      itemCompressed(compressed),
+      parentItem(parent),
+      rowHint(0)
+{ }
 
-TreeItem::~TreeItem() {
+TreeItem::~TreeItem()
+{
     for (size_t i = 0; i < childItems.size(); i++)
         delete childItems[i];
 }
 
-UINT8 TreeItem::insertChildBefore(TreeItem *item, TreeItem *newItem)
+UINT8 TreeItem::insertChildBefore(TreeItem* item, TreeItem* newItem)
 {
     std::vector<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
     if (found == childItems.end())
@@ -53,7 +51,7 @@ UINT8 TreeItem::insertChildBefore(TreeItem *item, TreeItem *newItem)
     return U_SUCCESS;
 }
 
-UINT8 TreeItem::insertChildAfter(TreeItem *item, TreeItem *newItem)
+UINT8 TreeItem::insertChildAfter(TreeItem* item, TreeItem* newItem)
 {
     std::vector<TreeItem*>::iterator found = std::find(childItems.begin(), childItems.end(), item);
     if (found == childItems.end())
@@ -64,8 +62,7 @@ UINT8 TreeItem::insertChildAfter(TreeItem *item, TreeItem *newItem)
 
 UString TreeItem::data(int column) const
 {
-    switch (column)
-    {
+    switch (column) {
         case 0: // Name
             return itemName;
         case 1: // Action
@@ -76,8 +73,7 @@ UString TreeItem::data(int column) const
             return itemSubtypeToUString(itemType, itemSubtype);
         case 4: // Text
             return itemText;
-        default:
-            return UString();
+        default: return UString();
     }
 }
 

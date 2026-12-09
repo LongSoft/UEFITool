@@ -16,9 +16,11 @@
 #define FUZZING_MIN_INPUT_SIZE 16
 #define FUZZING_MAX_INPUT_SIZE (128 * 1024 * 1024)
 
-extern "C" int LLVMFuzzerTestOneInput(const char *Data, long long Size) {
+extern "C" int LLVMFuzzerTestOneInput(const char* Data, long long Size)
+{
     // Do not overblow the inout file size, won't change much in practical sense
-    if (Size > FUZZING_MAX_INPUT_SIZE || Size < FUZZING_MIN_INPUT_SIZE) return 0;
+    if (Size > FUZZING_MAX_INPUT_SIZE || Size < FUZZING_MIN_INPUT_SIZE)
+        return 0;
 
     // Create the FFS parser
     TreeModel* model = new TreeModel();

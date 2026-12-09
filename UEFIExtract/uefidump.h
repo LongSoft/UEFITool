@@ -20,11 +20,17 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/ffsparser.h"
 #include "../common/ffsreport.h"
 
-class UEFIDumper
-{
+class UEFIDumper {
 public:
-    explicit UEFIDumper() : model(), ffsParser(&model), ffsReport(&model), currentBuffer(), initialized(false), dumped(false) {}
-    ~UEFIDumper() {}
+    explicit UEFIDumper()
+        : model(),
+          ffsParser(&model),
+          ffsReport(&model),
+          currentBuffer(),
+          initialized(false),
+          dumped(false)
+    { }
+    ~UEFIDumper() { }
 
     USTATUS dump(const UByteArray & buffer, const UString & path);
 

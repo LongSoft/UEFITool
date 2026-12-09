@@ -24,23 +24,23 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 // Entry types
 // https://cdrdv2-public.intel.com/599500/Firmware-Interface-Table-BIOS-Specification-r1p4.pdf
-#define INTEL_FIT_TYPE_HEADER                     0x00
-#define INTEL_FIT_TYPE_MICROCODE                  0x01
-#define INTEL_FIT_TYPE_STARTUP_AC_MODULE          0x02
-#define INTEL_FIT_TYPE_DIAG_AC_MODULE             0x03
-#define INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY       0x04
+#define INTEL_FIT_TYPE_HEADER               0x00
+#define INTEL_FIT_TYPE_MICROCODE            0x01
+#define INTEL_FIT_TYPE_STARTUP_AC_MODULE    0x02
+#define INTEL_FIT_TYPE_DIAG_AC_MODULE       0x03
+#define INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY 0x04
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_05        0x05
-#define INTEL_FIT_TYPE_FIT_RESET_STATE            0x06
-#define INTEL_FIT_TYPE_BIOS_STARTUP_MODULE        0x07
-#define INTEL_FIT_TYPE_TPM_POLICY                 0x08
-#define INTEL_FIT_TYPE_BIOS_POLICY                0x09
-#define INTEL_FIT_TYPE_TXT_POLICY                 0x0A
-#define INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST    0x0B
-#define INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY     0x0C
+#define INTEL_FIT_TYPE_FIT_RESET_STATE         0x06
+#define INTEL_FIT_TYPE_BIOS_STARTUP_MODULE     0x07
+#define INTEL_FIT_TYPE_TPM_POLICY              0x08
+#define INTEL_FIT_TYPE_BIOS_POLICY             0x09
+#define INTEL_FIT_TYPE_TXT_POLICY              0x0A
+#define INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST 0x0B
+#define INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY  0x0C
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_0D        0x0D
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_0E        0x0E
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_0F        0x0F
-#define INTEL_FIT_TYPE_CSE_SECURE_BOOT            0x10
+#define INTEL_FIT_TYPE_CSE_SECURE_BOOT 0x10
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_11        0x11
 //...
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_19        0x19
@@ -51,26 +51,26 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_1E        0x1E
 //...
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_2B        0x2B
-#define INTEL_FIT_TYPE_SACM_DEBUG_RECORD          0x2C
-#define INTEL_FIT_TYPE_ACM_FEATURE_POLICY         0x2D
-#define INTEL_FIT_TYPE_SCRTM_ERROR_RECORD         0x2E
-#define INTEL_FIT_TYPE_JMP_DEBUG_POLICY           0x2F
-#define INTEL_FIT_TYPE_OEM_RESERVED_30            0x30
+#define INTEL_FIT_TYPE_SACM_DEBUG_RECORD  0x2C
+#define INTEL_FIT_TYPE_ACM_FEATURE_POLICY 0x2D
+#define INTEL_FIT_TYPE_SCRTM_ERROR_RECORD 0x2E
+#define INTEL_FIT_TYPE_JMP_DEBUG_POLICY   0x2F
+#define INTEL_FIT_TYPE_OEM_RESERVED_30    0x30
 //...
-#define INTEL_FIT_TYPE_OEM_RESERVED_70            0x70
+#define INTEL_FIT_TYPE_OEM_RESERVED_70 0x70
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_71        0x71
 //...
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_7E        0x7E
-#define INTEL_FIT_TYPE_EMPTY                      0x7F
+#define INTEL_FIT_TYPE_EMPTY 0x7F
 
 typedef struct INTEL_FIT_ENTRY_ {
     UINT64 Address;          // Base address of the component, must be 16-byte aligned
     UINT32 Size : 24;        // Size of the component, in multiple of 16 bytes
     UINT32 Reserved : 8;     // Reserved, must be set to zero
     UINT16 Version;          // BCD, minor in lower byte, major in upper byte
-    UINT8  Type : 7;         // FIT entries must be arranged in ascending order of Type
-    UINT8  ChecksumValid : 1;// Checksum must be ignored if this bit is not set
-    UINT8  Checksum;         // checksum8 of all the bytes in the component and this field must add to zero
+    UINT8 Type : 7;          // FIT entries must be arranged in ascending order of Type
+    UINT8 ChecksumValid : 1; // Checksum must be ignored if this bit is not set
+    UINT8 Checksum;          // checksum8 of all the bytes in the component and this field must add to zero
 } INTEL_FIT_ENTRY;
 
 //
@@ -120,8 +120,8 @@ typedef struct INTEL_FIT_ENTRY_ {
 typedef struct INTEL_FIT_INDEX_IO_ADDRESS_ {
     UINT16 IndexRegisterAddress;
     UINT16 DataRegisterAddress;
-    UINT8  AccessWidthInBytes; // 1 => 1-byte accesses, 2 => 2-byte
-    UINT8  BitPosition; // Bit number, 15 => Bit15
+    UINT8 AccessWidthInBytes; // 1 => 1-byte accesses, 2 => 2-byte
+    UINT8 BitPosition;        // Bit number, 15 => Bit15
     UINT16 Index;
 } INTEL_FIT_INDEX_IO_ADDRESS;
 
@@ -130,11 +130,11 @@ typedef union INTEL_FIT_POLICY_PTR_ {
     INTEL_FIT_INDEX_IO_ADDRESS IndexIo;
 } INTEL_FIT_POLICY_PTR;
 
-#define INTEL_FIT_POLICY_VERSION_INDEX_IO 0
+#define INTEL_FIT_POLICY_VERSION_INDEX_IO            0
 #define INTEL_FIT_POLICY_VERSION_FLAT_MEMORY_ADDRESS 1
 
 #define INTEL_FIT_POLICY_DISABLED 1
-#define INTEL_FIT_POLICY_ENABLED 1
+#define INTEL_FIT_POLICY_ENABLED  1
 
 //
 // CSE SecureBoot (0x10)
@@ -145,20 +145,20 @@ typedef union INTEL_FIT_POLICY_PTR_ {
 // ChecksumValid bit must be 0
 // Version must be 0x0100
 
-#define INTEL_FIT_CSE_SECURE_BOOT_RESERVED 0
-#define INTEL_FIT_CSE_SECURE_BOOT_KEY_HASH 1
-#define INTEL_FIT_CSE_SECURE_BOOT_CSE_MEASUREMENT_HASH 2
-#define INTEL_FIT_CSE_SECURE_BOOT_BOOT_POLICY 3
-#define INTEL_FIT_CSE_SECURE_BOOT_OTHER_BOOT_POLICY 4
-#define INTEL_FIT_CSE_SECURE_BOOT_OEM_SMIP 5
-#define INTEL_FIT_CSE_SECURE_BOOT_MRC_TRAINING_DATA 6
-#define INTEL_FIT_CSE_SECURE_BOOT_IBBL_HASH 7
-#define INTEL_FIT_CSE_SECURE_BOOT_IBB_HASH 8
-#define INTEL_FIT_CSE_SECURE_BOOT_OEM_ID 9
-#define INTEL_FIT_CSE_SECURE_BOOT_OEM_SKU_ID 10
+#define INTEL_FIT_CSE_SECURE_BOOT_RESERVED              0
+#define INTEL_FIT_CSE_SECURE_BOOT_KEY_HASH              1
+#define INTEL_FIT_CSE_SECURE_BOOT_CSE_MEASUREMENT_HASH  2
+#define INTEL_FIT_CSE_SECURE_BOOT_BOOT_POLICY           3
+#define INTEL_FIT_CSE_SECURE_BOOT_OTHER_BOOT_POLICY     4
+#define INTEL_FIT_CSE_SECURE_BOOT_OEM_SMIP              5
+#define INTEL_FIT_CSE_SECURE_BOOT_MRC_TRAINING_DATA     6
+#define INTEL_FIT_CSE_SECURE_BOOT_IBBL_HASH             7
+#define INTEL_FIT_CSE_SECURE_BOOT_IBB_HASH              8
+#define INTEL_FIT_CSE_SECURE_BOOT_OEM_ID                9
+#define INTEL_FIT_CSE_SECURE_BOOT_OEM_SKU_ID            10
 #define INTEL_FIT_CSE_SECURE_BOOT_BOOT_DEVICE_INDICATOR 11 // 1 => SPI, 2 => eMMC, 3 => UFS, rest => reserved
-#define INTEL_FIT_CSE_SECURE_BOOT_FIT_PATCH_MANIFEST 12
-#define INTEL_FIT_CSE_SECURE_BOOT_AC_MODULE_MANIFEST 13
+#define INTEL_FIT_CSE_SECURE_BOOT_FIT_PATCH_MANIFEST    12
+#define INTEL_FIT_CSE_SECURE_BOOT_AC_MODULE_MANIFEST    13
 
 #pragma pack(pop)
 

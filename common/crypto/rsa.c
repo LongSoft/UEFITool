@@ -18,8 +18,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 // A check works on public data only, so nothing here has to run in constant time. Keys go up to 4096 bits, well
 // above Boot Guard's 2048 and 3072, and the longest hash is SHA384's
-#define RSA_MAX_SIZE 512
-#define RSA_MAX_WORDS (RSA_MAX_SIZE / 4)
+#define RSA_MAX_SIZE      512
+#define RSA_MAX_WORDS     (RSA_MAX_SIZE / 4)
 #define RSA_MAX_HASH_SIZE SHA384_HASH_SIZE
 
 // A number in 32-bit words, the least significant first, with two more for the carries of a Montgomery
@@ -29,8 +29,8 @@ struct rsa_number {
 };
 
 // Reads a big-endian number of size bytes, a multiple of 4
-static void rsa_from_bytes(struct rsa_number *U_NONNULL number,
-                           const uint8_t *U_COUNTED_BY(size) U_NONNULL bytes, uint32_t size)
+static void rsa_from_bytes(struct rsa_number* U_NONNULL number, const uint8_t* U_COUNTED_BY(size) U_NONNULL bytes,
+                           uint32_t size)
 {
     const uint32_t words = size / 4;
     uint32_t i;
@@ -40,7 +40,7 @@ static void rsa_from_bytes(struct rsa_number *U_NONNULL number,
 }
 
 // Compares the lowest words of a with n, the words of a above them are the caller's
-static int rsa_below(const struct rsa_number *U_NONNULL a, const struct rsa_number *U_NONNULL n, uint32_t words)
+static int rsa_below(const struct rsa_number* U_NONNULL a, const struct rsa_number* U_NONNULL n, uint32_t words)
 {
     uint32_t i = words;
     while (i-- > 0) {
@@ -50,7 +50,7 @@ static int rsa_below(const struct rsa_number *U_NONNULL a, const struct rsa_numb
     return 0;
 }
 
-static void rsa_subtract(struct rsa_number *U_NONNULL a, const struct rsa_number *U_NONNULL n, uint32_t words)
+static void rsa_subtract(struct rsa_number* U_NONNULL a, const struct rsa_number* U_NONNULL n, uint32_t words)
 {
     uint64_t borrow = 0;
     uint32_t i;
@@ -63,8 +63,8 @@ static void rsa_subtract(struct rsa_number *U_NONNULL a, const struct rsa_number
 
 // Montgomery multiplication: a * b / 2^(32 * words) mod n, for an odd n and a, b below it. The result is written
 // last, so it may be a or b
-static void rsa_montgomery_multiply(struct rsa_number *U_NONNULL result, const struct rsa_number *U_NONNULL a,
-                                    const struct rsa_number *U_NONNULL b, const struct rsa_number *U_NONNULL n,
+static void rsa_montgomery_multiply(struct rsa_number* U_NONNULL result, const struct rsa_number* U_NONNULL a,
+                                    const struct rsa_number* U_NONNULL b, const struct rsa_number* U_NONNULL n,
                                     uint32_t words, uint32_t n_inverse)
 {
     struct rsa_number t;
@@ -102,8 +102,8 @@ static void rsa_montgomery_multiply(struct rsa_number *U_NONNULL result, const s
 }
 
 // Returns base^exponent mod n, for an odd n and a base below it
-static void rsa_power_modulo(struct rsa_number *U_NONNULL result, const struct rsa_number *U_NONNULL base,
-                             uint32_t exponent, const struct rsa_number *U_NONNULL n, uint32_t words)
+static void rsa_power_modulo(struct rsa_number* U_NONNULL result, const struct rsa_number* U_NONNULL base,
+                             uint32_t exponent, const struct rsa_number* U_NONNULL n, uint32_t words)
 {
     struct rsa_number r2;
     struct rsa_number x;
@@ -145,8 +145,8 @@ static void rsa_power_modulo(struct rsa_number *U_NONNULL result, const struct r
 }
 
 // Hashes the data with an algorithm Boot Guard signs with, and returns the hash size, or 0 for another algorithm
-static uint32_t rsa_hash(uint16_t algorithm, const uint8_t *U_COUNTED_BY(size) U_NONNULL data, uint32_t size,
-                         uint8_t *U_COUNTED_BY(RSA_MAX_HASH_SIZE) U_NONNULL hash)
+static uint32_t rsa_hash(uint16_t algorithm, const uint8_t* U_COUNTED_BY(size) U_NONNULL data, uint32_t size,
+                         uint8_t* U_COUNTED_BY(RSA_MAX_HASH_SIZE) U_NONNULL hash)
 {
     if (algorithm == TCG_HASH_ALGORITHM_ID_SHA256) {
         sha256(data, size, hash);
@@ -160,15 +160,15 @@ static uint32_t rsa_hash(uint16_t algorithm, const uint8_t *U_COUNTED_BY(size) U
 }
 
 // 00 01 FF..FF 00, then the DER DigestInfo of the hash
-static enum rsa_signature_check rsa_check_pkcs1(const uint8_t *U_COUNTED_BY(size) U_NONNULL em, uint32_t size,
-                                                const uint8_t *U_COUNTED_BY(hash_size) U_NONNULL hash,
+static enum rsa_signature_check rsa_check_pkcs1(const uint8_t* U_COUNTED_BY(size) U_NONNULL em, uint32_t size,
+                                                const uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash,
                                                 uint32_t hash_size, uint16_t hash_algorithm)
 {
-    static const uint8_t sha256_info[] = { 0x30, 0x31, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03,
-        0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
-    static const uint8_t sha384_info[] = { 0x30, 0x41, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03,
-        0x04, 0x02, 0x02, 0x05, 0x00, 0x04, 0x30 };
-    const uint8_t *info = hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? sha256_info : sha384_info;
+    static const uint8_t sha256_info[] = { 0x30, 0x31, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+                                           0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
+    static const uint8_t sha384_info[] = { 0x30, 0x41, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+                                           0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00, 0x04, 0x30 };
+    const uint8_t* info = hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? sha256_info : sha384_info;
     const uint32_t info_size = sizeof(sha256_info);
     uint32_t padding_end, i;
     int valid;
@@ -179,15 +179,16 @@ static enum rsa_signature_check rsa_check_pkcs1(const uint8_t *U_COUNTED_BY(size
     valid = em[0] == 0x00 && em[1] == 0x01 && em[padding_end] == 0x00;
     for (i = 2; i < padding_end; i++)
         valid = valid && em[i] == 0xFF;
-    valid = valid && memcmp(em + padding_end + 1, info, info_size) == 0
+    valid = valid
+        && memcmp(em + padding_end + 1, info, info_size) == 0
         && memcmp(em + (size - hash_size), hash, hash_size) == 0;
     return valid ? RSA_SIGNATURE_VALID : RSA_SIGNATURE_INVALID;
 }
 
 // PSS: masked DB, H, BCh. The top bit of a full-size modulus is outside the encoding, so it must be clear, and
 // the salt is as long as DB leaves after its 00..00 01 start. The mask is MGF1, the hashes of H and a counter
-static enum rsa_signature_check rsa_check_pss(const uint8_t *U_COUNTED_BY(size) U_NONNULL em, uint32_t size,
-                                              const uint8_t *U_COUNTED_BY(hash_size) U_NONNULL hash,
+static enum rsa_signature_check rsa_check_pss(const uint8_t* U_COUNTED_BY(size) U_NONNULL em, uint32_t size,
+                                              const uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash,
                                               uint32_t hash_size, uint16_t hash_algorithm)
 {
     uint8_t db[RSA_MAX_SIZE];
@@ -225,11 +226,11 @@ static enum rsa_signature_check rsa_check_pss(const uint8_t *U_COUNTED_BY(size) 
     return memcmp(expected, em + db_size, hash_size) == 0 ? RSA_SIGNATURE_VALID : RSA_SIGNATURE_INVALID;
 }
 
-enum rsa_signature_check rsa_check_signature(const uint8_t *U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
                                              uint32_t modulus_size, uint32_t exponent,
-                                             const uint8_t *U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                             const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
                                              uint32_t signature_size, uint16_t scheme, uint16_t hash_algorithm,
-                                             const uint8_t *U_COUNTED_BY(data_size) U_NONNULL data,
+                                             const uint8_t* U_COUNTED_BY(data_size) U_NONNULL data,
                                              uint32_t data_size)
 {
     struct rsa_number n;

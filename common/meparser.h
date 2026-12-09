@@ -26,15 +26,14 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "digest/sha2.h"
 
 #ifdef U_ENABLE_ME_PARSING_SUPPORT
-class MeParser
-{
+class MeParser {
 public:
     // Default constructor and destructor
-    MeParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) {}
-    ~MeParser() {}
+    MeParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) { }
+    ~MeParser() { }
 
     // Returns messages
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return messagesVector; }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
     // Clears messages
     void clearMessages() { messagesVector.clear(); }
 
@@ -43,35 +42,49 @@ public:
     USTATUS parseOsseRegionBody(const UModelIndex & index);
 
 private:
-    TreeModel *model;
-    FfsParser *ffsParser;
-    std::vector<std::pair<UString, UModelIndex> > messagesVector;
+    TreeModel* model;
+    FfsParser* ffsParser;
+    std::vector<std::pair<UString, UModelIndex>> messagesVector;
 
-    void msg(const UString message, const UModelIndex index = UModelIndex()) {
+    void msg(const UString message, const UModelIndex index = UModelIndex())
+    {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     }
 
-    USTATUS parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion);
+    USTATUS parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
+                           UString & meVersion);
     UModelIndex addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry, const UINT32 cpdSize,
                                 const UINT32 offset, const UModelIndex & parent, UString & meVersion);
-    USTATUS parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion);
-    USTATUS parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion);
+    USTATUS parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
+                              UString & meVersion);
+    USTATUS parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
+                              UString & meVersion);
 };
 #else
-class MeParser
-{
+class MeParser {
 public:
     // Default constructor and destructor
-    MeParser(TreeModel* treeModel, FfsParser* parser) { U_UNUSED_PARAMETER(treeModel); U_UNUSED_PARAMETER(parser); }
-    ~MeParser() {}
+    MeParser(TreeModel* treeModel, FfsParser* parser)
+    {
+        U_UNUSED_PARAMETER(treeModel);
+        U_UNUSED_PARAMETER(parser);
+    }
+    ~MeParser() { }
 
     // Returns messages
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return std::vector<std::pair<UString, UModelIndex> >(); }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const
+    {
+        return std::vector<std::pair<UString, UModelIndex>>();
+    }
     // Clears messages
-    void clearMessages() {}
+    void clearMessages() { }
 
     // ME parsing
-    USTATUS parseMeRegionBody(const UModelIndex & index) { U_UNUSED_PARAMETER(index); return U_SUCCESS; }
+    USTATUS parseMeRegionBody(const UModelIndex & index)
+    {
+        U_UNUSED_PARAMETER(index);
+        return U_SUCCESS;
+    }
     USTATUS parseOsseRegionBody(const UModelIndex & index)
     {
         U_UNUSED_PARAMETER(index);

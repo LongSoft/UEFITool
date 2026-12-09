@@ -22,16 +22,15 @@
 #include <QRegExpValidator>
 #endif
 
-class HexSpinBox : public QSpinBox
-{
+class HexSpinBox : public QSpinBox {
     Q_OBJECT
 
 public:
-    HexSpinBox(QWidget *parent = 0);
+    HexSpinBox(QWidget* parent = 0);
 
 protected:
-    QValidator::State validate(QString &text, int &pos) const;
-    int valueFromText(const QString &text) const;
+    QValidator::State validate(QString & text, int & pos) const;
+    int valueFromText(const QString & text) const;
     QString textFromValue(int value) const;
 
 private:

@@ -19,29 +19,24 @@
 #include <QRegExp>
 #endif
 
-HexLineEdit::HexLineEdit(QWidget * parent)
-:QLineEdit(parent)
+HexLineEdit::HexLineEdit(QWidget* parent) : QLineEdit(parent)
 {
     m_editAsGuid = false;
 }
 
-HexLineEdit::HexLineEdit(const QString & contents, QWidget * parent)
-:QLineEdit(contents, parent)
+HexLineEdit::HexLineEdit(const QString & contents, QWidget* parent) : QLineEdit(contents, parent)
 {
     m_editAsGuid = false;
 }
 
-HexLineEdit::~HexLineEdit()
-{
-}
+HexLineEdit::~HexLineEdit() { }
 
-void HexLineEdit::keyPressEvent(QKeyEvent * event)
+void HexLineEdit::keyPressEvent(QKeyEvent* event)
 {
-    QClipboard *clipboard;
+    QClipboard* clipboard;
     QString originalText;
 
-    if (m_editAsGuid && (event == QKeySequence::Delete || event->key() == Qt::Key_Backspace))
-    {
+    if (m_editAsGuid && (event == QKeySequence::Delete || event->key() == Qt::Key_Backspace)) {
         int pos = cursorPosition();
         if (event->key() == Qt::Key_Backspace && pos > 0) {
             cursorBackward(false);
@@ -68,8 +63,7 @@ void HexLineEdit::keyPressEvent(QKeyEvent * event)
         return;
     }
 
-    if (event == QKeySequence::Paste)
-    {
+    if (event == QKeySequence::Paste) {
         clipboard = QApplication::clipboard();
         originalText = clipboard->text();
         QString cleanedHex = QString(originalText).replace(QString("0x"), QString(""), Qt::CaseInsensitive);

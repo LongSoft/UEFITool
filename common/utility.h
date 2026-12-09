@@ -36,7 +36,7 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length);
 UString uniqueItemName(const UModelIndex & index);
 
 // Makes the name usable as a file name
-void fixFileName(UString &name, bool replaceSpaces);
+void fixFileName(UString & name, bool replaceSpaces);
 
 // Converts error code to UString
 UString errorCodeToUString(USTATUS errorCode);
@@ -45,16 +45,17 @@ UString errorCodeToUString(USTATUS errorCode);
 // The largest size data of this many compressed bytes is allowed to decompress to
 UINT64 maxDecompressedSize(const UINT64 compressedSize);
 
-USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm, UINT32 & dictionarySize, UByteArray & decompressed, UByteArray & efiDecompressed);
+USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm,
+                   UINT32 & dictionarySize, UByteArray & decompressed, UByteArray & efiDecompressed);
 
 // GZIP decompression routine
 USTATUS gzipDecompress(const UByteArray & compressed, UByteArray & decompressed);
 
 // ZLIB decompression routine
-USTATUS zlibDecompress(const UByteArray& compressed, UByteArray& decompressed);
+USTATUS zlibDecompress(const UByteArray & compressed, UByteArray & decompressed);
 
 // Brotli decompression routine
-USTATUS brotliDecompress(const UByteArray& compressed, UByteArray& decompressed);
+USTATUS brotliDecompress(const UByteArray & compressed, UByteArray & decompressed);
 
 // 8bit sum calculation routine
 UINT8 calculateSum8(const UINT8* buffer, UINT32 bufferSize);
@@ -69,10 +70,10 @@ UINT16 calculateChecksum16(const UINT16* buffer, UINT32 bufferSize);
 UINT32 calculateChecksum32(const UINT32* buffer, UINT32 bufferSize);
 
 // Returns 0x00..0xFF if an array is filled by a single repeated value, and 0xFFFFFFFF if not
-UINT32 uniformByte(const UByteArray& a, const UINT32 rcIfEmpty = UINT32_MAX);
+UINT32 uniformByte(const UByteArray & a, const UINT32 rcIfEmpty = UINT32_MAX);
 
 // Returns true if an array is filled by a specified single repeated value or an array is empty
-UINT32 isUniformByte(const UByteArray& a, const UINT8 value);
+UINT32 isUniformByte(const UByteArray & a, const UINT8 value);
 
 // Returns padding type from it's contents
 UINT8 getPaddingType(const UByteArray & padding);
@@ -82,22 +83,22 @@ UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray &
                        const UModelIndex & parent);
 
 // Make pattern from a hexstring with an assumption of . being any char
-bool makePattern(const CHAR8 *textPattern, std::vector<UINT8> &pattern, std::vector<UINT8> &patternMask);
+bool makePattern(const CHAR8* textPattern, std::vector<UINT8> & pattern, std::vector<UINT8> & patternMask);
 
 // Find pattern in a binary blob
-INTN findPattern(const UINT8 *pattern, const UINT8 *patternMask, UINTN patternSize,
-    const UINT8 *data, UINTN dataSize, UINTN dataOff);
+INTN findPattern(const UINT8* pattern, const UINT8* patternMask, UINTN patternSize, const UINT8* data,
+                 UINTN dataSize, UINTN dataOff);
 
 // Safely dereferences misaligned pointers
-template <typename T>
-inline T readUnaligned(const T *v) {
-    T tmp = {};
+template <typename T> inline T readUnaligned(const T* v)
+{
+    T tmp = { };
     memcpy(reinterpret_cast<void*>(&tmp), reinterpret_cast<const void*>(v), sizeof(T));
     return tmp;
 }
 
 // Fletcher checksum calculation routine
-UINT32 fletcher32(const UByteArray& img);
+UINT32 fletcher32(const UByteArray & img);
 
 // A public key as Intel stores it, with the modulus or the coordinates little-endian, as the PEM text of its
 // SubjectPublicKeyInfo. An ECC key is on P-256, P-384 or SM2; a key of another size gives an empty array
