@@ -74,6 +74,7 @@ SET(PROJECT_SOURCES
  ../common/digest/sha256.c
  ../common/digest/sha512.c
  ../common/digest/sm3.c
+ ../common/crypto/rsa.c
  ../common/zlib/adler32.c
  ../common/zlib/compress.c
  ../common/zlib/crc32.c

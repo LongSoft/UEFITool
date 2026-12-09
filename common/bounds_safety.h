@@ -15,9 +15,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define BOUNDS_SAFETY_H
 
 // Bounds annotations of -fbounds-safety, checked at run time in C that Apple clang compiles with that flag, as
-// the test builds do for the decompressors and digests. They keep a pointer's ABI, so checked C and unchecked
-// C++ share structs and calls; the wide pointers that change it are left out. Elsewhere the macros are empty,
-// and the names are ours because some systems define __counted_by as an attribute only struct fields may carry.
+// the test builds do for the decompressors, digests and crypto. They keep a pointer's ABI, so checked C and
+// unchecked C++ share structs and calls; the wide pointers that change it are left out. Elsewhere the macros are
+// empty, and the names are ours because some systems define __counted_by as an attribute only fields may carry.
 #if defined(__has_feature)
 #if __has_feature(bounds_attributes)
 #include <ptrcheck.h>

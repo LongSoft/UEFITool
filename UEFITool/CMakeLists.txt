@@ -81,6 +81,7 @@ SET(PROJECT_SOURCES
  ../common/digest/sha256.c
  ../common/digest/sha512.c
  ../common/digest/sm3.c
+ ../common/crypto/rsa.c
  ../common/generated/ami_nvar.cpp
  ../common/generated/apple_sysf.cpp
  ../common/generated/dell_dvar.cpp

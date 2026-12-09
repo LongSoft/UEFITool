@@ -20,6 +20,7 @@
 #include "types.h"
 #include "utility.h"
 #include "digest/sha2.h"
+#include "crypto/rsa.h"
 
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
@@ -485,6 +486,33 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
     }
 }
 
+// The ACM trusts the hashes in a manifest once its signature verifies, so with Boot Guard enabled a manifest with
+// an invalid one stops the boot. Images have one manifest of each kind, while a crafted FIT can point thousands
+// of entries at it, so only the first one is checked. The modulus is little-endian, the signature big-endian
+void FitParser::checkManifestSignature(const UString & manifest, const UByteArray & signedData,
+                                       const UINT16 scheme, const UINT16 hashAlgorithm,
+                                       const std::string & modulus, const UINT32 exponent,
+                                       const std::string & signature, const UModelIndex & index, UString & info)
+{
+    const std::string key(modulus.rbegin(), modulus.rend());
+    const rsa_signature_check check
+        = rsa_check_signature((const UINT8*)key.data(), (UINT32)key.size(), exponent,
+                              (const UINT8*)signature.data(), (UINT32)signature.size(), scheme, hashAlgorithm,
+                              (const UINT8*)signedData.constData(), (UINT32)signedData.size());
+    if (check == RSA_SIGNATURE_VALID) {
+        info += manifest + UString(" Signature Check: valid\n");
+    }
+    else if (check == RSA_SIGNATURE_INVALID) {
+        info += manifest + UString(" Signature Check: invalid\n");
+        msg(usprintf("%s: Boot Guard ", __FUNCTION__) + manifest
+            + UString(" signature is invalid, opened image may refuse to boot"), index);
+    }
+    else {
+        info += manifest + usprintf(" Signature Check: not supported for SigScheme %04Xh with ", scheme)
+            + hashTypeToUString(hashAlgorithm) + usprintf(" and a %u-bit key\n", (UINT32)modulus.size() * 8);
+    }
+}
+
 USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
 {
     U_UNUSED_PARAMETER(realSize);
@@ -575,6 +603,17 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += UString("Key Manifest Signature: ");
         kmInfo += hexBytes(key_signature->signature()->signature(), true);
         kmInfo += "\n";
+
+        // The key signature ends the manifest, and the manifest before it is signed
+        const std::string modulus = key_signature->public_key()->modulus();
+        const std::string signature = key_signature->signature()->signature();
+        const UINT64 signedEnd = (UINT64)ks.pos() - 17 - modulus.size() - signature.size();
+        if (!bgKeyManifestFound) {
+            const UByteArray signedData = keyManifest.mid(localOffset, (int)(signedEnd - localOffset));
+            checkManifestSignature("Key Manifest", signedData, key_signature->sig_scheme(),
+                                   key_signature->signature()->hash_algorithm_id(), modulus,
+                                   key_signature->public_key()->exponent(), signature, parent, kmInfo);
+        }
 
         securityInfo += kmInfo + "\n";
         bgKeyManifestFound = true;
@@ -693,6 +732,14 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += UString("Key Manifest Signature: ");
         kmInfo += hexBytes(key_signature->signature()->signature(), true);
         kmInfo += "\n";
+
+        if (!bgKeyManifestFound) {
+            const UByteArray signedData = keyManifest.mid(localOffset, parsed.key_signature_offset());
+            checkManifestSignature("Key Manifest", signedData, key_signature->sig_scheme(),
+                                   key_signature->signature()->hash_algorithm_id(),
+                                   key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),
+                                   key_signature->signature()->signature(), parent, kmInfo);
+        }
 
         securityInfo += kmInfo + "\n";
         bgKeyManifestFound = true;
@@ -950,6 +997,17 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += UString("Boot Policy Signature: ");
                 bpInfo += hexBytes(key_signature->signature()->signature(), true);
                 bpInfo += "\n";
+
+                // The PMSG element ends the manifest, and the elements before it are signed
+                const std::string modulus = key_signature->public_key()->modulus();
+                const std::string signature = key_signature->signature()->signature();
+                const UINT64 signedEnd = (UINT64)ks.pos() - 26 - modulus.size() - signature.size();
+                if (!bgBootPolicyFound) {
+                    const UByteArray signedData = bootPolicy.mid(localOffset, (int)(signedEnd - localOffset));
+                    checkManifestSignature("Boot Policy", signedData, key_signature->sig_scheme(),
+                                           key_signature->signature()->hash_algorithm_id(), modulus,
+                                           key_signature->public_key()->exponent(), signature, parent, bpInfo);
+                }
             }
         }
 
@@ -1257,6 +1315,13 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bpInfo += UString("Boot Policy Signature: ");
         bpInfo += hexBytes(key_signature->signature()->signature(), true);
         bpInfo += "\n";
+        if (!bgBootPolicyFound) {
+            const UByteArray signedData = bootPolicy.mid(localOffset, parsed.key_signature_offset());
+            checkManifestSignature("Boot Policy", signedData, key_signature->sig_scheme(),
+                                   key_signature->signature()->hash_algorithm_id(),
+                                   key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),
+                                   key_signature->signature()->signature(), parent, bpInfo);
+        }
 
         securityInfo += bpInfo + "\n";
         bgBootPolicyFound = true;

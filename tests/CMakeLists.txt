@@ -83,6 +83,7 @@ SET(COMMON_SOURCES
  ${COMMON}/digest/sha256.c
  ${COMMON}/digest/sha512.c
  ${COMMON}/digest/sm3.c
+ ${COMMON}/crypto/rsa.c
  ${COMMON}/zlib/adler32.c
  ${COMMON}/zlib/compress.c
  ${COMMON}/zlib/crc32.c
@@ -108,14 +109,15 @@ ELSE()
 ENDIF()
 
 ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES})
-# Apple clang checks the bounds annotations of the decompressors and digests, which read image data with raw
-# pointers, and traps on a violation. Other compilers don't have the flag, and it is C only.
+# Apple clang checks the bounds annotations of the decompressors, digests and crypto, which read image data with
+# raw pointers, and traps on a violation. Other compilers don't have the flag, and it is C only.
 INCLUDE(CheckCCompilerFlag)
 CHECK_C_COMPILER_FLAG(-fbounds-safety UEFITOOL_HAVE_BOUNDS_SAFETY)
 IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
   SET_SOURCE_FILES_PROPERTIES(
     ${COMMON}/LZMA/LzmaDecompress.c ${COMMON}/Tiano/EfiTianoDecompress.c
     ${COMMON}/digest/sha1.c ${COMMON}/digest/sha256.c ${COMMON}/digest/sha512.c ${COMMON}/digest/sm3.c
+    ${COMMON}/crypto/rsa.c
     PROPERTIES COMPILE_OPTIONS -fbounds-safety)
 ENDIF()
 MESSAGE(STATUS "UEFITool tests: bounds safety ${UEFITOOL_HAVE_BOUNDS_SAFETY}")
@@ -205,7 +207,8 @@ ENDIF()
 
 # doctest unit tests for the shared low-level code, built and run on both backends
 ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp unit/ustring_tests.cpp
-               unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp)
+               unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
+               unit/crypto_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(TARGET uefitool_modeltest)
   # Qt builds also check the model signals of every insertion mode with QAbstractItemModelTester
