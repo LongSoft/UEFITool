@@ -82,6 +82,7 @@ namespace Types {
         AmdMicrocode,
         DirectoryRegion,
         PspFile,
+        AcpiTable,
     };
 }
 
@@ -203,6 +204,12 @@ namespace Subtypes {
     enum SlicDataSubtypes {
         PubkeySlicData = 200,
         MarkerSlicData,
+    };
+
+    enum AcpiTableSubtypes {
+        AmlAcpiTable = 70,
+        DataAcpiTable,
+        FacsAcpiTable,
     };
 
     // Intel ME-specific

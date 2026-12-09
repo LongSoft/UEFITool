@@ -21,6 +21,7 @@
 #include "descriptor.h"
 #include "ffs.h"
 #include "gbe.h"
+#include "acpi.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -3836,11 +3837,79 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with TE image"));
         return U_SUCCESS;
     }
+    else if (parseAcpiTableBody(index) == U_SUCCESS) {
+        return U_SUCCESS;
+    }
 
     // Parse as raw area
     return parseRawArea(index);
 }
 
+
+// ACPI header strings are fixed-size fields padded with spaces or zeros, so they end at the first zero and lose
+// trailing spaces, and a byte that isn't printable is shown as a dot
+static UString acpiString(const CHAR8* chars, const UINT32 size)
+{
+    std::string str;
+    for (UINT32 i = 0; i < size && chars[i] != 0; i++)
+        str += (chars[i] >= 0x20 && chars[i] < 0x7F) ? chars[i] : '.';
+    str.erase(str.find_last_not_of(' ') + 1);
+    return UString(str.c_str());
+}
+
+// Adds the ACPI table that fills a raw section as the section's child. Any four capital letters, digits or '!'
+// make a signature, not a list of known ones, because many tables in use are OEM tables the spec only reserves
+// a name for. Other structures that start with a 4CC and their length, such as "$BDR", stay raw data.
+USTATUS FfsParser::parseAcpiTableBody(const UModelIndex & index)
+{
+    const UByteArray body = model->body(index);
+    EFI_ACPI_DESCRIPTION_HEADER header;
+    if (!ByteReader(body).read(0, header) || header.Length != (UINT64)body.size())
+        return U_INVALID_IMAGE;
+    for (UINT32 i = 0; i < sizeof(header.Signature); i++) {
+        const CHAR8 c = header.Signature[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!'))
+            return U_INVALID_IMAGE;
+    }
+
+    // FACS shares only the signature and length with the common header, so all of it is body
+    const UString signature = acpiString(header.Signature, sizeof(header.Signature));
+    const bool facs = (signature == UString("FACS"));
+    const UINT32 headerSize = facs ? 0 : sizeof(EFI_ACPI_DESCRIPTION_HEADER);
+    UINT8 subtype = Subtypes::DataAcpiTable;
+    if (facs)
+        subtype = Subtypes::FacsAcpiTable;
+    else if (signature == UString("DSDT") || signature == UString("SSDT") || signature == UString("PSDT"))
+        subtype = Subtypes::AmlAcpiTable;
+
+    UString text = signature;
+    UString info = UString("Signature: ") + signature;
+    if (!facs) {
+        // The OEM table ID tells apart the many SSDTs of an image, so the text shows it too
+        const UString oemTableId = acpiString(header.OemTableId, sizeof(header.OemTableId));
+        if (!oemTableId.isEmpty())
+            text += UString(" ") + oemTableId;
+
+        // Most tables built from C leave the checksum zero for the installer to fill in, so only a wrong
+        // checksum that isn't zero is invalid
+        const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(body.constData()), header.Length);
+        info += usprintf("\nRevision: %02Xh\nChecksum: %02Xh", header.Revision, header.Checksum);
+        if (sum)
+            info += UString(header.Checksum ? ", invalid" : ", not set")
+                + usprintf(", should be %02Xh", (UINT8)(header.Checksum - sum));
+        else
+            info += UString(", valid");
+        info += UString("\nOEM ID: ") + acpiString(header.OemId, sizeof(header.OemId));
+        info += UString("\nOEM table ID: ") + oemTableId;
+        info += usprintf("\nOEM revision: %08Xh", header.OemRevision);
+        info += UString("\nCreator ID: ") + acpiString(header.CreatorId, sizeof(header.CreatorId));
+        info += usprintf("\nCreator revision: %08Xh", header.CreatorRevision);
+    }
+
+    model->addItem((UINT32)model->header(index).size(), Types::AcpiTable, subtype, UString("ACPI table"), text,
+                   info, body.left(headerSize), body.mid(headerSize), UByteArray(), Movable, index);
+    return U_SUCCESS;
+}
 
 USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool probe)
 {

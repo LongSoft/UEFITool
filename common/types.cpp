@@ -91,6 +91,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::AmdMicrocode:               return UString("AMD microcode");
         case Types::DirectoryRegion:            return UString("Directory region");
         case Types::PspFile:                    return UString("PSP file");
+        case Types::AcpiTable:                  return UString("ACPI table");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -205,6 +206,14 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::PSPDirectory)                 return UString("PSP directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
             if (subtype == Subtypes::AnyDirectory)                 return UString("PSP/BIOS directory");
+            break;
+        case Types::AcpiTable:
+            if (subtype == Subtypes::AmlAcpiTable)
+                return UString("AML");
+            if (subtype == Subtypes::DataAcpiTable)
+                return UString("Data");
+            if (subtype == Subtypes::FacsAcpiTable)
+                return UString("FACS");
             break;
     }
 

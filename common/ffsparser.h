@@ -226,6 +226,7 @@ private:
     USTATUS parseDepexSectionBody(const UModelIndex & index);
     USTATUS parseUiSectionBody(const UModelIndex & index);
     USTATUS parseRawSectionBody(const UModelIndex & index);
+    USTATUS parseAcpiTableBody(const UModelIndex & index);
     USTATUS parsePeImageSectionBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseTeImageSectionBody(const UModelIndex & index, const bool probe = false);
 

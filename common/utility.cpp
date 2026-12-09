@@ -86,6 +86,7 @@ UString uniqueItemName(const UModelIndex & index)
         case Types::EvsaEntry:
         case Types::PhoenixFlashMapEntry:
         case Types::InsydeFlashDeviceMapEntry:
+        case Types::AcpiTable:
         case Types::File:
             name = itemText.isEmpty() ? itemName : itemName + '_' + itemText;
             break;

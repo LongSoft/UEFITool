@@ -386,7 +386,7 @@ void UEFITool::populateUi(const QModelIndex &current)
                                      || type == Types::CpdSpiEntry
                                      || type == Types::StartupApDataEntry
                                      || type == Types::AmdMicrocode
-                                     );
+                                     || type == Types::AcpiTable);
     ui->menuStoreActions->setEnabled(type == Types::VssStore
                                      || type == Types::Vss2Store
                                      || type == Types::FdcStore
@@ -759,6 +759,11 @@ void UEFITool::extract(const UINT8 mode)
             case Types::Volume:  path = QFileDialog::getSaveFileName(this, tr("Save volume to file"), name + ".vol",  tr("Volume files (*.vol *.bin);;All files (*)")); break;
             case Types::File:    path = QFileDialog::getSaveFileName(this, tr("Save FFS file to file"), name + ".ffs",  tr("FFS files (*.ffs *.bin);;All files (*)")); break;
             case Types::Section: path = QFileDialog::getSaveFileName(this, tr("Save section to file"), name + ".sct",  tr("Section files (*.sct *.bin);;All files (*)")); break;
+            case Types::AcpiTable:
+                path = QFileDialog::getSaveFileName(this, tr("Save ACPI table to file"),
+                                                    name + (subtype == Subtypes::AmlAcpiTable ? ".aml" : ".dat"),
+                                                    tr("ACPI table files (*.aml *.dat *.bin);;All files (*)"));
+                break;
             default:             path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin", tr("Binary files (*.bin);;All files (*)"));
         }
     }

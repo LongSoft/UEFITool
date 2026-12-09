@@ -1,0 +1,38 @@
+/* acpi.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+*/
+
+#ifndef ACPI_H
+#define ACPI_H
+
+#include "basetypes.h"
+
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+// The header every ACPI system description table starts with, except FACS, whose header has the same signature
+// and length but no checksum or OEM fields. The table's bytes, checksum included, add up to zero.
+typedef struct EFI_ACPI_DESCRIPTION_HEADER_ {
+    CHAR8 Signature[4];
+    UINT32 Length;
+    UINT8 Revision;
+    UINT8 Checksum;
+    CHAR8 OemId[6];
+    CHAR8 OemTableId[8];
+    UINT32 OemRevision;
+    CHAR8 CreatorId[4];
+    UINT32 CreatorRevision;
+} EFI_ACPI_DESCRIPTION_HEADER;
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+#endif // ACPI_H
