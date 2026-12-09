@@ -642,12 +642,14 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
     // Intel image
     UString name("Intel image");
-    UString info = usprintf("Flash chips: %u\nRegions: %u\nMasters: %u\nPCH straps: %u\nPROC straps: %u",
-                            descriptorMap.NumberOfFlashChips + 1, //
-                            descriptorMap.NumberOfRegions + 1,    // Zero-based numbers in storage
-                            descriptorMap.NumberOfMasters + 1,    //
-                            descriptorMap.NumberOfPchStraps,
-                            descriptorMap.NumberOfProcStraps);
+    // Counts are zero-based in storage. Skylake and later reserve the region count and keep it zero
+    UString info = usprintf("Flash chips: %u", descriptorMap.NumberOfFlashChips + 1);
+    if (descriptorVersion == 1)
+        info += usprintf("\nRegions: %u", descriptorMap.NumberOfRegions + 1);
+    info += usprintf("\nMasters: %u", descriptorMap.NumberOfMasters + 1);
+    info += usprintf("\nPCH straps: %u", descriptorMap.NumberOfPchStraps);
+
+    info += usprintf("\nPROC straps: %u", descriptorMap.NumberOfProcStraps);
 
     // Set image base
     imageBase = model->base(parent) + localOffset;
@@ -664,11 +666,13 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         info = UString("Signature at 0h, ICH8 to ICH10 layout");
     }
     else {
-        info = usprintf("ReservedVector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
-                        "%02X %02X %02X %02X %02X %02X %02X %02X",
-                        reserved[0], reserved[1], reserved[2], reserved[3], reserved[4], reserved[5], reserved[6],
-                        reserved[7], reserved[8], reserved[9], reserved[10], reserved[11], reserved[12],
-                        reserved[13], reserved[14], reserved[15]);
+        // From Skylake on these 16 bytes are the EC region pointer
+        info = descriptorVersion == 1 ? UString("ReservedVector:") : UString("EC region pointer:");
+        info += usprintf("\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
+                         "%02X %02X %02X %02X %02X %02X %02X %02X",
+                         reserved[0], reserved[1], reserved[2], reserved[3], reserved[4], reserved[5], reserved[6],
+                         reserved[7], reserved[8], reserved[9], reserved[10], reserved[11], reserved[12],
+                         reserved[13], reserved[14], reserved[15]);
     }
 
     // Add offsets of actual regions
