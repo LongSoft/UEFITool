@@ -219,6 +219,18 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
 // Writes one file of the dump. A file that can't be created or written, often because its path is too long for
 // the system, stops the dump with a message that names it, so an incomplete dump never goes unnoticed.
+// Each key goes into the dump folder as "<kind> public key.pem", a name no item's folder or file has there
+USTATUS FfsDumper::dumpPublicKeys(const std::vector<std::pair<UString, UByteArray>> & keys, const UString & path)
+{
+    for (size_t i = 0; i < keys.size(); i++) {
+        const USTATUS result =
+            writeFile(path + UString("/") + keys[i].first + UString(" public key.pem"), keys[i].second);
+        if (result)
+            return result;
+    }
+    return U_SUCCESS;
+}
+
 USTATUS FfsDumper::writeFile(const UString & filename, const UByteArray & data, const bool text)
 {
     std::ofstream file(filename.toLocal8Bit(), text ? std::ofstream::out : std::ofstream::binary);

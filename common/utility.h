@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef UTILITY_H
 #define UTILITY_H
 
+#include <string>
 #include <vector>
 
 #include "../common/zlib/zlib.h"
@@ -97,5 +98,10 @@ inline T readUnaligned(const T *v) {
 
 // Fletcher checksum calculation routine
 UINT32 fletcher32(const UByteArray& img);
+
+// A public key as Intel stores it, with the modulus or the coordinates little-endian, as the PEM text of its
+// SubjectPublicKeyInfo. An ECC key is on P-256, P-384 or SM2; a key of another size gives an empty array
+UByteArray rsaPublicKeyPem(const std::string & modulus, const UINT32 exponent);
+UByteArray eccPublicKeyPem(const std::string & qx, const std::string & qy, const bool sm2);
 
 #endif // UTILITY_H

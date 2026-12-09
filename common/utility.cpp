@@ -723,3 +723,93 @@ UINT32 fletcher32(const UByteArray& img)
 
     return checksum;
 }
+
+// A DER element: the tag, the length in its short form or in its long one, then the contents
+static std::string derElement(const char tag, const std::string & contents)
+{
+    std::string length;
+    if (contents.size() < 0x80) {
+        length = std::string(1, (char)contents.size());
+    }
+    else {
+        for (size_t rest = contents.size(); rest != 0; rest >>= 8)
+            length.insert(length.begin(), (char)(rest & 0xFF));
+        length.insert(length.begin(), (char)(0x80 | length.size()));
+    }
+    return std::string(1, tag) + length + contents;
+}
+
+// A DER INTEGER is signed and has no leading zero bytes, so an unsigned number whose top bit is set gets one
+static std::string derUnsignedInteger(const std::string & bigEndian)
+{
+    const size_t first = bigEndian.find_first_not_of('\0');
+    std::string value = (first == std::string::npos) ? std::string(1, '\0') : bigEndian.substr(first);
+    if ((UINT8)value[0] & 0x80)
+        value.insert(value.begin(), '\0');
+    return derElement(0x02, value);
+}
+
+// The SubjectPublicKeyInfo of an algorithm and a key, Base64 encoded in PEM lines of 64 characters. The key
+// is a BIT STRING, which starts with the number of bits unused in its last byte
+static UByteArray publicKeyPem(const std::string & algorithm, const std::string & key)
+{
+    const std::string der =
+        derElement(0x30, derElement(0x30, algorithm) + derElement(0x03, std::string(1, '\0') + key));
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string base64;
+    for (size_t i = 0; i < der.size(); i += 3) {
+        UINT32 group = (UINT32)(UINT8)der[i] << 16;
+        if (i + 1 < der.size())
+            group |= (UINT32)(UINT8)der[i + 1] << 8;
+        if (i + 2 < der.size())
+            group |= (UINT8)der[i + 2];
+        base64 += alphabet[(group >> 18) & 0x3F];
+        base64 += alphabet[(group >> 12) & 0x3F];
+        base64 += (i + 1 < der.size()) ? alphabet[(group >> 6) & 0x3F] : '=';
+        base64 += (i + 2 < der.size()) ? alphabet[group & 0x3F] : '=';
+    }
+    std::string pem = "-----BEGIN PUBLIC KEY-----\n";
+    for (size_t i = 0; i < base64.size(); i += 64)
+        pem += base64.substr(i, 64) + "\n";
+    pem += "-----END PUBLIC KEY-----\n";
+    return UByteArray(pem.data(), (int)pem.size());
+}
+
+UByteArray rsaPublicKeyPem(const std::string & modulus, const UINT32 exponent)
+{
+    if (modulus.empty())
+        return UByteArray();
+
+    // rsaEncryption, 1.2.840.113549.1.1.1, with NULL parameters
+    static const char rsaEncryption[] = "\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x01\x01\x05\x00";
+    std::string exponentBytes;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        exponentBytes += (char)((exponent >> shift) & 0xFF);
+    const std::string key = derElement(0x30,
+                                       derUnsignedInteger(std::string(modulus.rbegin(), modulus.rend()))
+                                           + derUnsignedInteger(exponentBytes));
+    return publicKeyPem(std::string(rsaEncryption, sizeof(rsaEncryption) - 1), key);
+}
+
+UByteArray eccPublicKeyPem(const std::string & qx, const std::string & qy, const bool sm2)
+{
+    // id-ecPublicKey, 1.2.840.10045.2.1, with the curve as its parameter: prime256v1, secp384r1 or SM2
+    static const char ecPublicKey[] = "\x06\x07\x2A\x86\x48\xCE\x3D\x02\x01";
+    static const char p256[] = "\x06\x08\x2A\x86\x48\xCE\x3D\x03\x01\x07";
+    static const char p384[] = "\x06\x05\x2B\x81\x04\x00\x22";
+    static const char sm2p256[] = "\x06\x08\x2A\x81\x1C\xCF\x55\x01\x82\x2D";
+    std::string curve;
+    if (qx.size() != qy.size())
+        return UByteArray();
+    else if (qx.size() == 32)
+        curve = sm2 ? std::string(sm2p256, sizeof(sm2p256) - 1) : std::string(p256, sizeof(p256) - 1);
+    else if (qx.size() == 48 && !sm2)
+        curve = std::string(p384, sizeof(p384) - 1);
+    else
+        return UByteArray();
+
+    // An uncompressed point is 04h, then both coordinates big-endian
+    const std::string point =
+        std::string(1, '\x04') + std::string(qx.rbegin(), qx.rend()) + std::string(qy.rbegin(), qy.rend());
+    return publicKeyPem(std::string(ecPublicKey, sizeof(ecPublicKey) - 1) + curve, point);
+}

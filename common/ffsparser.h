@@ -132,6 +132,8 @@ public:
 
     // Obtain Security Info
     UString getSecurityInfo() const;
+    // The Boot Guard public keys as PEM texts, each with its kind: ACM, Key Manifest or Boot Policy
+    std::vector<std::pair<UString, UByteArray>> getPublicKeys() const;
 
     // Obtain offset/address difference
     UINT64 getAddressDiff() const { return addressDiff; }

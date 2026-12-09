@@ -11,6 +11,8 @@
 
  Decompression stops at maxDecompressedSize, so a small malformed input can't make the parser allocate and
  scan hundreds of megabytes, while data below the limit still decompresses, whatever its ratio.
+
+ The PEM texts of public keys are the ones OpenSSL wrote for keys it made, given here as Intel stores them.
  */
 
 #include <cstring>
@@ -63,4 +65,67 @@ TEST_CASE("zlib data within the limit decompresses, data beyond it does not")
     REQUIRE(maxDecompressedSize((UINT64)bomb.size()) < (256ULL << 20));
     CHECK(zlibDecompress(bomb, output) == U_ZLIB_DECOMPRESSION_FAILED);
     CHECK(output.isEmpty());
+}
+
+// Bytes from hex digits
+static std::string bytes(const char* hex)
+{
+    std::string result;
+    for (size_t i = 0; hex[i] && hex[i + 1]; i += 2)
+        result += (char)std::stoi(std::string(hex + i, 2), NULL, 16);
+    return result;
+}
+
+static std::string pem(const UByteArray & a)
+{
+    return std::string(a.constData(), (size_t)a.size());
+}
+
+TEST_CASE("an RSA key as Intel stores it gives the PEM text OpenSSL writes for it")
+{
+    // 1024 bits with the exponent 17, as older ACMs have; the modulus's top bit is set
+    const std::string modulus = bytes(
+        "FFDB2D5D8AC8ECB822969A4F9BD039F3AA132CED79D42AB22A066F5F9666B0D27C1F9B5BE83BCDB5016F78ABE12382A30A63C27D"
+        "509C96C0FA46BD5F56766007BE646E29FB7BD3688C1C1EB2026FC9041784339E06DD2EB3BB2DDE952FB0E8D4BDEE94B850BB31D1"
+        "100B4C9271BCBE7A3E7F4234F2060E2E66F4E8B433A29898");
+    CHECK(pem(rsaPublicKeyPem(modulus, 17))
+          == "-----BEGIN PUBLIC KEY-----\n"
+             "MIGdMA0GCSqGSIb3DQEBAQUAA4GLADCBhwKBgQCYmKIztOj0Zi4OBvI0Qn8+er68\n"
+             "cZJMCxDRMbtQuJTuvdTosC+V3i27sy7dBp4zhBcEyW8Csh4cjGjTe/spbmS+B2B2\n"
+             "Vl+9RvrAlpxQfcJjCqOCI+GreG8Btc076FubH3zSsGaWX28GKrIq1HntLBOq8znQ\n"
+             "m0+aliK47MiKXS3b/wIBEQ==\n"
+             "-----END PUBLIC KEY-----\n");
+    CHECK(rsaPublicKeyPem(std::string(), 17).isEmpty());
+}
+
+TEST_CASE("ECC keys as Intel stores them give the PEM texts OpenSSL writes for P-256, P-384 and SM2")
+{
+    CHECK(pem(eccPublicKeyPem(bytes("C1F2EDEEBCDBD8C3F3BA11B2B34638838E245D34348F6C8FC71EAAEF442AF339"),
+                              bytes("E3BD5FF7DDE713F48F1AD1DBC82FD3E928D50B3E9171F678720BEBBD6CBCCB99"), false))
+          == "-----BEGIN PUBLIC KEY-----\n"
+             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOfMqRO+qHsePbI80NF0kjoM4RrOy\n"
+             "Ebrzw9jbvO7t8sGZy7xsvesLcnj2cZE+C9Uo6dMvyNvRGo/0E+fd91+94w==\n"
+             "-----END PUBLIC KEY-----\n");
+    CHECK(pem(eccPublicKeyPem(
+              bytes("CC2462BCB2871DCA925407A6B9E0A14BF2662D23224A3AFDD42B7BE07045A589D58993E8DE734E36"
+                    "4AEF95DA1958D630"),
+              bytes("882024688A725383CF977D73C389607CEB2E83883937C7416D1D8BD23770CEE977D34EDFC2C68073"
+                    "187CCAF1DA31DBBF"),
+              false))
+          == "-----BEGIN PUBLIC KEY-----\n"
+             "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEMNZYGdqV70o2TnPe6JOJ1YmlRXDgeyvU\n"
+             "/TpKIiMtZvJLoeC5pgdUksodh7K8YiTMv9sx2vHKfBhzgMbC307Td+nOcDfSix1t\n"
+             "Qcc3OYiDLut8YInDc32Xz4NTcopoJCCI\n"
+             "-----END PUBLIC KEY-----\n");
+    CHECK(pem(eccPublicKeyPem(bytes("9EF9801620F817F5E43838150D4714694CBF0E46359000A50E5E9C68BAEF4034"),
+                              bytes("A73532ACAE50B227263C14E617847F52AC8495EE97419D7D6212C0295D82A451"), true))
+          == "-----BEGIN PUBLIC KEY-----\n"
+             "MFkwEwYHKoZIzj0CAQYIKoEcz1UBgi0DQgAENEDvumicXg6lAJA1Rg6/TGkURw0V\n"
+             "ODjk9Rf4IBaA+Z5RpIJdKcASYn2dQZfulYSsUn+EF+YUPCYnslCurDI1pw==\n"
+             "-----END PUBLIC KEY-----\n");
+
+    // Coordinates of no supported curve, of different sizes, or of P-384 size with SM2 give no key
+    CHECK(eccPublicKeyPem(std::string(66, '\x01'), std::string(66, '\x01'), false).isEmpty());
+    CHECK(eccPublicKeyPem(std::string(32, '\x01'), std::string(48, '\x01'), false).isEmpty());
+    CHECK(eccPublicKeyPem(std::string(48, '\x01'), std::string(48, '\x01'), true).isEmpty());
 }

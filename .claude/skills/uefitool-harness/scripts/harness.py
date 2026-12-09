@@ -43,10 +43,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            splices and whitespace), as a reformat must
   cli     [--builds root,meson]            run UEFIExtract and UEFIFind on cases where they must fail, and
                                            check that each says why on stderr; then dump by section type
-                                           and find the section types of patterns
+                                           and Boot Guard keys, and find the section types of patterns
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, collections, gzip, json, os, re, shlex, shutil, subprocess, sys
+import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
@@ -577,13 +577,39 @@ def dump_by_type_image():
     return image, dumps
 
 
+def pem_key_ending(curve, tail):
+    """A check of a PEM public key file: its DER holds the curve's OID, or for RSA the rsaEncryption one, and
+    ends with the key's bytes as DER puts them. The OIDs are written out here, apart from the engine's."""
+    oids = {'rsa': '06092a864886f70d010101', 'p256': '06082a8648ce3d030107', 'sm2': '06082a811ccf5501822d'}
+
+    def check(data):
+        lines = data.decode('ascii', 'replace').strip().split('\n')
+        if lines[0] != '-----BEGIN PUBLIC KEY-----' or lines[-1] != '-----END PUBLIC KEY-----':
+            return False
+        der = base64.b64decode(''.join(lines[1:-1]))
+        return bytes.fromhex(oids[curve]) in der and der.endswith(tail)
+    return check
+
+
+def boot_guard_keys_image():
+    """The crafted image with an RSA ACM, an ECDSA P-256 key manifest and an SM2 boot policy, and the checks of
+    the key files a dump of it must write, named after the keys' kinds."""
+    import make_crafted as mc
+    keys = {'ACM': pem_key_ending('rsa', b'\x02\x82\x01\x00' + b'\x11' * 256 + b'\x02\x03\x01\x00\x01'),
+            'Key Manifest': pem_key_ending('p256', b'\x04' + b'\x55' * 32 + b'\x66' * 32),
+            'Boot Policy': pem_key_ending('sm2', b'\x04' + bytes(range(32, 0, -1)) + bytes(range(64, 32, -1)))}
+    return mc.boot_guard_ecc_manifests(), dict((kind + ' public key.pem', check) for kind, check in keys.items())
+
+
 def cmd_cli(a):
     """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
     with a message on stderr, so an error is never only an exit code. The input is an empty volume. Then
-    dumps by section type must succeed and write the expected files, and UEFIFind must name the sections."""
+    dumps by section type must succeed and write the expected files, and UEFIFind must name the sections. A dump
+    of an image with Boot Guard keys must write them as PEM files."""
     import make_crafted
     ok, guid = True, '11111111-0000-0000-0000-000000000000'
     dump_image, dumps = dump_by_type_image()
+    keys_image, key_files = boot_guard_keys_image()
     # UEFIFind's sections result names the innermost section holding the pattern, FF for none
     finds = [('find: in a raw file', b'inner raw file', '33333333-0000-0000-0000-000000000003 FF\n'),
              ('find: in a raw section', b'packed data', '33333333-0000-0000-0000-000000000002 19\n')]
@@ -620,6 +646,11 @@ def cmd_cli(a):
             out = os.path.join(work, 'typed-%d' % n)
             cases.append((name, [extract, typed, dump_guid, '-o', out, '-m', mode, '-t', stype], True,
                           dict((os.path.join(out, f), data) for f, data in files.items()), None))
+        keyed = os.path.join(work, 'keys.bin')
+        with open(keyed, 'wb') as f:
+            f.write(keys_image)
+        cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
+                      dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
         for name, text, expected in finds:
             cases.append((name, [find, typed, 'body', 'sections', text.hex().upper()], True, {}, expected))
         try:
@@ -630,7 +661,7 @@ def cmd_cli(a):
                 wrong = []
                 for path, data in sorted(files.items()):
                     found = read_bytes(path) if os.path.exists(path) else None
-                    if found != data:
+                    if (found != data) if not callable(data) else (found is None or not data(found)):
                         wrong.append('%s %s' % (os.path.basename(path), 'missing' if found is None else
                                                 'unexpected' if data is None else 'differs'))
                 if wrong:
