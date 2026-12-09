@@ -2260,37 +2260,35 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 
 UINT32 FfsParser::getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion, const UINT8 revision)
 {
-    if ((UINT32)volume.size() < fileOffset + sizeof(EFI_FFS_FILE_HEADER)) {
+    const ByteReader reader(volume);
+    EFI_FFS_FILE_HEADER fileHeader;
+    if (!reader.read(fileOffset, fileHeader)) {
         return 0;
     }
 
-    const EFI_FFS_FILE_HEADER* fileHeader = (const EFI_FFS_FILE_HEADER*)(volume.constData() + fileOffset);
-
     if (ffsVersion == 2) {
-        UINT32 size = uint24ToUint32(fileHeader->Size);
+        UINT32 size = uint24ToUint32(fileHeader.Size);
         // Special case of Lenovo large file insize FFSv2 Rev2 volume
-        if (revision == 2 && (fileHeader->Attributes & FFS_ATTRIB_LARGE_FILE)) {
-            if ((UINT32)volume.size() < fileOffset + sizeof(EFI_FFS_FILE_HEADER2_LENOVO)) {
+        if (revision == 2 && (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE)) {
+            EFI_FFS_FILE_HEADER2_LENOVO fileHeader2Lenovo;
+            if (!reader.read(fileOffset, fileHeader2Lenovo)) {
                 return 0;
             }
-
-            const EFI_FFS_FILE_HEADER2_LENOVO* fileHeader2Lenovo = (const EFI_FFS_FILE_HEADER2_LENOVO*)(volume.constData() + fileOffset);
-            return (UINT32)fileHeader2Lenovo->ExtendedSize;
+            return (UINT32)fileHeader2Lenovo.ExtendedSize;
         }
 
         return size;
     }
     else if (ffsVersion == 3) {
-        if (fileHeader->Attributes & FFS_ATTRIB_LARGE_FILE) {
-            if ((UINT32)volume.size() < fileOffset + sizeof(EFI_FFS_FILE_HEADER2)) {
+        if (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE) {
+            EFI_FFS_FILE_HEADER2 fileHeader2;
+            if (!reader.read(fileOffset, fileHeader2)) {
                 return 0;
             }
-
-            const EFI_FFS_FILE_HEADER2* fileHeader2 = (const EFI_FFS_FILE_HEADER2*)(volume.constData() + fileOffset);
-            return (UINT32)fileHeader2->ExtendedSize;
+            return (UINT32)fileHeader2.ExtendedSize;
         }
 
-        return uint24ToUint32(fileHeader->Size);
+        return uint24ToUint32(fileHeader.Size);
     }
 
     return 0;
@@ -2302,7 +2300,8 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     if (file.isEmpty()) {
         return U_INVALID_PARAMETER;
     }
-    if ((UINT32)file.size() < sizeof(EFI_FFS_FILE_HEADER)) {
+    EFI_FFS_FILE_HEADER fileHeader;
+    if (!ByteReader(file).read(0, fileHeader)) {
         return U_INVALID_FILE;
     }
 
@@ -2322,8 +2321,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
 
     // Get file header
     UByteArray header = file.left(sizeof(EFI_FFS_FILE_HEADER));
-    EFI_FFS_FILE_HEADER* tempFileHeader = (EFI_FFS_FILE_HEADER*)header.data();
-    if (tempFileHeader->Attributes & FFS_ATTRIB_LARGE_FILE) {
+    if (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE) {
         if (ffsVersion == 2 && volumeRevision == 2) {
             if ((UINT32)file.size() < sizeof(EFI_FFS_FILE_HEADER2_LENOVO))
                 return U_INVALID_FILE;
@@ -2335,13 +2333,12 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
             header = file.left(sizeof(EFI_FFS_FILE_HEADER2));
         }
     }
-    const EFI_FFS_FILE_HEADER* fileHeader = (const EFI_FFS_FILE_HEADER*)header.constData();
 
     // Check file alignment
     bool msgUnalignedFile = false;
-    UINT8 alignmentPower = ffsAlignmentTable[(fileHeader->Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
-    if (volumeRevision > 1 && (fileHeader->Attributes & FFS_ATTRIB_DATA_ALIGNMENT2)) {
-        alignmentPower = ffsAlignment2Table[(fileHeader->Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
+    UINT8 alignmentPower = ffsAlignmentTable[(fileHeader.Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
+    if (volumeRevision > 1 && (fileHeader.Attributes & FFS_ATTRIB_DATA_ALIGNMENT2)) {
+        alignmentPower = ffsAlignment2Table[(fileHeader.Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
     }
 
     UINT32 alignment = (UINT32)(1UL << alignmentPower);
@@ -2365,28 +2362,31 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     // Check for file tail presence
     UByteArray tail;
     bool msgInvalidTailValue = false;
+    UINT16 tailValue = 0;
     bool msgTailedFileTooSmall = false;
-    if (volumeRevision == 1 && (fileHeader->Attributes & FFS_ATTRIB_TAIL_PRESENT)) {
+    if (volumeRevision == 1 && (fileHeader.Attributes & FFS_ATTRIB_TAIL_PRESENT)) {
         // Check if the file actually has at least 2 bytes of body
         if (body.size() < sizeof(UINT16)) {
             msgTailedFileTooSmall = true;
         }
         else {
-            // Check file tail;
-            UINT16 tailValue = readUnaligned((const UINT16*)body.right(sizeof(UINT16)).constData());
-            if (fileHeader->IntegrityCheck.TailReference != (UINT16)~tailValue)
-                msgInvalidTailValue = true;
-
             // Get tail and remove it from file body
             tail = body.right(sizeof(UINT16));
             body = body.left(body.size() - sizeof(UINT16));
+
+            // Check file tail
+            if (ByteReader(tail).read(0, tailValue)
+                && fileHeader.IntegrityCheck.TailReference != (UINT16)~tailValue)
+                msgInvalidTailValue = true;
         }
     }
 
     // Check header checksum
-    UINT8 calculatedHeader = 0x100 - (calculateSum8((const UINT8*)header.constData(), (UINT32)header.size()) - fileHeader->IntegrityCheck.Checksum.Header - fileHeader->IntegrityCheck.Checksum.File - fileHeader->State);
+    UINT8 calculatedHeader = 0x100 - (calculateSum8((const UINT8*)header.constData(), (UINT32)header.size())
+                                      - fileHeader.IntegrityCheck.Checksum.Header
+                                      - fileHeader.IntegrityCheck.Checksum.File - fileHeader.State);
     bool msgInvalidHeaderChecksum = false;
-    if (fileHeader->IntegrityCheck.Checksum.Header != calculatedHeader) {
+    if (fileHeader.IntegrityCheck.Checksum.Header != calculatedHeader) {
         msgInvalidHeaderChecksum = true;
     }
 
@@ -2395,7 +2395,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     bool msgInvalidDataChecksum = false;
     bool msgDataChecksumForEmptyFile = false;
     UINT8 calculatedData = 0;
-    if (fileHeader->Attributes & FFS_ATTRIB_CHECKSUM) {
+    if (fileHeader.Attributes & FFS_ATTRIB_CHECKSUM) {
         if (body.size() == 0) msgDataChecksumForEmptyFile = true;
         else calculatedData = calculateChecksum8((const UINT8*)body.constData(), (UINT32)body.size());
     }
@@ -2407,37 +2407,39 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
         calculatedData = FFS_FIXED_CHECKSUM2;
     }
 
-    if (body.size() > 0 && fileHeader->IntegrityCheck.Checksum.File != calculatedData) {
+    if (body.size() > 0 && fileHeader.IntegrityCheck.Checksum.File != calculatedData) {
         msgInvalidDataChecksum = true;
     }
 
     // Check file type
     bool msgUnknownType = false;
-    if (fileHeader->Type > EFI_FV_FILETYPE_MM_CORE_STANDALONE && fileHeader->Type != EFI_FV_FILETYPE_PAD) {
+    if (fileHeader.Type > EFI_FV_FILETYPE_MM_CORE_STANDALONE && fileHeader.Type != EFI_FV_FILETYPE_PAD) {
         msgUnknownType = true;
     };
 
     // Get info
     UString name;
-    if (fileHeader->Type != EFI_FV_FILETYPE_PAD) {
-        name = guidToUString(fileHeader->Name);
+    if (fileHeader.Type != EFI_FV_FILETYPE_PAD) {
+        name = guidToUString(fileHeader.Name);
     } else {
         name = UString("Padding file");
     }
 
-    UString info = UString("File GUID: ") + guidToUString(fileHeader->Name, false) +
+    UString info = UString("File GUID: ") + guidToUString(fileHeader.Name, false) +
     usprintf("\nType: %02Xh\nAttributes: %02Xh\nState: %02Xh",
-             fileHeader->Type,
-             fileHeader->Attributes,
-             fileHeader->State) +
-    usprintf("\nHeader checksum: %02Xh", fileHeader->IntegrityCheck.Checksum.Header) + (msgInvalidHeaderChecksum ? usprintf(", invalid, should be %02Xh", calculatedHeader) : UString(", valid")) +
-    usprintf("\nData checksum: %02Xh", fileHeader->IntegrityCheck.Checksum.File) + (msgInvalidDataChecksum ? usprintf(", invalid, should be %02Xh", calculatedData) : UString(", valid"));
+             fileHeader.Type,
+             fileHeader.Attributes,
+             fileHeader.State) +
+    usprintf("\nHeader checksum: %02Xh", fileHeader.IntegrityCheck.Checksum.Header)
+    + (msgInvalidHeaderChecksum ? usprintf(", invalid, should be %02Xh", calculatedHeader) : UString(", valid"))
+    + usprintf("\nData checksum: %02Xh", fileHeader.IntegrityCheck.Checksum.File)
+    + (msgInvalidDataChecksum ? usprintf(", invalid, should be %02Xh", calculatedData) : UString(", valid"));
 
     UString text;
     bool isVtf = false;
     bool isDxeCore = false;
     // Check if the file is a Volume Top File
-    UByteArray fileGuid = UByteArray((const char*)&fileHeader->Name, sizeof(EFI_GUID));
+    UByteArray fileGuid = UByteArray((const char*)&fileHeader.Name, sizeof(EFI_GUID));
     if (fileGuid == EFI_FFS_VOLUME_TOP_FILE_GUID) {
         // Mark it as the last VTF
         // This information will later be used to determine memory addresses of uncompressed image elements
@@ -2453,15 +2455,16 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     }
 
     // Construct fixed state
-    ItemFixedState fixed = (ItemFixedState)((fileHeader->Attributes & FFS_ATTRIB_FIXED) != 0);
+    ItemFixedState fixed = (ItemFixedState)((fileHeader.Attributes & FFS_ATTRIB_FIXED) != 0);
 
     // Add tree item
-    index = model->addItem(localOffset, Types::File, fileHeader->Type, name, text, info, header, body, tail, fixed, parent);
+    index = model->addItem(localOffset, Types::File, fileHeader.Type, name, text, info, header, body, tail, fixed,
+                           parent);
 
     // Set parsing data for created file
     FILE_PARSING_DATA pdata = {};
-    pdata.emptyByte = (fileHeader->State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
-    pdata.guid = fileHeader->Name;
+    pdata.emptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
+    pdata.guid = fileHeader.Name;
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
 
     // Override lastVtf index, if needed
@@ -2480,14 +2483,15 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     if (msgFileAlignmentIsGreaterThanVolumeAlignment)
         msg(usprintf("%s: file alignment %Xh is greater than parent volume alignment %Xh", __FUNCTION__, alignment, volumeAlignment), index);
     if (msgInvalidHeaderChecksum)
-        msg(usprintf("%s: invalid header checksum %02Xh, should be %02Xh", __FUNCTION__, fileHeader->IntegrityCheck.Checksum.Header, calculatedHeader), index);
+        msg(usprintf("%s: invalid header checksum %02Xh, should be %02Xh", __FUNCTION__,
+                     fileHeader.IntegrityCheck.Checksum.Header, calculatedHeader), index);
     if (msgInvalidDataChecksum)
-        msg(usprintf("%s: invalid data checksum %02Xh, should be %02Xh", __FUNCTION__, fileHeader->IntegrityCheck.Checksum.File, calculatedData), index);
+        msg(usprintf("%s: invalid data checksum %02Xh, should be %02Xh", __FUNCTION__,
+                     fileHeader.IntegrityCheck.Checksum.File, calculatedData), index);
     if (msgInvalidTailValue)
-        msg(usprintf("%s: invalid tail value %04Xh", __FUNCTION__, readUnaligned((const UINT16*)tail.constData())),
-            index);
+        msg(usprintf("%s: invalid tail value %04Xh", __FUNCTION__, tailValue), index);
     if (msgUnknownType)
-        msg(usprintf("%s: unknown file type %02Xh", __FUNCTION__, fileHeader->Type), index);
+        msg(usprintf("%s: unknown file type %02Xh", __FUNCTION__, fileHeader.Type), index);
     if (msgTailedFileTooSmall)
         msg(usprintf("%s: tailed file too small", __FUNCTION__), index);
     if(msgDataChecksumForEmptyFile)
@@ -2498,22 +2502,23 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
 
 UINT32 FfsParser::getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion)
 {
-    if ((UINT32)file.size() < sectionOffset + sizeof(EFI_COMMON_SECTION_HEADER)) {
+    const ByteReader reader(file);
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!reader.read(sectionOffset, sectionHeader)) {
         return 0;
     }
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(file.constData() + sectionOffset);
 
     if (ffsVersion == 2) {
-        return uint24ToUint32(sectionHeader->Size);
+        return uint24ToUint32(sectionHeader.Size);
     }
     else if (ffsVersion == 3) {
-        UINT32 size = uint24ToUint32(sectionHeader->Size);
+        UINT32 size = uint24ToUint32(sectionHeader.Size);
         if (size == EFI_SECTION2_IS_USED) {
-            if ((UINT32)file.size() < sectionOffset + sizeof(EFI_COMMON_SECTION_HEADER2)) {
+            EFI_COMMON_SECTION_HEADER2 sectionHeader2;
+            if (!reader.read(sectionOffset, sectionHeader2)) {
                 return 0;
             }
-            const EFI_COMMON_SECTION_HEADER2* sectionHeader2 = (const EFI_COMMON_SECTION_HEADER2*)(file.constData() + sectionOffset);
-            return sectionHeader2->ExtendedSize;
+            return sectionHeader2.ExtendedSize;
         }
 
         return size;
@@ -2815,12 +2820,12 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
 USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     // Check sanity
-    if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER)) {
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!ByteReader(section).read(0, sectionHeader)) {
         return U_INVALID_SECTION;
     }
 
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
-    switch (sectionHeader->Type) {
+    switch (sectionHeader.Type) {
         // Special
         case EFI_SECTION_COMPRESSION:           return parseCompressedSectionHeader(section, localOffset, parent, index, probe);
         case EFI_SECTION_GUID_DEFINED:          return parseGuidedSectionHeader(section, localOffset, parent, index, probe);
@@ -2844,7 +2849,7 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
         default:
             USTATUS result = parseCommonSectionHeader(section, localOffset, parent, index, probe);
             if (!probe)
-                msg(usprintf("%s: section with unknown type %02Xh", __FUNCTION__, sectionHeader->Type), index);
+                msg(usprintf("%s: section with unknown type %02Xh", __FUNCTION__, sectionHeader.Type), index);
             return result;
     }
 }
@@ -2852,7 +2857,8 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
 USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     // Check sanity
-    if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER)) {
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!ByteReader(section).read(0, sectionHeader)) {
         return U_INVALID_SECTION;
     }
 
@@ -2865,11 +2871,10 @@ USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UI
     }
 
     // Obtain header fields
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
     UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
-    if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED)
+    if (ffsVersion == 3 && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
         headerSize = sizeof(EFI_COMMON_SECTION_HEADER2);
-    UINT8 type = sectionHeader->Type;
+    UINT8 type = sectionHeader.Type;
 
     // Check sanity again
     if ((UINT32)section.size() < headerSize) {
@@ -2894,7 +2899,9 @@ USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UI
 USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     // Check sanity
-    if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!reader.read(0, sectionHeader))
         return U_INVALID_SECTION;
 
     // Obtain required information from parent volume
@@ -2905,43 +2912,31 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
         ffsVersion = pdata.ffsVersion;
     }
 
-    // Obtain header fields
-    UINT32 headerSize;
-    UINT8 compressionType;
-    UINT32 uncompressedLength;
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
-    const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-
-    if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
-        const EFI_COMPRESSION_SECTION* compressedSectionHeader = (const EFI_COMPRESSION_SECTION*)(section2Header + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_COMPRESSION_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_COMPRESSION_SECTION);
-        compressionType = compressedSectionHeader->CompressionType;
-        uncompressedLength = compressedSectionHeader->UncompressedLength;
-    }
-    else { // Normal section
-        const EFI_COMPRESSION_SECTION* compressedSectionHeader = (const EFI_COMPRESSION_SECTION*)(sectionHeader + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_COMPRESSION_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_COMPRESSION_SECTION);
-        compressionType = compressedSectionHeader->CompressionType;
-        uncompressedLength = compressedSectionHeader->UncompressedLength;
-    }
+    // Obtain header fields, which follow a longer common header in a section with an extended size
+    UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (ffsVersion == 3 && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
+        commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER2);
+    EFI_COMPRESSION_SECTION compressedSectionHeader;
+    if (!reader.read(commonHeaderSize, compressedSectionHeader))
+        return U_INVALID_SECTION;
+    const UINT32 headerSize = commonHeaderSize + sizeof(EFI_COMPRESSION_SECTION);
+    const UINT8 compressionType = compressedSectionHeader.CompressionType;
+    const UINT32 uncompressedLength = compressedSectionHeader.UncompressedLength;
 
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
 
     // Get info
-    UString name = sectionTypeToUString(sectionHeader->Type) + UString(" section");
+    UString name = sectionTypeToUString(sectionHeader.Type) + UString(" section");
     UString info = usprintf("Type: %02Xh\nCompression type: %02Xh\nDecompressed size: %Xh (%u)",
-                            sectionHeader->Type,
+                            sectionHeader.Type,
                             compressionType,
                             uncompressedLength, uncompressedLength);
 
     // Add tree item
     if (!probe) {
-        index = model->addItem(localOffset, Types::Section, sectionHeader->Type, name, UString(), info, header, body, UByteArray(), Movable, parent);
+        index = model->addItem(localOffset, Types::Section, sectionHeader.Type, name, UString(), info, header,
+                               body, UByteArray(), Movable, parent);
 
         // Set section parsing data
         COMPRESSED_SECTION_PARSING_DATA pdata = {};
@@ -2956,7 +2951,9 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
 USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     // Check sanity
-    if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!reader.read(0, sectionHeader))
         return U_INVALID_SECTION;
 
     // Obtain required information from parent volume
@@ -2967,35 +2964,20 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         ffsVersion = pdata.ffsVersion;
     }
 
-    // Obtain header fields
-    UINT32 headerSize;
-    EFI_GUID guid;
-    UINT16 dataOffset;
-    UINT16 attributes;
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
-    const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-
-    if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
-        const EFI_GUID_DEFINED_SECTION* guidDefinedSectionHeader = (const EFI_GUID_DEFINED_SECTION*)(section2Header + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_GUID_DEFINED_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_GUID_DEFINED_SECTION);
-        guid = guidDefinedSectionHeader->SectionDefinitionGuid;
-        dataOffset = guidDefinedSectionHeader->DataOffset;
-        attributes = guidDefinedSectionHeader->Attributes;
-    }
-    else { // Normal section
-        const EFI_GUID_DEFINED_SECTION* guidDefinedSectionHeader = (const EFI_GUID_DEFINED_SECTION*)(sectionHeader + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_GUID_DEFINED_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_GUID_DEFINED_SECTION);
-        guid = guidDefinedSectionHeader->SectionDefinitionGuid;
-        dataOffset = guidDefinedSectionHeader->DataOffset;
-        attributes = guidDefinedSectionHeader->Attributes;
-    }
+    // Obtain header fields, which follow a longer common header in a section with an extended size
+    UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (ffsVersion == 3 && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
+        commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER2);
+    EFI_GUID_DEFINED_SECTION guidDefinedSectionHeader;
+    if (!reader.read(commonHeaderSize, guidDefinedSectionHeader))
+        return U_INVALID_SECTION;
+    const UINT32 headerSize = commonHeaderSize + sizeof(EFI_GUID_DEFINED_SECTION);
+    const EFI_GUID guid = guidDefinedSectionHeader.SectionDefinitionGuid;
+    UINT16 dataOffset = guidDefinedSectionHeader.DataOffset;
+    const UINT16 attributes = guidDefinedSectionHeader.Attributes;
 
     // Check sanity again
-    if ((UINT32)section.size() < headerSize || section.size() < dataOffset)
+    if ((UINT32)section.size() < dataOffset)
         return U_INVALID_SECTION;
 
     // Check for special GUIDed sections
@@ -3015,10 +2997,10 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
             msgNoAuthStatusAttribute = true;
         }
 
-        if ((UINT32)section.size() < headerSize + sizeof(UINT32))
+        UINT32 crc = 0;
+        if (!reader.read(headerSize, crc))
             return U_INVALID_SECTION;
 
-        UINT32 crc = readUnaligned((const UINT32*)(section.constData() + headerSize));
         additionalInfo += UString("\nChecksum type: CRC32");
         // Calculate CRC32 of section data
         UINT32 calculated = (UINT32)crc32(0, (const UINT8*)section.constData() + dataOffset, (uInt)(section.size() - dataOffset));
@@ -3047,13 +3029,13 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
             msgNoProcessingRequiredAttributeCompressed = true;
         }
 
-        if ((UINT32)section.size() < headerSize + sizeof(EFI_AMD_ZLIB_SECTION_HEADER))
+        EFI_AMD_ZLIB_SECTION_HEADER amdZlibSectionHeader;
+        if (!reader.read(headerSize, amdZlibSectionHeader))
             return U_INVALID_SECTION;
 
-        const EFI_AMD_ZLIB_SECTION_HEADER* amdZlibSectionHeader = (const EFI_AMD_ZLIB_SECTION_HEADER*)(section.constData() + headerSize);
-
         // Check the compressed size to be sane
-        if ((UINT32)section.size() != headerSize + sizeof(EFI_AMD_ZLIB_SECTION_HEADER) + amdZlibSectionHeader->CompressedSize) {
+        if ((UINT32)section.size()
+            != headerSize + sizeof(EFI_AMD_ZLIB_SECTION_HEADER) + amdZlibSectionHeader.CompressedSize) {
             msgInvalidCompressedSize = true;
         }
 
@@ -3092,12 +3074,11 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         }
 
         // Get certificate type and length
-        if ((UINT32)section.size() < headerSize + sizeof(WIN_CERTIFICATE))
+        WIN_CERTIFICATE winCertificate;
+        if (!reader.read(headerSize, winCertificate))
             return U_INVALID_SECTION;
-
-        const WIN_CERTIFICATE* winCertificate = (const WIN_CERTIFICATE*)(section.constData() + headerSize);
-        UINT32 certLength = winCertificate->Length;
-        UINT16 certType = winCertificate->CertificateType;
+        UINT32 certLength = winCertificate.Length;
+        UINT16 certType = winCertificate.CertificateType;
 
         // Adjust dataOffset
         dataOffset += certLength;
@@ -3110,19 +3091,18 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         if (certType == WIN_CERT_TYPE_EFI_GUID) {
             additionalInfo += UString("\nCertificate type: UEFI");
 
-            // Sanity check
-            if ((UINT32)section.size() < headerSize + sizeof(WIN_CERTIFICATE_UEFI_GUID))
-                return U_INVALID_SECTION;
-
             // Get certificate GUID
-            const WIN_CERTIFICATE_UEFI_GUID* winCertificateUefiGuid = (const WIN_CERTIFICATE_UEFI_GUID*)(section.constData() + headerSize);
-            UByteArray certTypeGuid((const char*)&winCertificateUefiGuid->CertType, sizeof(EFI_GUID));
+            WIN_CERTIFICATE_UEFI_GUID winCertificateUefiGuid;
+            if (!reader.read(headerSize, winCertificateUefiGuid))
+                return U_INVALID_SECTION;
+            UByteArray certTypeGuid((const char*)&winCertificateUefiGuid.CertType, sizeof(EFI_GUID));
 
             if (certTypeGuid == EFI_CERT_TYPE_RSA2048_SHA256_GUID) {
                 additionalInfo += UString("\nCertificate subtype: RSA2048/SHA256");
             }
             else {
-                additionalInfo += UString("\nCertificate subtype: unknown, GUID ") + guidToUString(winCertificateUefiGuid->CertType);
+                additionalInfo += UString("\nCertificate subtype: unknown, GUID ")
+                    + guidToUString(winCertificateUefiGuid.CertType);
                 msgUnknownCertSubtype = true;
             }
         }
@@ -3144,7 +3124,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     UString name = guidToUString(guid);
     UString info = UString("Section GUID: ") + guidToUString(guid, false) +
     usprintf("\nType: %02Xh\nAttributes: %04Xh",
-             sectionHeader->Type,
+             sectionHeader.Type,
              attributes);
 
     // Append additional info
@@ -3152,7 +3132,8 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
 
     // Add tree item
     if (!probe) {
-        index = model->addItem(localOffset, Types::Section, sectionHeader->Type, name, UString(), info, header, body, UByteArray(), Movable, parent);
+        index = model->addItem(localOffset, Types::Section, sectionHeader.Type, name, UString(), info, header,
+                               body, UByteArray(), Movable, parent);
 
         // Set parsing data
         GUIDED_SECTION_PARSING_DATA pdata = {};
@@ -3186,7 +3167,9 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
 USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     // Check sanity
-    if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_FREEFORM_SUBTYPE_GUID_SECTION))
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!reader.read(0, sectionHeader))
         return U_INVALID_SECTION;
 
     // Obtain required information from parent volume
@@ -3197,31 +3180,16 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
         ffsVersion = pdata.ffsVersion;
     }
 
-    // Obtain header fields
-    UINT32 headerSize;
-    EFI_GUID guid;
-    UINT8 type;
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
-    const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-
-    if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
-        const EFI_FREEFORM_SUBTYPE_GUID_SECTION* fsgSectionHeader = (const EFI_FREEFORM_SUBTYPE_GUID_SECTION*)(section2Header + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_FREEFORM_SUBTYPE_GUID_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_FREEFORM_SUBTYPE_GUID_SECTION);
-        guid = fsgSectionHeader->SubTypeGuid;
-        type = section2Header->Type;
-    }
-    else { // Normal section
-        const EFI_FREEFORM_SUBTYPE_GUID_SECTION* fsgSectionHeader = (const EFI_FREEFORM_SUBTYPE_GUID_SECTION*)(sectionHeader + 1);
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_FREEFORM_SUBTYPE_GUID_SECTION);
-        guid = fsgSectionHeader->SubTypeGuid;
-        type = sectionHeader->Type;
-    }
-
-    // Check sanity again
-    if ((UINT32)section.size() < headerSize)
+    // Obtain header fields, which follow a longer common header in a section with an extended size
+    UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (ffsVersion == 3 && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
+        commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER2);
+    EFI_FREEFORM_SUBTYPE_GUID_SECTION fsgSectionHeader;
+    if (!reader.read(commonHeaderSize, fsgSectionHeader))
         return U_INVALID_SECTION;
+    const UINT32 headerSize = commonHeaderSize + sizeof(EFI_FREEFORM_SUBTYPE_GUID_SECTION);
+    const EFI_GUID guid = fsgSectionHeader.SubTypeGuid;
+    const UINT8 type = sectionHeader.Type;
 
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
@@ -3249,7 +3217,9 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
 USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     // Check sanity
-    if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!reader.read(0, sectionHeader))
         return U_INVALID_SECTION;
 
     // Obtain required information from parent volume
@@ -3260,29 +3230,16 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
         ffsVersion = pdata.ffsVersion;
     }
 
-    // Obtain header fields
-    UINT32 headerSize;
-    UINT16 buildNumber;
-    UINT8 type;
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
-    const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-
-    if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
-        const EFI_VERSION_SECTION* versionHeader = (const EFI_VERSION_SECTION*)(section2Header + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_VERSION_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(EFI_VERSION_SECTION);
-        buildNumber = versionHeader->BuildNumber;
-        type = section2Header->Type;
-    }
-    else { // Normal section
-        const EFI_VERSION_SECTION* versionHeader = (const EFI_VERSION_SECTION*)(sectionHeader + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_VERSION_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_VERSION_SECTION);
-        buildNumber = versionHeader->BuildNumber;
-        type = sectionHeader->Type;
-    }
+    // Obtain header fields, which follow a longer common header in a section with an extended size
+    UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (ffsVersion == 3 && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
+        commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER2);
+    EFI_VERSION_SECTION versionHeader;
+    if (!reader.read(commonHeaderSize, versionHeader))
+        return U_INVALID_SECTION;
+    const UINT32 headerSize = commonHeaderSize + sizeof(EFI_VERSION_SECTION);
+    const UINT16 buildNumber = versionHeader.BuildNumber;
+    const UINT8 type = sectionHeader.Type;
 
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
@@ -3304,7 +3261,9 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
 USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
     // Check sanity
-    if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER))
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!reader.read(0, sectionHeader))
         return U_INVALID_SECTION;
 
     // Obtain required information from parent volume
@@ -3315,29 +3274,16 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
         ffsVersion = pdata.ffsVersion;
     }
 
-    // Obtain header fields
-    UINT32 headerSize;
-    UINT32 postCode;
-    UINT8 type;
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(section.constData());
-    const EFI_COMMON_SECTION_HEADER2* section2Header = (const EFI_COMMON_SECTION_HEADER2*)(section.constData());
-
-    if (ffsVersion == 3 && uint24ToUint32(sectionHeader->Size) == EFI_SECTION2_IS_USED) { // Check for extended header section
-        const POSTCODE_SECTION* postcodeHeader = (const POSTCODE_SECTION*)(section2Header + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(POSTCODE_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER2) + sizeof(POSTCODE_SECTION);
-        postCode = postcodeHeader->Postcode;
-        type = section2Header->Type;
-    }
-    else { // Normal section
-        const POSTCODE_SECTION* postcodeHeader = (const POSTCODE_SECTION*)(sectionHeader + 1);
-        if ((UINT32)section.size() < sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(POSTCODE_SECTION))
-            return U_INVALID_SECTION;
-        headerSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(POSTCODE_SECTION);
-        postCode = postcodeHeader->Postcode;
-        type = sectionHeader->Type;
-    }
+    // Obtain header fields, which follow a longer common header in a section with an extended size
+    UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (ffsVersion == 3 && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
+        commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER2);
+    POSTCODE_SECTION postcodeHeader;
+    if (!reader.read(commonHeaderSize, postcodeHeader))
+        return U_INVALID_SECTION;
+    const UINT32 headerSize = commonHeaderSize + sizeof(POSTCODE_SECTION);
+    const UINT32 postCode = postcodeHeader.Postcode;
+    const UINT8 type = sectionHeader.Type;
 
     UByteArray header = section.left(headerSize);
     UByteArray body = section.mid(headerSize);
@@ -3350,7 +3296,8 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
 
     // Add tree item
     if (!probe) {
-        index = model->addItem(localOffset, Types::Section, sectionHeader->Type, name, UString(), info, header, body, UByteArray(), Movable, parent);
+        index = model->addItem(localOffset, Types::Section, sectionHeader.Type, name, UString(), info, header,
+                               body, UByteArray(), Movable, parent);
     }
 
     return U_SUCCESS;
@@ -3362,12 +3309,11 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
     UByteArray header = model->header(index);
-    if ((UINT32)header.size() < sizeof(EFI_COMMON_SECTION_HEADER))
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    if (!ByteReader(header).read(0, sectionHeader))
         return U_INVALID_SECTION;
 
-    const EFI_COMMON_SECTION_HEADER* sectionHeader = (const EFI_COMMON_SECTION_HEADER*)(header.constData());
-
-    switch (sectionHeader->Type) {
+    switch (sectionHeader.Type) {
         // Encapsulation
         case EFI_SECTION_COMPRESSION:           return parseCompressedSectionBody(index);
         case EFI_SECTION_GUID_DEFINED:          return parseGuidedSectionBody(index);
