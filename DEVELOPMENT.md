@@ -62,7 +62,8 @@ cmake -S tests -B build-tests && cmake --build build-tests && ctest --test-dir b
 
 - `-DUEFITOOL_TESTS_USE_QT=ON` builds the engine against Qt Core instead of bstrlib.
 - `-DUEFITOOL_TESTS_SANITIZE=ON` builds with AddressSanitizer and UndefinedBehaviorSanitizer.
-- `-DUEFITOOL_TESTS_FUZZ=ON` builds the libFuzzer targets only, with a Clang that has libFuzzer.
+- `-DUEFITOOL_TESTS_FUZZ=ON` builds the libFuzzer targets only, with a Clang that has libFuzzer. With AFL++'s
+  `afl-clang-fast` and `afl-clang-fast++` as `CC` and `CXX`, the same targets run under `afl-fuzz`.
 - **Unit tests** (doctest) always run.
 - **Image tests** run when `UEFITOOL_CORPUS` points to a folder of firmware images with recorded snapshots of
   the parser's output; set it before the first configure. They compare the parsed tree of every image with

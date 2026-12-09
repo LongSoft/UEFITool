@@ -160,7 +160,11 @@ ENDIF()
 
 IF(UEFITOOL_TESTS_FUZZ)
   # Fuzzing build (needs a clang with libFuzzer, which Apple's clang lacks): only the fuzz target is built
-  TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -fsanitize=fuzzer-no-link)
+  # AFL++'s compiler instruments the code itself and replaces -fsanitize=fuzzer with its own driver, which
+  # lacks the callbacks of libFuzzer's instrumentation
+  IF(NOT CMAKE_CXX_COMPILER MATCHES "afl-")
+    TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -fsanitize=fuzzer-no-link)
+  ENDIF()
   ADD_EXECUTABLE(uefitool_treecheck_fuzzer fuzz/treecheck_fuzzer.cpp)
   TARGET_LINK_LIBRARIES(uefitool_treecheck_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_treecheck_fuzzer PRIVATE -fsanitize=fuzzer)
