@@ -55,11 +55,11 @@ void intel_acbp_v2_t::_read() {
     m_nem_data_size = m__io->read_u2le();
     m_elements = std::unique_ptr<std::vector<std::unique_ptr<acbp_element_t>>>(new std::vector<std::unique_ptr<acbp_element_t>>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         acbp_element_t* _;
         do {
             _ = new acbp_element_t(m__io, this, m__root);
-            m_elements->push_back(std::move(std::unique_ptr<acbp_element_t>(_)));
+            m_elements->push_back(std::unique_ptr<acbp_element_t>(_));
             i++;
         } while (!( ((_->header()->total_size() == 0) || (_->header()->structure_id() == intel_acbp_v2_t::STRUCTURE_IDS_PMSG)) ));
     }
@@ -203,7 +203,7 @@ void intel_acbp_v2_t::ibbs_body_t::_read() {
     m_ibb_digests = std::unique_ptr<std::vector<std::unique_ptr<hash_t>>>(new std::vector<std::unique_ptr<hash_t>>());
     const int l_ibb_digests = num_ibb_digests();
     for (int i = 0; i < l_ibb_digests; i++) {
-        m_ibb_digests->push_back(std::move(std::unique_ptr<hash_t>(new hash_t(m__io, this, m__root))));
+        m_ibb_digests->push_back(std::unique_ptr<hash_t>(new hash_t(m__io, this, m__root)));
     }
     m_obb_digest = std::unique_ptr<hash_t>(new hash_t(m__io, this, m__root));
     m_reserved2 = std::unique_ptr<std::vector<uint8_t>>(new std::vector<uint8_t>());
@@ -215,7 +215,7 @@ void intel_acbp_v2_t::ibbs_body_t::_read() {
     m_ibb_segments = std::unique_ptr<std::vector<std::unique_ptr<ibb_segment_t>>>(new std::vector<std::unique_ptr<ibb_segment_t>>());
     const int l_ibb_segments = num_ibb_segments();
     for (int i = 0; i < l_ibb_segments; i++) {
-        m_ibb_segments->push_back(std::move(std::unique_ptr<ibb_segment_t>(new ibb_segment_t(m__io, this, m__root))));
+        m_ibb_segments->push_back(std::unique_ptr<ibb_segment_t>(new ibb_segment_t(m__io, this, m__root)));
     }
 }
 
@@ -280,7 +280,7 @@ void intel_acbp_v2_t::pmda_body_t::_read() {
         m_entries_v2 = std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v2_t>>>(new std::vector<std::unique_ptr<pmda_entry_v2_t>>());
         const int l_entries_v2 = num_entries();
         for (int i = 0; i < l_entries_v2; i++) {
-            m_entries_v2->push_back(std::move(std::unique_ptr<pmda_entry_v2_t>(new pmda_entry_v2_t(m__io, this, m__root))));
+            m_entries_v2->push_back(std::unique_ptr<pmda_entry_v2_t>(new pmda_entry_v2_t(m__io, this, m__root)));
         }
     }
     n_entries_v3 = true;
@@ -289,7 +289,7 @@ void intel_acbp_v2_t::pmda_body_t::_read() {
         m_entries_v3 = std::unique_ptr<std::vector<std::unique_ptr<pmda_entry_v3_t>>>(new std::vector<std::unique_ptr<pmda_entry_v3_t>>());
         const int l_entries_v3 = num_entries();
         for (int i = 0; i < l_entries_v3; i++) {
-            m_entries_v3->push_back(std::move(std::unique_ptr<pmda_entry_v3_t>(new pmda_entry_v3_t(m__io, this, m__root))));
+            m_entries_v3->push_back(std::unique_ptr<pmda_entry_v3_t>(new pmda_entry_v3_t(m__io, this, m__root)));
         }
     }
 }

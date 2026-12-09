@@ -47,11 +47,11 @@ edk2_vss_t::vss_store_body_t::vss_store_body_t(kaitai::kstream* p__io, edk2_vss_
 void edk2_vss_t::vss_store_body_t::_read() {
     m_variables = std::unique_ptr<std::vector<std::unique_ptr<vss_variable_t>>>(new std::vector<std::unique_ptr<vss_variable_t>>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         vss_variable_t* _;
         do {
             _ = new vss_variable_t(m__io, this, m__root);
-            m_variables->push_back(std::move(std::unique_ptr<vss_variable_t>(_)));
+            m_variables->push_back(std::unique_ptr<vss_variable_t>(_));
             i++;
         } while (!( ((_->signature_first() != 170) || (_io()->is_eof())) ));
     }

@@ -32,6 +32,10 @@ FIXES = [
     (('ami_nvar.cpp',), None, r'_offset = _io\(\)->pos\(\);', '_offset = (int32_t)_io()->pos();'),
     (('edk2_vss2.cpp',), None, r'_offset = _io\(\)->pos\(\);', '_offset = (int32_t)_io()->pos();'),
     (('edk2_vss2.cpp',), None, r'_offset_auth = _io\(\)->pos\(\);', '_offset_auth = (int32_t)_io()->pos();'),
+    # Push new elements without std::move, which on a temporary only keeps the compiler from eliding the copy
+    (('*.cpp',), r'push_back\(std::move\(std::unique_ptr<', r'push_back\(std::move\((.*)\);$', r'push_back(\1;'),
+    # Mark the counters of repeat-until loops as used, since nothing reads them
+    (('*.cpp',), None, r'^( *)int i = 0;$', r'\1int i = 0; (void)i;'),
 ]
 
 

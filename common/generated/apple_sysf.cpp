@@ -40,17 +40,17 @@ apple_sysf_t::sysf_store_body_t::sysf_store_body_t(kaitai::kstream* p__io, apple
 void apple_sysf_t::sysf_store_body_t::_read() {
     m_variables = std::unique_ptr<std::vector<std::unique_ptr<sysf_variable_t>>>(new std::vector<std::unique_ptr<sysf_variable_t>>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         sysf_variable_t* _;
         do {
             _ = new sysf_variable_t(m__io, this, m__root);
-            m_variables->push_back(std::move(std::unique_ptr<sysf_variable_t>(_)));
+            m_variables->push_back(std::unique_ptr<sysf_variable_t>(_));
             i++;
         } while (!( (( ((_->len_name() == 3) && (_->name() == std::string("EOF"))) ) || (_io()->is_eof())) ));
     }
     m_zeroes = std::unique_ptr<std::vector<uint8_t>>(new std::vector<uint8_t>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         while (!m__io->is_eof()) {
             m_zeroes->push_back(std::move(m__io->read_u1()));
             i++;

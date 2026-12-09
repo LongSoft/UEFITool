@@ -44,9 +44,9 @@ insyde_fdm_t::fdm_entries_t::fdm_entries_t(kaitai::kstream* p__io, insyde_fdm_t*
 void insyde_fdm_t::fdm_entries_t::_read() {
     m_entries = std::unique_ptr<std::vector<std::unique_ptr<fdm_entry_t>>>(new std::vector<std::unique_ptr<fdm_entry_t>>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         while (!m__io->is_eof()) {
-            m_entries->push_back(std::move(std::unique_ptr<fdm_entry_t>(new fdm_entry_t(m__io, this, m__root))));
+            m_entries->push_back(std::unique_ptr<fdm_entry_t>(new fdm_entry_t(m__io, this, m__root)));
             i++;
         }
     }
@@ -115,10 +115,10 @@ int8_t insyde_fdm_t::valid_entry_format() {
     return m_valid_entry_format;
 }
 
-int8_t insyde_fdm_t::valid_entry_size() {
+uint32_t insyde_fdm_t::valid_entry_size() {
     if (f_valid_entry_size)
         return m_valid_entry_size;
     f_valid_entry_size = true;
-    m_valid_entry_size = 84;
+    m_valid_entry_size = static_cast<uint32_t>(84);
     return m_valid_entry_size;
 }

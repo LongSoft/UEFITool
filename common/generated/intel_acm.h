@@ -173,14 +173,14 @@ public:
 
     private:
         bool f_fields_size;
-        int32_t m_fields_size;
+        uint32_t m_fields_size;
 
     public:
 
         /**
          * the fixed fields, the RSA key and signature, and the exponent of version 0
          */
-        int32_t fields_size();
+        uint32_t fields_size();
 
     private:
         uint16_t m_module_type;
@@ -466,14 +466,14 @@ public:
 
 private:
     bool f_body_offset;
-    int32_t m_body_offset;
+    uint32_t m_body_offset;
 
 public:
 
     /**
      * the lists of the information table are at offsets from the start of the module, not of the body
      */
-    int32_t body_offset();
+    uint32_t body_offset();
 
 private:
     std::unique_ptr<header_t> m_header;

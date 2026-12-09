@@ -13,11 +13,11 @@ ami_nvar_t::ami_nvar_t(kaitai::kstream* p__io, kaitai::kstruct* p__parent, ami_n
 void ami_nvar_t::_read() {
     m_entries = std::unique_ptr<std::vector<std::unique_ptr<nvar_entry_t>>>(new std::vector<std::unique_ptr<nvar_entry_t>>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         nvar_entry_t* _;
         do {
             _ = new nvar_entry_t(m__io, this, m__root);
-            m_entries->push_back(std::move(std::unique_ptr<nvar_entry_t>(_)));
+            m_entries->push_back(std::unique_ptr<nvar_entry_t>(_));
             i++;
         } while (!( ((_->signature_first() != 78) || (_io()->is_eof())) ));
     }
@@ -364,7 +364,7 @@ ami_nvar_t::ucs2_string_t::ucs2_string_t(kaitai::kstream* p__io, ami_nvar_t::nva
 void ami_nvar_t::ucs2_string_t::_read() {
     m_ucs2_chars = std::unique_ptr<std::vector<uint16_t>>(new std::vector<uint16_t>());
     {
-        int i = 0;
+        int i = 0; (void)i;
         uint16_t _;
         do {
             _ = m__io->read_u2le();
