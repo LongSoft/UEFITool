@@ -62,6 +62,7 @@ private:
     UByteArray bgKmHash;
     UByteArray bgBpHashSha256;
     UByteArray bgBpHashSha384;
+    UByteArray bgBpHashSm3;
     UString securityInfo;
 
     void msg(const UString message, const UModelIndex index = UModelIndex()) {
@@ -76,6 +77,10 @@ private:
     void checkManifestSignature(const UString & manifest, const UByteArray & signedData, const UINT16 scheme,
                                 const UINT16 hashAlgorithm, const std::string & modulus, const UINT32 exponent,
                                 const std::string & signature, const UModelIndex & index, UString & info);
+    void addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
+                            const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
+                            const std::string & s, UString & info, UByteArray & keyHashSha256,
+                            UByteArray & keyHashSha384, UByteArray & keyHashSm3);
 };
 #else // U_ENABLE_FIT_PARSING_SUPPORT
 class FitParser

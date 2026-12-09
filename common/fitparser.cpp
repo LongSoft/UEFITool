@@ -20,6 +20,7 @@
 #include "types.h"
 #include "utility.h"
 #include "digest/sha2.h"
+#include "digest/sm3.h"
 #include "crypto/rsa.h"
 
 #include "umemstream.h"
@@ -56,6 +57,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     bgKmHash = UByteArray();
     bgBpHashSha256 = UByteArray();
     bgBpHashSha384 = UByteArray();
+    bgBpHashSm3 = UByteArray();
 
     // Check sanity
     if (!index.isValid()) {
@@ -221,7 +223,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         else {
             // Check key hashes
             if (!bgKmHash.isEmpty()
-                && !(bgKmHash == bgBpHashSha256 || bgKmHash == bgBpHashSha384)) {
+                && !(bgKmHash == bgBpHashSha256 || bgKmHash == bgBpHashSha384 || bgKmHash == bgBpHashSm3)) {
                 msg(usprintf("%s: Boot Policy key hash stored in Key Manifest differs from the hash of the public key stored in Boot Policy", __FUNCTION__), bpIndex);
                 return U_SUCCESS;
             }
@@ -680,7 +682,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         }
 
         // Add Key Signature
-        const intel_keym_v2_t::key_signature_t* key_signature = parsed.key_signature();
+        intel_keym_v2_t::key_signature_t* key_signature = parsed.key_signature();
         kmInfo += usprintf("Key Manifest Key Signature:\n"
                            "Version: %02Xh\n"
                            "KeyId: %04Xh\n"
@@ -688,6 +690,20 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                            key_signature->version(),
                            key_signature->key_id(),
                            key_signature->sig_scheme());
+
+        // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The fuses
+        // hold the hash of this key, so nothing in the image needs its hashes
+        if (key_signature->is_ecc()) {
+            UByteArray keyHashSha256, keyHashSha384, keyHashSm3;
+            const intel_keym_v2_t::public_key_t* key = key_signature->public_key();
+            const intel_keym_v2_t::signature_t* signature = key_signature->signature();
+            addEccKeySignature("Key Manifest", key->qx(), key->qy(), key_signature->sig_scheme(),
+                               signature->hash_algorithm_id(), signature->r(), signature->s(), kmInfo,
+                               keyHashSha256, keyHashSha384, keyHashSm3);
+            securityInfo += kmInfo + "\n";
+            bgKeyManifestFound = true;
+            return U_SUCCESS;
+        }
 
         // Add PubKey
         kmInfo += usprintf("Key Manifest Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
@@ -749,6 +765,38 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         msg(usprintf("%s: unable to parse Key Manifest", __FUNCTION__), parent);
         return U_INVALID_BOOT_GUARD_KEY_MANIFEST;
     }
+}
+
+// Intel's ECC keys are the coordinates Qx and Qy, which the key hashes in the KM and in the fuses cover as stored,
+// with SM3 on servers. ECDSA and SM2 signatures aren't checked: no image signed with one has turned up to test
+// the check against, and a wrong guess at their layout would call valid images unbootable
+void FitParser::addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
+                                   const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
+                                   const std::string & s, UString & info, UByteArray & keyHashSha256,
+                                   UByteArray & keyHashSha384, UByteArray & keyHashSm3)
+{
+    info += manifest + UString(" Public Key Qx:") + hexBytes(qx, true) + "\n";
+    info += manifest + UString(" Public Key Qy:") + hexBytes(qy, true) + "\n";
+
+    const std::string key = qx + qy;
+    UINT8 hash[SHA384_HASH_SIZE] = {};
+    sha256(key.data(), (unsigned long)key.size(), hash);
+    keyHashSha256 = UByteArray((const char*)hash, SHA256_HASH_SIZE);
+    sha384(key.data(), (unsigned long)key.size(), hash);
+    keyHashSha384 = UByteArray((const char*)hash, SHA384_HASH_SIZE);
+    sm3(key.data(), (unsigned long)key.size(), hash);
+    keyHashSm3 = UByteArray((const char*)hash, SM3_HASH_SIZE);
+    info += manifest + UString(" Public Key Hash (Qx+Qy, SHA256): ")
+        + hexBytes(std::string(keyHashSha256.constData(), keyHashSha256.size())) + "\n";
+    info += manifest + UString(" Public Key Hash (Qx+Qy, SHA384): ")
+        + hexBytes(std::string(keyHashSha384.constData(), keyHashSha384.size())) + "\n";
+    info += manifest + UString(" Public Key Hash (Qx+Qy, SM3): ")
+        + hexBytes(std::string(keyHashSm3.constData(), keyHashSm3.size())) + "\n";
+
+    info += manifest + UString(" Signature R:") + hexBytes(r, true) + "\n";
+    info += manifest + UString(" Signature S:") + hexBytes(s, true) + "\n";
+    info += manifest + usprintf(" Signature Check: not supported for SigScheme %04Xh with ", scheme)
+        + hashTypeToUString(hashAlgorithm) + usprintf(" and a %u-bit ECC key\n", (UINT32)qx.size() * 8);
 }
 
 USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
@@ -1277,7 +1325,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         }
 
         // Add Key Signature
-        const intel_acbp_v2_t::key_signature_t* key_signature = parsed.key_signature();
+        intel_acbp_v2_t::key_signature_t* key_signature = parsed.key_signature();
         bpInfo += usprintf("Boot Policy Key Signature:\n"
                            "Version: %02Xh\n"
                            "KeyId: %04Xh\n"
@@ -1285,6 +1333,19 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                            key_signature->version(),
                            key_signature->key_id(),
                            key_signature->sig_scheme());
+
+        // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The Key
+        // Manifest holds a hash of this key, which the FIT check compares with these
+        if (key_signature->is_ecc()) {
+            const intel_acbp_v2_t::public_key_t* key = key_signature->public_key();
+            const intel_acbp_v2_t::signature_t* signature = key_signature->signature();
+            addEccKeySignature("Boot Policy", key->qx(), key->qy(), key_signature->sig_scheme(),
+                               signature->hash_algorithm_id(), signature->r(), signature->s(), bpInfo,
+                               bgBpHashSha256, bgBpHashSha384, bgBpHashSm3);
+            securityInfo += bpInfo + "\n";
+            bgBootPolicyFound = true;
+            return U_SUCCESS;
+        }
 
         // Add PubKey
         bpInfo += usprintf("Boot Policy Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());

@@ -99,6 +99,13 @@ public:
         ~key_signature_t();
 
     private:
+        bool f_is_ecc;
+        bool m_is_ecc;
+
+    public:
+        bool is_ecc();
+
+    private:
         uint8_t m_version;
         uint16_t m_key_id;
         std::unique_ptr<public_key_t> m_public_key;
@@ -109,6 +116,10 @@ public:
 
     public:
         uint8_t version() const { return m_version; }
+
+        /**
+         * The key algorithm, 0001h for RSA and 0023h for ECC, which ECDSA and SM2 signatures use
+         */
         uint16_t key_id() const { return m_key_id; }
         public_key_t* public_key() const { return m_public_key.get(); }
         uint16_t sig_scheme() const { return m_sig_scheme; }
@@ -147,6 +158,10 @@ public:
         intel_keym_v2_t* _parent() const { return m__parent; }
     };
 
+    /**
+     * An RSA key is its exponent and modulus, an ECC key its coordinates Qx and Qy, each of size_bits
+     */
+
     class public_key_t : public kaitai::kstruct {
 
     public:
@@ -164,7 +179,33 @@ public:
         uint8_t m_version;
         uint16_t m_size_bits;
         uint32_t m_exponent;
+        bool n_exponent;
+
+    public:
+        bool _is_null_exponent() { exponent(); return n_exponent; };
+
+    private:
         std::string m_modulus;
+        bool n_modulus;
+
+    public:
+        bool _is_null_modulus() { modulus(); return n_modulus; };
+
+    private:
+        std::string m_qx;
+        bool n_qx;
+
+    public:
+        bool _is_null_qx() { qx(); return n_qx; };
+
+    private:
+        std::string m_qy;
+        bool n_qy;
+
+    public:
+        bool _is_null_qy() { qy(); return n_qy; };
+
+    private:
         intel_keym_v2_t* m__root;
         intel_keym_v2_t::key_signature_t* m__parent;
 
@@ -173,9 +214,15 @@ public:
         uint16_t size_bits() const { return m_size_bits; }
         uint32_t exponent() const { return m_exponent; }
         std::string modulus() const { return m_modulus; }
+        std::string qx() const { return m_qx; }
+        std::string qy() const { return m_qy; }
         intel_keym_v2_t* _root() const { return m__root; }
         intel_keym_v2_t::key_signature_t* _parent() const { return m__parent; }
     };
+
+    /**
+     * An ECC signature is R and S, each as long as a coordinate of the key
+     */
 
     class signature_t : public kaitai::kstruct {
 
@@ -195,6 +242,26 @@ public:
         uint16_t m_size_bits;
         uint16_t m_hash_algorithm_id;
         std::string m_signature;
+        bool n_signature;
+
+    public:
+        bool _is_null_signature() { signature(); return n_signature; };
+
+    private:
+        std::string m_r;
+        bool n_r;
+
+    public:
+        bool _is_null_r() { r(); return n_r; };
+
+    private:
+        std::string m_s;
+        bool n_s;
+
+    public:
+        bool _is_null_s() { s(); return n_s; };
+
+    private:
         intel_keym_v2_t* m__root;
         intel_keym_v2_t::key_signature_t* m__parent;
 
@@ -203,6 +270,8 @@ public:
         uint16_t size_bits() const { return m_size_bits; }
         uint16_t hash_algorithm_id() const { return m_hash_algorithm_id; }
         std::string signature() const { return m_signature; }
+        std::string r() const { return m_r; }
+        std::string s() const { return m_s; }
         intel_keym_v2_t* _root() const { return m__root; }
         intel_keym_v2_t::key_signature_t* _parent() const { return m__parent; }
     };

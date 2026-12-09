@@ -204,6 +204,7 @@ types:
           and header.total_size >= sizeof<header>
 
   public_key:
+    doc: An RSA key is its exponent and modulus, an ECC key its coordinates Qx and Qy, each of size_bits
     seq:
     - id: version
       type: u1
@@ -211,10 +212,19 @@ types:
       type: u2
     - id: exponent
       type: u4
+      if: not _parent.is_ecc
     - id: modulus
       size: size_bits / 8
+      if: not _parent.is_ecc
+    - id: qx
+      size: size_bits / 8
+      if: _parent.is_ecc
+    - id: qy
+      size: size_bits / 8
+      if: _parent.is_ecc
 
   signature:
+    doc: An ECC signature is R and S, each as long as a coordinate of the key
     seq:
     - id: version
       type: u1
@@ -224,6 +234,13 @@ types:
       type: u2
     - id: signature
       size: size_bits / 8
+      if: not _parent.is_ecc
+    - id: r
+      size: size_bits / 8
+      if: _parent.is_ecc
+    - id: s
+      size: size_bits / 8
+      if: _parent.is_ecc
 
   key_signature:
     seq:
@@ -231,9 +248,13 @@ types:
       type: u1
     - id: key_id
       type: u2
+      doc: The key algorithm, 0001h for RSA and 0023h for ECC, which ECDSA and SM2 signatures use
     - id: public_key
       type: public_key
     - id: sig_scheme
       type: u2
     - id: signature
       type: signature
+    instances:
+      is_ecc:
+        value: key_id == 0x23

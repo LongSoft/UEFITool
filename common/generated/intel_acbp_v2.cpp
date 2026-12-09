@@ -231,6 +231,7 @@ intel_acbp_v2_t::key_signature_t::key_signature_t(kaitai::kstream* p__io, intel_
     m__root = p__root;
     m_public_key = nullptr;
     m_signature = nullptr;
+    f_is_ecc = false;
     _read();
 }
 
@@ -247,6 +248,14 @@ intel_acbp_v2_t::key_signature_t::~key_signature_t() {
 }
 
 void intel_acbp_v2_t::key_signature_t::_clean_up() {
+}
+
+bool intel_acbp_v2_t::key_signature_t::is_ecc() {
+    if (f_is_ecc)
+        return m_is_ecc;
+    f_is_ecc = true;
+    m_is_ecc = key_id() == 35;
+    return m_is_ecc;
 }
 
 intel_acbp_v2_t::pmda_body_t::pmda_body_t(kaitai::kstream* p__io, intel_acbp_v2_t::acbp_element_t* p__parent, intel_acbp_v2_t* p__root) : kaitai::kstruct(p__io) {
@@ -348,8 +357,26 @@ intel_acbp_v2_t::public_key_t::public_key_t(kaitai::kstream* p__io, intel_acbp_v
 void intel_acbp_v2_t::public_key_t::_read() {
     m_version = m__io->read_u1();
     m_size_bits = m__io->read_u2le();
-    m_exponent = m__io->read_u4le();
-    m_modulus = m__io->read_bytes(size_bits() / 8);
+    n_exponent = true;
+    if (!(_parent()->is_ecc())) {
+        n_exponent = false;
+        m_exponent = m__io->read_u4le();
+    }
+    n_modulus = true;
+    if (!(_parent()->is_ecc())) {
+        n_modulus = false;
+        m_modulus = m__io->read_bytes(size_bits() / 8);
+    }
+    n_qx = true;
+    if (_parent()->is_ecc()) {
+        n_qx = false;
+        m_qx = m__io->read_bytes(size_bits() / 8);
+    }
+    n_qy = true;
+    if (_parent()->is_ecc()) {
+        n_qy = false;
+        m_qy = m__io->read_bytes(size_bits() / 8);
+    }
 }
 
 intel_acbp_v2_t::public_key_t::~public_key_t() {
@@ -357,6 +384,14 @@ intel_acbp_v2_t::public_key_t::~public_key_t() {
 }
 
 void intel_acbp_v2_t::public_key_t::_clean_up() {
+    if (!n_exponent) {
+    }
+    if (!n_modulus) {
+    }
+    if (!n_qx) {
+    }
+    if (!n_qy) {
+    }
 }
 
 intel_acbp_v2_t::signature_t::signature_t(kaitai::kstream* p__io, intel_acbp_v2_t::key_signature_t* p__parent, intel_acbp_v2_t* p__root) : kaitai::kstruct(p__io) {
@@ -369,7 +404,21 @@ void intel_acbp_v2_t::signature_t::_read() {
     m_version = m__io->read_u1();
     m_size_bits = m__io->read_u2le();
     m_hash_algorithm_id = m__io->read_u2le();
-    m_signature = m__io->read_bytes(size_bits() / 8);
+    n_signature = true;
+    if (!(_parent()->is_ecc())) {
+        n_signature = false;
+        m_signature = m__io->read_bytes(size_bits() / 8);
+    }
+    n_r = true;
+    if (_parent()->is_ecc()) {
+        n_r = false;
+        m_r = m__io->read_bytes(size_bits() / 8);
+    }
+    n_s = true;
+    if (_parent()->is_ecc()) {
+        n_s = false;
+        m_s = m__io->read_bytes(size_bits() / 8);
+    }
 }
 
 intel_acbp_v2_t::signature_t::~signature_t() {
@@ -377,4 +426,10 @@ intel_acbp_v2_t::signature_t::~signature_t() {
 }
 
 void intel_acbp_v2_t::signature_t::_clean_up() {
+    if (!n_signature) {
+    }
+    if (!n_r) {
+    }
+    if (!n_s) {
+    }
 }
