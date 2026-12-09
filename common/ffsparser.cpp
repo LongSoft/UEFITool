@@ -3597,50 +3597,57 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
         return U_DEPEX_PARSE_FAILED;
     }
 
-    const EFI_GUID * guid;
-    const UINT8* current = (const UINT8*)body.constData();
+    const ByteReader reader(body);
+    const UINT32 size = (UINT32)body.size();
+    UINT32 offset = 0;
+    UINT8 opcode = 0;
+    EFI_GUID guid;
 
     // Special cases of first opcode
-    switch (*current) {
+    (void)reader.read(0, opcode);
+    switch (opcode) {
         case EFI_DEP_BEFORE:
-            if (body.size() != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
-                msg(usprintf("%s: DEPEX section too long for a section starting with BEFORE opcode", __FUNCTION__), index);
+            if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
+                msg(usprintf("%s: DEPEX section too long for a section starting with BEFORE opcode", __FUNCTION__),
+                    index);
                 return U_SUCCESS;
             }
-            guid = (const EFI_GUID*)(current + EFI_DEP_OPCODE_SIZE);
-            parsed += UString("\nBEFORE ") + guidToUString(readUnaligned(guid));
-            current += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
-            if (*current != EFI_DEP_END){
+            (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
+            parsed += UString("\nBEFORE ") + guidToUString(guid);
+            offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
+            if (!reader.read(offset, opcode) || opcode != EFI_DEP_END) {
                 msg(usprintf("%s: DEPEX section ends with non-END opcode", __FUNCTION__), index);
                 return U_SUCCESS;
             }
             break;
         case EFI_DEP_AFTER:
-            if (body.size() != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)){
-                msg(usprintf("%s: DEPEX section too long for a section starting with AFTER opcode", __FUNCTION__), index);
+            if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
+                msg(usprintf("%s: DEPEX section too long for a section starting with AFTER opcode", __FUNCTION__),
+                    index);
                 return U_SUCCESS;
             }
-            guid = (const EFI_GUID*)(current + EFI_DEP_OPCODE_SIZE);
-            parsed += UString("\nAFTER ") + guidToUString(readUnaligned(guid));
-            current += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
-            if (*current != EFI_DEP_END) {
+            (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
+            parsed += UString("\nAFTER ") + guidToUString(guid);
+            offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
+            if (!reader.read(offset, opcode) || opcode != EFI_DEP_END) {
                 msg(usprintf("%s: DEPEX section ends with non-END opcode", __FUNCTION__), index);
                 return U_SUCCESS;
             }
             break;
         case EFI_DEP_SOR:
-            if (body.size() <= 2 * EFI_DEP_OPCODE_SIZE) {
-                msg(usprintf("%s: DEPEX section too short for a section starting with SOR opcode", __FUNCTION__), index);
+            if (size <= 2 * EFI_DEP_OPCODE_SIZE) {
+                msg(usprintf("%s: DEPEX section too short for a section starting with SOR opcode", __FUNCTION__),
+                    index);
                 return U_SUCCESS;
             }
             parsed += UString("\nSOR");
-            current += EFI_DEP_OPCODE_SIZE;
+            offset += EFI_DEP_OPCODE_SIZE;
             break;
     }
 
     // Parse the rest of depex
-    while (current - (const UINT8*)body.constData() < body.size()) {
-        switch (*current) {
+    while (reader.read(offset, opcode)) {
+        switch (opcode) {
             case EFI_DEP_BEFORE: {
                 msg(usprintf("%s: misplaced BEFORE opcode", __FUNCTION__), index);
                 return U_SUCCESS;
@@ -3655,46 +3662,46 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
             }
             case EFI_DEP_PUSH:
                 // Check that the rest of depex has correct size
-                if ((UINT32)body.size() - (UINT32)(current - (const UINT8*)body.constData()) <= EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
+                if (size - offset <= EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
                     parsed.clear();
                     msg(usprintf("%s: the rest of DEPEX section too short for PUSH opcode", __FUNCTION__), index);
                     return U_SUCCESS;
                 }
-                guid = (const EFI_GUID*)(current + EFI_DEP_OPCODE_SIZE);
-                parsed += UString("\nPUSH ") + guidToUString(readUnaligned(guid));
-                current += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
+                (void)reader.read(offset + EFI_DEP_OPCODE_SIZE, guid);
+                parsed += UString("\nPUSH ") + guidToUString(guid);
+                offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
                 break;
             case EFI_DEP_AND:
                 parsed += UString("\nAND");
-                current += EFI_DEP_OPCODE_SIZE;
+                offset += EFI_DEP_OPCODE_SIZE;
                 break;
             case EFI_DEP_OR:
                 parsed += UString("\nOR");
-                current += EFI_DEP_OPCODE_SIZE;
+                offset += EFI_DEP_OPCODE_SIZE;
                 break;
             case EFI_DEP_NOT:
                 parsed += UString("\nNOT");
-                current += EFI_DEP_OPCODE_SIZE;
+                offset += EFI_DEP_OPCODE_SIZE;
                 break;
             case EFI_DEP_TRUE:
                 parsed += UString("\nTRUE");
-                current += EFI_DEP_OPCODE_SIZE;
+                offset += EFI_DEP_OPCODE_SIZE;
                 break;
             case EFI_DEP_FALSE:
                 parsed += UString("\nFALSE");
-                current += EFI_DEP_OPCODE_SIZE;
+                offset += EFI_DEP_OPCODE_SIZE;
                 break;
             case EFI_DEP_END:
                 parsed += UString("\nEND");
-                current += EFI_DEP_OPCODE_SIZE;
+                offset += EFI_DEP_OPCODE_SIZE;
                 // Check that END is the last opcode
-                if (current - (const UINT8*)body.constData() < body.size()) {
+                if (offset < size) {
                     msg(usprintf("%s: DEPEX section has opcodes after END opcode", __FUNCTION__), index);
                     return U_SUCCESS;
                 }
                 break;
             default:
-                msg(usprintf("%s: unknown opcode %02Xh", __FUNCTION__, *current), index);
+                msg(usprintf("%s: unknown opcode %02Xh", __FUNCTION__, opcode), index);
                 // No further parsing required
                 return U_SUCCESS;
         }
@@ -3731,12 +3738,10 @@ USTATUS FfsParser::parseAprioriRawSection(const UByteArray & body, UString & par
         msg(usprintf("%s: apriori file has size that is not a multiple of 16", __FUNCTION__));
     }
     parsed.clear();
-    UINT32 count = (UINT32)(body.size() / sizeof(EFI_GUID));
-    if (count > 0) {
-        for (UINT32 i = 0; i < count; i++) {
-            const EFI_GUID* guid = (const EFI_GUID*)body.constData() + i;
-            parsed += "\n" + guidToUString(readUnaligned(guid));
-        }
+    std::vector<EFI_GUID> guids;
+    if (ByteReader(body).readArray(0, body.size() / sizeof(EFI_GUID), guids)) {
+        for (size_t i = 0; i < guids.size(); i++)
+            parsed += "\n" + guidToUString(guids[i]);
     }
 
     return U_SUCCESS;
@@ -3820,7 +3825,9 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
 
     // Get section body
     UByteArray body = model->body(index);
-    if ((UINT32)body.size() < sizeof(EFI_IMAGE_DOS_HEADER)) {
+    const ByteReader reader(body);
+    EFI_IMAGE_DOS_HEADER dosHeader;
+    if (!reader.read(0, dosHeader)) {
         if (probe)
             return U_INVALID_IMAGE;
         msg(usprintf("%s: section body size is smaller than DOS header size", __FUNCTION__), index);
@@ -3828,19 +3835,17 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     }
 
     UString info;
-    const EFI_IMAGE_DOS_HEADER* dosHeader = (const EFI_IMAGE_DOS_HEADER*)body.constData();
-    if (dosHeader->e_magic != EFI_IMAGE_DOS_SIGNATURE) {
+    if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE) {
         if (probe)
             return U_INVALID_IMAGE;
-        info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader->e_magic);
+        info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader.e_magic);
         msg(usprintf("%s: PE32 image with invalid DOS signature", __FUNCTION__), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
 
-    // Check the offset in 64 bits before adding it to a pointer, where a 32-bit build would wrap an offset like
-    // FFFFFFF8h around to a header in front of the body
-    if ((UINT64)body.size() < (UINT64)dosHeader->e_lfanew + sizeof(EFI_IMAGE_PE_HEADER)) {
+    EFI_IMAGE_PE_HEADER peHeader;
+    if (!reader.read(dosHeader.e_lfanew, peHeader)) {
         if (probe)
             return U_INVALID_IMAGE;
         info += UString("\nDOS header: invalid");
@@ -3848,19 +3853,19 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
-    const EFI_IMAGE_PE_HEADER* peHeader = (const EFI_IMAGE_PE_HEADER*)(body.constData() + dosHeader->e_lfanew);
 
-    if (peHeader->Signature != EFI_IMAGE_PE_SIGNATURE) {
+    if (peHeader.Signature != EFI_IMAGE_PE_SIGNATURE) {
         if (probe)
             return U_INVALID_IMAGE;
-        info += usprintf("\nPE signature: %08Xh, invalid", peHeader->Signature);
+        info += usprintf("\nPE signature: %08Xh, invalid", peHeader.Signature);
         msg(usprintf("%s: PE32 image with invalid PE signature", __FUNCTION__), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
 
-    const EFI_IMAGE_FILE_HEADER* imageFileHeader = (const EFI_IMAGE_FILE_HEADER*)(peHeader + 1);
-    if (body.size() < (UINT8*)imageFileHeader - (UINT8*)dosHeader + sizeof(EFI_IMAGE_FILE_HEADER)) {
+    const UINT64 imageFileHeaderOffset = (UINT64)dosHeader.e_lfanew + sizeof(EFI_IMAGE_PE_HEADER);
+    EFI_IMAGE_FILE_HEADER imageFileHeader;
+    if (!reader.read(imageFileHeaderOffset, imageFileHeader)) {
         if (probe)
             return U_INVALID_IMAGE;
         info += UString("\nPE header: invalid");
@@ -3870,16 +3875,21 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     }
 
     info += usprintf("\nDOS signature: %04Xh\nPE signature: %08Xh",
-                     dosHeader->e_magic,
-                     peHeader->Signature) +
-    UString("\nMachine type: ") + machineTypeToUString(imageFileHeader->Machine) +
+                     dosHeader.e_magic,
+                     peHeader.Signature) +
+    UString("\nMachine type: ") + machineTypeToUString(imageFileHeader.Machine) +
     usprintf("\nNumber of sections: %u\nCharacteristics: %04Xh",
-             imageFileHeader->NumberOfSections,
-             imageFileHeader->Characteristics);
+             imageFileHeader.NumberOfSections,
+             imageFileHeader.Characteristics);
 
-    EFI_IMAGE_OPTIONAL_HEADER_POINTERS_UNION optionalHeader = {};
-    optionalHeader.H32 = (const EFI_IMAGE_OPTIONAL_HEADER32*)(imageFileHeader + 1);
-    if (body.size() < (UINT8*)optionalHeader.H32 - (UINT8*)dosHeader + sizeof(EFI_IMAGE_OPTIONAL_HEADER32)) {
+    // The optional header of a PE32+ image is longer than that of a PE32 one, its magic says which one must fit
+    const UINT64 optionalHeaderOffset = imageFileHeaderOffset + sizeof(EFI_IMAGE_FILE_HEADER);
+    UINT16 magic = 0;
+    EFI_IMAGE_OPTIONAL_HEADER32 optionalHeader32;
+    EFI_IMAGE_OPTIONAL_HEADER64 optionalHeader64;
+    if (!reader.read(optionalHeaderOffset, magic)
+        || (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC ? !reader.read(optionalHeaderOffset, optionalHeader64)
+                                                      : !reader.read(optionalHeaderOffset, optionalHeader32))) {
         if (probe)
             return U_INVALID_IMAGE;
         info += UString("\nPE optional header: invalid");
@@ -3888,26 +3898,28 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         return U_SUCCESS;
     }
 
-    if (optionalHeader.H32->Magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC) {
-        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\nBase of code: %Xh\nImage base: %Xh",
-                         optionalHeader.H32->Magic,
-                         optionalHeader.H32->Subsystem,
-                         optionalHeader.H32->AddressOfEntryPoint,
-                         optionalHeader.H32->BaseOfCode,
-                         optionalHeader.H32->ImageBase);
+    if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC) {
+        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
+                         "Base of code: %Xh\nImage base: %Xh",
+                         optionalHeader32.Magic,
+                         optionalHeader32.Subsystem,
+                         optionalHeader32.AddressOfEntryPoint,
+                         optionalHeader32.BaseOfCode,
+                         optionalHeader32.ImageBase);
     }
-    else if (optionalHeader.H32->Magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
-        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\nBase of code: %Xh\nImage base: %" PRIX64 "h",
-                         optionalHeader.H64->Magic,
-                         optionalHeader.H64->Subsystem,
-                         optionalHeader.H64->AddressOfEntryPoint,
-                         optionalHeader.H64->BaseOfCode,
-                         optionalHeader.H64->ImageBase);
+    else if (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
+        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
+                         "Base of code: %Xh\nImage base: %" PRIX64 "h",
+                         optionalHeader64.Magic,
+                         optionalHeader64.Subsystem,
+                         optionalHeader64.AddressOfEntryPoint,
+                         optionalHeader64.BaseOfCode,
+                         optionalHeader64.ImageBase);
     }
     else {
         if (probe)
             return U_INVALID_IMAGE;
-        info += usprintf("\nOptional header signature: %04Xh, unknown", optionalHeader.H32->Magic);
+        info += usprintf("\nOptional header signature: %04Xh, unknown", magic);
         msg(usprintf("%s: PE32 image with invalid optional PE header signature", __FUNCTION__), index);
     }
 
@@ -3928,7 +3940,8 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
 
     // Get section body
     UByteArray body = model->body(index);
-    if ((UINT32)body.size() < sizeof(EFI_IMAGE_TE_HEADER)) {
+    EFI_IMAGE_TE_HEADER teHeader;
+    if (!ByteReader(body).read(0, teHeader)) {
         if (probe)
             return U_INVALID_IMAGE;
         msg(usprintf("%s: section body size is smaller than TE header size", __FUNCTION__), index);
@@ -3936,32 +3949,31 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     }
 
     UString info;
-    const EFI_IMAGE_TE_HEADER* teHeader = (const EFI_IMAGE_TE_HEADER*)body.constData();
-    if (teHeader->Signature != EFI_IMAGE_TE_SIGNATURE) {
+    if (teHeader.Signature != EFI_IMAGE_TE_SIGNATURE) {
         if (probe)
             return U_INVALID_IMAGE;
-        info += usprintf("\nSignature: %04Xh, invalid", teHeader->Signature);
+        info += usprintf("\nSignature: %04Xh, invalid", teHeader.Signature);
         msg(usprintf("%s: TE image with invalid TE signature", __FUNCTION__), index);
     }
     else {
-        info += usprintf("\nSignature: %04Xh", teHeader->Signature) +
-        UString("\nMachine type: ") + machineTypeToUString(teHeader->Machine) +
+        info += usprintf("\nSignature: %04Xh", teHeader.Signature) +
+        UString("\nMachine type: ") + machineTypeToUString(teHeader.Machine) +
         usprintf("\nNumber of sections: %u\nSubsystem: %02Xh\nStripped size: %Xh (%u)\n"
                  "Base of code: %Xh\nAddress of entry point: %Xh\nImage base: %" PRIX64 "h\nAdjusted image base: %" PRIX64 "h",
-                 teHeader->NumberOfSections,
-                 teHeader->Subsystem,
-                 teHeader->StrippedSize, teHeader->StrippedSize,
-                 teHeader->BaseOfCode,
-                 teHeader->AddressOfEntryPoint,
-                 teHeader->ImageBase,
-                 teHeader->ImageBase + teHeader->StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
+                 teHeader.NumberOfSections,
+                 teHeader.Subsystem,
+                 teHeader.StrippedSize, teHeader.StrippedSize,
+                 teHeader.BaseOfCode,
+                 teHeader.AddressOfEntryPoint,
+                 teHeader.ImageBase,
+                 teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
     }
 
     // Update parsing data
     TE_IMAGE_SECTION_PARSING_DATA pdata = {};
     pdata.imageBaseType = EFI_IMAGE_TE_BASE_OTHER; // Will be determined later
-    pdata.originalImageBase = (UINT32)teHeader->ImageBase;
-    pdata.adjustedImageBase = (UINT32)(teHeader->ImageBase + teHeader->StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
+    pdata.originalImageBase = (UINT32)teHeader.ImageBase;
+    pdata.adjustedImageBase = (UINT32)(teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
     model->setParsingData(index, UByteArray((const char*)&pdata, sizeof(pdata)));
 
     // Add TE info
