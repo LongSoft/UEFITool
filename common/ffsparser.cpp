@@ -73,7 +73,7 @@ std::vector<std::pair<UString, UModelIndex> > FfsParser::getMessages() const {
     std::vector<std::pair<UString, UModelIndex> > fitVector = fitParser->getMessages();
     std::vector<std::pair<UString, UModelIndex> > resultVector = messagesVector;
     resultVector.insert(resultVector.end(), meVector.begin(), meVector.end());
-    resultVector.insert(resultVector.end(), nvramVector.begin(), nvramVector.end());\
+    resultVector.insert(resultVector.end(), nvramVector.begin(), nvramVector.end());
     resultVector.insert(resultVector.end(), fitVector.begin(), fitVector.end());
     return resultVector;
 }

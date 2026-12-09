@@ -27,9 +27,10 @@ typedef struct INTEL_MICROCODE_HEADER_ {
     UINT8  DateDay;                   // BCD
     UINT8  DateMonth;                 // BCD
     UINT32 ProcessorSignature;
-    UINT32 Checksum;                  // Checksum of Update Data and Header. Used to verify the integrity of the update header and data.
-                                      // Checksum is correct when the summation of all the DWORDs (including the extended Processor Signature Table)
-                                      // that comprise the microcode update result in 00000000H.
+    // Checksum of Update Data and Header. Used to verify the integrity of the update header and data.
+    // Checksum is correct when the summation of all the DWORDs (including the extended Processor Signature Table)
+    // that comprise the microcode update result in 00000000H.
+    UINT32 Checksum;
     UINT32 LoaderRevision;            // 0x00000001
     UINT32 PlatformIds;               // Platform Ids
     UINT32 DataSize;                  // Specifies the size of the encrypted data in bytes, and must be a multiple of DWORDs.
@@ -59,9 +60,10 @@ typedef struct INTEL_MICROCODE_EXTENDED_HEADER_ {
 typedef struct INTEL_MICROCODE_EXTENDED_HEADER_ENTRY_ {
     UINT32 ProcessorSignature;
     UINT32 PlatformIds;
-    UINT32 Checksum;          // To calculate the Checksum, substitute the Primary Processor Signature entry and the Platform Ids entry with the corresponding Extended Patch entry.
-                              // Delete the Extended Processor Signature Table entries.
-                              // Checksum is correct when the summation of all DWORDs that comprise the created Extended Processor Patch results in 00000000H.
+    // To calculate the Checksum, substitute the Primary Processor Signature entry and the Platform Ids entry with the corresponding Extended Patch entry.
+    // Delete the Extended Processor Signature Table entries.
+    // Checksum is correct when the summation of all DWORDs that comprise the created Extended Processor Patch results in 00000000H.
+    UINT32 Checksum;
 } INTEL_MICROCODE_EXTENDED_HEADER_ENTRY;
 
 #define INTEL_MICROCODE_HEADER_VERSION_1 0x00000001

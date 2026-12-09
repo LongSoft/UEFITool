@@ -84,12 +84,14 @@ typedef struct FLASH_PARAMETERS_ {
 } FLASH_PARAMETERS;
 
 typedef struct FLASH_DESCRIPTOR_COMPONENT_SECTION_ {
-    FLASH_PARAMETERS FlashParameters;      // Bit field with SPI flash parameters, changes almost every CPU generation, so will remain mostly undefined for now
+    // Bit field with SPI flash parameters, changes almost every CPU generation, so will remain mostly undefined for now
+    FLASH_PARAMETERS FlashParameters;
     UINT8            InvalidInstruction0;  // Instructions for SPI chip, that must not be executed, like FLASH ERASE
     UINT8            InvalidInstruction1;  //
     UINT8            InvalidInstruction2;  //
     UINT8            InvalidInstruction3;  //
-    UINT16           PartitionBoundary;    // Upper 16 bit of partition boundary address. Default is 0x0000, which makes the boundary to be 0x00001000
+    // Upper 16 bit of partition boundary address. Default is 0x0000, which makes the boundary to be 0x00001000
+    UINT16           PartitionBoundary;
     UINT16 : 16;
 } FLASH_DESCRIPTOR_COMPONENT_SECTION;
 
@@ -451,6 +453,7 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
     UINT32 Reserved_1[7];
 } AMD_EMBEDDED_FIRMWARE;
 
+// clang-format off
 #define AMD_ADDITIONAL_INFO_V0_DEF \
     UINT32               \
         DirSize     : 10,\
@@ -458,7 +461,9 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
         BaseAddress : 15,\
         AddrMode    : 2, \
         Version     : 1
+// clang-format on
 
+// clang-format off
 #define AMD_ADDITIONAL_INFO_V1_DEF \
     UINT32                \
         DirSize      : 16,\
@@ -467,6 +472,7 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
         AddrMode     : 2, \
         Reserved     : 5, \
         Version      : 1
+// clang-format on
 
 #define AMD_ADDITIONAL_INFO_DEF \
 union {                             \
