@@ -1,0 +1,40 @@
+# The style of the project's own C and C++ code. harness.py format applies it to changed lines only, so older
+# code keeps its layout until it is changed. Written against clang-format 23; other major versions break some
+# lines differently. Vendored and generated code (bstrlib, LZMA, Tiano, zlib, brotli, kaitai, generated,
+# third_party, QHexView) keeps its own style and is never formatted.
+BasedOnStyle: WebKit
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  BeforeElse: true
+  BeforeCatch: true
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: CurrentLine
+Standard: c++11
+ColumnLimit: 115
+IndentCaseLabels: true
+PointerAlignment: Left
+ReferenceAlignment: Middle
+AlignAfterOpenBracket: Align
+AlignConsecutiveDeclarations: None
+AlignConsecutiveAssignments: None
+AlignConsecutiveMacros: Consecutive
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+BreakBinaryOperations: RespectPrecedence
+AlignTrailingComments: true
+BreakBeforeBinaryOperators: NonAssignment
+BreakStringLiterals: false
+ReflowComments: false
+SortIncludes: Never
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortBlocksOnASingleLine: Empty
+FixNamespaceComments: false
+NamespaceIndentation: None
+KeepEmptyLinesAtTheStartOfBlocks: true
+MaxEmptyLinesToKeep: 2
