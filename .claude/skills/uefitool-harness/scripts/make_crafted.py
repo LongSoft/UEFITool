@@ -518,6 +518,19 @@ def intel_region_limit_below_base():
     return bytes(b)
 
 
+def intel_descriptor_backup_differs():
+    """A 16 KB descriptor region, as from Meteor Lake on, whose backup copy at 1000h differs from the descriptor
+    in one OEM byte, as after an edit made to one of them only."""
+    b = bytearray(b'\xff' * 0x6000)
+    d = descriptor({0: (0, 3), 2: (4, 4), 1: (5, 5)}, v2=True)
+    b[0:0x1000] = d
+    backup = bytearray(d)
+    backup[0xF00] = 0
+    b[0x1000:0x2000] = backup
+    b[0x5000:0x6000] = volume([], 0x1000)
+    return bytes(b)
+
+
 def intel_descriptor_v2_every_region():
     """A v2 descriptor with every region in blocks 1 to 14 and the PTT region after a zero-filled block, and
     a VSCC table with a known and an unknown flash chip."""
@@ -707,6 +720,7 @@ def main():
         'crafted-nvram-fdc-vss2-copied-size.bin': nvram_fdc_vss2_copied_size(),
         'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base(),
         'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
+        'crafted-intel-descriptor-backup-differs.bin': intel_descriptor_backup_differs(),
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),
