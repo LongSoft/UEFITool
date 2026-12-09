@@ -2563,13 +2563,11 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
 
     UByteArray body = model->body(index);
 
-    // Check if all bytes of the file are empty
-    // Obtain required information from parent file
+    // Check if all bytes of the file are empty, by the erase polarity of the volume it is in
     UINT8 emptyByte = 0xFF;
-    UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
-    FILE_PARSING_DATA pdata;
-    if (parentFileIndex.isValid() && model->hasEmptyParsingData(parentFileIndex) == false
-        && model->parsingData(index, pdata)) {
+    UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
         emptyByte = pdata.emptyByte;
     }
 
