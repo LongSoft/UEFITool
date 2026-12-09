@@ -874,7 +874,9 @@ not_vss2:
             }
             else {
                 // No need to parse further, unknown FTW store size
-                msg(usprintf("%s: can not determine FTW store size for candidate at base %08Xh", __FUNCTION__, model->base(index) + localOffset + storeOffset), index);
+                msg(usprintf("%s: can not determine FTW store size for candidate at offset %Xh", __FUNCTION__,
+                             localOffset + storeOffset),
+                    index);
                 goto not_ftw;
             }
             storeSize = MIN(volumeBodySize - storeOffset, storeSize);
@@ -1409,8 +1411,8 @@ not_flm:
             UINT32 storeSize = NVRAM_PHOENIX_CMDB_SIZE;
             // TotalSize covers header and chunks, so it must fit into the fixed-size store
             if (storeHeader.TotalSize < sizeof(PHOENIX_CMDB_HEADER) || storeHeader.TotalSize > storeSize) {
-                msg(usprintf("%s: Phoenix CMDB store candidate at base %08Xh has invalid TotalSize %Xh, skipped",
-                             __FUNCTION__, model->base(index) + localOffset + storeOffset, storeHeader.TotalSize),
+                msg(usprintf("%s: Phoenix CMDB store candidate at offset %Xh has invalid TotalSize %Xh, skipped",
+                             __FUNCTION__, localOffset + storeOffset, storeHeader.TotalSize),
                     index);
                 goto not_cmdb;
             }
