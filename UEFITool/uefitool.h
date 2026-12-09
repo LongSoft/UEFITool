@@ -127,6 +127,7 @@ private slots:
     void onDockStateChange();
     void enableDock(QDockWidget* const dock, const bool enable);
     void resetDocks();
+    void lockDocks(const bool locked);
     void updateDock(QDockWidget* const dock);
     void checkAndUpdateDocks();
 
