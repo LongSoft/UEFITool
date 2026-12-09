@@ -7,11 +7,17 @@ on:
   release:
     types: [published]
 
+# The token only reads the repository, except in the release builds, which upload their packages
+permissions:
+  contents: read
+
 jobs:
 # Release builds
   build_release_macos:
     name: Release build (macOS universal, static Qt 6.5.0)
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - name: Get Qt
@@ -83,6 +89,8 @@ jobs:
   build_release_linux:
     name: Release build (Linux x64, shared Qt 6)
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - name: Get Qt
@@ -125,6 +133,8 @@ jobs:
   build_release_freebsd:
     name: Release build (FreeBSD x64, shared Qt 6)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - name: Setup VM
@@ -165,6 +175,8 @@ jobs:
   build_release_windows_32:
     name: Release build (Win32, static Qt 5.6.3)
     runs-on: windows-2022
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - name: Get Qt 5.6.3
@@ -260,6 +272,8 @@ jobs:
   build_release_windows_64:
     name: Release build (Win64, static Qt 6.5.0)
     runs-on: windows-2022
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - name: Get Qt 6.5.0
