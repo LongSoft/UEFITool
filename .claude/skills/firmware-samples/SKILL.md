@@ -15,13 +15,12 @@ have one path per line. The corpus layout is in `references/corpus.md`.
   issues or post anywhere.
 - **Blocked downloads:** some vendor and file-hosting servers refuse scripts.
   Don't work around a refusal or a denied permission.
-  Give the user a plain list of the full URLs (tables didn't render for them) and use the files they drop in
-  `~/Downloads`.
+  Give the user the full URLs, ask them to download the files, and ask where they saved them.
 - **Vendor packages are never skipped:** `.exe`, `.EXE`, self-extractors, OEM and AMI packages,
   `.cab`. The tools:
   - innoextract;
-  - BIOSUtilities in `~/UEFITool-corpus-tools/BIOSUtilities`, run from its own folder with the venv in
-    `~/UEFITool-corpus-tools/venv` (`UEFITOOL_CORPUS_TOOLS` moves both). Its `-o` folder must exist first,
+  - BIOSUtilities in `~/UEFITool-corpus-tools/BIOSUtilities` by default, run from its own folder with the venv
+    in `~/UEFITool-corpus-tools/venv` (`UEFITOOL_CORPUS_TOOLS` moves both). Its `-o` folder must exist first,
     otherwise it writes elsewhere;
   - 7zz, which also opens `.cab`;
   - unar, for RAR archives and RAR self-extractors: Homebrew's 7zz lists them but can't decode them, and
@@ -38,9 +37,9 @@ have one path per line. The corpus layout is in `references/corpus.md`.
 - **Vendor update packages,** unpacked with the tools above.
 - **Forums** about BIOS modding and Intel ME firmware: their threads are full of
   dumps, regions and packages that are rare elsewhere.
-  - **Reading a topic:** read it as JSON, `/t/<id>.json?page=N`, which gives 20 posts per page.
-  - **Attachments:** they are relative `/uploads/short-url/<key>.<ext>` links inside the post HTML. They
-    download without a login.
+  - **Attachments:** `samples.py discourse TOPIC_URL` lists the attachments of every page of a topic as
+    `<host>-<topic> #<post> <url> <file name>`. Discourse serves a topic as JSON (`/t/<id>.json?page=N`, 20
+    posts per page), and attachments are relative `/uploads/short-url/` links that download without a login.
   - **Other links:** links to pixeldrain, Mega or cloud drives are often dead.
   - **Read only:** never post or log in.
 - **A format only crafted images reach:** `harness.py coverage --only-in crafted` (the `uefitool-harness`
@@ -92,8 +91,6 @@ have one path per line. The corpus layout is in `references/corpus.md`.
    - Curate rebuilds only the projects manifest. After changing `HINTS`, run `samples.py rehint` to
      recompute the hints of every manifest, then `curate`, and check that no image was added or lost.
    - Finish with `harness.py check`; nothing old may change.
-
-Write down what was added and from where in your corpus notes, outside the repository.
 
 ## The scripts' tests
 

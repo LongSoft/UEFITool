@@ -25,6 +25,16 @@ def write(path, data):
         f.write(data)
 
 
+class Discourse(unittest.TestCase):
+    def test_attachments_are_relative_links_made_full(self):
+        page = dict(post_stream=dict(posts=[
+            dict(post_number=7, cooked='<p><a class="attachment" href="/uploads/short-url/abc.rar">'
+                                       'ME&amp;TXE.rar</a> <a href="https://example.com/x.zip">x.zip</a></p>'),
+            dict(post_number=8, cooked='<p>no files</p>')]))
+        self.assertEqual(samples.discourse_attachments(page, 'https://forum.example.com'),
+                         [('ME&TXE.rar', 7, 'https://forum.example.com/uploads/short-url/abc.rar')])
+
+
 class Issues(unittest.TestCase):
     def test_paginated_output_is_one_value_per_page(self):
         self.assertEqual(samples.json_values('[1, 2]\n[3][]\n'), [[1, 2], [3], []])

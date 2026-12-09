@@ -9,6 +9,8 @@ ROOT/<project>-<issue>-<label>/ with the downloads in dl/; unpacking writes x/ (
                                        gh's paginated REST API (read only)
   links ISSUES.json... [--wide]        download links in issue texts, one per line: <file> #<issue> <url>;
                                        --wide keeps every link that isn't a picture or a repo page
+  discourse TOPIC_URL                  attachments of a Discourse forum topic, every page, one per
+                                       line: <host>-<topic> #<post> <url> <file name>
   unpack ROOT...                       unpack every sample directory that has dl/ and no x/ yet
   collect ROOT... --out LIST [--exclude LIST...]   images not yet in the corpus, one path per line
   check LIST                           parse each with the plain, sanitizer and Qt builds of the harness
@@ -17,7 +19,8 @@ ROOT/<project>-<issue>-<label>/ with the downloads in dl/; unpacking writes x/ (
   rehint                               recompute the hints in every manifest after a change of unpack.py's
                                        HINTS (curate rebuilds only the projects manifest); then run curate
 """
-import argparse, gzip, hashlib, json, lzma, os, re, shutil, subprocess, sys, time
+import argparse, gzip, hashlib, html, json, lzma, os, re, shutil, subprocess, sys, time
+import urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 HOME = os.path.expanduser('~')
@@ -165,6 +168,40 @@ def cmd_links(a):
     for name, number, url in sorted(out):
         print('%s #%d %s' % (name, number, url))  # full URLs, never shortened: they are used to download
     print(len(out), 'links', file=sys.stderr)
+
+
+def discourse_attachments(page, base):
+    """(file name, post number, full URL) of the attachments in one page of a Discourse topic's JSON
+    (/t/<id>.json?page=N): relative /uploads/short-url/ links in the posts' HTML"""
+    found = []
+    for post in page.get('post_stream', {}).get('posts', []):
+        for href, name in re.findall(r'<a class="attachment" href="([^"]+)">([^<]+)</a>', post.get('cooked', '')):
+            url = urllib.parse.urljoin(base, html.unescape(href))
+            found.append((html.unescape(name), post['post_number'], url))
+    return found
+
+
+def fetch(url):
+    # A generic client name: nothing that identifies who runs it
+    request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+    with urllib.request.urlopen(request, timeout=60) as r:
+        return r.read().decode('utf-8', errors='replace')
+
+
+def cmd_discourse(a):
+    m = re.match(r'(https?://([^/.]+)[^/]*)/t/(?:[^/]+/)?(\d+)', a.url)
+    if not m:
+        sys.exit('not a Discourse topic URL: ' + a.url)
+    base, host, topic = m.groups()
+    found, page, pages = [], 1, 1
+    while page <= pages:
+        data = json.loads(fetch('%s/t/%s.json?page=%d' % (base, topic, page)))
+        pages = max(1, -(-data.get('posts_count', 0) // data.get('chunk_size', 20)))
+        found += discourse_attachments(data, base)
+        page += 1
+    for name, post, url in found:
+        print('%s-%s #%d %s %s' % (host, topic, post, url, name))  # full URLs, used to download
+    print(len(found), 'attachments', file=sys.stderr)
 
 
 def biosutilities(source, out):
@@ -492,6 +529,7 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('issues'); s.add_argument('repo'); s.add_argument('out')
     s = sub.add_parser('links'); s.add_argument('files', nargs='+'); s.add_argument('--wide', action='store_true')
+    s = sub.add_parser('discourse'); s.add_argument('url')
     s = sub.add_parser('unpack'); s.add_argument('roots', nargs='+')
     s = sub.add_parser('collect'); s.add_argument('roots', nargs='+'); s.add_argument('--out', required=True)
     s.add_argument('--exclude', nargs='*', default=[])
