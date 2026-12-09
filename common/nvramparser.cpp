@@ -14,7 +14,10 @@
 
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
 #include <cstring>
+#include <exception>
+#include <ios>
 #include <map>
+#include <string>
 
 #include "nvramparser.h"
 #include "bytereader.h"
@@ -46,6 +49,35 @@
 static bool bytesEqual(const void* bytes, const UByteArray & signature)
 {
     return memcmp(bytes, signature.constData(), (size_t)signature.size()) == 0;
+}
+
+// Why a parser threw, for the message about a store that failed after its signature matched. Called in a catch
+// block, it rethrows the exception to read it. Kaitai reads past the end through a failing stream, whose text
+// differs between C++ libraries, so that reason gets a fixed text.
+static std::string exceptionReason()
+{
+    try {
+        throw;
+    }
+    catch (const std::ios_base::failure &) {
+        return "unexpected end of data";
+    }
+    catch (const std::exception & e) {
+        return e.what();
+    }
+    catch (...) {
+        return "unknown error";
+    }
+}
+
+// A store header whose size was never written, with no variable after it, belongs to an unused store and is
+// not worth a message: Insyde NVRAM volumes and Apple's second store hold many of them. Variables after such a
+// header are lost from the tree, and the message says so.
+static bool unusedStoreHeader(const ByteReader & reader, const UINT32 headerEnd, const UINT32 size,
+                              const UINT8 emptyByte)
+{
+    UINT16 next = 0;
+    return size == 0xFFFFFFFF && (!reader.read(headerEnd, next) || next == (UINT16)(emptyByte * 0x0101));
 }
 
 USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
@@ -323,7 +355,8 @@ processing_done:
     }
     catch (...) {
         if (!probe)
-            msg(usprintf("%s: unable to parse AMI NVAR storage", __FUNCTION__), index);
+            msg(usprintf("%s: unable to parse AMI NVAR storage: %s", __FUNCTION__, exceptionReason().c_str()),
+                index);
         // Entries added before the failure stay, the rest of the store becomes padding
         if (parsedSize > 0 && parsedSize < (UINT32)nvar.size()) {
             UByteArray padding = nvar.mid(parsedSize);
@@ -407,6 +440,15 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0
                                                   && storeHeader.Signature == NVRAM_VSS_STORE_SIGNATURE
                                                   && storeHeader.Size == 0xFFFFFFFF);
+            // A size that was never written, or can't hold the header, leaves no store to parse
+            if (!fdcHeaderSizeOverrideRequired
+                && (storeHeader.Size <= sizeof(VSS_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
+                if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size, emptyByte))
+                    msg(usprintf("%s: VSS store candidate at offset %Xh has invalid size %Xh, skipped",
+                                 __FUNCTION__, localOffset + storeOffset, storeHeader.Size),
+                        index);
+                goto not_vss;
+            }
             if (fdcHeaderSizeOverrideRequired) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 originalStoreSize = vssHeader->Size;
@@ -576,7 +618,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-           // Parsing failed, try something else
+            msg(usprintf("%s: VSS store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_vss:
         // VSS2
@@ -606,6 +650,15 @@ not_vss:
             UINT32 originalStoreSize = 0;
             bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && isFdcStore
                                                   && storeHeader.Size == 0xFFFFFFFF);
+            // A size that was never written, or can't hold the header, leaves no store to parse
+            if (!fdcHeaderSizeOverrideRequired
+                && (storeHeader.Size <= sizeof(VSS2_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
+                if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size, emptyByte))
+                    msg(usprintf("%s: VSS2 store candidate at offset %Xh has invalid size %Xh, skipped",
+                                 __FUNCTION__, localOffset + storeOffset, storeHeader.Size),
+                        index);
+                goto not_vss2;
+            }
             if (fdcHeaderSizeOverrideRequired) {
                 VSS2_VARIABLE_STORE_HEADER* vss2Header =
                     reinterpret_cast<VSS2_VARIABLE_STORE_HEADER*>(vss2.data());
@@ -745,7 +798,9 @@ not_vss:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-           // Parsing failed, try something else
+            msg(usprintf("%s: VSS2 store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_vss2:
         // Do not try any other parsers if we are here for FDC store parsing, but keep the byte as padding
@@ -841,7 +896,9 @@ not_vss2:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: FTW store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_ftw:
         // Insyde FDC
@@ -883,7 +940,9 @@ not_ftw:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: Insyde FDC store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_fdc:
         // Apple SysF
@@ -986,7 +1045,9 @@ not_fdc:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: Apple SysF store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_sysf:
         // Phoenix Flash Map
@@ -1066,7 +1127,9 @@ not_sysf:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: Phoenix SCT flash map candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_flm:
         // Phoenix EVSA store
@@ -1289,7 +1352,9 @@ not_flm:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: Phoenix EVSA store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
  not_evsa:
         // Phoenix CMDB store
@@ -1331,7 +1396,9 @@ not_flm:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: Phoenix CMDB store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_cmdb:
         // SLIC PubKey
@@ -1377,7 +1444,9 @@ not_cmdb:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: SLIC pubkey candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_pubkey:
         // SLIC marker
@@ -1428,7 +1497,9 @@ not_pubkey:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: SLIC marker candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_marker:
         // Intel uCode
@@ -1474,7 +1545,9 @@ not_marker:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: microcode candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_ucode:
         // FFS volume
@@ -1501,7 +1574,9 @@ not_ucode:
             previousStoreEndOffset = storeOffset + 1;
             continue;
         } catch (...) {
-            // Parsing failed, try something else
+            msg(usprintf("%s: volume candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+                         localOffset + storeOffset, exceptionReason().c_str()),
+                index);
         }
 not_ffs_volume:
         // Padding

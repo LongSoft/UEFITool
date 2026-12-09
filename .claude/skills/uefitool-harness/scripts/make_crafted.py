@@ -434,6 +434,21 @@ def nvram_nss_and_fdc_vss2():
         b'\xff' * (0x1000 - 0x48 - len(nss) - len(fdc))
 
 
+def nvram_store_failures():
+    """An NVRAM volume with stores whose signature matches but which can't be parsed: a VSS2 store with an
+    unwritten size and a variable after it, a VSS store too small for its header, an unused VSS store, and a
+    VSS store with a broken variable. The parsers failed without a word, and the stores became padding."""
+    def header(signature, size):
+        return signature + struct.pack('<IBBHI', size, 0x5A, 0xFE, 0, 0)
+    gap = b'\xff' * 0x10
+    broken = b'\xaa\x56' + b'\0' * 0x1E
+    body = (header(guid_bytes('DDCF3617-3275-4164-98B6-FE85707FFE7D'), 0xFFFFFFFF) + vss_variable('Lost', b'\x01')
+            + gap + header(b'$VSS', 0x10) + gap + header(b'$VSS', 0xFFFFFFFF) + gap
+            + header(b'$VSS', 16 + len(broken)) + broken)
+    return volume([], 0x1000, guid_bytes('FFF12B8D-7696-4C8B-A985-2747075B4F50'))[:0x48] + body + \
+        b'\xff' * (0x1000 - 0x48 - len(body))
+
+
 def capsules():
     """A Toshiba capsule, and Toshiba, UEFI and Aptio capsules whose headers fail, which are parsed as
     plain images."""
@@ -663,6 +678,7 @@ def main():
         'crafted-ffs3-extended-section-headers.bin': ffs3_extended_section_headers(),
         'crafted-nvar-extended-headers.bin': nvar_extended_headers(),
         'crafted-nvram-nss-and-fdc-vss2.bin': nvram_nss_and_fdc_vss2(),
+        'crafted-nvram-store-failures.bin': nvram_store_failures(),
         'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base(),
         'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
