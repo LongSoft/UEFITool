@@ -629,7 +629,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             return U_TRUNCATED_IMAGE;
         }
 
-        if (intelImage.size() > bios.offset) {
+        if ((UINT32)intelImage.size() > bios.offset) {
             bios.data = intelImage.mid(bios.offset, bios.length);
             regions.push_back(bios);
         }
@@ -666,7 +666,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                     return U_TRUNCATED_IMAGE;
                 }
 
-                if (intelImage.size() > region.offset) {
+                if ((UINT32)intelImage.size() > region.offset) {
                     region.data = intelImage.mid(region.offset, region.length);
                     if (region.type == Subtypes::IeRegion && isOsseRegion(region.data))
                         region.type = Subtypes::OsseRegion;
@@ -2789,7 +2789,7 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     bool msgTailedFileTooSmall = false;
     if (volumeRevision == 1 && (fileHeader.Attributes & FFS_ATTRIB_TAIL_PRESENT)) {
         // Check if the file actually has at least 2 bytes of body
-        if (body.size() < sizeof(UINT16)) {
+        if ((UINT32)body.size() < sizeof(UINT16)) {
             msgTailedFileTooSmall = true;
         }
         else {
@@ -4784,7 +4784,7 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
         if (enableCpuAddresses) {
             // Add physical address of the whole item or its header and data portions separately
             UINT64 address = addressDiff + model->base(index);
-            for (int i = 0; i < indexesAddressDiffs.size(); i++) {
+            for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
                 if (model->base(index) >= model->base(indexesAddressDiffs.at(i).first))
                     address = indexesAddressDiffs.at(i).second + model->base(index);
             }
@@ -5662,7 +5662,7 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex & index)
     }
 
     UByteArray fileHeader = model->header(fileIndex);
-    if (fileHeader.size() < sizeof(EFI_GUID)) {
+    if ((UINT32)fileHeader.size() < sizeof(EFI_GUID)) {
         return U_INVALID_PARAMETER;
     }
 
@@ -8105,7 +8105,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         return U_INVALID_PARAMETER;
     }
 
-    if ((offset + sizeof(UINT32)) > amdImage.size()) {
+    if ((UINT64)offset + sizeof(UINT32) > (UINT64)amdImage.size()) {
         if (!probe)
             msg(usprintf("%s: directory table at offset %Xh is outside of the image", __FUNCTION__, offset),
                 parent);
@@ -8207,7 +8207,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             AMD_PSPBIOS_COMMON_HEADER hdr;
             (void)reader.read(offset, hdr);
             spiEraseBlockSize = 4096 << (hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize);
-            additionalInfoValid = spiEraseBlockSize < amdImage.size() / 2;
+            additionalInfoValid = spiEraseBlockSize < (UINT32)amdImage.size() / 2;
             headerSize = (hdr.Version && additionalInfoValid) ? (16 << hdr.v1.DirHeaderSize)
                                                               : sizeof(AMD_PSPBIOS_COMMON_HEADER);
             numEntries = hdr.NumEntries;
@@ -8380,7 +8380,7 @@ static UINT32 amdRomSize(const UINT32 size)
 USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset,
                                        const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
-    if (offset + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) > amdImage.size())
+    if ((UINT64)offset + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) > (UINT64)amdImage.size())
         return U_INVALID_FLASH_DESCRIPTOR;
 
     const ByteReader reader(amdImage);

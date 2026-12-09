@@ -654,7 +654,7 @@ void UEFITool::goToAddress()
         index = model->findByBase(address - (UINT32)ffsParser->getAddressDiff());
     }
     else {
-        for (int i = 0; i < indexesAddressDiffs.size(); i++) {
+        for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
             index = indexesAddressDiffs.at(i).first;
             goToAddressDialog->ui->bankComboBox->addItem(
                 model->name(model->parent(index)) + " / " + model->name(index));
