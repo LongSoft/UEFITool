@@ -31,10 +31,12 @@ public:
     ~UEFIFind();
 
     USTATUS init(const UString & path);
-    USTATUS find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result);
+    USTATUS find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result,
+                 const bool sections = false);
 
 private:
-    USTATUS findFileRecursive(const UModelIndex index, const UString & hexPattern, const UINT8 mode, std::set<std::pair<UModelIndex, UModelIndex> > & files);
+    USTATUS findFileRecursive(const UModelIndex index, const UString & hexPattern, const UINT8 mode,
+                              std::set<std::pair<UModelIndex, UModelIndex>> & files, const bool sections);
 
     FfsParser* ffsParser;
     TreeModel* model;

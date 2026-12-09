@@ -43,6 +43,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            splices and whitespace), as a reformat must
   cli     [--builds root,meson]            run UEFIExtract and UEFIFind on cases where they must fail, and
                                            check that each says why on stderr; then dump by section type
+                                           and find the section types of patterns
   selftest                                 run the tests of every skill's scripts
 """
 import argparse, collections, gzip, json, os, re, shlex, shutil, subprocess, sys
@@ -579,10 +580,13 @@ def dump_by_type_image():
 def cmd_cli(a):
     """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
     with a message on stderr, so an error is never only an exit code. The input is an empty volume. Then
-    dumps by section type must succeed and write the expected files."""
+    dumps by section type must succeed and write the expected files, and UEFIFind must name the sections."""
     import make_crafted
     ok, guid = True, '11111111-0000-0000-0000-000000000000'
     dump_image, dumps = dump_by_type_image()
+    # UEFIFind's sections result names the innermost section holding the pattern, FF for none
+    finds = [('find: in a raw file', b'inner raw file', '33333333-0000-0000-0000-000000000003 FF\n'),
+             ('find: in a raw section', b'packed data', '33333333-0000-0000-0000-000000000002 19\n')]
     for build in a.builds.split(','):
         extract = os.path.join(BUILDS, build, 'UEFIExtract', 'UEFIExtract')
         find = os.path.join(BUILDS, build, 'UEFIFind', 'UEFIFind')
@@ -611,13 +615,15 @@ def cmd_cli(a):
                  ('read-only folder', [extract, ro_image, 'dump'], False),
                  ('find: unknown mode', [find, image, 'nowhere', 'list', 'AABB'], False),
                  ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
-        cases = [c + ({},) for c in cases]
+        cases = [c + ({}, None) for c in cases]
         for n, (name, dump_guid, mode, stype, files) in enumerate(dumps):
             out = os.path.join(work, 'typed-%d' % n)
             cases.append((name, [extract, typed, dump_guid, '-o', out, '-m', mode, '-t', stype], True,
-                          dict((os.path.join(out, f), data) for f, data in files.items())))
+                          dict((os.path.join(out, f), data) for f, data in files.items()), None))
+        for name, text, expected in finds:
+            cases.append((name, [find, typed, 'body', 'sections', text.hex().upper()], True, {}, expected))
         try:
-            for name, cmd, succeeds, files in cases:
+            for name, cmd, succeeds, files, stdout in cases:
                 r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, errors='replace', timeout=120)
                 message = r.stderr.strip().split('\n')[-1] if r.stderr.strip() else ''
                 good = r.returncode == 0 if succeeds else bool(r.returncode and message)
@@ -629,6 +635,8 @@ def cmd_cli(a):
                                                 'unexpected' if data is None else 'differs'))
                 if wrong:
                     good, message = False, ', '.join(wrong)
+                if stdout is not None and r.stdout != stdout:
+                    good, message = False, 'printed %r' % r.stdout
                 ok = ok and good
                 print('%-6s %-26s %-6s exit %-3d %s' % (build, name, 'ok' if good else 'FAILED', r.returncode,
                                                          message[:80]))
