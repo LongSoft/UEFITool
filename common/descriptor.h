@@ -176,8 +176,15 @@ typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_V2_ {
 typedef struct FLASH_DESCRIPTOR_UPPER_MAP_ {
     UINT8 VsccTableBase; // Base address of VSCC Table for ME, bits [11:4]
     UINT8 VsccTableSize; // Counted in UINT32s
-    UINT16 ReservedZero; // Still unknown, zero in all descriptors I have seen
+    UINT8 Reserved;
+    UINT8 MipTableBase; // Cannon Lake and later, bits [11:4]
 } FLASH_DESCRIPTOR_UPPER_MAP;
+
+// FLMAP2 from Tiger Lake on: the CPU straps follow the MIP table, at an offset in bits [11:2]
+#define FLASH_DESCRIPTOR_CPU_STRAPS_OFFSET_MASK 0x00000FFC
+#define FLASH_DESCRIPTOR_CPU_STRAPS_COUNT_SHIFT 16
+// Bits reserved in that form, set in the older one by the strap count and register-init fields
+#define FLASH_DESCRIPTOR_CPU_STRAPS_RESERVED 0xFF00F003
 
 // VSCC table entry structure
 typedef struct VSCC_TABLE_ENTRY_ {
