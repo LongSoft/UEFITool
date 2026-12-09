@@ -5083,39 +5083,38 @@ UString FfsParser::getMeVersionFromPartition(const UByteArray & partition)
         }
     }
 
-    if ((UINT32)vOff + sizeof(ME_VERSION) > (UINT32)partition.size())
+    ME_VERSION ver;
+    if (!ByteReader(partition).read((UINT32)vOff, ver))
         return UString(""); // Not enough data
-
-    const ME_VERSION* ver = (const ME_VERSION*)(partition.constData() + vOff);
-    return usprintf("%u.%u.%u.%u", ver->Major, ver->Minor, ver->Bugfix, ver->Build);
+    return usprintf("%u.%u.%u.%u", ver.Major, ver.Minor, ver.Bugfix, ver.Build);
 }
 
 USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 localOffset, const UINT32 sbpdtOffsetFixup, const UModelIndex & parent, UModelIndex & index, UString & meVersion)
 {
     UINT32 regionSize = (UINT32)region.size();
 
-    // Check region size
-    if (regionSize < sizeof(BPDT_HEADER)) {
+    // Populate partition table header
+    const ByteReader reader(region);
+    BPDT_HEADER ptHeader;
+    if (!reader.read(0, ptHeader)) {
         msg(usprintf("%s: BPDT region too small to fit BPDT partition table header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
-    // Populate partition table header
-    const BPDT_HEADER* ptHeader = (const BPDT_HEADER*)(region.constData());
-
     // Check numEntries to be sane
-    if (ptHeader->NumEntries >= 0x100) {
+    if (ptHeader.NumEntries >= 0x100) {
         msg(usprintf("%s: too many BPDT partition table entries", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
     // Check region size again
-    UINT32 ptBodySize = ptHeader->NumEntries * sizeof(BPDT_ENTRY);
-    UINT32 ptSize = sizeof(BPDT_HEADER) + ptBodySize;
-    if (regionSize < ptSize) {
+    std::vector<BPDT_ENTRY> ptEntries;
+    if (!reader.readArray(sizeof(BPDT_HEADER), ptHeader.NumEntries, ptEntries)) {
         msg(usprintf("%s: BPDT region too small to fit BPDT partition table", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
+    UINT32 ptBodySize = ptHeader.NumEntries * sizeof(BPDT_ENTRY);
+    UINT32 ptSize = sizeof(BPDT_HEADER) + ptBodySize;
 
     // Get info
     UByteArray header = region.left(sizeof(BPDT_HEADER));
@@ -5124,11 +5123,11 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
     UString name = UString("BPDT partition table");
     UString info = usprintf("Number of entries: %u\nVersion: %02Xh\nRedundancyFlag: %Xh\n"
                             "IFWI version: %Xh\nFITC version: %u.%u.%u.%u",
-                            ptHeader->NumEntries,
-                            ptHeader->HeaderVersion,
-                            ptHeader->RedundancyFlag,
-                            ptHeader->IfwiVersion,
-                            ptHeader->FitcMajor, ptHeader->FitcMinor, ptHeader->FitcHotfix, ptHeader->FitcBuild);
+                            ptHeader.NumEntries,
+                            ptHeader.HeaderVersion,
+                            ptHeader.RedundancyFlag,
+                            ptHeader.IfwiVersion,
+                            ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild);
 
     // Add tree item
     index = model->addItem(localOffset, Types::BpdtStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, parent);
@@ -5138,34 +5137,34 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
 
     // Add partition table entries
     std::vector<BPDT_PARTITION_INFO> partitions;
-    const BPDT_ENTRY* firstPtEntry = (const BPDT_ENTRY*)((const UINT8*)ptHeader + sizeof(BPDT_HEADER));
-    UINT16 numEntries = ptHeader->NumEntries;
-    for (UINT16 i = 0; i < numEntries; i++) {
+    for (size_t i = 0; i < ptEntries.size(); i++) {
         // Populate entry header
-        const BPDT_ENTRY* ptEntry = firstPtEntry + i;
+        const BPDT_ENTRY & ptEntry = ptEntries[i];
 
         // Get info
-        name = bpdtEntryTypeToUString(ptEntry->Type);
+        name = bpdtEntryTypeToUString(ptEntry.Type);
         info = usprintf("Type: %Xh\nPartition offset: %Xh\nPartition length: %Xh",
-                        ptEntry->Type,
-                        ptEntry->Offset,
-                        ptEntry->Size) +
-        UString("\nSplit sub-partition first part: ") + (ptEntry->SplitSubPartitionFirstPart ? "Yes" : "No") +
-        UString("\nSplit sub-partition second part: ") + (ptEntry->SplitSubPartitionSecondPart ? "Yes" : "No") +
-        UString("\nCode sub-partition: ") + (ptEntry->CodeSubPartition ? "Yes" : "No") +
-        UString("\nUMA cacheable: ") + (ptEntry->UmaCacheable ? "Yes" : "No");
+                        ptEntry.Type,
+                        ptEntry.Offset,
+                        ptEntry.Size) +
+        UString("\nSplit sub-partition first part: ") + (ptEntry.SplitSubPartitionFirstPart ? "Yes" : "No") +
+        UString("\nSplit sub-partition second part: ") + (ptEntry.SplitSubPartitionSecondPart ? "Yes" : "No") +
+        UString("\nCode sub-partition: ") + (ptEntry.CodeSubPartition ? "Yes" : "No") +
+        UString("\nUMA cacheable: ") + (ptEntry.UmaCacheable ? "Yes" : "No");
 
         // Add tree item
-        UModelIndex entryIndex = model->addItem(localOffset + offset, Types::BpdtEntry, 0, name, UString(), info, UByteArray(), UByteArray((const char*)ptEntry, sizeof(BPDT_ENTRY)), UByteArray(), Fixed, index);
+        UByteArray entry((const char*)&ptEntry, sizeof(BPDT_ENTRY));
+        UModelIndex entryIndex = model->addItem(localOffset + offset, Types::BpdtEntry, 0, name, UString(), info,
+                                                UByteArray(), entry, UByteArray(), Fixed, index);
 
         // Adjust offset
         offset += sizeof(BPDT_ENTRY);
 
-        if (ptEntry->Offset != 0 && ptEntry->Offset != 0xFFFFFFFF && ptEntry->Size != 0) {
+        if (ptEntry.Offset != 0 && ptEntry.Offset != 0xFFFFFFFF && ptEntry.Size != 0) {
             // Add to partitions vector
             BPDT_PARTITION_INFO partition = {};
             partition.type = Types::BpdtPartition;
-            partition.ptEntry = *ptEntry;
+            partition.ptEntry = ptEntry;
             partition.ptEntry.Offset -= sbpdtOffsetFixup;
             partition.index = entryIndex;
             partitions.push_back(partition);
@@ -5249,7 +5248,6 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             // Get info
             UString name = bpdtEntryTypeToUString(partitions[i].ptEntry.Type);
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
-            UByteArray signature = partition.left(sizeof(UINT32));
 
             UString info = usprintf("Type: %Xh", partitions[i].ptEntry.Type) +
             UString("\nSplit sub-partition first part: ") + (partitions[i].ptEntry.SplitSubPartitionFirstPart ? "Yes" : "No") +
@@ -5275,8 +5273,8 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             }
 
             // Parse code partitions
-            const UINT32 partitionSignature = (UINT32)signature.size() == sizeof(UINT32)
-                ? readUnaligned((const UINT32*)signature.constData()) : 0;
+            UINT32 partitionSignature = 0;
+            (void)ByteReader(partition).read(0, partitionSignature);
             if (partitionSignature == CPD_SIGNATURE) {
                 // Parse code partition contents
                 UModelIndex cpdIndex;
@@ -5327,50 +5325,45 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
 
 USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index)
 {
-    // Check directory size
-    if ((UINT32)region.size() < sizeof(CPD_REV1_HEADER)) {
+    // Populate partition table header
+    const ByteReader reader(region);
+    CPD_REV1_HEADER cpdHeader;
+    if (!reader.read(0, cpdHeader)) {
         msg(usprintf("%s: CPD too small to fit rev1 partition table header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
-    // Populate partition table header
-    const CPD_REV1_HEADER* cpdHeader = (const CPD_REV1_HEADER*)region.constData();
-
     // Check header version to be known
     UINT32 ptHeaderSize = 0;
-    if (cpdHeader->HeaderVersion == 2) {
-        if ((UINT32)region.size() < sizeof(CPD_REV2_HEADER)) {
+    if (cpdHeader.HeaderVersion == 2) {
+        if (!reader.fits(0, sizeof(CPD_REV2_HEADER))) {
             msg(usprintf("%s: CPD too small to fit rev2 partition table header", __FUNCTION__), parent);
             return U_INVALID_ME_PARTITION_TABLE;
         }
 
         ptHeaderSize = sizeof(CPD_REV2_HEADER);
     }
-    else if (cpdHeader->HeaderVersion == 1) {
+    else if (cpdHeader.HeaderVersion == 1) {
         ptHeaderSize = sizeof(CPD_REV1_HEADER);
     }
 
-    // Check directory size again, NumEntries * sizeof(CPD_ENTRY) can overflow 32 bits
-    const UINT64 ptBodySize64 = (UINT64)cpdHeader->NumEntries * sizeof(CPD_ENTRY);
-    if ((UINT64)region.size() < ptHeaderSize + ptBodySize64) {
+    // Check directory size again
+    std::vector<CPD_ENTRY> cpdEntries;
+    if (!reader.readArray(ptHeaderSize, cpdHeader.NumEntries, cpdEntries)) {
         msg(usprintf("%s: CPD too small to fit the whole partition table", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-    UINT32 ptBodySize = (UINT32)ptBodySize64;
+    UINT32 ptBodySize = cpdHeader.NumEntries * sizeof(CPD_ENTRY);
     UINT32 ptSize = ptHeaderSize + ptBodySize;
-    if ((UINT32)region.size() < ptSize) {
-        msg(usprintf("%s: CPD too small to fit the whole partition table", __FUNCTION__), parent);
-        return U_INVALID_ME_PARTITION_TABLE;
-    }
 
     // Get info
     UByteArray header = region.left(ptHeaderSize);
     UByteArray body = region.mid(ptHeaderSize, ptBodySize);
     UString name = usprintf("CPD partition table");
     UString info = usprintf("Number of entries: %u\nHeader version: %u\nEntry version: %u",
-                            cpdHeader->NumEntries,
-                            cpdHeader->HeaderVersion,
-                            cpdHeader->EntryVersion);
+                            cpdHeader.NumEntries,
+                            cpdHeader.HeaderVersion,
+                            cpdHeader.EntryVersion);
 
     // Add tree item
     index = model->addItem(localOffset, Types::CpdStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, parent);
@@ -5378,23 +5371,17 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     // Add partition table entries
     std::vector<CPD_PARTITION_INFO> partitions;
     UINT32 offset = ptHeaderSize;
-    const CPD_ENTRY* firstCpdEntry = (const CPD_ENTRY*)(body.constData());
-
-    if (cpdHeader->NumEntries * sizeof(CPD_ENTRY) > (UINT32)body.size()) {
-        return U_INVALID_ME_PARTITION_TABLE;
-    }
-
-    for (UINT32 i = 0; i < cpdHeader->NumEntries; i++) {
+    for (size_t i = 0; i < cpdEntries.size(); i++) {
         // Populate entry header
-        const CPD_ENTRY* cpdEntry = firstCpdEntry + i;
-        UByteArray entry((const char*)cpdEntry, sizeof(CPD_ENTRY));
+        const CPD_ENTRY & cpdEntry = cpdEntries[i];
+        UByteArray entry((const char*)&cpdEntry, sizeof(CPD_ENTRY));
 
         // Get info
-        name = uFromLatin1((const char*)cpdEntry->EntryName, sizeof(cpdEntry->EntryName));
+        name = uFromLatin1((const char*)cpdEntry.EntryName, sizeof(cpdEntry.EntryName));
         info = usprintf("Entry offset: %Xh\nEntry length: %Xh\nHuffman compressed: ",
-                        cpdEntry->Offset.Offset,
-                        cpdEntry->Length)
-        + (cpdEntry->Offset.HuffmanCompressed ? "Yes" : "No");
+                        cpdEntry.Offset.Offset,
+                        cpdEntry.Length)
+        + (cpdEntry.Offset.HuffmanCompressed ? "Yes" : "No");
 
         // Add tree item
         UModelIndex entryIndex = model->addItem(offset, Types::CpdEntry, 0, name, UString(), info, UByteArray(), entry, UByteArray(), Fixed, index);
@@ -5402,11 +5389,11 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         // Adjust offset
         offset += sizeof(CPD_ENTRY);
 
-        if (cpdEntry->Offset.Offset != 0 && cpdEntry->Length != 0) {
+        if (cpdEntry.Offset.Offset != 0 && cpdEntry.Length != 0) {
             // Add to partitions vector
             CPD_PARTITION_INFO partition;
             partition.type = Types::CpdPartition;
-            partition.ptEntry = *cpdEntry;
+            partition.ptEntry = cpdEntry;
             partition.index = entryIndex;
             partition.hasMetaData = false;
             partitions.push_back(partition);
@@ -5455,16 +5442,17 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         }
 
         UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
-        while ((UINT32)partition.size() >= sizeof(CPD_EXTENTION_HEADER)
-               && offset < (UINT32)partition.size() - sizeof(CPD_EXTENTION_HEADER)) {
-            const CPD_EXTENTION_HEADER* extHeader = (const CPD_EXTENTION_HEADER*) (partition.constData() + offset);
-            if (extHeader->Length && extHeader->Length <= ((UINT32)partition.size() - offset)) {
-                if (extHeader->Type == CPD_EXT_TYPE_MODULE_ATTRIBUTES
-                    && extHeader->Length >= sizeof(CPD_EXT_MODULE_ATTRIBUTES)) {
-                    const CPD_EXT_MODULE_ATTRIBUTES* attrHeader = (const CPD_EXT_MODULE_ATTRIBUTES*)(partition.constData() + offset);
-                    length = attrHeader->CompressedSize;
+        const ByteReader partitionReader(partition);
+        CPD_EXTENTION_HEADER extHeader;
+        CPD_EXT_MODULE_ATTRIBUTES attrHeader;
+        while (partitionReader.read(offset, extHeader)) {
+            if (extHeader.Length && extHeader.Length <= ((UINT32)partition.size() - offset)) {
+                if (extHeader.Type == CPD_EXT_TYPE_MODULE_ATTRIBUTES
+                    && extHeader.Length >= sizeof(CPD_EXT_MODULE_ATTRIBUTES)
+                    && partitionReader.read(offset, attrHeader)) {
+                    length = attrHeader.CompressedSize;
                 }
-                offset += extHeader->Length;
+                offset += extHeader.Length;
             }
             else break;
         }
@@ -5591,28 +5579,35 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             // It's a manifest
             if (name.endsWith(".man")) {
                 bool manifestParsed = false;
+                CPD_MANIFEST_HEADER manifestHeader;
                 if (!partitions[i].ptEntry.Offset.HuffmanCompressed
-                    && partitions[i].ptEntry.Length >= sizeof(CPD_MANIFEST_HEADER)) {
-                    const CPD_MANIFEST_HEADER* manifestHeader = (const CPD_MANIFEST_HEADER*) partition.constData();
+                    && ByteReader(partition).read(0, manifestHeader)) {
                     // The header length check is done in 64 bits, as it can overflow a 32-bit size_t
-                    if (manifestHeader->HeaderId == ME_MANIFEST_HEADER_ID
-                        && (UINT64)manifestHeader->HeaderLength * sizeof(UINT32) <= (UINT64)partition.size()) {
-                        UByteArray header = partition.left(manifestHeader->HeaderLength * sizeof(UINT32));
-                        UByteArray body = partition.mid(manifestHeader->HeaderLength * sizeof(UINT32));
+                    if (manifestHeader.HeaderId == ME_MANIFEST_HEADER_ID
+                        && (UINT64)manifestHeader.HeaderLength * sizeof(UINT32) <= (UINT64)partition.size()) {
+                        UByteArray header = partition.left(manifestHeader.HeaderLength * sizeof(UINT32));
+                        UByteArray body = partition.mid(manifestHeader.HeaderLength * sizeof(UINT32));
 
-                        info = usprintf("Header type: %u\nHeader length: %Xh (%u)\nHeader version: %Xh\nFlags: %08Xh\nVendor: %Xh\n"
-                                        "Date: %Xh\nSize: %Xh (%u)\nVersion: %u.%u.%u.%u\nSecurity version number: %u\nModulus size: %Xh (%u)\nExponent size: %Xh (%u)",
-                                        manifestHeader->HeaderType,
-                                        manifestHeader->HeaderLength * (UINT32)sizeof(UINT32), manifestHeader->HeaderLength * (UINT32)sizeof(UINT32),
-                                        manifestHeader->HeaderVersion,
-                                        manifestHeader->Flags,
-                                        manifestHeader->Vendor,
-                                        manifestHeader->Date,
-                                        manifestHeader->Size * (UINT32)sizeof(UINT32), manifestHeader->Size * (UINT32)sizeof(UINT32),
-                                        manifestHeader->VersionMajor, manifestHeader->VersionMinor, manifestHeader->VersionBugfix, manifestHeader->VersionBuild,
-                                        manifestHeader->SecurityVersion,
-                                        manifestHeader->ModulusSize * (UINT32)sizeof(UINT32), manifestHeader->ModulusSize * (UINT32)sizeof(UINT32),
-                                        manifestHeader->ExponentSize * (UINT32)sizeof(UINT32), manifestHeader->ExponentSize * (UINT32)sizeof(UINT32));
+                        const UINT32 headerLength = manifestHeader.HeaderLength * (UINT32)sizeof(UINT32);
+                        const UINT32 manifestSize = manifestHeader.Size * (UINT32)sizeof(UINT32);
+                        const UINT32 modulusSize = manifestHeader.ModulusSize * (UINT32)sizeof(UINT32);
+                        const UINT32 exponentSize = manifestHeader.ExponentSize * (UINT32)sizeof(UINT32);
+                        info = usprintf("Header type: %u\nHeader length: %Xh (%u)\nHeader version: %Xh\n"
+                                        "Flags: %08Xh\nVendor: %Xh\nDate: %Xh\nSize: %Xh (%u)\n"
+                                        "Version: %u.%u.%u.%u\nSecurity version number: %u\n"
+                                        "Modulus size: %Xh (%u)\nExponent size: %Xh (%u)",
+                                        manifestHeader.HeaderType,
+                                        headerLength, headerLength,
+                                        manifestHeader.HeaderVersion,
+                                        manifestHeader.Flags,
+                                        manifestHeader.Vendor,
+                                        manifestHeader.Date,
+                                        manifestSize, manifestSize,
+                                        manifestHeader.VersionMajor, manifestHeader.VersionMinor,
+                                        manifestHeader.VersionBugfix, manifestHeader.VersionBuild,
+                                        manifestHeader.SecurityVersion,
+                                        modulusSize, modulusSize,
+                                        exponentSize, exponentSize);
 
                         // Add tree item
                         UModelIndex partitionIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name, UString(), info, header, body, UByteArray(), Fixed, parent);
@@ -5666,8 +5661,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 UModelIndex codeIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition, Subtypes::CodeCpdPartition, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, parent);
 
                 // Some modules, like the oem.key of a Bring Up partition, are a CPD of their own with its manifest
-                if ((UINT32)partition.size() >= sizeof(UINT32)
-                    && readUnaligned((const UINT32*)partition.constData()) == CPD_SIGNATURE) {
+                UINT32 codeSignature = 0;
+                if (ByteReader(partition).read(0, codeSignature) && codeSignature == CPD_SIGNATURE) {
                     if (!nestedTooDeep(codeIndex)) {
                         UModelIndex nestedIndex;
                         parseCpdRegion(partition, 0, codeIndex, nestedIndex);
@@ -5700,34 +5695,35 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
     }
 
     UByteArray body = model->body(index);
+    const ByteReader reader(body);
     UINT32 offset = 0;
     UINT32 bodySize = (UINT32)body.size();
-    while (bodySize - offset >= sizeof(CPD_EXTENTION_HEADER)) {
-        const CPD_EXTENTION_HEADER* extHeader = (const CPD_EXTENTION_HEADER*)(body.constData() + offset);
-        if (extHeader->Length > 0 && bodySize - offset >= extHeader->Length) {
-            UByteArray partition = body.mid(offset, extHeader->Length);
+    CPD_EXTENTION_HEADER extHeader;
+    while (reader.read(offset, extHeader)) {
+        if (extHeader.Length > 0 && bodySize - offset >= extHeader.Length) {
+            UByteArray partition = body.mid(offset, extHeader.Length);
 
-            UString name = cpdExtensionTypeToUstring(extHeader->Type);
-            UString info = usprintf("Type: %Xh", extHeader->Type);
+            UString name = cpdExtensionTypeToUstring(extHeader.Type);
+            UString info = usprintf("Type: %Xh", extHeader.Type);
 
             // Parse Signed Package Info a bit further
             UModelIndex extIndex;
-            if (extHeader->Type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO) {
+            if (extHeader.Type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO) {
                 UByteArray header = partition.left(sizeof(CPD_EXT_SIGNED_PACKAGE_INFO));
                 UByteArray data = partition.mid(header.size());
-                if (header.size() >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO)) {
-                    const CPD_EXT_SIGNED_PACKAGE_INFO* infoHeader = (const CPD_EXT_SIGNED_PACKAGE_INFO*)header.constData();
-
-                    info = usprintf("Type: %Xh\nPackage name: ", infoHeader->ExtensionType)
-                        + uFromLatin1((const char*)infoHeader->PackageName, sizeof(infoHeader->PackageName))
+                CPD_EXT_SIGNED_PACKAGE_INFO infoHeader;
+                if (ByteReader(header).read(0, infoHeader)) {
+                    const UINT8* usage = infoHeader.UsageBitmap;
+                    info = usprintf("Type: %Xh\nPackage name: ", infoHeader.ExtensionType)
+                        + uFromLatin1((const char*)infoHeader.PackageName, sizeof(infoHeader.PackageName))
                         + usprintf("\nVersion control number: %Xh\nSecurity version number: %Xh\n"
                                     "Usage bitmap: %02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X",
-                                    infoHeader->Vcn,
-                                    infoHeader->Svn,
-                                    infoHeader->UsageBitmap[0],  infoHeader->UsageBitmap[1],  infoHeader->UsageBitmap[2],  infoHeader->UsageBitmap[3],
-                                    infoHeader->UsageBitmap[4],  infoHeader->UsageBitmap[5],  infoHeader->UsageBitmap[6],  infoHeader->UsageBitmap[7],
-                                    infoHeader->UsageBitmap[8],  infoHeader->UsageBitmap[9],  infoHeader->UsageBitmap[10], infoHeader->UsageBitmap[11],
-                                    infoHeader->UsageBitmap[12], infoHeader->UsageBitmap[13], infoHeader->UsageBitmap[14], infoHeader->UsageBitmap[15]);
+                                    infoHeader.Vcn,
+                                    infoHeader.Svn,
+                                    usage[0], usage[1], usage[2], usage[3],
+                                    usage[4], usage[5], usage[6], usage[7],
+                                    usage[8], usage[9], usage[10], usage[11],
+                                    usage[12], usage[13], usage[14], usage[15]);
 
                     // Add tree item
                     extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, header, data, UByteArray(), Fixed, index);
@@ -5740,65 +5736,71 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 }
             }
             // Parse IFWI Partition Manifest a bit further
-            else if (extHeader->Type == CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST && partition.size() >= sizeof(CPD_EXT_IFWI_PARTITION_MANIFEST)) {
-                const CPD_EXT_IFWI_PARTITION_MANIFEST* attrHeader = (const CPD_EXT_IFWI_PARTITION_MANIFEST*)partition.constData();
+            else if (extHeader.Type == CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST
+                     && partition.size() >= sizeof(CPD_EXT_IFWI_PARTITION_MANIFEST)) {
+                CPD_EXT_IFWI_PARTITION_MANIFEST attrHeader;
+                (void)ByteReader(partition).read(0, attrHeader);
 
                 // Check HashSize to be sane.
-                UINT32 hashSize = attrHeader->HashSize;
+                UINT32 hashSize = attrHeader.HashSize;
                 bool msgHashSizeMismatch = false;
-                if (hashSize > sizeof(attrHeader->CompletePartitionHash)) {
-                    hashSize = sizeof(attrHeader->CompletePartitionHash);
+                if (hashSize > sizeof(attrHeader.CompletePartitionHash)) {
+                    hashSize = sizeof(attrHeader.CompletePartitionHash);
                     msgHashSizeMismatch = true;
                 }
 
                 // This hash is stored reversed
                 // Need to reverse it back to normal
-                UByteArray hash((const char*)&attrHeader->CompletePartitionHash, hashSize);
+                UByteArray hash((const char*)attrHeader.CompletePartitionHash, hashSize);
                 std::reverse(hash.begin(), hash.end());
 
-                info = usprintf("Type: %Xh\nPartition name: ", attrHeader->ExtensionType)
-                + uFromLatin1((const char*)attrHeader->PartitionName, sizeof(attrHeader->PartitionName))
+                info = usprintf("Type: %Xh\nPartition name: ", attrHeader.ExtensionType)
+                + uFromLatin1((const char*)attrHeader.PartitionName, sizeof(attrHeader.PartitionName))
                 + usprintf("\nPartition length: %Xh\nPartition version major: %Xh\nPartition version minor: %Xh\n"
                                 "Data format version: %Xh\nInstance ID: %Xh\nHash algorithm: %Xh\nHash size: %Xh\nAction on update: %Xh",
-                                attrHeader->CompletePartitionLength,
-                                attrHeader->PartitionVersionMajor, attrHeader->PartitionVersionMinor,
-                                attrHeader->DataFormatVersion,
-                                attrHeader->InstanceId,
-                                attrHeader->HashAlgorithm,
-                                attrHeader->HashSize,
-                                attrHeader->ActionOnUpdate)
-                + UString("\nSupport multiple instances: ") + (attrHeader->SupportMultipleInstances ? "Yes" : "No")
-                + UString("\nSupport API version based update: ") + (attrHeader->SupportApiVersionBasedUpdate ? "Yes" : "No")
-                + UString("\nObey full update rules: ") + (attrHeader->ObeyFullUpdateRules ? "Yes" : "No")
-                + UString("\nIFR enable only: ") + (attrHeader->IfrEnableOnly ? "Yes" : "No")
-                + UString("\nAllow cross point update: ") + (attrHeader->AllowCrossPointUpdate ? "Yes" : "No")
-                + UString("\nAllow cross hotfix update: ") + (attrHeader->AllowCrossHotfixUpdate ? "Yes" : "No")
-                + UString("\nPartial update only: ") + (attrHeader->PartialUpdateOnly ? "Yes" : "No")
+                                attrHeader.CompletePartitionLength,
+                                attrHeader.PartitionVersionMajor, attrHeader.PartitionVersionMinor,
+                                attrHeader.DataFormatVersion,
+                                attrHeader.InstanceId,
+                                attrHeader.HashAlgorithm,
+                                attrHeader.HashSize,
+                                attrHeader.ActionOnUpdate)
+                + UString("\nSupport multiple instances: ") + (attrHeader.SupportMultipleInstances ? "Yes" : "No")
+                + UString("\nSupport API version based update: ")
+                + (attrHeader.SupportApiVersionBasedUpdate ? "Yes" : "No")
+                + UString("\nObey full update rules: ") + (attrHeader.ObeyFullUpdateRules ? "Yes" : "No")
+                + UString("\nIFR enable only: ") + (attrHeader.IfrEnableOnly ? "Yes" : "No")
+                + UString("\nAllow cross point update: ") + (attrHeader.AllowCrossPointUpdate ? "Yes" : "No")
+                + UString("\nAllow cross hotfix update: ") + (attrHeader.AllowCrossHotfixUpdate ? "Yes" : "No")
+                + UString("\nPartial update only: ") + (attrHeader.PartialUpdateOnly ? "Yes" : "No")
                 + UString("\nPartition hash: ") +  UString(hash.toHex().constData());
 
                 // Add tree item
                 extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, index);
                 if (msgHashSizeMismatch) {
-                    msg(usprintf("%s: IFWI Partition Manifest hash size is %u, maximum allowed is %u, truncated", __FUNCTION__, attrHeader->HashSize, (UINT32)sizeof(attrHeader->CompletePartitionHash)), extIndex);
+                    msg(usprintf("%s: IFWI Partition Manifest hash size is %u, maximum allowed is %u, truncated",
+                                 __FUNCTION__, attrHeader.HashSize,
+                                 (UINT32)sizeof(attrHeader.CompletePartitionHash)), extIndex);
                 }
             }
             // Parse Module Attributes a bit further
-            else if (extHeader->Type == CPD_EXT_TYPE_MODULE_ATTRIBUTES && partition.size() >= sizeof(CPD_EXT_MODULE_ATTRIBUTES)) {
-                const CPD_EXT_MODULE_ATTRIBUTES* attrHeader = (const CPD_EXT_MODULE_ATTRIBUTES*)partition.constData();
-                int hashSize = (UINT32)partition.size() - CpdExtModuleImageHashOffset;
+            else if (extHeader.Type == CPD_EXT_TYPE_MODULE_ATTRIBUTES
+                     && partition.size() >= sizeof(CPD_EXT_MODULE_ATTRIBUTES)) {
+                CPD_EXT_MODULE_ATTRIBUTES attrHeader;
+                (void)ByteReader(partition).read(0, attrHeader);
 
                 // This hash is stored reversed
                 // Need to reverse it back to normal
-                UByteArray hash((const char*)attrHeader + CpdExtModuleImageHashOffset, hashSize);
+                UByteArray hash = partition.mid(CpdExtModuleImageHashOffset);
                 std::reverse(hash.begin(), hash.end());
 
                 info = usprintf("Type: %Xh\n"
                                 "Compression type: %Xh\nUncompressed size: %Xh (%u)\nCompressed size: %Xh (%u)\nGlobal module ID: %Xh\nImage hash: ",
-                                attrHeader->ExtensionType,
-                                attrHeader->CompressionType,
-                                attrHeader->UncompressedSize, attrHeader->UncompressedSize,
-                                attrHeader->CompressedSize, attrHeader->CompressedSize,
-                                attrHeader->GlobalModuleId) + UString(hash.toHex().constData());
+                                attrHeader.ExtensionType,
+                                attrHeader.CompressionType,
+                                attrHeader.UncompressedSize, attrHeader.UncompressedSize,
+                                attrHeader.CompressedSize, attrHeader.CompressedSize,
+                                attrHeader.GlobalModuleId) + UString(hash.toHex().constData());
 
                 // Add tree item
                 extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, index);
@@ -5810,16 +5812,16 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
             }
 
             // There needs to be a more generic way to do it, but it is fine for now
-            if (extHeader->Type > CPD_EXT_TYPE_TBT_METADATA
-                && extHeader->Type != CPD_EXT_TYPE_GMF_CERTIFICATE
-                && extHeader->Type != CPD_EXT_TYPE_GMF_BODY
-                && extHeader->Type != CPD_EXT_TYPE_KEY_MANIFEST_EXT
-                && extHeader->Type != CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT
-                && extHeader->Type != CPD_EXT_TYPE_SPS_PLATFORM_ID) {
+            if (extHeader.Type > CPD_EXT_TYPE_TBT_METADATA
+                && extHeader.Type != CPD_EXT_TYPE_GMF_CERTIFICATE
+                && extHeader.Type != CPD_EXT_TYPE_GMF_BODY
+                && extHeader.Type != CPD_EXT_TYPE_KEY_MANIFEST_EXT
+                && extHeader.Type != CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT
+                && extHeader.Type != CPD_EXT_TYPE_SPS_PLATFORM_ID) {
                 msg(usprintf("%s: CPD extension of unknown type found", __FUNCTION__), extIndex);
             }
 
-            offset += extHeader->Length;
+            offset += extHeader.Length;
         }
         else break;
     }
@@ -5846,22 +5848,24 @@ USTATUS FfsParser::parseSignedPackageInfoData(const UModelIndex & index)
     const UINT32 headerSize = model->headerSize(index);
     UINT32 offset = 0;
     UINT32 bodySize = (UINT32)body.size();
-    while (offset < bodySize && bodySize - offset >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO_MODULE)) {
-        const CPD_EXT_SIGNED_PACKAGE_INFO_MODULE* moduleHeader = (const CPD_EXT_SIGNED_PACKAGE_INFO_MODULE*)(body.constData() + offset);
-        if (bodySize - offset >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO_MODULE) + moduleHeader->HashSize) {
-            UByteArray mdl((const char*)moduleHeader, CpdExtSignedPkgMetadataHashOffset + moduleHeader->HashSize);
-            UString name = uFromLatin1((const char*)moduleHeader->Name, sizeof(moduleHeader->Name));
+    const ByteReader reader(body);
+    CPD_EXT_SIGNED_PACKAGE_INFO_MODULE moduleHeader;
+    while (reader.read(offset, moduleHeader)) {
+        if (bodySize - offset >= sizeof(CPD_EXT_SIGNED_PACKAGE_INFO_MODULE) + moduleHeader.HashSize) {
+            UByteArray mdl = body.mid(offset, CpdExtSignedPkgMetadataHashOffset + moduleHeader.HashSize);
+            UString name = uFromLatin1((const char*)moduleHeader.Name, sizeof(moduleHeader.Name));
 
             // This hash is stored reversed
             // Need to reverse it back to normal
-            UByteArray hash((const char*)moduleHeader + CpdExtSignedPkgMetadataHashOffset, moduleHeader->HashSize);
+            UByteArray hash = body.mid(offset + CpdExtSignedPkgMetadataHashOffset, moduleHeader.HashSize);
             std::reverse(hash.begin(), hash.end());
 
             UString info = usprintf("Type: %Xh\nHash algorithm: %Xh\nHash size: %Xh (%u)\nMetadata size: %Xh (%u)\nMetadata hash: ",
-                                    moduleHeader->Type,
-                                    moduleHeader->HashAlgorithm,
-                                    moduleHeader->HashSize, moduleHeader->HashSize,
-                                    moduleHeader->MetadataSize, moduleHeader->MetadataSize) + UString(hash.toHex().constData());
+                                    moduleHeader.Type,
+                                    moduleHeader.HashAlgorithm,
+                                    moduleHeader.HashSize, moduleHeader.HashSize,
+                                    moduleHeader.MetadataSize, moduleHeader.MetadataSize)
+                + UString(hash.toHex().constData());
             // Add tree item
             model->addItem(headerSize + offset, Types::CpdSpiEntry, 0, name, UString(), info, UByteArray(), mdl,
                            UByteArray(), Fixed, index);
