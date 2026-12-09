@@ -95,6 +95,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::DirectoryRegion:            return UString("Directory region");
         case Types::PspFile:                    return UString("PSP file");
         case Types::AcpiTable:                  return UString("ACPI table");
+        case Types::FlashDescriptor:            return UString("Descriptor");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -217,6 +218,14 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Data");
             if (subtype == Subtypes::FacsAcpiTable)
                 return UString("FACS");
+            break;
+        case Types::FlashDescriptor:
+            if (subtype == Subtypes::MainFlashDescriptor)
+                return UString("Main");
+            if (subtype == Subtypes::BackupFlashDescriptor)
+                return UString("Backup");
+            if (subtype == Subtypes::SpareFlashDescriptor)
+                return UString("Spare");
             break;
     }
 

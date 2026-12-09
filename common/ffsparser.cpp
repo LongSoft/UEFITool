@@ -930,6 +930,20 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Add descriptor tree item
     UModelIndex regionIndex = model->addItem(0, Types::Region, Subtypes::DescriptorRegion, name, UString(), info, UByteArray(), body, UByteArray(), Fixed, index);
 
+    // The 16 KB layout splits the region into the descriptor, its backup copy, a second backup slot and spare
+    // space, 4 KB each
+    if (resilientLayout) {
+        const UINT8 partSubtypes[] = { Subtypes::MainFlashDescriptor, Subtypes::BackupFlashDescriptor,
+                                       Subtypes::BackupFlashDescriptor, Subtypes::SpareFlashDescriptor };
+        const char* partNames[] = { "Descriptor", "Backup 1", "Backup 2", "Spare" };
+        for (UINT32 i = 0; i < sizeof(partSubtypes); i++) {
+            const UINT32 partOffset = i * FLASH_DESCRIPTOR_SIZE;
+            model->addItem(partOffset, Types::FlashDescriptor, partSubtypes[i], UString(partNames[i]), UString(),
+                           UString(), UByteArray(), body.mid(partOffset, FLASH_DESCRIPTOR_SIZE), UByteArray(),
+                           Fixed, regionIndex);
+        }
+    }
+
     // Parse regions
     USTATUS result = U_SUCCESS;
     USTATUS parseResult = U_SUCCESS;
