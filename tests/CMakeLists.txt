@@ -223,6 +223,11 @@ ENDIF()
 ENABLE_TESTING()
 ADD_TEST(NAME unit_${UEFITOOL_BACKEND} COMMAND uefitool_unit_tests)
 FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)
+# The newest release in the AppStream metadata must be the one version.h names
+IF(Python3_FOUND)
+  ADD_TEST(NAME version_${UEFITOOL_BACKEND}
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../version.py check)
+ENDIF()
 IF(Python3_FOUND AND UEFITOOL_CORPUS)
   FOREACH(KIND snapshot treecheck)
     IF(KIND STREQUAL snapshot)
