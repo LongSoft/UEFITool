@@ -23,7 +23,7 @@
 class umembuf : public std::streambuf {
 public:
     umembuf(const char *p, size_t l) {
-        setg((char*)p, (char*)p, (char*)p + l);
+        setg(const_cast<char*>(p), const_cast<char*>(p), const_cast<char*>(p) + l);
     }
 
     pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode which = std::ios_base::in) override

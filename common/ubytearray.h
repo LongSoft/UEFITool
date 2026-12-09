@@ -82,7 +82,7 @@ public:
         const char* bytes = constData();
         const size_t n = (size_t)size(), m = (size_t)ba.size();
         for (size_t i = (size_t)from; i + m <= n; i++) {
-            const char* p = (const char*)memchr(bytes + i, ba.constData()[0], n - m - i + 1);
+            const char* p = static_cast<const char*>(memchr(bytes + i, ba.constData()[0], n - m - i + 1));
             if (!p)
                 return -1;
             i = (size_t)(p - bytes);

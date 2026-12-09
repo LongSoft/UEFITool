@@ -86,11 +86,11 @@ UString usprintf(const char* fmt, ...)
                 }
 
                 va_start(arglist, fmt);
-                exvsnprintf(r, (char *)b->data, n + 1, fmt, arglist);
+                exvsnprintf(r, reinterpret_cast<char*>(b->data), n + 1, fmt, arglist);
                 va_end(arglist);
 
                 b->data[n] = '\0';
-                b->slen = (int)(strlen)((char *)b->data);
+                b->slen = (int)(strlen)(reinterpret_cast<char*>(b->data));
 
                 if (b->slen < n) break;
                 if (r > n) n = r; else n += n;

@@ -25,7 +25,7 @@
 #include "LZMA/LzmaDecompress.h"
 
 // Returns bytes as string when all bytes are ascii visible, hex representation otherwise
-UString visibleAsciiOrHex(UINT8* bytes, UINT32 length)
+UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
 {
     bool ascii = true;
     UString asciiString;
@@ -71,7 +71,7 @@ UString uniqueItemName(const UModelIndex & index)
         return UString("InvalidIndex");
 
     // Get model from index
-    const TreeModel* model = (const TreeModel*)index.model();
+    const TreeModel* model = static_cast<const TreeModel*>(index.model());
 
     // Construct the name
     UString itemName = model->name(index);
@@ -234,7 +234,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
 
             // Get buffer sizes
-            data = (UINT8*)compressedData.data();
+            data = reinterpret_cast<const UINT8*>(compressedData.constData());
             dataSize = (UINT32)compressedData.size();
 
             // Check header to be valid
@@ -251,9 +251,9 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 return U_STANDARD_DECOMPRESSION_FAILED;
 
             // Allocate memory
-            decompressed = (UINT8*)malloc(decompressedSize);
-            efiDecompressed = (UINT8*)malloc(decompressedSize);
-            scratch = (UINT8*)malloc(scratchSize);
+            decompressed = static_cast<UINT8*>(malloc(decompressedSize));
+            efiDecompressed = static_cast<UINT8*>(malloc(decompressedSize));
+            scratch = static_cast<UINT8*>(malloc(scratchSize));
             if (!decompressed || !efiDecompressed || !scratch) {
                 free(decompressed);
                 free(efiDecompressed);
@@ -269,16 +269,18 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             USTATUS EfiResult = EfiDecompress(data, dataSize, efiDecompressed, decompressedSize, scratch, scratchSize);
             if (EfiResult == U_SUCCESS && TianoResult == U_SUCCESS) { // Both decompressions are OK
                 algorithm = COMPRESSION_ALGORITHM_UNDECIDED;
-                decompressedData = UByteArray((const char*)decompressed, (int)decompressedSize);
-                efiDecompressedData = UByteArray((const char*)efiDecompressed, (int)decompressedSize);
+                decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
+                efiDecompressedData = UByteArray(reinterpret_cast<const char*>(efiDecompressed),
+                                                 (int)decompressedSize);
             }
             else if (TianoResult == U_SUCCESS) { // Only Tiano is OK
                 algorithm = COMPRESSION_ALGORITHM_TIANO;
-                decompressedData = UByteArray((const char*)decompressed, (int)decompressedSize);
+                decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
             }
             else if (EfiResult == U_SUCCESS) { // Only EFI 1.1 is OK
                 algorithm = COMPRESSION_ALGORITHM_EFI11;
-                decompressedData = UByteArray((const char*)efiDecompressed, (int)decompressedSize);
+                decompressedData = UByteArray(reinterpret_cast<const char*>(efiDecompressed),
+                                              (int)decompressedSize);
             }
             else { // Both decompressions failed
                 result = U_STANDARD_DECOMPRESSION_FAILED;
@@ -294,7 +296,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
 
             // Get buffer sizes
-            data = (const UINT8*)compressedData.constData();
+            data = reinterpret_cast<const UINT8*>(compressedData.constData());
             dataSize = (UINT32)compressedData.size();
 
             // Get info as normal LZMA section
@@ -316,7 +318,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 return U_CUSTOMIZED_DECOMPRESSION_FAILED;
 
             // Allocate memory
-            decompressed = (UINT8*)malloc(decompressedSize);
+            decompressed = static_cast<UINT8*>(malloc(decompressedSize));
             if (!decompressed) {
                 return U_OUT_OF_MEMORY;
             }
@@ -332,8 +334,9 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 return U_CUSTOMIZED_DECOMPRESSION_FAILED;
             }
 
-            dictionarySize = readUnaligned((UINT32*)(data + 1)); // LZMA dictionary size is stored in bytes 1-4 of LZMA properties header
-            decompressedData = UByteArray((const char*)decompressed, (int)decompressedSize);
+            // LZMA dictionary size is stored in bytes 1-4 of LZMA properties header
+            dictionarySize = readUnaligned(reinterpret_cast<const UINT32*>(data + 1));
+            decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
             free(decompressed);
             return U_SUCCESS;
         }
@@ -342,7 +345,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
 
             // Get buffer sizes
-            data = (const UINT8*)compressedData.constData();
+            data = reinterpret_cast<const UINT8*>(compressedData.constData());
             dataSize = (UINT32)compressedData.size();
 
             // Get info as normal LZMA section
@@ -354,7 +357,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 return U_CUSTOMIZED_DECOMPRESSION_FAILED;
 
             // Allocate memory
-            decompressed = (UINT8*)malloc(decompressedSize);
+            decompressed = static_cast<UINT8*>(malloc(decompressedSize));
             if (!decompressed) {
                 return U_OUT_OF_MEMORY;
             }
@@ -375,8 +378,9 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             UINT32 state = 0;
             z7_BranchConvSt_X86_Dec(decompressed, decompressedSize, 0, &state);
 
-            dictionarySize = readUnaligned((UINT32*)(data + 1)); // LZMA dictionary size is stored in bytes 1-4 of LZMA properties header
-            decompressedData = UByteArray((const char*)decompressed, (int)decompressedSize);
+            // LZMA dictionary size is stored in bytes 1-4 of LZMA properties header
+            dictionarySize = readUnaligned(reinterpret_cast<const UINT32*>(data + 1));
+            decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
             free(decompressed);
             return U_SUCCESS;
         }
@@ -577,7 +581,7 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
 
         ret = inflate(&stream, Z_NO_FLUSH);
         if ((ret == Z_OK || ret == Z_STREAM_END) && stream.avail_out != sizeof(out))
-            output += UByteArray((char *)out, sizeof(out) - stream.avail_out);
+            output += UByteArray(reinterpret_cast<char*>(out), sizeof(out) - stream.avail_out);
         if ((UINT64)output.size() > maxSize) {
             output.clear();
             ret = Z_BUF_ERROR;
@@ -615,7 +619,7 @@ USTATUS zlibDecompress(const UByteArray& input, UByteArray& output)
 
         ret = inflate(&stream, Z_NO_FLUSH);
         if ((ret == Z_OK || ret == Z_STREAM_END) && stream.avail_out != sizeof(out))
-            output += UByteArray((char*)out, sizeof(out) - stream.avail_out);
+            output += UByteArray(reinterpret_cast<char*>(out), sizeof(out) - stream.avail_out);
         if ((UINT64)output.size() > maxSize) {
             output.clear();
             ret = Z_BUF_ERROR;
@@ -633,7 +637,7 @@ USTATUS brotliDecompress(const UByteArray& input, UByteArray& output)
     if (input.size() == 0)
         return U_SUCCESS;
 
-    const uint8_t *next_in = (const uint8_t*)input.data();
+    const uint8_t *next_in = reinterpret_cast<const uint8_t*>(input.data());
     size_t avail_in = input.size();
 
     BrotliDecoderStateStruct *decoder = BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
@@ -651,7 +655,7 @@ USTATUS brotliDecompress(const UByteArray& input, UByteArray& output)
 
             ret = BrotliDecoderDecompressStream(decoder, &avail_in, &next_in, &avail_out, &next_out, NULL);
             if ((ret == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT || ret == BROTLI_DECODER_RESULT_SUCCESS) && avail_out != sizeof(out))
-                output += UByteArray((char*)out, (UINT32)(sizeof(out) - avail_out));
+                output += UByteArray(reinterpret_cast<char*>(out), (UINT32)(sizeof(out) - avail_out));
             if ((UINT64)output.size() > maxSize) {
                 output.clear();
                 ret = BROTLI_DECODER_RESULT_ERROR;
@@ -693,7 +697,7 @@ UINT32 fletcher32(const UByteArray& img)
     UINT32 c1;
     UINT32 checksum;
     INTN index;
-    const UINT16* pptr = (const UINT16*)img.constData();
+    const UINT16* pptr = reinterpret_cast<const UINT16*>(img.constData());
 
     INTN length = img.size() / 2;
 

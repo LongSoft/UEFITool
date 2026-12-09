@@ -32,7 +32,7 @@ inline std::string str(const UString & s)
 #if defined(QT_CORE_LIB)
     return s.toStdString();
 #else
-    return std::string((const char*)s, (size_t)s.length());
+    return std::string(static_cast<const char*>(s), (size_t)s.length());
 #endif
 }
 

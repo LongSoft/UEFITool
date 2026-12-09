@@ -70,7 +70,7 @@ static void walk(const TreeModel & model, const UModelIndex & index, const std::
 {
     const UByteArray seed = seedOf(model, index, target);
     if (!seed.isEmpty() && (size_t)seed.size() <= maxSize) {
-        const UINT32 crc = (UINT32)crc32(0, (const Bytef*)seed.constData(), (uInt)seed.size());
+        const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const Bytef*>(seed.constData()), (uInt)seed.size());
         if (seen.insert(crc).second) {
             char name[64];
             snprintf(name, sizeof(name), "/%02X-%08X.bin", model.type(index), crc);
@@ -87,7 +87,7 @@ static void walk(const TreeModel & model, const UModelIndex & index, const std::
 static UINT32 fitComponentSize(const UByteArray & image, UINT32 offset, const INTEL_FIT_ENTRY & entry)
 {
     const UINT32 left = (UINT32)image.size() - offset;
-    const UINT32* fields = (const UINT32*)(image.constData() + offset);
+    const UINT32* fields = reinterpret_cast<const UINT32*>(image.constData() + offset);
     switch (entry.Type) {
     case INTEL_FIT_TYPE_MICROCODE:  // DataSize 0 means the old fixed size of 2000 bytes
         return left < 0x30 ? 0 : readUnaligned(fields + 7) == 0 ? 2048 : readUnaligned(fields + 8);
@@ -109,18 +109,20 @@ static UByteArray fitSeed(const UByteArray & image)
     if (size < INTEL_FIT_POINTER_OFFSET)
         return UByteArray();
     const UINT64 base = 0x100000000ULL - size;
-    const UINT32 fitAddress = readUnaligned((const UINT32*)(image.constData() + size - INTEL_FIT_POINTER_OFFSET));
+    const UINT32 fitAddress =
+        readUnaligned(reinterpret_cast<const UINT32*>(image.constData() + size - INTEL_FIT_POINTER_OFFSET));
     if (fitAddress < base || fitAddress - base > size - sizeof(INTEL_FIT_ENTRY))
         return UByteArray();
     const UINT32 fitOffset = (UINT32)(fitAddress - base);
-    const INTEL_FIT_ENTRY header = readUnaligned((const INTEL_FIT_ENTRY*)(image.constData() + fitOffset));
+    const INTEL_FIT_ENTRY header =
+        readUnaligned(reinterpret_cast<const INTEL_FIT_ENTRY*>(image.constData() + fitOffset));
     if (header.Address != INTEL_FIT_SIGNATURE || header.Size < 2 || header.Size > 0x1000
         || header.Size * sizeof(INTEL_FIT_ENTRY) > size - fitOffset)
         return UByteArray();
     UByteArray seed = image.mid(fitOffset, header.Size * sizeof(INTEL_FIT_ENTRY));
     for (int pass = 0; pass < 2; pass++) {
         for (UINT32 i = 1; i < header.Size; i++) {
-            INTEL_FIT_ENTRY entry = readUnaligned((const INTEL_FIT_ENTRY*)seed.constData() + i);
+            INTEL_FIT_ENTRY entry = readUnaligned(reinterpret_cast<const INTEL_FIT_ENTRY*>(seed.constData()) + i);
             if ((entry.Type == INTEL_FIT_TYPE_MICROCODE) != (pass == 1) || entry.Address < base
                 || entry.Address >= 0x100000000ULL)
                 continue;
@@ -131,14 +133,16 @@ static UByteArray fitSeed(const UByteArray & image)
                 continue;
             seed += UByteArray(start - seed.size(), '\xFF') + image.mid(offset, length);
             entry.Address = FuzzImage::FIT_INPUT_ADDRESS + start;
-            std::copy((const char*)&entry, (const char*)(&entry + 1), seed.data() + i * sizeof(INTEL_FIT_ENTRY));
+            std::copy(reinterpret_cast<const char*>(&entry), reinterpret_cast<const char*>(&entry + 1),
+                      seed.data() + i * sizeof(INTEL_FIT_ENTRY));
         }
     }
     // Keep the FIT checksum valid if it is checked
     if (header.ChecksumValid) {
         char & checksum = seed.data()[offsetof(INTEL_FIT_ENTRY, Checksum)];
         checksum = 0;
-        checksum = (char)calculateChecksum8((const UINT8*)seed.constData(), header.Size * sizeof(INTEL_FIT_ENTRY));
+        checksum = (char)calculateChecksum8(reinterpret_cast<const UINT8*>(seed.constData()),
+                                            header.Size * sizeof(INTEL_FIT_ENTRY));
     }
     return seed;
 }
@@ -175,7 +179,8 @@ int main(int argc, char* argv[])
         const UByteArray image(bytes.data(), (int32_t)bytes.size());
         if (target == FitTarget) {
             const UByteArray seed = fitSeed(image);
-            const UINT32 crc = (UINT32)crc32(0, (const Bytef*)seed.constData(), (uInt)seed.size());
+            const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const Bytef*>(seed.constData()),
+                                             (uInt)seed.size());
             if (!seed.isEmpty() && seen.insert(crc).second) {
                 char name[64];
                 snprintf(name, sizeof(name), "/FIT-%08X.bin", crc);

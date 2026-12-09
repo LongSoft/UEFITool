@@ -63,7 +63,7 @@ bool removeDirectory(const UString & dir)
 
 UString getAbsPath(const UString & path)
 {
-    char * abs = (char*)calloc(0x8000, 1);
+    char * abs = static_cast<char*>(calloc(0x8000, 1));
     UString new_path;
     if (_fullpath(abs, path.toLocal8Bit(), 0x8000))
         new_path = UString(abs);

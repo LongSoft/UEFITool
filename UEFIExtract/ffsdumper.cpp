@@ -22,7 +22,7 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     fileList.clear();
 
     if (changeDirectory(path)) {
-        printf("Directory \"%s\" already exists.\n", (const char*)path.toLocal8Bit());
+        printf("Directory \"%s\" already exists.\n", static_cast<const char*>(path.toLocal8Bit()));
         return U_DIR_ALREADY_EXIST;
     }
 
@@ -30,11 +30,13 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
 
     USTATUS result = recursiveDump(root, path, dumpMode, sectionType, guid);
     if (result) {
-        printf("Error %zu returned from recursiveDump (directory \"%s\").\n", result, (const char*)path.toLocal8Bit());
+        printf("Error %zu returned from recursiveDump (directory \"%s\").\n", result,
+               static_cast<const char*>(path.toLocal8Bit()));
         return result;
     } else if (!dumped) {
         if (removeDirectory(path)) {
-            printf("Removed directory \"%s\" since nothing was dumped.\n", (const char*)path.toLocal8Bit());
+            printf("Removed directory \"%s\" since nothing was dumped.\n",
+                   static_cast<const char*>(path.toLocal8Bit()));
         }
         return U_ITEM_NOT_FOUND;
     }
@@ -49,12 +51,16 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
     if (guid.isEmpty() ||
         (model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID &&
-            guidToUString(readUnaligned((const EFI_GUID*)(model->header(index).constData() + sizeof(EFI_COMMON_SECTION_HEADER)))) == guid) ||
-        guidToUString(readUnaligned((const EFI_GUID*)model->header(index).constData())) == guid ||
-        guidToUString(readUnaligned((const EFI_GUID*)model->header(model->findParentOfType(index, Types::File)).constData())) == guid) {
+            guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(
+                model->header(index).constData() + sizeof(EFI_COMMON_SECTION_HEADER)))) == guid) ||
+        guidToUString(readUnaligned(
+            reinterpret_cast<const EFI_GUID*>(model->header(index).constData()))) == guid ||
+        guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(
+            model->header(model->findParentOfType(index, Types::File)).constData()))) == guid) {
 
         if (!changeDirectory(path) && !makeDirectory(path)) {
-            printf("Cannot use directory \"%s\" (recursiveDump part 1).\n", (const char*)path.toLocal8Bit());
+            printf("Cannot use directory \"%s\" (recursiveDump part 1).\n",
+                   static_cast<const char*>(path.toLocal8Bit()));
             return U_DIR_CREATE;
         }
 
@@ -80,7 +86,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
                 std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
                 if (!file) {
-                    printf("Cannot open header \"%s\".\n", (const char*)filename.toLocal8Bit());
+                    printf("Cannot open header \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
                     return U_FILE_OPEN;
                 }
 
@@ -102,7 +108,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
                 std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
                 if (!file) {
-                    printf("Cannot open body \"%s\".\n", (const char*)filename.toLocal8Bit());
+                    printf("Cannot open body \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
                     return U_FILE_OPEN;
                 }
 
@@ -124,7 +130,8 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
                 std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
                 if (!file) {
-                    printf("Cannot open uncompressed data \"%s\".\n", (const char*)filename.toLocal8Bit());
+                    printf("Cannot open uncompressed data \"%s\".\n",
+                           static_cast<const char*>(filename.toLocal8Bit()));
                     return U_FILE_OPEN;
                 }
 
@@ -155,7 +162,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
                     std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
                     if (!file) {
-                        printf("Cannot open file \"%s\".\n", (const char*)filename.toLocal8Bit());
+                        printf("Cannot open file \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
                         return U_FILE_OPEN;
                     }
 
@@ -191,7 +198,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
             std::ofstream file(filename.toLocal8Bit());
             if (!file) {
-                printf("Cannot open info \"%s\".\n", (const char*)filename.toLocal8Bit());
+                printf("Cannot open info \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
                 return U_FILE_OPEN;
             }
 
@@ -212,7 +219,8 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
         UString childPath = path;
         if (dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT) {
             if (!changeDirectory(path) && !makeDirectory(path)) {
-                printf("Cannot use directory \"%s\" (recursiveDump part 2).\n", (const char*)path.toLocal8Bit());
+                printf("Cannot use directory \"%s\" (recursiveDump part 2).\n",
+                       static_cast<const char*>(path.toLocal8Bit()));
                 return U_DIR_CREATE;
             }
 
@@ -222,7 +230,8 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
         }
         result = recursiveDump(childIndex, childPath, dumpMode, sectionType, guid);
         if (result) {
-            printf("Error %zu returned from recursiveDump (child directory \"%s\").\n", result, (const char*)childPath.toLocal8Bit());
+            printf("Error %zu returned from recursiveDump (child directory \"%s\").\n", result,
+                   static_cast<const char*>(childPath.toLocal8Bit()));
             return result;
         }
     }

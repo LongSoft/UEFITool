@@ -39,7 +39,7 @@ static std::string str(const UString & s)
 #if defined(QT_CORE_LIB)
     return s.toUtf8().toStdString();
 #else
-    return std::string((const char*)s, (size_t)s.length());
+    return std::string(static_cast<const char*>(s), (size_t)s.length());
 #endif
 }
 
@@ -78,7 +78,7 @@ static std::string part(const UByteArray & a)
     if (a.isEmpty())
         return "0";
     char buf[48];
-    UINT32 crc = (UINT32)crc32(0, (const Bytef*)a.constData(), (uInt)a.size());
+    UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const Bytef*>(a.constData()), (uInt)a.size());
     snprintf(buf, sizeof(buf), "%Xh:%08X", (UINT32)a.size(), crc);
     return buf;
 }

@@ -156,7 +156,7 @@ UString efiTimeToUString(const EFI_TIME & time)
 
 UString phoenixFlashMapGuidToUString(const EFI_GUID guid)
 {
-    const UByteArray baGuid((const char*)&guid, sizeof(EFI_GUID));
+    const UByteArray baGuid(reinterpret_cast<const char*>(&guid), sizeof(EFI_GUID));
     if (baGuid == NVRAM_PHOENIX_FLASH_MAP_VOLUME_HEADER)        return UString("Volume header");
     if (baGuid == NVRAM_PHOENIX_FLASH_MAP_MICROCODES_GUID)      return UString("Microcodes");
     if (baGuid == NVRAM_PHOENIX_FLASH_MAP_CMDB_GUID)            return UString("CMDB");

@@ -36,7 +36,7 @@ static UByteArray zlibZeroes(const UINT32 megabytes)
             stream.next_out = out.data();
             stream.avail_out = (uInt)out.size();
             deflate(&stream, flush);
-            result += UByteArray((const char*)out.data(), (int)(out.size() - stream.avail_out));
+            result += UByteArray(reinterpret_cast<const char*>(out.data()), (int)(out.size() - stream.avail_out));
         } while (stream.avail_out == 0);
     }
     deflateEnd(&stream);
