@@ -19,7 +19,7 @@ their own watchers and word-split paths.
     - `fit`: a FIT pointed to by the VTF;
     - `amd`: 20000h of a 256 KB image.
   - The dictionaries are `tests/fuzz/*.dict`.
-- **Fuzz data:** `~/UEFITool-fuzz` (`UEFITOOL_FUZZ`).
+- **Fuzz data:** `~/UEFITool-fuzz` by default (`UEFITOOL_FUZZ`).
   - `build/` is the campaign build: a clang with libFuzzer (Apple's has none), `UEFITOOL_TESTS_FUZZ=ON`,
     sanitizers on. Homebrew's clang has no `-fbounds-safety`, so unlike the Apple clang test builds it
     compiles the C decompressors and digests without bounds checks; ASan still covers them.
@@ -35,9 +35,10 @@ their own watchers and word-split paths.
 
 ## A campaign
 
-1. **Start:** `fuzz.py start N --hours 8 --split image=2,nvram=2,me=1,fit=2,amd=5`. The split is fork workers
-   per target. Leave two cores free so builds stay fast (`start` warns otherwise), and give a new or changed
-   parser the largest share.
+1. **Start:** `fuzz.py start N --hours 8` runs a fork worker on every core but two, the same number for each
+   target and the rest on the image target. `--split image=2,nvram=2,me=1,fit=2,amd=5` sets the workers per
+   target: give a new or changed parser the largest share, and leave two cores free so builds stay fast
+   (`start` warns otherwise).
 2. **Watch:** `fuzz.py status N` shows coverage, corpus size, speed and artifacts by kind. In the background,
    `fuzz.py wait N` prints the status when the campaign ends.
 3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
@@ -52,7 +53,8 @@ their own watchers and word-split paths.
 
 1. **Group:** `fuzz.py triage <artifact dirs> --build <fuzz build> --images <dir>`. It reproduces every
    artifact with its own target's fuzzer, groups them by signature (invariant rule, ASan kind and location,
-   timeout), and reports the slowest time and peak memory. With `--images`, it saves the image each input
+   timeout; a "deadly signal", which every trap and abort is, by its first two project frames), and reports
+   the slowest time and peak memory. With `--images`, it saves the image each input
    becomes (`UEFITOOL_FUZZ_IMAGE`).
    - `--build ~/UEFITool-builds/fuzz` shows what still fails with your fix.
    - Leave it out to reproduce the original failure on the campaign build.
@@ -64,6 +66,9 @@ Patterns seen before:
   one byte past the end of a `mid()` slice. It used to keep them in a string, whose spare capacity hid reads of
   up to 15 bytes (Apple's libc++ doesn't annotate strings for ASan), which is exactly a short header read on a
   small item. Campaigns run before that change could not find such reads, so rerun them on every target.
+- **Traps in libc++** (`setg`, `seekoff` among the first frames): libc++ hardening caught undefined behavior
+  in the code calling it, such as a seek past the end of a memory stream's buffer. The plain build traps on
+  it too (exit 133, "crashed (signal 5)" in the harness).
 - **Deep item paths** (`[0.0.0.0...]`) with R2 gaps: unbounded nesting. Parsers stop at 64 levels and leave
   gaps; AMD items stop at 16.
 - **Stack overflow** in two functions calling each other: a reference cycle. A probe that adds nothing to the
@@ -72,7 +77,8 @@ Patterns seen before:
   - a Kaitai getter called per byte (it copies the field every time);
   - a check repeated for every table entry over data the entries share, such as microcode extended
     signatures summing the whole update per entry (54 s for one 16 MB update), or FIT entries pointing at one
-    manifest. Time the worst case the size limits allow, built by hand, not only what the fuzzer found.
+    manifest. Time the worst case the size limits allow, not only what the fuzzer found: build it with
+    `make_crafted.py --worst-case` (the harness skill), or by hand and then add it there.
 - **Blind spots:** a misaligned copy of a whole structure isn't reported by UBSan, and on Apple arm64 short
   Kaitai strings are aligned anyway, so campaigns here can't find misaligned reads. Structures read from images
   are packed for that reason (see the harness skill's Code constraints).
@@ -92,8 +98,8 @@ Patterns seen before:
 3. **Name and choose:** whole-image findings keep their artifact name; wrapped ones get the target as prefix
    (`fit-crash-<sha>`, `amd-crash-<sha>`). One or two images per cause is enough.
 
-Then commit the fix through the `uefitool-harness` workflow. Keep findings and campaign notes outside the
-repository, with the rest of your notes.
+Then commit the fix through the `uefitool-harness` workflow. Findings and campaign notes don't go into the
+repository.
 
 ## The scripts' tests
 

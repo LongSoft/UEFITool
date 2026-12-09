@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """libFuzzer campaigns for UEFITool: start, status, stop, wait, triage, verify and keep regressions.
 
-Run with python3 -I. Layout: ~/UEFITool-fuzz/{build,corpus,seeds,artifacts<N>,logs},
-and ~/UEFITool-fuzz/<target>/{corpus,seeds,artifacts<N>} for the wrapped targets.
-  start N --hours H [--split image=2,nvram=2,me=1,fit=2,amd=5]   launch campaign N detached
+Run with python3 -I. Layout: ~/UEFITool-fuzz/{build,corpus,seeds,artifacts<N>,logs} by default
+(UEFITOOL_FUZZ moves it), and <fuzz>/<target>/{corpus,seeds,artifacts<N>} for the wrapped targets.
+  start N --hours H [--split image=4,nvram=2,me=2,fit=2,amd=2]   launch campaign N detached; without --split,
+                               every core but two runs a worker, shared evenly, the rest to the image target
   status N                     elapsed time, coverage, speed and artifacts per target
   stop N                       stop every process of campaign N
   wait N                       block until campaign N ends, then print its status (run it in the background)
   triage DIR... [--build B | --fuzzer F] [--images DIR]   reproduce artifacts with each one's fuzzer from
-                               build B (default: the campaign build) or with F, group them by signature, and
+                               build B (default: the campaign build) or with F, group them by signature (a
+                               deadly signal by its first project frames), and
                                optionally save the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
   verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one
   regress-add IMAGE...         copy images into fuzz-regressions and record their baselines
@@ -58,9 +60,18 @@ def parse_split(text):
     return split
 
 
+def default_split(cores):
+    """Fork workers for every core but two: the same number for each target, the rest to the image target,
+    which reaches every parser. Give a new or changed parser a larger share with --split."""
+    workers = max(len(TARGETS), (cores or 1) - 2)
+    split = OrderedDict((t, workers // len(TARGETS)) for t in TARGETS)
+    split['image'] += workers - sum(split.values())
+    return split
+
+
 def cmd_start(a):
     try:
-        split = parse_split(a.split)
+        split = parse_split(a.split) if a.split else default_split(os.cpu_count())
     except ValueError as e:
         sys.exit(str(e))
     cores = os.cpu_count() or 1
@@ -150,12 +161,29 @@ def run_measured(cmd, timeout, env=ENV):
     return out, time.time() - start, usage.ru_maxrss / (1 << 20)  # ru_maxrss is in bytes on macOS
 
 
+# Stack frames that say nothing about where a crash is: the signal handler, the sanitizers, libFuzzer, the
+# system and libc++ (a libc++ hardening check traps inside libc++, called from the project's code)
+OTHER_FRAME = re.compile(r'sanitizer|fuzzer::|LLVMFuzzer|_sigtramp|^_?abort|libsystem|std::__1::|__libcpp|'
+                         r'__verbose|^_?start$|^main$')
+
+
+def project_frames(out):
+    """The function names of the project's frames in a stack trace, innermost first"""
+    names = [re.sub(r'\(.*', '', n) for n in re.findall(r'#\d+ 0x[0-9a-f]+ in (\S+)', out)]
+    return [n for n in names if not OTHER_FRAME.search(n)]
+
+
 def signature(out, seconds, timeout):
+    """What groups an artifact with others of the same cause. Every trap and abort is a libFuzzer "deadly
+    signal", so that one is told apart by the first two project frames of its stack."""
     for pattern in (r'PARSER INVARIANT VIOLATED: (\S+)', r'SUMMARY: AddressSanitizer: (\S+ \S+)',
                     r'runtime error: (.{0,80})', r'ERROR: libFuzzer: (\S+)'):
         m = re.search(pattern, out)
         if m:
-            return re.sub(r'0x[0-9a-f]+|[0-9A-F]+h\b', 'X', m.group(0))[:110]
+            sig = re.sub(r'0x[0-9a-f]+|[0-9A-F]+h\b', 'X', m.group(0))
+            if sig.endswith('libFuzzer: deadly') and project_frames(out):
+                sig += ' in ' + ' <- '.join(project_frames(out)[:2])
+            return sig[:110]
     return 'timeout' if seconds >= timeout else 'ok'
 
 
@@ -224,7 +252,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('start'); s.add_argument('n'); s.add_argument('--hours', type=float, default=8)
-    s.add_argument('--split', default='image=2,nvram=2,me=1,fit=2,amd=5')
+    s.add_argument('--split', help='fork workers per target, image=4,nvram=2,...; default: see default_split')
     for name in ('status', 'stop', 'wait'):
         sub.add_parser(name).add_argument('n')
     s = sub.add_parser('triage'); s.add_argument('dirs', nargs='+'); s.add_argument('--fuzzer')

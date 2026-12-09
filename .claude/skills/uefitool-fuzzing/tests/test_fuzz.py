@@ -24,6 +24,12 @@ class Split(unittest.TestCase):
                 fuzz.parse_split(bad)
 
 
+class DefaultSplit(unittest.TestCase):
+    def test_every_core_but_two_shared_evenly_the_rest_to_image(self):
+        self.assertEqual(dict(fuzz.default_split(14)), dict(image=4, nvram=2, me=2, fit=2, amd=2))
+        self.assertEqual(dict(fuzz.default_split(4)), dict(image=1, nvram=1, me=1, fit=1, amd=1))
+
+
 class Signature(unittest.TestCase):
     def test_kinds_of_failure(self):
         cases = [
@@ -40,6 +46,23 @@ class Signature(unittest.TestCase):
         a = fuzz.signature('PARSER INVARIANT VIOLATED: R4 at 1234h 0xdeadbeef', 1, 60)
         b = fuzz.signature('PARSER INVARIANT VIOLATED: R4 at 99h 0x1', 1, 60)
         self.assertEqual(a, b)
+
+    def test_a_deadly_signal_is_told_apart_by_its_project_frames(self):
+        trace = ('''==1== ERROR: libFuzzer: deadly signal
+    #0 0x1001 in __sanitizer_print_stack_trace+0x28 (libclang_rt.asan_osx_dynamic.dylib:arm64+0x5c)
+    #1 0x1002 in fuzzer::PrintStackTrace()+0x30 (fuzzer:arm64+0x10)
+    #2 0x1003 in _sigtramp+0x38 (libsystem_platform.dylib:arm64+0x3)
+    #3 0x1004 in std::__1::basic_streambuf<char>::setg(char*, char*, char*) streambuf:2
+    #4 0x1005 in umembuf::seekoff(long long, std::__1::ios_base::seekdir, unsigned int) umemstream.h:42
+    #5 0x1006 in kaitai::kstream::seek(unsigned long long) kaitaistream.cpp:90
+    #6 0x1007 in %s(unsigned int) ffsparser.cpp:100
+    #7 0x1008 in LLVMFuzzerTestOneInput treecheck_fuzzer.cpp:20
+''')
+        a = fuzz.signature(trace % 'FfsParser::parseRawArea', 1, 60)
+        self.assertEqual(a, 'ERROR: libFuzzer: deadly in umembuf::seekoff <- kaitai::kstream::seek')
+        self.assertEqual(fuzz.project_frames(trace % 'FfsParser::parseRawArea')[2], 'FfsParser::parseRawArea')
+        self.assertEqual(fuzz.signature('==1== ERROR: libFuzzer: deadly signal', 1, 60),
+                         'ERROR: libFuzzer: deadly')
 
     def test_timeout_and_ok(self):
         self.assertEqual(fuzz.signature('', 60, 60), 'timeout')
