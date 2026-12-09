@@ -73,6 +73,9 @@ private:
     USTATUS parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
     USTATUS parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
     USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize);
+    void checkManifestSignature(const UString & manifest, const UByteArray & signedData, const UINT16 scheme,
+                                const UINT16 hashAlgorithm, const std::string & modulus, const UINT32 exponent,
+                                const std::string & signature, const UModelIndex & index, UString & info);
 };
 #else // U_ENABLE_FIT_PARSING_SUPPORT
 class FitParser

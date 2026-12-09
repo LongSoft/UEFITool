@@ -73,6 +73,7 @@ uefitoolcommon = static_library('uefitoolcommon',
     'digest/sha256.c',
     'digest/sha512.c',
     'digest/sm3.c',
+    'crypto/rsa.c',
   ],
   cpp_args: [
     '-DU_ENABLE_NVRAM_PARSING_SUPPORT',
