@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include "treemodel.h"
+#include "bytereader.h"
 #include "utility.h"
 #include "ffs.h"
 #include "Tiano/EfiTianoCompress.h"
@@ -212,7 +213,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
     UINT32 decompressedSize = 0;
     UINT8* scratch;
     UINT32 scratchSize = 0;
-    const EFI_TIANO_HEADER* header;
+    EFI_TIANO_HEADER header;
 
     if (compressedData.size() < 4) {
         return U_BUFFER_TOO_SMALL;
@@ -237,8 +238,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             dataSize = (UINT32)compressedData.size();
 
             // Check header to be valid
-            header = (const EFI_TIANO_HEADER*)data;
-            if (header->CompSize + sizeof(EFI_TIANO_HEADER) != dataSize)
+            if (!ByteReader(compressedData).read(0, header)
+                || (UINT64)header.CompSize + sizeof(EFI_TIANO_HEADER) != dataSize)
                 return U_STANDARD_DECOMPRESSION_FAILED;
 
             // Get info function is the same for both algorithms
