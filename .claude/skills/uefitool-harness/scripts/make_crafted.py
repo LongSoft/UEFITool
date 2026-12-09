@@ -9,6 +9,7 @@ OpenSSL 3, for SM2 key hashes.
 Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFITool-corpus
        python3 -I make_crafted.py --worst-case NAME OUT   writes an input at a size limit, to time by hand
 """
+import base64
 import hashlib
 import json
 import lzma
@@ -512,6 +513,67 @@ def nvram_store_failures():
         b'\xff' * (0x1000 - 0x48 - len(body))
 
 
+LEAKED_KEYS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'common',
+                           'leakedkeys.pem')
+
+
+def der_element(data, pos):
+    """The contents of the DER element at pos, and the position after it."""
+    length, pos = data[pos + 1], pos + 2
+    if length & 0x80:
+        count = length & 0x7F
+        length, pos = int.from_bytes(data[pos:pos + count], 'big'), pos + count
+    return data[pos:pos + length], pos + length
+
+
+def leaked_rsa_moduli(description):
+    """The big-endian moduli of the RSA keys in common/leakedkeys.pem whose description starts with this text.
+    Each key is a SubjectPublicKeyInfo: the algorithm, then a bit string holding the modulus and exponent."""
+    moduli, name, text = [], None, None
+    with open(LEAKED_KEYS) as f:
+        for line in (raw.strip() for raw in f):
+            if line == '-----BEGIN PUBLIC KEY-----':
+                text = ''
+            elif line == '-----END PUBLIC KEY-----':
+                if name.startswith(description):
+                    info, _ = der_element(base64.b64decode(text), 0)
+                    _, after_algorithm = der_element(info, 0)
+                    bits, _ = der_element(info, after_algorithm)
+                    key, _ = der_element(bits[1:], 0)
+                    modulus, _ = der_element(key, 0)
+                    moduli.append(modulus.lstrip(b'\0'))
+                text = None
+            elif text is not None:
+                text += line
+            elif line and not line.startswith('#'):
+                name = line
+    return moduli
+
+
+def leaked_keys():
+    """An Aptio capsule signed with leaked MSI firmware keys, holding an AMI firmware key file with another one
+    and an RSA2048/SHA256 GUIDed section signed with the EDK2 test key. The keys come from the leaked keys file;
+    no corpus image holds them in these places."""
+    msi = leaked_rsa_moduli('MSI firmware image signing key')
+    edk2 = leaked_rsa_moduli('EDK2 RSA2048/SHA256 test signing key')[0]
+    assert all(len(modulus) == 256 for modulus in msi[:3] + [edk2])
+    sha256 = guid_bytes('51AA59DE-FDF2-4EA3-BC63-875FB7842EE9')
+    rsa_guid = 'A7717414-C616-4977-9420-844712A735BF'
+    rsa_block = sha256 + edk2 + b'\x5a' * 256
+    rom = volume([
+        ffs_file('3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC', 0x02, raw_section(msi[2])),
+        ffs_file('11111111-0000-0000-0000-00000000000B', 0x02,
+                 sections(guided(rsa_guid, 0x01, rsa_block, raw_section(b'data'), 0x18))),
+    ])
+    # The certificate holds the signing key, then the root key, each with a hash type and a signature
+    certificate = (struct.pack('<IHH', 0x438, 0x200, 0x0EF1) + guid_bytes(rsa_guid)
+                   + sha256 + msi[0] + b'\x5a' * 256 + sha256 + msi[1] + b'\x5a' * 256)
+    header = (guid_bytes('4A3CA68B-7723-48FB-803D-578CC1FEC44D')
+              + struct.pack('<IIIHH', 0x800, 0x10000, 0x800 + len(rom), 0x800, 0x20 + len(certificate))
+              + certificate)
+    return header + b'\0' * (0x800 - len(header)) + rom
+
+
 def capsules():
     """A Toshiba capsule, and Toshiba, UEFI and Aptio capsules whose headers fail, which are parsed as
     plain images."""
@@ -783,6 +845,7 @@ def main():
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0(),
+        'crafted-leaked-keys.bin': leaked_keys(),
     }
     images.update(capsules())
     # Images made by changing a corpus image, only when that image is there
