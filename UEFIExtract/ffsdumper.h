@@ -46,6 +46,7 @@ public:
 
 private:
     USTATUS recursiveDump(const UModelIndex & root, const UString & path, const DumpMode dumpMode, const UINT8 sectionType, const UString & guid);
+    USTATUS writeFile(const UString & filename, const UByteArray & data, const bool text = false);
     TreeModel* model;
     UString currentPath;
     bool dumped;

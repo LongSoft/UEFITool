@@ -12,6 +12,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include "ffsdumper.h"
+#include "../common/utility.h"
 
 #include <fstream>
 
@@ -22,7 +23,7 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     fileList.clear();
 
     if (changeDirectory(path)) {
-        printf("Directory \"%s\" already exists.\n", static_cast<const char*>(path.toLocal8Bit()));
+        fprintf(stderr, "Directory \"%s\" already exists.\n", static_cast<const char*>(path.toLocal8Bit()));
         return U_DIR_ALREADY_EXIST;
     }
 
@@ -30,8 +31,8 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
 
     USTATUS result = recursiveDump(root, path, dumpMode, sectionType, guid);
     if (result) {
-        printf("Error %zu returned from recursiveDump (directory \"%s\").\n", result,
-               static_cast<const char*>(path.toLocal8Bit()));
+        fprintf(stderr, "Dump into \"%s\" stopped: %s.\n", static_cast<const char*>(path.toLocal8Bit()),
+                static_cast<const char*>(errorCodeToUString(result).toLocal8Bit()));
         return result;
     } else if (!dumped) {
         if (removeDirectory(path)) {
@@ -58,8 +59,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
             model->header(model->findParentOfType(index, Types::File)).constData())) == guid) {
 
         if (!changeDirectory(path) && !makeDirectory(path)) {
-            printf("Cannot use directory \"%s\" (recursiveDump part 1).\n",
-                   static_cast<const char*>(path.toLocal8Bit()));
+            fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
             return U_DIR_CREATE;
         }
 
@@ -83,14 +83,9 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
                     filename = usprintf("%s/header_%d.bin", path.toLocal8Bit(), counterHeader);
                 counterHeader++;
 
-                std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
-                if (!file) {
-                    printf("Cannot open header \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
-                    return U_FILE_OPEN;
-                }
-
-                const UByteArray &data = model->header(index);
-                file.write(data.constData(), data.size());
+                const USTATUS result = writeFile(filename, model->header(index));
+                if (result)
+                    return result;
 
                 dumped = true;
             }
@@ -105,14 +100,9 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
                     filename = usprintf("%s/body_%d.bin", path.toLocal8Bit(), counterBody);
                 counterBody++;
 
-                std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
-                if (!file) {
-                    printf("Cannot open body \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
-                    return U_FILE_OPEN;
-                }
-
-                const UByteArray &data = model->body(index);
-                file.write(data.constData(), data.size());
+                const USTATUS result = writeFile(filename, model->body(index));
+                if (result)
+                    return result;
 
                 dumped = true;
             }
@@ -127,15 +117,9 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
                     filename = usprintf("%s/unc_data_%d.bin", path.toLocal8Bit(), counterUncData);
                 counterUncData++;
 
-                std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
-                if (!file) {
-                    printf("Cannot open uncompressed data \"%s\".\n",
-                           static_cast<const char*>(filename.toLocal8Bit()));
-                    return U_FILE_OPEN;
-                }
-
-                const UByteArray &data = model->uncompressedData(index);
-                file.write(data.constData(), data.size());
+                const USTATUS result = writeFile(filename, model->uncompressedData(index));
+                if (result)
+                    return result;
 
                 dumped = true;
             }
@@ -159,19 +143,10 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
                         filename = usprintf("%s/file_%d.ffs", path.toLocal8Bit(), counterRaw);
                     counterRaw++;
 
-                    std::ofstream file(filename.toLocal8Bit(), std::ofstream::binary);
-                    if (!file) {
-                        printf("Cannot open file \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
-                        return U_FILE_OPEN;
-                    }
-
-                    const UByteArray &headerData = model->header(fileIndex);
-                    const UByteArray &bodyData = model->body(fileIndex);
-                    const UByteArray &tailData = model->tail(fileIndex);
-
-                    file.write(headerData.constData(), headerData.size());
-                    file.write(bodyData.constData(), bodyData.size());
-                    file.write(tailData.constData(), tailData.size());
+                    const USTATUS result = writeFile(
+                        filename, model->header(fileIndex) + model->body(fileIndex) + model->tail(fileIndex));
+                    if (result)
+                        return result;
 
                     dumped = true;
                 }
@@ -195,13 +170,9 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
                 filename = usprintf("%s/info_%d.txt", path.toLocal8Bit(), counterInfo);
             counterInfo++;
 
-            std::ofstream file(filename.toLocal8Bit());
-            if (!file) {
-                printf("Cannot open info \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
-                return U_FILE_OPEN;
-            }
-
-            file << info.toLocal8Bit();
+            const USTATUS result = writeFile(filename, UByteArray(info.toLocal8Bit()), true);
+            if (result)
+                return result;
 
             dumped = true;
         }
@@ -218,8 +189,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
         UString childPath = path;
         if (dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT) {
             if (!changeDirectory(path) && !makeDirectory(path)) {
-                printf("Cannot use directory \"%s\" (recursiveDump part 2).\n",
-                       static_cast<const char*>(path.toLocal8Bit()));
+                fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
                 return U_DIR_CREATE;
             }
 
@@ -228,12 +198,26 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
             childPath = usprintf("%s/%s", path.toLocal8Bit(), name.toLocal8Bit());
         }
         result = recursiveDump(childIndex, childPath, dumpMode, sectionType, guid);
-        if (result) {
-            printf("Error %zu returned from recursiveDump (child directory \"%s\").\n", result,
-                   static_cast<const char*>(childPath.toLocal8Bit()));
+        if (result)
             return result;
-        }
     }
 
+    return U_SUCCESS;
+}
+
+// Writes one file of the dump. A file that can't be created or written, often because its path is too long for
+// the system, stops the dump with a message that names it, so an incomplete dump never goes unnoticed.
+USTATUS FfsDumper::writeFile(const UString & filename, const UByteArray & data, const bool text)
+{
+    std::ofstream file(filename.toLocal8Bit(), text ? std::ofstream::out : std::ofstream::binary);
+    if (!file) {
+        fprintf(stderr, "Cannot create file \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
+        return U_FILE_OPEN;
+    }
+    file.write(data.constData(), data.size());
+    if (!file) {
+        fprintf(stderr, "Cannot write file \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
+        return U_FILE_WRITE;
+    }
     return U_SUCCESS;
 }
