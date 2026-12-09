@@ -19,7 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 extern "C" {
 #endif
 
-void sha1(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(20) out);
+void sha1(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(20) U_NONNULL out);
 
 #ifdef __cplusplus
 }

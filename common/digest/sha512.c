@@ -112,7 +112,8 @@ struct sha512_state {
 };
 
 /* compress 1024-bits */
-static int s_sha512_compress(struct sha512_state * md, const unsigned char *U_COUNTED_BY(128) buf)
+static int s_sha512_compress(struct sha512_state *U_NONNULL md,
+                             const unsigned char *U_COUNTED_BY(128) U_NONNULL buf)
 {
     ulong64 S[8], W[80], t0, t1;
     int i;
@@ -158,7 +159,7 @@ static int s_sha512_compress(struct sha512_state * md, const unsigned char *U_CO
     return 0;
 }
 
-static int sha512_init(struct sha512_state * md)
+static int sha512_init(struct sha512_state *U_NONNULL md)
 {
     if (md == NULL) return -1;
     md->curlen = 0;
@@ -174,8 +175,8 @@ static int sha512_init(struct sha512_state * md)
     return 0;
 }
 
-static int sha512_process(struct sha512_state * md, const unsigned char *U_COUNTED_BY(inlen) in,
-                          unsigned long inlen)
+static int sha512_process(struct sha512_state *U_NONNULL md,
+                          const unsigned char *U_COUNTED_BY(inlen) U_NULLABLE in, unsigned long inlen)
 {
     unsigned long n;
     int err;
@@ -214,7 +215,7 @@ static int sha512_process(struct sha512_state * md, const unsigned char *U_COUNT
     return 0;
 }
 
-static int sha512_done(struct sha512_state * md, unsigned char *U_COUNTED_BY(64) out)
+static int sha512_done(struct sha512_state *U_NONNULL md, unsigned char *U_COUNTED_BY(64) U_NONNULL out)
 {
     int i;
 
@@ -263,7 +264,7 @@ static int sha512_done(struct sha512_state * md, unsigned char *U_COUNTED_BY(64)
     return 0;
 }
 
-static int sha384_init(struct sha512_state * md)
+static int sha384_init(struct sha512_state *U_NONNULL md)
 {
     if (md == NULL) return -1;
 
@@ -280,7 +281,7 @@ static int sha384_init(struct sha512_state * md)
     return 0;
 }
 
-static int sha384_done(struct sha512_state * md, unsigned char *U_COUNTED_BY(48) out)
+static int sha384_done(struct sha512_state *U_NONNULL md, unsigned char *U_COUNTED_BY(48) U_NONNULL out)
 {
     unsigned char buf[64];
 
@@ -296,7 +297,7 @@ static int sha384_done(struct sha512_state * md, unsigned char *U_COUNTED_BY(48)
    return 0;
 }
 
-void sha384(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(48) out)
+void sha384(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(48) U_NONNULL out)
 {
     struct sha512_state ctx;
     sha384_init(&ctx);
@@ -304,7 +305,7 @@ void sha384(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED
     sha384_done(&ctx, (unsigned char *)out);
 }
 
-void sha512(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(64) out)
+void sha512(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(64) U_NONNULL out)
 {
     struct sha512_state ctx;
     sha512_init(&ctx);

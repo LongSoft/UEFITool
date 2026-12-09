@@ -64,7 +64,7 @@ struct sha1_state {
     unsigned char buf[64];
 };
 
-static int s_sha1_compress(struct sha1_state *md, const unsigned char *U_COUNTED_BY(64) buf)
+static int s_sha1_compress(struct sha1_state *U_NONNULL md, const unsigned char *U_COUNTED_BY(64) U_NONNULL buf)
 {
     ulong32 a,b,c,d,e,W[80],i;
     ulong32 t;
@@ -121,7 +121,7 @@ static int s_sha1_compress(struct sha1_state *md, const unsigned char *U_COUNTED
     return 0;
 }
 
-static int sha1_init(struct sha1_state * md)
+static int sha1_init(struct sha1_state *U_NONNULL md)
 {
    if (md == NULL) return -1;
    md->state[0] = 0x67452301UL;
@@ -134,7 +134,8 @@ static int sha1_init(struct sha1_state * md)
    return 0;
 }
 
-static int sha1_process(struct sha1_state * md, const unsigned char *U_COUNTED_BY(inlen) in, unsigned long inlen)
+static int sha1_process(struct sha1_state *U_NONNULL md,
+                        const unsigned char *U_COUNTED_BY(inlen) U_NULLABLE in, unsigned long inlen)
 {
     unsigned long n;
     int err;
@@ -173,7 +174,7 @@ static int sha1_process(struct sha1_state * md, const unsigned char *U_COUNTED_B
     return 0;
 }
 
-static int sha1_done(struct sha1_state * md, unsigned char *U_COUNTED_BY(20) out)
+static int sha1_done(struct sha1_state *U_NONNULL md, unsigned char *U_COUNTED_BY(20) U_NONNULL out)
 {
     int i;
 
@@ -219,7 +220,7 @@ static int sha1_done(struct sha1_state * md, unsigned char *U_COUNTED_BY(20) out
     return 0;
 }
 
-void sha1(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(20) out)
+void sha1(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(20) U_NONNULL out)
 {
     struct sha1_state ctx;
     sha1_init(&ctx);

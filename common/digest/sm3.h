@@ -26,7 +26,7 @@ extern "C" {
 #include <stddef.h>
 #include <stdint.h>
 
-void sm3(const void *U_SIZED_BY(inlen) in, unsigned long inlen, void *U_SIZED_BY(32) out);
+void sm3(const void *U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, void *U_SIZED_BY(32) U_NONNULL out);
 
 #ifdef __cplusplus
 }

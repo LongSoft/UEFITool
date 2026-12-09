@@ -23,12 +23,31 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <ptrcheck.h>
 #define U_COUNTED_BY(N) __counted_by(N)
 #define U_SIZED_BY(N) __sized_by(N)
+#define U_COUNTED_BY_OR_NULL(N) __counted_by_or_null(N)
+#define U_SIZED_BY_OR_NULL(N) __sized_by_or_null(N)
 #endif
 #endif
 
 #ifndef U_COUNTED_BY
 #define U_COUNTED_BY(N)
 #define U_SIZED_BY(N)
+#define U_COUNTED_BY_OR_NULL(N)
+#define U_SIZED_BY_OR_NULL(N)
+#endif
+
+// Nullability, which clang and its static analyzer check where a pointer is passed. A parameter without a bounds
+// annotation is __single, one element or null, so one that must not be null says so here; glibc's __nonnull is
+// a function attribute, hence our name.
+#if defined(__has_feature)
+#if __has_feature(nullability)
+#define U_NONNULL _Nonnull
+#define U_NULLABLE _Nullable
+#endif
+#endif
+
+#ifndef U_NONNULL
+#define U_NONNULL
+#define U_NULLABLE
 #endif
 
 #endif // BOUNDS_SAFETY_H

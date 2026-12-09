@@ -97,7 +97,7 @@ STATIC
 VOID
 EFIAPI
 SetMem (
-    OUT VOID   *U_SIZED_BY(Length) Buffer,
+    OUT VOID   *U_SIZED_BY(Length) U_NONNULL Buffer,
     IN UINTN   Length,
     IN UINT8   Value
     )
@@ -109,7 +109,7 @@ STATIC
 VOID
 EFIAPI
 SetMem16 (
-    OUT VOID   *U_SIZED_BY(Length) Buffer,
+    OUT VOID   *U_SIZED_BY(Length) U_NONNULL Buffer,
     IN UINTN   Length,
     IN UINT16  Value
     )
@@ -139,7 +139,7 @@ SetMem16 (
 STATIC
 VOID
 FillBuf (
-    IN  SCRATCH_DATA  *Sd,
+    IN  SCRATCH_DATA  *U_NONNULL Sd,
     IN  UINT16        NumOfBits
     )
 {
@@ -199,7 +199,7 @@ FillBuf (
 STATIC
 UINT32
 GetBits (
-    IN  SCRATCH_DATA  *Sd,
+    IN  SCRATCH_DATA  *U_NONNULL Sd,
     IN  UINT16        NumOfBits
     )
 {
@@ -238,11 +238,11 @@ GetBits (
 STATIC
 UINT16
 MakeTable (
-    IN  SCRATCH_DATA  *Sd,
+    IN  SCRATCH_DATA  *U_NONNULL Sd,
     IN  UINT16        NumOfChar,
-    IN  UINT8         *U_COUNTED_BY(NumOfChar) BitLen,
+    IN  UINT8         *U_COUNTED_BY(NumOfChar) U_NONNULL BitLen,
     IN  UINT16        TableBits,
-    OUT UINT16        *U_COUNTED_BY(1U << TableBits) Table
+    OUT UINT16        *U_COUNTED_BY(1U << TableBits) U_NONNULL Table
     )
 {
     UINT16  Count[17];
@@ -389,7 +389,7 @@ MakeTable (
 **/
 UINT32
 DecodeP (
-    IN  SCRATCH_DATA  *Sd
+    IN  SCRATCH_DATA  *U_NONNULL Sd
     )
 {
     UINT16  Val;
@@ -443,7 +443,7 @@ DecodeP (
 STATIC
 UINT16
 ReadPTLen (
-    IN  SCRATCH_DATA  *Sd,
+    IN  SCRATCH_DATA  *U_NONNULL Sd,
     IN  UINT16        nn,
     IN  UINT16        nbit,
     IN  UINT16        Special
@@ -536,7 +536,7 @@ ReadPTLen (
 STATIC
 VOID
 ReadCLen (
-    SCRATCH_DATA  *Sd
+    SCRATCH_DATA  *U_NONNULL Sd
     )
 {
     UINT16           Number;
@@ -628,7 +628,7 @@ ReadCLen (
 STATIC
 UINT16
 DecodeC (
-    SCRATCH_DATA  *Sd
+    SCRATCH_DATA  *U_NONNULL Sd
     )
 {
     UINT16  Index2;
@@ -703,7 +703,7 @@ DecodeC (
 STATIC
 VOID
 Decode (
-    SCRATCH_DATA  *Sd
+    SCRATCH_DATA  *U_NONNULL Sd
     )
 {
     UINT16  BytesRemain;
@@ -819,10 +819,10 @@ Done:
 EFI_STATUS
 EFIAPI
 GetInfo (
-    IN  CONST VOID  *U_SIZED_BY(SourceSize) Source,
+    IN  CONST VOID  *U_SIZED_BY_OR_NULL(SourceSize) U_NULLABLE Source,
     IN  UINT32      SourceSize,
-    OUT UINT32      *DestinationSize,
-    OUT UINT32      *ScratchSize
+    OUT UINT32      *U_NULLABLE DestinationSize,
+    OUT UINT32      *U_NULLABLE ScratchSize
     )
 {
     UINT32  CompressedSize;
@@ -870,11 +870,11 @@ GetInfo (
 EFI_STATUS
 EFIAPI
 Decompress (
-    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) U_NONNULL Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) U_NONNULL Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) U_NONNULL Scratch,
     IN      UINT32     ScratchSize,
     IN      UINT8      Version
     )
@@ -990,10 +990,10 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 EfiTianoGetInfo (
-    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
+    IN      CONST VOID *U_SIZED_BY_OR_NULL(SrcSize) U_NULLABLE Source,
     IN      UINT32      SrcSize,
-    OUT     UINT32      *DstSize,
-    OUT     UINT32      *ScratchSize
+    OUT     UINT32      *U_NULLABLE DstSize,
+    OUT     UINT32      *U_NULLABLE ScratchSize
     )
 {
     return GetInfo (Source, SrcSize, DstSize, ScratchSize);
@@ -1024,11 +1024,11 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 EfiDecompress (
-    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) U_NONNULL Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) U_NONNULL Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) U_NONNULL Scratch,
     IN      UINT32     ScratchSize
     )
 {
@@ -1071,11 +1071,11 @@ EFI_INVALID_PARAMETER - The source data is corrupted
 EFI_STATUS
 EFIAPI
 TianoDecompress (
-    IN      CONST VOID *U_SIZED_BY(SrcSize) Source,
+    IN      CONST VOID *U_SIZED_BY(SrcSize) U_NONNULL Source,
     IN      UINT32     SrcSize,
-    IN OUT  VOID       *U_SIZED_BY(DstSize) Destination,
+    IN OUT  VOID       *U_SIZED_BY(DstSize) U_NONNULL Destination,
     IN      UINT32     DstSize,
-    IN OUT  VOID       *U_SIZED_BY(ScratchSize) Scratch,
+    IN OUT  VOID       *U_SIZED_BY(ScratchSize) U_NONNULL Scratch,
     IN      UINT32     ScratchSize
     )
 {
