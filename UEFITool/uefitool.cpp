@@ -653,13 +653,12 @@ void UEFITool::goToData()
     QModelIndex parent = model->parent(index);
 
     for (int i = index.row(); i < model->rowCount(parent); i++) {
-        if (model->hasEmptyParsingData(index))
+        NVAR_ENTRY_PARSING_DATA pdata;
+        if (!model->parsingData(index, pdata))
             continue;
 
-        UByteArray rdata = model->parsingData(index);
-        const NVAR_ENTRY_PARSING_DATA* pdata = (const NVAR_ENTRY_PARSING_DATA*)rdata.constData();
         UINT32 offset = model->offset(index);
-        if (pdata->next == 0xFFFFFF) {
+        if (pdata.next == 0xFFFFFF) {
             ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
             ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
         }
@@ -670,7 +669,7 @@ void UEFITool::goToData()
             if (model->hasEmptyParsingData(currentIndex))
                 continue;
 
-            if (model->offset(currentIndex) == offset + pdata->next) {
+            if (model->offset(currentIndex) == offset + pdata.next) {
                 index = currentIndex;
                 break;
             }
