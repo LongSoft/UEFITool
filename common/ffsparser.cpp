@@ -762,9 +762,11 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     info += UString("\nFlash chips in VSCC table:");
     UINT8 vsscTableSize = upperMap.VsccTableSize * sizeof(UINT32) / sizeof(VSCC_TABLE_ENTRY);
     VSCC_TABLE_ENTRY entry;
+    UINT8 chipsListed = 0;
     for (UINT8 i = 0; i < vsscTableSize; i++) {
         if (!reader.read(vsccTableOffset + i * sizeof(VSCC_TABLE_ENTRY), entry))
             break;
+        chipsListed++;
         UString jedecId = jedecIdToUString(entry.VendorId, entry.DeviceId0, entry.DeviceId1);
         info += usprintf("\n%02X%02X%02X (", entry.VendorId, entry.DeviceId0, entry.DeviceId1)
         + jedecId
@@ -774,6 +776,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                          entry.VendorId, entry.DeviceId0, entry.DeviceId1), index);
         }
     }
+    // Meteor Lake and later descriptors, and a few older ones, give the VSCC table no entries. Saying so keeps
+    // the heading from reading as a list that failed to show
+    if (chipsListed == 0)
+        info += UString(" none");
 
     // Add descriptor tree item
     UModelIndex regionIndex = model->addItem(0, Types::Region, Subtypes::DescriptorRegion, name, UString(), info, UByteArray(), body, UByteArray(), Fixed, index);
