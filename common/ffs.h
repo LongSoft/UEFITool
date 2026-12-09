@@ -43,6 +43,9 @@ typedef struct EFI_CAPSULE_HEADER_ {
 #define EFI_CAPSULE_HEADER_FLAG_SETUP                   0x00000001
 #define EFI_CAPSULE_HEADER_FLAG_PERSIST_ACROSS_RESET    0x00010000
 #define EFI_CAPSULE_HEADER_FLAG_POPULATE_SYSTEM_TABLE   0x00020000
+#define EFI_CAPSULE_HEADER_FLAG_INITIATE_RESET          0x00040000
+// The upper 16 bits are the UEFI specification's, and it defines none above these three
+#define EFI_CAPSULE_HEADER_FLAG_RESERVED                0xFFF80000
 
 // Standard FMP capsule GUID
 extern const UByteArray EFI_FMP_CAPSULE_GUID; // 6DCBD5ED-E82D-4C44-BDA1-7194199AD92A

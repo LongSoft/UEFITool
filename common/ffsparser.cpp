@@ -232,13 +232,26 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         return U_ITEM_NOT_FOUND;
     }
 
+    // Capsules of a platform's own firmware carry its ESRT GUID, which no list of GUIDs can hold. A header of the
+    // UEFI layout that spans the whole file, with no reserved flag bits set, marks one, unless a capsule of
+    // another layout with a header of its own starts with that GUID
+    const EFI_CAPSULE_HEADER* uefiHeader = (const EFI_CAPSULE_HEADER*)capsule.constData();
+    const bool uefiLayout = uefiHeader->HeaderSize >= sizeof(EFI_CAPSULE_HEADER)
+        && uefiHeader->HeaderSize < uefiHeader->CapsuleImageSize
+        && uefiHeader->CapsuleImageSize == (UINT32)capsule.size()
+        && (uefiHeader->Flags & EFI_CAPSULE_HEADER_FLAG_RESERVED) == 0
+        && !capsule.startsWith(TOSHIBA_CAPSULE_GUID)
+        && !capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID)
+        && !capsule.startsWith(APTIO_UNSIGNED_CAPSULE_GUID);
+
     UINT32 capsuleHeaderSize = 0;
     // Check buffer for being normal EFI capsule header
     if (capsule.startsWith(EFI_CAPSULE_GUID)
         || capsule.startsWith(EFI_FMP_CAPSULE_GUID)
         || capsule.startsWith(INTEL_CAPSULE_GUID)
         || capsule.startsWith(LENOVO_CAPSULE_GUID)
-        || capsule.startsWith(LENOVO2_CAPSULE_GUID)) {
+        || capsule.startsWith(LENOVO2_CAPSULE_GUID)
+        || uefiLayout) {
         // Get info
         const EFI_CAPSULE_HEADER* capsuleHeader = (const EFI_CAPSULE_HEADER*)capsule.constData();
 
