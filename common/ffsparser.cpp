@@ -4107,7 +4107,12 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
 
     // Check for compressed lastVtf
     if (model->compressed(lastVtf)) {
-        msg(usprintf("%s: the last VTF appears inside compressed item", __FUNCTION__), lastVtf);
+        // The PSP loads and decompresses an AMD BIOS itself, so there a VTF in compressed data is expected
+        bool amdBios = false;
+        for (UModelIndex parent = lastVtf.parent(); parent.isValid() && !amdBios; parent = parent.parent())
+            amdBios = isAmdContainer(parent);
+        if (!amdBios)
+            msg(usprintf("%s: the last VTF appears inside compressed item", __FUNCTION__), lastVtf);
         return U_SUCCESS;
     }
 
