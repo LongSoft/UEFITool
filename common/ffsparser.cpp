@@ -1292,13 +1292,15 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UByteArray data = model->body(index).mid(areaOffset, areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize);
     UINT32 headerSize = model->headerSize(index) + areaOffset;
 
-    // Obtain required information from parent volume, if it exists
+#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
+    // Obtain the empty byte from the parent volume, if it exists; only NVRAM stores found below need it
     UINT8 emptyByte = 0xFF;
     UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
     VOLUME_PARSING_DATA pdata;
     if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
         emptyByte = pdata.emptyByte;
     }
+#endif
 
     // Search for the first item
     UINT8 prevItemType = 0;

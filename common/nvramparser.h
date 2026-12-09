@@ -76,7 +76,7 @@ public:
     {
         return U_SUCCESS;
     }
-    USTATUS parseNvarStore(const UModelIndex &, const bool probe = false) { return U_SUCCESS; }
+    USTATUS parseNvarStore(const UModelIndex &, const bool = false) { return U_SUCCESS; }
 };
 #endif // U_ENABLE_NVRAM_PARSING_SUPPORT
 #endif // NVRAMPARSER_H
