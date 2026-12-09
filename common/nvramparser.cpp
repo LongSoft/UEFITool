@@ -71,13 +71,25 @@ static std::string exceptionReason()
 }
 
 // A store header whose size was never written, with no variable after it, belongs to an unused store and is
-// not worth a message: Insyde NVRAM volumes and Apple's second store hold many of them. Variables after such a
-// header are lost from the tree, and the message says so.
+// not worth a message: Insyde NVRAM volumes and Apple's second store hold many of them. A VSS store with a
+// variable right after such a header is parsed anyway; anything else after one is lost, and the message says so.
 static bool unusedStoreHeader(const ByteReader & reader, const UINT32 headerEnd, const UINT32 size,
                               const UINT8 emptyByte)
 {
     UINT16 next = 0;
     return size == 0xFFFFFFFF && (!reader.read(headerEnd, next) || next == (UINT16)(emptyByte * 0x0101));
+}
+
+// The size of a VSS variable, header, name and data, as the VSS store parser adds it to the tree
+static UINT32 vssVariableSize(edk2_vss_t::vss_variable_t* variable)
+{
+    if (variable->is_intel_legacy())
+        return variable->len_total();
+    if (variable->is_auth())
+        return variable->len_auth_header() + variable->len_name_auth() + variable->len_data_auth();
+    if (!variable->_is_null_apple_data_crc32())
+        return variable->len_apple_header() + variable->len_name() + variable->len_data();
+    return variable->len_standard_header() + variable->len_name() + variable->len_data();
 }
 
 USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
@@ -442,8 +454,17 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 (fdcStoreSizeOverride > 0
                  && storeHeader.Signature == NVRAM_VSS_STORE_SIGNATURE
                  && (storeHeader.Size == 0xFFFFFFFF || storeHeader.Size > storeSize));
+            // Outside an FDC store, a store whose size was never written but has a variable right after its
+            // header, as Insyde NVRAM volumes have it, is parsed over the rest of the volume and cut after its
+            // free space
+            UINT16 firstVariableStartId = 0;
+            const bool unsizedStore = !fdcHeaderSizeOverrideRequired
+                && storeHeader.Size == 0xFFFFFFFF
+                && reader.read(storeOffset + sizeof(storeHeader), firstVariableStartId)
+                && firstVariableStartId == NVRAM_VSS_VARIABLE_START_ID;
             // A size that was never written, or can't hold the header, leaves no store to parse
             if (!fdcHeaderSizeOverrideRequired
+                && !unsizedStore
                 && (storeHeader.Size <= sizeof(VSS_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
                 if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size, emptyByte))
                     msg(usprintf("%s: VSS store candidate at offset %Xh has invalid size %Xh, skipped",
@@ -451,7 +472,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                         index);
                 goto not_vss;
             }
-            if (fdcHeaderSizeOverrideRequired) {
+            if (fdcHeaderSizeOverrideRequired || unsizedStore) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 originalStoreSize = vssHeader->Size;
                 vssHeader->Size = storeSize;
@@ -463,9 +484,21 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             edk2_vss_t parsed(&ks);
 
             // Restore original store size, if needed
-            if (fdcHeaderSizeOverrideRequired) {
+            if (fdcHeaderSizeOverrideRequired || unsizedStore) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 vssHeader->Size = originalStoreSize;
+            }
+
+            // An unsized store ends with the empty bytes after its variables, where the next store starts
+            if (unsizedStore) {
+                storeSize = parsed.len_vss_store_header();
+                for (const auto & variable : *parsed.body()->variables()) {
+                    if (variable->_is_null_signature_last())
+                        break;
+                    storeSize += vssVariableSize(variable.get());
+                }
+                while (storeSize < (UINT32)vss.size() && (UINT8)vss.at(storeSize) == emptyByte)
+                    storeSize++;
             }
 
             // VSS store at current offset parsed correctly
