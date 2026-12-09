@@ -1129,7 +1129,15 @@ USTATUS FfsParser::parseDevExp1Region(const UByteArray & devExp1, const UINT32 l
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::DevExp1Region, name, UString(), info, UByteArray(), devExp1, UByteArray(), Fixed, parent);
 
-    if (!emptyRegion) {
+    // Client platforms keep ME data partitions here behind an FPT, but server platforms other data, such as
+    // option ROMs, so only a region that starts with an FPT is parsed as ME data
+    const ByteReader reader(devExp1);
+    UINT32 signature = 0;
+    UINT32 bypassedSignature = 0;
+    const bool startsWithFpt = (reader.read(0, signature) && signature == FPT_HEADER_SIGNATURE)
+        || (reader.read(ME_ROM_BYPASS_VECTOR_SIZE, bypassedSignature)
+            && bypassedSignature == FPT_HEADER_SIGNATURE);
+    if (!emptyRegion && startsWithFpt) {
         meParser->parseMeRegionBody(index);
     }
     return U_SUCCESS;
