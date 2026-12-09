@@ -141,6 +141,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRegionsBase = 0;
     securityInfo = "";
     protectedRanges.clear();
+    ibbDigests.clear();
     lastVtf = UModelIndex();
     dxeCore = UModelIndex();
 
@@ -4255,71 +4256,69 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         return true;
     };
 
-    // Calculate digest for BG-protected ranges
+    // Find BG-protected ranges and the IBB sets they belong to
     UByteArray protectedParts;
+    std::vector<UINT8> ibbSets;
     bool bgProtectedRangeFound = false;
-    try {
-        for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
-            if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
-                bgProtectedRangeFound = true;
-                if ((UINT64)protectedRanges[i].Offset >= addressDiff) {
-                    protectedRanges[i].Offset -= (UINT32)addressDiff;
-                } else {
-                    msg(usprintf("%s: suspicious protected range offset", __FUNCTION__), index);
-                }
-                if (protectedRangeOutsideImage(protectedRanges[i], "IBB")) {
-                    bgProtectedRangeFound = false;
-                    break;
-                }
-                protectedParts += openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                markProtectedRangeRecursive(index, protectedRanges[i]);
+    for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
+        if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
+            bgProtectedRangeFound = true;
+            if ((UINT64)protectedRanges[i].Offset >= addressDiff) {
+                protectedRanges[i].Offset -= (UINT32)addressDiff;
+            } else {
+                msg(usprintf("%s: suspicious protected range offset", __FUNCTION__), index);
             }
+            if (protectedRangeOutsideImage(protectedRanges[i], "IBB")) {
+                bgProtectedRangeFound = false;
+                break;
+            }
+            if (std::find(ibbSets.begin(), ibbSets.end(), protectedRanges[i].IbbSet) == ibbSets.end())
+                ibbSets.push_back(protectedRanges[i].IbbSet);
+            markProtectedRangeRecursive(index, protectedRanges[i]);
         }
-    } catch (...) {
-        bgProtectedRangeFound = false;
     }
 
-    if (bgProtectedRangeFound) {
-        UINT8 digest[SHA512_HASH_SIZE] = {};
-        UString digestString;
-        UString ibbDigests;
-        // SHA1
-        digestString = "";
-        sha1(protectedParts.constData(), protectedParts.size(), digest);
-        for (UINT8 i = 0; i < SHA1_HASH_SIZE; i++) {
-            digestString += usprintf("%02X", digest[i]);
+    // Calculate digests of each IBB set
+    for (size_t s = 0; bgProtectedRangeFound && s < ibbSets.size(); s++) {
+        UByteArray ibbParts;
+        for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
+            if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB
+                && protectedRanges[i].IbbSet == ibbSets[s])
+                ibbParts += openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
         }
-        ibbDigests += UString("Computed IBB Hash (SHA1): ") + digestString + "\n";
-        // SHA256
-        digestString = "";
-        sha256(protectedParts.constData(), protectedParts.size(), digest);
-        for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-            digestString += usprintf("%02X", digest[i]);
-        }
-        ibbDigests += UString("Computed IBB Hash (SHA256): ") + digestString + "\n";
-        // SHA384
-        digestString = "";
-        sha384(protectedParts.constData(), protectedParts.size(), digest);
-        for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-            digestString += usprintf("%02X", digest[i]);
-        }
-        ibbDigests += UString("Computed IBB Hash (SHA384): ") + digestString + "\n";
-        // SHA512
-        digestString = "";
-        sha512(protectedParts.constData(), protectedParts.size(), digest);
-        for (UINT8 i = 0; i < SHA512_HASH_SIZE; i++) {
-            digestString += usprintf("%02X", digest[i]);
-        }
-        ibbDigests += UString("Computed IBB Hash (SHA512): ") + digestString + "\n";
-        // SM3
-        digestString = "";
-        sm3(protectedParts.constData(), protectedParts.size(), digest);
-        for (UINT8 i = 0; i < SM3_HASH_SIZE; i++) {
-            digestString += usprintf("%02X", digest[i]);
-        }
-        ibbDigests += UString("Computed IBB Hash (SM3): ") + digestString + "\n";
+        const UString set = ibbSets.size() > 1 ? usprintf(" of set %u", ibbSets[s]) : UString();
+        const UINT16 algorithms[] = { TCG_HASH_ALGORITHM_ID_SHA1, TCG_HASH_ALGORITHM_ID_SHA256,
+            TCG_HASH_ALGORITHM_ID_SHA384, TCG_HASH_ALGORITHM_ID_SHA512, TCG_HASH_ALGORITHM_ID_SM3 };
+        const UINT32 sizes[] = { SHA1_HASH_SIZE, SHA256_HASH_SIZE, SHA384_HASH_SIZE, SHA512_HASH_SIZE,
+            SM3_HASH_SIZE };
+        UString computedDigests;
+        for (UINT32 a = 0; a < sizeof(algorithms) / sizeof(algorithms[0]); a++) {
+            UINT8 digest[SHA512_HASH_SIZE] = {};
+            if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA1)
+                sha1(ibbParts.constData(), ibbParts.size(), digest);
+            else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA256)
+                sha256(ibbParts.constData(), ibbParts.size(), digest);
+            else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA384)
+                sha384(ibbParts.constData(), ibbParts.size(), digest);
+            else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA512)
+                sha512(ibbParts.constData(), ibbParts.size(), digest);
+            else
+                sm3(ibbParts.constData(), ibbParts.size(), digest);
+            UByteArray computed((const char*)digest, sizes[a]);
+            computedDigests += UString("Computed IBB Hash") + set + " (" + hashTypeToUString(algorithms[a]) + "): "
+                + UString(computed.toHex().toUpper().constData()) + "\n";
 
-        securityInfo += ibbDigests + "\n";
+            // The ACM measures the IBB segments one after another, a digest that differs means a refused boot
+            // once Boot Guard is enabled in the fuses
+            for (size_t i = 0; i < ibbDigests.size(); i++) {
+                if (ibbDigests[i].IbbSet == ibbSets[s] && ibbDigests[i].AlgorithmId == algorithms[a]
+                    && ibbDigests[i].Hash != computed) {
+                    msg(usprintf("%s: Boot Guard IBB ", __FUNCTION__) + hashTypeToUString(algorithms[a])
+                        + UString(" hash") + set + UString(" mismatch, opened image may refuse to boot"), index);
+                }
+            }
+        }
+        securityInfo += computedDigests + "\n";
     }
 
     // Calculate digests for vendor-protected ranges
