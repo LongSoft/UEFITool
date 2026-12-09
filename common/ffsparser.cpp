@@ -2227,7 +2227,10 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
             continue;
         }
 
-        EFI_GUID guid = readUnaligned((const EFI_GUID*)model->header(current).constData());
+        const UByteArray fileHeader = model->header(current);
+        EFI_GUID guid;
+        if (!ByteReader(fileHeader).read(0, guid))
+            continue;
         if (seenGuids.count(guid) > 0) {
             msg(usprintf("%s: file with duplicate GUID ", __FUNCTION__) + guidToUString(guid), current);
         }
@@ -4006,12 +4009,11 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     // code of their own after the last volume, and there the end of the image is the top of the address space
     const UByteArray vtfBody = model->body(lastVtf);
     if (vtfBody.size() >= INTEL_FIT_POINTER_OFFSET)
-        fitPointer = readUnaligned((const UINT32*)(vtfBody.constData() + vtfBody.size()
-                                                   - INTEL_FIT_POINTER_OFFSET));
-    if (!fitSignatureAt(fitPointer, addressDiff) && openedImage.size() >= INTEL_FIT_POINTER_OFFSET) {
+        (void)ByteReader(vtfBody).read(vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitPointer);
+    UINT32 imageEndPointer = 0;
+    if (!fitSignatureAt(fitPointer, addressDiff) && openedImage.size() >= INTEL_FIT_POINTER_OFFSET
+        && ByteReader(openedImage).read(openedImage.size() - INTEL_FIT_POINTER_OFFSET, imageEndPointer)) {
         const UINT64 imageEndDiff = 0x100000000ULL - (UINT64)openedImage.size();
-        const UINT32 imageEndPointer = readUnaligned((const UINT32*)(openedImage.constData() + openedImage.size()
-                                                                     - INTEL_FIT_POINTER_OFFSET));
         if (imageEndDiff != addressDiff && fitSignatureAt(imageEndPointer, imageEndDiff)) {
             msg(usprintf("%s: the FIT pointer of the last VTF leads nowhere, but the one at the end of the image "
                          "does, so the image ends at 4 GB", __FUNCTION__), index);
@@ -4037,12 +4039,9 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
 
 bool FfsParser::fitSignatureAt(const UINT32 address, const UINT64 diff) const
 {
-    if (address < diff)
-        return false;
-    const UINT64 offset = address - diff;
-    const UINT64 signature = INTEL_FIT_SIGNATURE;
-    return offset + sizeof(signature) <= (UINT64)openedImage.size()
-        && memcmp(openedImage.constData() + offset, &signature, sizeof(signature)) == 0;
+    UINT64 signature = 0;
+    return address >= diff && ByteReader(openedImage).read(address - diff, signature)
+        && signature == INTEL_FIT_SIGNATURE;
 }
 
 USTATUS FfsParser::parseResetVectorData()
@@ -4052,11 +4051,13 @@ USTATUS FfsParser::parseResetVectorData()
         return U_SUCCESS;
 
     // Check VTF to have enough space at the end to fit Reset Vector Data
-    UByteArray vtf = model->full(lastVtf);
-    if ((UINT32)vtf.size() < sizeof(X86_RESET_VECTOR_DATA))
+    const UByteArray vtf = model->full(lastVtf);
+    X86_RESET_VECTOR_DATA resetVectorData;
+    if ((UINT32)vtf.size() < sizeof(X86_RESET_VECTOR_DATA)
+        || !ByteReader(vtf).read(vtf.size() - sizeof(X86_RESET_VECTOR_DATA), resetVectorData))
         return U_SUCCESS;
-
-    const X86_RESET_VECTOR_DATA* resetVectorData = (const X86_RESET_VECTOR_DATA*)(vtf.constData() + vtf.size() - sizeof(X86_RESET_VECTOR_DATA));
+    const UINT8* ap = resetVectorData.ApEntryVector;
+    const UINT8* reset = resetVectorData.ResetVector;
 
     // Add info
     UString info = usprintf("\nAP entry vector: %02X %02X %02X %02X %02X %02X %02X %02X\n"
@@ -4064,13 +4065,11 @@ USTATUS FfsParser::parseResetVectorData()
                             "PEI core entry point: %08Xh\n"
                             "AP startup segment: %08Xh\n"
                             "BootFV base address: %08Xh\n",
-                            resetVectorData->ApEntryVector[0], resetVectorData->ApEntryVector[1], resetVectorData->ApEntryVector[2], resetVectorData->ApEntryVector[3],
-                            resetVectorData->ApEntryVector[4], resetVectorData->ApEntryVector[5], resetVectorData->ApEntryVector[6], resetVectorData->ApEntryVector[7],
-                            resetVectorData->ResetVector[0], resetVectorData->ResetVector[1], resetVectorData->ResetVector[2], resetVectorData->ResetVector[3],
-                            resetVectorData->ResetVector[4], resetVectorData->ResetVector[5], resetVectorData->ResetVector[6], resetVectorData->ResetVector[7],
-                            resetVectorData->PeiCoreEntryPoint,
-                            resetVectorData->ApStartupSegment,
-                            resetVectorData->BootFvBaseAddress);
+                            ap[0], ap[1], ap[2], ap[3], ap[4], ap[5], ap[6], ap[7],
+                            reset[0], reset[1], reset[2], reset[3], reset[4], reset[5], reset[6], reset[7],
+                            resetVectorData.PeiCoreEntryPoint,
+                            resetVectorData.ApStartupSegment,
+                            resetVectorData.BootFvBaseAddress);
 
     model->addInfo(lastVtf, info);
     return U_SUCCESS;
@@ -4609,48 +4608,46 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
         return U_INVALID_PARAMETER;
     }
 
-    const UByteArray& body = model->body(index);
+    const UByteArray body = model->body(index);
+    const ByteReader reader(body);
     UINT32 size = (UINT32)body.size();
     if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX) {
-        if (size < sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX)) {
+        PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX header;
+        std::vector<PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY> entries;
+        if (!reader.read(0, header)) {
             msg(usprintf("%s: unknown or corrupted Phoenix protected ranges hash file", __FUNCTION__), index);
         }
-        else {
-            const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX* header = (const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX*)body.constData();
-            if (header->Signature == BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX) {
-                // In 64 bits, as an entry count from the image can overflow a 32-bit size_t
-                if ((UINT64)size < sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX)
-                    + (UINT64)header->NumEntries * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY)) {
-                    msg(usprintf("%s: unknown or corrupted Phoenix protected ranges hash file", __FUNCTION__), index);
+        else if (header.Signature == BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX) {
+            if (!reader.readArray(sizeof(header), header.NumEntries, entries)) {
+                msg(usprintf("%s: unknown or corrupted Phoenix protected ranges hash file", __FUNCTION__), index);
+            }
+            else {
+                bool protectedRangesFound = false;
+                for (size_t i = 0; i < entries.size(); i++) {
+                    const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY & entry = entries[i];
+                    if (entry.Base != 0xFFFFFFFF && entry.Size != 0 && entry.Size != 0xFFFFFFFF) {
+                        protectedRangesFound = true;
+                        PROTECTED_RANGE range = {};
+                        range.Offset = entry.Base;
+                        range.Size = entry.Size;
+                        range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
+                        range.Hash = UByteArray((const char*)entry.Hash, sizeof(entry.Hash));
+                        range.Type = PROTECTED_RANGE_VENDOR_HASH_PHOENIX;
+                        protectedRanges.push_back(range);
+                    }
                 }
-                else {
-                    if (header->NumEntries > 0) {
-                        bool protectedRangesFound = false;
-                        for (UINT32 i = 0; i < header->NumEntries; i++) {
-                            const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY* entry = (const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY*)(header + 1) + i;
-                            if (entry->Base != 0xFFFFFFFF && entry->Size != 0 && entry->Size != 0xFFFFFFFF) {
-                                protectedRangesFound = true;
-                                PROTECTED_RANGE range = {};
-                                range.Offset = entry->Base;
-                                range.Size = entry->Size;
-                                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                                range.Hash = UByteArray((const char*)entry->Hash, sizeof(entry->Hash));
-                                range.Type = PROTECTED_RANGE_VENDOR_HASH_PHOENIX;
-                                protectedRanges.push_back(range);
-                            }
-                        }
 
-                        if (protectedRangesFound) {
-                            securityInfo += usprintf("Phoenix hash file found at base %08Xh\nProtected ranges:\n", model->base(index));
-                            for (UINT32 i = 0; i < header->NumEntries; i++) {
-                                const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY* entry = (const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY*)(header + 1) + i;
-                                securityInfo += usprintf("RelativeOffset: %08Xh Size: %Xh\nHash: ", entry->Base, entry->Size);
-                                for (UINT8 j = 0; j < sizeof(entry->Hash); j++) {
-                                    securityInfo += usprintf("%02X", entry->Hash[j]);
-                                }
-                                securityInfo += "\n";
-                            }
+                if (protectedRangesFound) {
+                    securityInfo += usprintf("Phoenix hash file found at base %08Xh\nProtected ranges:\n",
+                                             model->base(index));
+                    for (size_t i = 0; i < entries.size(); i++) {
+                        const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY & entry = entries[i];
+                        securityInfo += usprintf("RelativeOffset: %08Xh Size: %Xh\nHash: ",
+                                                 entry.Base, entry.Size);
+                        for (UINT8 j = 0; j < sizeof(entry.Hash); j++) {
+                            securityInfo += usprintf("%02X", entry.Hash[j]);
                         }
+                        securityInfo += "\n";
                     }
                 }
             }
@@ -4662,19 +4659,20 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
         UModelIndex fileIndex = model->parent(index);
         if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1)) {
             securityInfo += usprintf("AMI protected ranges hash file v1 found at base %08Xh\nProtected range:\n", model->base(fileIndex));
-            const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1* entry = (const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1*)(body.constData());
-            securityInfo += usprintf("Size: %Xh\nHash (SHA256): ", entry->Size);
-            for (UINT8 i = 0; i < sizeof(entry->Hash); i++) {
-                securityInfo += usprintf("%02X", entry->Hash[i]);
+            PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1 entry;
+            (void)reader.read(0, entry);
+            securityInfo += usprintf("Size: %Xh\nHash (SHA256): ", entry.Size);
+            for (UINT8 i = 0; i < sizeof(entry.Hash); i++) {
+                securityInfo += usprintf("%02X", entry.Hash[i]);
             }
             securityInfo += "\n";
 
-            if (entry->Size != 0 && entry->Size != 0xFFFFFFFF) {
+            if (entry.Size != 0 && entry.Size != 0xFFFFFFFF) {
                 PROTECTED_RANGE range = {};
                 range.Offset = 0;
-                range.Size = entry->Size;
+                range.Size = entry.Size;
                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray((const char*)entry->Hash, sizeof(entry->Hash));
+                range.Hash = UByteArray((const char*)entry.Hash, sizeof(entry.Hash));
                 range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V1;
                 protectedRanges.push_back(range);
             }
@@ -4682,35 +4680,38 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
             model->setText(fileIndex, UString("AMI v1 protected ranges hash file"));
         }
         else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2)) {
-            const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2* entry = (const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2*)(body.constData());
+            PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2 entry;
+            (void)reader.read(0, entry);
 
             securityInfo += usprintf("AMI v2 protected ranges hash file found at base %08Xh\nProtected ranges:", model->base(fileIndex));
-            securityInfo += usprintf("\nAddress: %08Xh, Size: %Xh\nHash (SHA256): ", entry->Hash0.Base, entry->Hash0.Size);
-            for (UINT8 j = 0; j < sizeof(entry->Hash0.Hash); j++) {
-                securityInfo += usprintf("%02X", entry->Hash0.Hash[j]);
+            securityInfo += usprintf("\nAddress: %08Xh, Size: %Xh\nHash (SHA256): ",
+                                     entry.Hash0.Base, entry.Hash0.Size);
+            for (UINT8 j = 0; j < sizeof(entry.Hash0.Hash); j++) {
+                securityInfo += usprintf("%02X", entry.Hash0.Hash[j]);
             }
-            securityInfo += usprintf("\nAddress: %08Xh, Size: %Xh\nHash (SHA256): ", entry->Hash1.Base, entry->Hash1.Size);
-            for (UINT8 j = 0; j < sizeof(entry->Hash1.Hash); j++) {
-                securityInfo += usprintf("%02X", entry->Hash1.Hash[j]);
+            securityInfo += usprintf("\nAddress: %08Xh, Size: %Xh\nHash (SHA256): ",
+                                     entry.Hash1.Base, entry.Hash1.Size);
+            for (UINT8 j = 0; j < sizeof(entry.Hash1.Hash); j++) {
+                securityInfo += usprintf("%02X", entry.Hash1.Hash[j]);
             }
             securityInfo += "\n";
 
-            if (entry->Hash0.Base != 0xFFFFFFFF && entry->Hash0.Size != 0 && entry->Hash0.Size != 0xFFFFFFFF) {
+            if (entry.Hash0.Base != 0xFFFFFFFF && entry.Hash0.Size != 0 && entry.Hash0.Size != 0xFFFFFFFF) {
                 PROTECTED_RANGE range = {};
-                range.Offset = entry->Hash0.Base;
-                range.Size = entry->Hash0.Size;
+                range.Offset = entry.Hash0.Base;
+                range.Size = entry.Hash0.Size;
                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray((const char*)entry->Hash0.Hash, sizeof(entry->Hash0.Hash));
+                range.Hash = UByteArray((const char*)entry.Hash0.Hash, sizeof(entry.Hash0.Hash));
                 range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V2;
                 protectedRanges.push_back(range);
             }
 
-            if (entry->Hash1.Base != 0xFFFFFFFF && entry->Hash1.Size != 0 && entry->Hash1.Size != 0xFFFFFFFF) {
+            if (entry.Hash1.Base != 0xFFFFFFFF && entry.Hash1.Size != 0 && entry.Hash1.Size != 0xFFFFFFFF) {
                 PROTECTED_RANGE range = {};
-                range.Offset = entry->Hash1.Base;
-                range.Size = entry->Hash1.Size;
+                range.Offset = entry.Hash1.Base;
+                range.Size = entry.Hash1.Size;
                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray((const char*)entry->Hash1.Hash, sizeof(entry->Hash1.Hash));
+                range.Hash = UByteArray((const char*)entry.Hash1.Hash, sizeof(entry.Hash1.Hash));
                 range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V2;
                 protectedRanges.push_back(range);
             }
@@ -4718,54 +4719,62 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
             model->setText(fileIndex, UString("AMI v2 protected ranges hash file"));
         }
         else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3)) {
-            const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3* entry = (const PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3*)(body.constData());
+            PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3 entry;
+            (void)reader.read(0, entry);
             securityInfo += usprintf("AMI v3 protected ranges hash file found at base %08Xh\nProtected ranges:", model->base(fileIndex));
-            securityInfo += usprintf("\nFvBaseSegment 0 Address: %08Xh, Size: %Xh", entry->FvMainSegmentBase[0], entry->FvMainSegmentSize[0]);
-            securityInfo += usprintf("\nFvBaseSegment 1 Address: %08Xh, Size: %Xh", entry->FvMainSegmentBase[1], entry->FvMainSegmentSize[1]);
-            securityInfo += usprintf("\nFvBaseSegment 2 Address: %08Xh, Size: %Xh", entry->FvMainSegmentBase[2], entry->FvMainSegmentSize[2]);
-            securityInfo += usprintf("\nNestedFvBase Address: %08Xh, Size: %Xh", entry->NestedFvBase, entry->NestedFvSize);
+            securityInfo += usprintf("\nFvBaseSegment 0 Address: %08Xh, Size: %Xh",
+                                     entry.FvMainSegmentBase[0], entry.FvMainSegmentSize[0]);
+            securityInfo += usprintf("\nFvBaseSegment 1 Address: %08Xh, Size: %Xh",
+                                     entry.FvMainSegmentBase[1], entry.FvMainSegmentSize[1]);
+            securityInfo += usprintf("\nFvBaseSegment 2 Address: %08Xh, Size: %Xh",
+                                     entry.FvMainSegmentBase[2], entry.FvMainSegmentSize[2]);
+            securityInfo += usprintf("\nNestedFvBase Address: %08Xh, Size: %Xh",
+                                     entry.NestedFvBase, entry.NestedFvSize);
             securityInfo += usprintf("\nHash (SHA256): ");
-            for (UINT8 j = 0; j < sizeof(entry->Hash); j++) {
-                securityInfo += usprintf("%02X", entry->Hash[j]);
+            for (UINT8 j = 0; j < sizeof(entry.Hash); j++) {
+                securityInfo += usprintf("%02X", entry.Hash[j]);
             }
             securityInfo += "\n";
 
-            if (entry->FvMainSegmentBase[0] != 0xFFFFFFFF && entry->FvMainSegmentSize[0] != 0 && entry->FvMainSegmentSize[0] != 0xFFFFFFFF) {
+            if (entry.FvMainSegmentBase[0] != 0xFFFFFFFF && entry.FvMainSegmentSize[0] != 0
+                && entry.FvMainSegmentSize[0] != 0xFFFFFFFF) {
                 PROTECTED_RANGE range = {};
-                range.Offset = entry->FvMainSegmentBase[0];
-                range.Size = entry->FvMainSegmentSize[0];
+                range.Offset = entry.FvMainSegmentBase[0];
+                range.Size = entry.FvMainSegmentSize[0];
                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray((const char*)entry->Hash, sizeof(entry->Hash));
+                range.Hash = UByteArray((const char*)entry.Hash, sizeof(entry.Hash));
                 range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
                 protectedRanges.push_back(range);
             }
 
-            if (entry->FvMainSegmentBase[1] != 0xFFFFFFFF && entry->FvMainSegmentSize[1] != 0 && entry->FvMainSegmentSize[1] != 0xFFFFFFFF) {
+            if (entry.FvMainSegmentBase[1] != 0xFFFFFFFF && entry.FvMainSegmentSize[1] != 0
+                && entry.FvMainSegmentSize[1] != 0xFFFFFFFF) {
                 PROTECTED_RANGE range = {};
-                range.Offset = entry->FvMainSegmentBase[1];
-                range.Size = entry->FvMainSegmentSize[1];
+                range.Offset = entry.FvMainSegmentBase[1];
+                range.Size = entry.FvMainSegmentSize[1];
                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray((const char*)entry->Hash, sizeof(entry->Hash));
+                range.Hash = UByteArray((const char*)entry.Hash, sizeof(entry.Hash));
                 range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
                 protectedRanges.push_back(range);
             }
 
-            if (entry->FvMainSegmentBase[2] != 0xFFFFFFFF && entry->FvMainSegmentSize[2] != 0 && entry->FvMainSegmentSize[2] != 0xFFFFFFFF) {
+            if (entry.FvMainSegmentBase[2] != 0xFFFFFFFF && entry.FvMainSegmentSize[2] != 0
+                && entry.FvMainSegmentSize[2] != 0xFFFFFFFF) {
                 PROTECTED_RANGE range = {};
-                range.Offset = entry->FvMainSegmentBase[2];
-                range.Size = entry->FvMainSegmentSize[2];
+                range.Offset = entry.FvMainSegmentBase[2];
+                range.Size = entry.FvMainSegmentSize[2];
                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray((const char*)entry->Hash, sizeof(entry->Hash));
+                range.Hash = UByteArray((const char*)entry.Hash, sizeof(entry.Hash));
                 range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
                 protectedRanges.push_back(range);
             }
 
-            if (entry->NestedFvBase != 0xFFFFFFFF && entry->NestedFvSize != 0 && entry->NestedFvSize != 0xFFFFFFFF) {
+            if (entry.NestedFvBase != 0xFFFFFFFF && entry.NestedFvSize != 0 && entry.NestedFvSize != 0xFFFFFFFF) {
                 PROTECTED_RANGE range = {};
-                range.Offset = entry->NestedFvBase;
-                range.Size = entry->NestedFvSize;
+                range.Offset = entry.NestedFvBase;
+                range.Size = entry.NestedFvSize;
                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray((const char*)entry->Hash, sizeof(entry->Hash));
+                range.Hash = UByteArray((const char*)entry.Hash, sizeof(entry.Hash));
                 range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
                 protectedRanges.push_back(range);
             }
@@ -4820,38 +4829,38 @@ USTATUS FfsParser::parseMicrocodeVolumeBody(const UModelIndex & index)
 USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index)
 {
     // We have enough data to fit the header
-    if ((UINT32)microcode.size() <  sizeof(INTEL_MICROCODE_HEADER)) {
+    INTEL_MICROCODE_HEADER ucodeHeader;
+    if (!ByteReader(microcode).read(0, ucodeHeader)) {
         return U_INVALID_MICROCODE;
     }
 
-    const INTEL_MICROCODE_HEADER* ucodeHeader = (const INTEL_MICROCODE_HEADER*)microcode.constData();
-
-    if (!intelMicrocodeHeaderValid(ucodeHeader)) {
+    if (!intelMicrocodeHeaderValid(&ucodeHeader)) {
         return U_INVALID_MICROCODE;
     }
 
     // We have enough data to fit the whole TotalSize
-    if ((UINT32)microcode.size() < ucodeHeader->TotalSize) {
+    if ((UINT32)microcode.size() < ucodeHeader.TotalSize) {
         return U_INVALID_MICROCODE;
     }
 
     // Valid microcode found
-    UINT32 dataSize = ucodeHeader->DataSize;
+    UINT32 dataSize = ucodeHeader.DataSize;
     if (dataSize == 0) {
         dataSize = INTEL_MICROCODE_REAL_DATA_SIZE_ON_ZERO;
     }
 
     // Cross check DataSize and TotalSize
-    if (ucodeHeader->TotalSize < sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
+    if (ucodeHeader.TotalSize < sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
         return U_INVALID_MICROCODE;
     }
 
-    // Recalculate the whole microcode checksum
-    UByteArray tempMicrocode = microcode;
-    INTEL_MICROCODE_HEADER* tempUcodeHeader = (INTEL_MICROCODE_HEADER*)(tempMicrocode.data());
-    tempUcodeHeader->Checksum = 0;
-    UINT32 calculated = calculateChecksum32((const UINT32*)tempMicrocode.constData(), tempUcodeHeader->TotalSize);
-    bool msgInvalidChecksum = (ucodeHeader->Checksum != calculated);
+    // Recalculate the whole microcode checksum, on a copy that has the header with its checksum zeroed
+    INTEL_MICROCODE_HEADER tempUcodeHeader = ucodeHeader;
+    tempUcodeHeader.Checksum = 0;
+    UByteArray tempMicrocode = microcode.left(ucodeHeader.TotalSize);
+    memcpy(tempMicrocode.data(), &tempUcodeHeader, sizeof(tempUcodeHeader));
+    UINT32 calculated = calculateChecksum32((const UINT32*)tempMicrocode.constData(), ucodeHeader.TotalSize);
+    bool msgInvalidChecksum = (ucodeHeader.Checksum != calculated);
 
     // Construct header, body and tail
     UByteArray header = microcode.left(sizeof(INTEL_MICROCODE_HEADER));
@@ -4859,20 +4868,21 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
     UByteArray tail;
 
     // Check if the tail is present
-    if (ucodeHeader->TotalSize > sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
-        tail = microcode.mid(sizeof(INTEL_MICROCODE_HEADER) + dataSize, ucodeHeader->TotalSize - (sizeof(INTEL_MICROCODE_HEADER) + dataSize));
+    if (ucodeHeader.TotalSize > sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
+        tail = microcode.mid(sizeof(INTEL_MICROCODE_HEADER) + dataSize,
+                             ucodeHeader.TotalSize - (sizeof(INTEL_MICROCODE_HEADER) + dataSize));
     }
 
     // Check if we have extended header in the tail
     UString extendedHeaderInfo;
     bool msgUnknownOrDamagedMicrocodeTail = false;
-    if ((UINT32)tail.size() >= sizeof(INTEL_MICROCODE_EXTENDED_HEADER)) {
-        const INTEL_MICROCODE_EXTENDED_HEADER* extendedHeader = (const INTEL_MICROCODE_EXTENDED_HEADER*)tail.constData();
-
+    const ByteReader tailReader(tail);
+    INTEL_MICROCODE_EXTENDED_HEADER extendedHeader;
+    if (tailReader.read(0, extendedHeader)) {
         // Reserved bytes are all zeroes
         bool extendedReservedBytesValid = true;
-        for (UINT8 i = 0; i < sizeof(extendedHeader->Reserved); i++) {
-            if (extendedHeader->Reserved[i] != 0x00) {
+        for (UINT8 i = 0; i < sizeof(extendedHeader.Reserved); i++) {
+            if (extendedHeader.Reserved[i] != 0x00) {
                 extendedReservedBytesValid = false;
                 break;
             }
@@ -4880,35 +4890,43 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
 
         // We have more than 0 entries and they are all in the tail,
         // checked in 64 bits, as an entry count from the image can overflow a 32-bit size_t
+        std::vector<INTEL_MICROCODE_EXTENDED_HEADER_ENTRY> entries;
         if (extendedReservedBytesValid
-            && extendedHeader->EntryCount > 0
+            && extendedHeader.EntryCount > 0
             && (UINT64)tail.size() == sizeof(INTEL_MICROCODE_EXTENDED_HEADER)
-                + (UINT64)extendedHeader->EntryCount * sizeof(INTEL_MICROCODE_EXTENDED_HEADER_ENTRY)) {
-            // Recalculate extended header checksum
-            INTEL_MICROCODE_EXTENDED_HEADER* tempExtendedHeader = (INTEL_MICROCODE_EXTENDED_HEADER*)(tempMicrocode.data() + sizeof(INTEL_MICROCODE_HEADER) + dataSize);
-            tempExtendedHeader->Checksum = 0;
-            UINT32 extendedCalculated = calculateChecksum32((const UINT32*)tempExtendedHeader, sizeof(INTEL_MICROCODE_EXTENDED_HEADER) + extendedHeader->EntryCount * sizeof(INTEL_MICROCODE_EXTENDED_HEADER_ENTRY));
+                + (UINT64)extendedHeader.EntryCount * sizeof(INTEL_MICROCODE_EXTENDED_HEADER_ENTRY)
+            && tailReader.readArray(sizeof(INTEL_MICROCODE_EXTENDED_HEADER), extendedHeader.EntryCount, entries)) {
+            // Recalculate extended header checksum, on a copy of the tail with that checksum zeroed
+            INTEL_MICROCODE_EXTENDED_HEADER tempExtendedHeader = extendedHeader;
+            tempExtendedHeader.Checksum = 0;
+            UByteArray tempTail = tail;
+            memcpy(tempTail.data(), &tempExtendedHeader, sizeof(tempExtendedHeader));
+            UINT32 extendedCalculated = calculateChecksum32((const UINT32*)tempTail.constData(),
+                                                            (UINT32)tempTail.size());
 
             extendedHeaderInfo = usprintf("\nExtended header entries: %u\nExtended header checksum: %08Xh, ",
-                                          extendedHeader->EntryCount,
-                                          extendedHeader->Checksum)
-            + (extendedHeader->Checksum == extendedCalculated ? UString("valid") : usprintf("invalid, should be %08Xh", extendedCalculated));
+                                          extendedHeader.EntryCount,
+                                          extendedHeader.Checksum)
+            + (extendedHeader.Checksum == extendedCalculated
+               ? UString("valid") : usprintf("invalid, should be %08Xh", extendedCalculated));
 
-            const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY* firstEntry = (const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY*)(extendedHeader + 1);
-            for (UINT32 i = 0; i < extendedHeader->EntryCount; i++) {
-                const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY* entry = (const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY*)(firstEntry + i);
+            for (UINT32 i = 0; i < extendedHeader.EntryCount; i++) {
+                const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY & entry = entries[i];
 
-                // Recalculate checksum after patching
-                tempUcodeHeader->Checksum = 0;
-                tempUcodeHeader->PlatformIds = entry->PlatformIds;
-                tempUcodeHeader->ProcessorSignature = entry->ProcessorSignature;
-                UINT32 entryCalculated = calculateChecksum32((const UINT32*)tempMicrocode.constData(), sizeof(INTEL_MICROCODE_HEADER) + dataSize);
+                // Recalculate checksum after patching the header of the copy
+                tempUcodeHeader.PlatformIds = entry.PlatformIds;
+                tempUcodeHeader.ProcessorSignature = entry.ProcessorSignature;
+                memcpy(tempMicrocode.data(), &tempUcodeHeader, sizeof(tempUcodeHeader));
+                UINT32 entryCalculated = calculateChecksum32((const UINT32*)tempMicrocode.constData(),
+                                                             sizeof(INTEL_MICROCODE_HEADER) + dataSize);
 
-                extendedHeaderInfo += usprintf("\nCPU signature #%u: %08Xh\nCPU platform ID #%u: %08Xh\nChecksum #%u: %08Xh, ",
-                                               i + 1, entry->ProcessorSignature,
-                                               i + 1, entry->PlatformIds,
-                                               i + 1, entry->Checksum)
-                + (entry->Checksum == entryCalculated ? UString("valid") : usprintf("invalid, should be %08Xh", entryCalculated));
+                extendedHeaderInfo += usprintf("\nCPU signature #%u: %08Xh\nCPU platform ID #%u: %08Xh\n"
+                                               "Checksum #%u: %08Xh, ",
+                                               i + 1, entry.ProcessorSignature,
+                                               i + 1, entry.PlatformIds,
+                                               i + 1, entry.Checksum)
+                + (entry.Checksum == entryCalculated ? UString("valid")
+                                                     : usprintf("invalid, should be %08Xh", entryCalculated));
             }
         }
         else {
@@ -4920,26 +4938,27 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
     }
 
     // Get microcode binary
-    UByteArray microcodeBinary = microcode.left(ucodeHeader->TotalSize);
+    UByteArray microcodeBinary = microcode.left(ucodeHeader.TotalSize);
 
     // Add info
     UString name("Intel microcode");
     UString info = usprintf("Date: %02X.%02X.%04x\nCPU signature: %08Xh\nRevision: %08Xh\nMinimal update revision: %08Xh\nCPU platform ID: %08Xh\nChecksum: %08Xh, ",
-                            ucodeHeader->DateDay,
-                            ucodeHeader->DateMonth,
-                            ucodeHeader->DateYear,
-                            ucodeHeader->ProcessorSignature,
-                            ucodeHeader->UpdateRevision,
-                            ucodeHeader->UpdateRevisionMin,
-                            ucodeHeader->PlatformIds,
-                            ucodeHeader->Checksum)
-    + (ucodeHeader->Checksum == calculated ? UString("valid") : usprintf("invalid, should be %08Xh", calculated))
+                            ucodeHeader.DateDay,
+                            ucodeHeader.DateMonth,
+                            ucodeHeader.DateYear,
+                            ucodeHeader.ProcessorSignature,
+                            ucodeHeader.UpdateRevision,
+                            ucodeHeader.UpdateRevisionMin,
+                            ucodeHeader.PlatformIds,
+                            ucodeHeader.Checksum)
+    + (ucodeHeader.Checksum == calculated ? UString("valid") : usprintf("invalid, should be %08Xh", calculated))
     + extendedHeaderInfo;
 
     // Add tree item
     index = model->addItem(localOffset, Types::IntelMicrocode, 0, name, UString(), info, UByteArray(), microcodeBinary, UByteArray(), Fixed, parent);
     if (msgInvalidChecksum)
-        msg(usprintf("%s: invalid microcode checksum %08Xh, should be %08Xh", __FUNCTION__, ucodeHeader->Checksum, calculated), index);
+        msg(usprintf("%s: invalid microcode checksum %08Xh, should be %08Xh", __FUNCTION__,
+                     ucodeHeader.Checksum, calculated), index);
     if (msgUnknownOrDamagedMicrocodeTail)
         msg(usprintf("%s: extended header of size %Xh (%u) found, but it's damaged or has unknown format", __FUNCTION__, (UINT32)tail.size(), (UINT32)tail.size()), index);
 
@@ -4978,12 +4997,13 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex &index) {
     // Patches become children of the image section, bytes between them become padding
     const UINT32 headerSize = model->headerSize(index);
     UINT32 paddingOffset = 0;
+    const ByteReader reader(body);
     for (UINT32 offset = 0; offset <= dataSize - sizeof(AMD_MICROCODE_HEADER); offset++) {
-        const AMD_MICROCODE_HEADER* ucodeHeader = (const AMD_MICROCODE_HEADER*)(body.constData() + offset);
-        if (!amdMicrocodeHeaderValid(ucodeHeader)) {
+        AMD_MICROCODE_HEADER ucodeHeader;
+        if (!reader.read(offset, ucodeHeader) || !amdMicrocodeHeaderValid(&ucodeHeader)) {
             continue;
         }
-        const UINT32 microcodeSize = amdMicrocodeGetSize(ucodeHeader);
+        const UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
         if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || microcodeSize > dataSize - offset) {
             continue;
         }
@@ -5015,18 +5035,17 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex &index) {
 USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index)
 {
     // We have enough data to fit the header
-    if ((UINT32)microcode.size() < sizeof(AMD_MICROCODE_HEADER)) {
+    AMD_MICROCODE_HEADER ucodeHeader;
+    if (!ByteReader(microcode).read(0, ucodeHeader)) {
         return U_INVALID_MICROCODE;
     }
 
-    const AMD_MICROCODE_HEADER* ucodeHeader = (const AMD_MICROCODE_HEADER*)microcode.constData();
-
-    if (!amdMicrocodeHeaderValid(ucodeHeader)) {
+    if (!amdMicrocodeHeaderValid(&ucodeHeader)) {
         return U_INVALID_MICROCODE;
     }
 
     // We have enough data to fit the whole TotalSize, and the microcode isn't smaller than its own header
-    UINT32 microcodeSize = amdMicrocodeGetSize(ucodeHeader);
+    UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
     if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || (UINT32)microcode.size() < microcodeSize) {
         return U_INVALID_MICROCODE;
     }
@@ -5034,11 +5053,11 @@ USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const U
     // Add info
     UString name("AMD microcode");
     UString info = usprintf("Date: %02X.%02X.%04x\nCPU signature: %08Xh\nRevision: %08Xh",
-                            amdMicrocodeGetDay(ucodeHeader),
-                            amdMicrocodeGetMonth(ucodeHeader),
-                            amdMicrocodeGetYear(ucodeHeader),
-                            ucodeHeader->ProcessorSignature,
-                            ucodeHeader->UpdateRevision);
+                            amdMicrocodeGetDay(&ucodeHeader),
+                            amdMicrocodeGetMonth(&ucodeHeader),
+                            amdMicrocodeGetYear(&ucodeHeader),
+                            ucodeHeader.ProcessorSignature,
+                            ucodeHeader.UpdateRevision);
 
     // Add tree item
     index = model->addItem(localOffset, Types::AmdMicrocode, 0, name, UString(), info, UByteArray(),
