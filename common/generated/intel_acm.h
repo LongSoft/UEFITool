@@ -8,6 +8,7 @@ class intel_acm_t;
 #include <stdint.h>
 #include <memory>
 #include <set>
+#include <vector>
 
 #if KAITAI_STRUCT_VERSION < 11000L
 #error "Incompatible Kaitai Struct C++/STL API: version 0.11 or later is required"
@@ -16,7 +17,14 @@ class intel_acm_t;
 class intel_acm_t : public kaitai::kstruct {
 
 public:
+    class body_t;
+    class chipset_id_t;
+    class chipset_id_list_t;
     class header_t;
+    class info_table_t;
+    class processor_id_t;
+    class processor_id_list_t;
+    class tpm_info_list_t;
 
     enum known_header_version_t {
         KNOWN_HEADER_VERSION_V0_0 = 0,
@@ -51,6 +59,105 @@ private:
 public:
     ~intel_acm_t();
 
+    class body_t : public kaitai::kstruct {
+
+    public:
+
+        body_t(kaitai::kstream* p__io, intel_acm_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~body_t();
+
+    private:
+        bool f_has_info;
+        bool m_has_info;
+
+    public:
+
+        /**
+         * the information table is the start of the body, older Boot Guard ACMs have none
+         */
+        bool has_info();
+
+    private:
+        std::unique_ptr<info_table_t> m_info;
+        bool n_info;
+
+    public:
+        bool _is_null_info() { info(); return n_info; };
+
+    private:
+        intel_acm_t* m__root;
+        intel_acm_t* m__parent;
+
+    public:
+        info_table_t* info() const { return m_info.get(); }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t* _parent() const { return m__parent; }
+    };
+
+    class chipset_id_t : public kaitai::kstruct {
+
+    public:
+
+        chipset_id_t(kaitai::kstream* p__io, intel_acm_t::chipset_id_list_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~chipset_id_t();
+
+    private:
+        uint32_t m_flags;
+        uint16_t m_vendor_id;
+        uint16_t m_device_id;
+        uint16_t m_revision_id;
+        std::string m_reserved;
+        intel_acm_t* m__root;
+        intel_acm_t::chipset_id_list_t* m__parent;
+
+    public:
+        uint32_t flags() const { return m_flags; }
+        uint16_t vendor_id() const { return m_vendor_id; }
+        uint16_t device_id() const { return m_device_id; }
+        uint16_t revision_id() const { return m_revision_id; }
+        std::string reserved() const { return m_reserved; }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::chipset_id_list_t* _parent() const { return m__parent; }
+    };
+
+    class chipset_id_list_t : public kaitai::kstruct {
+
+    public:
+
+        chipset_id_list_t(kaitai::kstream* p__io, intel_acm_t::info_table_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~chipset_id_list_t();
+
+    private:
+        uint32_t m_count;
+        std::unique_ptr<std::vector<std::unique_ptr<chipset_id_t>>> m_chipset_ids;
+        intel_acm_t* m__root;
+        intel_acm_t::info_table_t* m__parent;
+
+    public:
+        uint32_t count() const { return m_count; }
+        std::vector<std::unique_ptr<chipset_id_t>>* chipset_ids() const { return m_chipset_ids.get(); }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::info_table_t* _parent() const { return m__parent; }
+    };
+
     class header_t : public kaitai::kstruct {
 
     public:
@@ -63,6 +170,17 @@ public:
 
     public:
         ~header_t();
+
+    private:
+        bool f_fields_size;
+        int32_t m_fields_size;
+
+    public:
+
+        /**
+         * the fixed fields, the RSA key and signature, and the exponent of version 0
+         */
+        int32_t fields_size();
 
     private:
         uint16_t m_module_type;
@@ -96,6 +214,7 @@ public:
 
     private:
         std::string m_rsa_signature;
+        std::string m_extension;
         std::string m_scratch_space;
         intel_acm_t* m__root;
         intel_acm_t* m__parent;
@@ -154,20 +273,221 @@ public:
         std::string rsa_public_key() const { return m_rsa_public_key; }
         uint32_t rsa_exponent() const { return m_rsa_exponent; }
         std::string rsa_signature() const { return m_rsa_signature; }
+
+        /**
+         * header version 5.4 holds more after the RSA signature, header_size covers it
+         */
+        std::string extension() const { return m_extension; }
         std::string scratch_space() const { return m_scratch_space; }
         intel_acm_t* _root() const { return m__root; }
         intel_acm_t* _parent() const { return m__parent; }
     };
 
+    class info_table_t : public kaitai::kstruct {
+
+    public:
+
+        info_table_t(kaitai::kstream* p__io, intel_acm_t::body_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~info_table_t();
+
+    private:
+        bool f_chipset_id_list;
+        std::unique_ptr<chipset_id_list_t> m_chipset_id_list;
+        bool n_chipset_id_list;
+
+    public:
+        bool _is_null_chipset_id_list() { chipset_id_list(); return n_chipset_id_list; };
+
+    private:
+
+    public:
+        chipset_id_list_t* chipset_id_list();
+
+    private:
+        bool f_processor_id_list;
+        std::unique_ptr<processor_id_list_t> m_processor_id_list;
+        bool n_processor_id_list;
+
+    public:
+        bool _is_null_processor_id_list() { processor_id_list(); return n_processor_id_list; };
+
+    private:
+
+    public:
+        processor_id_list_t* processor_id_list();
+
+    private:
+        bool f_tpm_info_list;
+        std::unique_ptr<tpm_info_list_t> m_tpm_info_list;
+        bool n_tpm_info_list;
+
+    public:
+        bool _is_null_tpm_info_list() { tpm_info_list(); return n_tpm_info_list; };
+
+    private:
+
+    public:
+        tpm_info_list_t* tpm_info_list();
+
+    private:
+        std::string m_uuid;
+        uint8_t m_chipset_acm_type;
+        uint8_t m_version;
+        uint16_t m_length;
+        uint32_t m_chipset_id_list_offset;
+        uint32_t m_os_sinit_data_version;
+        uint32_t m_min_mle_header_version;
+        uint32_t m_capabilities;
+        uint8_t m_acm_version;
+        std::string m_acm_revision;
+        uint32_t m_processor_id_list_offset;
+        bool n_processor_id_list_offset;
+
+    public:
+        bool _is_null_processor_id_list_offset() { processor_id_list_offset(); return n_processor_id_list_offset; };
+
+    private:
+        uint32_t m_tpm_info_list_offset;
+        bool n_tpm_info_list_offset;
+
+    public:
+        bool _is_null_tpm_info_list_offset() { tpm_info_list_offset(); return n_tpm_info_list_offset; };
+
+    private:
+        intel_acm_t* m__root;
+        intel_acm_t::body_t* m__parent;
+
+    public:
+        std::string uuid() const { return m_uuid; }
+        uint8_t chipset_acm_type() const { return m_chipset_acm_type; }
+        uint8_t version() const { return m_version; }
+        uint16_t length() const { return m_length; }
+        uint32_t chipset_id_list_offset() const { return m_chipset_id_list_offset; }
+        uint32_t os_sinit_data_version() const { return m_os_sinit_data_version; }
+        uint32_t min_mle_header_version() const { return m_min_mle_header_version; }
+        uint32_t capabilities() const { return m_capabilities; }
+        uint8_t acm_version() const { return m_acm_version; }
+        std::string acm_revision() const { return m_acm_revision; }
+        uint32_t processor_id_list_offset() const { return m_processor_id_list_offset; }
+        uint32_t tpm_info_list_offset() const { return m_tpm_info_list_offset; }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::body_t* _parent() const { return m__parent; }
+    };
+
+    class processor_id_t : public kaitai::kstruct {
+
+    public:
+
+        processor_id_t(kaitai::kstream* p__io, intel_acm_t::processor_id_list_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~processor_id_t();
+
+    private:
+        uint32_t m_fms;
+        uint32_t m_fms_mask;
+        uint64_t m_platform_id;
+        uint64_t m_platform_mask;
+        intel_acm_t* m__root;
+        intel_acm_t::processor_id_list_t* m__parent;
+
+    public:
+        uint32_t fms() const { return m_fms; }
+        uint32_t fms_mask() const { return m_fms_mask; }
+        uint64_t platform_id() const { return m_platform_id; }
+        uint64_t platform_mask() const { return m_platform_mask; }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::processor_id_list_t* _parent() const { return m__parent; }
+    };
+
+    class processor_id_list_t : public kaitai::kstruct {
+
+    public:
+
+        processor_id_list_t(kaitai::kstream* p__io, intel_acm_t::info_table_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~processor_id_list_t();
+
+    private:
+        uint32_t m_count;
+        std::unique_ptr<std::vector<std::unique_ptr<processor_id_t>>> m_processor_ids;
+        intel_acm_t* m__root;
+        intel_acm_t::info_table_t* m__parent;
+
+    public:
+        uint32_t count() const { return m_count; }
+        std::vector<std::unique_ptr<processor_id_t>>* processor_ids() const { return m_processor_ids.get(); }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::info_table_t* _parent() const { return m__parent; }
+    };
+
+    class tpm_info_list_t : public kaitai::kstruct {
+
+    public:
+
+        tpm_info_list_t(kaitai::kstream* p__io, intel_acm_t::info_table_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~tpm_info_list_t();
+
+    private:
+        uint32_t m_capabilities;
+        uint16_t m_count;
+        std::unique_ptr<std::vector<uint16_t>> m_algorithms;
+        intel_acm_t* m__root;
+        intel_acm_t::info_table_t* m__parent;
+
+    public:
+        uint32_t capabilities() const { return m_capabilities; }
+        uint16_t count() const { return m_count; }
+        std::vector<uint16_t>* algorithms() const { return m_algorithms.get(); }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::info_table_t* _parent() const { return m__parent; }
+    };
+
+private:
+    bool f_body_offset;
+    int32_t m_body_offset;
+
+public:
+
+    /**
+     * the lists of the information table are at offsets from the start of the module, not of the body
+     */
+    int32_t body_offset();
+
 private:
     std::unique_ptr<header_t> m_header;
-    std::string m_body;
+    std::unique_ptr<body_t> m_body;
     intel_acm_t* m__root;
     kaitai::kstruct* m__parent;
+    std::string m__raw_body;
+    std::unique_ptr<kaitai::kstream> m__io__raw_body;
 
 public:
     header_t* header() const { return m_header.get(); }
-    std::string body() const { return m_body; }
+    body_t* body() const { return m_body.get(); }
     intel_acm_t* _root() const { return m__root; }
     kaitai::kstruct* _parent() const { return m__parent; }
+    std::string _raw_body() const { return m__raw_body; }
+    kaitai::kstream* _io__raw_body() const { return m__io__raw_body.get(); }
 };

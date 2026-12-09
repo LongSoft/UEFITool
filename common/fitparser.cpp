@@ -307,6 +307,46 @@ USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UI
     return U_SUCCESS;
 }
 
+// The chipset, processor and TPM lists of an ACM information table. Their offsets and counts come from the image,
+// so a list that doesn't fit ends the text and sets failed
+static UString acmInfoLists(intel_acm_t::info_table_t* table, bool & failed)
+{
+    UString info;
+    try {
+        if (!table->_is_null_chipset_id_list()) {
+            const std::vector<std::unique_ptr<intel_acm_t::chipset_id_t> >* ids =
+                table->chipset_id_list()->chipset_ids();
+            info += usprintf("Chipset IDs: %u\n", (UINT32)ids->size());
+            for (size_t i = 0; i < ids->size(); i++) {
+                const intel_acm_t::chipset_id_t* id = ids->at(i).get();
+                info += usprintf("Flags: %08Xh, VendorId: %04Xh, DeviceId: %04Xh, RevisionId: %04Xh\n",
+                                 id->flags(), id->vendor_id(), id->device_id(), id->revision_id());
+            }
+        }
+        if (!table->_is_null_processor_id_list()) {
+            const std::vector<std::unique_ptr<intel_acm_t::processor_id_t> >* ids =
+                table->processor_id_list()->processor_ids();
+            info += usprintf("Processor IDs: %u\n", (UINT32)ids->size());
+            for (size_t i = 0; i < ids->size(); i++) {
+                const intel_acm_t::processor_id_t* id = ids->at(i).get();
+                info += usprintf("FMS: %08Xh, FMSMask: %08Xh, PlatformId: %016" PRIX64 "h, PlatformMask: %016"
+                                 PRIX64 "h\n", id->fms(), id->fms_mask(), id->platform_id(), id->platform_mask());
+            }
+        }
+        if (!table->_is_null_tpm_info_list()) {
+            const intel_acm_t::tpm_info_list_t* tpm = table->tpm_info_list();
+            info += usprintf("TpmCapabilities: %08Xh\nTpmAlgorithms:", tpm->capabilities());
+            for (size_t i = 0; i < tpm->algorithms()->size(); i++)
+                info += UString(" ") + tcgAlgorithmToUString(tpm->algorithms()->at(i));
+            info += "\n";
+        }
+    }
+    catch (...) {
+        failed = true;
+    }
+    return info;
+}
+
 USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
 {
     try {
@@ -390,6 +430,34 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
                             header->entry_point(),
                             header->key_size() * (UINT32)sizeof(UINT32),
                             header->scratch_space_size() * (UINT32)sizeof(UINT32));
+
+        // Add the information table, it holds the version of the ACM, which advisories name, and what it runs on
+        intel_acm_t::body_t* body = parsed.body();
+        if (body->has_info()) {
+            intel_acm_t::info_table_t* table = body->info();
+            const std::string revision = table->acm_revision();
+            acmInfo += usprintf("ACM Information Table:\n"
+                                "ChipsetAcmType: %02Xh\n"
+                                "Version: %02Xh\n"
+                                "Length: %04Xh\n"
+                                "OsSinitDataVersion: %08Xh\n"
+                                "MinMleHeaderVersion: %08Xh\n"
+                                "Capabilities: %08Xh\n"
+                                "AcmVersion: %02Xh\n"
+                                "AcmRevision: %u.%u.%u\n",
+                                table->chipset_acm_type(),
+                                table->version(),
+                                table->length(),
+                                table->os_sinit_data_version(),
+                                table->min_mle_header_version(),
+                                table->capabilities(),
+                                table->acm_version(),
+                                (UINT8)revision[0], (UINT8)revision[1], (UINT8)revision[2]);
+            bool listsFailed = false;
+            acmInfo += acmInfoLists(table, listsFailed);
+            if (listsFailed)
+                msg(usprintf("%s: unable to parse the lists of the ACM information table", __FUNCTION__), parent);
+        }
 
         // Add RsaPublicKey
         if (header->_is_null_rsa_exponent() == false) {

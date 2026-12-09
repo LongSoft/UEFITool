@@ -23,12 +23,17 @@ intel_acm_t::intel_acm_t(kaitai::kstream* p__io, kaitai::kstruct* p__parent, int
     m__parent = p__parent;
     m__root = p__root ? p__root : this;
     m_header = nullptr;
+    m_body = nullptr;
+    m__io__raw_body = nullptr;
+    f_body_offset = false;
     _read();
 }
 
 void intel_acm_t::_read() {
     m_header = std::unique_ptr<header_t>(new header_t(m__io, this, m__root));
-    m_body = m__io->read_bytes(4 * ((header()->module_size() - header()->header_size()) - header()->scratch_space_size()));
+    m__raw_body = m__io->read_bytes(4 * ((header()->module_size() - header()->header_size()) - header()->scratch_space_size()));
+    m__io__raw_body = std::unique_ptr<kaitai::kstream>(new kaitai::kstream(m__raw_body));
+    m_body = std::unique_ptr<body_t>(new body_t(m__io__raw_body.get(), this, m__root));
 }
 
 intel_acm_t::~intel_acm_t() {
@@ -38,9 +43,87 @@ intel_acm_t::~intel_acm_t() {
 void intel_acm_t::_clean_up() {
 }
 
+intel_acm_t::body_t::body_t(kaitai::kstream* p__io, intel_acm_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    m_info = nullptr;
+    f_has_info = false;
+    _read();
+}
+
+void intel_acm_t::body_t::_read() {
+    n_info = true;
+    if (_io()->size() >= 48) {
+        n_info = false;
+        m_info = std::unique_ptr<info_table_t>(new info_table_t(m__io, this, m__root));
+    }
+}
+
+intel_acm_t::body_t::~body_t() {
+    _clean_up();
+}
+
+void intel_acm_t::body_t::_clean_up() {
+    if (!n_info) {
+    }
+}
+
+bool intel_acm_t::body_t::has_info() {
+    if (f_has_info)
+        return m_has_info;
+    f_has_info = true;
+    m_has_info =  ((_io()->size() >= 48) && (info()->uuid() == std::string("\xAA\x3A\xC0\x7F\xA7\x46\xDB\x18\x2E\xAC\x69\x8F\x8D\x41\x7F\x5A", 16))) ;
+    return m_has_info;
+}
+
+intel_acm_t::chipset_id_t::chipset_id_t(kaitai::kstream* p__io, intel_acm_t::chipset_id_list_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    _read();
+}
+
+void intel_acm_t::chipset_id_t::_read() {
+    m_flags = m__io->read_u4le();
+    m_vendor_id = m__io->read_u2le();
+    m_device_id = m__io->read_u2le();
+    m_revision_id = m__io->read_u2le();
+    m_reserved = m__io->read_bytes(6);
+}
+
+intel_acm_t::chipset_id_t::~chipset_id_t() {
+    _clean_up();
+}
+
+void intel_acm_t::chipset_id_t::_clean_up() {
+}
+
+intel_acm_t::chipset_id_list_t::chipset_id_list_t(kaitai::kstream* p__io, intel_acm_t::info_table_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    m_chipset_ids = nullptr;
+    _read();
+}
+
+void intel_acm_t::chipset_id_list_t::_read() {
+    m_count = m__io->read_u4le();
+    m_chipset_ids = std::unique_ptr<std::vector<std::unique_ptr<chipset_id_t>>>(new std::vector<std::unique_ptr<chipset_id_t>>());
+    const int l_chipset_ids = count();
+    for (int i = 0; i < l_chipset_ids; i++) {
+        m_chipset_ids->push_back(std::move(std::unique_ptr<chipset_id_t>(new chipset_id_t(m__io, this, m__root))));
+    }
+}
+
+intel_acm_t::chipset_id_list_t::~chipset_id_list_t() {
+    _clean_up();
+}
+
+void intel_acm_t::chipset_id_list_t::_clean_up() {
+}
+
 intel_acm_t::header_t::header_t(kaitai::kstream* p__io, intel_acm_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
     m__parent = p__parent;
     m__root = p__root;
+    f_fields_size = false;
     _read();
 }
 
@@ -80,6 +163,7 @@ void intel_acm_t::header_t::_read() {
         m_rsa_exponent = m__io->read_u4le();
     }
     m_rsa_signature = m__io->read_bytes(4 * key_size());
+    m_extension = m__io->read_bytes(((4 * header_size() > fields_size()) ? (4 * header_size() - fields_size()) : (0)));
     m_scratch_space = m__io->read_bytes(4 * scratch_space_size());
 }
 
@@ -90,4 +174,184 @@ intel_acm_t::header_t::~header_t() {
 void intel_acm_t::header_t::_clean_up() {
     if (!n_rsa_exponent) {
     }
+}
+
+int32_t intel_acm_t::header_t::fields_size() {
+    if (f_fields_size)
+        return m_fields_size;
+    f_fields_size = true;
+    m_fields_size = (128 + 8 * key_size()) + ((header_version() == 0) ? (4) : (0));
+    return m_fields_size;
+}
+
+intel_acm_t::info_table_t::info_table_t(kaitai::kstream* p__io, intel_acm_t::body_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    m_chipset_id_list = nullptr;
+    m_processor_id_list = nullptr;
+    m_tpm_info_list = nullptr;
+    f_chipset_id_list = false;
+    f_processor_id_list = false;
+    f_tpm_info_list = false;
+    _read();
+}
+
+void intel_acm_t::info_table_t::_read() {
+    m_uuid = m__io->read_bytes(16);
+    m_chipset_acm_type = m__io->read_u1();
+    m_version = m__io->read_u1();
+    m_length = m__io->read_u2le();
+    m_chipset_id_list_offset = m__io->read_u4le();
+    m_os_sinit_data_version = m__io->read_u4le();
+    m_min_mle_header_version = m__io->read_u4le();
+    m_capabilities = m__io->read_u4le();
+    m_acm_version = m__io->read_u1();
+    m_acm_revision = m__io->read_bytes(3);
+    n_processor_id_list_offset = true;
+    if (version() >= 4) {
+        n_processor_id_list_offset = false;
+        m_processor_id_list_offset = m__io->read_u4le();
+    }
+    n_tpm_info_list_offset = true;
+    if (version() >= 5) {
+        n_tpm_info_list_offset = false;
+        m_tpm_info_list_offset = m__io->read_u4le();
+    }
+}
+
+intel_acm_t::info_table_t::~info_table_t() {
+    _clean_up();
+}
+
+void intel_acm_t::info_table_t::_clean_up() {
+    if (!n_processor_id_list_offset) {
+    }
+    if (!n_tpm_info_list_offset) {
+    }
+    if (f_chipset_id_list && !n_chipset_id_list) {
+    }
+    if (f_processor_id_list && !n_processor_id_list) {
+    }
+    if (f_tpm_info_list && !n_tpm_info_list) {
+    }
+}
+
+intel_acm_t::chipset_id_list_t* intel_acm_t::info_table_t::chipset_id_list() {
+    if (f_chipset_id_list)
+        return m_chipset_id_list.get();
+    f_chipset_id_list = true;
+    n_chipset_id_list = true;
+    if ( ((chipset_id_list_offset() >= _root()->body_offset()) && (chipset_id_list_offset() - _root()->body_offset() <= _io()->size() - 4)) ) {
+        n_chipset_id_list = false;
+        std::streampos _pos = m__io->pos();
+        m__io->seek(chipset_id_list_offset() - _root()->body_offset());
+        m_chipset_id_list = std::unique_ptr<chipset_id_list_t>(new chipset_id_list_t(m__io, this, m__root));
+        m__io->seek(_pos);
+    }
+    return m_chipset_id_list.get();
+}
+
+intel_acm_t::processor_id_list_t* intel_acm_t::info_table_t::processor_id_list() {
+    if (f_processor_id_list)
+        return m_processor_id_list.get();
+    f_processor_id_list = true;
+    n_processor_id_list = true;
+    if ( ((version() >= 4) && (processor_id_list_offset() >= _root()->body_offset()) && (processor_id_list_offset() - _root()->body_offset() <= _io()->size() - 4)) ) {
+        n_processor_id_list = false;
+        std::streampos _pos = m__io->pos();
+        m__io->seek(processor_id_list_offset() - _root()->body_offset());
+        m_processor_id_list = std::unique_ptr<processor_id_list_t>(new processor_id_list_t(m__io, this, m__root));
+        m__io->seek(_pos);
+    }
+    return m_processor_id_list.get();
+}
+
+intel_acm_t::tpm_info_list_t* intel_acm_t::info_table_t::tpm_info_list() {
+    if (f_tpm_info_list)
+        return m_tpm_info_list.get();
+    f_tpm_info_list = true;
+    n_tpm_info_list = true;
+    if ( ((version() >= 5) && (tpm_info_list_offset() >= _root()->body_offset()) && (tpm_info_list_offset() - _root()->body_offset() <= _io()->size() - 6)) ) {
+        n_tpm_info_list = false;
+        std::streampos _pos = m__io->pos();
+        m__io->seek(tpm_info_list_offset() - _root()->body_offset());
+        m_tpm_info_list = std::unique_ptr<tpm_info_list_t>(new tpm_info_list_t(m__io, this, m__root));
+        m__io->seek(_pos);
+    }
+    return m_tpm_info_list.get();
+}
+
+intel_acm_t::processor_id_t::processor_id_t(kaitai::kstream* p__io, intel_acm_t::processor_id_list_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    _read();
+}
+
+void intel_acm_t::processor_id_t::_read() {
+    m_fms = m__io->read_u4le();
+    m_fms_mask = m__io->read_u4le();
+    m_platform_id = m__io->read_u8le();
+    m_platform_mask = m__io->read_u8le();
+}
+
+intel_acm_t::processor_id_t::~processor_id_t() {
+    _clean_up();
+}
+
+void intel_acm_t::processor_id_t::_clean_up() {
+}
+
+intel_acm_t::processor_id_list_t::processor_id_list_t(kaitai::kstream* p__io, intel_acm_t::info_table_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    m_processor_ids = nullptr;
+    _read();
+}
+
+void intel_acm_t::processor_id_list_t::_read() {
+    m_count = m__io->read_u4le();
+    m_processor_ids = std::unique_ptr<std::vector<std::unique_ptr<processor_id_t>>>(new std::vector<std::unique_ptr<processor_id_t>>());
+    const int l_processor_ids = count();
+    for (int i = 0; i < l_processor_ids; i++) {
+        m_processor_ids->push_back(std::move(std::unique_ptr<processor_id_t>(new processor_id_t(m__io, this, m__root))));
+    }
+}
+
+intel_acm_t::processor_id_list_t::~processor_id_list_t() {
+    _clean_up();
+}
+
+void intel_acm_t::processor_id_list_t::_clean_up() {
+}
+
+intel_acm_t::tpm_info_list_t::tpm_info_list_t(kaitai::kstream* p__io, intel_acm_t::info_table_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    m_algorithms = nullptr;
+    _read();
+}
+
+void intel_acm_t::tpm_info_list_t::_read() {
+    m_capabilities = m__io->read_u4le();
+    m_count = m__io->read_u2le();
+    m_algorithms = std::unique_ptr<std::vector<uint16_t>>(new std::vector<uint16_t>());
+    const int l_algorithms = count();
+    for (int i = 0; i < l_algorithms; i++) {
+        m_algorithms->push_back(std::move(m__io->read_u2le()));
+    }
+}
+
+intel_acm_t::tpm_info_list_t::~tpm_info_list_t() {
+    _clean_up();
+}
+
+void intel_acm_t::tpm_info_list_t::_clean_up() {
+}
+
+int32_t intel_acm_t::body_offset() {
+    if (f_body_offset)
+        return m_body_offset;
+    f_body_offset = true;
+    m_body_offset = 4 * (header()->header_size() + header()->scratch_space_size());
+    return m_body_offset;
 }
