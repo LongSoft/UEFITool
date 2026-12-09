@@ -114,15 +114,14 @@ static UByteArray fitSeed(const UByteArray & image)
     if (fitAddress < base || fitAddress - base > size - sizeof(INTEL_FIT_ENTRY))
         return UByteArray();
     const UINT32 fitOffset = (UINT32)(fitAddress - base);
-    const INTEL_FIT_ENTRY header =
-        readUnaligned(reinterpret_cast<const INTEL_FIT_ENTRY*>(image.constData() + fitOffset));
+    const INTEL_FIT_ENTRY header = *reinterpret_cast<const INTEL_FIT_ENTRY*>(image.constData() + fitOffset);
     if (header.Address != INTEL_FIT_SIGNATURE || header.Size < 2 || header.Size > 0x1000
         || header.Size * sizeof(INTEL_FIT_ENTRY) > size - fitOffset)
         return UByteArray();
     UByteArray seed = image.mid(fitOffset, header.Size * sizeof(INTEL_FIT_ENTRY));
     for (int pass = 0; pass < 2; pass++) {
         for (UINT32 i = 1; i < header.Size; i++) {
-            INTEL_FIT_ENTRY entry = readUnaligned(reinterpret_cast<const INTEL_FIT_ENTRY*>(seed.constData()) + i);
+            INTEL_FIT_ENTRY entry = reinterpret_cast<const INTEL_FIT_ENTRY*>(seed.constData())[i];
             if ((entry.Type == INTEL_FIT_TYPE_MICROCODE) != (pass == 1) || entry.Address < base
                 || entry.Address >= 0x100000000ULL)
                 continue;

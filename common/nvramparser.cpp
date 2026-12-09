@@ -211,7 +211,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
 
             // Obtain GUID
             if (!entry_body->_is_null_guid()) { // GUID is stored in the entry itself
-                const EFI_GUID g = readUnaligned(reinterpret_cast<const EFI_GUID*>(entry_body->guid().c_str()));
+                const EFI_GUID g = *reinterpret_cast<const EFI_GUID*>(entry_body->guid().c_str());
                 name = guidToUString(g);
                 guid = guidToUString(g, false);
             }
@@ -486,7 +486,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     body = vss.mid(entryOffset + header.size(), variable->len_total() - variable->len_intel_legacy_header() - textLengthInBytes);
                     variableSize = (UINT32)(header.size() + body.size());
                     const EFI_GUID variableGuid =
-                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
+                        *reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str());
                     name = guidToUString(variableGuid);
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
                 }
@@ -496,7 +496,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     body = vss.mid(entryOffset + header.size(), variable->len_data_auth());
                     variableSize = (UINT32)(header.size() + body.size());
                     const EFI_GUID variableGuid =
-                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
+                        *reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str());
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name_auth().c_str(), variable->name_auth().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -507,7 +507,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     body = vss.mid(entryOffset + header.size(), variable->len_data());
                     variableSize = (UINT32)(header.size() + body.size());
                     const EFI_GUID variableGuid =
-                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
+                        *reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str());
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -518,7 +518,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     body = vss.mid(entryOffset + header.size(), variable->len_data());
                     variableSize = (UINT32)(header.size() + body.size());
                     const EFI_GUID variableGuid =
-                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
+                        *reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str());
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -678,7 +678,7 @@ not_vss:
                     variableSize = (UINT32)(header.size() + body.size());
                     alignmentSize = variable->len_alignment_padding_auth();
                     const EFI_GUID variableGuid =
-                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
+                        *reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str());
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name_auth().c_str(), variable->name_auth().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -690,7 +690,7 @@ not_vss:
                     variableSize = (UINT32)(header.size() + body.size());
                     alignmentSize = variable->len_alignment_padding();
                     const EFI_GUID variableGuid =
-                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
+                        *reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str());
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -1042,7 +1042,7 @@ not_sysf:
                     subtype = Subtypes::UnknownFlashMapEntry;
                 }
 
-                const EFI_GUID guid = readUnaligned(reinterpret_cast<const EFI_GUID*>(entry->guid().c_str()));
+                const EFI_GUID guid = *reinterpret_cast<const EFI_GUID*>(entry->guid().c_str());
                 name = guidToUString(guid);
                 text = phoenixFlashMapGuidToUString(guid);
                 header = volumeBody.mid(storeOffset + entryOffset, sizeof(PHOENIX_FLASH_MAP_ENTRY));
