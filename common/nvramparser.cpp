@@ -80,6 +80,43 @@ static bool unusedStoreHeader(const ByteReader & reader, const UINT32 headerEnd,
     return size == 0xFFFFFFFF && (!reader.read(headerEnd, next) || next == (UINT16)(emptyByte * 0x0101));
 }
 
+// Adds a Phoenix flash map that Kaitai has parsed from the store bytes, with an item for each entry
+static void addPhoenixFlashMap(TreeModel* model, const UByteArray & store, const UINT32 offset,
+                               phoenix_flm_t & parsed, const UModelIndex & parent)
+{
+    const UByteArray header = store.left(sizeof(PHOENIX_FLASH_MAP_HEADER));
+    const UByteArray body = store.mid(header.size());
+    const UString info = usprintf("Entries: %u\nReserved: %08Xh", parsed.num_entries(), parsed.reserved());
+    const UModelIndex headerIndex =
+        model->addItem(offset, Types::PhoenixFlashMapStore, 0, UString("Phoenix SCT flash map"), UString(), info,
+                       header, body, UByteArray(), Fixed, parent);
+
+    UINT32 entryOffset = sizeof(PHOENIX_FLASH_MAP_HEADER);
+    for (const auto & entry : *parsed.entries()) {
+        UINT8 subtype;
+        if (entry->data_type() == NVRAM_PHOENIX_FLASH_MAP_ENTRY_DATA_TYPE_VOLUME)
+            subtype = Subtypes::VolumeFlashMapEntry;
+        else if (entry->data_type() == NVRAM_PHOENIX_FLASH_MAP_ENTRY_DATA_TYPE_DATA_BLOCK)
+            subtype = Subtypes::DataFlashMapEntry;
+        else
+            subtype = Subtypes::UnknownFlashMapEntry;
+
+        // Kaitai parsed every entry from the store, so each one is there to read
+        const UByteArray entryHeader = store.mid(entryOffset, sizeof(PHOENIX_FLASH_MAP_ENTRY));
+        PHOENIX_FLASH_MAP_ENTRY rawEntry;
+        if (!ByteReader(entryHeader).read(0, rawEntry))
+            break;
+        const UString entryInfo = usprintf("Data type: %04Xh\nEntry type: %04Xh\nSize: %08Xh\nOffset: %08Xh\n"
+                                           "Physical address: %" PRIX64 "h",
+                                           entry->data_type(), entry->entry_type(), entry->size(), entry->offset(),
+                                           entry->physical_address());
+        model->addItem(entryOffset, Types::PhoenixFlashMapEntry, subtype, guidToUString(rawEntry.Guid),
+                       phoenixFlashMapGuidToUString(rawEntry.Guid), entryInfo, entryHeader, UByteArray(),
+                       UByteArray(), Fixed, headerIndex);
+        entryOffset += (UINT32)entryHeader.size();
+    }
+}
+
 // The size of a VSS variable, header, name and data, as the VSS store parser adds it to the tree
 static UINT32 vssVariableSize(edk2_vss_t::vss_variable_t* variable)
 {
@@ -90,6 +127,37 @@ static UINT32 vssVariableSize(edk2_vss_t::vss_variable_t* variable)
     if (!variable->_is_null_apple_data_crc32())
         return variable->len_apple_header() + variable->len_name() + variable->len_data();
     return variable->len_standard_header() + variable->len_name() + variable->len_data();
+}
+
+// Phoenix firmware can keep a copy of its flash map in an NVRAM variable; it shows the same layout as a map
+// stored in flash, so it gets the same items
+void NvramParser::parsePhoenixFlashMapVariable(const UModelIndex & index)
+{
+    const UByteArray data = model->body(index);
+    PHOENIX_FLASH_MAP_HEADER flashMapHeader;
+    if (!ByteReader(data).read(0, flashMapHeader)
+        || !bytesEqual(flashMapHeader.Signature, NVRAM_PHOENIX_FLASH_MAP_SIGNATURE)
+        || flashMapHeader.NumEntries > NVRAM_PHOENIX_FLASH_MAP_MAX_ENTRIES)
+        return;
+
+    // The entries can claim more space than the variable holds, and Kaitai reports a shortfall
+    const UINT32 claimedSize =
+        sizeof(PHOENIX_FLASH_MAP_HEADER) + flashMapHeader.NumEntries * sizeof(PHOENIX_FLASH_MAP_ENTRY);
+    const UINT32 storeSize = MIN((UINT32)data.size(), claimedSize);
+    const UINT32 headerSize = (UINT32)model->header(index).size();
+    try {
+        umemstream is(data.constData(), storeSize);
+        kaitai::kstream ks(&is);
+        phoenix_flm_t parsed(&ks);
+        addPhoenixFlashMap(model, data.left(storeSize), headerSize, parsed, index);
+        if (storeSize < (UINT32)data.size())
+            addPadding(model, headerSize + storeSize, data.mid(storeSize), index);
+    }
+    catch (...) {
+        msg(usprintf("%s: Phoenix SCT flash map in variable data can't be parsed: %s", __FUNCTION__,
+                     exceptionReason().c_str()),
+            index);
+    }
 }
 
 USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
@@ -1116,54 +1184,8 @@ not_sysf:
             // Phoenix FlashMap store at current offset parsed correctly
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-
-            // Construct header and body
-            header = volumeBody.mid(storeOffset, sizeof(PHOENIX_FLASH_MAP_HEADER));
-            body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-
-            // Add info
-            name = UString("Phoenix SCT flash map");
-            info = usprintf("Entries: %u\nReserved: %08Xh",
-                            parsed.num_entries(),
-                            parsed.reserved());
-
-            // Add header tree item
-            UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::PhoenixFlashMapStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, index);
-
-            // Add entries
-            UINT32 entryOffset = sizeof(PHOENIX_FLASH_MAP_HEADER);
-            for (const auto & entry : *parsed.entries()) {
-                UINT8 subtype;
-
-                if (entry->data_type() == NVRAM_PHOENIX_FLASH_MAP_ENTRY_DATA_TYPE_VOLUME) {
-                    subtype = Subtypes::VolumeFlashMapEntry;
-                }
-                else if (entry->data_type() == NVRAM_PHOENIX_FLASH_MAP_ENTRY_DATA_TYPE_DATA_BLOCK) {
-                    subtype = Subtypes::DataFlashMapEntry;
-                }
-                else {
-                    subtype = Subtypes::UnknownFlashMapEntry;
-                }
-
-                const EFI_GUID guid = *reinterpret_cast<const EFI_GUID*>(entry->guid().c_str());
-                name = guidToUString(guid);
-                text = phoenixFlashMapGuidToUString(guid);
-                header = volumeBody.mid(storeOffset + entryOffset, sizeof(PHOENIX_FLASH_MAP_ENTRY));
-
-                // Add info
-                UINT32 entrySize = (UINT32)header.size();
-                info = usprintf("Data type: %04Xh\nEntry type: %04Xh\nSize: %08Xh\nOffset: %08Xh\nPhysical address: %" PRIX64 "h",
-                                entry->data_type(),
-                                entry->entry_type(),
-                                entry->size(),
-                                entry->offset(),
-                                entry->physical_address());
-
-                // Add tree item
-                model->addItem(entryOffset, Types::PhoenixFlashMapEntry, subtype, name, text, info, header, UByteArray(), UByteArray(), Fixed, headerIndex);
-
-                entryOffset += entrySize;
-            }
+            addPhoenixFlashMap(model, volumeBody.mid(storeOffset, storeSize), localOffset + storeOffset, parsed,
+                               index);
 
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;
@@ -1385,6 +1407,7 @@ not_flm:
                             model->setName(current, guid);
                             model->setText(current, name);
                             model->addInfo(current, UString("GUID: ") + guid + UString("\nName: ") + name + "\n", false);
+                            parsePhoenixFlashMapVariable(current);
                         }
                     }
                 }
