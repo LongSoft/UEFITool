@@ -497,6 +497,52 @@ def boot_guard_v1_pmda():
     return volume([], size)[:0x48] + files + pad + vtf
 
 
+def acm_v0_with_info_table(chipset_count):
+    """A startup ACM of header version 0 with a 2048-bit key, whose information table points to a chipset ID
+    list of chipset_count entries right after it, and to no other list."""
+    body = bytearray(0x100)
+    body[:48] = (bytes.fromhex('aa3ac07fa746db182eac698f8d417f5a')
+                 + struct.pack('<BBHIIIIB3sII', 0, 5, 48, 0x4C0 + 48, 0, 0x20000, 0, 1, b'\x01\x02\x03', 0, 0))
+    struct.pack_into('<I', body, 48, chipset_count)
+    header = (struct.pack('<HHIIHHIBBHIHHIIIIII', 2, 1, 0xA1, 0, 0xB001, 0, 0x8086, 0x08, 0x12, 0x2026,
+                          (0x4C0 + len(body)) // 4, 0, 0, 0, 0, 0, 0, 0, 0)
+              + bytes(64) + struct.pack('<II', 0x40, 0x8F) + b'\x11' * 256 + struct.pack('<I', 0x10001)
+              + b'\x22' * 256 + bytes(0x23C))
+    return header + bytes(body)
+
+
+def km_v1(sig_scheme):
+    """A Boot Guard v1 key manifest with a 2048-bit key and the given signature scheme."""
+    return (b'__KEYM__' + struct.pack('<BBBBHH', 0x10, 0x10, 0, 1, 0x0B, 32) + bytes(32)
+            + struct.pack('<BHBHI', 0x10, 0x0B, 0x10, 2048, 0x10001) + b'\x11' * 256
+            + struct.pack('<HBHH', sig_scheme, 0x10, 2048, 0x0B) + b'\x22' * 256)
+
+
+def boot_guard_acm_lists_and_ecdsa_km():
+    """A 64 KB volume at the top of 4 GB with a FIT pointing to an ACM whose information table names a chipset
+    ID list running past the module, and to a key manifest signed with ECDSA, which the RSA signature check
+    doesn't handle. The lists are read from untrusted counts, and a failed read must only be reported."""
+    size = 0x10000
+    base = 0x100000000 - size
+    items = [(0x02, acm_v0_with_info_table(0x10000)), (0x0B, km_v1(0x18))]
+    files, entries, offset = [], [], 0x48
+    for i, (fit_type, data) in enumerate(items):
+        f = ffs_file('44444444-0000-0000-0000-00000000001%u' % i, 0x01, data)
+        entries.append(struct.pack('<QIHBB', base + offset + 24, len(data) // 16, 0x0100, fit_type, 0))
+        files.append(f + b'\xff' * (-len(f) % 8))
+        offset += len(files[-1])
+    fit = b'_FIT_   ' + struct.pack('<IHBB', len(entries) + 1, 0x0100, 0, 0) + b''.join(entries)
+    fit_file = ffs_file('44444444-0000-0000-0000-000000000020', 0x01, fit)
+    files.append(fit_file + b'\xff' * (-len(fit_file) % 8))
+    vtf_body = bytearray(0xE8)
+    struct.pack_into('<I', vtf_body, len(vtf_body) - 0x40, base + offset + 24)
+    vtf = ffs_file('1BA0062E-C779-4582-8566-336AE8F78F09', 0x03, bytes(vtf_body))
+    files = b''.join(files)
+    pad_size = size - 0x48 - len(files) - len(vtf) - 24
+    pad = ffs_file('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 0xF0, b'\xff' * pad_size)
+    return volume([], size)[:0x48] + files + pad + vtf
+
+
 def insyde_range_hash_mismatch(corpus):
     """The Insyde base image with one byte of DxeIpl's TE image changed, inside a range that both of
     its Insyde Flash Device Maps mark as HashVerified."""
@@ -530,6 +576,7 @@ def main():
         'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base(),
         'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
+        'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
         'crafted-insyde-range-hash-mismatch.bin': insyde_range_hash_mismatch(corpus),
     }
     images.update(capsules())
