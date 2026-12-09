@@ -46,6 +46,8 @@ private:
     TreeModel *model;
     FfsParser *ffsParser;
     std::vector<std::pair<UString, UModelIndex> > messagesVector;
+
+    void parsePhoenixFlashMapVariable(const UModelIndex & index);
     void msg(const UString & message, const UModelIndex & index = UModelIndex()) {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     };

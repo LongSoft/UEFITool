@@ -60,6 +60,7 @@ def capsule_with_unparseable_image():
 # Base images of the crafted images made from corpus images, by SHA-256
 EVSA_BASE = '92d36980ae6619b64f2288f3fc0da8a934e1a1977b2c5d9a4e8123c3db13bbf8'
 INSYDE_BASE = '9a12db4381ce5ee989716e7dae0fce6fbc25d4f38e9530a1b364b0a07009f0df'
+FLASH_MAP_VARIABLE_BASE = '21e7d04f12fb5b01c4f7e926038ddcca6fd8b158945d9ae0f86f592f16517392'
 
 
 def corpus_image(corpus, sha256):
@@ -82,6 +83,27 @@ def evsa_extended_entry_size_0(corpus):
     struct.pack_into('<H', b, entry + 2, 0)                    # Size
     struct.pack_into('<I', b, entry + 8, attrs | 0x10000000)   # extended header attribute
     struct.pack_into('<I', b, entry + 12, 4)                   # extended data length
+    return bytes(b)
+
+
+def evsa_entry_checksum(b, entry):
+    """Sets the checksum of a plain EVSA entry: the 8-bit sum of the entry from its size field on is zero."""
+    size = struct.unpack_from('<H', b, entry + 2)[0]
+    b[entry + 1] = -sum(b[entry + 2:entry + size]) & 0xFF
+
+
+def phoenix_flash_map_variables(corpus):
+    """The flash map variable base image with its FlashMap variable listing one entry fewer than it holds, and its
+    PartNumber variable holding a flash map header that claims an entry it has no room for. A flash map in a
+    variable was shown as plain data."""
+    b = bytearray(open(corpus_image(corpus, FLASH_MAP_VARIABLE_BASE), 'rb').read())
+    flash_map, part_number = 0x4AE43A, 0x4AE12E
+    assert b[flash_map + 0xC:flash_map + 0x16] == b'_FLASH_MAP' and b[part_number] == 0xEF, \
+        'unexpected base image content'
+    struct.pack_into('<H', b, flash_map + 0xC + 10, 20)
+    b[part_number + 0xC:part_number + 0x1C] = b'_FLASH_MAP' + struct.pack('<HI', 1, 0)
+    evsa_entry_checksum(b, flash_map)
+    evsa_entry_checksum(b, part_number)
     return bytes(b)
 
 
@@ -767,7 +789,8 @@ def main():
     for name, source, build in (
             ('crafted-evsa-extended-entry-size-0.bin', EVSA_BASE, evsa_extended_entry_size_0),
             ('crafted-insyde-range-hash-mismatch.bin', INSYDE_BASE,
-             insyde_range_hash_mismatch)):
+             insyde_range_hash_mismatch),
+            ('crafted-phoenix-flash-map-variables.bin', FLASH_MAP_VARIABLE_BASE, phoenix_flash_map_variables)):
         if corpus_image(corpus, source):
             images[name] = build(corpus)
         else:
