@@ -71,7 +71,8 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
         findFileRecursive(index.model()->index(i, index.column(), index), hexPattern, mode, files, sections);
     }
 
-    // TODO: handle a case where an item has both compressed and uncompressed bodies
+    // The uncompressed data of a compressed item is parsed into its children, which the loop above searched,
+    // so only the item's own header, and in full mode its stored body, are searched here
     UByteArray data;
     if (hasChildren) {
         if (mode == SEARCH_MODE_HEADER)
