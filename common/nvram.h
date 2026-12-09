@@ -92,6 +92,9 @@ typedef struct VSS_VARIABLE_STORE_HEADER_ {
     UINT32  Reserved1;  // Reserved
 } VSS_VARIABLE_STORE_HEADER;
 
+// Variable start marker, the bytes AA 55 in the image
+#define NVRAM_VSS_VARIABLE_START_ID 0x55AA
+
 // Normal variable header
 typedef struct VSS_VARIABLE_HEADER_ {
     UINT16    StartId;    // Variable start marker AA55
