@@ -41,6 +41,7 @@ enum BootGuardMarking {
 #include "basetypes.h"
 #include "types.h"
 #include "treeitem.h"
+#include "bytereader.h"
 
 #define UModelIndex QModelIndex
 #else
@@ -50,6 +51,7 @@ enum BootGuardMarking {
 #include "basetypes.h"
 #include "types.h"
 #include "treeitem.h"
+#include "bytereader.h"
 
 class TreeModel;
 
@@ -212,6 +214,12 @@ public:
     UByteArray parsingData(const UModelIndex &index) const;
     bool hasEmptyParsingData(const UModelIndex &index) const;
     void setParsingData(const UModelIndex &index, const UByteArray &pdata);
+    // Copies the parsing data of an item into value, false when it holds less than a whole value
+    template <typename T>
+    bool parsingData(const UModelIndex &index, T &value) const {
+        const UByteArray data = parsingData(index);
+        return ByteReader(data).read(0, value);
+    }
 
     UByteArray alignmentBytes(const UModelIndex &index) const;
     bool hasEmptyAlignmentBytes(const UModelIndex &index) const;

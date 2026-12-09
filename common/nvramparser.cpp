@@ -63,12 +63,9 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
 
     // Obtain required fields from parsing data
     UINT8 emptyByte = 0xFF;
-    if (model->hasEmptyParsingData(index) == false) {
-        UByteArray data = model->parsingData(index);
-        if ((UINT32)data.size() >= sizeof(VOLUME_PARSING_DATA)) {
-            const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-            emptyByte = pdata->emptyByte;
-        }
+    VOLUME_PARSING_DATA pdata;
+    if (model->parsingData(index, pdata)) {
+        emptyByte = pdata.emptyByte;
     }
 
     // End of the last entry added to the tree, Kaitai instances are lazy and can fail after that
@@ -175,8 +172,8 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
                         if ((UINT32)previousEntry->next() + (UINT32)previousEntry->offset() == (UINT32)entry->offset()) { // Previous link is present and valid
                             prevEntryIndex = index.model()->index(i, 0, index);
                             // Make sure that we are linking to a valid entry
-                            NVAR_ENTRY_PARSING_DATA pd = readUnaligned((NVAR_ENTRY_PARSING_DATA*)model->parsingData(prevEntryIndex).constData());
-                            if (!pd.isValid) {
+                            NVAR_ENTRY_PARSING_DATA pd;
+                            if (!model->parsingData(prevEntryIndex, pd) || !pd.isValid) {
                                 prevEntryIndex = UModelIndex();
                             }
                             break;
@@ -346,12 +343,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
 
     // Obtain required fields from parsing data
     UINT8 emptyByte = 0xFF;
-    if (model->hasEmptyParsingData(index) == false) {
-        UByteArray data = model->parsingData(index);
-        if ((UINT32)data.size() >= sizeof(VOLUME_PARSING_DATA)) {
-            const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-            emptyByte = pdata->emptyByte;
-        }
+    VOLUME_PARSING_DATA pdata;
+    if (model->parsingData(index, pdata)) {
+        emptyByte = pdata.emptyByte;
     }
 
     // Get local offset

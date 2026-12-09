@@ -114,13 +114,12 @@ bool FfsParser::onlyFreeSpaceIsCutOff(const UByteArray & volume)
     TreeModel scratchModel;
     FfsParser scratchParser(&scratchModel);
     UModelIndex volumeIndex;
+    VOLUME_PARSING_DATA pdata;
     if (scratchParser.parseVolumeHeader(volume, 0, UModelIndex(), volumeIndex) != U_SUCCESS
-        || scratchModel.hasEmptyParsingData(volumeIndex))
+        || !scratchModel.parsingData(volumeIndex, pdata))
         return false;
 
     // Only FFS volumes can tell free space from data
-    const VOLUME_PARSING_DATA pdata = readUnaligned((const VOLUME_PARSING_DATA*)
-                                                    scratchModel.parsingData(volumeIndex).constData());
     if (pdata.ffsVersion != 2 && pdata.ffsVersion != 3)
         return false;
     return scratchParser.parseVolumeBody(volumeIndex, true) == U_SUCCESS;
@@ -922,10 +921,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     // Obtain required information from parent volume, if it exists
     UINT8 emptyByte = 0xFF;
     UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        emptyByte = pdata->emptyByte;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        emptyByte = pdata.emptyByte;
     }
 
     // Search for the first item
@@ -1009,10 +1007,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 if (cutSize > 0) {
                     msg(usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes of free space",
                                  __FUNCTION__, itemSize + cutSize, cutSize), volumeIndex);
-                    UByteArray volumeParsingData = model->parsingData(volumeIndex);
-                    VOLUME_PARSING_DATA* pdata = (VOLUME_PARSING_DATA*)volumeParsingData.data();
-                    pdata->cutSize = cutSize;
-                    model->setParsingData(volumeIndex, volumeParsingData);
+                    VOLUME_PARSING_DATA pdata;
+                    if (model->parsingData(volumeIndex, pdata)) {
+                        pdata.cutSize = cutSize;
+                        model->setParsingData(volumeIndex, UByteArray((const char*)&pdata, sizeof(pdata)));
+                    }
                 }
                 if (itemSize + cutSize != itemAltSize)
                     msg(usprintf("%s: volume size stored in header %Xh differs from calculated using block map %Xh", __FUNCTION__, itemSize + cutSize, itemAltSize), volumeIndex);
@@ -2032,13 +2031,12 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
     UINT8 ffsVersion = 2;
     UINT32 usedSpace = 0;
     UINT8 revision = 2;
-    if (model->hasEmptyParsingData(index) == false) {
-        UByteArray data = model->parsingData(index);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        emptyByte = pdata->emptyByte;
-        ffsVersion = pdata->ffsVersion;
-        usedSpace = pdata->usedSpace;
-        revision = pdata->revision;
+    VOLUME_PARSING_DATA pdata;
+    if (model->parsingData(index, pdata)) {
+        emptyByte = pdata.emptyByte;
+        ffsVersion = pdata.ffsVersion;
+        usedSpace = pdata.usedSpace;
+        revision = pdata.revision;
     }
 
     // Check for unknown FFS version
@@ -2059,11 +2057,11 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         if (isUniformByte(header, emptyByte)) { // Empty space
             // Check volume usedSpace entry to be valid
             if (usedSpace > 0 && usedSpace == fileOffset + volumeHeaderSize) {
-                if (model->hasEmptyParsingData(index) == false) {
-                    UByteArray data = model->parsingData(index);
-                    VOLUME_PARSING_DATA* pdata = (VOLUME_PARSING_DATA*)data.data();
-                    pdata->hasValidUsedSpace = TRUE;
-                    model->setParsingData(index, data);
+                VOLUME_PARSING_DATA volumeParsingData;
+                if (model->parsingData(index, volumeParsingData)) {
+                    volumeParsingData.hasValidUsedSpace = TRUE;
+                    model->setParsingData(index, UByteArray((const char*)&volumeParsingData,
+                                                            sizeof(volumeParsingData)));
                     model->setText(index, model->text(index) + "UsedSpace ");
                 }
             }
@@ -2279,13 +2277,12 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     UINT32 volumeAlignment = 0xFFFFFFFF;
     UINT8 volumeRevision = 2;
     UModelIndex parentVolumeIndex = model->type(parent) == Types::Volume ? parent : model->findParentOfType(parent, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
-        volumeAlignment = pdata->alignment;
-        volumeRevision = pdata->revision;
-        isWeakAligned = pdata->isWeakAligned;
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, volumeParsingData)) {
+        ffsVersion = volumeParsingData.ffsVersion;
+        volumeAlignment = volumeParsingData.alignment;
+        volumeRevision = volumeParsingData.revision;
+        isWeakAligned = volumeParsingData.isWeakAligned;
     }
 
     // Get file header
@@ -2570,10 +2567,10 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
     // Obtain required information from parent file
     UINT8 emptyByte = 0xFF;
     UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
-    if (parentFileIndex.isValid() && model->hasEmptyParsingData(parentFileIndex) == false) {
-        UByteArray data = model->parsingData(index);
-        const FILE_PARSING_DATA* pdata = (const FILE_PARSING_DATA*)data.constData();
-        emptyByte = pdata->emptyByte;
+    FILE_PARSING_DATA pdata;
+    if (parentFileIndex.isValid() && model->hasEmptyParsingData(parentFileIndex) == false
+        && model->parsingData(index, pdata)) {
+        emptyByte = pdata.emptyByte;
     }
 
     // Check if the whole padding file is empty
@@ -2654,10 +2651,9 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        ffsVersion = pdata.ffsVersion;
     }
 
     // Iterate over sections
@@ -2830,10 +2826,9 @@ USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UI
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        ffsVersion = pdata.ffsVersion;
     }
 
     // Obtain header fields
@@ -2872,10 +2867,9 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        ffsVersion = pdata.ffsVersion;
     }
 
     // Obtain header fields
@@ -2935,10 +2929,9 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        ffsVersion = pdata.ffsVersion;
     }
 
     // Obtain header fields
@@ -3166,10 +3159,9 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        ffsVersion = pdata.ffsVersion;
     }
 
     // Obtain header fields
@@ -3230,10 +3222,9 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        ffsVersion = pdata.ffsVersion;
     }
 
     // Obtain header fields
@@ -3286,10 +3277,9 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
     UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    if (parentVolumeIndex.isValid() && model->hasEmptyParsingData(parentVolumeIndex) == false) {
-        UByteArray data = model->parsingData(parentVolumeIndex);
-        const VOLUME_PARSING_DATA* pdata = (const VOLUME_PARSING_DATA*)data.constData();
-        ffsVersion = pdata->ffsVersion;
+    VOLUME_PARSING_DATA pdata;
+    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
+        ffsVersion = pdata.ffsVersion;
     }
 
     // Obtain header fields
@@ -3379,11 +3369,10 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
     // Obtain required information from parsing data
     UINT8 compressionType = EFI_NOT_COMPRESSED;
     UINT32 uncompressedSize = model->bodySize(index);
-    if (model->hasEmptyParsingData(index) == false) {
-        UByteArray data = model->parsingData(index);
-        const COMPRESSED_SECTION_PARSING_DATA* pdata = (const COMPRESSED_SECTION_PARSING_DATA*)data.constData();
-        compressionType = readUnaligned(pdata).compressionType;
-        uncompressedSize = readUnaligned(pdata).uncompressedSize;
+    COMPRESSED_SECTION_PARSING_DATA sectionParsingData;
+    if (model->parsingData(index, sectionParsingData)) {
+        compressionType = sectionParsingData.compressionType;
+        uncompressedSize = sectionParsingData.uncompressedSize;
     }
 
     // Decompress section
@@ -3458,10 +3447,9 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
 
     // Obtain required information from parsing data
     EFI_GUID guid = { 0, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0 }};
-    if (model->hasEmptyParsingData(index) == false) {
-        UByteArray data = model->parsingData(index);
-        const GUIDED_SECTION_PARSING_DATA* pdata = (const GUIDED_SECTION_PARSING_DATA*)data.constData();
-        guid = readUnaligned(pdata).guid;
+    GUIDED_SECTION_PARSING_DATA sectionParsingData;
+    if (model->parsingData(index, sectionParsingData)) {
+        guid = sectionParsingData.guid;
     }
 
     // Check if section requires processing
@@ -4112,11 +4100,10 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
         UINT32 originalImageBase = 0;
         UINT32 adjustedImageBase = 0;
         UINT8  imageBaseType = EFI_IMAGE_TE_BASE_OTHER;
-        if (model->hasEmptyParsingData(index) == false) {
-            UByteArray data = model->parsingData(index);
-            const TE_IMAGE_SECTION_PARSING_DATA* pdata = (const TE_IMAGE_SECTION_PARSING_DATA*)data.constData();
-            originalImageBase = readUnaligned(pdata).originalImageBase;
-            adjustedImageBase = readUnaligned(pdata).adjustedImageBase;
+        TE_IMAGE_SECTION_PARSING_DATA pdata;
+        if (model->parsingData(index, pdata)) {
+            originalImageBase = pdata.originalImageBase;
+            adjustedImageBase = pdata.adjustedImageBase;
         }
 
         if (originalImageBase != 0 || adjustedImageBase != 0) {
