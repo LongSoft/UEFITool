@@ -1611,6 +1611,12 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
                      volumeHeader.HeaderLength, volumeHeader.HeaderLength));
         return U_INVALID_VOLUME;
     }
+    // The checksum sums the header as 16-bit words, which would leave the last byte of an odd length out
+    if (volumeHeader.HeaderLength % sizeof(UINT16) != 0) {
+        msg(usprintf("%s: input volume header length %04Xh (%hu) is not a multiple of 2", __FUNCTION__,
+                     volumeHeader.HeaderLength, volumeHeader.HeaderLength));
+        return U_INVALID_VOLUME;
+    }
     UByteArray tempHeader = volume.left(volumeHeader.HeaderLength);
     reinterpret_cast<EFI_FIRMWARE_VOLUME_HEADER*>(tempHeader.data())->Checksum = 0;
     UINT16 calculated = calculateChecksum16(reinterpret_cast<const UINT16*>(tempHeader.constData()),
@@ -1733,8 +1739,10 @@ bool FfsParser::intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHea
         return false;
     }
 
-    // Check TotalSize to be greater or equal than DataSize and less than 0x1000000
-    if (ucodeHeader->TotalSize < ucodeHeader->DataSize ||
+    // Check TotalSize to be multiple of 4, as the checksum sums dwords over all of it,
+    // greater or equal than DataSize and less than 0x1000000
+    if (ucodeHeader->TotalSize % 4 != 0 ||
+        ucodeHeader->TotalSize < ucodeHeader->DataSize ||
         ucodeHeader->TotalSize > 0xFFFFFF) {
         return false;
     }
