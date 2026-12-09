@@ -208,6 +208,8 @@ USTATUS FfsBuilder::buildIntelImage(const UModelIndex & index, UByteArray & inte
                 case Subtypes::Reserved2Region:
                 case Subtypes::PttRegion:
                 case Subtypes::OsseRegion:
+                case Subtypes::PaddingRegion:
+                case Subtypes::EseRegion:
                     // Add region as is
                     region = model->header(currentRegion) + model->body(currentRegion);
                     break;

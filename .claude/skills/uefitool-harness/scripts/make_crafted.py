@@ -531,6 +531,21 @@ def intel_descriptor_backup_differs():
     return bytes(b)
 
 
+def intel_descriptor_16k_ese_and_fdv():
+    """A 16 KB descriptor region with an unset hash, an FDV manifest at 800h, a padding region 9 and an ESE
+    region 10 that holds no OSSE, as Meteor Lake images may have."""
+    b = bytearray(b'\xff' * 0x9000)
+    d = bytearray(descriptor({0: (0, 3), 2: (4, 4), 9: (5, 5), 10: (6, 6), 1: (7, 8)}, v2=True))
+    d[0x320:0x340] = bytes(32)
+    d[0x800:0x81C] = struct.pack('<7I', 4, 0xA1, 0x10000, 0, 0x8086, 0x20260101, 0x100)
+    d[0x81C:0x820] = b'$MN2'
+    b[0:0x1000] = d
+    b[0x1000:0x2000] = d
+    b[0x6000:0x7000] = b'\x5a' * 0x1000
+    b[0x7000:0x9000] = volume([], 0x2000)
+    return bytes(b)
+
+
 def intel_descriptor_v2_every_region():
     """A v2 descriptor with every region in blocks 1 to 14 and the PTT region after a zero-filled block, and
     a VSCC table with a known and an unknown flash chip."""
@@ -721,6 +736,7 @@ def main():
         'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base(),
         'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
         'crafted-intel-descriptor-backup-differs.bin': intel_descriptor_backup_differs(),
+        'crafted-intel-descriptor-16k-ese-and-fdv.bin': intel_descriptor_16k_ese_and_fdv(),
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),

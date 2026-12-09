@@ -577,8 +577,6 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
                 if (intelImage.size() > region.offset) {
                     region.data = intelImage.mid(region.offset, region.length);
-                    // TODO: name region 10 after the platform. Intel calls it ESE recovery boot on Meteor Lake,
-                    // and OSSE only from Lunar Lake on, where its contents tell it from the Innovation Engine
                     if (region.type == Subtypes::IeRegion && isOsseRegion(region.data))
                         region.type = Subtypes::OsseRegion;
                     regions.push_back(region);
@@ -604,6 +602,20 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         && descriptorEntrySize > descriptorRegionSize
         && descriptorEntrySize <= regions.front().offset)
         descriptorRegionSize = descriptorEntrySize;
+
+    // The 16 KB layout names regions 9 and 10 padding and ESE recovery boot. Lunar Lake and later keep the OSSE
+    // in region 10 instead, which its contents tell
+    const bool resilientLayout =
+        descriptorVersion == 2 && descriptorRegionSize == FLASH_DESCRIPTOR_RESILIENT_REGION_SIZE;
+    bool osseRegionFound = false;
+    for (size_t i = 0; i < regions.size(); i++) {
+        if (regions[i].type == Subtypes::OsseRegion)
+            osseRegionFound = true;
+        else if (resilientLayout && regions[i].type == Subtypes::DevExp2Region)
+            regions[i].type = Subtypes::PaddingRegion;
+        else if (resilientLayout && regions[i].type == Subtypes::IeRegion)
+            regions[i].type = Subtypes::EseRegion;
+    }
 
     // Check for intersections and paddings between regions
     REGION_INFO region;
@@ -736,6 +748,47 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         }
     }
 
+    // The 16 KB layout hashes the descriptor with SHA-256, over its dwords byte-swapped and with the hash field
+    // set to FFh, and stores the digest byte-reversed. A zero field means the descriptor isn't hashed
+    if (resilientLayout) {
+        UByteArray hashed(FLASH_DESCRIPTOR_SIZE, '\xFF');
+        for (UINT32 i = 0; i < FLASH_DESCRIPTOR_SIZE; i++) {
+            if (i < FLASH_DESCRIPTOR_HASH_OFFSET || i >= FLASH_DESCRIPTOR_HASH_OFFSET + FLASH_DESCRIPTOR_HASH_SIZE)
+                hashed[i ^ 3] = intelImage[i];
+        }
+        UINT8 digest[SHA256_HASH_SIZE];
+        sha256(hashed.constData(), hashed.size(), digest);
+        UByteArray expectedHash(FLASH_DESCRIPTOR_HASH_SIZE, '\x00');
+        for (UINT32 i = 0; i < FLASH_DESCRIPTOR_HASH_SIZE; i++)
+            expectedHash[i] = (char)digest[FLASH_DESCRIPTOR_HASH_SIZE - 1 - i];
+        UByteArray storedHash = intelImage.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
+        if (storedHash == UByteArray(FLASH_DESCRIPTOR_HASH_SIZE, '\x00')) {
+            info += UString("\nDescriptor hash: not set");
+        }
+        else if (storedHash == expectedHash) {
+            info += UString("\nDescriptor hash: ") + UString(storedHash.toHex().constData()) + UString(", valid");
+        }
+        else {
+            info += UString("\nDescriptor hash: ")
+                + UString(storedHash.toHex().constData())
+                + UString(", invalid, should be ")
+                + UString(expectedHash.toHex().constData());
+            msg(usprintf("%s: descriptor hash at %Xh doesn't match the descriptor", __FUNCTION__,
+                         FLASH_DESCRIPTOR_HASH_OFFSET + localOffset),
+                index);
+        }
+
+        // A signed manifest at 800h lets the platform verify the descriptor, when the image enables that
+        UINT32 recoveryPolicy = 0;
+        CPD_MANIFEST_HEADER fdvManifest;
+        if (!reader.read(FLASH_DESCRIPTOR_RECOVERY_POLICY_OFFSET, recoveryPolicy)
+            || !reader.read(FLASH_DESCRIPTOR_FDV_MANIFEST_OFFSET, fdvManifest)) {
+            return U_INVALID_FLASH_DESCRIPTOR;
+        }
+        info += usprintf("\nRecovery policy: %08Xh", recoveryPolicy);
+        info += usprintf("\nFDV manifest: %s", fdvManifest.HeaderId == ME_MANIFEST_HEADER_ID ? "present" : "none");
+    }
+
     // Region access settings
     if (descriptorVersion == 1) {
         FLASH_DESCRIPTOR_MASTER_SECTION masterSection;
@@ -787,6 +840,25 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                          masterSection.EcRead,
                          masterSection.EcWrite);
 
+        // Lunar Lake and later put an OSSE master before the ESE one. Only their OSSE region tells them from
+        // Meteor Lake and Arrow Lake, so one without that region shows the Meteor Lake masters
+        if (resilientLayout) {
+            const UINT32 masterSectionOffset = (UINT32)descriptorMap.MasterBase * 0x10;
+            FLASH_DESCRIPTOR_MASTER_V2 master6;
+            FLASH_DESCRIPTOR_MASTER_V2 master7;
+            if (!reader.read(masterSectionOffset + FLASH_DESCRIPTOR_MASTER_6_INDEX * sizeof(UINT32), master6)
+                || !reader.read(masterSectionOffset + FLASH_DESCRIPTOR_MASTER_7_INDEX * sizeof(UINT32), master7)) {
+                return U_INVALID_FLASH_DESCRIPTOR;
+            }
+            if (osseRegionFound) {
+                info += usprintf("\nOSSE: %03Xh %03Xh", master6.Read, master6.Write);
+                info += usprintf("\nESE:  %03Xh %03Xh", master7.Read, master7.Write);
+            }
+            else {
+                info += usprintf("\nESE:  %03Xh %03Xh", master6.Read, master6.Write);
+            }
+        }
+
         // BIOS access table
         info  += UString("\nBIOS access table:")
         + UString("\n      Read  Write")
@@ -806,6 +878,11 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         info += usprintf("\nEC    %s  %s",
                          masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
                          masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
+        if (resilientLayout) {
+            info += usprintf("\n%-4s  %s  %s", osseRegionFound ? "OSSE" : "ESE",
+                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ",
+                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ");
+        }
 
         // Prepend descriptor version if present. Some Coffee Lake and later descriptors leave the field zero,
         // which is no version either
@@ -887,6 +964,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             case Subtypes::Reserved1Region:
             case Subtypes::Reserved2Region:
             case Subtypes::PttRegion:
+            case Subtypes::PaddingRegion:
+            case Subtypes::EseRegion:
                 result = parseGenericRegion(region.type, region.data, region.offset, index, regionIndex);
                 break;
             case Subtypes::ZeroPadding:
