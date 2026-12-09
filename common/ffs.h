@@ -85,6 +85,10 @@ typedef struct APTIO_CAPSULE_HEADER_ {
 // AMI Aptio signed extended capsule GUID
 extern const UByteArray APTIO_SIGNED_CAPSULE_GUID; // 4A3CA68B-7723-48FB-803D-578CC1FEC44D
 
+// AMI firmware key file: a raw section with the big-endian RSA-2048 modulus of the key the firmware trusts to
+// sign capsules, whose exponent is 65537
+extern const UByteArray AMI_FW_KEY_FILE_GUID; // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
+
 // AMI Aptio unsigned extended capsule GUID
 extern const UByteArray APTIO_UNSIGNED_CAPSULE_GUID; // 14EEBB90-890A-43DB-AED1-5D3C4588A418
 

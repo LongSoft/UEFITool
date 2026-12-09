@@ -30,6 +30,7 @@
 #include "parsingdata.h"
 #include "types.h"
 #include "utility.h"
+#include "keydatabase.h"
 
 #include "nvramparser.h"
 #include "meparser.h"
@@ -235,6 +236,34 @@ USTATUS FfsParser::parseGenericImage(const UByteArray & buffer, const UINT32 loc
     return parseRawArea(index);
 }
 
+// UEFI RSA2048/SHA256 certificates and AMI key files keep a 256-byte big-endian modulus and no exponent, which
+// is 65537. The parsers only compare such keys with the leaked ones: anyone can sign firmware with a leaked key
+static UByteArray rsa2048PublicKeyPem(const UINT8* modulus)
+{
+    const std::string bigEndian(reinterpret_cast<const char*>(modulus), 256);
+    return rsaPublicKeyPem(std::string(bigEndian.rbegin(), bigEndian.rend()), 65537);
+}
+
+// A CSE manifest header ends with its RSA key and signature: the little-endian modulus, a 32-bit exponent and
+// the signature. The modulus size comes from the image, so keys longer than 4096 bits aren't built
+static UByteArray cpdManifestPublicKeyPem(const UByteArray & manifest)
+{
+    const ByteReader reader(manifest);
+    CPD_MANIFEST_HEADER header;
+    if (!reader.read(0, header) || header.HeaderId != ME_MANIFEST_HEADER_ID || header.ExponentSize != 1)
+        return UByteArray();
+    const UINT64 modulusSize = (UINT64)header.ModulusSize * sizeof(UINT32);
+    const UINT64 keyEnd = sizeof(CPD_MANIFEST_HEADER) + 2 * modulusSize + sizeof(UINT32);
+    UINT32 exponent = 0;
+    if (modulusSize == 0
+        || modulusSize > 512
+        || keyEnd > (UINT64)header.HeaderLength * sizeof(UINT32)
+        || !reader.read(sizeof(CPD_MANIFEST_HEADER) + modulusSize, exponent))
+        return UByteArray();
+    return rsaPublicKeyPem(std::string(manifest.constData() + sizeof(CPD_MANIFEST_HEADER), (size_t)modulusSize),
+                           exponent);
+}
+
 USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index)
 {
     // Check buffer size to be more than or equal to size of EFI_CAPSULE_HEADER
@@ -370,12 +399,45 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
                  capsuleHeader.CapsuleHeader.CapsuleImageSize - capsuleHeaderSize,
                  capsuleHeader.CapsuleHeader.Flags);
 
+        // A UEFI RSA2048/SHA256 certificate follows the header: the key that signs the capsule, then the root key
+        // that signs that key, which the firmware trusts. Images that trust the signing key leave the root zero
+        UString leakedSigningKey, leakedRootKey;
+        const ByteReader headerReader(header);
+        WIN_CERTIFICATE_UEFI_GUID certificate;
+        EFI_CERT_BLOCK_RSA2048_SHA256 signingKey, rootKey;
+        const UINT32 signingKeyOffset = sizeof(APTIO_CAPSULE_HEADER) + sizeof(WIN_CERTIFICATE_UEFI_GUID);
+        if (signedCapsule
+            && headerReader.read(sizeof(APTIO_CAPSULE_HEADER), certificate)
+            && UByteArray(reinterpret_cast<const char*>(&certificate.CertType), sizeof(EFI_GUID))
+                == EFI_CERT_TYPE_RSA2048_SHA256_GUID
+            && headerReader.read(signingKeyOffset, signingKey)) {
+            leakedSigningKey = leakedKeyLookup(rsa2048PublicKeyPem(signingKey.PublicKey));
+            if (headerReader.read(signingKeyOffset + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256), rootKey))
+                leakedRootKey = leakedKeyLookup(rsa2048PublicKeyPem(rootKey.PublicKey));
+        }
+        if (!leakedSigningKey.isEmpty())
+            info += UString("\nSigning key is leaked: ") + leakedSigningKey;
+        if (!leakedRootKey.isEmpty())
+            info += UString("\nRoot key is leaked: ") + leakedRootKey;
+
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule, name, UString(), info, header, body, UByteArray(), Fixed, parent);
 
         // Show message about possible Aptio signature break
         if (signedCapsule) {
             msg(usprintf("%s: Aptio capsule signature may become invalid after image modifications", __FUNCTION__), index);
+        }
+        if (!leakedSigningKey.isEmpty()) {
+            msg(usprintf("%s: Aptio capsule is signed with a leaked key (", __FUNCTION__)
+                    + leakedSigningKey
+                    + UString("), anyone can sign a modified one"),
+                index);
+        }
+        if (!leakedRootKey.isEmpty()) {
+            msg(usprintf("%s: Aptio capsule root key is leaked (", __FUNCTION__)
+                    + leakedRootKey
+                    + UString("), anyone can sign capsules for firmware that trusts it"),
+                index);
         }
     }
 
@@ -3259,6 +3321,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     bool msgUnknownCertType = false;
     bool msgUnknownCertSubtype = false;
     bool msgProcessingRequiredAttributeOnUnknownGuidedSection = false;
+    UString leakedKey;
     bool msgInvalidCompressedSize = false;
     if (baGuid == EFI_GUIDED_SECTION_CRC32) {
         if ((attributes & EFI_GUIDED_SECTION_AUTH_STATUS_VALID) == 0) { // Check that AuthStatusValid attribute is set on compressed GUIDed sections
@@ -3339,6 +3402,10 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         dataOffset = certificateEnd;
         additionalInfo += UString("\nCertificate type: RSA2048/SHA256");
         msgSignedSectionFound = true;
+
+        EFI_CERT_BLOCK_RSA2048_SHA256 certificate;
+        if (reader.read(headerSize, certificate))
+            leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(certificate.PublicKey));
     }
     else if (baGuid == EFI_FIRMWARE_CONTENTS_SIGNED_GUID) {
         if ((attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == 0) { // Check that ProcessingRequired attribute is set on signed GUIDed sections
@@ -3372,6 +3439,11 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
 
             if (certTypeGuid == EFI_CERT_TYPE_RSA2048_SHA256_GUID) {
                 additionalInfo += UString("\nCertificate subtype: RSA2048/SHA256");
+
+                EFI_CERT_BLOCK_RSA2048_SHA256 certificate;
+                if (certLength >= sizeof(WIN_CERTIFICATE_UEFI_GUID) + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256)
+                    && reader.read(headerSize + sizeof(WIN_CERTIFICATE_UEFI_GUID), certificate))
+                    leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(certificate.PublicKey));
             }
             else {
                 additionalInfo += UString("\nCertificate subtype: unknown, GUID ")
@@ -3389,6 +3461,8 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     else if ((attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == EFI_GUIDED_SECTION_PROCESSING_REQUIRED) {
         msgProcessingRequiredAttributeOnUnknownGuidedSection = true;
     }
+    if (!leakedKey.isEmpty())
+        additionalInfo += UString("\nSigning key is leaked: ") + leakedKey;
 
     UByteArray header = section.left(dataOffset);
     UByteArray body = section.mid(dataOffset);
@@ -3416,6 +3490,12 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         // Show messages
         if (msgSignedSectionFound)
             msg(usprintf("%s: GUIDed section signature may become invalid after modification", __FUNCTION__), index);
+        if (!leakedKey.isEmpty()) {
+            msg(usprintf("%s: GUIDed section is signed with a leaked key (", __FUNCTION__)
+                    + leakedKey
+                    + UString("), anyone can sign a modified one"),
+                index);
+        }
         if (msgNoAuthStatusAttribute)
             msg(usprintf("%s: CRC32 GUIDed section without AuthStatusValid attribute", __FUNCTION__), index);
         if (msgNoProcessingRequiredAttributeCompressed)
@@ -4037,6 +4117,23 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
 
     // Get parent file parsing data
     UByteArray parentFileGuid(model->header(parentFile).constData(), sizeof(EFI_GUID));
+
+    // The firmware accepts capsules signed with the key in an AMI key file, or with keys it signs. The section is
+    // then parsed as before, as nothing else is known about it
+    if (parentFileGuid == AMI_FW_KEY_FILE_GUID) {
+        const UByteArray key = model->body(index);
+        const UString leakedKey = key.size() == 256
+            ? leakedKeyLookup(rsa2048PublicKeyPem(reinterpret_cast<const UINT8*>(key.constData())))
+            : UString();
+        if (!leakedKey.isEmpty()) {
+            model->addInfo(index, UString("\nKey is leaked: ") + leakedKey);
+            msg(usprintf("%s: AMI firmware key is leaked (", __FUNCTION__)
+                    + leakedKey
+                    + UString("), anyone can sign capsules this firmware accepts"),
+                index);
+        }
+    }
+
     if (parentFileGuid == EFI_PEI_APRIORI_FILE_GUID) { // PEI apriori file
         // Set parent file text
         model->setText(parentFile, UString("PEI apriori file"));
@@ -6011,9 +6108,18 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                                         manifestHeader.SecurityVersion,
                                         modulusSize, modulusSize,
                                         exponentSize, exponentSize);
+                        const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(header));
+                        if (!leakedKey.isEmpty())
+                            info += UString("\nSigning key is leaked: ") + leakedKey;
 
                         // Add tree item
                         UModelIndex partitionIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name, UString(), info, header, body, UByteArray(), Fixed, parent);
+                        if (!leakedKey.isEmpty()) {
+                            msg(usprintf("%s: CPD manifest is signed with a leaked key (", __FUNCTION__)
+                                    + leakedKey
+                                    + UString("), anyone can sign a modified one"),
+                                partitionIndex);
+                        }
 
                         // Parse data as extensions area
                         // Add the header size as a local offset
@@ -6061,7 +6167,18 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 sha256(partition.constData(), partition.size(), hash.data());
                 info += UString("\nHash: ") + UString(hash.toHex().constData());
 
+                // Key files, such as oem.key, are a manifest with a key manifest extension
+                const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(partition));
+                if (!leakedKey.isEmpty())
+                    info += UString("\nSigning key is leaked: ") + leakedKey;
+
                 UModelIndex codeIndex = model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition, Subtypes::CodeCpdPartition, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, parent);
+                if (!leakedKey.isEmpty()) {
+                    msg(usprintf("%s: CPD manifest is signed with a leaked key (", __FUNCTION__)
+                            + leakedKey
+                            + UString("), anyone can sign a modified one"),
+                        codeIndex);
+                }
 
                 // Some modules, like the oem.key of a Bring Up partition, are a CPD of their own with its manifest
                 UINT32 codeSignature = 0;
