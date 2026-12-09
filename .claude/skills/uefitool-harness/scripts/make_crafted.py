@@ -518,13 +518,10 @@ def km_v1(sig_scheme):
             + struct.pack('<HBHH', sig_scheme, 0x10, 2048, 0x0B) + b'\x22' * 256)
 
 
-def boot_guard_acm_lists_and_ecdsa_km():
-    """A 64 KB volume at the top of 4 GB with a FIT pointing to an ACM whose information table names a chipset
-    ID list running past the module, and to a key manifest signed with ECDSA, which the RSA signature check
-    doesn't handle. The lists are read from untrusted counts, and a failed read must only be reported."""
+def fit_volume(items):
+    """A 64 KB volume at the top of 4 GB with a file for each (FIT type, data) item, and a FIT pointing to them."""
     size = 0x10000
     base = 0x100000000 - size
-    items = [(0x02, acm_v0_with_info_table(0x10000)), (0x0B, km_v1(0x18))]
     files, entries, offset = [], [], 0x48
     for i, (fit_type, data) in enumerate(items):
         f = ffs_file('44444444-0000-0000-0000-00000000001%u' % i, 0x01, data)
@@ -541,6 +538,35 @@ def boot_guard_acm_lists_and_ecdsa_km():
     pad_size = size - 0x48 - len(files) - len(vtf) - 24
     pad = ffs_file('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 0xF0, b'\xff' * pad_size)
     return volume([], size)[:0x48] + files + pad + vtf
+
+
+def boot_guard_acm_lists_and_ecdsa_km():
+    """A FIT pointing to an ACM whose information table names a chipset ID list running past the module, and
+    to a key manifest signed with ECDSA, which the RSA signature check doesn't handle. The lists are read from
+    untrusted counts, and a failed read must only be reported."""
+    return fit_volume([(0x02, acm_v0_with_info_table(0x10000)), (0x0B, km_v1(0x18))])
+
+
+def key_signature_ecc(bits, scheme, hash_alg, qx, qy, r, s):
+    """The key and signature of a Boot Guard 2 manifest with an ECC key, as Intel's tables lay them out: the
+    coordinates Qx and Qy where an RSA key has its exponent and modulus, and the signature as R and S."""
+    assert len(qx) == len(qy) == len(r) == len(s) == bits // 8
+    return (struct.pack('<BHBH', 0x10, 0x23, 0x10, bits) + qx + qy
+            + struct.pack('<HBHH', scheme, 0x10, bits, hash_alg) + r + s)
+
+
+def boot_guard_ecc_manifests():
+    """A FIT pointing to an ACM, to a key manifest with an ECDSA P-256 key, and to a boot policy with an SM2 key
+    whose SM3 hash the key manifest holds. The manifest parsers read every key as RSA, so the fields after an
+    ECC key came from the wrong bytes. Nothing checks ECDSA and SM2 signatures yet, so R and S are filler."""
+    bpm_qx, bpm_qy = bytes(range(1, 33)), bytes(range(33, 65))
+    bpm = (b'__ACBP__' + struct.pack('<BBHHBBBBH', 0x21, 0x20, 0x14, 0x20, 1, 0, 0, 0, 0)
+           + b'__PMSG__' + struct.pack('<BBH', 0x20, 0, 0)
+           + key_signature_ecc(256, 0x1B, 0x12, bpm_qx, bpm_qy, b'\x33' * 32, b'\x44' * 32))
+    km = (b'__KEYM__' + struct.pack('<BBHH3sBBBHH', 0x21, 0, 0, 0x44, bytes(3), 0x10, 0, 1, 0x0B, 1)
+          + struct.pack('<QHH', 1, 0x12, 32) + hashlib.new('sm3', bpm_qx + bpm_qy).digest()
+          + key_signature_ecc(256, 0x18, 0x0B, b'\x55' * 32, b'\x66' * 32, b'\x77' * 32, b'\x88' * 32))
+    return fit_volume([(0x02, acm_v0_with_info_table(1)), (0x0B, km), (0x0C, bpm)])
 
 
 def insyde_range_hash_mismatch(corpus):
@@ -577,6 +603,7 @@ def main():
         'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
+        'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),
         'crafted-insyde-range-hash-mismatch.bin': insyde_range_hash_mismatch(corpus),
     }
     images.update(capsules())
