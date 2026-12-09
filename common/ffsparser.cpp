@@ -144,6 +144,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     ibbDigests.clear();
     lastVtf = UModelIndex();
+    x86SecCoreFound = false;
     dxeCore = UModelIndex();
 
     // Parse input buffer
@@ -152,7 +153,9 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         if (lastVtf.isValid()) {
             result = performSecondPass(root);
         }
-        else {
+        // Only x86 firmware starts from a Volume Top File, and an image without a SEC core isn't a whole
+        // firmware image, so a missing VTF is a problem only next to x86 code in a SEC core
+        else if (x86SecCoreFound) {
             msg(usprintf("%s: not a single Volume Top File is found, the image may be corrupted", __FUNCTION__));
         }
     }
@@ -3967,6 +3970,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
+    noteSecCoreMachine(index, imageFileHeader.Machine);
 
     info += usprintf("\nDOS signature: %04Xh\nPE signature: %08Xh",
                      dosHeader.e_magic,
@@ -4026,6 +4030,20 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
 }
 
 
+// The file an image section belongs to says whether it is SEC code, and only x86 SEC code needs a VTF
+void FfsParser::noteSecCoreMachine(const UModelIndex & index, const UINT16 machine)
+{
+    if (machine != EFI_IMAGE_FILE_MACHINE_I386 && machine != EFI_IMAGE_FILE_MACHINE_AMD64)
+        return;
+    for (UModelIndex parent = index.parent(); parent.isValid(); parent = parent.parent()) {
+        if (model->type(parent) == Types::File) {
+            if (model->subtype(parent) == EFI_FV_FILETYPE_SECURITY_CORE)
+                x86SecCoreFound = true;
+            return;
+        }
+    }
+}
+
 USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool probe)
 {
     // Check sanity
@@ -4050,6 +4068,7 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
         msg(usprintf("%s: TE image with invalid TE signature", __FUNCTION__), index);
     }
     else {
+        noteSecCoreMachine(index, teHeader.Machine);
         info += usprintf("\nSignature: %04Xh", teHeader.Signature) +
         UString("\nMachine type: ") + machineTypeToUString(teHeader.Machine) +
         usprintf("\nNumber of sections: %u\nSubsystem: %02Xh\nStripped size: %Xh (%u)\n"
