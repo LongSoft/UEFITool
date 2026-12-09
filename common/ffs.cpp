@@ -453,8 +453,15 @@ UString bpdtEntryTypeToUString(const UINT16 type)
     return usprintf("Unknown %04Xh", type);
 }
 
-UString cpdExtensionTypeToUstring(const UINT32 type)
+// An empty name means the type is unknown
+UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadata)
 {
+    if (type == CPD_EXT_TYPE_IV_METADATA) {
+        return inMetadata ? UString("IV Metadata") : UString("Key Revocation");
+    }
+    if (type == CPD_EXT_TYPE_IPL_METADATA) {
+        return inMetadata ? UString("IPL Metadata") : UString("Sub-binary Info");
+    }
     switch (type) {
         case CPD_EXT_TYPE_SYSTEM_INFO:               return UString("System Info");
         case CPD_EXT_TYPE_INIT_SCRIPT:               return UString("Init Script");
@@ -483,11 +490,17 @@ UString cpdExtensionTypeToUstring(const UINT32 type)
         case CPD_EXT_TYPE_IOM_METADATA:              return UString("IOM Metadata");
         case CPD_EXT_TYPE_MGP_METADATA:              return UString("MGP Metadata");
         case CPD_EXT_TYPE_TBT_METADATA:              return UString("TBT Metadata");
+        case CPD_EXT_TYPE_RID_METADATA:              return UString("RID Metadata");
         case CPD_EXT_TYPE_GMF_CERTIFICATE:           return UString("Golden Measurement File Certificate");
         case CPD_EXT_TYPE_GMF_BODY:                  return UString("Golden Measurement File Body");
         case CPD_EXT_TYPE_KEY_MANIFEST_EXT:          return UString("Extended Key Manifest");
         case CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT:   return UString("Extended Signed Package Info");
+        case CPD_EXT_TYPE_PID_BINDING:               return UString("PID Binding");
+        case CPD_EXT_TYPE_TARGET_PLATFORM_LIST:      return UString("Target Platform List");
+        case CPD_EXT_TYPE_PARTITION_ENCRYPTION:      return UString("Partition Encryption Info");
+        case CPD_EXT_TYPE_ENCRYPTION_KEYS_LIST:      return UString("Encryption Keys List");
         case CPD_EXT_TYPE_SPS_PLATFORM_ID:           return UString("SPS Platform ID");
+        case CPD_EXT_TYPE_SE_SVN:                    return UString("SE SVN");
     }
-    return usprintf("Unknown %08Xh", type);
+    return UString();
 }

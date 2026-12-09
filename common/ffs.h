@@ -27,7 +27,7 @@ extern bool ustringToGuid(const UString& str, EFI_GUID& guid);
 extern UString fileTypeToUString(const UINT8 type);
 extern UString sectionTypeToUString(const UINT8 type);
 extern UString bpdtEntryTypeToUString(const UINT16 type);
-extern UString cpdExtensionTypeToUstring(const UINT32 type);
+extern UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadata);
 //*****************************************************************************
 // EFI Capsule
 //*****************************************************************************
@@ -763,11 +763,21 @@ typedef struct CPD_EXTENTION_HEADER_ {
 #define CPD_EXT_TYPE_IOM_METADATA            24
 #define CPD_EXT_TYPE_MGP_METADATA            25
 #define CPD_EXT_TYPE_TBT_METADATA            26
+#define CPD_EXT_TYPE_IV_METADATA             27 // In a metadata partition
+#define CPD_EXT_TYPE_KEY_REVOCATION          27 // In a manifest
+#define CPD_EXT_TYPE_IPL_METADATA            28 // In a metadata partition
+#define CPD_EXT_TYPE_SUB_BINARY_INFO         28 // In a manifest
+#define CPD_EXT_TYPE_RID_METADATA            29
 #define CPD_EXT_TYPE_GMF_CERTIFICATE         30
 #define CPD_EXT_TYPE_GMF_BODY                31
 #define CPD_EXT_TYPE_KEY_MANIFEST_EXT        34
 #define CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT 35
+#define CPD_EXT_TYPE_PID_BINDING             36
+#define CPD_EXT_TYPE_TARGET_PLATFORM_LIST    39
+#define CPD_EXT_TYPE_PARTITION_ENCRYPTION    40
+#define CPD_EXT_TYPE_ENCRYPTION_KEYS_LIST    42
 #define CPD_EXT_TYPE_SPS_PLATFORM_ID         50
+#define CPD_EXT_TYPE_SE_SVN                  51
 
 typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_MODULE_ {
     UINT8  Name[12];

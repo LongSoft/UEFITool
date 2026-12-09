@@ -671,7 +671,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
     // Intel image
     UString name("Intel image");
-    // Counts are zero-based in storage. Skylake and later reserve the region count and keep it zero
+    // Counts are zero-based in storage. Skylake and later reserve the region count, Intel's tools write zero
     UString info = usprintf("Flash chips: %u", descriptorMap.NumberOfFlashChips + 1);
     if (descriptorVersion == 1)
         info += usprintf("\nRegions: %u", descriptorMap.NumberOfRegions + 1);
@@ -715,7 +715,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         info = UString("Signature at 0h, ICH8 to ICH10 layout");
     }
     else {
-        // From Skylake on these 16 bytes are the EC region pointer
+        // Intel's tools call these 16 bytes the EC region pointer from Skylake on
         info = descriptorVersion == 1 ? UString("ReservedVector:") : UString("EC region pointer:");
         info += usprintf("\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
                          "%02X %02X %02X %02X %02X %02X %02X %02X",
@@ -749,7 +749,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // The 16 KB layout hashes the descriptor with SHA-256, over its dwords byte-swapped and with the hash field
-    // set to FFh, and stores the digest byte-reversed. A zero field means the descriptor isn't hashed
+    // set to FFh, and stores the digest byte-reversed. Intel's tools leave the field zero when they don't hash
     if (resilientLayout) {
         UByteArray hashed(FLASH_DESCRIPTOR_SIZE, '\xFF');
         for (UINT32 i = 0; i < FLASH_DESCRIPTOR_SIZE; i++) {
@@ -931,7 +931,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     UModelIndex regionIndex = model->addItem(0, Types::Region, Subtypes::DescriptorRegion, name, UString(), info, UByteArray(), body, UByteArray(), Fixed, index);
 
     // The 16 KB layout splits the region into the descriptor, its backup copy, a second backup slot and spare
-    // space, 4 KB each
+    // space, 4 KB each, as Intel's tools name them
     if (resilientLayout) {
         const UINT8 partSubtypes[] = { Subtypes::MainFlashDescriptor, Subtypes::BackupFlashDescriptor,
                                        Subtypes::BackupFlashDescriptor, Subtypes::SpareFlashDescriptor };
@@ -6060,6 +6060,8 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
         return U_INVALID_PARAMETER;
     }
 
+    // Two types mean one thing in a metadata partition and another in a manifest
+    const bool inMetadata = model->subtype(index) == Subtypes::MetadataCpdPartition;
     UByteArray body = model->body(index);
     const ByteReader reader(body);
     UINT32 offset = 0;
@@ -6069,7 +6071,11 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
         if (extHeader.Length > 0 && bodySize - offset >= extHeader.Length) {
             UByteArray partition = body.mid(offset, extHeader.Length);
 
-            UString name = cpdExtensionTypeToUstring(extHeader.Type);
+            UString name = cpdExtensionTypeToUstring(extHeader.Type, inMetadata);
+            const bool known = !name.isEmpty();
+            if (!known) {
+                name = usprintf("Unknown %08Xh", extHeader.Type);
+            }
             UString info = usprintf("Type: %Xh", extHeader.Type);
 
             // Parse Signed Package Info a bit further
@@ -6179,13 +6185,7 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 extIndex = model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info, UByteArray(), partition, UByteArray(), Fixed, index);
             }
 
-            // There needs to be a more generic way to do it, but it is fine for now
-            if (extHeader.Type > CPD_EXT_TYPE_TBT_METADATA
-                && extHeader.Type != CPD_EXT_TYPE_GMF_CERTIFICATE
-                && extHeader.Type != CPD_EXT_TYPE_GMF_BODY
-                && extHeader.Type != CPD_EXT_TYPE_KEY_MANIFEST_EXT
-                && extHeader.Type != CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT
-                && extHeader.Type != CPD_EXT_TYPE_SPS_PLATFORM_ID) {
+            if (!known) {
                 msg(usprintf("%s: CPD extension of unknown type %Xh found", __FUNCTION__, extHeader.Type),
                     extIndex);
             }
