@@ -467,7 +467,7 @@ void QHexView::copyFormat(const QHexCopyFormat& cf) const {
                            : m_hexdocument->read(m_hexcursor->offset(), 1);
 
     const bool IS_LONG =
-        cf.line_break && (bytes.length() > m_options.line_length);
+        cf.line_break && (static_cast<quint64>(bytes.length()) > m_options.line_length);
     const QString INDENT_CHAR = cf.use_tabs ? "\t" : " ";
 
     QString indentstr;
@@ -708,7 +708,6 @@ void QHexView::ensureVisible() {
 
     QHexPosition pos = m_hexcursor->position();
     int vlines = this->visibleLines();
-    int vscroll = this->verticalScrollBar()->value();
 
     // Calculate target scroll position to center the cursor
     qint64 tgtscroll = pos.line - (vlines / 2);
@@ -716,7 +715,7 @@ void QHexView::ensureVisible() {
     // Ensure we don't scroll past the beginning or end
     if(tgtscroll < 0)
         tgtscroll = 0;
-    else if(tgtscroll > this->lines() - vlines)
+    else if(static_cast<quint64>(tgtscroll) > this->lines() - vlines)
         tgtscroll = this->lines() - vlines;
 
     // Line is outside of visible range
