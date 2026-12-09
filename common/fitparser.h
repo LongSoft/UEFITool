@@ -47,6 +47,9 @@ public:
     // Obtain security info
     UString getSecurityInfo() const { return securityInfo; }
 
+    // The Boot Guard public keys as PEM texts, each with its kind: ACM, Key Manifest or Boot Policy
+    std::vector<std::pair<UString, UByteArray>> getPublicKeys() const { return publicKeys; }
+
     // FIT parsing
     USTATUS parseFit(const UModelIndex & index);
 
@@ -64,6 +67,7 @@ private:
     UByteArray bgBpHashSha384;
     UByteArray bgBpHashSm3;
     UString securityInfo;
+    std::vector<std::pair<UString, UByteArray>> publicKeys;
 
     void msg(const UString message, const UModelIndex index = UModelIndex()) {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
@@ -81,6 +85,7 @@ private:
                             const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
                             const std::string & s, UString & info, UByteArray & keyHashSha256,
                             UByteArray & keyHashSha384, UByteArray & keyHashSm3);
+    void addPublicKey(const UString & kind, const UByteArray & pem);
 };
 #else // U_ENABLE_FIT_PARSING_SUPPORT
 class FitParser
@@ -100,6 +105,12 @@ public:
 
     // Obtain security info
     UString getSecurityInfo() const { return UString(); }
+
+    // The Boot Guard public keys as PEM texts, each with its kind: ACM, Key Manifest or Boot Policy
+    std::vector<std::pair<UString, UByteArray>> getPublicKeys() const
+    {
+        return std::vector<std::pair<UString, UByteArray>>();
+    }
 
     // FIT parsing
     USTATUS parseFit(const UModelIndex & index) { U_UNUSED_PARAMETER(index); return U_SUCCESS; }

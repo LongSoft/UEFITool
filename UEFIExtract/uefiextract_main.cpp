@@ -42,6 +42,8 @@ void print_usage()
         << "       UEFIExtract imagefile dump   - only generate dump, no report or GUID database needed." << std::endl
         << "       UEFIExtract imagefile report - only generate report, no dump or GUID database needed." << std::endl
         << "       UEFIExtract imagefile guids  - only generate GUID database, no dump or report needed." << std::endl
+        << "         Dumping the tree also saves its Boot Guard public keys into the .dump folder as PEM files."
+        << std::endl
         << "       UEFIExtract imagefile GUID_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ] -" << std::endl
         << "         Dump only FFS file(s) with specific GUID(s), without report or GUID database." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
@@ -58,6 +60,15 @@ static int fail(const USTATUS status, const UString & message)
 {
     std::cerr << "UEFIExtract: " << message.toLocal8Bit() << std::endl;
     return (int)status;
+}
+
+// Dumps the tree, then the Boot Guard public keys into the same folder
+static int dumpTree(FfsDumper & dumper, const FfsParser & parser, const UModelIndex & root, const UString & path,
+                    const FfsDumper::DumpMode mode)
+{
+    if (dumper.dump(root, path, mode) != U_SUCCESS)
+        return 1;
+    return dumper.dumpPublicKeys(parser.getPublicKeys(), path) != U_SUCCESS;
 }
 
 static USTATUS writeReport(const UString & path, const std::vector<UString> & report)
@@ -120,7 +131,7 @@ int main(int argc, char *argv[])
 
     // Dump only leaf elements, no report or GUID database
     if (argc == 3 && !std::strcmp(argv[2], "dump")) {
-        return (ffsDumper.dump(model.index(0, 0), path + UString(".dump")) != U_SUCCESS);
+        return dumpTree(ffsDumper, ffsParser, model.index(0, 0), path + UString(".dump"), FfsDumper::DUMP_CURRENT);
     }
     // Dump named GUIDs found in the image, no dump or report
     else if (argc == 3 && !std::strcmp(argv[2], "guids")) {
@@ -157,10 +168,11 @@ int main(int argc, char *argv[])
 
         // Dump all non-leaf elements, with report and GUID database, default
         if (argc == 2) {
-            return (ffsDumper.dump(model.index(0, 0), path + UString(".dump")) != U_SUCCESS);
+            return dumpTree(ffsDumper, ffsParser, model.index(0, 0), path + UString(".dump"),
+                            FfsDumper::DUMP_CURRENT);
         }
         else if (argc == 3 && !std::strcmp(argv[2], "all")) { // Dump every element with report and GUID database
-            return (ffsDumper.dump(model.index(0, 0), path + UString(".dump"), FfsDumper::DUMP_ALL) != U_SUCCESS);
+            return dumpTree(ffsDumper, ffsParser, model.index(0, 0), path + UString(".dump"), FfsDumper::DUMP_ALL);
         }
     }
     // Dump specific files, without report or GUID database

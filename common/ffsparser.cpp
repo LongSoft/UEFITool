@@ -88,6 +88,11 @@ UString FfsParser::getSecurityInfo() const {
     return securityInfo + fitParser->getSecurityInfo();
 }
 
+std::vector<std::pair<UString, UByteArray>> FfsParser::getPublicKeys() const
+{
+    return fitParser->getPublicKeys();
+}
+
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64

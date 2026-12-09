@@ -465,15 +465,13 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         }
 
         // Add RsaPublicKey
-        if (header->_is_null_rsa_exponent() == false) {
-            acmInfo += usprintf("ACM RSA Public Key Exponent: %Xh\n", header->rsa_exponent());
-        }
-        else {
-            acmInfo += usprintf("ACM RSA Public Key Exponent: %Xh\n", INTEL_ACM_HARDCODED_RSA_EXPONENT);
-        }
+        const UINT32 exponent =
+            header->_is_null_rsa_exponent() ? INTEL_ACM_HARDCODED_RSA_EXPONENT : header->rsa_exponent();
+        acmInfo += usprintf("ACM RSA Public Key Exponent: %Xh\n", exponent);
         acmInfo += usprintf("ACM RSA Public Key:");
         acmInfo += hexBytes(header->rsa_public_key(), true);
         acmInfo += "\n";
+        addPublicKey("ACM", rsaPublicKeyPem(header->rsa_public_key(), exponent));
 
         // Add RsaSignature
         acmInfo += UString("ACM RSA Signature:");
@@ -570,6 +568,9 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += usprintf("Key Manifest Public Key:");
         kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
         kmInfo += "\n";
+        addPublicKey(
+            "Key Manifest",
+            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()));
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
@@ -714,6 +715,9 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += usprintf("Key Manifest Public Key:");
         kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
         kmInfo += "\n";
+        addPublicKey(
+            "Key Manifest",
+            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()));
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
@@ -771,6 +775,19 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
     }
 }
 
+// Keeps the first key of each kind: images have one ACM and one manifest of each kind, while a crafted FIT can
+// point thousands of entries at them
+void FitParser::addPublicKey(const UString & kind, const UByteArray & pem)
+{
+    if (pem.isEmpty())
+        return;
+    for (size_t i = 0; i < publicKeys.size(); i++) {
+        if (publicKeys[i].first == kind)
+            return;
+    }
+    publicKeys.push_back(std::pair<UString, UByteArray>(kind, pem));
+}
+
 // Intel's ECC keys are the coordinates Qx and Qy, which the key hashes in the KM and in the fuses cover as stored,
 // with SM3 on servers. ECDSA and SM2 signatures aren't checked: no image signed with one has turned up to test
 // the check against, and a wrong guess at their layout would call valid images unbootable
@@ -781,6 +798,7 @@ void FitParser::addEccKeySignature(const UString & manifest, const std::string &
 {
     info += manifest + UString(" Public Key Qx:") + hexBytes(qx, true) + "\n";
     info += manifest + UString(" Public Key Qy:") + hexBytes(qy, true) + "\n";
+    addPublicKey(manifest, eccPublicKeyPem(qx, qy, scheme == TCG_SIGNATURE_SCHEME_ID_SM2));
 
     const std::string key = qx + qy;
     UINT8 hash[SHA384_HASH_SIZE] = {};
@@ -1025,6 +1043,9 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += usprintf("Boot Policy Public Key:");
                 bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
                 bpInfo += "\n";
+                addPublicKey("Boot Policy",
+                             rsaPublicKeyPem(key_signature->public_key()->modulus(),
+                                             key_signature->public_key()->exponent()));
 
                 // Calculate and add PubKey hashes
                 UINT8 hash[SHA384_HASH_SIZE];
@@ -1356,6 +1377,9 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bpInfo += usprintf("Boot Policy Public Key:");
         bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
         bpInfo += "\n";
+        addPublicKey(
+            "Boot Policy",
+            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()));
 
         // Calculate and add PubKey hashes
         UINT8 hash[SHA384_HASH_SIZE];
