@@ -3061,25 +3061,9 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
         sectionOffset = ALIGN4(sectionOffset);
     }
 
-#if 0 // Do not enable this in production for now, as it needs further investigation.
-    // The PI spec requires sections to be aligned by 4 byte boundary with bytes that are all exactly zeroes
-    // Some images interpret "must be aligned by 4" as "every section needs to be padded for sectionSize to be divisible by 4".
-    // Detecting this case can be done by checking for the very last section to have sectionSize not divisible by 4, while the total bodySize is.
-    // However, such detection for a single file is unreliable because in 1/4 random cases the last section will be divisible by 4.
-    // We also know that either PEI core or DXE core is entity that does file and section parsing,
-    // so every single file in the volume should behave consistently.
-    // This makes the probability of unsuccessful detection here to be 1/(4^numFilesInVolume),
-    // which is low enough for real images out there.
-    // It should also be noted that enabling this section alignment quirk for an image that doesn't require it
-    // will not make the image unbootable, but will waste some space and possibly require to move some files around
-    if (sectionOffset == bodySize) {
-        // We are now at the very end of the file body, and sectionSize is the size of the last section
-        if ((sectionSize % 4 != 0) // sectionSize of the very last section is not divisible by 4
-            && (bodySize % 4 == 0)) { // yet bodySize is, meaning that there are indeed some padding bytes added after the last section
-            msg(usprintf("%s: section alignment quirk found", __FUNCTION__), index);
-        }
-    }
-#endif
+    // Bytes after the last section up to a 4-byte boundary are kept as its alignment bytes. Encapsulated data
+    // often pads its last section that way, while files seldom do, and both kinds share a volume, so the builder
+    // keeps the choice of each parent from its last section instead of following one rule per volume
 
     // Parse bodies, will be skipped if probing
     for (int i = 0; i < model->rowCount(index); i++) {

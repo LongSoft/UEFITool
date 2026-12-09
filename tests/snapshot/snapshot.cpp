@@ -146,8 +146,7 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
                 o << " cutSize=" << hex(p.cutSize);
             if (p.hasExtendedHeader)
                 o << " extendedHeaderGuid=" << guid(p.extendedHeaderGuid);
-            o << " hasAppleCrc32=" << (unsigned)p.hasAppleCrc32 << " isWeakAligned=" << (unsigned)p.isWeakAligned
-              << " requiresSectionAlignmentQuirk=" << (unsigned)p.requiresSectionAlignmentQuirk;
+            o << " hasAppleCrc32=" << (unsigned)p.hasAppleCrc32 << " isWeakAligned=" << (unsigned)p.isWeakAligned;
             return o.str();
         }
     }
