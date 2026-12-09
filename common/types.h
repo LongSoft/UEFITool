@@ -75,7 +75,7 @@ namespace Types {
         CpdEntry,
         CpdPartition,
         CpdExtension,
-        CpdSpiEntry,
+        CpdExtensionEntry,
         StartupApDataEntry,
         DirectoryTable,
         DirectoryTableEntry,

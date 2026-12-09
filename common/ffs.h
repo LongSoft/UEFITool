@@ -797,14 +797,19 @@ typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_ {
     UINT32 Vcn;
     UINT8  UsageBitmap[16];
     UINT32 Svn;
-    UINT8  Reserved[16];
+    UINT8 FwType;
+    UINT8 FwSubType;
+    UINT8 NvmCompatibility;
+    UINT8 Reserved[13];
     // EXT_SIGNED_PACKAGE_INFO_MODULE Modules[];
 } CPD_EXT_SIGNED_PACKAGE_INFO;
 
 typedef struct CPD_EXT_MODULE_ATTRIBUTES_ {
     UINT32 ExtensionType;
     UINT32 ExtensionLength;
-    UINT32 CompressionType;
+    UINT8 CompressionType;
+    UINT8 Encryption;
+    UINT16 Reserved;
     UINT32 UncompressedSize;
     UINT32 CompressedSize;
     UINT32 GlobalModuleId;
@@ -834,12 +839,350 @@ typedef struct CPD_EXT_IFWI_PARTITION_MANIFEST_ {
     UINT32 AllowCrossPointUpdate : 1;
     UINT32 AllowCrossHotfixUpdate : 1;
     UINT32 PartialUpdateOnly : 1;
-    UINT32 ReservedFlags : 23;
+    UINT32 NotMeasured : 1;
+    UINT32 ReservedFlags : 22;
     UINT32 HashAlgorithm : 8;
     UINT32 HashSize : 24;
     UINT8  CompletePartitionHash[48];
     UINT8  Reserved[4];
 } CPD_EXT_IFWI_PARTITION_MANIFEST;
+
+// The private flags of an IFWI Partition Manifest extension follow its hash
+#define CPD_EXT_IFWI_PARTITION_FLAG_PRIVATE_IGNORE_FWU_DISABLE_POLICY 0x00000001
+
+// Entries follow the fixed part of an extension; their count is in the fixed part or follows from the length
+typedef struct CPD_EXT_SYSTEM_INFO_ENTRY_ {
+    UINT8 Name[4];
+    UINT16 VersionMinor;
+    UINT16 VersionMajor;
+    UINT16 UserId;
+    UINT8 KeyUsage;
+    UINT8 Flags;
+} CPD_EXT_SYSTEM_INFO_ENTRY;
+
+typedef struct CPD_EXT_INIT_SCRIPT_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 Reserved;
+    UINT32 EntryCount;
+} CPD_EXT_INIT_SCRIPT;
+
+// Newer firmware adds a dword to each entry
+typedef struct CPD_EXT_INIT_SCRIPT_ENTRY_ {
+    UINT8 PartitionName[4];
+    UINT8 ModuleName[12];
+    UINT32 InitFlowFlags;
+    UINT32 BootTypeFlags;
+} CPD_EXT_INIT_SCRIPT_ENTRY;
+
+typedef struct CPD_EXT_FEATURE_PERMISSIONS_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 EntryCount;
+} CPD_EXT_FEATURE_PERMISSIONS;
+
+typedef struct CPD_EXT_FEATURE_PERMISSIONS_ENTRY_ {
+    UINT16 UserId;
+    UINT16 Reserved;
+} CPD_EXT_FEATURE_PERMISSIONS_ENTRY;
+
+typedef struct CPD_EXT_PARTITION_INFO_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT8 PartitionName[4];
+    UINT32 PartitionLength;
+    UINT8 PartitionHash[32];
+    UINT32 Vcn;
+    UINT16 PartitionVersionMinor;
+    UINT16 PartitionVersionMajor;
+    UINT32 DataFormatVersion;
+    UINT32 InstanceId;
+    UINT32 Flags;
+    UINT8 Reserved[20];
+} CPD_EXT_PARTITION_INFO;
+
+typedef struct CPD_EXT_PARTITION_INFO_MODULE_ {
+    UINT8 Name[12];
+    UINT8 Type;
+    UINT8 Compression;
+    UINT16 Reserved;
+    UINT32 MetadataSize;
+    UINT8 MetadataHash[32];
+} CPD_EXT_PARTITION_INFO_MODULE;
+
+typedef struct CPD_EXT_SHARED_LIB_ATTRIBUTES_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 ContextSize;
+    UINT32 TotalAllocVirtualSpace;
+    UINT32 CodeBaseAddress;
+    UINT32 TlsSize;
+    UINT32 Reserved;
+} CPD_EXT_SHARED_LIB_ATTRIBUTES;
+
+// Group IDs, 16 bits each, follow
+typedef struct CPD_EXT_PROCESS_ATTRIBUTES_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 Flags;
+    UINT32 MainThreadId;
+    UINT32 CodeBaseAddress;
+    UINT32 UncompressedCodeSize;
+    UINT32 Cm0HeapSize;
+    UINT32 BssSize;
+    UINT32 DefaultHeapSize;
+    UINT32 MainThreadEntry;
+    UINT32 AllowedSysCalls[3];
+    UINT16 UserId;
+    UINT32 Reserved0;
+    UINT16 Reserved1;
+    UINT64 Reserved2;
+} CPD_EXT_PROCESS_ATTRIBUTES;
+
+typedef struct CPD_EXT_THREAD_ENTRY_ {
+    UINT32 StackSize;
+    UINT32 Flags;
+    UINT32 SchedulingPolicy;
+    UINT32 Reserved;
+} CPD_EXT_THREAD_ENTRY;
+
+typedef struct CPD_EXT_DEVICE_ENTRY_ {
+    UINT32 DeviceId;
+    UINT32 Reserved;
+} CPD_EXT_DEVICE_ENTRY;
+
+typedef struct CPD_EXT_MMIO_RANGE_ENTRY_ {
+    UINT32 BaseAddress;
+    UINT32 SizeLimit;
+    UINT32 Flags;
+} CPD_EXT_MMIO_RANGE_ENTRY;
+
+typedef struct CPD_EXT_SPEC_FILE_PRODUCER_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT16 MajorNumber;
+    UINT16 Flags;
+} CPD_EXT_SPEC_FILE_PRODUCER;
+
+typedef struct CPD_EXT_SPEC_FILE_PRODUCER_ENTRY_ {
+    UINT8 Name[12];
+    UINT16 AccessMode;
+    UINT16 UserId;
+    UINT16 GroupId;
+    UINT8 MinorNumber;
+    UINT8 Reserved0;
+    UINT32 Reserved1;
+} CPD_EXT_SPEC_FILE_PRODUCER_ENTRY;
+
+typedef struct CPD_EXT_LOCKED_RANGE_ENTRY_ {
+    UINT32 RangeBase;
+    UINT32 RangeSize;
+} CPD_EXT_LOCKED_RANGE_ENTRY;
+
+typedef struct CPD_EXT_CLIENT_SYSTEM_INFO_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 FwSkuCapabilities;
+    UINT32 FwSkuCapabilitiesReserved[7];
+    UINT32 FwSkuAttributes;
+    UINT32 FwSkuAttributesReserved;
+} CPD_EXT_CLIENT_SYSTEM_INFO;
+
+// Most firmware adds a working directory, CpdExtUserInfoWorkingDirSize bytes, to each entry
+typedef struct CPD_EXT_USER_INFO_ENTRY_ {
+    UINT16 UserId;
+    UINT16 Reserved;
+    UINT32 NvStorageQuota;
+    UINT32 RamStorageQuota;
+    UINT32 WopQuota;
+} CPD_EXT_USER_INFO_ENTRY;
+
+static const UINT32 CpdExtUserInfoWorkingDirSize = 36;
+
+typedef struct CPD_EXT_KEY_MANIFEST_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 KeyManifestType;
+    UINT32 KeyManifestSvn;
+    UINT16 OemId;
+    UINT8 KeyManifestId;
+    UINT8 Reserved[17];
+} CPD_EXT_KEY_MANIFEST;
+
+// The key hash, HashSize bytes, follows
+typedef struct CPD_EXT_KEY_MANIFEST_ENTRY_ {
+    UINT8 UsageBitmap[16];
+    UINT8 Reserved[16];
+    UINT8 Policy;
+    UINT8 HashAlgorithm;
+    UINT16 HashSize;
+} CPD_EXT_KEY_MANIFEST_ENTRY;
+
+typedef struct CPD_EXT_ANTI_CLONING_SKU_ID_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 SkuType;
+    UINT8 Reserved[16];
+} CPD_EXT_ANTI_CLONING_SKU_ID;
+
+// A 32- or 48-byte hash, two dwords and 16 reserved bytes follow
+typedef struct CPD_EXT_ANTI_CLONING_SKU_ID_ENTRY_ {
+    UINT32 Chunk;
+    UINT32 Size;
+    UINT8 Day;
+    UINT8 Month;
+    UINT16 Year;
+} CPD_EXT_ANTI_CLONING_SKU_ID_ENTRY;
+
+static const UINT32 CpdExtAntiCloningSkuIdEntryTailSize = 24;
+
+typedef struct CPD_EXT_IMR_INFO_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 EntryCount;
+    UINT8 Reserved[16];
+} CPD_EXT_IMR_INFO;
+
+// No source names the fields of an IMR Info entry
+static const UINT32 CpdExtImrInfoEntrySize = 56;
+
+typedef struct CPD_EXT_BOOT_POLICY_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 NemDataPages;
+    UINT32 IbblHashAlgorithm;
+    UINT32 IbblHashSize;
+    UINT8 IbblHash[32];
+    UINT32 IbbHashAlgorithm;
+    UINT32 IbbHashSize;
+    UINT8 IbbHash[32];
+    UINT32 ObbHashAlgorithm;
+    UINT32 ObbHashSize;
+    UINT8 ObbHash[32];
+    UINT32 IbbFlags;
+    UINT64 IbbMchBar;
+    UINT64 IbbVtdBar;
+    UINT32 PmrlBase;
+    UINT32 PmrlLimit;
+    UINT32 PmrhBase;
+    UINT32 PmrhLimit;
+    UINT32 IbbEntryPoint;
+    UINT32 IbbSegmentCount;
+    UINT32 VendorAttributesSize;
+} CPD_EXT_BOOT_POLICY;
+
+// IOM, MGP and TBT metadata hold hashes; the hash, HashSize bytes, follows each entry
+typedef struct CPD_EXT_TCSS_METADATA_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 Reserved;
+} CPD_EXT_TCSS_METADATA;
+
+typedef struct CPD_EXT_TCSS_HASH_ENTRY_ {
+    UINT32 HashType;
+    UINT32 HashAlgorithm;
+    UINT32 HashSize;
+} CPD_EXT_TCSS_HASH_ENTRY;
+
+// Types 1Bh and 1Ch mean one thing in a metadata partition and another in a manifest
+typedef struct CPD_EXT_IV_METADATA_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT8 Iv[16];
+    UINT8 ImageHash[48];
+} CPD_EXT_IV_METADATA;
+
+typedef struct CPD_EXT_SUB_BINARY_INFO_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 EntryCount;
+    UINT8 Reserved[8];
+} CPD_EXT_SUB_BINARY_INFO;
+
+typedef struct CPD_EXT_SUB_BINARY_INFO_ENTRY_ {
+    UINT8 Name[12];
+    UINT16 VersionMajor;
+    UINT16 VersionMinor;
+    UINT16 VersionHotfix;
+    UINT16 VersionBuild;
+    UINT32 Metadata;
+} CPD_EXT_SUB_BINARY_INFO_ENTRY;
+
+typedef struct CPD_EXT_IPL_METADATA_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 Parameters[4];
+    UINT64 Reserved;
+} CPD_EXT_IPL_METADATA;
+
+typedef struct CPD_EXT_RID_METADATA_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 Reserved;
+    UINT16 Rids[16];
+} CPD_EXT_RID_METADATA;
+
+typedef struct CPD_EXT_GMF_CERTIFICATE_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 CertificateSize;
+} CPD_EXT_GMF_CERTIFICATE;
+
+typedef struct CPD_EXT_KEY_MANIFEST_V2_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 KeyManifestType;
+    UINT16 OemId;
+    UINT8 KeyManifestId;
+    UINT8 KeyInfoType;
+    UINT32 EpsKeyType;
+    UINT8 Reserved[7];
+    UINT8 KeyCount;
+} CPD_EXT_KEY_MANIFEST_V2;
+
+// Older firmware keeps the usage in 16 bits, with the key type's byte zero
+typedef struct CPD_EXT_KEY_MANIFEST_V2_ENTRY_ {
+    UINT8 Usage;
+    UINT8 KeyType;
+    UINT8 Flags;
+    UINT8 HashAlgorithm;
+    UINT8 MinimalSvn;
+    UINT8 Reserved[3];
+    UINT8 Hash[48];
+} CPD_EXT_KEY_MANIFEST_V2_ENTRY;
+
+typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_V2_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT8 PackageName[4];
+    UINT32 Vcn;
+    UINT32 Svn;
+    UINT8 Usage;
+    UINT8 Reserved0;
+    UINT8 FwType;
+    UINT8 FwSubType;
+    UINT8 ModuleCount;
+    UINT8 Reserved[15];
+} CPD_EXT_SIGNED_PACKAGE_INFO_V2;
+
+typedef struct CPD_EXT_PARTITION_ENCRYPTION_INFO_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT8 TestVector[16];
+    UINT8 TestVectorIv[16];
+    UINT8 Reserved[7];
+    UINT8 WrapKeySvn;
+    UINT8 WrappedCekIv[16];
+    UINT8 WrappedCek[32];
+} CPD_EXT_PARTITION_ENCRYPTION_INFO;
+
+typedef struct CPD_EXT_SPS_PLATFORM_ID_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT8 FwType[2];
+    UINT8 Platform[2];
+    UINT32 Reserved;
+} CPD_EXT_SPS_PLATFORM_ID;
 
 //*****************************************************************************
 // Protected range

@@ -390,7 +390,7 @@ void UEFITool::populateUi(const QModelIndex &current)
                                      || type == Types::CpdPartition
                                      || type == Types::CpdEntry
                                      || type == Types::CpdExtension
-                                     || type == Types::CpdSpiEntry
+                                     || type == Types::CpdExtensionEntry
                                      || type == Types::StartupApDataEntry
                                      || type == Types::AmdMicrocode
                                      || type == Types::AcpiTable
