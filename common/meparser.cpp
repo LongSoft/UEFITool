@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <map>
 
+#include "bytereader.h"
 #include "ffs.h"
 #include "me.h"
 #include "meparser.h"
@@ -38,9 +39,9 @@ struct FPT_PARTITION_INFO {
 // Code partitions that start with a CPD get its modules as children
 static bool fptPartitionHasCpd(const UByteArray & region, const FPT_HEADER_ENTRY & entry)
 {
-    return entry.Type == 0 && entry.Size >= sizeof(UINT32)
-        && (UINT64)entry.Offset + sizeof(UINT32) <= (UINT64)region.size()
-        && readUnaligned((const UINT32*)(region.constData() + entry.Offset)) == CPD_SIGNATURE;
+    UINT32 signature = 0;
+    return entry.Type == 0 && entry.Size >= sizeof(UINT32) && ByteReader(region).read(entry.Offset, signature)
+        && signature == CPD_SIGNATURE;
 }
 
 struct IFWI_PARTITION_INFO {
@@ -62,76 +63,61 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
 
     // Obtain ME region
     UByteArray meRegion = model->body(index);
-    UINT32 regionSize = (UINT32)meRegion.size();
+    const ByteReader reader(meRegion);
 
     // Check ME signature to determine its version
-    // Try ME v11 and older layout
+    // Try ME v11 and older layout, with the partition table at the start or after the ROM bypass vector
     {
-        // Check region size
-        if ((UINT32)meRegion.size() < ME_ROM_BYPASS_VECTOR_SIZE + sizeof(UINT32)) {
+        UINT32 signature = 0;
+        UINT32 bypassedSignature = 0;
+        if (!reader.read(0, signature) || !reader.read(ME_ROM_BYPASS_VECTOR_SIZE, bypassedSignature)) {
             msg(usprintf("%s: ME region too small to fit ROM bypass vector", __FUNCTION__), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-
-        if (!parsing_done &&
-            (readUnaligned((const UINT32*)meRegion.constData()) == FPT_HEADER_SIGNATURE
-             || readUnaligned((const UINT32*)(meRegion.constData() + ME_ROM_BYPASS_VECTOR_SIZE))
-                == FPT_HEADER_SIGNATURE)) {
+        else if (signature == FPT_HEADER_SIGNATURE || bypassedSignature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
             status = parseFptRegion(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
         }
     }
 
-    // Try IFWI 1.6
+    // Try IFWI 1.6, whose data partition always starts with an FPT
     if (!parsing_done) {
-        // Check region size
-        if (regionSize < sizeof(IFWI_16_LAYOUT_HEADER)) {
+        IFWI_16_LAYOUT_HEADER ifwi16Header;
+        UINT32 signature = 0;
+        if (!reader.read(0, ifwi16Header)) {
             msg(usprintf("%s: ME region too small to fit IFWI 1.6 layout header", __FUNCTION__), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-
-        const IFWI_16_LAYOUT_HEADER* ifwi16Header = (const IFWI_16_LAYOUT_HEADER*)meRegion.constData();
-        // Check region size again
-        // In 64 bits, an offset from the image plus 4 can wrap a 32-bit size_t
-        if (!parsing_done && (UINT64)regionSize < (UINT64)ifwi16Header->DataPartition.Offset + sizeof(UINT32)) {
+        else if (!reader.read(ifwi16Header.DataPartition.Offset, signature)) {
             msg(usprintf("%s: ME region too small to fit IFWI 1.6 data partition", __FUNCTION__), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-        // Data partition always points to FPT header
-        if (!parsing_done
-            && readUnaligned((const UINT32*)(meRegion.constData() + ifwi16Header->DataPartition.Offset))
-                == FPT_HEADER_SIGNATURE) {
+        else if (signature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
             status = parseIfwi16Region(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
         }
     }
 
-    // Try IFWI 1.7
+    // Try IFWI 1.7, the same way
     if (!parsing_done) {
-        // Check region size
-        if (regionSize < sizeof(IFWI_17_LAYOUT_HEADER)) {
+        IFWI_17_LAYOUT_HEADER ifwi17Header;
+        UINT32 signature = 0;
+        if (!reader.read(0, ifwi17Header)) {
             msg(usprintf("%s: ME region too small to fit IFWI 1.7 layout header", __FUNCTION__), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-
-        const IFWI_17_LAYOUT_HEADER* ifwi17Header = (const IFWI_17_LAYOUT_HEADER*)meRegion.constData();
-        // Check region size agan
-        // In 64 bits, an offset from the image plus 4 can wrap a 32-bit size_t
-        if (!parsing_done && (UINT64)regionSize < (UINT64)ifwi17Header->DataPartition.Offset + sizeof(UINT32)) {
+        else if (!reader.read(ifwi17Header.DataPartition.Offset, signature)) {
             msg(usprintf("%s: ME region too small to fit IFWI 1.7 data partition", __FUNCTION__), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-        // Data partition always points to FPT header
-        if (!parsing_done
-            && readUnaligned((const UINT32*)(meRegion.constData() + ifwi17Header->DataPartition.Offset))
-                == FPT_HEADER_SIGNATURE) {
+        else if (signature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
             status = parseIfwi17Region(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
@@ -181,31 +167,28 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
 
 USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion)
 {
-    // Check region size
-    if ((UINT32)region.size() < sizeof(FPT_HEADER)) {
+    // The partition table header starts the region or follows the ROM bypass vector
+    const ByteReader reader(region);
+    UINT32 signature = 0;
+    const UINT32 romBypassVectorSize
+        = (reader.read(0, signature) && signature == FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE;
+    FPT_HEADER ptHeader;
+    if (!reader.read(romBypassVectorSize, ptHeader)) {
         msg(usprintf("%s: region too small to fit the FPT partition table header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
-    // Populate partition table header
-    const FPT_HEADER* ptHeader = (const FPT_HEADER*)region.constData();
-    UINT32 romBypassVectorSize = 0;
-    if (readUnaligned((const UINT32*)region.constData()) != FPT_HEADER_SIGNATURE) {
-        // Adjust the header to skip ROM bypass vector
-        romBypassVectorSize = ME_ROM_BYPASS_VECTOR_SIZE;
-        ptHeader = (const FPT_HEADER*)(region.constData() + romBypassVectorSize);
-    }
-
     // Check numEntries to be sane
-    if (ptHeader->NumEntries >= 0x100) {
+    if (ptHeader.NumEntries >= 0x100) {
         msg(usprintf("%s: too many FPT partition table entries", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
-    // Check region size again
-    UINT32 ptBodySize = ptHeader->NumEntries * sizeof(FPT_HEADER_ENTRY);
+    // Read the entries after the header
+    UINT32 ptBodySize = ptHeader.NumEntries * sizeof(FPT_HEADER_ENTRY);
     UINT32 ptSize = romBypassVectorSize + sizeof(FPT_HEADER) + ptBodySize;
-    if ((UINT32)region.size() < ptSize) {
+    std::vector<FPT_HEADER_ENTRY> entries;
+    if (!reader.readArray(romBypassVectorSize + sizeof(FPT_HEADER), ptHeader.NumEntries, entries)) {
         msg(usprintf("%s: ME region too small to fit the FPT partition table", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
@@ -217,23 +200,23 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     UString name = UString("FPT partition table");
     UString info;
 
-    // Special case of FPT header version 2.1
-    if (ptHeader->HeaderVersion == FPT_HEADER_VERSION_21) {
-        const FPT_HEADER_21* ptHeader21 = (const FPT_HEADER_21*)ptHeader;
+    // Special case of FPT header version 2.1, which is as long as the others
+    FPT_HEADER_21 ptHeader21;
+    if (ptHeader.HeaderVersion == FPT_HEADER_VERSION_21 && reader.read(romBypassVectorSize, ptHeader21)) {
 
         info = usprintf("ROM bypass vector: %s\nNumber of entries: %u\nHeader version: %02Xh\nEntry version: %02Xh\n"
                         "Header length: %02Xh\nFlags: %Xh\nTicks to add: %04Xh\nTokens to add: %04Xh\nSPS flags: %Xh\nFITC version: %u.%u.%u.%u\nCRC32 checksum: %08Xh",
                         (romBypassVectorSize ? "present" : "absent"),
-                        ptHeader21->NumEntries,
-                        ptHeader21->HeaderVersion,
-                        ptHeader21->EntryVersion,
-                        ptHeader21->HeaderLength,
-                        ptHeader21->Flags,
-                        ptHeader21->TicksToAdd,
-                        ptHeader21->TokensToAdd,
-                        ptHeader21->SPSFlags,
-                        ptHeader21->FitcMajor, ptHeader21->FitcMinor, ptHeader21->FitcHotfix, ptHeader21->FitcBuild,
-                        ptHeader21->HeaderCrc32);
+                        ptHeader21.NumEntries,
+                        ptHeader21.HeaderVersion,
+                        ptHeader21.EntryVersion,
+                        ptHeader21.HeaderLength,
+                        ptHeader21.Flags,
+                        ptHeader21.TicksToAdd,
+                        ptHeader21.TokensToAdd,
+                        ptHeader21.SPSFlags,
+                        ptHeader21.FitcMajor, ptHeader21.FitcMinor, ptHeader21.FitcHotfix, ptHeader21.FitcBuild,
+                        ptHeader21.HeaderCrc32);
         // TODO: verify header crc32
     }
     // Default handling for all other versions, may be too generic in some corner cases
@@ -241,16 +224,16 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         info = usprintf("ROM bypass vector: %s\nNumber of entries: %u\nHeader version: %02Xh\nEntry version: %02Xh\n"
                         "Header length: %02Xh\nFlash cycle life: %04Xh\nFlash cycle limit: %04Xh\nUMA size: %Xh\nFlags: %Xh\nFITC version: %u.%u.%u.%u\nChecksum: %02Xh",
                         (romBypassVectorSize ? "present" : "absent"),
-                        ptHeader->NumEntries,
-                        ptHeader->HeaderVersion,
-                        ptHeader->EntryVersion,
-                        ptHeader->HeaderLength,
-                        ptHeader->FlashCycleLife,
-                        ptHeader->FlashCycleLimit,
-                        ptHeader->UmaSize,
-                        ptHeader->Flags,
-                        ptHeader->FitcMajor, ptHeader->FitcMinor, ptHeader->FitcHotfix, ptHeader->FitcBuild,
-                        ptHeader->HeaderChecksum);
+                        ptHeader.NumEntries,
+                        ptHeader.HeaderVersion,
+                        ptHeader.EntryVersion,
+                        ptHeader.HeaderLength,
+                        ptHeader.FlashCycleLife,
+                        ptHeader.FlashCycleLimit,
+                        ptHeader.UmaSize,
+                        ptHeader.Flags,
+                        ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild,
+                        ptHeader.HeaderChecksum);
         // TODO: verify header checksum8
     }
 
@@ -260,28 +243,27 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     // Add partition table entries
     std::vector<FPT_PARTITION_INFO> partitions;
     UINT32 offset = (UINT32)header.size();
-    UINT32 numEntries = ptHeader->NumEntries;
-    const FPT_HEADER_ENTRY* firstPtEntry = (const FPT_HEADER_ENTRY*)(region.constData() + offset);
-
-    if ((UINT32)offset + sizeof(FPT_HEADER_ENTRY) * numEntries >= region.size()) {
+    if ((UINT64)ptSize >= reader.size()) {
         msg(usprintf("%s: corrupted ME region, too many header entries", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
-    for (UINT32 i = 0; i < numEntries; i++) {
-        // Populate entry header
-        const FPT_HEADER_ENTRY* ptEntry = firstPtEntry + i;
+    for (size_t i = 0; i < entries.size(); i++) {
+        const FPT_HEADER_ENTRY & ptEntry = entries[i];
 
         // Get info
-        name = visibleAsciiOrHex((UINT8*)ptEntry->Name, 4);
+        name = visibleAsciiOrHex((UINT8*)ptEntry.Name, 4);
         info = usprintf("Partition offset: %Xh\nPartition length: %Xh\nPartition type: %02Xh",
-                        ptEntry->Offset,
-                        ptEntry->Size,
-                        ptEntry->Type);
+                        ptEntry.Offset,
+                        ptEntry.Size,
+                        ptEntry.Type);
 
         // Add tree item
-        const UINT8 type = (ptEntry->Offset != 0 && ptEntry->Offset != 0xFFFFFFFF && ptEntry->Size != 0 && ptEntry->EntryValid != 0xFF) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry;
-        UModelIndex entryIndex = model->addItem(offset, Types::FptEntry, type, name, UString(), info, UByteArray(), UByteArray((const char*)ptEntry, sizeof(FPT_HEADER_ENTRY)), UByteArray(), Fixed, index);
+        const UINT8 type = (ptEntry.Offset != 0 && ptEntry.Offset != 0xFFFFFFFF && ptEntry.Size != 0
+                            && ptEntry.EntryValid != 0xFF) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry;
+        UModelIndex entryIndex = model->addItem(offset, Types::FptEntry, type, name, UString(), info, UByteArray(),
+                                                UByteArray((const char*)&ptEntry, sizeof(FPT_HEADER_ENTRY)),
+                                                UByteArray(), Fixed, index);
 
         // Adjust offset
         offset += sizeof(FPT_HEADER_ENTRY);
@@ -291,7 +273,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             // Add to partitions vector
             FPT_PARTITION_INFO partition = {};
             partition.type = Types::FptPartition;
-            partition.ptEntry = *ptEntry;
+            partition.ptEntry = ptEntry;
             partition.index = entryIndex;
             partitions.push_back(partition);
         }
@@ -450,13 +432,11 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
 
 USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion)
 {
-    // Check region size again
-    if ((UINT32)region.size() < sizeof(IFWI_16_LAYOUT_HEADER)) {
+    IFWI_16_LAYOUT_HEADER ifwiHeader;
+    if (!ByteReader(region).read(0, ifwiHeader)) {
         msg(usprintf("%s: ME region too small to fit IFWI 1.6 layout header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-
-    const IFWI_16_LAYOUT_HEADER* ifwiHeader = (const IFWI_16_LAYOUT_HEADER*)region.constData();
 
     // Add header
     UINT32 ptSize = sizeof(IFWI_16_LAYOUT_HEADER);
@@ -470,13 +450,13 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
                             "Boot4 partition offset: %Xh\nBoot4 partition size:   %Xh\n"
                             "Boot5 partition offset: %Xh\nBoot5 partition size:   %Xh\n"
                             "Checksum: %" PRIX64 "h",
-                            ifwiHeader->DataPartition.Offset, ifwiHeader->DataPartition.Size,
-                            ifwiHeader->BootPartition[0].Offset, ifwiHeader->BootPartition[0].Size,
-                            ifwiHeader->BootPartition[1].Offset, ifwiHeader->BootPartition[1].Size,
-                            ifwiHeader->BootPartition[2].Offset, ifwiHeader->BootPartition[2].Size,
-                            ifwiHeader->BootPartition[3].Offset, ifwiHeader->BootPartition[3].Size,
-                            ifwiHeader->BootPartition[4].Offset, ifwiHeader->BootPartition[4].Size,
-                            ifwiHeader->Checksum);
+                            ifwiHeader.DataPartition.Offset, ifwiHeader.DataPartition.Size,
+                            ifwiHeader.BootPartition[0].Offset, ifwiHeader.BootPartition[0].Size,
+                            ifwiHeader.BootPartition[1].Offset, ifwiHeader.BootPartition[1].Size,
+                            ifwiHeader.BootPartition[2].Offset, ifwiHeader.BootPartition[2].Size,
+                            ifwiHeader.BootPartition[3].Offset, ifwiHeader.BootPartition[3].Size,
+                            ifwiHeader.BootPartition[4].Offset, ifwiHeader.BootPartition[4].Size,
+                            ifwiHeader.Checksum);
     // Add tree item
     index = model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header, UByteArray(), Fixed, parent);
 
@@ -486,16 +466,16 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         IFWI_PARTITION_INFO partition = {};
         partition.type = Types::IfwiPartition;
         partition.subtype = Subtypes::DataIfwiPartition;
-        partition.ptEntry = ifwiHeader->DataPartition;
+        partition.ptEntry = ifwiHeader.DataPartition;
         partitions.push_back(partition);
     }
     // Add boot partitions
     for (UINT8 i = 0 ; i < 5; i++) {
-        if (ifwiHeader->BootPartition[i].Offset != 0 && ifwiHeader->BootPartition[i].Offset != 0xFFFFFFFF) {
+        if (ifwiHeader.BootPartition[i].Offset != 0 && ifwiHeader.BootPartition[i].Offset != 0xFFFFFFFF) {
             IFWI_PARTITION_INFO partition = {};
             partition.type = Types::IfwiPartition;
             partition.subtype = Subtypes::BootIfwiPartition;
-            partition.ptEntry = ifwiHeader->BootPartition[i];
+            partition.ptEntry = ifwiHeader.BootPartition[i];
             partitions.push_back(partition);
         }
     }
@@ -610,20 +590,19 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
 
 USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index, UString & meVersion)
 {
-    // Check region size again
-    if ((UINT32)region.size() < sizeof(IFWI_17_LAYOUT_HEADER)) {
+    const ByteReader reader(region);
+    IFWI_17_LAYOUT_HEADER ifwiHeader;
+    if (!reader.read(0, ifwiHeader)) {
         msg(usprintf("%s: ME region too small to fit IFWI 1.7 layout header", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
-
-    const IFWI_17_LAYOUT_HEADER* ifwiHeader = (const IFWI_17_LAYOUT_HEADER*)region.constData();
 
     // HeaderSize counts from the end of the ROM bypass vector. Newer images set it to 48h for one more entry,
     // the error log, which the data partition also holds as its ELOG partition. A size reaching into the data
     // partition is not taken, so a broken field can't push every partition out
     UINT32 ptSize = sizeof(IFWI_17_LAYOUT_HEADER);
-    const UINT32 declaredSize = (UINT32)sizeof(ifwiHeader->RomBypassVector) + ifwiHeader->HeaderSize;
-    if (declaredSize > ptSize && declaredSize <= ifwiHeader->DataPartition.Offset
+    const UINT32 declaredSize = (UINT32)sizeof(ifwiHeader.RomBypassVector) + ifwiHeader.HeaderSize;
+    if (declaredSize > ptSize && declaredSize <= ifwiHeader.DataPartition.Offset
         && declaredSize <= (UINT32)region.size()) {
         ptSize = declaredSize;
     }
@@ -632,7 +611,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     UByteArray header = region.left(ptSize);
 
     UString name = UString("IFWI 1.7 header");
-    UString info = usprintf("Header size: %Xh\n", ifwiHeader->HeaderSize) + usprintf("Flags: %02Xh\n"
+    UString info = usprintf("Header size: %Xh\n", ifwiHeader.HeaderSize) + usprintf("Flags: %02Xh\n"
                             "Reserved: %02Xh\n"
                             "Checksum: %Xh\n"
                             "Data  partition offset: %Xh\nData  partition size:   %Xh\n"
@@ -642,21 +621,21 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                             "Boot4 partition offset: %Xh\nBoot4 partition size:   %Xh\n"
                             "Boot5 partition offset: %Xh\nBoot5 partition size:   %Xh\n"
                             "Temp page offset:       %Xh\nTemp page size:         %Xh\n",
-                            ifwiHeader->Flags,
-                            ifwiHeader->Reserved,
-                            ifwiHeader->Checksum,
-                            ifwiHeader->DataPartition.Offset, ifwiHeader->DataPartition.Size,
-                            ifwiHeader->BootPartition[0].Offset, ifwiHeader->BootPartition[0].Size,
-                            ifwiHeader->BootPartition[1].Offset, ifwiHeader->BootPartition[1].Size,
-                            ifwiHeader->BootPartition[2].Offset, ifwiHeader->BootPartition[2].Size,
-                            ifwiHeader->BootPartition[3].Offset, ifwiHeader->BootPartition[3].Size,
-                            ifwiHeader->BootPartition[4].Offset, ifwiHeader->BootPartition[4].Size,
-                            ifwiHeader->TempPage.Offset, ifwiHeader->TempPage.Size);
-    if (ptSize >= sizeof(IFWI_17_LAYOUT_HEADER) + sizeof(IFWI_HEADER_ENTRY)) {
-        const IFWI_HEADER_ENTRY* errorLog = (const IFWI_HEADER_ENTRY*)(region.constData()
-                                                                       + sizeof(IFWI_17_LAYOUT_HEADER));
+                            ifwiHeader.Flags,
+                            ifwiHeader.Reserved,
+                            ifwiHeader.Checksum,
+                            ifwiHeader.DataPartition.Offset, ifwiHeader.DataPartition.Size,
+                            ifwiHeader.BootPartition[0].Offset, ifwiHeader.BootPartition[0].Size,
+                            ifwiHeader.BootPartition[1].Offset, ifwiHeader.BootPartition[1].Size,
+                            ifwiHeader.BootPartition[2].Offset, ifwiHeader.BootPartition[2].Size,
+                            ifwiHeader.BootPartition[3].Offset, ifwiHeader.BootPartition[3].Size,
+                            ifwiHeader.BootPartition[4].Offset, ifwiHeader.BootPartition[4].Size,
+                            ifwiHeader.TempPage.Offset, ifwiHeader.TempPage.Size);
+    IFWI_HEADER_ENTRY errorLog;
+    if (ptSize >= sizeof(IFWI_17_LAYOUT_HEADER) + sizeof(IFWI_HEADER_ENTRY)
+        && reader.read(sizeof(IFWI_17_LAYOUT_HEADER), errorLog)) {
         info += usprintf("Error log offset:       %Xh\nError log size:         %Xh\n",
-                         errorLog->Offset, errorLog->Size);
+                         errorLog.Offset, errorLog.Size);
     }
     // Add tree item
     index = model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header, UByteArray(), Fixed, parent);
@@ -667,25 +646,25 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         IFWI_PARTITION_INFO partition = {};
         partition.type = Types::IfwiPartition;
         partition.subtype = Subtypes::DataIfwiPartition;
-        partition.ptEntry = ifwiHeader->DataPartition;
+        partition.ptEntry = ifwiHeader.DataPartition;
         partitions.push_back(partition);
     }
     // Add boot partitions
     for (UINT8 i = 0 ; i < 5; i++) {
-        if (ifwiHeader->BootPartition[i].Offset != 0 && ifwiHeader->BootPartition[i].Offset != 0xFFFFFFFF) {
+        if (ifwiHeader.BootPartition[i].Offset != 0 && ifwiHeader.BootPartition[i].Offset != 0xFFFFFFFF) {
             IFWI_PARTITION_INFO partition = {};
             partition.type = Types::IfwiPartition;
             partition.subtype = Subtypes::BootIfwiPartition;
-            partition.ptEntry = ifwiHeader->BootPartition[i];
+            partition.ptEntry = ifwiHeader.BootPartition[i];
             partitions.push_back(partition);
         }
     }
     // Add temp page
-    if (ifwiHeader->TempPage.Offset != 0 && ifwiHeader->TempPage.Offset != 0xFFFFFFFF) {
+    if (ifwiHeader.TempPage.Offset != 0 && ifwiHeader.TempPage.Offset != 0xFFFFFFFF) {
         IFWI_PARTITION_INFO partition = {};
         partition.type = Types::IfwiPartition;
         partition.subtype = Subtypes::DataPadding;
-        partition.ptEntry = ifwiHeader->TempPage;
+        partition.ptEntry = ifwiHeader.TempPage;
         partitions.push_back(partition);
     }
 
@@ -785,8 +764,8 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 // Parse code partition contents
                 UModelIndex bootPartitionRegionIndex;
-                if ((UINT32)partition.size() >= sizeof(UINT32)
-                    && readUnaligned((const UINT32*)partition.constData()) == FPT_HEADER_SIGNATURE) {
+                UINT32 signature = 0;
+                if (ByteReader(partition).read(0, signature) && signature == FPT_HEADER_SIGNATURE) {
                     // Parse as FptRegion
                     parseFptRegion(partition, partitionIndex, bootPartitionRegionIndex, meVersion);
                 }
