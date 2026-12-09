@@ -374,8 +374,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 return U_CUSTOMIZED_DECOMPRESSION_FAILED;
             }
 
-            // TODO: need to correctly handle non-x86 architecture of the FW image
-            // After LZMA decompression, the data need to be converted to the raw data.
+            // The x86 branch filter is part of what this GUID names, whatever the image's architecture: images
+            // for other architectures use the plain LZMA GUID. The conversion undoes the filter after decoding
             UINT32 state = 0;
             z7_BranchConvSt_X86_Dec(decompressed, decompressedSize, 0, &state);
 
