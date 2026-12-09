@@ -29,13 +29,15 @@ public:
     pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode which = std::ios_base::in) override
     {
         (void)which;
-        if (dir == std::ios_base::cur)
-            gbump((int)off);
-        else if (dir == std::ios_base::end)
-            setg(eback(), egptr() + off, egptr());
-        else if (dir == std::ios_base::beg)
-            setg(eback(), eback() + off, egptr());
-        return gptr() - eback();
+        // Kaitai seeks to offsets read from the image. A position outside the buffer fails like in a standard
+        // stream, so the stream throws, instead of moving the read pointer past the end of the data.
+        const off_type size = egptr() - eback();
+        const off_type base =
+            dir == std::ios_base::cur ? gptr() - eback() : (dir == std::ios_base::end ? size : 0);
+        if (off < -base || off > size - base)
+            return pos_type(off_type(-1));
+        setg(eback(), eback() + base + off, egptr());
+        return pos_type(base + off);
     }
 
     pos_type seekpos(pos_type sp, std::ios_base::openmode which) override
