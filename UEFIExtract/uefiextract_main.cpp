@@ -47,7 +47,8 @@ void print_usage()
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
         << "         Modes other than all and info skip items with children, except sections of the given type."
         << std::endl
-        << "         Return value is a bit mask where 0 at position N means that file with GUID_N was found and unpacked, 1 otherwise." << std::endl;
+        << "         Return value is 0 if every GUID was dumped, else the error code of the last one that failed."
+        << std::endl;
 }
 // clang-format on
 
