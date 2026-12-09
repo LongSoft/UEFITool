@@ -49,7 +49,7 @@ USTATUS FfsReport::generateRecursive(std::vector<UString> & report, const UModel
 
     // Calculate item CRC32
     UByteArray data = model->full(index);
-    UINT32 crc = (UINT32)crc32(0, (const UINT8*)data.constData(), (uInt)data.size());
+    UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(data.constData()), (uInt)data.size());
 
     // Information on current item
     UString text = model->text(index);

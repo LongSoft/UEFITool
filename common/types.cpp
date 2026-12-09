@@ -302,7 +302,7 @@ UString tcgAlgorithmToUString(const UINT16 algorithm_id)
 
 UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
 {
-    const UByteArray baGuid((const char*)&guid, sizeof(EFI_GUID));
+    const UByteArray baGuid(reinterpret_cast<const char*>(&guid), sizeof(EFI_GUID));
     if (baGuid == INSYDE_FLASH_MAP_REGION_AUX_FV_GUID)           return UString("Aux Firmware Volume");
     if (baGuid == INSYDE_FLASH_MAP_REGION_BOOT_FV_GUID)          return UString("Boot Firmware Volume");
     if (baGuid == INSYDE_FLASH_MAP_REGION_BVDT_GUID)             return UString("BIOS Version Data Table");

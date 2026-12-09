@@ -1198,7 +1198,7 @@ void UEFITool::showParserMessages()
 
     for (const auto &msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray((const char*)&msg.second, sizeof(msg.second)));
+        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
         ui->parserMessagesListWidget->addItem(item);
     }
 
@@ -1217,7 +1217,7 @@ void UEFITool::showFinderMessages()
 
     for (const auto &msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray((const char*)&msg.second, sizeof(msg.second)));;
+        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
         ui->finderMessagesListWidget->addItem(item);
     }
 
@@ -1236,7 +1236,7 @@ void UEFITool::showBuilderMessages()
 
     for (const auto &msg : messages) {
         QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray((const char*)&msg.second, sizeof(msg.second)));
+        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
         ui->builderMessagesListWidget->addItem(item);
     }
 
@@ -1251,7 +1251,8 @@ void UEFITool::scrollTreeView(QListWidgetItem* item)
         return;
 
     QByteArray second = item->data(Qt::UserRole).toByteArray();
-    QModelIndex index = second.isEmpty() ? QModelIndex() : model->updatedIndex((QModelIndex*)second.constData());
+    QModelIndex index = second.isEmpty() ? QModelIndex()
+        : model->updatedIndex(reinterpret_cast<const QModelIndex*>(second.constData()));
     if (index.isValid()) {
         ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
         ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
@@ -1264,7 +1265,8 @@ void UEFITool::scrollTreeView(QTableWidgetItem* item)
         return;
 
     QByteArray second = item->data(Qt::UserRole).toByteArray();
-    QModelIndex index = second.isEmpty() ? QModelIndex() : model->updatedIndex((QModelIndex*)second.constData());
+    QModelIndex index = second.isEmpty() ? QModelIndex()
+        : model->updatedIndex(reinterpret_cast<const QModelIndex*>(second.constData()));
     if (index.isValid()) {
         ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
         ui->structureTreeView->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
@@ -1446,7 +1448,8 @@ void UEFITool::showFitTable()
     for (size_t i = 0; i < fitTable.size(); i++) {
         for (UINT8 j = 0; j < 6; j++) {
             QTableWidgetItem* item = new QTableWidgetItem(fitTable[i].first[j]);
-            item->setData(Qt::UserRole, QByteArray((const char*)&fitTable[i].second, sizeof(fitTable[i].second)));
+            item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&fitTable[i].second),
+                                                   sizeof(fitTable[i].second)));
             ui->fitTableWidget->setItem((int)i, j, item);
         }
     }
@@ -1755,7 +1758,8 @@ void UEFITool::hashUncompressedSm3()
 
 void UEFITool::doCrc32(QByteArray data)
 {
-    uint32_t crc = (uint32_t)crc32(0, (const uint8_t*)data.constData(), (unsigned int)data.size());
+    uint32_t crc = (uint32_t)crc32(0, reinterpret_cast<const uint8_t*>(data.constData()),
+                                   (unsigned int)data.size());
     QString value = usprintf("%08X", crc);
 
     clipboard->clear();

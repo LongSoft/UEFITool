@@ -21,20 +21,20 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     // The first byte picks the container: an NVRAM volume body or an NVAR store file body
     if (size < 1 || size > 4 * 1024 * 1024)
         return 0;
-    const UByteArray body((const char*)data + 1, (int32_t)size - 1);
+    const UByteArray body(reinterpret_cast<const char*>(data) + 1, (int32_t)size - 1);
     parseAndCheck(data[0] & 1 ? FuzzImage::nvarStoreVolume(body) : FuzzImage::nvramVolume(body));
 #elif defined(FUZZ_TARGET_ME)
     if (size > 16 * 1024 * 1024)
         return 0;
-    parseAndCheck(FuzzImage::meImage(UByteArray((const char*)data, (int32_t)size)));
+    parseAndCheck(FuzzImage::meImage(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size)));
 #elif defined(FUZZ_TARGET_FIT)
     if (size < 2 * sizeof(INTEL_FIT_ENTRY) || size > FuzzImage::FIT_INPUT_MAX_SIZE)
         return 0;
-    parseAndCheck(FuzzImage::fitVolume(UByteArray((const char*)data, (int32_t)size)));
+    parseAndCheck(FuzzImage::fitVolume(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size)));
 #elif defined(FUZZ_TARGET_AMD)
     if (size < sizeof(AMD_EMBEDDED_FIRMWARE) || size > FuzzImage::AMD_INPUT_MAX_SIZE)
         return 0;
-    parseAndCheck(FuzzImage::amdImage(UByteArray((const char*)data, (int32_t)size)));
+    parseAndCheck(FuzzImage::amdImage(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size)));
 #else
 #error "Define FUZZ_TARGET_NVRAM, FUZZ_TARGET_ME, FUZZ_TARGET_FIT or FUZZ_TARGET_AMD"
 #endif

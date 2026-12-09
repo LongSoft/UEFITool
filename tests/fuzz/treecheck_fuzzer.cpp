@@ -21,6 +21,6 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     // Same limits as fuzzing/ffsparser_fuzzer.cpp
     if (size < 16 || size > 128 * 1024 * 1024)
         return 0;
-    parseAndCheck(UByteArray((const char*)data, (int32_t)size));
+    parseAndCheck(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size));
     return 0;
 }

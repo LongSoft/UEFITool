@@ -12,6 +12,7 @@
 
 #include "guiddatabase.h"
 #include "ubytearray.h"
+#include "bytereader.h"
 #include "ffs.h"
 
 #include <fstream>
@@ -121,8 +122,12 @@ GuidDatabase guidDatabaseFromTreeRecursive(TreeModel * model, const UModelIndex 
         db.insert(tmpDb.begin(), tmpDb.end());
     }
 
-    if (model->type(index) == Types::File && !model->text(index).isEmpty())
-        db[readUnaligned((const EFI_GUID*)model->header(index).left(16).constData())] = model->text(index);
+    if (model->type(index) == Types::File && !model->text(index).isEmpty()) {
+        const UByteArray header = model->header(index);
+        EFI_GUID guid;
+        if (ByteReader(header).read(0, guid))
+            db[guid] = model->text(index);
+    }
 
     return db;
 }

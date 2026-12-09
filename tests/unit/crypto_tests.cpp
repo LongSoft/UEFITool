@@ -51,9 +51,11 @@ static UByteArray fromHex(const char* hex)
 static rsa_signature_check checkRsa(const UByteArray & modulus, const UINT32 exponent, const UByteArray & signature,
                                     const UINT16 scheme, const UINT16 hashAlgorithm, const UByteArray & data)
 {
-    return rsa_check_signature((const UINT8*)modulus.constData(), (UINT32)modulus.size(), exponent,
-                               (const UINT8*)signature.constData(), (UINT32)signature.size(), scheme, hashAlgorithm,
-                               (const UINT8*)data.constData(), (UINT32)data.size());
+    return rsa_check_signature(reinterpret_cast<const UINT8*>(modulus.constData()), (UINT32)modulus.size(),
+                               exponent,
+                               reinterpret_cast<const UINT8*>(signature.constData()), (UINT32)signature.size(),
+                               scheme, hashAlgorithm,
+                               reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
 }
 
 TEST_CASE("RSA signatures of both Boot Guard schemes verify, and a change to the data or the signature fails them")

@@ -204,14 +204,14 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
             else if (!entry_body->_is_null_ucs2_name()) {
                 UByteArray temp;
                 for (const auto & ch : *entry_body->ucs2_name()->ucs2_chars()) {
-                    temp += UByteArray((const char*)&ch, sizeof(ch));
+                    temp += UByteArray(reinterpret_cast<const char*>(&ch), sizeof(ch));
                 }
                 text = uFromUcs2(temp.constData(), temp.size());
             }
 
             // Obtain GUID
             if (!entry_body->_is_null_guid()) { // GUID is stored in the entry itself
-                const EFI_GUID g = readUnaligned((EFI_GUID*)entry_body->guid().c_str());
+                const EFI_GUID g = readUnaligned(reinterpret_cast<const EFI_GUID*>(entry_body->guid().c_str()));
                 name = guidToUString(g);
                 guid = guidToUString(g, false);
             }
@@ -275,13 +275,13 @@ processing_done:
                     UByteArray wholeBody = body + tail;
 
                     // Include entry body
-                    UINT8* start = (UINT8*)wholeBody.constData();
-                    for (UINT8* p = start; p < start + wholeBody.size(); p++) {
+                    const UINT8* start = reinterpret_cast<const UINT8*>(wholeBody.constData());
+                    for (const UINT8* p = start; p < start + wholeBody.size(); p++) {
                         calculatedChecksum += *p;
                     }
                     // Include entry size and flags
-                    start = (UINT8*)&entryHeader.Size;
-                    for (UINT8*p = start; p < start + sizeof(UINT16); p++) {
+                    start = reinterpret_cast<const UINT8*>(&entryHeader.Size);
+                    for (const UINT8* p = start; p < start + sizeof(UINT16); p++) {
                         calculatedChecksum += *p;
                     }
                     // Include entry attributes
@@ -312,7 +312,7 @@ processing_done:
             currentEntryIndex++;
 
             // Set parsing data
-            model->setParsingData(varIndex, UByteArray((const char*)&pdata, sizeof(pdata)));
+            model->setParsingData(varIndex, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
 
             // Try parsing the entry data as NVAR storage if it begins with NVAR signature
             UINT32 signature = 0;
@@ -408,7 +408,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                                                   && storeHeader.Signature == NVRAM_VSS_STORE_SIGNATURE
                                                   && storeHeader.Size == 0xFFFFFFFF);
             if (fdcHeaderSizeOverrideRequired) {
-                VSS_VARIABLE_STORE_HEADER* vssHeader = (VSS_VARIABLE_STORE_HEADER*)vss.data();
+                VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 originalStoreSize = vssHeader->Size;
                 vssHeader->Size = fdcStoreSizeOverride;
             }
@@ -420,7 +420,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
 
             // Restore original store size, if needed
             if (fdcHeaderSizeOverrideRequired) {
-                VSS_VARIABLE_STORE_HEADER* vssHeader = (VSS_VARIABLE_STORE_HEADER*)vss.data();
+                VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 vssHeader->Size = originalStoreSize;
             }
 
@@ -485,7 +485,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     header = vss.mid(entryOffset, variable->len_intel_legacy_header() + textLengthInBytes);
                     body = vss.mid(entryOffset + header.size(), variable->len_total() - variable->len_intel_legacy_header() - textLengthInBytes);
                     variableSize = (UINT32)(header.size() + body.size());
-                    const EFI_GUID variableGuid = readUnaligned((const EFI_GUID*)(variable->vendor_guid().c_str()));
+                    const EFI_GUID variableGuid =
+                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
                     name = guidToUString(variableGuid);
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
                 }
@@ -494,7 +495,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     header = vss.mid(entryOffset, variable->len_auth_header() + variable->len_name_auth());
                     body = vss.mid(entryOffset + header.size(), variable->len_data_auth());
                     variableSize = (UINT32)(header.size() + body.size());
-                    const EFI_GUID variableGuid = readUnaligned((const EFI_GUID*)(variable->vendor_guid().c_str()));
+                    const EFI_GUID variableGuid =
+                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name_auth().c_str(), variable->name_auth().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -504,7 +506,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     header = vss.mid(entryOffset, variable->len_apple_header() + variable->len_name());
                     body = vss.mid(entryOffset + header.size(), variable->len_data());
                     variableSize = (UINT32)(header.size() + body.size());
-                    const EFI_GUID variableGuid = readUnaligned((const EFI_GUID*)(variable->vendor_guid().c_str()));
+                    const EFI_GUID variableGuid =
+                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -514,7 +517,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                     header = vss.mid(entryOffset, variable->len_standard_header() + variable->len_name());
                     body = vss.mid(entryOffset + header.size(), variable->len_data());
                     variableSize = (UINT32)(header.size() + body.size());
-                    const EFI_GUID variableGuid = readUnaligned((const EFI_GUID*)(variable->vendor_guid().c_str()));
+                    const EFI_GUID variableGuid =
+                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -549,12 +553,14 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
                 // Add specific info
                 if (variable->is_auth()) {
                     UINT64 monotonicCounter = (UINT64)variable->len_name() + ((UINT64)variable->len_data() << 32);
-                    info += usprintf("\nMonotonic counter: %" PRIX64 "h\nTimestamp: ", monotonicCounter) + efiTimeToUString(*(const EFI_TIME*)variable->timestamp().c_str())
+                    info += usprintf("\nMonotonic counter: %" PRIX64 "h\nTimestamp: ", monotonicCounter)
+                    + efiTimeToUString(*reinterpret_cast<const EFI_TIME*>(variable->timestamp().c_str()))
                     + usprintf("\nPubKey index: %u", variable->pubkey_index());
                 }
                 else if (!variable->_is_null_apple_data_crc32()) {
                     // Calculate CRC32 of the variable data
-                    UINT32 calculatedCrc32 = (UINT32)crc32(0, (const UINT8*)body.constData(), (uInt)body.size());
+                    UINT32 calculatedCrc32 = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(body.constData()),
+                                                           (uInt)body.size());
 
                     info += usprintf("\nData checksum: %08Xh", variable->apple_data_crc32()) +
                     (variable->apple_data_crc32() != calculatedCrc32 ? usprintf(", invalid, should be %08Xh", calculatedCrc32) : UString(", valid"));
@@ -601,7 +607,8 @@ not_vss:
             bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && isFdcStore
                                                   && storeHeader.Size == 0xFFFFFFFF);
             if (fdcHeaderSizeOverrideRequired) {
-                VSS2_VARIABLE_STORE_HEADER* vss2Header = (VSS2_VARIABLE_STORE_HEADER*)vss2.data();
+                VSS2_VARIABLE_STORE_HEADER* vss2Header =
+                    reinterpret_cast<VSS2_VARIABLE_STORE_HEADER*>(vss2.data());
                 originalStoreSize = vss2Header->Size;
                 vss2Header->Size = fdcStoreSizeOverride;
             }
@@ -613,7 +620,8 @@ not_vss:
 
             // Restore original store size, if needed
             if (fdcHeaderSizeOverrideRequired) {
-                VSS2_VARIABLE_STORE_HEADER* vss2Header = (VSS2_VARIABLE_STORE_HEADER*)vss2.data();
+                VSS2_VARIABLE_STORE_HEADER* vss2Header =
+                    reinterpret_cast<VSS2_VARIABLE_STORE_HEADER*>(vss2.data());
                 vss2Header->Size = originalStoreSize;
             }
 
@@ -669,7 +677,8 @@ not_vss:
                     body = vss2.mid(entryOffset + header.size(), variable->len_data_auth());
                     variableSize = (UINT32)(header.size() + body.size());
                     alignmentSize = variable->len_alignment_padding_auth();
-                    const EFI_GUID variableGuid = readUnaligned((const EFI_GUID*)(variable->vendor_guid().c_str()));
+                    const EFI_GUID variableGuid =
+                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name_auth().c_str(), variable->name_auth().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -680,7 +689,8 @@ not_vss:
                     body = vss2.mid(entryOffset + header.size(), variable->len_data());
                     variableSize = (UINT32)(header.size() + body.size());
                     alignmentSize = variable->len_alignment_padding();
-                    const EFI_GUID variableGuid = readUnaligned((const EFI_GUID*)(variable->vendor_guid().c_str()));
+                    const EFI_GUID variableGuid =
+                        readUnaligned(reinterpret_cast<const EFI_GUID*>(variable->vendor_guid().c_str()));
                     name = guidToUString(variableGuid);
                     text = uFromUcs2(variable->name().c_str(), variable->name().size());
                     info = UString("Variable GUID: ") + guidToUString(variableGuid, false) + "\n";
@@ -714,7 +724,8 @@ not_vss:
                 // Add specific info
                 if (variable->is_auth()) {
                     UINT64 monotonicCounter = (UINT64)variable->len_name() + ((UINT64)variable->len_data() << 32);
-                    info += usprintf("\nMonotonic counter: %" PRIX64 "h\nTimestamp: ", monotonicCounter) + efiTimeToUString(*(const EFI_TIME*)variable->timestamp().c_str())
+                    info += usprintf("\nMonotonic counter: %" PRIX64 "h\nTimestamp: ", monotonicCounter)
+                    + efiTimeToUString(*reinterpret_cast<const EFI_TIME*>(variable->timestamp().c_str()))
                     + usprintf("\nPubKey index: %u", variable->pubkey_index());
                 }
 
@@ -789,10 +800,12 @@ not_vss2:
 
                 // Check block header checksum
                 UByteArray crcHeader = header;
-                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* crcFtwBlockHeader = (EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*)crcHeader.data();
+                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* crcFtwBlockHeader =
+                    reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(crcHeader.data());
                 crcFtwBlockHeader->Crc = emptyByte ? 0xFFFFFFFF : 0;
                 crcFtwBlockHeader->State = emptyByte ? 0xFF : 0;
-                calculatedCrc = (UINT32)crc32(0, (const UINT8*)crcFtwBlockHeader, (UINT32)headerSize);
+                calculatedCrc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(crcFtwBlockHeader),
+                                              (UINT32)headerSize);
             }
             else {
                 headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64);
@@ -800,10 +813,12 @@ not_vss2:
 
                 // Check block header checksum
                 UByteArray crcHeader = header;
-                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64* crcFtwBlockHeader = (EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64*)crcHeader.data();
+                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64* crcFtwBlockHeader =
+                    reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64*>(crcHeader.data());
                 crcFtwBlockHeader->Crc = emptyByte ? 0xFFFFFFFF : 0;
                 crcFtwBlockHeader->State = emptyByte ? 0xFF : 0;
-                calculatedCrc = (UINT32)crc32(0, (const UINT8*)crcFtwBlockHeader, (UINT32)headerSize);
+                calculatedCrc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(crcFtwBlockHeader),
+                                              (UINT32)headerSize);
             }
 
             // FTW store at current offset parsed correctly
@@ -899,7 +914,9 @@ not_fdc:
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
 
             // Check store checksum
-            UINT32 calculatedCrc = (UINT32)crc32(0, (const UINT8*)(volumeBody.constData() + storeOffset), storeSize - sizeof(UINT32));
+            UINT32 calculatedCrc =
+                (UINT32)crc32(0, reinterpret_cast<const UINT8*>(volumeBody.constData() + storeOffset),
+                              storeSize - sizeof(UINT32));
 
             // Add info
             if (storeHeader.Signature == NVRAM_APPLE_SYSF_STORE_SIGNATURE) {
@@ -1025,7 +1042,7 @@ not_sysf:
                     subtype = Subtypes::UnknownFlashMapEntry;
                 }
 
-                const EFI_GUID guid = readUnaligned((const EFI_GUID*)entry->guid().c_str());
+                const EFI_GUID guid = readUnaligned(reinterpret_cast<const EFI_GUID*>(entry->guid().c_str()));
                 name = guidToUString(guid);
                 text = phoenixFlashMapGuidToUString(guid);
                 header = volumeBody.mid(storeOffset + entryOffset, sizeof(PHOENIX_FLASH_MAP_ENTRY));
@@ -1081,7 +1098,8 @@ not_flm:
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
 
             // Calculate header checksum
-            UINT8 calculated = calculateChecksum8(((const UINT8*)&storeHeader) + 2, storeHeader.Header.Size - 2);
+            UINT8 calculated = calculateChecksum8(reinterpret_cast<const UINT8*>(&storeHeader) + 2,
+                                                  storeHeader.Header.Size - 2);
 
             // Add info
             name = UString("Phoenix EVSA store");
@@ -1127,7 +1145,8 @@ not_flm:
                 if (reader.read(storeOffset + entryOffset, entryHeader)
                     && entryHeader.Size >= sizeof(EVSA_ENTRY_HEADER) && entryOffset <= storeSize
                     && entryHeader.Size <= storeSize - entryOffset) {
-                    const UINT8* entryBytes = (const UINT8*)volumeBody.constData() + storeOffset + entryOffset;
+                    const UINT8* entryBytes =
+                        reinterpret_cast<const UINT8*>(volumeBody.constData()) + storeOffset + entryOffset;
                     calculated = calculateChecksum8(entryBytes + 2, entryHeader.Size - 2);
                     checksumInfo = entry->checksum() != calculated
                         ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid");
@@ -1135,11 +1154,12 @@ not_flm:
 
                 // GUID entry
                 if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID1 || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID2) {
-                    const phoenix_evsa_t::evsa_guid_t* guidEntry = (const phoenix_evsa_t::evsa_guid_t*)(entry->body());
+                    const phoenix_evsa_t::evsa_guid_t* guidEntry =
+                        static_cast<const phoenix_evsa_t::evsa_guid_t*>(entry->body());
                     header = volumeBody.mid(storeOffset + entryOffset, sizeof(EVSA_GUID_ENTRY));
                     body = volumeBody.mid(storeOffset + entryOffset + sizeof(EVSA_GUID_ENTRY), entry->len_evsa_entry() - header.size());
                     entrySize = (UINT32)(header.size() + body.size());
-                    EFI_GUID guid = *(const EFI_GUID*)(guidEntry->guid().c_str());
+                    EFI_GUID guid = *reinterpret_cast<const EFI_GUID*>(guidEntry->guid().c_str());
                     name = guidToUString(guid);
                     info = UString("GUID: ") + guidToUString(guid, false)
                     + usprintf("\nType: %02Xh\nChecksum: %02Xh",
@@ -1152,7 +1172,8 @@ not_flm:
                 }
                 // Name entry
                 else if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_NAME1 || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_NAME2) {
-                    const phoenix_evsa_t::evsa_name_t* nameEntry = (const phoenix_evsa_t::evsa_name_t*)(entry->body());
+                    const phoenix_evsa_t::evsa_name_t* nameEntry =
+                        static_cast<const phoenix_evsa_t::evsa_name_t*>(entry->body());
                     header = volumeBody.mid(storeOffset + entryOffset, sizeof(EVSA_NAME_ENTRY));
                     body = volumeBody.mid(storeOffset + entryOffset + sizeof(EVSA_NAME_ENTRY), entry->len_evsa_entry() - header.size());
                     entrySize = (UINT32)(header.size() + body.size());
@@ -1170,7 +1191,8 @@ not_flm:
                 else if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_DATA1
                          || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_DATA2
                          || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_DATA_INVALID) {
-                    phoenix_evsa_t::evsa_data_t* dataEntry = (phoenix_evsa_t::evsa_data_t*)(entry->body());
+                    phoenix_evsa_t::evsa_data_t* dataEntry =
+                        static_cast<phoenix_evsa_t::evsa_data_t*>(entry->body());
                     if (dataEntry->_is_null_len_data_ext()) {
                         header = volumeBody.mid(storeOffset + entryOffset, sizeof(EVSA_DATA_ENTRY));
                         body = volumeBody.mid(storeOffset + entryOffset + sizeof(EVSA_DATA_ENTRY), entry->len_evsa_entry() - header.size());

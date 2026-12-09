@@ -237,7 +237,8 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
         UString info = model->info(index);
         UString searchPattern;
         if (unicode)
-            searchPattern = UString::fromLatin1((const char*)pattern.utf16(), pattern.length() * 2);
+            searchPattern = UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()),
+                                                pattern.length() * 2);
         else
             searchPattern = pattern;
 
@@ -272,11 +273,11 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             body.append(model->header(index)).append(model->body(index));
     }
 
-    UString data = UString::fromLatin1((const char*)body.constData(), body.length());
+    UString data = UString::fromLatin1(body.constData(), body.length());
 
     UString searchPattern;
     if (unicode)
-        searchPattern = UString::fromLatin1((const char*)pattern.utf16(), pattern.length() * 2);
+        searchPattern = UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()), pattern.length() * 2);
     else
         searchPattern = pattern;
 

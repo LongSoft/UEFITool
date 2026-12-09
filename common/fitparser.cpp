@@ -98,14 +98,14 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     if (fitHeader.ChecksumValid) {
         // Calculate FIT entry checksum
         UByteArray tempFIT = model->body(fitIndex).mid(fitOffset, fitSize);
-        INTEL_FIT_ENTRY* tempFitHeader = (INTEL_FIT_ENTRY*)tempFIT.data();
+        INTEL_FIT_ENTRY* tempFitHeader = reinterpret_cast<INTEL_FIT_ENTRY*>(tempFIT.data());
         tempFitHeader->Checksum = 0;
-        UINT8 calculated = calculateChecksum8((const UINT8*)tempFitHeader, fitSize);
+        UINT8 calculated = calculateChecksum8(reinterpret_cast<const UINT8*>(tempFitHeader), fitSize);
         if (calculated != fitHeader.Checksum) {
             // Some build tools calculate the checksum before they set the ChecksumValid bit,
             // say so, as such a table differs from a corrupted one
             tempFitHeader->ChecksumValid = 0;
-            if (calculateChecksum8((const UINT8*)tempFitHeader, fitSize) == fitHeader.Checksum) {
+            if (calculateChecksum8(reinterpret_cast<const UINT8*>(tempFitHeader), fitSize) == fitHeader.Checksum) {
                 msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
                              "ChecksumValid bit clear", __FUNCTION__, fitHeader.Checksum, calculated), fitIndex);
             }
@@ -257,7 +257,7 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
 
     // Check for all FIT signatures in item body
     UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
-    UByteArray fitSignature((const char*)&fitSignatureValue, sizeof(fitSignatureValue));
+    UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
 
     // The second pass found the FIT pointer, at the end of the last VTF or of the image
     UINT32 storedFitAddress = ffsParser->fitPointer;
@@ -500,9 +500,10 @@ void FitParser::checkManifestSignature(const UString & manifest, const UByteArra
 {
     const std::string key(modulus.rbegin(), modulus.rend());
     const rsa_signature_check check
-        = rsa_check_signature((const UINT8*)key.data(), (UINT32)key.size(), exponent,
-                              (const UINT8*)signature.data(), (UINT32)signature.size(), scheme, hashAlgorithm,
-                              (const UINT8*)signedData.constData(), (UINT32)signedData.size());
+        = rsa_check_signature(reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(), exponent,
+                              reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(),
+                              scheme, hashAlgorithm,
+                              reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
     if (check == RSA_SIGNATURE_VALID) {
         info += manifest + UString(" Signature Check: valid\n");
     }
@@ -589,7 +590,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         UByteArray dataToHash;
         dataToHash += UByteArray(key_signature->public_key()->modulus().data(), (UINT32)key_signature->public_key()->modulus().length());
         UINT32 exponent = key_signature->public_key()->exponent();
-        dataToHash += UByteArray((const char*)&exponent, sizeof(exponent));
+        dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
         sha256(dataToHash.constData(), dataToHash.size(), hash);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus+Exponent, SHA256): ");
         for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
@@ -678,7 +679,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                 kmInfo += "\n";
 
                 if (current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
-                    bgKmHash = UByteArray((const char*)current_km_hash->hash().data(), current_km_hash->hash().size());
+                    bgKmHash = UByteArray(reinterpret_cast<const char*>(current_km_hash->hash().data()),
+                                          current_km_hash->hash().size());
                 }
             }
         }
@@ -732,7 +734,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         UByteArray dataToHash;
         dataToHash += UByteArray(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length());
         UINT32 exponent = key_signature->public_key()->exponent();
-        dataToHash += UByteArray((const char*)&exponent, sizeof(exponent));
+        dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
         sha256(dataToHash.constData(), dataToHash.size(), hash);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus+Exponent, SHA256): ");
         for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
@@ -783,11 +785,11 @@ void FitParser::addEccKeySignature(const UString & manifest, const std::string &
     const std::string key = qx + qy;
     UINT8 hash[SHA384_HASH_SIZE] = {};
     sha256(key.data(), (unsigned long)key.size(), hash);
-    keyHashSha256 = UByteArray((const char*)hash, SHA256_HASH_SIZE);
+    keyHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
     sha384(key.data(), (unsigned long)key.size(), hash);
-    keyHashSha384 = UByteArray((const char*)hash, SHA384_HASH_SIZE);
+    keyHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
     sm3(key.data(), (unsigned long)key.size(), hash);
-    keyHashSm3 = UByteArray((const char*)hash, SM3_HASH_SIZE);
+    keyHashSm3 = UByteArray(reinterpret_cast<const char*>(hash), SM3_HASH_SIZE);
     info += manifest + UString(" Public Key Hash (Qx+Qy, SHA256): ")
         + hexBytes(std::string(keyHashSha256.constData(), keyHashSha256.size())) + "\n";
     info += manifest + UString(" Public Key Hash (Qx+Qy, SHA384): ")
@@ -839,7 +841,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             const auto & element_header = element->header();
 
             UINT64 structure_id = (UINT64) element_header->structure_id();
-            const char* structure_id_bytes = (const char*)&structure_id;
+            const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
 
             bpInfo += UString("StructureId: '") + uFromLatin1(structure_id_bytes, sizeof(structure_id))
                 + usprintf("'\nVersion: %02Xh\n", element_header->version());
@@ -1033,7 +1035,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     bpInfo += usprintf("%02X", hash[i]);
                 }
                 bpInfo += "\n";
-                bgBpHashSha256 = UByteArray((const char*)hash, SHA256_HASH_SIZE);
+                bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
                 // SHA384
                 sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length() , hash);
                 bpInfo += UString("Boot Policy Public Key Hash (SHA384): ");
@@ -1041,7 +1043,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     bpInfo += usprintf("%02X", hash[i]);
                 }
                 bpInfo += "\n";
-                bgBpHashSha384 = UByteArray((const char*)hash, SHA384_HASH_SIZE);
+                bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
 
                 // Add Signature
                 bpInfo += UString("Boot Policy Signature: ");
@@ -1109,7 +1111,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             const intel_acbp_v2_t::header_t* element_header = element->header();
 
             UINT64 structure_id = element_header->structure_id();
-            const char* structure_id_bytes = (const char*)&structure_id;
+            const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
 
             bpInfo += UString("StructureId: '") + uFromLatin1(structure_id_bytes, sizeof(structure_id))
                 + usprintf("'\nVersion: %02Xh\n"
@@ -1295,7 +1297,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         const auto & current_entry = pmda_body->entries_v3()->at(i);
 
                         UINT64 entry_id = current_entry->entry_id();
-                        const char* entry_id_bytes = (const char*)&entry_id;
+                        const char* entry_id_bytes = reinterpret_cast<const char*>(&entry_id);
 
                         // Add element
                         bpInfo += UString("EntryId: '") + uFromLatin1(entry_id_bytes, 4)
@@ -1364,7 +1366,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             bpInfo += usprintf("%02X", hash[i]);
         }
         bpInfo += "\n";
-        bgBpHashSha256 = UByteArray((const char*)hash, SHA256_HASH_SIZE);
+        bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
         // SHA384
         sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length() , hash);
         bpInfo += UString("Boot Policy Public Key Hash (SHA384): ");
@@ -1372,7 +1374,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             bpInfo += usprintf("%02X", hash[i]);
         }
         bpInfo += "\n";
-        bgBpHashSha384 = UByteArray((const char*)hash, SHA384_HASH_SIZE);
+        bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
 
         // Add Signature
         bpInfo += UString("Boot Policy Signature: ");

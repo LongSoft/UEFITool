@@ -146,7 +146,7 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
                                       UString & meVersion)
 {
     UByteArray partition = region.mid(entry.Offset, entry.Size);
-    UString name = visibleAsciiOrHex((UINT8*)entry.Name, 4);
+    UString name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4);
     const UINT8 subtype = (UINT8)(Subtypes::CodeFptPartition + entry.Type);
     UModelIndex index = model->addItem(offset, Types::FptPartition, subtype, name, UString(),
                                        usprintf("Partition type: %02Xh\n", entry.Type), UByteArray(), partition,
@@ -252,7 +252,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         const FPT_HEADER_ENTRY & ptEntry = entries[i];
 
         // Get info
-        name = visibleAsciiOrHex((UINT8*)ptEntry.Name, 4);
+        name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(ptEntry.Name), 4);
         info = usprintf("Partition offset: %Xh\nPartition length: %Xh\nPartition type: %02Xh",
                         ptEntry.Offset,
                         ptEntry.Size,
@@ -262,7 +262,8 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         const UINT8 type = (ptEntry.Offset != 0 && ptEntry.Offset != 0xFFFFFFFF && ptEntry.Size != 0
                             && ptEntry.EntryValid != 0xFF) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry;
         UModelIndex entryIndex = model->addItem(offset, Types::FptEntry, type, name, UString(), info, UByteArray(),
-                                                UByteArray((const char*)&ptEntry, sizeof(FPT_HEADER_ENTRY)),
+                                                UByteArray(reinterpret_cast<const char*>(&ptEntry),
+                                                           sizeof(FPT_HEADER_ENTRY)),
                                                 UByteArray(), Fixed, index);
 
         // Adjust offset
@@ -417,7 +418,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     if (meVersion.isEmpty()) {
         for (size_t i = 0; i < partitions.size(); i++) {
             if (partitions[i].type == Types::FptPartition) {
-                name = visibleAsciiOrHex((UINT8*) partitions[i].ptEntry.Name, 4);
+                name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(partitions[i].ptEntry.Name), 4);
                 // Populate ME version from RBEP partition
                 if (name == UString("RBEP")) {
                     UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);

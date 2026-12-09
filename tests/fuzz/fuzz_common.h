@@ -49,8 +49,10 @@ inline void parseAndCheck(const UByteArray & image)
     const std::vector<InvariantViolation> violations = invariants.verify(image);
     if (!violations.empty()) {
         const InvariantViolation & v = violations[0];
-        fprintf(stderr, "PARSER INVARIANT VIOLATED: %s [%s] %s\n", (const char*)v.rule.toLocal8Bit(),
-                (const char*)ParserInvariants::itemPath(v.index).toLocal8Bit(), (const char*)v.text.toLocal8Bit());
+        fprintf(stderr, "PARSER INVARIANT VIOLATED: %s [%s] %s\n",
+                static_cast<const char*>(v.rule.toLocal8Bit()),
+                static_cast<const char*>(ParserInvariants::itemPath(v.index).toLocal8Bit()),
+                static_cast<const char*>(v.text.toLocal8Bit()));
         abort();
     }
 
@@ -87,7 +89,7 @@ inline UByteArray volume(const UByteArray & fileSystemGuid, const UByteArray & b
     put(header, 0x37, 2, 1);
     put(header, 0x38, length / 8, 4);
     put(header, 0x3C, 8, 4);
-    put(header, 0x32, calculateChecksum16((const UINT16*)header.constData(), header.size()), 2);
+    put(header, 0x32, calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), header.size()), 2);
     putBytes(v, 0, header);
     putBytes(v, header.size(), body);
     return v;
@@ -99,7 +101,9 @@ inline UByteArray file(const UByteArray & guid, UINT8 type, const UByteArray & b
     UByteArray f = guid + UByteArray(sizeof(EFI_FFS_FILE_HEADER) - guid.size(), '\0') + body;
     put(f, 0x12, type, 1);
     put(f, 0x14, f.size(), 3);
-    put(f, 0x10, calculateChecksum8((const UINT8*)f.constData(), sizeof(EFI_FFS_FILE_HEADER)), 1);
+    const UINT8 headerChecksum = calculateChecksum8(reinterpret_cast<const UINT8*>(f.constData()),
+                                                    sizeof(EFI_FFS_FILE_HEADER));
+    put(f, 0x10, headerChecksum, 1);
     put(f, 0x11, FFS_FIXED_CHECKSUM2, 1);
     put(f, 0x17, (UINT8)~(EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID), 1);
     return f;

@@ -38,7 +38,7 @@ void HexViewDialog::setFont(const QFont &font)
 
 void HexViewDialog::setItem(const UModelIndex & index, HexViewType type)
 {
-    const TreeModel * model = (const TreeModel*)index.model();
+    const TreeModel * model = static_cast<const TreeModel*>(index.model());
     UString itemName = model->name(index);
     UString itemText = model->text(index);
 
