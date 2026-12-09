@@ -4924,6 +4924,12 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
             UINT32 extendedCalculated = calculateChecksum32(reinterpret_cast<const UINT32*>(tempTail.constData()),
                                                             (UINT32)tempTail.size());
 
+            // Each entry's checksum is the one of the header with its CPU signature and platform IDs, and the
+            // data. The checksum of the data is the same for all entries, so the data is summed only once.
+            const UINT32* microcodeData =
+                reinterpret_cast<const UINT32*>(tempMicrocode.constData() + sizeof(INTEL_MICROCODE_HEADER));
+            const UINT32 dataCalculated = calculateChecksum32(microcodeData, dataSize);
+
             extendedHeaderInfo = usprintf("\nExtended header entries: %u\nExtended header checksum: %08Xh, ",
                                           extendedHeader.EntryCount,
                                           extendedHeader.Checksum)
@@ -4937,9 +4943,9 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                 tempUcodeHeader.PlatformIds = entry.PlatformIds;
                 tempUcodeHeader.ProcessorSignature = entry.ProcessorSignature;
                 memcpy(tempMicrocode.data(), &tempUcodeHeader, sizeof(tempUcodeHeader));
-                UINT32 entryCalculated =
-                    calculateChecksum32(reinterpret_cast<const UINT32*>(tempMicrocode.constData()),
-                                        sizeof(INTEL_MICROCODE_HEADER) + dataSize);
+                const UINT32 entryCalculated = dataCalculated
+                    + calculateChecksum32(reinterpret_cast<const UINT32*>(tempMicrocode.constData()),
+                                          sizeof(INTEL_MICROCODE_HEADER));
 
                 extendedHeaderInfo += usprintf("\nCPU signature #%u: %08Xh\nCPU platform ID #%u: %08Xh\n"
                                                "Checksum #%u: %08Xh, ",
