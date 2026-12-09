@@ -288,6 +288,18 @@ UString hashTypeToUString(const UINT16 algorithm_id)
     return usprintf("Unknown %04Xh", algorithm_id);
 }
 
+UString tcgAlgorithmToUString(const UINT16 algorithm_id)
+{
+    switch (algorithm_id) {
+        case TCG_SIGNATURE_SCHEME_ID_RSASSA: return UString("RSASSA");
+        case TCG_SIGNATURE_SCHEME_ID_RSAPSS: return UString("RSAPSS");
+        case TCG_SIGNATURE_SCHEME_ID_ECDSA:  return UString("ECDSA");
+        case TCG_SIGNATURE_SCHEME_ID_SM2:    return UString("SM2");
+    }
+
+    return hashTypeToUString(algorithm_id);
+}
+
 UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
 {
     const UByteArray baGuid((const char*)&guid, sizeof(EFI_GUID));

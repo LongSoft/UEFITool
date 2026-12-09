@@ -224,6 +224,12 @@ typedef struct EFI_TIME_ {
 #define TCG_HASH_ALGORITHM_ID_NULL   0x0010
 #define TCG_HASH_ALGORITHM_ID_SM3    0x0012
 
+// TCG Algorithm Registry: the signature schemes Boot Guard manifests and ACMs use
+#define TCG_SIGNATURE_SCHEME_ID_RSASSA 0x0014
+#define TCG_SIGNATURE_SCHEME_ID_RSAPSS 0x0016
+#define TCG_SIGNATURE_SCHEME_ID_ECDSA  0x0018
+#define TCG_SIGNATURE_SCHEME_ID_SM2    0x001B
+
 // A workaround for compilers not supporting c++11 and c11
 // for using PRIX64.
 #define __STDC_FORMAT_MACROS
