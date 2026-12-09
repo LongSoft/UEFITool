@@ -14,6 +14,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef KEY_DATABASE_H
 #define KEY_DATABASE_H
 
+#include <utility>
+#include <vector>
+
 #include "basetypes.h"
 #include "ubytearray.h"
 #include "ustring.h"
@@ -26,5 +29,9 @@ void initKeyDatabase(const UString & path, UINT32* numEntries = NULL);
 // What a leaked key is, or an empty string for a key not in the database; the key is a PEM text as
 // rsaPublicKeyPem and eccPublicKeyPem make it
 UString leakedKeyLookup(const UByteArray & pem);
+
+// Writes keys with their descriptions in the format of the leaked keys file, so the keys found in an image can
+// be edited into a list and loaded
+USTATUS keyDatabaseExportToFile(const UString & path, const std::vector<std::pair<UString, UByteArray>> & keys);
 
 #endif // KEY_DATABASE_H

@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "unit_tests.h"
 #include "../../common/keydatabase.h"
@@ -93,4 +95,20 @@ TEST_CASE("every key in the shipped leaked keys file loads")
     CHECK(entries == blocks);
     initKeyDatabase("", &entries);
     CHECK(entries == 0);
+}
+
+TEST_CASE("exported keys load back as a leaked keys list with their descriptions")
+{
+    std::vector<std::pair<UString, UByteArray>> keys;
+    keys.push_back(std::make_pair(UString("Key Manifest key from image.bin"), rsaPublicKeyPem(modulus(), 17)));
+    keys.push_back(std::make_pair(UString("Boot Policy key from image.bin"), rsaPublicKeyPem(modulus(), 0x10001)));
+    const char path[] = "keydatabase_tests_export.pem";
+    REQUIRE(keyDatabaseExportToFile(path, keys) == U_SUCCESS);
+
+    UINT32 entries = 0;
+    initKeyDatabase(path, &entries);
+    std::remove(path);
+    CHECK(entries == 2);
+    CHECK(str(leakedKeyLookup(rsaPublicKeyPem(modulus(), 17))) == "Key Manifest key from image.bin");
+    CHECK(str(leakedKeyLookup(rsaPublicKeyPem(modulus(), 0x10001))) == "Boot Policy key from image.bin");
 }
