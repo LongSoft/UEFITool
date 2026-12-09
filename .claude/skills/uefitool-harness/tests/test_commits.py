@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import commits  # noqa: E402
+import lint  # noqa: E402
 
 # A placeholder author for the first commit of each throwaway repo, written as a raw object, so the tests need
 # no git identity and set none
@@ -348,6 +349,18 @@ class Plan(unittest.TestCase):
         plan = self.plan([[dict(file='b.h')]])
         with self.assertRaisesRegex(RuntimeError, 'whitespace'):
             commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
+
+    @unittest.skipUnless(lint.clang_format_tools(), 'no clang-format')
+    def test_staged_lines_clang_format_would_change_stop_the_plan(self):
+        self.repo.close()
+        self.repo = Repo({'.clang-format': 'BasedOnStyle: WebKit\n', 'common/c.cpp': 'int  old ;\nint c;\n'})
+        self.repo.write('common/c.cpp', 'int  old ;\nint  c ;\n')
+        plan = self.plan([[dict(file='common/c.cpp')]])
+        with self.assertRaisesRegex(RuntimeError, 'clang-format would change, in common/c.cpp'):
+            commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
+        git(self.repo.path, 'reset', '-q')
+        self.repo.write('common/c.cpp', 'int  old ;\nint c = 2;\n')
+        commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
 
 
 if __name__ == '__main__':

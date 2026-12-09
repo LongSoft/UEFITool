@@ -1,6 +1,6 @@
 ---
 name: uefitool-harness
-description: Build, check and commit UEFITool parser changes with the local regression harness (snapshot baselines over the firmware corpus, tree invariant checks, Qt model tests, sanitizer runs, coverage, info text audits, a code lint for casts, unaligned reads and long lines). Use it for any change to common/ (FfsParser, NVRAM, ME, FIT, AMD parsers, TreeModel, Kaitai .ksy files), for reviewing snapshot differences, for re-recording baselines, for crafted test images, for splitting a working tree into commits, for checking what an intermediate commit or an older parser makes of an image, and before every UEFITool commit, even when the user only says "fix this parser bug" or "commit it".
+description: Build, check and commit UEFITool parser changes with the local regression harness (snapshot baselines over the firmware corpus, tree invariant checks, Qt model tests, sanitizer runs, coverage, info text audits, a code lint for casts, unaligned reads and long lines, clang-format on changed lines). Use it for any change to common/ (FfsParser, NVRAM, ME, FIT, AMD parsers, TreeModel, Kaitai .ksy files), for reviewing snapshot differences, for re-recording baselines, for crafted test images, for splitting a working tree into commits, for checking what an intermediate commit or an older parser makes of an image, and before every UEFITool commit, even when the user only says "fix this parser bug" or "commit it".
 ---
 
 # UEFITool regression harness
@@ -53,7 +53,8 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 ## Workflow for a change
 
 1. **Build:** `harness.py build`. The first run configures plain, Qt 6 and sanitizer builds.
-2. **Change the code.** Mind the constraints below.
+2. **Change the code.** Mind the constraints below, then run `harness.py format` to lay out the lines you
+   changed, instead of wrapping and aligning them by hand.
 3. **Rebuild and check:** `harness.py build && harness.py check`. It checks every set and backend, and lists
    the images that changed and the new ones without a baseline. `--sets` and `--backends` narrow it down.
 4. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`. Per image:
@@ -95,8 +96,10 @@ worth more than the crafted one; the `firmware-samples` skill collects them.
 ## Audits and static analysis
 
 - **Code:** `harness.py lint` lists C-style pointer casts in every own source, reads through a
-  `reinterpret_cast` to a multi-byte type that isn't packed, and lines over 115 columns added since `--base`
-  (default `HEAD`). Run it before staging; it must report nothing.
+  `reinterpret_cast` to a multi-byte type that isn't packed, lines over 115 columns added since `--base`
+  (default `HEAD`), and changed lines that clang-format would change. Run it before staging; it must report
+  nothing. Our C code (`common/crypto`, `common/digest`, `bounds_safety.h`) gets the line and format checks
+  only.
 - **Info texts and messages:** `harness.py audit` reads every nonqt baseline in seconds, reduces lines to
   shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty `()`, `0x`
   numbers and words not in the dictionary (`anomalies.txt` and `words.txt` in its out dir). Many rules are
@@ -131,6 +134,14 @@ meaningless.
   well as CMake with Qt 6 and Meson. Use no C++14 library calls (make_unique, generic lambdas), and check
   32-bit `size_t` arithmetic in 64 bits.
 - **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and say why, not what.
+- **Layout:** `.clang-format` holds the style, and `harness.py format` applies it to the lines changed since
+  `--base` (default `HEAD`) and to new files whole, through git-clang-format; `--check` only lists them.
+  - Older lines keep their layout until they are changed, so never format whole old files.
+  - It finds Homebrew's LLVM, which isn't on PATH, or the clang-format `UEFITOOL_CLANG_FORMAT` names. The
+    style was written against clang-format 23, and other major versions break some lines differently.
+  - Tables lined up by hand, such as `case` lists with aligned values, go between `// clang-format off` and
+    `// clang-format on`.
+  - Vendored and generated code is never formatted; our C code is.
 - **Image bytes:** read structures from image data through `ByteReader` (`common/bytereader.h`), which checks
   the range and copies, instead of checking a size and casting a pointer.
   - Structures read from images are packed (`#pragma pack(push, 1)`), `EFI_GUID` and `EFI_TIME` included:
@@ -146,7 +157,9 @@ meaningless.
   the worst case the size limits allow.
 - **Whitespace:** no trailing whitespace on new lines. The sources are clean of it, apart from vendored code,
   `common/generated` and Markdown (where two trailing spaces break a line), so it only shows up as noise in
-  diffs. `stage` and `commit-plan` refuse staged lines that carry it.
+  diffs. `stage` and `commit-plan` refuse staged lines that carry it, and `commit-plan` also refuses staged
+  lines that clang-format would change: format the working tree before staging, because git-clang-format
+  can't write the index while the working tree holds other changes.
 - **Issue numbers:** don't mention them in code.
 - **Bounds annotations:** the C that `-fbounds-safety` checks (digests, LZMA, Tiano, `common/crypto`) takes only
   the ABI-neutral macros of `common/bounds_safety.h`: `U_COUNTED_BY`, `U_SIZED_BY`, their `_OR_NULL` forms,

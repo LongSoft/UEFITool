@@ -59,14 +59,20 @@ class Rules(unittest.TestCase):
         self.assertEqual(found, [(1, 'UINT32', 'dereferenced'), (2, 'UINT16', 'indexed'),
                                  (3, 'LOOSE', 'member access')])
 
-    def test_vendored_generated_and_c_code_are_skipped(self):
-        for path in ('common/generated/x.cpp', 'common/LZMA/x.h', 'common/crypto/rsa.h',
-                     'common/bounds_safety.h', 'tests/third_party/doctest/doctest.h'):
+    def test_vendored_and_generated_code_is_skipped(self):
+        for path in ('common/generated/x.cpp', 'common/LZMA/x.h', 'tests/third_party/doctest/doctest.h'):
             self.assertTrue(lint.SKIP.search(path), path)
-        self.assertFalse(lint.SKIP.search('common/ffsparser.cpp'))
+        for path in ('common/ffsparser.cpp', 'common/crypto/rsa.c', 'common/digest/sm3.h'):
+            self.assertFalse(lint.SKIP.search(path), path)
+
+    def test_cast_rules_leave_c_code_alone(self):
+        for path in ('common/crypto/rsa.h', 'common/digest/sha2.h', 'common/digest/sha1.c',
+                     'common/bounds_safety.h'):
+            self.assertTrue(lint.C_CODE.search(path), path)
+        self.assertFalse(lint.C_CODE.search('common/ffsparser.cpp'))
 
 
-class LongLines(unittest.TestCase):
+class Repo(unittest.TestCase):
     def setUp(self):
         self.repo = tempfile.mkdtemp()
         git(self.repo, 'init', '-q')
@@ -86,11 +92,74 @@ class LongLines(unittest.TestCase):
         with open(os.path.join(self.repo, name), 'w') as f:
             f.write(content)
 
+
+class LongLines(Repo):
     def test_only_added_lines_and_new_files_count(self):
         self.write('common/a.cpp', 'int a;\n' + 'x' * 130 + '\n' + 'y' * 116 + '\n' + 'z' * 115 + '\n')
         self.write('common/b.h', 'w' * 120 + '\n')
         found = lint.long_lines(self.repo, 'HEAD', ['common/a.cpp', 'common/b.h'])
         self.assertEqual(sorted(found), [('common/a.cpp', 3, 116), ('common/b.h', 1, 120)])
+
+
+
+TOOLS = lint.clang_format_tools()
+STYLE = 'BasedOnStyle: WebKit\nColumnLimit: 115\nPointerAlignment: Left\n'
+
+
+class ToolLookup(unittest.TestCase):
+    def test_environment_names_the_binary_and_its_script(self):
+        d = tempfile.mkdtemp()
+        try:
+            for name in ('clang-format', 'git-clang-format'):
+                with open(os.path.join(d, name), 'w') as f:
+                    f.write('')
+                os.chmod(os.path.join(d, name), 0o755)
+            old = os.environ.get('UEFITOOL_CLANG_FORMAT')
+            os.environ['UEFITOOL_CLANG_FORMAT'] = os.path.join(d, 'clang-format')
+            try:
+                self.assertEqual(lint.clang_format_tools(),
+                                 (os.path.join(d, 'git-clang-format'), os.path.join(d, 'clang-format')))
+            finally:
+                if old is None:
+                    del os.environ['UEFITOOL_CLANG_FORMAT']
+                else:
+                    os.environ['UEFITOOL_CLANG_FORMAT'] = old
+        finally:
+            shutil.rmtree(d)
+
+
+@unittest.skipUnless(TOOLS, 'no clang-format')
+class FormatChangedLines(Repo):
+    def setUp(self):
+        super().setUp()
+        self.write('.clang-format', STYLE)
+        self.write('common/c.cpp', 'int  untouched( int x );\nint b;\n')
+        git(self.repo, 'add', '-A')
+        env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
+                   GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid')
+        subprocess.run(['git', '-C', self.repo, 'commit', '-q', '-m', 'style'], env=env, check=True,
+                       capture_output=True)
+
+    def read(self, name):
+        with open(os.path.join(self.repo, name)) as f:
+            return f.read()
+
+    def test_only_changed_lines_and_new_files_are_formatted(self):
+        self.write('common/c.cpp', 'int  untouched( int x );\nint  b ;\n')
+        self.write('common/new.h', 'int  n ;\n')
+        self.assertEqual(lint.format_changed(self.repo, 'HEAD', check=True), ['common/c.cpp', 'common/new.h'])
+        self.assertEqual(lint.format_changed(self.repo, 'HEAD'), ['common/c.cpp', 'common/new.h'])
+        self.assertEqual(self.read('common/c.cpp'), 'int  untouched( int x );\nint b;\n')
+        self.assertEqual(self.read('common/new.h'), 'int n;\n')
+        self.assertEqual(lint.format_changed(self.repo, 'HEAD', check=True), [])
+        self.assertEqual([l for l in lint.lint(self.repo) if l.startswith('format')], [])
+
+    def test_staged_lines_are_checked_in_the_index(self):
+        self.write('common/c.cpp', 'int  untouched( int x );\nint  b ;\n')
+        git(self.repo, 'add', 'common/c.cpp')
+        self.write('common/c.cpp', 'int  untouched( int x );\nint b;\n')
+        self.assertEqual(lint.format_changed(self.repo, 'HEAD', staged=True, check=True), ['common/c.cpp'])
+        self.assertEqual(lint.format_changed(self.repo, 'HEAD', check=True), [])
 
 
 if __name__ == '__main__':

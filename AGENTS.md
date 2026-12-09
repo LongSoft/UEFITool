@@ -65,6 +65,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Casts:** write pointer casts as `reinterpret_cast` or `static_cast`, so a search finds them.
 - **Kaitai getters** return byte fields by value. Take a copy once instead of calling a getter per byte.
 - **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and explain why.
+- **Layout:** `.clang-format` holds the style. Format the lines you change with `git clang-format` (the
+  harness's `format` command), and leave older lines as they are.
 - **Issue numbers:** don't put them in code.
 - **Image parsers:** Intel and AMD image parsers run on whole images and capsule bodies, never on the contents
   of FFS files or sections. Treat both vendors alike.

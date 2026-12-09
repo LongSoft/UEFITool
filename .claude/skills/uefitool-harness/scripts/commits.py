@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import tarfile
 
+import lint
+
 HUNK_HEAD = re.compile(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$')
 NO_NEWLINE = '\\ No newline at end of file'
 ENCODING = dict(encoding='utf-8', errors='surrogateescape')  # keeps any byte as it is
@@ -132,6 +134,13 @@ def stage(repo, path, numbers=(), func=None, text=None, not_text=None, count=Non
 def whitespace_errors(repo):
     """Trailing whitespace and the like on staged added lines, as git reports them"""
     return git(repo, 'diff', '--cached', '--check', check=False).decode(errors='replace').strip()
+
+
+def format_errors(repo):
+    """The files whose staged lines clang-format would change, when the repository has a .clang-format"""
+    if not os.path.exists(os.path.join(repo, '.clang-format')):
+        return []
+    return lint.format_changed(repo, 'HEAD', staged=True, check=True)
 
 
 def compile_commands(build):
@@ -275,6 +284,10 @@ def _run_plan(repo, commits, builds, export, first, dry_run, simulate, log):
         problems = whitespace_errors(repo)
         if problems:
             raise RuntimeError('whitespace errors in staged lines:\n' + problems)
+        unformatted = format_errors(repo)
+        if unformatted:
+            raise RuntimeError('staged lines clang-format would change, in %s; run harness.py format before '
+                               'staging' % ', '.join(unformatted))
         sources = c.get('compile', staged_sources(repo))
         for build, src, ok, errors in compile_staged(repo, export, builds, sources):
             log('  %-6s %s: %s' % (build, src, 'ok' if ok else 'FAILED'))

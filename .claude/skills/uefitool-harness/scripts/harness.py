@@ -30,7 +30,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            stage, compile and commit each commit of a JSON plan in turn;
                                            --simulate stages and compiles all of them, commits none
   lint    [--base REF]                     C-style pointer casts, reads through casts to unpacked types,
-                                           and lines over 115 columns added since REF (default HEAD)
+                                           lines over 115 columns added since REF (default HEAD), and
+                                           changed lines clang-format would change
+  format  [--base REF] [--check]           clang-format the lines of the own sources changed since REF
+                                           (default HEAD) and new files whole; --check only lists them
   selftest                                 run the tests of every skill's scripts
 """
 import argparse, gzip, json, os, re, shlex, shutil, subprocess, sys
@@ -442,6 +445,21 @@ def cmd_audit(a):
     info_audit.audit(a.out, dirs)
 
 
+def cmd_format(a):
+    tools = lint.clang_format_tools()
+    if not tools:
+        sys.exit('clang-format not found: install LLVM or set UEFITOOL_CLANG_FORMAT')
+    major = lint.clang_format_major(tools[1])
+    if major != lint.CLANG_FORMAT_MAJOR:
+        print('warning: clang-format %s, but .clang-format was written against %d; some breaks may differ'
+              % (major, lint.CLANG_FORMAT_MAJOR))
+    files = lint.format_changed(REPO, a.base, check=a.check)
+    for path in files:
+        print(('would format ' if a.check else 'formatted ') + path)
+    print('format: %d files' % len(files))
+    sys.exit(1 if a.check and files else 0)
+
+
 def cmd_lint(a):
     found = lint.lint(REPO, a.base)
     for line in found:
@@ -606,6 +624,8 @@ def main():
     s = sub.add_parser('audit'); s.add_argument('--sets', default='corpus,crafted')
     s.add_argument('--out', default=os.path.join(BUILDS, 'audit'))
     s = sub.add_parser('lint'); s.add_argument('--base', default='HEAD')
+    s = sub.add_parser('format'); s.add_argument('--base', default='HEAD')
+    s.add_argument('--check', action='store_true')
     s = sub.add_parser('coverage'); s.add_argument('sources', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress')
     s.add_argument('--only-in', choices=sorted(SETS), help='report what only this set reaches')
