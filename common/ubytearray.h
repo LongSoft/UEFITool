@@ -62,7 +62,7 @@ public:
     const char* constData() const { return d ? d->data() : ""; }
     void clear() { d.reset(); }
 
-    UByteArray toUpper()
+    UByteArray toUpper() const
     {
         std::string s(constData(), (size_t)size());
         std::transform(s.begin(), s.end(), s.begin(), ::toupper);
@@ -215,7 +215,7 @@ public:
     }
     bool operator!=(const UByteArray & ba) const { return !(*this == ba); }
     inline void swap(UByteArray & other) { d.swap(other.d); }
-    UByteArray toHex()
+    UByteArray toHex() const
     {
         std::string hex(size() * 2, '\x00');
         const char* bytes = constData();
