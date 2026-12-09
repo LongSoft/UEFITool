@@ -5885,11 +5885,10 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         const UINT32 previousPartitionEnd = consistent.empty() ? ptSize
             : consistent.back().ptEntry.Offset.Offset + consistent.back().ptEntry.Length;
         if (partition.ptEntry.Offset.Offset < previousPartitionEnd) {
-            // A compressed partition without metadata has no real length, it ends where this one starts
+            // A compressed partition without metadata has no real length, it ends where this one starts. Every
+            // such partition does, so this is no news worth a message
             CPD_PARTITION_INFO & previous = consistent.back();
             if (!previous.hasMetaData && previous.ptEntry.Offset.HuffmanCompressed) {
-                msg(usprintf("%s: CPD partition is compressed but doesn't have metadata, length adjusted", __FUNCTION__),
-                    previous.index);
                 previous.ptEntry.Length = (UINT32)partition.ptEntry.Offset.Offset
                     - (UINT32)previous.ptEntry.Offset.Offset;
             }
