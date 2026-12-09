@@ -11,6 +11,7 @@
  */
 
 #include "ffsparser.h"
+#include "bytereader.h"
 
 #include <map>
 #include <set>
@@ -228,18 +229,19 @@ USTATUS FfsParser::parseGenericImage(const UByteArray & buffer, const UINT32 loc
 USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index)
 {
     // Check buffer size to be more than or equal to size of EFI_CAPSULE_HEADER
-    if ((UINT32)capsule.size() < sizeof(EFI_CAPSULE_HEADER)) {
+    const ByteReader reader(capsule);
+    EFI_CAPSULE_HEADER uefiHeader;
+    if (!reader.read(0, uefiHeader)) {
         return U_ITEM_NOT_FOUND;
     }
 
     // Capsules of a platform's own firmware carry its ESRT GUID, which no list of GUIDs can hold. A header of the
     // UEFI layout that spans the whole file, with no reserved flag bits set, marks one, unless a capsule of
     // another layout with a header of its own starts with that GUID
-    const EFI_CAPSULE_HEADER* uefiHeader = (const EFI_CAPSULE_HEADER*)capsule.constData();
-    const bool uefiLayout = uefiHeader->HeaderSize >= sizeof(EFI_CAPSULE_HEADER)
-        && uefiHeader->HeaderSize < uefiHeader->CapsuleImageSize
-        && uefiHeader->CapsuleImageSize == (UINT32)capsule.size()
-        && (uefiHeader->Flags & EFI_CAPSULE_HEADER_FLAG_RESERVED) == 0
+    const bool uefiLayout = uefiHeader.HeaderSize >= sizeof(EFI_CAPSULE_HEADER)
+        && uefiHeader.HeaderSize < uefiHeader.CapsuleImageSize
+        && uefiHeader.CapsuleImageSize == (UINT32)capsule.size()
+        && (uefiHeader.Flags & EFI_CAPSULE_HEADER_FLAG_RESERVED) == 0
         && !capsule.startsWith(TOSHIBA_CAPSULE_GUID)
         && !capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID)
         && !capsule.startsWith(APTIO_UNSIGNED_CAPSULE_GUID);
@@ -253,32 +255,33 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         || capsule.startsWith(LENOVO2_CAPSULE_GUID)
         || uefiLayout) {
         // Get info
-        const EFI_CAPSULE_HEADER* capsuleHeader = (const EFI_CAPSULE_HEADER*)capsule.constData();
+        const EFI_CAPSULE_HEADER & capsuleHeader = uefiHeader;
 
         // Check sanity of HeaderSize and CapsuleImageSize values
-        if (capsuleHeader->HeaderSize < sizeof(EFI_CAPSULE_HEADER)
-            || capsuleHeader->HeaderSize > (UINT32)capsule.size()
-            || capsuleHeader->HeaderSize > capsuleHeader->CapsuleImageSize) {
+        if (capsuleHeader.HeaderSize < sizeof(EFI_CAPSULE_HEADER)
+            || capsuleHeader.HeaderSize > (UINT32)capsule.size()
+            || capsuleHeader.HeaderSize > capsuleHeader.CapsuleImageSize) {
             msg(usprintf("%s: UEFI capsule header size of %Xh (%u) bytes is invalid", __FUNCTION__,
-                         capsuleHeader->HeaderSize,
-                         capsuleHeader->HeaderSize));
+                         capsuleHeader.HeaderSize,
+                         capsuleHeader.HeaderSize));
             return U_INVALID_CAPSULE;
         }
-        if (capsuleHeader->CapsuleImageSize > (UINT32)capsule.size()) {
+        if (capsuleHeader.CapsuleImageSize > (UINT32)capsule.size()) {
             msg(usprintf("%s: UEFI capsule image size of %Xh (%u) bytes is invalid", __FUNCTION__,
-                         capsuleHeader->CapsuleImageSize,
-                         capsuleHeader->CapsuleImageSize));
+                         capsuleHeader.CapsuleImageSize,
+                         capsuleHeader.CapsuleImageSize));
             return U_INVALID_CAPSULE;
         }
 
-        capsuleHeaderSize = capsuleHeader->HeaderSize;
+        capsuleHeaderSize = capsuleHeader.HeaderSize;
         UByteArray header = capsule.left(capsuleHeaderSize);
         UByteArray body = capsule.mid(capsuleHeaderSize);
         UString name("UEFI capsule");
-        UString info = UString("Capsule GUID: ") + guidToUString(capsuleHeader->CapsuleGuid, false) +
+        UString info = UString("Capsule GUID: ") + guidToUString(capsuleHeader.CapsuleGuid, false) +
         usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh",
-                 capsuleHeader->CapsuleImageSize - capsuleHeaderSize, capsuleHeader->CapsuleImageSize - capsuleHeaderSize,
-                 capsuleHeader->Flags);
+                 capsuleHeader.CapsuleImageSize - capsuleHeaderSize,
+                 capsuleHeader.CapsuleImageSize - capsuleHeaderSize,
+                 capsuleHeader.Flags);
 
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, Subtypes::UefiCapsule, name, UString(), info, header, body, UByteArray(), Fixed, parent);
@@ -286,30 +289,33 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
     // Check buffer for being Toshiba capsule header
     else if (capsule.startsWith(TOSHIBA_CAPSULE_GUID)) {
         // Get info
-        const TOSHIBA_CAPSULE_HEADER* capsuleHeader = (const TOSHIBA_CAPSULE_HEADER*)capsule.constData();
+        TOSHIBA_CAPSULE_HEADER capsuleHeader;
+        if (!reader.read(0, capsuleHeader)) {
+            return U_INVALID_CAPSULE;
+        }
 
         // Check sanity of HeaderSize and FullSize values
-        if (capsuleHeader->HeaderSize < sizeof(TOSHIBA_CAPSULE_HEADER)
-            || capsuleHeader->HeaderSize > (UINT32)capsule.size()
-            || capsuleHeader->HeaderSize > capsuleHeader->FullSize) {
+        if (capsuleHeader.HeaderSize < sizeof(TOSHIBA_CAPSULE_HEADER)
+            || capsuleHeader.HeaderSize > (UINT32)capsule.size()
+            || capsuleHeader.HeaderSize > capsuleHeader.FullSize) {
             msg(usprintf("%s: Toshiba capsule header size of %Xh (%u) bytes is invalid", __FUNCTION__,
-                         capsuleHeader->HeaderSize, capsuleHeader->HeaderSize));
+                         capsuleHeader.HeaderSize, capsuleHeader.HeaderSize));
             return U_INVALID_CAPSULE;
         }
-        if (capsuleHeader->FullSize > (UINT32)capsule.size()) {
+        if (capsuleHeader.FullSize > (UINT32)capsule.size()) {
             msg(usprintf("%s: Toshiba capsule full size of %Xh (%u) bytes is invalid", __FUNCTION__,
-                         capsuleHeader->FullSize, capsuleHeader->FullSize));
+                         capsuleHeader.FullSize, capsuleHeader.FullSize));
             return U_INVALID_CAPSULE;
         }
 
-        capsuleHeaderSize = capsuleHeader->HeaderSize;
+        capsuleHeaderSize = capsuleHeader.HeaderSize;
         UByteArray header = capsule.left(capsuleHeaderSize);
         UByteArray body = capsule.mid(capsuleHeaderSize);
         UString name("Toshiba capsule");
-        UString info = UString("Capsule GUID: ") + guidToUString(capsuleHeader->CapsuleGuid, false) +
+        UString info = UString("Capsule GUID: ") + guidToUString(capsuleHeader.CapsuleGuid, false) +
         usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh",
-                 capsuleHeader->FullSize - capsuleHeaderSize, capsuleHeader->FullSize - capsuleHeaderSize,
-                 capsuleHeader->Flags);
+                 capsuleHeader.FullSize - capsuleHeaderSize, capsuleHeader.FullSize - capsuleHeaderSize,
+                 capsuleHeader.Flags);
 
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, Subtypes::ToshibaCapsule, name, UString(), info, header, body, UByteArray(), Fixed, parent);
@@ -325,31 +331,35 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         }
 
         // Get info
-        const APTIO_CAPSULE_HEADER* capsuleHeader = (const APTIO_CAPSULE_HEADER*)capsule.constData();
+        APTIO_CAPSULE_HEADER capsuleHeader;
+        if (!reader.read(0, capsuleHeader)) {
+            return U_INVALID_CAPSULE;
+        }
 
         // Check sanity of RomImageOffset and CapsuleImageSize values
-        if (capsuleHeader->RomImageOffset < sizeof(APTIO_CAPSULE_HEADER)
-            || capsuleHeader->RomImageOffset > (UINT32)capsule.size()
-            || capsuleHeader->RomImageOffset > capsuleHeader->CapsuleHeader.CapsuleImageSize) {
+        if (capsuleHeader.RomImageOffset < sizeof(APTIO_CAPSULE_HEADER)
+            || capsuleHeader.RomImageOffset > (UINT32)capsule.size()
+            || capsuleHeader.RomImageOffset > capsuleHeader.CapsuleHeader.CapsuleImageSize) {
             msg(usprintf("%s: AMI capsule image offset of %Xh (%u) bytes is invalid", __FUNCTION__,
-                         capsuleHeader->RomImageOffset, capsuleHeader->RomImageOffset));
+                         capsuleHeader.RomImageOffset, capsuleHeader.RomImageOffset));
             return U_INVALID_CAPSULE;
         }
-        if (capsuleHeader->CapsuleHeader.CapsuleImageSize > (UINT32)capsule.size()) {
+        if (capsuleHeader.CapsuleHeader.CapsuleImageSize > (UINT32)capsule.size()) {
             msg(usprintf("%s: AMI capsule image size of %Xh (%u) bytes is invalid", __FUNCTION__,
-                         capsuleHeader->CapsuleHeader.CapsuleImageSize,
-                         capsuleHeader->CapsuleHeader.CapsuleImageSize));
+                         capsuleHeader.CapsuleHeader.CapsuleImageSize,
+                         capsuleHeader.CapsuleHeader.CapsuleImageSize));
             return U_INVALID_CAPSULE;
         }
 
-        capsuleHeaderSize = capsuleHeader->RomImageOffset;
+        capsuleHeaderSize = capsuleHeader.RomImageOffset;
         UByteArray header = capsule.left(capsuleHeaderSize);
         UByteArray body = capsule.mid(capsuleHeaderSize);
         UString name("AMI Aptio capsule");
-        UString info = UString("Capsule GUID: ") + guidToUString(capsuleHeader->CapsuleHeader.CapsuleGuid, false) +
+        UString info = UString("Capsule GUID: ") + guidToUString(capsuleHeader.CapsuleHeader.CapsuleGuid, false) +
         usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh",
-                 capsuleHeader->CapsuleHeader.CapsuleImageSize - capsuleHeaderSize, capsuleHeader->CapsuleHeader.CapsuleImageSize - capsuleHeaderSize,
-                 capsuleHeader->CapsuleHeader.Flags);
+                 capsuleHeader.CapsuleHeader.CapsuleImageSize - capsuleHeaderSize,
+                 capsuleHeader.CapsuleHeader.CapsuleImageSize - capsuleHeaderSize,
+                 capsuleHeader.CapsuleHeader.Flags);
 
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule, name, UString(), info, header, body, UByteArray(), Fixed, parent);
@@ -380,40 +390,54 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // Store the beginning of descriptor as descriptor base address
-    const FLASH_DESCRIPTOR_HEADER* descriptor = (const FLASH_DESCRIPTOR_HEADER*)intelImage.constData();
+    const ByteReader reader(intelImage);
+    FLASH_DESCRIPTOR_HEADER descriptor;
+    if (!reader.read(0, descriptor)) {
+        return U_ITEM_NOT_FOUND;
+    }
 
     // Check descriptor signature
-    if (descriptor->Signature != FLASH_DESCRIPTOR_SIGNATURE) {
+    if (descriptor.Signature != FLASH_DESCRIPTOR_SIGNATURE) {
         return U_ITEM_NOT_FOUND;
     }
 
     // Parse descriptor map
-    const FLASH_DESCRIPTOR_MAP* descriptorMap = (const FLASH_DESCRIPTOR_MAP*)((UINT8*)descriptor + sizeof(FLASH_DESCRIPTOR_HEADER));
-    const FLASH_DESCRIPTOR_UPPER_MAP* upperMap = (const FLASH_DESCRIPTOR_UPPER_MAP*)((UINT8*)descriptor + FLASH_DESCRIPTOR_UPPER_MAP_BASE);
+    FLASH_DESCRIPTOR_MAP descriptorMap;
+    FLASH_DESCRIPTOR_UPPER_MAP upperMap;
+    if (!reader.read(sizeof(FLASH_DESCRIPTOR_HEADER), descriptorMap)
+        || !reader.read(FLASH_DESCRIPTOR_UPPER_MAP_BASE, upperMap)) {
+        return U_INVALID_FLASH_DESCRIPTOR;
+    }
 
     // Check sanity of base values
-    if (descriptorMap->MasterBase > FLASH_DESCRIPTOR_MAX_BASE
-        || descriptorMap->MasterBase == descriptorMap->RegionBase
-        || descriptorMap->MasterBase == descriptorMap->ComponentBase) {
-        msg(usprintf("%s: invalid descriptor master base %02Xh", __FUNCTION__, descriptorMap->MasterBase));
+    if (descriptorMap.MasterBase > FLASH_DESCRIPTOR_MAX_BASE
+        || descriptorMap.MasterBase == descriptorMap.RegionBase
+        || descriptorMap.MasterBase == descriptorMap.ComponentBase) {
+        msg(usprintf("%s: invalid descriptor master base %02Xh", __FUNCTION__, descriptorMap.MasterBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
-    if (descriptorMap->RegionBase > FLASH_DESCRIPTOR_MAX_BASE
-        || descriptorMap->RegionBase == descriptorMap->ComponentBase) {
-        msg(usprintf("%s: invalid descriptor region base %02Xh", __FUNCTION__, descriptorMap->RegionBase));
+    if (descriptorMap.RegionBase > FLASH_DESCRIPTOR_MAX_BASE
+        || descriptorMap.RegionBase == descriptorMap.ComponentBase) {
+        msg(usprintf("%s: invalid descriptor region base %02Xh", __FUNCTION__, descriptorMap.RegionBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
-    if (descriptorMap->ComponentBase > FLASH_DESCRIPTOR_MAX_BASE) {
-        msg(usprintf("%s: invalid descriptor component base %02Xh", __FUNCTION__, descriptorMap->ComponentBase));
+    if (descriptorMap.ComponentBase > FLASH_DESCRIPTOR_MAX_BASE) {
+        msg(usprintf("%s: invalid descriptor component base %02Xh", __FUNCTION__, descriptorMap.ComponentBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
 
-    const FLASH_DESCRIPTOR_REGION_SECTION* regionSection = (const FLASH_DESCRIPTOR_REGION_SECTION*)calculateAddress8((UINT8*)descriptor, descriptorMap->RegionBase);
-    const FLASH_DESCRIPTOR_COMPONENT_SECTION* componentSection = (const FLASH_DESCRIPTOR_COMPONENT_SECTION*)calculateAddress8((UINT8*)descriptor, descriptorMap->ComponentBase);
+    // The bases of descriptor sections count 16-byte units
+    const UINT32 regionSectionOffset = (UINT32)descriptorMap.RegionBase * 0x10;
+    FLASH_DESCRIPTOR_REGION_SECTION regionSection;
+    FLASH_DESCRIPTOR_COMPONENT_SECTION componentSection;
+    if (!reader.read(regionSectionOffset, regionSection)
+        || !reader.read((UINT32)descriptorMap.ComponentBase * 0x10, componentSection)) {
+        return U_INVALID_FLASH_DESCRIPTOR;
+    }
 
     UINT8 descriptorVersion = 2;
     // Check descriptor version by getting hardcoded value of zero in FlashParameters.ReadClockFrequency
-    if (componentSection->FlashParameters.ReadClockFrequency == 0)
+    if (componentSection.FlashParameters.ReadClockFrequency == 0)
         descriptorVersion = 1;
 
     // Regions
@@ -426,9 +450,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     me.length = 0;
     // A limit below the base marks an unused region. Its size would wrap around, and
     // the region's end would come before its start, so that padding after it covered the region itself.
-    if (regionSection->MeLimit && regionSection->MeLimit >= regionSection->MeBase) {
-        me.offset = calculateRegionOffset(regionSection->MeBase);
-        me.length = calculateRegionSize(regionSection->MeBase, regionSection->MeLimit);
+    if (regionSection.MeLimit && regionSection.MeLimit >= regionSection.MeBase) {
+        me.offset = calculateRegionOffset(regionSection.MeBase);
+        me.length = calculateRegionSize(regionSection.MeBase, regionSection.MeLimit);
         if ((UINT32)intelImage.size() < me.offset + me.length) {
             msg(usprintf("%s: ", __FUNCTION__)
                 + itemSubtypeToUString(Types::Region, me.type)
@@ -444,11 +468,11 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // BIOS region
-    if (regionSection->BiosLimit && regionSection->BiosLimit >= regionSection->BiosBase) {
+    if (regionSection.BiosLimit && regionSection.BiosLimit >= regionSection.BiosBase) {
         REGION_INFO bios;
         bios.type = Subtypes::BiosRegion;
-        bios.offset = calculateRegionOffset(regionSection->BiosBase);
-        bios.length = calculateRegionSize(regionSection->BiosBase, regionSection->BiosLimit);
+        bios.offset = calculateRegionOffset(regionSection.BiosBase);
+        bios.length = calculateRegionSize(regionSection.BiosBase, regionSection.BiosLimit);
 
         // Check for Gigabyte specific descriptor map
         if (bios.length == (UINT32)intelImage.size()) {
@@ -484,13 +508,18 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         if (descriptorVersion == 1 && i == Subtypes::MicrocodeRegion)
             break; // Do not parse Microcode and other following regions for legacy descriptors
 
-        const UINT16* RegionBase = ((const UINT16*)regionSection) + 2 * i;
-        const UINT16* RegionLimit = ((const UINT16*)regionSection) + 2 * i + 1;
-        if (*RegionLimit && *RegionLimit >= *RegionBase && !(*RegionBase == 0xFFFF && *RegionLimit == 0xFFFF)) {
+        // The section holds a base and a limit for each region type
+        UINT16 regionBase = 0;
+        UINT16 regionLimit = 0;
+        if (!reader.read(regionSectionOffset + 4 * i, regionBase)
+            || !reader.read(regionSectionOffset + 4 * i + 2, regionLimit)) {
+            return U_INVALID_FLASH_DESCRIPTOR;
+        }
+        if (regionLimit && regionLimit >= regionBase && !(regionBase == 0xFFFF && regionLimit == 0xFFFF)) {
             REGION_INFO region;
             region.type = i;
-            region.offset = calculateRegionOffset(*RegionBase);
-            region.length = calculateRegionSize(*RegionBase, *RegionLimit);
+            region.offset = calculateRegionOffset(regionBase);
+            region.length = calculateRegionSize(regionBase, regionLimit);
             if (region.length != 0) {
                 if ((UINT32)intelImage.size() < region.offset + region.length) {
                     msg(usprintf("%s: ", __FUNCTION__)
@@ -572,11 +601,11 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Intel image
     UString name("Intel image");
     UString info = usprintf("Flash chips: %u\nRegions: %u\nMasters: %u\nPCH straps: %u\nPROC straps: %u",
-                            descriptorMap->NumberOfFlashChips + 1, //
-                            descriptorMap->NumberOfRegions + 1,    // Zero-based numbers in storage
-                            descriptorMap->NumberOfMasters + 1,    //
-                            descriptorMap->NumberOfPchStraps,
-                            descriptorMap->NumberOfProcStraps);
+                            descriptorMap.NumberOfFlashChips + 1, //
+                            descriptorMap.NumberOfRegions + 1,    // Zero-based numbers in storage
+                            descriptorMap.NumberOfMasters + 1,    //
+                            descriptorMap.NumberOfPchStraps,
+                            descriptorMap.NumberOfProcStraps);
 
     // Set image base
     imageBase = model->base(parent) + localOffset;
@@ -588,12 +617,13 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Get descriptor info
     UByteArray body = intelImage.left(FLASH_DESCRIPTOR_SIZE);
     name = UString("Descriptor region");
+    const UINT8* reserved = descriptor.ReservedVector;
     info = usprintf("ReservedVector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
                     "%02X %02X %02X %02X %02X %02X %02X %02X",
-                    descriptor->ReservedVector[0],  descriptor->ReservedVector[1],  descriptor->ReservedVector[2],  descriptor->ReservedVector[3],
-                    descriptor->ReservedVector[4],  descriptor->ReservedVector[5],  descriptor->ReservedVector[6],  descriptor->ReservedVector[7],
-                    descriptor->ReservedVector[8],  descriptor->ReservedVector[9],  descriptor->ReservedVector[10], descriptor->ReservedVector[11],
-                    descriptor->ReservedVector[12], descriptor->ReservedVector[13], descriptor->ReservedVector[14], descriptor->ReservedVector[15]);
+                    reserved[0],  reserved[1],  reserved[2],  reserved[3],
+                    reserved[4],  reserved[5],  reserved[6],  reserved[7],
+                    reserved[8],  reserved[9],  reserved[10], reserved[11],
+                    reserved[12], reserved[13], reserved[14], reserved[15]);
 
     // Add offsets of actual regions
     for (size_t i = 0; i < regions.size(); i++) {
@@ -604,68 +634,79 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
     // Region access settings
     if (descriptorVersion == 1) {
-        const FLASH_DESCRIPTOR_MASTER_SECTION* masterSection = (const FLASH_DESCRIPTOR_MASTER_SECTION*)calculateAddress8((UINT8*)descriptor, descriptorMap->MasterBase);
+        FLASH_DESCRIPTOR_MASTER_SECTION masterSection;
+        if (!reader.read((UINT32)descriptorMap.MasterBase * 0x10, masterSection)) {
+            return U_INVALID_FLASH_DESCRIPTOR;
+        }
         info += UString("\nRegion access settings:");
         info += usprintf("\nBIOS: %02Xh %02Xh ME: %02Xh %02Xh\nGbE:  %02Xh %02Xh",
-                         masterSection->BiosRead,
-                         masterSection->BiosWrite,
-                         masterSection->MeRead,
-                         masterSection->MeWrite,
-                         masterSection->GbeRead,
-                         masterSection->GbeWrite);
-
-        // BIOS access table
-        info  += UString("\nBIOS access table:")
-        + UString("\n      Read  Write")
-        + usprintf("\nDesc  %s  %s",  masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
-                   masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
-        info  += UString("\nBIOS  Yes   Yes")
-        + usprintf("\nME    %s  %s",  masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_ME   ? "Yes " : "No  ",
-                   masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME   ? "Yes " : "No  ");
-        info += usprintf("\nGbE   %s  %s",  masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_GBE  ? "Yes " : "No  ",
-                         masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE  ? "Yes " : "No  ");
-        info += usprintf("\nPDR   %s  %s",  masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_PDR  ? "Yes " : "No  ",
-                         masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR  ? "Yes " : "No  ");
-    }
-    else if (descriptorVersion == 2) {
-        const FLASH_DESCRIPTOR_MASTER_SECTION_V2* masterSection = (const FLASH_DESCRIPTOR_MASTER_SECTION_V2*)calculateAddress8((UINT8*)descriptor, descriptorMap->MasterBase);
-        info += UString("\nRegion access settings:");
-        info += usprintf("\nBIOS: %03Xh %03Xh"
-                         "\nME:   %03Xh %03Xh"
-                         "\nGbE:  %03Xh %03Xh"
-                         "\nEC:   %03Xh %03Xh",
-                         masterSection->BiosRead,
-                         masterSection->BiosWrite,
-                         masterSection->MeRead,
-                         masterSection->MeWrite,
-                         masterSection->GbeRead,
-                         masterSection->GbeWrite,
-                         masterSection->EcRead,
-                         masterSection->EcWrite);
+                         masterSection.BiosRead,
+                         masterSection.BiosWrite,
+                         masterSection.MeRead,
+                         masterSection.MeWrite,
+                         masterSection.GbeRead,
+                         masterSection.GbeWrite);
 
         // BIOS access table
         info  += UString("\nBIOS access table:")
         + UString("\n      Read  Write")
         + usprintf("\nDesc  %s  %s",
-                   masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
-                   masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
+                   masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
+                   masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
         info  += UString("\nBIOS  Yes   Yes")
         + usprintf("\nME    %s  %s",
-                   masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
-                   masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
+                   masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_ME   ? "Yes " : "No  ",
+                   masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME   ? "Yes " : "No  ");
         info += usprintf("\nGbE   %s  %s",
-                         masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
-                         masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
+                         masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_GBE  ? "Yes " : "No  ",
+                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE  ? "Yes " : "No  ");
         info += usprintf("\nPDR   %s  %s",
-                         masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
-                         masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
+                         masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_PDR  ? "Yes " : "No  ",
+                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR  ? "Yes " : "No  ");
+    }
+    else if (descriptorVersion == 2) {
+        FLASH_DESCRIPTOR_MASTER_SECTION_V2 masterSection;
+        if (!reader.read((UINT32)descriptorMap.MasterBase * 0x10, masterSection)) {
+            return U_INVALID_FLASH_DESCRIPTOR;
+        }
+        info += UString("\nRegion access settings:");
+        info += usprintf("\nBIOS: %03Xh %03Xh"
+                         "\nME:   %03Xh %03Xh"
+                         "\nGbE:  %03Xh %03Xh"
+                         "\nEC:   %03Xh %03Xh",
+                         masterSection.BiosRead,
+                         masterSection.BiosWrite,
+                         masterSection.MeRead,
+                         masterSection.MeWrite,
+                         masterSection.GbeRead,
+                         masterSection.GbeWrite,
+                         masterSection.EcRead,
+                         masterSection.EcWrite);
+
+        // BIOS access table
+        info  += UString("\nBIOS access table:")
+        + UString("\n      Read  Write")
+        + usprintf("\nDesc  %s  %s",
+                   masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
+                   masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
+        info  += UString("\nBIOS  Yes   Yes")
+        + usprintf("\nME    %s  %s",
+                   masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
+                   masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
+        info += usprintf("\nGbE   %s  %s",
+                         masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
+                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
+        info += usprintf("\nPDR   %s  %s",
+                         masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
+                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
         info += usprintf("\nEC    %s  %s",
-                         masterSection->BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
-                         masterSection->BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
+                         masterSection.BiosRead  & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
+                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
 
         // Prepend descriptor version if present
-        if (descriptorMap->DescriptorVersion != FLASH_DESCRIPTOR_VERSION_INVALID) {
-            const FLASH_DESCRIPTOR_VERSION* version = (const FLASH_DESCRIPTOR_VERSION*)&descriptorMap->DescriptorVersion;
+        if (descriptorMap.DescriptorVersion != FLASH_DESCRIPTOR_VERSION_INVALID) {
+            const FLASH_DESCRIPTOR_VERSION* version =
+                (const FLASH_DESCRIPTOR_VERSION*)&descriptorMap.DescriptorVersion;
             UString versionStr = usprintf("Flash descriptor version: %d.%d", version->Major, version->Minor);
             if (version->Major != FLASH_DESCRIPTOR_VERSION_MAJOR || version->Minor != FLASH_DESCRIPTOR_VERSION_MINOR) {
                 versionStr += ", unknown";
@@ -676,19 +717,22 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // VSCC table
-    const VSCC_TABLE_ENTRY* vsccTableEntry = (const VSCC_TABLE_ENTRY*)((UINT8*)descriptor + ((UINT16)upperMap->VsccTableBase << 4));
+    // Its base and size come from the descriptor, so the table can run past the data
+    const UINT32 vsccTableOffset = (UINT32)upperMap.VsccTableBase << 4;
     info += UString("\nFlash chips in VSCC table:");
-    UINT8 vsscTableSize = upperMap->VsccTableSize * sizeof(UINT32) / sizeof(VSCC_TABLE_ENTRY);
+    UINT8 vsscTableSize = upperMap.VsccTableSize * sizeof(UINT32) / sizeof(VSCC_TABLE_ENTRY);
+    VSCC_TABLE_ENTRY entry;
     for (UINT8 i = 0; i < vsscTableSize; i++) {
-        UString jedecId = jedecIdToUString(vsccTableEntry->VendorId, vsccTableEntry->DeviceId0, vsccTableEntry->DeviceId1);
-        info += usprintf("\n%02X%02X%02X (", vsccTableEntry->VendorId, vsccTableEntry->DeviceId0, vsccTableEntry->DeviceId1)
+        if (!reader.read(vsccTableOffset + i * sizeof(VSCC_TABLE_ENTRY), entry))
+            break;
+        UString jedecId = jedecIdToUString(entry.VendorId, entry.DeviceId0, entry.DeviceId1);
+        info += usprintf("\n%02X%02X%02X (", entry.VendorId, entry.DeviceId0, entry.DeviceId1)
         + jedecId
         + UString(")");
         if (jedecId.startsWith("Unknown")) {
             msg(usprintf("%s: SPI flash with unknown JEDEC ID %02X%02X%02X found in VSCC table", __FUNCTION__,
-                         vsccTableEntry->VendorId, vsccTableEntry->DeviceId0, vsccTableEntry->DeviceId1), index);
+                         entry.VendorId, entry.DeviceId0, entry.DeviceId1), index);
         }
-        vsccTableEntry++;
     }
 
     // Add descriptor tree item
@@ -755,18 +799,19 @@ USTATUS FfsParser::parseGbeRegion(const UByteArray & gbe, const UINT32 localOffs
     // Check sanity
     if (gbe.isEmpty())
         return U_EMPTY_REGION;
-    if ((UINT32)gbe.size() < GBE_VERSION_OFFSET + sizeof(GBE_VERSION))
+    const ByteReader reader(gbe);
+    GBE_MAC_ADDRESS mac;
+    GBE_VERSION version;
+    if (!reader.read(0, mac) || !reader.read(GBE_VERSION_OFFSET, version))
         return U_INVALID_REGION;
 
     // Get info
     UString name("GbE region");
-    const GBE_MAC_ADDRESS* mac = (const GBE_MAC_ADDRESS*)gbe.constData();
-    const GBE_VERSION* version = (const GBE_VERSION*)(gbe.constData() + GBE_VERSION_OFFSET);
     UString info = usprintf("MAC: %02X:%02X:%02X:%02X:%02X:%02X\nVersion: %u.%u",
-                            mac->vendor[0], mac->vendor[1], mac->vendor[2],
-                            mac->device[0], mac->device[1], mac->device[2],
-                            version->major,
-                            version->minor);
+                            mac.vendor[0], mac.vendor[1], mac.vendor[2],
+                            mac.device[0], mac.device[1], mac.device[2],
+                            version.major,
+                            version.minor);
 
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::GbeRegion, name, UString(), info, UByteArray(), gbe, UByteArray(), Fixed, parent);
