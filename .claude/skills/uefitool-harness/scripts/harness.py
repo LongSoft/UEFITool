@@ -1,23 +1,46 @@
 #!/usr/bin/env python3
-"""UEFITool regression harness steps: build, check, review changes, record, run the suites, stage hunks.
+"""UEFITool regression harness steps: build, check, review changes, record, run the suites, commit.
 
 Run with python3 -I from anywhere. The repo is the checkout this script is in; corpus ~/UEFITool-corpus,
 builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them). CMake builds use Ninja when it
 is on PATH, unless CMAKE_GENERATOR is set. Qt 5 is the first Qt 5 qmake among UEFITOOL_QMAKE5, qmake-qt5 and
 qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's LLVM, or clang on PATH.
   build   [--only plain,qt,san,fuzz]       configure (first time) and build the test builds; also qt5 (tests
-                                           with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake, Qt 5)
-                                           and meson (the tools with Meson's extra warnings)
-  check   [--sets corpus,crafted,fuzzregress] [--work DIR]   check every snapshot set against its baselines
-  changes WORKDIR [--gold BACKEND]         summarise what changed in one check work dir (from check)
-  record  --set SET --backends B,B [--from-work DIR | NAMES...]   record new baselines
+                                           with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake, Qt 5),
+                                           meson (the tools with Meson's extra warnings) and cov (coverage)
+  check   [--sets S,S] [--backends B,B] [--work DIR]   check snapshot sets against their baselines
+  changes WORKDIR [--expect 'REGEX=>REPL']...   summarise one check work dir; with --expect, check that every
+                                           changed line pair is equal once the rules are applied to both lines
+  record  --set SET --backends B,B [--from-work DIR | NAMES...]   record baselines (changed and new images)
   ctest   [--only plain,qt,san]            run the CTest suites
-  stage   FILE HUNK [HUNK...]              stage only these hunks (1-based) of FILE's diff
-  analyze [--jobs N]                       clang static analyzer on the project's own sources, with the compile
-                                           commands of the root build (harness.py build --only root)
+  time    [--set S] [--backend B] [--runs N]   time one backend over a set, N runs (use a quiet machine)
+  audit   [--sets corpus,crafted] [--out DIR]  check info texts and messages in the nonqt baselines
+  coverage [--sets S,S] [--only-in SET] [--out DIR] [SOURCE...]   parser coverage with the cov build
+  analyze [--only clang,spell] [--jobs N]  clang static analyzer with the root build's compile commands
+                                           (harness.py build --only root), and codespell
+  snapshot-at REF|index [NAME...] [--set S] [--filter RX]
+                                           build the snapshot tool from a git ref or the staged index in
+                                           a scratch build and check it against the nonqt baselines
+  hunks   FILE                             list FILE's unstaged hunks, cut at every unchanged line (-U0)
+  stage   FILE [N...] [--func RX] [--text RX] [--not-text RX] [--count N] [--from PATH]
+                                           stage chosen -U0 hunks into the index (or PATH's content as FILE)
+  compile-staged [--builds plain,qt] [SOURCE...]   compile the staged version of sources (default: the
+                                           staged .cpp files) from an export of the index
+  commit-plan PLAN [--first N] [--dry-run | --simulate]
+                                           stage, compile and commit each commit of a JSON plan in turn;
+                                           --simulate stages and compiles all of them, commits none
+  lint    [--base REF]                     C-style pointer casts, reads through casts to unpacked types,
+                                           and lines over 115 columns added since REF (default HEAD)
+  selftest                                 run the tests of every skill's scripts
 """
 import argparse, gzip, json, os, re, shlex, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
+
+# python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
+# no bytecode cache is left in the skill's folder
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import commits, coverage, info_audit, lint  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -35,7 +58,11 @@ BUILD_OPTIONS = {
     'qt': ['-DUEFITOOL_TESTS_USE_QT=ON'],
     'san': ['-DUEFITOOL_TESTS_SANITIZE=ON'],
     'fuzz': ['-DUEFITOOL_TESTS_FUZZ=ON', '-DUEFITOOL_TESTS_SANITIZE=ON'],
+    # Source coverage, unoptimized so that line counts follow the source
+    'cov': ['-DCMAKE_C_FLAGS=-fprofile-instr-generate -fcoverage-mapping',
+            '-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping'],
 }
+BUILD_TYPES = {'cov': 'Debug'}
 # Snapshot backend -> (build kind, tool)
 BACKENDS = {
     'nonqt': ('plain', 'uefitool_snapshot'), 'qt': ('qt', 'uefitool_snapshot'),
@@ -137,7 +164,8 @@ def cmd_build(a):
             continue
         if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
             source = [REPO] if kind == 'root' else [os.path.join(REPO, 'tests'), '-DUEFITOOL_CORPUS=' + CORPUS]
-            r = run(['cmake'] + generator() + ['-S'] + source + ['-B', bdir, '-DCMAKE_BUILD_TYPE=RelWithDebInfo']
+            build_type = '-DCMAKE_BUILD_TYPE=' + BUILD_TYPES.get(kind, 'RelWithDebInfo')
+            r = run(['cmake'] + generator() + ['-S'] + source + ['-B', bdir, build_type]
                     + BUILD_OPTIONS[kind] + located_options(kind))
             if r.returncode:
                 sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
@@ -148,35 +176,87 @@ def cmd_build(a):
             print('   ', l[:200])
 
 
+def work_names(wdir, statuses=('changed', 'new')):
+    """Images of a check work dir with these statuses, from results.json (diffs/ for older work dirs)"""
+    results = os.path.join(wdir, 'results.json')
+    if os.path.exists(results):
+        with open(results) as f:
+            return sorted(r['name'] for r in json.load(f) if r['status'] in statuses)
+    diffs = os.path.join(wdir, 'diffs')
+    return sorted(f[:-5] for f in os.listdir(diffs) if f.endswith('.diff')) if os.path.isdir(diffs) else []
+
+
 def check_one(set_name, backend, work, jobs):
     root = SETS[set_name][0]
     wdir = os.path.join(work, '%s-%s' % (set_name, backend))
     r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', tool_path(backend), '--corpus', root,
              '--backend', backend, '--work', wdir, '--jobs', str(jobs), '--timeout', '600'])
     line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
-    diffs = os.path.join(wdir, 'diffs')
-    changed = sorted(f[:-5] for f in os.listdir(diffs) if f.endswith('.diff')) if os.path.isdir(diffs) else []
     result = line[-1].strip() if line else 'no result: ' + (r.stderr or r.stdout)[-300:]
-    return set_name, backend, result, changed
+    return set_name, backend, result, work_names(wdir, ('changed',)), work_names(wdir, ('new',))
+
+
+def check_pairs(sets, backends=None):
+    return [(s, b) for s in sets.split(',') for b in SETS[s][1] if not backends or b in backends.split(',')]
 
 
 def cmd_check(a):
-    pairs = [(s, b) for s in a.sets.split(',') for b in SETS[s][1]]
+    pairs = check_pairs(a.sets, a.backends)
     with ThreadPoolExecutor(a.parallel) as pool:
         results = list(pool.map(lambda p: check_one(p[0], p[1], a.work, a.jobs), pairs))
-    for set_name, backend, line, changed in results:
+    for set_name, backend, line, changed, new in results:
         print('%-11s %-16s %s' % (set_name, backend, line))
-        for n in changed[:a.show]:
-            print('      changed:', n)
-        if len(changed) > a.show:
-            where = os.path.join(a.work, set_name + '-' + backend)
-            print('      ... %d more, see %s' % (len(changed) - a.show, where))
+        for kind, names in (('changed', changed), ('new', new)):
+            for n in names[:a.show]:
+                print('      %s: %s' % (kind, n))
+            if len(names) > a.show:
+                where = os.path.join(a.work, set_name + '-' + backend)
+                print('      ... %d more %s, see %s' % (len(names) - a.show, kind, where))
+
+
+def cmd_snapshot_at(a):
+    """The snapshot tool built from a git ref or the staged index, checked against the nonqt baselines: what
+    an intermediate commit or an older parser makes of the images. The build is a scratch one beside the others."""
+    export, bdir = os.path.join(BUILDS, 'at-source'), os.path.join(BUILDS, 'at')
+    commits.export_tree(REPO, a.source, export)
+    if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
+        r = run(['cmake'] + generator() + ['-S', os.path.join(export, 'tests'), '-B', bdir,
+                 '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DUEFITOOL_CORPUS=' + CORPUS])
+        if r.returncode:
+            sys.exit('configure failed:\n' + (r.stdout + r.stderr)[-2000:])
+    r = run(['cmake', '--build', bdir, '--target', 'uefitool_snapshot', '-j', str(a.jobs)])
+    if r.returncode:
+        sys.exit('build at %s failed:\n%s' % (a.source, (r.stdout + r.stderr)[-2000:]))
+    wdir = os.path.join(a.work, '%s-at' % a.set)
+    r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', os.path.join(bdir, 'uefitool_snapshot'),
+             '--corpus', SETS[a.set][0], '--backend', 'nonqt', '--work', wdir, '--jobs', str(a.jobs),
+             '--timeout', '600'] + (['--filter', a.filter] if a.filter else []) + a.names)
+    line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
+    print('%s at %s: %s' % (a.set, a.source, line[-1].strip() if line else (r.stdout + r.stderr)[-500:]))
+    changed = work_names(wdir, ('changed',))
+    for n in changed[:a.show]:
+        print('      changed: ' + n)
+    if changed:
+        print('review with: harness.py changes ' + wdir)
+
+
+def cmd_time(a):
+    """The same backend twice or more over one set: the first run warms the file cache, the last one counts"""
+    for i in range(a.runs):
+        _, _, line, _, _ = check_one(a.set, a.backend, a.work, a.jobs)
+        print('run %d: %s' % (i + 1, line))
+
+
+def read_text(path):
+    with open(path, errors='replace') as f:
+        return f.read()
 
 
 def load_snapshot(path):
     if os.path.exists(path):
-        return open(path, errors='replace').read()
-    return gzip.open(path + '.gz', 'rt', errors='replace').read()
+        return read_text(path)
+    with gzip.open(path + '.gz', 'rt', errors='replace') as f:
+        return f.read()
 
 
 def tree_summary(text):
@@ -191,35 +271,98 @@ def tree_summary(text):
                 status=second.strip())
 
 
+def changed_pairs(diff):
+    """The line pairs of a unified diff: each run of removed lines with the run of added lines after it.
+    A run without a partner of the same length comes back as one pair with None on the short side."""
+    pairs, minus, plus = [], [], []
+
+    def flush():
+        if len(minus) == len(plus):
+            pairs.extend(zip(minus, plus))
+        else:
+            pairs.append(('\n'.join(minus) or None, '\n'.join(plus) or None))
+        del minus[:], plus[:]
+
+    for line in diff.split('\n'):
+        if line.startswith(('---', '+++')):
+            continue
+        if line.startswith('-'):
+            if plus:
+                flush()
+            minus.append(line[1:])
+        elif line.startswith('+'):
+            plus.append(line[1:])
+        elif minus or plus:
+            flush()
+    if minus or plus:
+        flush()
+    return pairs
+
+
+def parse_rules(texts):
+    rules = []
+    for t in texts:
+        if '=>' not in t:
+            sys.exit('--expect takes REGEX=>REPLACEMENT, got %r' % t)
+        rx, repl = t.split('=>', 1)
+        rules.append((re.compile(rx), repl))
+    return rules
+
+
+def normalized(line, rules):
+    for rx, repl in rules:
+        line = rx.sub(repl, line)
+    return line
+
+
+def unexpected_pairs(diff, rules):
+    """Changed line pairs that still differ once every rule is applied to both lines, so a rule can rewrite
+    the old text into the new one, or blank out a field (an entry name) the change may touch"""
+    return [(old, new) for old, new in changed_pairs(diff)
+            if old is None or new is None or normalized(old, rules) != normalized(new, rules)]
+
+
 def cmd_changes(a):
     work = a.workdir.rstrip('/')
     set_name, backend = os.path.basename(work).split('-', 1)
     gold_dir = os.path.join(SETS[set_name][0], 'snapshots', backend)
-    names = sorted(f[:-5] for f in os.listdir(os.path.join(work, 'diffs')) if f.endswith('.diff'))
-    lost = []
+    names, new_images = work_names(work, ('changed',)), work_names(work, ('new',))
+    rules = parse_rules(a.expect)
+    lost, unexpected, confirmed = [], [], 0
     print('%-56s %-28s %-12s %-9s %-11s %s' % ('image', 'root (old > new)', 'items', 'volumes', 'files',
-                                                 'skip/ovl/trunc'))
+                                                 'skipped/overlaps/truncated messages'))
     for n in names:
-        old = tree_summary(gzip.open(os.path.join(gold_dir, n + '.snap.gz'), 'rt', errors='replace').read())
+        if rules:
+            diff = read_text(os.path.join(work, 'diffs', n + '.diff'))
+            bad = unexpected_pairs(diff, rules)
+            unexpected += [(n, old, new) for old, new in bad]
+            confirmed += len(changed_pairs(diff)) - len(bad)
+        old = tree_summary(load_snapshot(os.path.join(gold_dir, n + '.snap')))
         new = tree_summary(load_snapshot(os.path.join(work, 'new', n + '.snap')))
         if not backend.startswith(('nonqt', 'qt')):
             print('%-56s %s > %s' % (n[:56], old['status'], new['status']))
             continue
         root = '=' if old['root'] == new['root'] else '%s > %s' % (old['root'][:13], new['root'][:13])
-        print('%-56s %-28s %-12s %-9s %-11s %d/%d/%d' % (n[:56], root, '%d>%d' % (old['items'], new['items']),
+        print('%-56s %-28s %-12s %-9s %-11s %s' % (n[:56], root, '%d>%d' % (old['items'], new['items']),
               '%d>%d' % (old['volumes'], new['volumes']), '%d>%d' % (old['files'], new['files']),
-              new['skipped'], new['overlaps'], new['truncated']))
+              '/'.join('%d>%d' % (old[k], new[k]) for k in ('skipped', 'overlaps', 'truncated'))))
         if new['volumes'] < old['volumes'] or new['files'] < old['files']:
             lost.append(n)
-    print('%d changed; lost volumes or files: %s' % (len(names), ', '.join(lost) or 'none'))
+    for n in new_images:
+        print('%-56s new image, no baseline yet' % n[:56])
+    print('%d changed, %d new; lost volumes or files: %s'
+          % (len(names), len(new_images), ', '.join(lost) or 'none'))
+    if rules:
+        print('%d changed line pairs match the rules, %d do not' % (confirmed, len(unexpected)))
+        for n, old, new in unexpected[:a.show]:
+            print('  %s\n    - %s\n    + %s' % (n, (old or '(nothing)')[:200], (new or '(nothing)')[:200]))
 
 
 def cmd_record(a):
     root = SETS[a.set][0]
     names = list(a.names)
     if a.from_work:
-        diffs = os.path.join(a.from_work, 'diffs')
-        names += sorted(f[:-5] for f in os.listdir(diffs) if f.endswith('.diff'))
+        names += work_names(a.from_work)  # changed images and new ones, which have no baseline yet
     if not names:
         sys.exit('no names to record')
     bad = []
@@ -248,29 +391,119 @@ def cmd_ctest(a):
         print('%-6s %s' % (kind, ' | '.join(lines) or r.stdout[-300:]))
 
 
+def cmd_hunks(a):
+    for i, h in enumerate(commits.file_hunks(REPO, a.file), 1):
+        print('%3d  %s' % (i, commits.describe(h)))
+
+
 def cmd_stage(a):
-    """Stages chosen hunks of one file. Later hunks move by the line delta of the unstaged hunks before them."""
-    diff = run(['git', '-C', REPO, 'diff', '--', a.file]).stdout
-    head, hunks, cur = [], [], None
-    for line in diff.split('\n'):
-        if line.startswith('@@'):
-            cur = [line]
-            hunks.append(cur)
-        elif cur is None:
-            head.append(line)
+    try:
+        staged, total = commits.stage(REPO, a.file, set(a.numbers), a.func, a.text, a.not_text, a.count,
+                                      a.source)
+    except (ValueError, RuntimeError) as e:
+        sys.exit(str(e))
+    print('staged %d of %d hunks of %s' % (staged, total, a.file))
+    problems = commits.whitespace_errors(REPO)
+    if problems:
+        print('whitespace errors in staged lines, fix them before committing:\n' + problems)
+
+
+def build_dirs(names):
+    return [os.path.join(BUILDS, n) for n in names.split(',')]
+
+
+def cmd_compile_staged(a):
+    sources = a.sources or commits.staged_sources(REPO)
+    results = commits.compile_staged(REPO, os.path.join(BUILDS, 'staged-export'), build_dirs(a.builds), sources)
+    for build, src, ok, errors in results:
+        print('%-6s %s: %s' % (build, src, 'ok' if ok else 'FAILED'))
+        for l in errors:
+            print('    ' + l[:200])
+    if not results:
+        print('none of %s is in the builds %s' % (', '.join(sources) or 'no sources', a.builds))
+    sys.exit(0 if all(ok for _, _, ok, _ in results) else 1)
+
+
+def cmd_commit_plan(a):
+    try:
+        commits.run_plan(REPO, commits.load_plan(a.plan), build_dirs(a.builds),
+                         os.path.join(BUILDS, 'staged-export'), a.first, a.dry_run, a.simulate)
+    except (ValueError, RuntimeError) as e:
+        sys.exit('stopped: %s' % e)
+
+
+def set_images(set_name):
+    d = os.path.join(SETS[set_name][0], 'images')
+    return [os.path.join(d, f) for f in sorted(os.listdir(d)) if not f.startswith('.')]
+
+
+def cmd_audit(a):
+    dirs = [os.path.join(SETS[s][0], 'snapshots', 'nonqt') for s in a.sets.split(',')]
+    info_audit.audit(a.out, dirs)
+
+
+def cmd_lint(a):
+    found = lint.lint(REPO, a.base)
+    for line in found:
+        print(line)
+    print('lint: %d findings' % len(found))
+    sys.exit(1 if found else 0)
+
+
+def cmd_coverage(a):
+    bdir = os.path.join(BUILDS, 'cov')
+    binary = os.path.join(bdir, 'uefitool_snapshot')
+    if not os.path.exists(binary):
+        sys.exit('no %s, run harness.py build --only cov first' % binary)
+    profdata, cov = coverage.llvm_tool(bdir, 'llvm-profdata'), coverage.llvm_tool(bdir, 'llvm-cov')
+    sets = a.sets.split(',')
+    if a.only_in and a.only_in not in sets:
+        sets.append(a.only_in)
+    merged = {}
+    for s in sets:
+        slow = coverage.profile_set(binary, set_images(s), os.path.join(a.out, s), a.jobs)
+        merged[s] = os.path.join(a.out, s + '.profdata')
+        coverage.merge(profdata, os.path.join(a.out, s), merged[s])
+        print('%-11s profiled%s' % (s, ', timed out: ' + ', '.join(slow) if slow else ''))
+    sources = a.sources or sorted(os.path.join('common', f) for f in os.listdir(os.path.join(REPO, 'common'))
+                                  if f.endswith('parser.cpp'))
+    report = []
+    for src in sources:
+        path = os.path.join(REPO, src)
+        if a.only_in:
+            counts = coverage.line_counts(coverage.show(cov, binary, merged[a.only_in], path))
+            others = [coverage.line_counts(coverage.show(cov, binary, merged[s], path))
+                      for s in sets if s != a.only_in]
+            lines, n = coverage.only_report(src, counts, others)
+            print('%-28s %5d lines only %s reaches' % (src, n, a.only_in))
         else:
-            cur.append(line)
-    chosen, out, shift = set(a.hunks), list(head), 0
-    for i, h in enumerate(hunks, 1):
-        m = re.match(r'@@ -(\d+),(\d+) \+(\d+),(\d+) @@(.*)', h[0])
-        old_start, old_len, new_len = int(m.group(1)), int(m.group(2)), int(m.group(4))
-        if i in chosen:
-            h[0] = '@@ -%d,%d +%d,%d @@%s' % (old_start, old_len, old_start + shift, new_len, m.group(5))
-            out += h
-            shift += new_len - old_len
-    patch = '\n'.join(out).rstrip('\n') + '\n'
-    r = subprocess.run(['git', '-C', REPO, 'apply', '--cached', '-'], input=patch, text=True, capture_output=True)
-    print('staged hunks %s of %d' % (sorted(chosen), len(hunks)) if r.returncode == 0 else 'failed: ' + r.stderr)
+            # One merged profile of every set: a line counts as reached when any image reaches it
+            both = os.path.join(a.out, 'all.profdata')
+            subprocess.run([profdata, 'merge', '-sparse', '-o', both] + [merged[s] for s in sets], check=True)
+            counts = coverage.line_counts(coverage.show(cov, binary, both, path))
+            lines, total, texts = coverage.gaps_report(src, counts)
+            print('%-28s %5d unreached lines, %4d build texts' % (src, total, texts))
+        report += lines
+    name = 'only-%s.txt' % a.only_in if a.only_in else 'gaps.txt'
+    with open(os.path.join(a.out, name), 'w') as f:
+        f.write('\n'.join(report) + '\n')
+    print('report: ' + os.path.join(a.out, name))
+
+
+def cmd_selftest(a):
+    skills = os.path.join(REPO, '.claude', 'skills')
+    failed = 0
+    for skill in sorted(os.listdir(skills)):
+        tests = os.path.join(skills, skill, 'tests')
+        if not os.path.isdir(tests):
+            continue
+        r = run([sys.executable, '-I', '-B', '-m', 'unittest', 'discover', '-s', tests, '-t', tests])
+        summary = [l for l in r.stderr.splitlines() if l.startswith(('Ran ', 'OK', 'FAILED'))]
+        print('%-18s %s' % (skill, ' '.join(summary)))
+        if r.returncode:
+            failed += 1
+            print(r.stderr[-3000:])
+    sys.exit(1 if failed else 0)
 
 
 # Vendored and generated code is left out, the analyzer looks at the project's own sources only
@@ -284,7 +517,30 @@ def analyze_one(job):
     return [l for l in r.stderr.splitlines() if 'warning:' in l and not VENDORED.search(l)]
 
 
+# codespell over the project's own files. The ignored words are names, not typos: TE images, the FPT, SEH,
+# AMD's ABL, C's inout, and Qt's indexIn
+SPELL_SKIP = ('./.git,./common/LZMA,./common/Tiano,./common/bstrlib,./common/digest,./common/zlib,'
+              './common/brotli,./common/kaitai,./common/generated,./UEFITool/QHexView,./tests/third_party,'
+              '*.ui,*.csv,*.ts,*.qrc,*.icns,*.ico,*.png,*.bin')
+SPELL_IGNORE = 'te,fpt,seh,abl,inout,indexin'
+
+
+def spell_check():
+    if not shutil.which('codespell'):
+        print('codespell is not installed, spelling not checked')
+        return
+    r = run(['codespell', '-q', '3', '--skip', SPELL_SKIP, '-L', SPELL_IGNORE, '.'], cwd=REPO)
+    found = r.stdout.strip().splitlines()
+    for line in found:
+        print(line)
+    print('codespell: %d possible typos' % len(found))
+
+
 def cmd_analyze(a):
+    if 'spell' in a.only.split(','):
+        spell_check()
+    if 'clang' not in a.only.split(','):
+        return
     db_path = os.path.join(BUILDS, 'root', 'compile_commands.json')
     if not os.path.exists(db_path):
         sys.exit('no %s, run harness.py build --only root first' % db_path)
@@ -321,17 +577,45 @@ def main():
     s = sub.add_parser('build'); s.add_argument('--only', default='plain,qt,san')
     s.add_argument('--jobs', default=8)
     s = sub.add_parser('check'); s.add_argument('--sets', default='corpus,crafted,fuzzregress')
+    s.add_argument('--backends', help='only these backends of each set')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work')); s.add_argument('--jobs', default=4)
     s.add_argument('--parallel', type=int, default=3); s.add_argument('--show', type=int, default=10)
+    s = sub.add_parser('snapshot-at'); s.add_argument('source'); s.add_argument('names', nargs='*')
+    s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
+    s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
+    s.add_argument('--jobs', type=int, default=os.cpu_count()); s.add_argument('--show', type=int, default=10)
+    s = sub.add_parser('time'); s.add_argument('--set', default='corpus', choices=sorted(SETS))
+    s.add_argument('--backend', default='nonqt'); s.add_argument('--runs', type=int, default=2)
+    s.add_argument('--work', default=os.path.join(BUILDS, 'time-work')); s.add_argument('--jobs', default=4)
     s = sub.add_parser('changes'); s.add_argument('workdir')
+    s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
+    s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('record'); s.add_argument('--set', default='corpus', choices=sorted(SETS))
     s.add_argument('--backends', required=True); s.add_argument('--from-work')
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
     s = sub.add_parser('ctest'); s.add_argument('--only', default='plain,qt,san')
-    s = sub.add_parser('stage'); s.add_argument('file'); s.add_argument('hunks', nargs='+', type=int)
+    s = sub.add_parser('hunks'); s.add_argument('file')
+    s = sub.add_parser('stage'); s.add_argument('file'); s.add_argument('numbers', nargs='*', type=int)
+    s.add_argument('--func'); s.add_argument('--text'); s.add_argument('--not-text')
+    s.add_argument('--count', type=int); s.add_argument('--from', dest='source')
+    s = sub.add_parser('compile-staged'); s.add_argument('sources', nargs='*')
+    s.add_argument('--builds', default='plain,qt')
+    s = sub.add_parser('commit-plan'); s.add_argument('plan'); s.add_argument('--first', type=int, default=1)
+    s.add_argument('--dry-run', action='store_true'); s.add_argument('--simulate', action='store_true')
+    s.add_argument('--builds', default='plain,qt')
+    s = sub.add_parser('audit'); s.add_argument('--sets', default='corpus,crafted')
+    s.add_argument('--out', default=os.path.join(BUILDS, 'audit'))
+    s = sub.add_parser('lint'); s.add_argument('--base', default='HEAD')
+    s = sub.add_parser('coverage'); s.add_argument('sources', nargs='*')
+    s.add_argument('--sets', default='corpus,crafted,fuzzregress')
+    s.add_argument('--only-in', choices=sorted(SETS), help='report what only this set reaches')
+    s.add_argument('--out', default=os.path.join(BUILDS, 'cov-work'))
+    s.add_argument('--jobs', type=int, default=os.cpu_count())
+    sub.add_parser('selftest')
     s = sub.add_parser('analyze'); s.add_argument('--jobs', type=int, default=2)
+    s.add_argument('--only', default='clang,spell')
     a = p.parse_args()
-    globals()['cmd_' + a.cmd](a)
+    globals()['cmd_' + a.cmd.replace('-', '_')](a)
 
 
 if __name__ == '__main__':

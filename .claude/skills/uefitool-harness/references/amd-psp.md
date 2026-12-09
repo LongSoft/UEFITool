@@ -51,10 +51,25 @@ Entry locations: the address is the low 32 bits, and the mode is bits 62-63.
 - **Combo directories** (`2PSP`, `2BHD`): a 20h-byte header, then 16-byte entries (IdSel, Id, L2 address).
 - **ISH table:** 20h bytes with no signature. The PSP L2 address is at 10h, and the Fletcher-32 checksum covers
   04h-1Fh.
+  - A physical address always maps into the ROM, so an L2 address inside the image proves nothing. A table
+    with a bad checksum is accepted only when a `$PSP` or `$PL2` cookie sits at its L2 address.
+  - The entry is named once it is in the tree, and a failed L2 directory leaves the table item in place.
 - **Value entries:** an entry with size `FFFFFFFF` holds a value, not a file.
 - **Header size:** 16 bytes. In V1 headers it's `16 << DirHeaderSize` when the SPI block size is sane.
 - **Region size:** `DirSize << 12`. A region is cut where a volume found in the bank starts after its table.
 - **Checksum:** Fletcher-32 over the table from offset 8.
+
+## Entry names and types
+
+- **Two numberings:** PSP and BIOS directories number their entry types separately, so the same number means
+  different things: PSP 46h is an EFS backup, BIOS 62h the BIOS binary. Names come from two lookups,
+  `pspFileName` and `biosFileName`, and `pspParseFile` checks the directory (`PSP_FILE_ITEM.biosDirectory`) as
+  well as the type before it parses a file.
+- **Unnamed types:** PSP types 4Bh (reserved), 6Eh (it means different things on different SoCs) and 70h
+  (its use is unclear) stay unnamed on purpose.
+- **Messages quote names:** skip and overlap messages end with the entry's name, so a change of names changes
+  message lines as well as item lines; review it with `harness.py changes --expect` rules that blank out the
+  name in both.
 
 ## Files
 

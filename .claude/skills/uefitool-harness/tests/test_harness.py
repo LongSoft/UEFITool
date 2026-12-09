@@ -1,0 +1,125 @@
+"""Tests of harness.py's review helpers over a synthetic corpus and check work dir. Run: harness.py selftest"""
+import argparse
+import contextlib
+import gzip
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import textwrap
+import unittest
+
+# The harness reads its folders from the environment when it is imported
+CORPUS = tempfile.mkdtemp()
+os.environ['UEFITOOL_CORPUS'] = CORPUS
+os.environ['UEFITOOL_BUILDS'] = tempfile.mkdtemp()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import harness  # noqa: E402
+
+OLD = textwrap.dedent('''\
+    # uefitool_snapshot v1
+    # size 2000h
+    ## tree
+    [0] Image / UEFI | UEFI image
+      | Destination: 1Xh
+    [0.0] Volume / FFSv2 | 8C8CE578-8A3D-4F1C-9935-896185C32DD3
+    [0.0.0] File / DXE driver | 11111111-0000-0000-0000-000000000001 | unknown
+    [0.0.1] File / DXE driver | 11111111-0000-0000-0000-000000000002 | Second
+    ## messages
+    [0.0.1] parseVolumeBody: file skipped
+    ## fit
+    ''')
+NEW = (OLD.replace('Destination: 1Xh', 'Destination: 1h').replace('| unknown', '| First')
+       .replace('[0.0.1] parseVolumeBody: file skipped\n', ''))
+
+
+def run_quietly(func, *args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        func(*args)
+    return out.getvalue()
+
+
+def unified(old, new):
+    import difflib
+    return ''.join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), 'golden/x', 'new/x', n=1))
+
+
+class Pairs(unittest.TestCase):
+    def test_runs_pair_up(self):
+        diff = '--- a\n+++ b\n@@ -1,4 +1,4 @@\n same\n-a\n-b\n+A\n+B\n same\n-c\n+C\n'
+        self.assertEqual(harness.changed_pairs(diff), [('a', 'A'), ('b', 'B'), ('c', 'C')])
+
+    def test_uneven_run_is_one_pair_with_a_missing_side(self):
+        diff = '@@ -1,2 +1,1 @@\n-a\n-b\n+A\n@@ -9 +8,0 @@\n-gone\n'
+        self.assertEqual(harness.changed_pairs(diff), [('a\nb', 'A'), ('gone', None)])
+
+    def test_rules_rewrite_or_blank_out(self):
+        rules = harness.parse_rules([r'Xh$=>h', r'(\| [0-9A-F-]{36} \| ).*$=>\1NAME'])
+        diff = unified(OLD, NEW)
+        bad = harness.unexpected_pairs(diff, rules)
+        # The removed message has no partner, everything else is explained by the two rules
+        self.assertEqual(bad, [('[0.0.1] parseVolumeBody: file skipped', None)])
+        self.assertEqual(len(harness.unexpected_pairs(diff, harness.parse_rules([r'Xh$=>h']))), 2)
+
+    def test_rule_needs_an_arrow(self):
+        with self.assertRaises(SystemExit):
+            harness.parse_rules(['Xh$=h'])
+
+
+class WorkDir(unittest.TestCase):
+    def setUp(self):
+        self.work = os.path.join(tempfile.mkdtemp(), 'corpus-nonqt')
+        gold = os.path.join(CORPUS, 'snapshots', 'nonqt')
+        for d in (gold, os.path.join(self.work, 'diffs'), os.path.join(self.work, 'new')):
+            os.makedirs(d, exist_ok=True)
+        with gzip.open(os.path.join(gold, 'x.snap.gz'), 'wt') as f:
+            f.write(OLD)
+        for name, text in (('x', NEW), ('brand-new', OLD)):
+            with open(os.path.join(self.work, 'new', name + '.snap'), 'w') as f:
+                f.write(text)
+        with open(os.path.join(self.work, 'diffs', 'x.diff'), 'w') as f:
+            f.write(unified(OLD, NEW))
+        with open(os.path.join(self.work, 'results.json'), 'w') as f:
+            json.dump([dict(name='x', status='changed'), dict(name='brand-new', status='new'),
+                       dict(name='same', status='same')], f)
+
+    def tearDown(self):
+        shutil.rmtree(os.path.dirname(self.work))
+        shutil.rmtree(os.path.join(CORPUS, 'snapshots'))
+
+    def test_work_names_take_changed_and_new_images(self):
+        self.assertEqual(harness.work_names(self.work), ['brand-new', 'x'])
+        self.assertEqual(harness.work_names(self.work, ('changed',)), ['x'])
+        os.remove(os.path.join(self.work, 'results.json'))
+        self.assertEqual(harness.work_names(self.work), ['x'])  # older work dirs: diffs only
+
+    def test_changes_shows_old_and_new_message_counts_and_new_images(self):
+        out = run_quietly(harness.cmd_changes, argparse.Namespace(workdir=self.work, expect=[], show=20))
+        self.assertIn('1>0/0>0/0>0', out)  # one skip message gone
+        self.assertIn('brand-new', out)
+        self.assertIn('1 changed, 1 new; lost volumes or files: none', out)
+
+    def test_changes_with_expect_lists_what_the_rules_do_not_explain(self):
+        args = argparse.Namespace(workdir=self.work, expect=[r'Xh$=>h', r'\| unknown$=>| First'], show=20)
+        out = run_quietly(harness.cmd_changes, args)
+        self.assertIn('2 changed line pairs match the rules, 1 do not', out)
+        self.assertIn('parseVolumeBody: file skipped', out)
+
+
+class Summary(unittest.TestCase):
+    def test_tree_summary_counts_items_and_messages(self):
+        s = harness.tree_summary(OLD)
+        self.assertEqual((s['root'], s['items'], s['volumes'], s['files'], s['skipped']),
+                         ('Image / UEFI', 4, 1, 2, 1))
+
+    def test_check_pairs_filter_backends(self):
+        self.assertEqual(harness.check_pairs('crafted'), [('crafted', 'nonqt'), ('crafted', 'qt'),
+                                                          ('crafted', 'modeltest-qt')])
+        self.assertEqual(harness.check_pairs('corpus,crafted', 'qt'), [('corpus', 'qt'), ('crafted', 'qt')])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -3,6 +3,9 @@
 
 Each image triggers a parser bug, or reaches parser code, that real images in the corpus don't reach,
 and the crafted snapshot set (CTest crafted_<backend>) pins down how it parses.
+Builders to start from: volume(files) with ffs_file() and section() for FFS, fit_volume(items) for a volume at
+the top of 4 GB whose FIT points to the items, acm_v0_with_info_table() for ACMs. hashlib has sm3 through
+OpenSSL 3, for SM2 key hashes.
 Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFITool-corpus
 """
 import hashlib
@@ -600,7 +603,6 @@ def main():
     images = {
         'crafted-nested-volumes-3000.bin': nested_volumes(),
         'crafted-capsule-with-unparseable-image.bin': capsule_with_unparseable_image(),
-        'crafted-evsa-extended-entry-size-0.bin': evsa_extended_entry_size_0(corpus),
         'crafted-nvar-data-entry-linked-from-entry-0.bin': nvar_data_entry_linked_from_entry_0(),
         'crafted-intel-image-without-volumes.bin': intel_image_without_volumes(),
         'crafted-cpd-short-module-attributes.bin': cpd_short_module_attributes(),
@@ -618,10 +620,18 @@ def main():
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),
-        'crafted-insyde-range-hash-mismatch.bin': insyde_range_hash_mismatch(corpus),
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0(),
     }
     images.update(capsules())
+    # Images made by changing a corpus image, only when that image is there
+    for name, source, build in (
+            ('crafted-evsa-extended-entry-size-0.bin', EVSA_BASE, evsa_extended_entry_size_0),
+            ('crafted-insyde-range-hash-mismatch.bin', INSYDE_BASE,
+             insyde_range_hash_mismatch)):
+        if corpus_image(corpus, source):
+            images[name] = build(corpus)
+        else:
+            print(f'{name}: skipped, its base image is not in the corpus')
     for name, data in images.items():
         with open(os.path.join(out, name), 'wb') as f:
             f.write(data)

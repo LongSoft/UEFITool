@@ -1,0 +1,83 @@
+"""Tests of make_crafted.py: the images build the same every time, with valid checksums where they should
+have them, and corpus-based images are skipped without the corpus. Run: harness.py selftest"""
+import contextlib
+import hashlib
+import io
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import make_crafted  # noqa: E402
+
+
+def build(corpus):
+    saved = sys.argv
+    sys.argv = ['make_crafted.py', corpus]
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            make_crafted.main()
+    finally:
+        sys.argv = saved
+    images = os.path.join(corpus, 'crafted', 'images')
+    hashes = {}
+    for name in sorted(os.listdir(images)):
+        with open(os.path.join(images, name), 'rb') as f:
+            hashes[name] = hashlib.sha256(f.read()).hexdigest()
+    return hashes, out.getvalue()
+
+
+class Images(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.corpus = tempfile.mkdtemp()
+        cls.hashes, cls.log = build(cls.corpus)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.corpus)
+
+    def test_every_image_but_the_corpus_based_ones_is_written(self):
+        self.assertGreaterEqual(len(self.hashes), 20)
+        self.assertNotIn('crafted-insyde-range-hash-mismatch.bin', self.hashes)
+        self.assertIn('crafted-insyde-range-hash-mismatch.bin: skipped', self.log)
+        self.assertIn('crafted-evsa-extended-entry-size-0.bin: skipped', self.log)
+
+    def test_images_are_the_same_every_time(self):
+        other = tempfile.mkdtemp()
+        try:
+            self.assertEqual(build(other)[0], self.hashes)
+        finally:
+            shutil.rmtree(other)
+
+
+class Builders(unittest.TestCase):
+    def test_volume_header_checksum(self):
+        v = make_crafted.volume([make_crafted.ffs_file(make_crafted.OTHER_GUID, 0x07, b'')])
+        self.assertEqual(v[0x28:0x2C], b'_FVH')
+        self.assertEqual(sum(struct.unpack('<36H', v[:0x48])) & 0xFFFF, 0)
+        self.assertEqual(len(v), 0x2000)
+
+    def test_file_header_checksum_and_size(self):
+        f = make_crafted.ffs_file(make_crafted.OTHER_GUID, 0x07, b'abcd')
+        self.assertEqual(int.from_bytes(f[20:23], 'little'), 28)
+        header = bytearray(f[:24])
+        header[17] = header[23] = 0  # the file checksum and state don't count
+        self.assertEqual(sum(header) & 0xFF, 0)
+
+    def test_sections_align_to_four_bytes(self):
+        s = make_crafted.sections(make_crafted.section(0x19, b'x'), make_crafted.section(0x19, b'yy'))
+        self.assertEqual(s, b'\x05\0\0\x19x\0\0\0\x06\0\0\x19yy')
+
+    def test_extended_section_header(self):
+        s = make_crafted.ext_section(0x19, b'abc')
+        self.assertEqual(s[:4], b'\xff\xff\xff\x19')
+        self.assertEqual(struct.unpack_from('<I', s, 4)[0], 11)
+
+
+if __name__ == '__main__':
+    unittest.main()
