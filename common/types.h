@@ -129,6 +129,10 @@ namespace Subtypes {
         // Region 10 when it holds the OSSE, also known as IPSE, instead of the Innovation Engine, so it has no
         // region number of its own
         OsseRegion,
+        // Regions 9 and 10 in the 16 KB descriptor layout of Meteor Lake and later are padding and ESE recovery
+        // boot instead of DevExp2 and IE
+        PaddingRegion,
+        EseRegion,
     };
 
     // AMD directory regions, after room for more Intel descriptor regions

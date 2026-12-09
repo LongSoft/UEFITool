@@ -161,6 +161,17 @@ typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_V2_ {
     UINT32 EcWrite : 12;
 } FLASH_DESCRIPTOR_MASTER_SECTION_V2;
 
+// One master of the v2 section, for the masters after EC
+typedef struct FLASH_DESCRIPTOR_MASTER_V2_ {
+    UINT32 : 8;
+    UINT32 Read : 12;
+    UINT32 Write : 12;
+} FLASH_DESCRIPTOR_MASTER_V2;
+
+// Masters 6 and 7 of the 16 KB layout, by their index in the section
+#define FLASH_DESCRIPTOR_MASTER_6_INDEX 5
+#define FLASH_DESCRIPTOR_MASTER_7_INDEX 6
+
 // Region access bits in master section, one per region number
 #define FLASH_DESCRIPTOR_REGION_ACCESS_DESC 0x01
 #define FLASH_DESCRIPTOR_REGION_ACCESS_BIOS 0x02
@@ -168,6 +179,7 @@ typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_V2_ {
 #define FLASH_DESCRIPTOR_REGION_ACCESS_GBE  0x08
 #define FLASH_DESCRIPTOR_REGION_ACCESS_PDR  0x10
 #define FLASH_DESCRIPTOR_REGION_ACCESS_EC   0x100
+#define FLASH_DESCRIPTOR_REGION_ACCESS_ESE  0x400 // Region 10, ESE or OSSE
 
 // Base address of descriptor upper map
 #define FLASH_DESCRIPTOR_UPPER_MAP_BASE 0x0EFC
@@ -194,6 +206,14 @@ typedef struct VSCC_TABLE_ENTRY_ {
     UINT8   ReservedZero;      // Reserved, must be zero
     UINT32  VsccRegisterValue; // VSCC register value
 } VSCC_TABLE_ENTRY;
+
+// The 16 KB descriptor region of Meteor Lake and later: the descriptor, its backup copy, a second backup slot and
+// spare space, 4 KB each. The descriptor keeps a SHA-256 hash of itself, a recovery policy and a signed manifest
+#define FLASH_DESCRIPTOR_RESILIENT_REGION_SIZE  (4 * FLASH_DESCRIPTOR_SIZE)
+#define FLASH_DESCRIPTOR_HASH_OFFSET            0x320
+#define FLASH_DESCRIPTOR_HASH_SIZE              0x20
+#define FLASH_DESCRIPTOR_RECOVERY_POLICY_OFFSET 0x340
+#define FLASH_DESCRIPTOR_FDV_MANIFEST_OFFSET    0x800
 
 // Base address and size of OEM section
 #define FLASH_DESCRIPTOR_OEM_SECTION_BASE 0x0F00
