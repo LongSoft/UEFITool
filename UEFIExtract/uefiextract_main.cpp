@@ -31,6 +31,7 @@ enum ReadType {
     READ_SECTION
 };
 
+// clang-format off
 void print_usage()
 {
     std::cout << "UEFIExtract " PROGRAM_VERSION << std::endl
@@ -44,8 +45,11 @@ void print_usage()
         << "       UEFIExtract imagefile GUID_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ] -" << std::endl
         << "         Dump only FFS file(s) with specific GUID(s), without report or GUID database." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
+        << "         Modes other than all and info skip items with children, except sections of the given type."
+        << std::endl
         << "         Return value is a bit mask where 0 at position N means that file with GUID_N was found and unpacked, 1 otherwise." << std::endl;
 }
+// clang-format on
 
 // Says on stderr why the tool stops and returns the error code, so a failure is never only an exit code to
 // look up

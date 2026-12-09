@@ -77,8 +77,11 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
             currentPath = path;
         }
 
+        // Outside DUMP_ALL only leaves are dumped, but a section type names the sections wanted, and those with
+        // children, such as volume images and compressed sections, must be dumped too
+        const bool typedSection = sectionType != IgnoreSectionType && model->type(index) == Types::Section;
         if (fileList.count(index) == 0
-            && (dumpMode == DUMP_ALL || model->rowCount(index) == 0)
+            && (dumpMode == DUMP_ALL || model->rowCount(index) == 0 || typedSection)
             && (sectionType == IgnoreSectionType || model->subtype(index) == sectionType)) {
 
             if ((dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT || dumpMode == DUMP_HEADER)
