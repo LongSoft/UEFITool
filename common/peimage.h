@@ -365,7 +365,7 @@ typedef struct {
 //
 // Storage classes
 //
-#define EFI_IMAGE_SYM_CLASS_END_OF_FUNCTION   ((UINT8) -1)
+#define EFI_IMAGE_SYM_CLASS_END_OF_FUNCTION   ((UINT8)0xFF)
 #define EFI_IMAGE_SYM_CLASS_NULL              0
 #define EFI_IMAGE_SYM_CLASS_AUTOMATIC         1
 #define EFI_IMAGE_SYM_CLASS_EXTERNAL          2

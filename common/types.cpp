@@ -189,27 +189,35 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if      (subtype == Subtypes::x86128kStartupApDataEntry)    return UString("X86 128K");
             break;
         case Types::DirectoryTable:
+            // clang-format off
             if (subtype == Subtypes::PSPDirectory)                 return UString("PSP table");
             if (subtype == Subtypes::ComboDirectory)               return UString("Combo table");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS table");
             if (subtype == Subtypes::ISHDirectory)                 return UString("ISH table");
             if (subtype == Subtypes::FirmwareEntryTable)           return UString("FET");
+            // clang-format on
             break;
         case Types::DirectoryTableEntry:
+            // clang-format off
             if (subtype == Subtypes::PSPDirectory)                 return UString("PSP directory");
             if (subtype == Subtypes::ComboDirectory)               return UString("Combo directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
+            // clang-format on
             break;
         case Types::DirectoryRegion:
+            // clang-format off
             if (subtype == Subtypes::PspL1DirectoryRegion)         return UString("PSP");
             if (subtype == Subtypes::PspL2DirectoryRegion)         return UString("PSP L2");
             if (subtype == Subtypes::BiosL1DirectoryRegion)        return UString("BIOS");
             if (subtype == Subtypes::BiosL2DirectoryRegion)        return UString("BIOS L2");
+            // clang-format on
             break;
         case Types::PspFile:
+            // clang-format off
             if (subtype == Subtypes::PSPDirectory)                 return UString("PSP directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
             if (subtype == Subtypes::AnyDirectory)                 return UString("PSP/BIOS directory");
+            // clang-format on
             break;
         case Types::AcpiTable:
             if (subtype == Subtypes::AmlAcpiTable)
@@ -324,6 +332,7 @@ UString tcgAlgorithmToUString(const UINT16 algorithm_id)
 UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
 {
     const UByteArray baGuid(reinterpret_cast<const char*>(&guid), sizeof(EFI_GUID));
+    // clang-format off
     if (baGuid == INSYDE_FLASH_MAP_REGION_AUX_FV_GUID)           return UString("Aux Firmware Volume");
     if (baGuid == INSYDE_FLASH_MAP_REGION_BOOT_FV_GUID)          return UString("Boot Firmware Volume");
     if (baGuid == INSYDE_FLASH_MAP_REGION_BVDT_GUID)             return UString("BIOS Version Data Table");
@@ -356,8 +365,10 @@ UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
     if (baGuid == INSYDE_FLASH_MAP_REGION_OPTION_ROM_GUID)       return UString("Option ROM");
     if (baGuid == INSYDE_FLASH_MAP_REGION_BDF_OPTION_ROM_GUID)   return UString("BusDeviceFunction Option ROM");
     if (baGuid == INSYDE_FLASH_MAP_REGION_VERB_TABLE_GUID)       return UString("Verb Table");
+    // clang-format on
 
     // Lenovo-specific
+    // clang-format off
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE1_GUID)           return UString("Lenovo Variable1");
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE2_GUID)           return UString("Lenovo Variable2");
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_EEPROM_GUID)              return UString("Lenovo EEPROM");
@@ -372,6 +383,7 @@ UString insydeFlashDeviceMapEntryTypeGuidToUString(const EFI_GUID guid)
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_DEBUG_GUID)      return UString("Lenovo Variable Debug");
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_SUB1_GUID)       return UString("Lenovo Variable Sub1");
     if (baGuid == INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_SUB2_GUID)       return UString("Lenovo Variable Sub2");
+    // clang-format on
 
     return guidToUString(guid);
 }

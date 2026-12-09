@@ -76,8 +76,10 @@ extern const UByteArray TOSHIBA_CAPSULE_GUID; // 3BE07062-1D51-45D2-832B-F093257
 // AMI Aptio extended capsule header
 typedef struct APTIO_CAPSULE_HEADER_ {
     EFI_CAPSULE_HEADER CapsuleHeader;
-    UINT16             RomImageOffset;  // offset in bytes from the beginning of the capsule header to the start of the capsule volume
-    UINT16             RomLayoutOffset; // offset to the table of the module descriptors in the capsule's volume that are included in the signature calculation
+    // offset in bytes from the beginning of the capsule header to the start of the capsule volume
+    UINT16             RomImageOffset;
+    // offset to the table of the module descriptors in the capsule's volume that are included in the signature calculation
+    UINT16             RomLayoutOffset;
     //FW_CERTIFICATE   FWCert;
     //ROM_AREA         RomAreaMap[];
 } APTIO_CAPSULE_HEADER;
@@ -1369,7 +1371,8 @@ typedef struct _DVAR_ENTRY_HEADER {
 
 //#define DVAR_ENTRY_FLAG_NAME_UTF8    0x01 // Haven't seen any samples yet, so this is a guesswork for now
 #define DVAR_ENTRY_FLAG_NAME_ID        0x02
-#define DVAR_ENTRY_FLAG_NAMESPACE_GUID 0x04 // This kind of variables is used to store namespace guids, the "deleted" state for them is ignored
+// This kind of variables is used to store namespace guids, the "deleted" state for them is ignored
+#define DVAR_ENTRY_FLAG_NAMESPACE_GUID 0x04
 
 #define DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8   0x00 // Both NameId and DataSize are UINT8
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8  0x04 // NameId is UINT16, DataSize is UINT8
