@@ -55,7 +55,9 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 
 ## Workflow for a change
 
-1. **Build:** `harness.py build`. The first run configures plain, Qt 6 and sanitizer builds.
+1. **Build:** `harness.py build`. The first run configures plain, Qt 6 and sanitizer builds. Every build
+   turns on `-Wall -Wextra` and is kept free of warnings, so `build` fails on a warning as on an error. It only
+   sees what it compiles: `build --only all --clean` compiles all nine builds again, to see every warning.
 2. **Change the code.** Mind the constraints below, then run `harness.py format` to lay out the lines you
    changed, instead of wrapping and aligning them by hand.
 3. **Rebuild and check:** `harness.py build && harness.py check`. It checks every set and backend, and lists
@@ -140,8 +142,8 @@ worth more than the crafted one; the `firmware-samples` skill collects them.
   clang's static analyzer on the project's own sources, and codespell when it is installed, with vendored and
   generated code skipped and the project's names (TE, FPT, ABL...) ignored. Analyzer findings can be false
   positives on paths earlier checks rule out, so read the code before changing anything.
-- **More warnings:** `harness.py build --only meson` compiles the tools with Meson, which switches on more
-  warnings than the CMake builds.
+- **Warnings:** fix a warning where it is, also in vendored code (keep the change small). Warnings in
+  `common/generated` are fixed in the `.ksy` source or in the `FIXES` of `kaitai_regenerate.py`.
 - **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIFind of the root and Meson builds where they
   must fail, on an empty volume it writes, and checks that each one says why on stderr. No other suite runs
   the tools, so run it after changing either.

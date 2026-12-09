@@ -5,9 +5,10 @@ Run with python3 -I from anywhere. The repo is the checkout this script is in; c
 builds ~/UEFITool-builds (UEFITOOL_CORPUS and UEFITOOL_BUILDS override them). CMake builds use Ninja when it
 is on PATH, unless CMAKE_GENERATOR is set. Qt 5 is the first Qt 5 qmake among UEFITOOL_QMAKE5, qmake-qt5 and
 qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's LLVM, or clang on PATH.
-  build   [--only plain,qt,san,fuzz]       configure (first time) and build the test builds; also qt5 (tests
-                                           with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake, Qt 5),
-                                           meson (the tools with Meson's extra warnings) and cov (coverage)
+  build   [--only plain,qt,san,fuzz|all] [--clean]   configure (first time) and build the test builds; also qt5
+                                           (tests with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake,
+                                           Qt 5), meson (the tools with Meson) and cov
+                                           (coverage); fails when a build fails or warns
   check   [--sets S,S] [--backends B,B] [--work DIR]   check snapshot sets against their baselines
   changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]...
                                            summarise one check work dir; with --expect, check that every
@@ -141,21 +142,27 @@ def generator():
 
 
 # The GUI with qmake and Qt 5, the way the 32-bit Windows release is built
-def build_gui_qt5(bdir, jobs):
+def build_gui_qt5(bdir, jobs, clean):
     qmake = qt5_qmake()
     if not qmake:
         sys.exit('gui-qt5: no Qt 5 qmake found; put one on PATH or set UEFITOOL_QMAKE5')
     os.makedirs(bdir, exist_ok=True)
     r = run([qmake, os.path.join(REPO, 'UEFITool', 'uefitool.pro')], cwd=bdir)
+    if r.returncode == 0 and clean:
+        r = run(['make', 'clean'], cwd=bdir)
     if r.returncode == 0:
         r = run(['make', '-j', str(jobs)], cwd=bdir)
     return r
 
 
-# The command-line tools with Meson, which switches on more warnings than the CMake builds
-def build_meson(bdir, jobs):
+# The command-line tools with Meson, their second build system next to CMake
+def build_meson(bdir, jobs, clean):
     if not os.path.exists(os.path.join(bdir, 'meson-private')):
         r = run(['meson', 'setup', bdir, REPO])
+        if r.returncode:
+            return r
+    elif clean:
+        r = run(['meson', 'compile', '-C', bdir, '--clean'])
         if r.returncode:
             return r
     return run(['meson', 'compile', '-C', bdir, '-j', str(jobs)])
@@ -163,17 +170,34 @@ def build_meson(bdir, jobs):
 
 # Build kinds that aren't CMake builds -> their build function
 OTHER_BUILDS = {'gui-qt5': build_gui_qt5, 'meson': build_meson}
+ALL_BUILDS = 'plain,qt,san,qt5,fuzz,cov,gui-qt5,root,meson'
+
+
+def build_problems(output):
+    """A build's errors and warnings, each line once: a header's warning comes once per source including it"""
+    lines = set(output.splitlines())
+    warnings = sorted(l for l in lines if 'warning:' in l.lower())
+    errors = sorted(l for l in lines if 'error' in l and 'warning:' not in l.lower())
+    return errors, warnings
+
+
+# Every build is kept free of warnings, so any warning is new and the build counts as failed. Only what a build
+# compiles shows its warnings: --clean compiles everything again.
+def report_build(kind, r):
+    errors, warnings = build_problems(r.stdout + r.stderr)
+    state = 'ok' if r.returncode == 0 else 'FAILED'
+    print('%-7s %s%s' % (kind, state, ', %d warnings' % len(warnings) if warnings else ''))
+    for l in errors[:10] + warnings:
+        print('   ', l[:300])
+    return r.returncode == 0 and not warnings
 
 
 def cmd_build(a):
-    for kind in a.only.split(','):
+    good = True
+    for kind in (ALL_BUILDS if a.only == 'all' else a.only).split(','):
         bdir = os.path.join(BUILDS, kind)
         if kind in OTHER_BUILDS:
-            r = OTHER_BUILDS[kind](bdir, a.jobs)
-            problems = sorted({l for l in (r.stdout + r.stderr).splitlines() if 'error' in l or 'warning:' in l})
-            print('%-7s %s' % (kind, 'ok' if r.returncode == 0 else 'FAILED'))
-            for l in problems[:10]:
-                print('   ', l[:200])
+            good &= report_build(kind, OTHER_BUILDS[kind](bdir, a.jobs, a.clean))
             continue
         if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
             source = [REPO] if kind == 'root' else [os.path.join(REPO, 'tests'), '-DUEFITOOL_CORPUS=' + CORPUS]
@@ -182,11 +206,10 @@ def cmd_build(a):
                     + BUILD_OPTIONS[kind] + located_options(kind))
             if r.returncode:
                 sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
-        r = run(['cmake', '--build', bdir, '-j', str(a.jobs)])
-        problems = sorted({l for l in (r.stdout + r.stderr).splitlines() if 'error' in l or 'warning:' in l})
-        print('%-7s %s' % (kind, 'ok' if r.returncode == 0 else 'FAILED'))
-        for l in problems[:10]:
-            print('   ', l[:200])
+        r = run(['cmake', '--build', bdir, '-j', str(a.jobs)] + (['--clean-first'] if a.clean else []))
+        good &= report_build(kind, r)
+    if not good:
+        sys.exit(1)
 
 
 def work_names(wdir, statuses=('changed', 'new')):
@@ -808,8 +831,9 @@ def cmd_analyze(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
-    s = sub.add_parser('build'); s.add_argument('--only', default='plain,qt,san')
+    s = sub.add_parser('build'); s.add_argument('--only', default='plain,qt,san', help='builds, or all')
     s.add_argument('--jobs', default=os.cpu_count() or 4)
+    s.add_argument('--clean', action='store_true', help='compile everything again, to see all warnings')
     s = sub.add_parser('check'); s.add_argument('--sets', default='corpus,crafted,fuzzregress')
     s.add_argument('--backends', help='only these backends of each set')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))

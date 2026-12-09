@@ -157,5 +157,20 @@ class Summary(unittest.TestCase):
         self.assertEqual(harness.check_pairs('corpus,crafted', 'qt'), [('corpus', 'qt'), ('crafted', 'qt')])
 
 
+class BuildProblems(unittest.TestCase):
+    def test_each_warning_counts_once_and_errors_stay_apart(self):
+        output = '\n'.join([
+            '[1/2] Building CXX object CMakeFiles/uefitool_common.dir/common/ffs.cpp.o',
+            'common/ffs.h:10:5: warning: unused variable [-Wunused-variable]',
+            'common/ffs.h:10:5: warning: unused variable [-Wunused-variable]',
+            'ld: warning: ignoring duplicate libraries',
+            'common/ffs.cpp:3:1: error: expected expression',
+        ])
+        errors, warnings = harness.build_problems(output)
+        self.assertEqual(errors, ['common/ffs.cpp:3:1: error: expected expression'])
+        self.assertEqual(warnings, ['common/ffs.h:10:5: warning: unused variable [-Wunused-variable]',
+                                    'ld: warning: ignoring duplicate libraries'])
+
+
 if __name__ == '__main__':
     unittest.main()
