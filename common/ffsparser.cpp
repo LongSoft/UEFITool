@@ -1165,10 +1165,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         // Add info
                         UINT32 entrySize = (UINT32)header.size() + (UINT32)body.size();
                         info = UString("Region type: ") + guidToUString(guid, false) + "\n";
+                        const std::string regionId = entry->region_id();
                         info += UString("Region ID: ");
-                        for (UINT8 i = 0; i < 16; i++) {
-                            info += usprintf("%02X",
-                                             *reinterpret_cast<const UINT8*>(entry->region_id().c_str() + i));
+                        for (size_t i = 0; i < regionId.size(); i++) {
+                            info += usprintf("%02X", (UINT8)regionId[i]);
                         }
                         info += usprintf("\nRegion address: %08Xh\nRegion size: %08Xh\nAttributes: %08Xh (",
                                          (UINT32)entry->region_base(),
