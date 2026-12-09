@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/ffsparser.h"
 #include "../common/ffsreport.h"
 #include "../common/guiddatabase.h"
+#include "../common/utility.h"
 #include "ffsdumper.h"
 #include "uefidump.h"
 
@@ -44,6 +45,22 @@ void print_usage()
         << "         Dump only FFS file(s) with specific GUID(s), without report or GUID database." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
         << "         Return value is a bit mask where 0 at position N means that file with GUID_N was found and unpacked, 1 otherwise." << std::endl;
+}
+
+// Says on stderr why the tool stops and returns the error code, so a failure is never only an exit code to
+// look up
+static int fail(const USTATUS status, const UString & message)
+{
+    std::cerr << "UEFIExtract: " << message.toLocal8Bit() << std::endl;
+    return (int)status;
+}
+
+static USTATUS writeReport(const UString & path, const std::vector<UString> & report)
+{
+    std::ofstream file((path + UString(".report.txt")).toLocal8Bit());
+    for (size_t i = 0; i < report.size(); i++)
+        file << report[i].toLocal8Bit() << '\n';
+    return file ? U_SUCCESS : U_FILE_WRITE;
 }
 
 int main(int argc, char *argv[])
@@ -73,7 +90,7 @@ int main(int argc, char *argv[])
     UByteArray buffer;
     UString path = getAbsPath(argv[1]);
     if (false == readFileIntoBuffer(path, buffer))
-        return U_FILE_OPEN;
+        return fail(U_FILE_OPEN, usprintf("cannot read \"%s\"", path.toLocal8Bit()));
 
     // Hack to support legacy UEFIDump mode
     if (argc == 3 && !std::strcmp(argv[2], "unpack")) {
@@ -87,7 +104,9 @@ int main(int argc, char *argv[])
     // Parse input buffer
     result = ffsParser.parse(buffer);
     if (result)
-        return (int)result;
+        return fail(
+            result,
+            usprintf("cannot parse \"%s\": %s", path.toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
 
     ffsParser.outputInfo();
 
@@ -102,7 +121,9 @@ int main(int argc, char *argv[])
     else if (argc == 3 && !std::strcmp(argv[2], "guids")) {
         GuidDatabase db = guidDatabaseFromTreeRecursive(&model, model.index(0, 0));
         if (!db.empty()) {
-            return (int)guidDatabaseExportToFile(path + UString(".guids.csv"), db);
+            result = guidDatabaseExportToFile(path + UString(".guids.csv"), db);
+            if (result)
+                return fail(result, usprintf("cannot write \"%s.guids.csv\"", path.toLocal8Bit()));
         }
     }
     // Generate report, no dump or GUID database
@@ -110,10 +131,8 @@ int main(int argc, char *argv[])
         FfsReport ffsReport(&model);
         std::vector<UString> report = ffsReport.generate();
         if (report.size()) {
-            std::ofstream file;
-            file.open((path + UString(".report.txt")).toLocal8Bit());
-            for (size_t i = 0; i < report.size(); i++)
-                file << report[i].toLocal8Bit() << '\n';
+            if (writeReport(path, report))
+                return fail(U_FILE_WRITE, usprintf("cannot write \"%s.report.txt\"", path.toLocal8Bit()));
             return 0;
         }
         return 1;
@@ -123,18 +142,13 @@ int main(int argc, char *argv[])
         // Generate report
         FfsReport ffsReport(&model);
         std::vector<UString> report = ffsReport.generate();
-        if (report.size()) {
-            std::ofstream file;
-            file.open((path + UString(".report.txt")).toLocal8Bit());
-            for (size_t i = 0; i < report.size(); i++)
-                file << report[i].toLocal8Bit() << '\n';
-        }
+        if (report.size() && writeReport(path, report))
+            return fail(U_FILE_WRITE, usprintf("cannot write \"%s.report.txt\"", path.toLocal8Bit()));
 
         // Create GUID database
         GuidDatabase db = guidDatabaseFromTreeRecursive(&model, model.index(0, 0));
-        if (!db.empty()) {
-            guidDatabaseExportToFile(path + UString(".guids.csv"), db);
-        }
+        if (!db.empty() && guidDatabaseExportToFile(path + UString(".guids.csv"), db))
+            return fail(U_FILE_WRITE, usprintf("cannot write \"%s.guids.csv\"", path.toLocal8Bit()));
 
         // Dump all non-leaf elements, with report and GUID database, default
         if (argc == 2) {
@@ -184,19 +198,19 @@ int main(int argc, char *argv[])
                 else if (!std::strcmp(arg, "file"))
                     modes.push_back(FfsDumper::DUMP_FILE);
                 else
-                    return U_INVALID_PARAMETER;
+                    return fail(U_INVALID_PARAMETER, usprintf("unknown mode \"%s\"", arg));
             } else if (readType == READ_SECTION) {
                 char *converted = const_cast<char *>(arg);
                 UINT8 sectionType = (UINT8)std::strtol(arg, &converted, 16);
                 if (converted == arg)
-                    return U_INVALID_PARAMETER;
+                    return fail(U_INVALID_PARAMETER, usprintf("invalid section type \"%s\"", arg));
                 sectionTypes.push_back(sectionType);
             }
         }
         if (inputs.empty() || (!outputs.empty() && inputs.size() != outputs.size()) ||
             (!modes.empty() && inputs.size() != modes.size()) ||
             (!sectionTypes.empty() && inputs.size() != sectionTypes.size()))
-            return U_INVALID_PARAMETER;
+            return fail(U_INVALID_PARAMETER, UString("give a GUID for every -o, -m and -t value"));
 
         USTATUS lastError = U_SUCCESS;
         for (size_t i = 0; i < inputs.size(); i++) {
@@ -205,7 +219,8 @@ int main(int argc, char *argv[])
             UINT8 type = sectionTypes.empty() ? FfsDumper::IgnoreSectionType : sectionTypes[i];
             result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i]);
             if (result) {
-                std::cout << "Guid " << inputs[i].toLocal8Bit() << " failed with " << result << " code!" << std::endl;
+                fail(result,
+                     usprintf("GUID %s: %s", inputs[i].toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
                 lastError = result;
             }
         }

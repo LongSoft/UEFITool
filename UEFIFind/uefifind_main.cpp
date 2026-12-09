@@ -17,7 +17,16 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../version.h"
 #include "../common/guiddatabase.h"
+#include "../common/utility.h"
 #include "uefifind.h"
+
+// Says on stderr why the tool stops and returns the error code, so a failure is never only an exit code to
+// look up
+static int fail(const USTATUS status, const UString & message)
+{
+    std::cerr << "UEFIFind: " << message.toLocal8Bit() << std::endl;
+    return (int)status;
+}
 
 void print_usage()
 {
@@ -62,7 +71,7 @@ int main(int argc, char *argv[])
         else if (modeArg == UString("all"))
             mode = SEARCH_MODE_ALL;
         else
-            return U_INVALID_PARAMETER;
+            return fail(U_INVALID_PARAMETER, usprintf("unknown search mode \"%s\"", modeArg.toLocal8Bit()));
 
         // Get result type
         bool count;
@@ -71,18 +80,22 @@ int main(int argc, char *argv[])
         else if (subModeArg == UString("count"))
             count = true;
         else
-            return U_INVALID_PARAMETER;
+            return fail(U_INVALID_PARAMETER, usprintf("unknown result type \"%s\"", subModeArg.toLocal8Bit()));
 
         // Parse input file
         result = w.init(inputArg);
         if (result)
-            return (int)result;
+            return fail(result,
+                        usprintf("cannot parse \"%s\": %s", inputArg.toLocal8Bit(),
+                                 errorCodeToUString(result).toLocal8Bit()));
 
         // Go find the supplied pattern
         UString found;
         result = w.find(mode, count, patternArg, found);
         if (result)
-            return (int)result;
+            return fail(result,
+                        usprintf("cannot search for \"%s\": %s", patternArg.toLocal8Bit(),
+                                 errorCodeToUString(result).toLocal8Bit()));
 
         // Nothing is found
         if (found.isEmpty())
@@ -99,20 +112,19 @@ int main(int argc, char *argv[])
 
         // Get search mode
         if (modeArg != UString("file"))
-            return U_INVALID_PARAMETER;
+            return fail(U_INVALID_PARAMETER, usprintf("unknown search mode \"%s\"", modeArg.toLocal8Bit()));
 
         // Open patterns file
-        if (!isExistOnFs(patternArg))
-            return U_FILE_OPEN;
-
         std::ifstream patternsFile(patternArg.toLocal8Bit());
-        if (!patternsFile)
-            return U_FILE_OPEN;
+        if (!isExistOnFs(patternArg) || !patternsFile)
+            return fail(U_FILE_OPEN, usprintf("cannot read \"%s\"", patternArg.toLocal8Bit()));
 
         // Parse input file
         result = w.init(inputArg);
         if (result)
-            return (int)result;
+            return fail(result,
+                        usprintf("cannot parse \"%s\": %s", inputArg.toLocal8Bit(),
+                                 errorCodeToUString(result).toLocal8Bit()));
 
         // Perform searches
         bool somethingFound = false;
@@ -165,7 +177,13 @@ int main(int argc, char *argv[])
             UString found;
             result = w.find(mode, count, list.at(2), found);
             if (result) {
-                std::cout << line << std::endl << "skipped, find failed with error " << (UINT32)result << std::endl << std::endl;
+                std::cout
+                    << line
+                    << std::endl
+                    << "skipped, find failed: "
+                    << errorCodeToUString(result).toLocal8Bit()
+                    << std::endl
+                    << std::endl;
                 continue;
             }
 
