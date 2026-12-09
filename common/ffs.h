@@ -665,6 +665,13 @@ typedef struct BPDT_ENTRY_ {
 #define BPDT_ENTRY_TYPE_PMCS        55
 #define BPDT_ENTRY_TYPE_ACOD        56
 #define BPDT_ENTRY_TYPE_CNVI        57
+// OSSE partitions. No source names these types, so they take the names
+// of the CPD directories they hold
+// clang-format off
+#define BPDT_ENTRY_TYPE_OSSR        0x800
+#define BPDT_ENTRY_TYPE_OSKM        0x801
+#define BPDT_ENTRY_TYPE_OSRT        0x802
+// clang-format on
 
 // CPD
 #define CPD_SIGNATURE 0x44504324 //$CPD

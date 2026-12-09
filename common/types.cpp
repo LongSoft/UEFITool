@@ -35,6 +35,7 @@ UString regionTypeToUString(const UINT8 type)
         case Subtypes::Reserved1Region:   return UString("Reserved1");
         case Subtypes::Reserved2Region:   return UString("Reserved2");
         case Subtypes::PttRegion:         return UString("PTT");
+        case Subtypes::OsseRegion:        return UString("OSSE");
     };
 
     return  usprintf("Unknown %02Xh", type);

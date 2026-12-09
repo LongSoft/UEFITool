@@ -446,6 +446,9 @@ UString bpdtEntryTypeToUString(const UINT16 type)
         case BPDT_ENTRY_TYPE_PMCS:        return UString("PMCS");
         case BPDT_ENTRY_TYPE_ACOD:        return UString("ACOD");
         case BPDT_ENTRY_TYPE_CNVI:        return UString("CNVI");
+        case BPDT_ENTRY_TYPE_OSSR:        return UString("OSSR");
+        case BPDT_ENTRY_TYPE_OSKM:        return UString("OSKM");
+        case BPDT_ENTRY_TYPE_OSRT:        return UString("OSRT");
     }
     return usprintf("Unknown %04Xh", type);
 }

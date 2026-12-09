@@ -140,6 +140,19 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
     return status;
 }
 
+// The OSSE region is an IFWI 1.7 layout, with BPDTs in its boot partitions. The engine has no FTPR partition to
+// give a version
+USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
+{
+    // Sanity check
+    if (!index.isValid())
+        return U_INVALID_PARAMETER;
+
+    UModelIndex ptIndex;
+    UString version;
+    return parseIfwi17Region(model->body(index), index, ptIndex, version);
+}
+
 // Adds an FPT partition, with the CPD of a code partition parsed over its first cpdSize bytes
 UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry,
                                       const UINT32 cpdSize, const UINT32 offset, const UModelIndex & parent,
@@ -774,13 +787,24 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                 name = "Temp page";
             }
 
+            // The OSSE leaves its data partition empty, with no FPT to parse
+            UString partitionInfo;
+            const UINT32 emptyByte =
+                partitions[i].subtype == Subtypes::DataIfwiPartition ? uniformByte(partition) : UINT32_MAX;
+            if (emptyByte <= UINT8_MAX)
+                partitionInfo = usprintf("State: empty (%02Xh)", (UINT8)emptyByte);
+
             // Add tree item
-            partitionIndex = model->addItem(partitions[i].ptEntry.Offset, partitions[i].type, partitions[i].subtype, name, UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
+            partitionIndex =
+                model->addItem(partitions[i].ptEntry.Offset, partitions[i].type, partitions[i].subtype, name,
+                               UString(), partitionInfo, UByteArray(), partition, UByteArray(), Fixed, parent);
 
             // Parse partition further
             if (partitions[i].subtype == Subtypes::DataIfwiPartition) {
-                UModelIndex dataPartitionFptRegionIndex;
-                parseFptRegion(partition, partitionIndex, dataPartitionFptRegionIndex, meVersion);
+                if (emptyByte > UINT8_MAX) {
+                    UModelIndex dataPartitionFptRegionIndex;
+                    parseFptRegion(partition, partitionIndex, dataPartitionFptRegionIndex, meVersion);
+                }
             }
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 // Parse code partition contents

@@ -40,6 +40,8 @@ public:
 
     // ME parsing
     USTATUS parseMeRegionBody(const UModelIndex & index);
+    USTATUS parseOsseRegionBody(const UModelIndex & index);
+
 private:
     TreeModel *model;
     FfsParser *ffsParser;
@@ -70,6 +72,11 @@ public:
 
     // ME parsing
     USTATUS parseMeRegionBody(const UModelIndex & index) { U_UNUSED_PARAMETER(index); return U_SUCCESS; }
+    USTATUS parseOsseRegionBody(const UModelIndex & index)
+    {
+        U_UNUSED_PARAMETER(index);
+        return U_SUCCESS;
+    }
 };
 #endif // U_ENABLE_ME_PARSING_SUPPORT
 #endif // MEPARSER_H

@@ -390,6 +390,18 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
     return U_ITEM_NOT_FOUND;
 }
 
+// Region 10 holds the Innovation Engine on servers, and on Lunar Lake and later the OSSE: an IFWI 1.7 layout
+// whose data partition is empty and whose boot partitions start with a BPDT
+static bool isOsseRegion(const UByteArray & region)
+{
+    const ByteReader reader(region);
+    IFWI_17_LAYOUT_HEADER header;
+    UINT32 signature = 0;
+    return reader.read(0, header)
+        && reader.read(header.BootPartition[0].Offset, signature)
+        && (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE);
+}
+
 USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index)
 {
     // Check for buffer size to be greater or equal to descriptor region size
@@ -543,6 +555,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
                 if (intelImage.size() > region.offset) {
                     region.data = intelImage.mid(region.offset, region.length);
+                    // TODO: name region 10 after the platform. Intel calls it ESE recovery boot on Meteor Lake,
+                    // and OSSE only from Lunar Lake on, where its contents tell it from the Innovation Engine
+                    if (region.type == Subtypes::IeRegion && isOsseRegion(region.data))
+                        region.type = Subtypes::OsseRegion;
                     regions.push_back(region);
                 }
             }
@@ -796,6 +812,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             case Subtypes::MeRegion:
                 result = parseMeRegion(region.data, region.offset, index, regionIndex);
                 break;
+            case Subtypes::OsseRegion:
+                result = parseOsseRegion(region.data, region.offset, index, regionIndex);
+                break;
             case Subtypes::GbeRegion:
                 result = parseGbeRegion(region.data, region.offset, index, regionIndex);
                 break;
@@ -896,6 +915,17 @@ USTATUS FfsParser::parseMeRegion(const UByteArray & me, const UINT32 localOffset
         meParser->parseMeRegionBody(index);
     }
 
+    return U_SUCCESS;
+}
+
+USTATUS FfsParser::parseOsseRegion(const UByteArray & osse, const UINT32 localOffset, const UModelIndex & parent,
+                                   UModelIndex & index)
+{
+    // The region was told from an Innovation Engine one by its layout, so it is never empty, and the ME parser
+    // reads its partitions
+    index = model->addItem(localOffset, Types::Region, Subtypes::OsseRegion, UString("OSSE region"), UString(),
+                           UString(), UByteArray(), osse, UByteArray(), Fixed, parent);
+    meParser->parseOsseRegionBody(index);
     return U_SUCCESS;
 }
 
