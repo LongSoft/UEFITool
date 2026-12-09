@@ -15,7 +15,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/bytereader.h"
 #include "../common/utility.h"
 
+#include <cctype>
 #include <fstream>
+#include <string>
 
 // The GUID in an item's header at the given offset, or an empty string when the header is too short for one.
 // Padding has no header and most sections a 4-byte one, so the GUID can't be read without checking.
@@ -27,7 +29,22 @@ static UString headerGuid(const UByteArray & header, const UINT32 offset)
     return guidToUString(guid);
 }
 
-USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode, const UINT8 sectionType, const UString & guid)
+// A GUID is written as 8-4-4-4-12 hex digits. ustringToGuid can't tell, as it takes any text that starts with one
+static bool isGuidString(const UString & text)
+{
+    const std::string s(static_cast<const char*>(text.toLocal8Bit()));
+    if (s.size() != 36)
+        return false;
+    for (size_t i = 0; i < s.size(); i++) {
+        const bool dash = (i == 8 || i == 13 || i == 18 || i == 23);
+        if (dash ? s[i] != '-' : !std::isxdigit((unsigned char)s[i]))
+            return false;
+    }
+    return true;
+}
+
+USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
+                        const UINT8 sectionType, const UString & selector)
 {
     dumped = false;
     counterHeader = counterBody = counterRaw = counterInfo = 0;
@@ -40,7 +57,7 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
 
     currentPath = path;
 
-    USTATUS result = recursiveDump(root, path, dumpMode, sectionType, guid);
+    USTATUS result = recursiveDump(root, path, dumpMode, sectionType, selector);
     if (result) {
         fprintf(stderr, "Dump into \"%s\" stopped: %s.\n", static_cast<const char*>(path.toLocal8Bit()),
                 static_cast<const char*>(errorCodeToUString(result).toLocal8Bit()));
@@ -56,16 +73,33 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     return U_SUCCESS;
 }
 
-USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path, const DumpMode dumpMode, const UINT8 sectionType, const UString & guid)
+// A GUID selects the files with that GUID, with everything in them, and freeform sections of that subtype GUID.
+// Any other text selects the items with that name or text, with everything below them: ME partitions and CPD
+// entries, for one, have no GUID to select them by
+bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) const
+{
+    if (selector.isEmpty())
+        return true;
+    if (isGuidString(selector)) {
+        return (model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID
+                && headerGuid(model->header(index), sizeof(EFI_COMMON_SECTION_HEADER)) == selector)
+            || headerGuid(model->header(index), 0) == selector
+            || headerGuid(model->header(model->findParentOfType(index, Types::File)), 0) == selector;
+    }
+    for (UModelIndex current = index; current.isValid(); current = model->parent(current)) {
+        if (model->name(current) == selector || model->text(current) == selector)
+            return true;
+    }
+    return false;
+}
+
+USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path, const DumpMode dumpMode,
+                                 const UINT8 sectionType, const UString & selector)
 {
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    if (guid.isEmpty()
-        || (model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID
-            && headerGuid(model->header(index), sizeof(EFI_COMMON_SECTION_HEADER)) == guid)
-        || headerGuid(model->header(index), 0) == guid
-        || headerGuid(model->header(model->findParentOfType(index, Types::File)), 0) == guid) {
+    if (isSelected(index, selector)) {
 
         if (!changeDirectory(path) && !makeDirectory(path)) {
             fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
@@ -209,7 +243,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
             fixFileName (name, false);
             childPath = usprintf("%s/%s", path.toLocal8Bit(), name.toLocal8Bit());
         }
-        result = recursiveDump(childIndex, childPath, dumpMode, sectionType, guid);
+        result = recursiveDump(childIndex, childPath, dumpMode, sectionType, selector);
         if (result)
             return result;
     }
