@@ -10,6 +10,7 @@ SET(PROJECT_SOURCES
  uefifind_main.cpp
  uefifind.cpp
  ../common/guiddatabase.cpp
+ ../common/keydatabase.cpp
  ../common/types.cpp
  ../common/filesystem.cpp
  ../common/descriptor.cpp

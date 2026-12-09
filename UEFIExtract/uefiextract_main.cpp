@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/ffsparser.h"
 #include "../common/ffsreport.h"
 #include "../common/guiddatabase.h"
+#include "../common/keydatabase.h"
 #include "../common/utility.h"
 #include "ffsdumper.h"
 #include "uefidump.h"
@@ -87,6 +88,7 @@ static USTATUS writeReport(const UString & path, const std::vector<UString> & re
 int main(int argc, char *argv[])
 {
     initGuidDatabase("guids.csv");
+    initKeyDatabase("leakedkeys.pem");
 
     if (argc <= 1) {
         print_usage();

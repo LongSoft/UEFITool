@@ -1,0 +1,30 @@
+/* keydatabase.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#ifndef KEY_DATABASE_H
+#define KEY_DATABASE_H
+
+#include "basetypes.h"
+#include "ubytearray.h"
+#include "ustring.h"
+
+// The leaked keys file holds public keys whose private keys are known to anyone, as PEM blocks of
+// SubjectPublicKeyInfo, each after a line that says what the key is. Firmware signed with such a key can be
+// replaced by anyone, so the parsers warn when they find one
+void initKeyDatabase(const UString & path, UINT32* numEntries = NULL);
+
+// What a leaked key is, or an empty string for a key not in the database; the key is a PEM text as
+// rsaPublicKeyPem and eccPublicKeyPem make it
+UString leakedKeyLookup(const UByteArray & pem);
+
+#endif // KEY_DATABASE_H

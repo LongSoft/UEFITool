@@ -1,5 +1,6 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource>
     <file alias="guids.csv">../common/guids.csv</file>
+    <file alias="leakedkeys.pem">../common/leakedkeys.pem</file>
 </qresource>
 </RCC>

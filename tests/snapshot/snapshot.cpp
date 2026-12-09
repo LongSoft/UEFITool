@@ -31,6 +31,7 @@
 #include "../../common/types.h"
 #include "../../common/parsingdata.h"
 #include "../../common/guiddatabase.h"
+#include "../../common/keydatabase.h"
 #include "../../common/utility.h"
 
 // Same conversion on both backends
@@ -273,11 +274,18 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
 int main(int argc, char* argv[])
 {
     std::string imagePath, outPath, guidsPath;
+#ifdef UEFITOOL_LEAKED_KEYS
+    std::string keysPath = UEFITOOL_LEAKED_KEYS;
+#else
+    std::string keysPath;
+#endif
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc)
             outPath = argv[++i];
         else if (!strcmp(argv[i], "--guids") && i + 1 < argc)
             guidsPath = argv[++i];
+        else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
+            keysPath = argv[++i];
         else if (argv[i][0] != '-' && imagePath.empty())
             imagePath = argv[i];
         else {
@@ -286,13 +294,19 @@ int main(int argc, char* argv[])
         }
     }
     if (imagePath.empty()) {
-        std::cerr << "Usage: uefitool_snapshot [--guids guids.csv] [-o output.txt] image" << std::endl;
+        std::cerr
+            << "Usage: uefitool_snapshot [--guids guids.csv] [--keys leakedkeys.pem] [-o output.txt] image"
+            << std::endl;
         return 2;
     }
 
     // Without --guids the database stays empty, so guids.csv updates don't change snapshots
     if (!guidsPath.empty())
         initGuidDatabase(UString(guidsPath.c_str()));
+    // Unlike guids.csv, the leaked keys file is read by default: it changes rarely, and the warnings it brings
+    // belong in the snapshots
+    if (!keysPath.empty())
+        initKeyDatabase(UString(keysPath.c_str()));
 
     std::ifstream in(imagePath.c_str(), std::ios::binary);
     if (!in) {

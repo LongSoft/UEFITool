@@ -83,9 +83,9 @@ private:
                                 const std::string & signature, const UModelIndex & index, UString & info);
     void addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
                             const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
-                            const std::string & s, UString & info, UByteArray & keyHashSha256,
-                            UByteArray & keyHashSha384, UByteArray & keyHashSm3);
-    void addPublicKey(const UString & kind, const UByteArray & pem);
+                            const std::string & s, const UModelIndex & index, UString & info,
+                            UByteArray & keyHashSha256, UByteArray & keyHashSha384, UByteArray & keyHashSm3);
+    void addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index, UString & info);
 };
 #else // U_ENABLE_FIT_PARSING_SUPPORT
 class FitParser
