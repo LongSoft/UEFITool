@@ -434,6 +434,17 @@ def nvram_nss_and_fdc_vss2():
         b'\xff' * (0x1000 - 0x48 - len(nss) - len(fdc))
 
 
+def nvram_fdc_vss2_copied_size():
+    """An Insyde FDC store holding a VSS2 store with the FDC GUID and the size of the main store it was copied
+    from, larger than the FDC store. Only an erased size took the FDC store's, so the variables were hidden."""
+    vss2 = guid_bytes('DDCF3616-3275-4164-98B6-FE85707FFE7D') + struct.pack('<IBBHI', 0x15FB8, 0x5A, 0xFE, 0, 0)
+    fdc = struct.pack('<II', 0x4344465F, 0x400) + volume_header(0x3F8, checksum=True)[:0x48]
+    fdc += vss2 + vss_variable('Default', b'\x06\x07', 4)
+    fdc += b'\xff' * (0x400 - len(fdc))
+    return volume([], 0x1000, guid_bytes('FFF12B8D-7696-4C8B-A985-2747075B4F50'))[:0x48] + fdc + \
+        b'\xff' * (0x1000 - 0x48 - len(fdc))
+
+
 def nvram_store_failures():
     """An NVRAM volume with stores whose signature matches but which can't be parsed: a VSS2 store with an
     unwritten size and a variable after it, a VSS store too small for its header, an unused VSS store, and a
@@ -679,6 +690,7 @@ def main():
         'crafted-nvar-extended-headers.bin': nvar_extended_headers(),
         'crafted-nvram-nss-and-fdc-vss2.bin': nvram_nss_and_fdc_vss2(),
         'crafted-nvram-store-failures.bin': nvram_store_failures(),
+        'crafted-nvram-fdc-vss2-copied-size.bin': nvram_fdc_vss2_copied_size(),
         'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base(),
         'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
