@@ -22,6 +22,7 @@ routines without the need of backward traversal
 // Gaps between fields are explicit reserved fields, so a parsing data blob has no indeterminate bytes,
 // and the size checks at the end make sure that a new field can't bring padding back
 
+// clang-format off
 typedef struct VOLUME_PARSING_DATA_ {
     EFI_GUID extendedHeaderGuid;
     UINT32   alignment;
@@ -34,7 +35,7 @@ typedef struct VOLUME_PARSING_DATA_ {
     BOOLEAN  hasExtendedHeader;
     BOOLEAN  hasAppleCrc32;
     BOOLEAN  isWeakAligned;
-    BOOLEAN  requiresSectionAlignmentQuirk;
+    UINT8    reserved;
 } VOLUME_PARSING_DATA;
 
 typedef struct FILE_PARSING_DATA_ {
@@ -73,6 +74,7 @@ typedef struct NVAR_ENTRY_PARSING_DATA_ {
     UINT8   reserved[2];
     UINT32  next;
 } NVAR_ENTRY_PARSING_DATA;
+// clang-format on
 
 static_assert(sizeof(VOLUME_PARSING_DATA) == 36, "VOLUME_PARSING_DATA must not have padding");
 static_assert(sizeof(FILE_PARSING_DATA) == 20, "FILE_PARSING_DATA must not have padding");
