@@ -435,11 +435,13 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             // This copy is required for possible FDC workaround
             UByteArray vss = volumeBody.mid(storeOffset, storeSize);
 
-            // Check if we are here to parse a special case of FDC store with size override
+            // Inside an FDC store, a VSS store takes the size left in it when its own size was never written, or
+            // is the size of the main store it was copied from, which the FDC store doesn't hold
             UINT32 originalStoreSize = 0;
-            bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0
-                                                  && storeHeader.Signature == NVRAM_VSS_STORE_SIGNATURE
-                                                  && storeHeader.Size == 0xFFFFFFFF);
+            bool fdcHeaderSizeOverrideRequired =
+                (fdcStoreSizeOverride > 0
+                 && storeHeader.Signature == NVRAM_VSS_STORE_SIGNATURE
+                 && (storeHeader.Size == 0xFFFFFFFF || storeHeader.Size > storeSize));
             // A size that was never written, or can't hold the header, leaves no store to parse
             if (!fdcHeaderSizeOverrideRequired
                 && (storeHeader.Size <= sizeof(VSS_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
@@ -452,7 +454,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
             if (fdcHeaderSizeOverrideRequired) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 originalStoreSize = vssHeader->Size;
-                vssHeader->Size = fdcStoreSizeOverride;
+                vssHeader->Size = storeSize;
             }
 
             // Try parsing VSS store candidate
@@ -646,10 +648,12 @@ not_vss:
             // This copy is required for possible FDC workaround
             UByteArray vss2 = volumeBody.mid(storeOffset, storeSize);
 
-            // Check if we are here to parse a special case of FDC store with size override
+            // Inside an FDC store, a VSS2 store takes the size left in it, as a VSS store does
             UINT32 originalStoreSize = 0;
-            bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && isFdcStore
-                                                  && storeHeader.Size == 0xFFFFFFFF);
+            bool fdcHeaderSizeOverrideRequired =
+                (fdcStoreSizeOverride > 0
+                 && isFdcStore
+                 && (storeHeader.Size == 0xFFFFFFFF || storeHeader.Size > storeSize));
             // A size that was never written, or can't hold the header, leaves no store to parse
             if (!fdcHeaderSizeOverrideRequired
                 && (storeHeader.Size <= sizeof(VSS2_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
@@ -663,7 +667,7 @@ not_vss:
                 VSS2_VARIABLE_STORE_HEADER* vss2Header =
                     reinterpret_cast<VSS2_VARIABLE_STORE_HEADER*>(vss2.data());
                 originalStoreSize = vss2Header->Size;
-                vss2Header->Size = fdcStoreSizeOverride;
+                vss2Header->Size = storeSize;
             }
 
             // Try parsing VSS store candidate
