@@ -37,7 +37,9 @@ public:
     void clearMessages() { messagesVector.clear(); }
 
     // NVRAM parsing
-    USTATUS parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride = 0);
+    // With an area size, only that part of the body is parsed, as the raw area parser does with stores it finds
+    USTATUS parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride = 0,
+                                 const UINT32 areaOffset = 0, const UINT32 areaSize = 0);
     USTATUS parseNvarStore(const UModelIndex & index, const bool probe = false);
 
 private:
@@ -62,7 +64,10 @@ public:
     void clearMessages() {}
 
     // NVRAM parsing
-    USTATUS parseNvramVolumeBody(const UModelIndex &) { return U_SUCCESS; }
+    USTATUS parseNvramVolumeBody(const UModelIndex &, const UINT32 = 0, const UINT32 = 0, const UINT32 = 0)
+    {
+        return U_SUCCESS;
+    }
     USTATUS parseNvarStore(const UModelIndex &, const bool probe = false)  { return U_SUCCESS; }
 };
 #endif // U_ENABLE_NVRAM_PARSING_SUPPORT
