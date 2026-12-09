@@ -17,6 +17,7 @@
 #include <map>
 
 #include "nvramparser.h"
+#include "bytereader.h"
 #include "parsingdata.h"
 #include "ustring.h"
 #include "utility.h"
@@ -54,6 +55,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
         return U_INVALID_PARAMETER;
 
     UByteArray nvar = model->body(index);
+    const ByteReader reader(nvar);
 
     // Nothing to parse in an empty store
     if (nvar.isEmpty())
@@ -221,12 +223,11 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
                 if (guidsInStore < entry_body->guid_index() + 1)
                     guidsInStore = entry_body->guid_index() + 1;
 
-                // Sanity check.
-                if (nvar.size() < sizeof(EFI_GUID) * (entry_body->guid_index() + 1))
-                   goto processing_done;
-
                 // The list begins at the end of the store and goes backwards
-                const EFI_GUID g = readUnaligned((EFI_GUID*)(nvar.constData() + nvar.size()) - (entry_body->guid_index() + 1));
+                const UINT64 guidOffset = (UINT64)sizeof(EFI_GUID) * (entry_body->guid_index() + 1);
+                EFI_GUID g;
+                if (guidOffset > reader.size() || !reader.read(reader.size() - guidOffset, g))
+                    goto processing_done;
                 name = guidToUString(g);
                 guid = guidToUString(g, false);
             }
@@ -247,7 +248,9 @@ processing_done:
                 info += usprintf("GUID index: %u", entry_body->guid_index());
 
             // Add attributes info
-            const NVAR_ENTRY_HEADER entryHeader = readUnaligned((NVAR_ENTRY_HEADER*)header.constData());
+            // Kaitai has parsed the entry from these bytes, so the read can't fail
+            NVAR_ENTRY_HEADER entryHeader = {};
+            (void)reader.read(entry->offset(), entryHeader);
             info += usprintf("\nAttributes: %02Xh", entryHeader.Attributes);
 
             // Translate attributes to text
@@ -315,8 +318,9 @@ processing_done:
             model->setParsingData(varIndex, UByteArray((const char*)&pdata, sizeof(pdata)));
 
             // Try parsing the entry data as NVAR storage if it begins with NVAR signature
+            UINT32 signature = 0;
             if ((subtype == Subtypes::DataNvarEntry || subtype == Subtypes::FullNvarEntry)
-                && body.size() >= 4 && readUnaligned((const UINT32*)body.constData()) == NVRAM_NVAR_ENTRY_SIGNATURE)
+                && ByteReader(body).read(0, signature) && signature == NVRAM_NVAR_ENTRY_SIGNATURE)
                 (void)parseNvarStore(varIndex);
         }
     }
@@ -356,6 +360,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
     // Get item data
     UByteArray volumeBody = model->body(index);
     const UINT32 volumeBodySize = (UINT32)volumeBody.size();
+    const ByteReader reader(volumeBody);
 
     // Iterate over all bytes inside the volume body, trying to parse every next byte offset by one of the known parsers
     UByteArray outerPadding;
@@ -383,28 +388,31 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
 
         // VSS
         try {
-            if (volumeBodySize - storeOffset < sizeof(VSS_VARIABLE_STORE_HEADER)) {
+            VSS_VARIABLE_STORE_HEADER storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_vss;
             }
 
             // Perform initial sanity check
-            const VSS_VARIABLE_STORE_HEADER* storeHeader = (const VSS_VARIABLE_STORE_HEADER*)(volumeBody.constData() + storeOffset);
-            if ((storeHeader->Signature != NVRAM_VSS_STORE_SIGNATURE
-                && storeHeader->Signature != NVRAM_APPLE_SVS_STORE_SIGNATURE
-                && storeHeader->Signature != NVRAM_APPLE_NSS_STORE_SIGNATURE)
-                || storeHeader->Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED) {
+            if ((storeHeader.Signature != NVRAM_VSS_STORE_SIGNATURE
+                && storeHeader.Signature != NVRAM_APPLE_SVS_STORE_SIGNATURE
+                && storeHeader.Signature != NVRAM_APPLE_NSS_STORE_SIGNATURE)
+                || storeHeader.Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED) {
                 // No need to parse further, not a VSS store
                 goto not_vss;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size); //TODO: consider this check to become hard bail as it was before
+            //TODO: consider this check to become hard bail as it was before
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
 
             // This copy is required for possible FDC workaround
             UByteArray vss = volumeBody.mid(storeOffset, storeSize);
 
             // Check if we are here to parse a special case of FDC store with size override
             UINT32 originalStoreSize = 0;
-            bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && storeHeader->Signature == NVRAM_VSS_STORE_SIGNATURE && storeHeader->Size == 0xFFFFFFFF);
+            bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0
+                                                  && storeHeader.Signature == NVRAM_VSS_STORE_SIGNATURE
+                                                  && storeHeader.Size == 0xFFFFFFFF);
             if (fdcHeaderSizeOverrideRequired) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = (VSS_VARIABLE_STORE_HEADER*)vss.data();
                 originalStoreSize = vssHeader->Size;
@@ -573,23 +581,23 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32
 not_vss:
         // VSS2
         try {
-            if (volumeBodySize - storeOffset < sizeof(VSS2_VARIABLE_STORE_HEADER)) {
+            VSS2_VARIABLE_STORE_HEADER storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_vss2;
             }
 
             // Perform initial sanity check
-            const VSS2_VARIABLE_STORE_HEADER* storeHeader = (const VSS2_VARIABLE_STORE_HEADER*)(volumeBody.constData() + storeOffset);
-            const bool isFdcStore = bytesEqual(&storeHeader->Signature, NVRAM_FDC_STORE_GUID);
+            const bool isFdcStore = bytesEqual(&storeHeader.Signature, NVRAM_FDC_STORE_GUID);
 
-            if ((!bytesEqual(&storeHeader->Signature, NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID)
-                && !bytesEqual(&storeHeader->Signature, NVRAM_VSS2_STORE_GUID)
+            if ((!bytesEqual(&storeHeader.Signature, NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID)
+                && !bytesEqual(&storeHeader.Signature, NVRAM_VSS2_STORE_GUID)
                 && !isFdcStore)
-                || storeHeader->Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED) {
+                || storeHeader.Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED) {
                 // No need to parse further, not a VSS2 store
                 goto not_vss2;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
 
             // This copy is required for possible FDC workaround
             UByteArray vss2 = volumeBody.mid(storeOffset, storeSize);
@@ -597,7 +605,7 @@ not_vss:
             // Check if we are here to parse a special case of FDC store with size override
             UINT32 originalStoreSize = 0;
             bool fdcHeaderSizeOverrideRequired = (fdcStoreSizeOverride > 0 && isFdcStore
-                                                  && storeHeader->Size == 0xFFFFFFFF);
+                                                  && storeHeader.Size == 0xFFFFFFFF);
             if (fdcHeaderSizeOverrideRequired) {
                 VSS2_VARIABLE_STORE_HEADER* vss2Header = (VSS2_VARIABLE_STORE_HEADER*)vss2.data();
                 originalStoreSize = vss2Header->Size;
@@ -742,30 +750,30 @@ not_vss2:
 
         // FTW
         try {
-            if (volumeBodySize - storeOffset < sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32)) {
+            EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32 storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_ftw;
             }
             // Perform initial sanity check
-            const EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* storeHeader = (const EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*)(volumeBody.constData() + storeOffset);
-            if (!bytesEqual(&storeHeader->Signature, NVRAM_MAIN_STORE_VOLUME_GUID)
-                && !bytesEqual(&storeHeader->Signature, EDKII_WORKING_BLOCK_SIGNATURE_GUID)
-                && !bytesEqual(&storeHeader->Signature, VSS2_WORKING_BLOCK_SIGNATURE_GUID)) {
+            if (!bytesEqual(&storeHeader.Signature, NVRAM_MAIN_STORE_VOLUME_GUID)
+                && !bytesEqual(&storeHeader.Signature, EDKII_WORKING_BLOCK_SIGNATURE_GUID)
+                && !bytesEqual(&storeHeader.Signature, VSS2_WORKING_BLOCK_SIGNATURE_GUID)) {
                 // No need to parse further, not a FTW store
                 goto not_ftw;
             }
             // Determine store size
             UINT64 storeSize;
-            if (storeHeader->WriteQueueSize % 0x10 == 4) {
-                storeSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32) + storeHeader->WriteQueueSize;
+            if (storeHeader.WriteQueueSize % 0x10 == 4) {
+                storeSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32) + storeHeader.WriteQueueSize;
             }
-            else if (storeHeader->WriteQueueSize % 0x10 == 0) {
-                if (volumeBodySize - storeOffset < sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64)) {
+            else if (storeHeader.WriteQueueSize % 0x10 == 0) {
+                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64 storeHeader64;
+                if (!reader.read(storeOffset, storeHeader64)) {
                     // No need to parse further, the rest of the volume is too small
                     goto not_ftw;
                 }
-                const EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64* storeHeader64 = (const EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64*)(volumeBody.constData() + storeOffset);
-                storeSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64) + storeHeader64->WriteQueueSize;
+                storeSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64) + storeHeader64.WriteQueueSize;
             }
             else {
                 // No need to parse further, unknown FTW store size
@@ -829,17 +837,17 @@ not_vss2:
 not_ftw:
         // Insyde FDC
         try {
-            if (volumeBodySize - storeOffset < sizeof(INSYDE_FDC_STORE_HEADER)) {
+            INSYDE_FDC_STORE_HEADER storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_fdc;
             }
             // Perform initial sanity check
-            const INSYDE_FDC_STORE_HEADER* storeHeader = (const INSYDE_FDC_STORE_HEADER*)(volumeBody.constData() + storeOffset);
-            if (storeHeader->Signature != INSYDE_FDC_STORE_SIGNATURE) {
+            if (storeHeader.Signature != INSYDE_FDC_STORE_SIGNATURE) {
                 // No need to parse further, not a FDC store
                 goto not_fdc;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
@@ -871,18 +879,18 @@ not_ftw:
 not_fdc:
         // Apple SysF
         try {
-            if (volumeBodySize - storeOffset < sizeof(APPLE_SYSF_STORE_HEADER)) {
+            APPLE_SYSF_STORE_HEADER storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_sysf;
             }
             // Perform initial sanity check
-            const APPLE_SYSF_STORE_HEADER* storeHeader = (const APPLE_SYSF_STORE_HEADER*)(volumeBody.constData() + storeOffset);
-            if (storeHeader->Signature != NVRAM_APPLE_SYSF_STORE_SIGNATURE
-                && storeHeader->Signature != NVRAM_APPLE_DIAG_STORE_SIGNATURE) {
+            if (storeHeader.Signature != NVRAM_APPLE_SYSF_STORE_SIGNATURE
+                && storeHeader.Signature != NVRAM_APPLE_DIAG_STORE_SIGNATURE) {
                 // No need to parse further, not a SysF/Diag store
                 goto not_sysf;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->Size);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
@@ -900,7 +908,7 @@ not_fdc:
             UINT32 calculatedCrc = (UINT32)crc32(0, (const UINT8*)(volumeBody.constData() + storeOffset), storeSize - sizeof(UINT32));
 
             // Add info
-            if (storeHeader->Signature == NVRAM_APPLE_SYSF_STORE_SIGNATURE) {
+            if (storeHeader.Signature == NVRAM_APPLE_SYSF_STORE_SIGNATURE) {
                 name = UString("Apple SysF store");
             }
             else {
@@ -972,20 +980,20 @@ not_fdc:
 not_sysf:
         // Phoenix Flash Map
         try {
-            if (volumeBodySize - storeOffset < sizeof(PHOENIX_FLASH_MAP_HEADER)) {
+            PHOENIX_FLASH_MAP_HEADER storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_flm;
             }
             // Perform initial sanity check
-            const PHOENIX_FLASH_MAP_HEADER* storeHeader = (const PHOENIX_FLASH_MAP_HEADER*)(volumeBody.constData() + storeOffset);
-            if (!bytesEqual(storeHeader->Signature, NVRAM_PHOENIX_FLASH_MAP_SIGNATURE)
-                || storeHeader->NumEntries > NVRAM_PHOENIX_FLASH_MAP_MAX_ENTRIES) {
+            if (!bytesEqual(storeHeader.Signature, NVRAM_PHOENIX_FLASH_MAP_SIGNATURE)
+                || storeHeader.NumEntries > NVRAM_PHOENIX_FLASH_MAP_MAX_ENTRIES) {
                 // No need to parse further, not a Phoenix Flash Map
                 goto not_flm;
             }
             // The entries can claim more space than is left in the volume, the parser must not read past it
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, sizeof(PHOENIX_FLASH_MAP_HEADER)
-                                   + storeHeader->NumEntries * sizeof(PHOENIX_FLASH_MAP_ENTRY));
+                                   + storeHeader.NumEntries * sizeof(PHOENIX_FLASH_MAP_ENTRY));
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
@@ -1052,19 +1060,19 @@ not_sysf:
 not_flm:
         // Phoenix EVSA store
         try {
-            if (volumeBodySize - storeOffset < sizeof(EVSA_STORE_ENTRY)) {
+            EVSA_STORE_ENTRY storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_evsa;
             }
             // Perform initial sanity check
-            const EVSA_STORE_ENTRY* storeHeader = (const EVSA_STORE_ENTRY*)(volumeBody.constData() + storeOffset);
-            if (storeHeader->Signature != NVRAM_EVSA_STORE_SIGNATURE
-                || storeHeader->Header.Type != NVRAM_EVSA_ENTRY_TYPE_STORE
-                || storeHeader->Header.Size != sizeof(EVSA_STORE_ENTRY)) {
+            if (storeHeader.Signature != NVRAM_EVSA_STORE_SIGNATURE
+                || storeHeader.Header.Type != NVRAM_EVSA_ENTRY_TYPE_STORE
+                || storeHeader.Header.Size != sizeof(EVSA_STORE_ENTRY)) {
                 // No need to parse further, not a EVSA store
                 goto not_evsa;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader->StoreSize);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.StoreSize);
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
@@ -1079,7 +1087,7 @@ not_flm:
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
 
             // Calculate header checksum
-            UINT8 calculated = calculateChecksum8(((const UINT8*)storeHeader) + 2, storeHeader->Header.Size - 2);
+            UINT8 calculated = calculateChecksum8(((const UINT8*)&storeHeader) + 2, storeHeader.Header.Size - 2);
 
             // Add info
             name = UString("Phoenix EVSA store");
@@ -1119,13 +1127,14 @@ not_flm:
                     break;
                 }
 
-                const EVSA_ENTRY_HEADER* entryHeader =
-                    (const EVSA_ENTRY_HEADER*)(volumeBody.constData() + storeOffset + entryOffset);
                 // The checksum covers Size bytes of the entry, but extended data entries don't need a sane Size
+                EVSA_ENTRY_HEADER entryHeader;
                 UString checksumInfo(", can't be checked, entry size is invalid");
-                if (entryHeader->Size >= sizeof(EVSA_ENTRY_HEADER) && entryOffset <= storeSize
-                    && entryHeader->Size <= storeSize - entryOffset) {
-                    calculated = calculateChecksum8(((const UINT8*)entryHeader) + 2, entryHeader->Size - 2);
+                if (reader.read(storeOffset + entryOffset, entryHeader)
+                    && entryHeader.Size >= sizeof(EVSA_ENTRY_HEADER) && entryOffset <= storeSize
+                    && entryHeader.Size <= storeSize - entryOffset) {
+                    const UINT8* entryBytes = (const UINT8*)volumeBody.constData() + storeOffset + entryOffset;
+                    calculated = calculateChecksum8(entryBytes + 2, entryHeader.Size - 2);
                     checksumInfo = entry->checksum() != calculated
                         ? usprintf(", invalid, should be %02Xh", calculated) : UString(", valid");
                 }
@@ -1216,13 +1225,15 @@ not_flm:
 
                 if (model->subtype(current) == Subtypes::DataEvsaEntry) {
                     UByteArray header = model->header(current);
-                    const EVSA_DATA_ENTRY* dataHeader = (const EVSA_DATA_ENTRY*)header.constData();
+                    EVSA_DATA_ENTRY dataHeader;
+                    if (!ByteReader(header).read(0, dataHeader))
+                        continue;
                     UString guid;
-                    if (guidMap.count(dataHeader->GuidId))
-                        guid = guidToUString(guidMap[dataHeader->GuidId], false);
+                    if (guidMap.count(dataHeader.GuidId))
+                        guid = guidToUString(guidMap[dataHeader.GuidId], false);
                     UString name;
-                    if (nameMap.count(dataHeader->VarId))
-                        name = nameMap[dataHeader->VarId];
+                    if (nameMap.count(dataHeader.VarId))
+                        name = nameMap[dataHeader.VarId];
 
                     // Check for variable validity
                     if (guid.isEmpty() && name.isEmpty()) { // Both name and guid aren't found
@@ -1244,7 +1255,7 @@ not_flm:
                         msg(usprintf("%s: data variable with invalid VarId", __FUNCTION__), current);
                     }
                     else { // Variable is OK, rename it
-                        if (dataHeader->Header.Type == NVRAM_EVSA_ENTRY_TYPE_DATA_INVALID) {
+                        if (dataHeader.Header.Type == NVRAM_EVSA_ENTRY_TYPE_DATA_INVALID) {
                             model->setSubtype(current, Subtypes::InvalidEvsaEntry);
                             model->setName(current, UString("Invalid"));
                             model->setText(current, UString());
@@ -1267,21 +1278,21 @@ not_flm:
  not_evsa:
         // Phoenix CMDB store
         try {
-            if (volumeBodySize - storeOffset < NVRAM_PHOENIX_CMDB_SIZE) {
+            PHOENIX_CMDB_HEADER storeHeader;
+            if (!reader.fits(storeOffset, NVRAM_PHOENIX_CMDB_SIZE) || !reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_cmdb;
             }
             // Perform initial sanity check
-            const PHOENIX_CMDB_HEADER* storeHeader = (const PHOENIX_CMDB_HEADER*)(volumeBody.constData() + storeOffset);
-            if (storeHeader->Signature != NVRAM_PHOENIX_CMDB_HEADER_SIGNATURE) {
+            if (storeHeader.Signature != NVRAM_PHOENIX_CMDB_HEADER_SIGNATURE) {
                 // No need to parse further, not a Phoenix CMDB store
                 goto not_cmdb;
             }
             UINT32 storeSize = NVRAM_PHOENIX_CMDB_SIZE;
             // TotalSize covers header and chunks, so it must fit into the fixed-size store
-            if (storeHeader->TotalSize < sizeof(PHOENIX_CMDB_HEADER) || storeHeader->TotalSize > storeSize) {
+            if (storeHeader.TotalSize < sizeof(PHOENIX_CMDB_HEADER) || storeHeader.TotalSize > storeSize) {
                 msg(usprintf("%s: Phoenix CMDB store candidate at base %08Xh has invalid TotalSize %Xh, skipped",
-                             __FUNCTION__, model->base(index) + localOffset + storeOffset, storeHeader->TotalSize),
+                             __FUNCTION__, model->base(index) + localOffset + storeOffset, storeHeader.TotalSize),
                     index);
                 goto not_cmdb;
             }
@@ -1291,7 +1302,7 @@ not_flm:
             flushOuterPadding(storeOffset);
 
             // Construct header and body
-            header = volumeBody.mid(storeOffset, storeHeader->TotalSize);
+            header = volumeBody.mid(storeOffset, storeHeader.TotalSize);
             body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
 
             // Add info
@@ -1309,15 +1320,15 @@ not_flm:
 not_cmdb:
         // SLIC PubKey
         try {
-            if (volumeBodySize - storeOffset < sizeof(OEM_ACTIVATION_PUBKEY)) {
+            OEM_ACTIVATION_PUBKEY storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_pubkey;
             }
             // Perform initial sanity check
-            const OEM_ACTIVATION_PUBKEY* storeHeader = (const OEM_ACTIVATION_PUBKEY*)(volumeBody.constData() + storeOffset);
-            if (storeHeader->Magic != OEM_ACTIVATION_PUBKEY_MAGIC
-                || storeHeader->Type != OEM_ACTIVATION_PUBKEY_TYPE
-                || storeHeader->Size != sizeof(OEM_ACTIVATION_PUBKEY)) {
+            if (storeHeader.Magic != OEM_ACTIVATION_PUBKEY_MAGIC
+                || storeHeader.Type != OEM_ACTIVATION_PUBKEY_TYPE
+                || storeHeader.Size != sizeof(OEM_ACTIVATION_PUBKEY)) {
                 // No need to parse further, not a SLIC PubKey
                 goto not_pubkey;
             }
@@ -1355,21 +1366,21 @@ not_cmdb:
 not_pubkey:
         // SLIC marker
         try {
-            if (volumeBodySize - storeOffset < sizeof(OEM_ACTIVATION_MARKER)) {
+            OEM_ACTIVATION_MARKER storeHeader;
+            if (!reader.read(storeOffset, storeHeader)) {
                 // No need to parse further, the rest of the volume is too small
                 goto not_marker;
             }
             // Perform initial sanity check
-            const OEM_ACTIVATION_MARKER* storeHeader = (const OEM_ACTIVATION_MARKER*)(volumeBody.constData() + storeOffset);
-            if (storeHeader->WindowsFlag != OEM_ACTIVATION_MARKER_WINDOWS_FLAG
-                || storeHeader->Type != OEM_ACTIVATION_MARKER_TYPE
-                || storeHeader->Size != sizeof(OEM_ACTIVATION_MARKER)) {
+            if (storeHeader.WindowsFlag != OEM_ACTIVATION_MARKER_WINDOWS_FLAG
+                || storeHeader.Type != OEM_ACTIVATION_MARKER_TYPE
+                || storeHeader.Size != sizeof(OEM_ACTIVATION_MARKER)) {
                 // No need to parse further, not a SLIC marker
                 goto not_marker;
             }
             // Check reserved bytes
-            for (UINT8 i = 0; i < sizeof(storeHeader->Reserved); i++) {
-                if (storeHeader->Reserved[i] != OEM_ACTIVATION_MARKER_RESERVED_BYTE) {
+            for (UINT8 i = 0; i < sizeof(storeHeader.Reserved); i++) {
+                if (storeHeader.Reserved[i] != OEM_ACTIVATION_MARKER_RESERVED_BYTE) {
                     // No need to parse further, not a SLIC marker
                     goto not_marker;
                 }
@@ -1407,29 +1418,28 @@ not_marker:
         // Intel uCode
         try {
             // Check data size
-            if (volumeBodySize - storeOffset < sizeof(INTEL_MICROCODE_HEADER)) {
+            INTEL_MICROCODE_HEADER ucodeHeader;
+            if (!reader.read(storeOffset, ucodeHeader)) {
                 goto not_ucode;
             }
 
-            const UINT32 currentUint32 = readUnaligned((const UINT32*)(volumeBody.constData() + storeOffset));
-            if (currentUint32 != INTEL_MICROCODE_HEADER_VERSION_1) {
+            if (ucodeHeader.HeaderType != INTEL_MICROCODE_HEADER_VERSION_1) {
                 goto not_ucode;
             }
 
             // Check microcode header candidate
-            const INTEL_MICROCODE_HEADER* ucodeHeader = (const INTEL_MICROCODE_HEADER*)(volumeBody.constData() + storeOffset);
-            if (FALSE == ffsParser->intelMicrocodeHeaderValid(ucodeHeader)) {
+            if (FALSE == ffsParser->intelMicrocodeHeaderValid(&ucodeHeader)) {
                 goto not_ucode;
             }
 
             // Check candidate size
-            if (ucodeHeader->TotalSize == 0) {
+            if (ucodeHeader.TotalSize == 0) {
                 goto not_ucode;
             }
 
             // We still have enough data left to fit the whole TotalSize
-            UINT32 storeSize = ucodeHeader->TotalSize;
-            if (volumeBodySize - storeOffset < storeSize) {
+            UINT32 storeSize = ucodeHeader.TotalSize;
+            if (!reader.fits(storeOffset, storeSize)) {
                 goto not_ucode;
             }
 
@@ -1453,14 +1463,9 @@ not_marker:
 not_ucode:
         // FFS volume
         try {
-            // Check data size
-            if (volumeBodySize - storeOffset < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
-                goto not_ffs_volume;
-            }
-
             // Check volume header candidate
-            const EFI_FIRMWARE_VOLUME_HEADER* volumeHeader = (const EFI_FIRMWARE_VOLUME_HEADER*)(volumeBody.constData() + storeOffset);
-            if (volumeHeader->Signature != EFI_FV_SIGNATURE) {
+            EFI_FIRMWARE_VOLUME_HEADER volumeHeader;
+            if (!reader.read(storeOffset, volumeHeader) || volumeHeader.Signature != EFI_FV_SIGNATURE) {
                 goto not_ffs_volume;
             }
 
