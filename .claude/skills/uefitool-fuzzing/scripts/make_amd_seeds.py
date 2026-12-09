@@ -202,10 +202,13 @@ def main():
     root, out_dir = sys.argv[1], sys.argv[2]
     os.makedirs(out_dir, exist_ok=True)
     written, seen = 0, set()
-    for c in json.load(open(os.path.join(root, 'corpus.json'))):
+    with open(os.path.join(root, 'corpus.json')) as f:
+        records = json.load(f)
+    for c in records:
         if not any(h.startswith('amd_') for h in c['hints']):
             continue
-        data = open(os.path.join(root, 'images', c['name']), 'rb').read()
+        with open(os.path.join(root, 'images', c['name']), 'rb') as f:
+            data = f.read()
         fet = data.find(b'\xaa\x55\xaa\x55', 4)
         while 0 < fet < len(data) - FET_SIZE:
             this, fet = fet, data.find(b'\xaa\x55\xaa\x55', fet + 4)
@@ -224,7 +227,8 @@ def main():
                 continue
             seen.add(hashlib.sha256(seed).digest())
             name = 'amd-%s-%X' % (c['name'][:60], this)
-            open(os.path.join(out_dir, name), 'wb').write(seed)
+            with open(os.path.join(out_dir, name), 'wb') as f:
+                f.write(seed)
             written += 1
             print('%-70s tables %2d files %3d size %5Xh' % (name, len(rom.tables), len(rom.files), len(seed)))
     print(written, 'seeds')

@@ -19,9 +19,10 @@ their own watchers and word-split paths.
     - `fit`: a FIT pointed to by the VTF;
     - `amd`: 20000h of a 256 KB image.
   - The dictionaries are `tests/fuzz/*.dict`.
-- **Fuzz data:** `~/UEFITool-fuzz`.
+- **Fuzz data:** `~/UEFITool-fuzz` (`UEFITOOL_FUZZ`).
   - `build/` is the campaign build: a clang with libFuzzer (Apple's has none), `UEFITOOL_TESTS_FUZZ=ON`,
-    sanitizers on.
+    sanitizers on. Homebrew's clang has no `-fbounds-safety`, so unlike the Apple clang test builds it
+    compiles the C decompressors and digests without bounds checks; ASan still covers them.
   - `corpus/` and `seeds/` belong to the image target; `<target>/{corpus,seeds}` to the others.
   - Each campaign N writes `logs/runN-<target>.log` and `artifactsN` directories.
 - **The campaign build is in use:** never rebuild `~/UEFITool-fuzz/build` while a campaign runs, because every
@@ -35,8 +36,8 @@ their own watchers and word-split paths.
 ## A campaign
 
 1. **Start:** `fuzz.py start N --hours 8 --split image=2,nvram=2,me=1,fit=2,amd=5`. The split is fork workers
-   per target. The machine has 14 cores: leave two free so builds stay fast, and give a new or changed parser
-   the largest share.
+   per target. Leave two cores free so builds stay fast (`start` warns otherwise), and give a new or changed
+   parser the largest share.
 2. **Watch:** `fuzz.py status N` shows coverage, corpus size, speed and artifacts by kind. In the background,
    `fuzz.py wait N` prints the status when the campaign ends.
 3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
@@ -59,12 +60,22 @@ their own watchers and word-split paths.
    `uefitool_treecheck <image>` on it.
 
 Patterns seen before:
+- **Short reads past a slice's end:** UByteArray keeps its bytes in a `std::vector`, so ASan sees a read even
+  one byte past the end of a `mid()` slice. It used to keep them in a string, whose spare capacity hid reads of
+  up to 15 bytes (Apple's libc++ doesn't annotate strings for ASan), which is exactly a short header read on a
+  small item. Campaigns run before that change could not find such reads, so rerun them on every target.
 - **Deep item paths** (`[0.0.0.0...]`) with R2 gaps: unbounded nesting. Parsers stop at 64 levels and leave
   gaps; AMD items stop at 16.
 - **Stack overflow** in two functions calling each other: a reference cycle. A probe that adds nothing to the
   tree has nothing that stops it.
-- **Slow units** of about 30 s: usually a quadratic loop, such as a Kaitai getter called per byte (it copies
-  the field every time).
+- **Slow units** of about 30 s: usually a quadratic loop. Two kinds seen:
+  - a Kaitai getter called per byte (it copies the field every time);
+  - a check repeated for every table entry over data the entries share, such as microcode extended
+    signatures summing the whole update per entry (54 s for one 16 MB update), or FIT entries pointing at one
+    manifest. Time the worst case the size limits allow, built by hand, not only what the fuzzer found.
+- **Blind spots:** a misaligned copy of a whole structure isn't reported by UBSan, and on Apple arm64 short
+  Kaitai strings are aligned anyway, so campaigns here can't find misaligned reads. Structures read from images
+  are packed for that reason (see the harness skill's Code constraints).
 - **OOM artifacts** that use little memory on their own: memory piling up across a fork job, not the input.
   Confirm with the peak memory triage reports. LeakSanitizer doesn't run on macOS arm64, so check for leaks
   with `leaks --atExit -- <plain tool> <image>`. ASan keeps freed memory in quarantine, so repeated large
@@ -81,4 +92,10 @@ Patterns seen before:
 3. **Name and choose:** whole-image findings keep their artifact name; wrapped ones get the target as prefix
    (`fit-crash-<sha>`, `amd-crash-<sha>`). One or two images per cause is enough.
 
-Then commit the fix through the `uefitool-harness` workflow.
+Then commit the fix through the `uefitool-harness` workflow. Keep findings and campaign notes outside the
+repository, with the rest of your notes.
+
+## The scripts' tests
+
+`fuzz.py` and `make_amd_seeds.py` have unit tests in `tests/`; run them with the harness skill's
+`harness.py selftest` after changing either, and add a test for the change.

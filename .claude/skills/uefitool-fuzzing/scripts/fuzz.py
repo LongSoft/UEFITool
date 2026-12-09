@@ -47,8 +47,26 @@ def artifacts_dir(target, n):
     return os.path.join(TARGETS[target][1], 'artifacts%s' % n)
 
 
+def parse_split(text):
+    """image=2,nvram=2,... -> ordered {target: fork workers}; unknown targets are an error"""
+    split = OrderedDict()
+    for part in text.split(','):
+        target, _, forks = part.partition('=')
+        if target not in TARGETS or not forks.isdigit() or int(forks) < 1:
+            raise ValueError('bad split entry %r, targets are %s' % (part, ', '.join(TARGETS)))
+        split[target] = int(forks)
+    return split
+
+
 def cmd_start(a):
-    split = dict((k, int(v)) for k, v in (x.split('=') for x in a.split.split(',')))
+    try:
+        split = parse_split(a.split)
+    except ValueError as e:
+        sys.exit(str(e))
+    cores = os.cpu_count() or 1
+    if sum(split.values()) > cores - 2:
+        print('warning: %d workers on %d cores leave fewer than two free for builds'
+              % (sum(split.values()), cores))
     seconds = int(a.hours * 3600)
     os.makedirs(os.path.join(F, 'logs'), exist_ok=True)
     state = dict(name=a.n, started=time.time(), seconds=seconds, split=split, pids={})
@@ -88,7 +106,10 @@ def cmd_status(a):
         print('campaign %s: no state file, from its logs' % a.n)
     for target in targets:
         log = os.path.join(F, 'logs', 'run%s-%s.log' % (a.n, target))
-        last = [l for l in open(log, errors='replace') if re.match(r'#\d+', l)] if os.path.exists(log) else []
+        last = []
+        if os.path.exists(log):
+            with open(log, errors='replace') as f:
+                last = [l for l in f if re.match(r'#\d+', l)]
         fields = dict(re.findall(r'(cov|ft|corp|exec/s): (\d+)', last[-1])) if last else {}
         kinds = {}
         adir = artifacts_dir(target, a.n)
