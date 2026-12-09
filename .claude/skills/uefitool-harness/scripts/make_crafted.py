@@ -282,6 +282,17 @@ def lzma_alone(data):
     return bytes(b)
 
 
+def compressed_vtf_after_real_one():
+    """A volume ending in a VTF, then a volume whose LZMA section holds a volume with another VTF. The VTF
+    parsed last replaced the real one, so the image lost its addresses and FIT to the message that the last VTF
+    is inside a compressed item."""
+    vtf, lzma_guid = '1BA0062E-C779-4582-8566-336AE8F78F09', 'EE4E5898-3914-4259-9D6E-DC7BD79403CF'
+    real = volume([ffs_file(vtf, 0x01, b'\0' * (0x1000 - 0x48 - 24))], size=0x1000)
+    inner = volume([ffs_file(vtf, 0x01, b'\0' * 0x20)], size=0x1000)
+    packed = guided(lzma_guid, 0x01, b'', lzma_alone(section(0x17, inner)))
+    return real + volume([ffs_file('33333333-0000-0000-0000-000000000004', 0x02, packed)])
+
+
 def short_section_headers():
     """Compressed, version and postcode sections too short for their headers, in an FFSv2 volume and with
     extended headers in an FFSv3 one. Their fields were read before the size check, past the section's end."""
@@ -682,6 +693,7 @@ def main():
         'crafted-ifwi16-partition-size-wrap.bin': ifwi16_partition_size_wrap(),
         'crafted-amd-every-entry-type.bin': amd_every_entry_type(),
         'crafted-short-section-headers.bin': short_section_headers(),
+        'crafted-compressed-vtf-after-real-one.bin': compressed_vtf_after_real_one(),
         'crafted-depex-expressions.bin': depex_expressions(),
         'crafted-pe-header-offset-wraps.bin': pe_header_offset_wraps(),
         'crafted-guided-sections.bin': guided_sections(),
