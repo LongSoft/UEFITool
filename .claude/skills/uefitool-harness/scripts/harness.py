@@ -42,7 +42,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   same-code REF                            check that the own sources differ from REF in layout only (line
                                            splices and whitespace), as a reformat must
   cli     [--builds root,meson]            run UEFIExtract and UEFIFind on cases where they must fail, and
-                                           check that each says why on stderr
+                                           check that each says why on stderr; then dump by section type
   selftest                                 run the tests of every skill's scripts
 """
 import argparse, collections, gzip, json, os, re, shlex, shutil, subprocess, sys
@@ -261,6 +261,11 @@ def cmd_time(a):
 
 def read_text(path):
     with open(path, errors='replace') as f:
+        return f.read()
+
+
+def read_bytes(path):
+    with open(path, 'rb') as f:
         return f.read()
 
 
@@ -551,11 +556,33 @@ def cmd_same_code(a):
     sys.exit(1 if differ else 0)
 
 
+def dump_by_type_image():
+    """A volume image section and an LZMA GUIDed section, in a firmware volume file and a freeform file, for
+    UEFIExtract's dumps by section type. Returns the image and the files each dump must write."""
+    import make_crafted as mc
+    fv_guid, lzma_file_guid = '33333333-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000002'
+    fv_image = mc.volume([mc.ffs_file('33333333-0000-0000-0000-000000000003', 0x01, b'inner raw file')],
+                         size=0x1000)
+    packed = mc.raw_section(b'packed data')
+    compressed = mc.lzma_alone(packed)
+    image = mc.volume([mc.ffs_file(fv_guid, 0x0B, mc.section(0x17, fv_image)),
+                       mc.ffs_file(lzma_file_guid, 0x02,
+                                   mc.guided('EE4E5898-3914-4259-9D6E-DC7BD79403CF', 0x01, b'', compressed))],
+                      size=0x3000)
+    # The freeform file has type 02h too, and children, so it must not be dumped with the GUIDed section
+    dumps = [('dump: volume image body', fv_guid, 'body', '17', {'body.bin': fv_image}),
+             ('dump: unc_data by type', lzma_file_guid, 'unc_data', '2', {'unc_data.bin': packed}),
+             ('dump: body by type', lzma_file_guid, 'body', '02', {'body.bin': compressed, 'body_1.bin': None})]
+    return image, dumps
+
+
 def cmd_cli(a):
     """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
-    with a message on stderr, so an error is never only an exit code. The input is an empty volume."""
+    with a message on stderr, so an error is never only an exit code. The input is an empty volume. Then
+    dumps by section type must succeed and write the expected files."""
     import make_crafted
     ok, guid = True, '11111111-0000-0000-0000-000000000000'
+    dump_image, dumps = dump_by_type_image()
     for build in a.builds.split(','):
         extract = os.path.join(BUILDS, build, 'UEFIExtract', 'UEFIExtract')
         find = os.path.join(BUILDS, build, 'UEFIFind', 'UEFIFind')
@@ -573,6 +600,9 @@ def cmd_cli(a):
             with open(path, 'wb') as f:
                 f.write(make_crafted.volume([]))
         os.chmod(os.path.join(work, 'ro'), 0o500)
+        typed = os.path.join(work, 'typed.bin')
+        with open(typed, 'wb') as f:
+            f.write(dump_image)
         cases = [('report', [extract, image, 'report'], True),
                  ('missing input', [extract, os.path.join(work, 'missing.bin')], False),
                  ('unknown mode', [extract, image, guid, '-m', 'foo'], False),
@@ -581,11 +611,24 @@ def cmd_cli(a):
                  ('read-only folder', [extract, ro_image, 'dump'], False),
                  ('find: unknown mode', [find, image, 'nowhere', 'list', 'AABB'], False),
                  ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
+        cases = [c + ({},) for c in cases]
+        for n, (name, dump_guid, mode, stype, files) in enumerate(dumps):
+            out = os.path.join(work, 'typed-%d' % n)
+            cases.append((name, [extract, typed, dump_guid, '-o', out, '-m', mode, '-t', stype], True,
+                          dict((os.path.join(out, f), data) for f, data in files.items())))
         try:
-            for name, cmd, succeeds in cases:
+            for name, cmd, succeeds, files in cases:
                 r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, errors='replace', timeout=120)
                 message = r.stderr.strip().split('\n')[-1] if r.stderr.strip() else ''
                 good = r.returncode == 0 if succeeds else bool(r.returncode and message)
+                wrong = []
+                for path, data in sorted(files.items()):
+                    found = read_bytes(path) if os.path.exists(path) else None
+                    if found != data:
+                        wrong.append('%s %s' % (os.path.basename(path), 'missing' if found is None else
+                                                'unexpected' if data is None else 'differs'))
+                if wrong:
+                    good, message = False, ', '.join(wrong)
                 ok = ok and good
                 print('%-6s %-26s %-6s exit %-3d %s' % (build, name, 'ok' if good else 'FAILED', r.returncode,
                                                          message[:80]))
