@@ -29,6 +29,7 @@ HEADERS += uefitool.h \
  ../common/bytereader.h \
  ../common/descriptor.h \
  ../common/gbe.h \
+ ../common/acpi.h \
  ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
