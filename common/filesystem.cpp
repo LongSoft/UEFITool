@@ -105,6 +105,16 @@ UString getAbsPath(const UString & path) {
     UString new_path;
     if (abs)
         new_path = UString(abs);
+    // realpath needs the path to exist, so a folder still to be made, such as a dump folder, gets the working
+    // directory in front, as _fullpath gives on Windows. A relative path breaks once the working directory moves
+    else if (path.length() && path[0] != '/') {
+        char* cwd = static_cast<char*>(calloc(0x8000, 1));
+        if (cwd && getcwd(cwd, 0x8000))
+            new_path = UString(cwd) + UString("/") + path;
+        else
+            new_path = path;
+        free(cwd);
+    }
     else
         new_path = path;
     free(abs);
