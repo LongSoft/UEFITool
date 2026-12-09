@@ -417,15 +417,20 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         return U_ITEM_NOT_FOUND;
     }
 
-    // Check descriptor signature
+    // Check descriptor signature. ICH8 to ICH10 put it at the start, with the map right after it and no reserved
+    // vector; every other base in the descriptor counts from the start of the flash either way
+    UINT32 descriptorMapOffset = sizeof(FLASH_DESCRIPTOR_HEADER);
+    UINT32 ichSignature = 0;
     if (descriptor.Signature != FLASH_DESCRIPTOR_SIGNATURE) {
-        return U_ITEM_NOT_FOUND;
+        if (!reader.read(0, ichSignature) || ichSignature != FLASH_DESCRIPTOR_SIGNATURE)
+            return U_ITEM_NOT_FOUND;
+        descriptorMapOffset = sizeof(UINT32);
     }
 
     // Parse descriptor map
     FLASH_DESCRIPTOR_MAP descriptorMap;
     FLASH_DESCRIPTOR_UPPER_MAP upperMap;
-    if (!reader.read(sizeof(FLASH_DESCRIPTOR_HEADER), descriptorMap)
+    if (!reader.read(descriptorMapOffset, descriptorMap)
         || !reader.read(FLASH_DESCRIPTOR_UPPER_MAP_BASE, upperMap)) {
         return U_INVALID_FLASH_DESCRIPTOR;
     }
@@ -655,12 +660,16 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     UByteArray body = intelImage.left(descriptorRegionSize);
     name = UString("Descriptor region");
     const UINT8* reserved = descriptor.ReservedVector;
-    info = usprintf("ReservedVector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
-                    "%02X %02X %02X %02X %02X %02X %02X %02X",
-                    reserved[0],  reserved[1],  reserved[2],  reserved[3],
-                    reserved[4],  reserved[5],  reserved[6],  reserved[7],
-                    reserved[8],  reserved[9],  reserved[10], reserved[11],
-                    reserved[12], reserved[13], reserved[14], reserved[15]);
+    if (descriptorMapOffset != sizeof(FLASH_DESCRIPTOR_HEADER)) {
+        info = UString("Signature at 0h, ICH8 to ICH10 layout");
+    }
+    else {
+        info = usprintf("ReservedVector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
+                        "%02X %02X %02X %02X %02X %02X %02X %02X",
+                        reserved[0], reserved[1], reserved[2], reserved[3], reserved[4], reserved[5], reserved[6],
+                        reserved[7], reserved[8], reserved[9], reserved[10], reserved[11], reserved[12],
+                        reserved[13], reserved[14], reserved[15]);
+    }
 
     // Add offsets of actual regions
     for (size_t i = 0; i < regions.size(); i++) {
@@ -782,6 +791,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     for (UINT8 i = 0; i < vsscTableSize; i++) {
         if (!reader.read(vsccTableOffset + i * sizeof(VSCC_TABLE_ENTRY), entry))
             break;
+        // ICH9 tables leave their unused slots zero
+        if (entry.VendorId == 0 && entry.DeviceId0 == 0 && entry.DeviceId1 == 0)
+            continue;
         chipsListed++;
         UString jedecId = jedecIdToUString(entry.VendorId, entry.DeviceId0, entry.DeviceId1);
         info += usprintf("\n%02X%02X%02X (", entry.VendorId, entry.DeviceId0, entry.DeviceId1)
