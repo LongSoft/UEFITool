@@ -22,6 +22,7 @@
 #include "digest/sha2.h"
 #include "digest/sm3.h"
 #include "crypto/rsa.h"
+#include "bytereader.h"
 
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
@@ -77,17 +78,16 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     // Explicitly set the item containing FIT as fixed
     model->setFixed(fitIndex, true);
 
-    // Special case of FIT header
+    // The FIT is an array of entries, the first of which is the header with the number of entries
     UByteArray fitBody = model->body(fitIndex);
-    // This is safe, as we checked the size in findFitRecursive already
-    const INTEL_FIT_ENTRY* fitHeader = (const INTEL_FIT_ENTRY*)(fitBody.constData() + fitOffset);
-
-    // Sanity check
-    UINT32 fitSize = fitHeader->Size * sizeof(INTEL_FIT_ENTRY);
-    if ((UINT32)fitBody.size() - fitOffset < fitSize) {
+    const ByteReader reader(fitBody);
+    INTEL_FIT_ENTRY fitHeader;
+    std::vector<INTEL_FIT_ENTRY> fitEntries;
+    if (!reader.read(fitOffset, fitHeader) || !reader.readArray(fitOffset, fitHeader.Size, fitEntries)) {
         msg(usprintf("%s: not enough space to contain the whole FIT table", __FUNCTION__), fitIndex);
         return U_INVALID_FIT;
     }
+    UINT32 fitSize = fitHeader.Size * sizeof(INTEL_FIT_ENTRY);
 
     if (fitSize == 0) {
         msg(usprintf("%s: FIT header size is 0", __FUNCTION__));
@@ -95,29 +95,29 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     }
 
     // Check FIT checksum, if present
-    if (fitHeader->ChecksumValid) {
+    if (fitHeader.ChecksumValid) {
         // Calculate FIT entry checksum
         UByteArray tempFIT = model->body(fitIndex).mid(fitOffset, fitSize);
         INTEL_FIT_ENTRY* tempFitHeader = (INTEL_FIT_ENTRY*)tempFIT.data();
         tempFitHeader->Checksum = 0;
         UINT8 calculated = calculateChecksum8((const UINT8*)tempFitHeader, fitSize);
-        if (calculated != fitHeader->Checksum) {
+        if (calculated != fitHeader.Checksum) {
             // Some build tools calculate the checksum before they set the ChecksumValid bit,
             // say so, as such a table differs from a corrupted one
             tempFitHeader->ChecksumValid = 0;
-            if (calculateChecksum8((const UINT8*)tempFitHeader, fitSize) == fitHeader->Checksum) {
+            if (calculateChecksum8((const UINT8*)tempFitHeader, fitSize) == fitHeader.Checksum) {
                 msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
-                             "ChecksumValid bit clear", __FUNCTION__, fitHeader->Checksum, calculated), fitIndex);
+                             "ChecksumValid bit clear", __FUNCTION__, fitHeader.Checksum, calculated), fitIndex);
             }
             else {
                 msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh", __FUNCTION__,
-                             fitHeader->Checksum, calculated), fitIndex);
+                             fitHeader.Checksum, calculated), fitIndex);
             }
         }
     }
 
     // Check fit header type
-    if (fitHeader->Type != INTEL_FIT_TYPE_HEADER) {
+    if (fitHeader.Type != INTEL_FIT_TYPE_HEADER) {
         msg(usprintf("%s: invalid FIT header type", __FUNCTION__), fitIndex);
         return U_INVALID_FIT;
     }
@@ -126,9 +126,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     std::vector<UString> currentStrings;
     currentStrings.push_back(UString("_FIT_            "));
     currentStrings.push_back(usprintf("%08Xh", fitSize));
-    currentStrings.push_back(usprintf("%04Xh", fitHeader->Version));
-    currentStrings.push_back(usprintf("%02Xh", fitHeader->Checksum));
-    currentStrings.push_back(fitEntryTypeToUString(fitHeader->Type));
+    currentStrings.push_back(usprintf("%04Xh", fitHeader.Version));
+    currentStrings.push_back(usprintf("%02Xh", fitHeader.Checksum));
+    currentStrings.push_back(fitEntryTypeToUString(fitHeader.Type));
     currentStrings.push_back(UString()); // Empty info for FIT header
     fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, fitIndex));
 
@@ -136,38 +136,43 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     UModelIndex acmIndex;
     UModelIndex kmIndex;
     UModelIndex bpIndex;
-    for (UINT32 i = 1; i < fitHeader->Size; i++) {
+    for (UINT32 i = 1; i < fitHeader.Size; i++) {
         currentStrings.clear();
         UString info;
         UModelIndex itemIndex;
-        const INTEL_FIT_ENTRY* currentEntry = fitHeader + i;
-        UINT32 currentEntrySize = currentEntry->Size;
+        const INTEL_FIT_ENTRY & currentEntry = fitEntries[i];
+        UINT32 currentEntrySize = currentEntry.Size;
 
         // Check sanity
-        if (currentEntry->Type == INTEL_FIT_TYPE_HEADER) {
+        if (currentEntry.Type == INTEL_FIT_TYPE_HEADER) {
             msg(usprintf("%s: second FIT header found, the table is damaged", __FUNCTION__), fitIndex);
             return U_INVALID_FIT;
         }
 
         // Special case of version 0 entries for TXT and TPM policies
-        if ((currentEntry->Type == INTEL_FIT_TYPE_TXT_POLICY || currentEntry->Type == INTEL_FIT_TYPE_TPM_POLICY)
-            && currentEntry->Version == 0) {
-            const INTEL_FIT_INDEX_IO_ADDRESS* policy = (const INTEL_FIT_INDEX_IO_ADDRESS*)currentEntry;
-            info = usprintf("Index: %04Xh, BitPosition: %02Xh, AccessWidth: %02Xh, DataRegAddr: %04Xh, IndexRegAddr: %04Xh",
-                             policy->Index,
-                             policy->BitPosition,
-                             policy->AccessWidthInBytes,
-                             policy->DataRegisterAddress,
-                             policy->IndexRegisterAddress);
+        if ((currentEntry.Type == INTEL_FIT_TYPE_TXT_POLICY || currentEntry.Type == INTEL_FIT_TYPE_TPM_POLICY)
+            && currentEntry.Version == 0) {
+            // The policy takes the place of the address
+            INTEL_FIT_INDEX_IO_ADDRESS policy;
+            if (reader.read(fitOffset + (UINT64)i * sizeof(INTEL_FIT_ENTRY), policy)) {
+                info = usprintf("Index: %04Xh, BitPosition: %02Xh, AccessWidth: %02Xh, DataRegAddr: %04Xh, "
+                                "IndexRegAddr: %04Xh",
+                                policy.Index,
+                                policy.BitPosition,
+                                policy.AccessWidthInBytes,
+                                policy.DataRegisterAddress,
+                                policy.IndexRegisterAddress);
+            }
         }
-        else if (currentEntry->Address > ffsParser->addressDiff && currentEntry->Address < 0xFFFFFFFFUL) { // Only elements in the image need to be parsed
-            UINT32 currentEntryBase = (UINT32)(currentEntry->Address - ffsParser->addressDiff);
+        // Only elements in the image need to be parsed
+        else if (currentEntry.Address > ffsParser->addressDiff && currentEntry.Address < 0xFFFFFFFFUL) {
+            UINT32 currentEntryBase = (UINT32)(currentEntry.Address - ffsParser->addressDiff);
             itemIndex = model->findByBase(currentEntryBase);
             if (itemIndex.isValid()) {
                 UByteArray item = model->full(itemIndex);
                 UINT32 localOffset = currentEntryBase - model->base(itemIndex);
 
-                switch (currentEntry->Type) {
+                switch (currentEntry.Type) {
                     case INTEL_FIT_TYPE_MICROCODE:
                         (void)parseFitEntryMicrocode(item, localOffset, itemIndex, info, currentEntrySize);
                         break;
@@ -203,11 +208,11 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         }
 
         // Add entry to fitTable
-        currentStrings.push_back(usprintf("%016" PRIX64 "h", currentEntry->Address));
+        currentStrings.push_back(usprintf("%016" PRIX64 "h", currentEntry.Address));
         currentStrings.push_back(usprintf("%08Xh", currentEntrySize));
-        currentStrings.push_back(usprintf("%04Xh", currentEntry->Version));
-        currentStrings.push_back(usprintf("%02Xh", currentEntry->Checksum));
-        currentStrings.push_back(fitEntryTypeToUString(currentEntry->Type));
+        currentStrings.push_back(usprintf("%04Xh", currentEntry.Version));
+        currentStrings.push_back(usprintf("%02Xh", currentEntry.Checksum));
+        currentStrings.push_back(fitEntryTypeToUString(currentEntry.Type));
         currentStrings.push_back(info);
         fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, itemIndex));
     }
@@ -285,27 +290,24 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
 USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
 {
     U_UNUSED_PARAMETER(parent);
-    if ((UINT32)microcode.size() - localOffset < sizeof(INTEL_MICROCODE_HEADER)) {
+    const ByteReader reader(microcode);
+    INTEL_MICROCODE_HEADER ucodeHeader;
+    if (!reader.read(localOffset, ucodeHeader) || !ffsParser->intelMicrocodeHeaderValid(&ucodeHeader)) {
         return U_INVALID_MICROCODE;
     }
 
-    const INTEL_MICROCODE_HEADER* ucodeHeader = (const INTEL_MICROCODE_HEADER*)(microcode.constData() + localOffset);
-    if (!ffsParser->intelMicrocodeHeaderValid(ucodeHeader)) {
-        return U_INVALID_MICROCODE;
-    }
-
-    if ((UINT32)microcode.size() - localOffset < ucodeHeader->TotalSize) {
+    if (!reader.fits(localOffset, ucodeHeader.TotalSize)) {
         return U_INVALID_MICROCODE;
     }
 
     // Valid microcode found
     info = usprintf("CpuSignature: %08Xh, Revision: %08Xh, Date: %02X.%02X.%04X",
-                    ucodeHeader->ProcessorSignature,
-                    ucodeHeader->UpdateRevision,
-                    ucodeHeader->DateDay,
-                    ucodeHeader->DateMonth,
-                    ucodeHeader->DateYear);
-    realSize = ucodeHeader->TotalSize;
+                    ucodeHeader.ProcessorSignature,
+                    ucodeHeader.UpdateRevision,
+                    ucodeHeader.DateDay,
+                    ucodeHeader.DateMonth,
+                    ucodeHeader.DateYear);
+    realSize = ucodeHeader.TotalSize;
 
     return U_SUCCESS;
 }
