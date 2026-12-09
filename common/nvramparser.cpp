@@ -380,24 +380,27 @@ processing_done:
     return U_SUCCESS;
 }
 
-USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index,const UINT32 fdcStoreSizeOverride)
+USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride,
+                                          const UINT32 areaOffset, const UINT32 areaSize)
 {
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Obtain required fields from parsing data
+    // Obtain required fields from parsing data. A part of a raw area takes the empty byte of the volume the
+    // area is in, as the raw area parser does, since the area's own item may keep other parsing data
     UINT8 emptyByte = 0xFF;
     VOLUME_PARSING_DATA pdata;
-    if (model->parsingData(index, pdata)) {
+    const UModelIndex volumeIndex = areaSize ? model->findParentOfType(index, Types::Volume) : index;
+    if (volumeIndex.isValid() && model->parsingData(volumeIndex, pdata)) {
         emptyByte = pdata.emptyByte;
     }
 
-    // Get local offset
-    const UINT32 localOffset = model->headerSize(index);
+    // Get local offset, items of a part of the body are at their offset from the start of the item
+    const UINT32 localOffset = model->headerSize(index) + areaOffset;
 
     // Get item data
-    UByteArray volumeBody = model->body(index);
+    UByteArray volumeBody = areaSize ? model->body(index).mid(areaOffset, areaSize) : model->body(index);
     const UINT32 volumeBodySize = (UINT32)volumeBody.size();
     const ByteReader reader(volumeBody);
 

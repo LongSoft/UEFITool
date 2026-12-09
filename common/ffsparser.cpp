@@ -1678,6 +1678,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 addPadding(model, headerSize + itemOffset, padding, index);
             }
         }
+        else if (itemType == Types::VssStore) {
+            // The NVRAM parser adds the store, or padding and a message when it can't be parsed after all
+            (void)nvramParser->parseNvramVolumeBody(index, 0, areaOffset + itemOffset, itemSize);
+        }
 #endif
         else {
             return U_UNKNOWN_ITEM_TYPE;
@@ -2230,6 +2234,29 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::DellDvarStore;
             nextItemSize = storeSize;
             nextItemAlternativeSize = storeSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == NVRAM_VSS_STORE_SIGNATURE
+                 || signature == NVRAM_APPLE_SVS_STORE_SIGNATURE
+                 || signature == NVRAM_APPLE_NSS_STORE_SIGNATURE) {
+            // Insyde images keep VSS stores outside NVRAM volumes too. A formatted store must hold its header and
+            // a variable that starts right after it, as a signature alone also turns up in code and data
+            VSS_VARIABLE_STORE_HEADER vssHeader;
+            UINT16 startId = 0;
+            if (!reader.read(offset, vssHeader)
+                || vssHeader.Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED
+                || vssHeader.Size <= sizeof(VSS_VARIABLE_STORE_HEADER)
+                || restSize < vssHeader.Size
+                || !reader.read(offset + sizeof(VSS_VARIABLE_STORE_HEADER), startId)
+                || startId != NVRAM_VSS_VARIABLE_START_ID) {
+                continue;
+            }
+
+            // All checks passed, VSS store found
+            nextItemType = Types::VssStore;
+            nextItemSize = vssHeader.Size;
+            nextItemAlternativeSize = vssHeader.Size;
             nextItemOffset = offset;
             break;
         }
