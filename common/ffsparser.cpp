@@ -6187,7 +6187,8 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 && extHeader.Type != CPD_EXT_TYPE_KEY_MANIFEST_EXT
                 && extHeader.Type != CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT
                 && extHeader.Type != CPD_EXT_TYPE_SPS_PLATFORM_ID) {
-                msg(usprintf("%s: CPD extension of unknown type found", __FUNCTION__), extIndex);
+                msg(usprintf("%s: CPD extension of unknown type %Xh found", __FUNCTION__, extHeader.Type),
+                    extIndex);
             }
 
             offset += extHeader.Length;
