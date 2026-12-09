@@ -1,0 +1,5 @@
+# Commits that changed only the layout of the sources; git blame skips them with
+# blame.ignoreRevsFile set to this file, and GitHub reads it by itself
+
+# Format the project's own sources with clang-format
+b1e9866e4d203e78d2212a96a0e8db7b17719a91
