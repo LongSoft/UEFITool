@@ -7,6 +7,7 @@ Builders to start from: volume(files) with ffs_file() and section() for FFS, fit
 the top of 4 GB whose FIT points to the items, acm_v0_with_info_table() for ACMs. hashlib has sm3 through
 OpenSSL 3, for SM2 key hashes.
 Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFITool-corpus
+       python3 -I make_crafted.py --worst-case NAME OUT   writes an input at a size limit, to time by hand
 """
 import hashlib
 import json
@@ -617,7 +618,30 @@ def insyde_range_hash_mismatch(corpus):
     return bytes(b)
 
 
+def microcode_update(data_size, extended):
+    """An Intel microcode update with data_size bytes of data and `extended` extended signature entries"""
+    total = 48 + data_size + 20 + 12 * extended
+    header = struct.pack('<IIHBBIIIIII12x', 1, 1, 0x2020, 0x01, 0x01, 0x906EA, 0, 1, 1, data_size, total)
+    data = bytes((i * 7) & 0xFF for i in range(data_size))
+    table = struct.pack('<II12x', extended, 0)
+    table += b''.join(struct.pack('<III', 0x906E0 + i, 1, 0) for i in range(extended))
+    return header + data + table
+
+
+# Inputs at the parsers' size limits, for timing a loop's worst case by hand (harness.py time, or the snapshot
+# tool on the file). They aren't crafted images: they are slow by design and not recorded.
+WORST_CASES = {
+    'microcode-extended-signatures': lambda: microcode_update(0x1000, 699000),
+}
+
+
 def main():
+    if sys.argv[1:2] == ['--worst-case']:
+        if len(sys.argv) != 4 or sys.argv[2] not in WORST_CASES:
+            sys.exit('usage: make_crafted.py --worst-case NAME OUT, names: ' + ', '.join(WORST_CASES))
+        with open(sys.argv[3], 'wb') as f:
+            f.write(WORST_CASES[sys.argv[2]]())
+        return
     default = os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus')
     corpus = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else default)
     out = os.path.join(corpus, 'crafted', 'images')

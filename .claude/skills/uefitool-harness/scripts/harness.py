@@ -9,8 +9,13 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake, Qt 5),
                                            meson (the tools with Meson's extra warnings) and cov (coverage)
   check   [--sets S,S] [--backends B,B] [--work DIR]   check snapshot sets against their baselines
-  changes WORKDIR [--expect 'REGEX=>REPL']...   summarise one check work dir; with --expect, check that every
-                                           changed line pair is equal once the rules are applied to both lines
+  changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]...
+                                           summarise one check work dir; with --expect, check that every
+                                           changed line pair is equal once the rules are applied to both lines;
+                                           with --added or --removed, compare each diff's removed and added
+                                           lines as multisets, those patterns' lines left out
+  tally   WORKDIR REGEX [--removed]        count what REGEX (its first group) matches on the added lines
+                                           (removed lines) of a work dir's diffs
   record  --set SET --backends B,B [--from-work DIR | NAMES...]   record baselines (changed and new images)
   ctest   [--only plain,qt,san]            run the CTest suites
   time    [--set S] [--backend B] [--runs N]   time one backend over a set, N runs (use a quiet machine)
@@ -34,9 +39,13 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            changed lines clang-format would change
   format  [--base REF] [--check]           clang-format the lines of the own sources changed since REF
                                            (default HEAD) and new files whole; --check only lists them
+  same-code REF                            check that the own sources differ from REF in layout only (line
+                                           splices and whitespace), as a reformat must
+  cli     [--builds root,meson]            run UEFIExtract and UEFIFind on cases where they must fail, and
+                                           check that each says why on stderr
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, gzip, json, os, re, shlex, shutil, subprocess, sys
+import argparse, collections, gzip, json, os, re, shlex, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
@@ -325,17 +334,41 @@ def unexpected_pairs(diff, rules):
             if old is None or new is None or normalized(old, rules) != normalized(new, rules)]
 
 
+def unexplained_lines(diff, rules, added=(), removed=()):
+    """The lines of a diff the patterns and rules don't account for, compared as multisets instead of pairs:
+    added lines matching an `added` pattern and removed lines matching a `removed` one are left out, the
+    rules are applied to the rest, and what is left on either side comes back as ('-' or '+', line). A change
+    that adds or moves lines makes changed_pairs pair unrelated lines, which this doesn't."""
+    minus, plus = collections.Counter(), collections.Counter()
+    for line in diff.split('\n'):
+        if line.startswith(('---', '+++')):
+            continue
+        if line.startswith('-') and not any(rx.search(line[1:]) for rx in removed):
+            minus[normalized(line[1:], rules)] += 1
+        elif line.startswith('+') and not any(rx.search(line[1:]) for rx in added):
+            plus[normalized(line[1:], rules)] += 1
+    return ([('-', l) for l in sorted((minus - plus).elements())]
+            + [('+', l) for l in sorted((plus - minus).elements())])
+
+
 def cmd_changes(a):
     work = a.workdir.rstrip('/')
     set_name, backend = os.path.basename(work).split('-', 1)
     gold_dir = os.path.join(SETS[set_name][0], 'snapshots', backend)
     names, new_images = work_names(work, ('changed',)), work_names(work, ('new',))
     rules = parse_rules(a.expect)
-    lost, unexpected, confirmed = [], [], 0
+    added = [re.compile(x) for x in getattr(a, 'added', [])]
+    removed = [re.compile(x) for x in getattr(a, 'removed', [])]
+    multiset = bool(added or removed)
+    lost, unexpected, confirmed, unexplained = [], [], 0, []
     print('%-56s %-28s %-12s %-9s %-11s %s' % ('image', 'root (old > new)', 'items', 'volumes', 'files',
                                                  'skipped/overlaps/truncated messages'))
     for n in names:
-        if rules:
+        if multiset:
+            left = unexplained_lines(read_text(os.path.join(work, 'diffs', n + '.diff')), rules, added, removed)
+            if left:
+                unexplained.append((n, left))
+        elif rules:
             diff = read_text(os.path.join(work, 'diffs', n + '.diff'))
             bad = unexpected_pairs(diff, rules)
             unexpected += [(n, old, new) for old, new in bad]
@@ -355,10 +388,36 @@ def cmd_changes(a):
         print('%-56s new image, no baseline yet' % n[:56])
     print('%d changed, %d new; lost volumes or files: %s'
           % (len(names), len(new_images), ', '.join(lost) or 'none'))
-    if rules:
+    if multiset:
+        print('%d changed images hold only what the patterns and rules allow, %d hold more'
+              % (len(names) - len(unexplained), len(unexplained)))
+        for n, left in unexplained[:a.show]:
+            print('  %s' % n)
+            for side, line in left[:5]:
+                print('    %s %s' % (side, line[:200]))
+    elif rules:
         print('%d changed line pairs match the rules, %d do not' % (confirmed, len(unexpected)))
         for n, old, new in unexpected[:a.show]:
             print('  %s\n    - %s\n    + %s' % (n, (old or '(nothing)')[:200], (new or '(nothing)')[:200]))
+
+
+def cmd_tally(a):
+    """Counts what a pattern matches on the added (or removed) lines of a work dir's diffs, its first group if
+    it has one, with an image for each value: what a new probe found over the corpus, to read the rare hits"""
+    rx, side = re.compile(a.regex), '-' if a.removed else '+'
+    counts, examples = collections.Counter(), {}
+    for n in work_names(a.workdir.rstrip('/'), ('changed',)):
+        for line in read_text(os.path.join(a.workdir, 'diffs', n + '.diff')).split('\n'):
+            if not line.startswith(side) or line.startswith(side * 3):
+                continue
+            m = rx.search(line[1:])
+            if m:
+                value = m.group(1) if rx.groups else m.group(0)
+                counts[value] += 1
+                examples.setdefault(value, n)
+    print('%d matches, %d values' % (sum(counts.values()), len(counts)))
+    for value, count in counts.most_common(a.show):
+        print('%8d  %-40s e.g. %s' % (count, value[:40], examples[value]))
 
 
 def cmd_record(a):
@@ -422,6 +481,11 @@ def cmd_compile_staged(a):
         print('%-6s %s: %s' % (build, src, 'ok' if ok else 'FAILED'))
         for l in errors:
             print('    ' + l[:200])
+    compiled = set(src for _, src, _, _ in results)
+    for src in sources:
+        if not src.endswith('.h') and src not in compiled:
+            print('%s is in none of the builds %s (UEFIExtract and UEFIFind sources: --builds plain,root)'
+                  % (src, a.builds))
     if not results:
         print('none of %s is in the builds %s' % (', '.join(sources) or 'no sources', a.builds))
     sys.exit(0 if all(ok for _, _, ok, _ in results) else 1)
@@ -458,6 +522,76 @@ def cmd_format(a):
         print(('would format ' if a.check else 'formatted ') + path)
     print('format: %d files' % len(files))
     sys.exit(1 if a.check and files else 0)
+
+
+def code_tokens(text):
+    """Source text without line splices and whitespace, so two texts that differ in layout only are equal.
+    Spaces inside string literals go too, which clang-format never changes (BreakStringLiterals is off)."""
+    return re.sub(r'\s+', '', text.replace('\\\n', ''))
+
+
+def cmd_same_code(a):
+    """Checks that the own sources changed since REF differ from it in layout only, as a reformat must"""
+    paths = lint.own_sources(REPO)
+    changed = subprocess.run(['git', 'diff', '--name-only', a.ref, '--'] + paths, cwd=REPO, capture_output=True,
+                             text=True, check=True).stdout.split()
+    differ = []
+    for p in changed:
+        old = subprocess.run(['git', 'show', '%s:%s' % (a.ref, p)], cwd=REPO, capture_output=True, text=True,
+                             errors='surrogateescape')
+        full = os.path.join(REPO, p)
+        if old.returncode or not os.path.exists(full):
+            differ.append(p + ' (added or removed)')
+        elif code_tokens(old.stdout) != code_tokens(read_text(full)):
+            differ.append(p)
+    for p in differ:
+        print('differs: ' + p)
+    print('same-code: %d files changed since %s, %d differ in more than layout' % (len(changed), a.ref,
+                                                                                 len(differ)))
+    sys.exit(1 if differ else 0)
+
+
+def cmd_cli(a):
+    """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
+    with a message on stderr, so an error is never only an exit code. The input is an empty volume."""
+    import make_crafted
+    ok, guid = True, '11111111-0000-0000-0000-000000000000'
+    for build in a.builds.split(','):
+        extract = os.path.join(BUILDS, build, 'UEFIExtract', 'UEFIExtract')
+        find = os.path.join(BUILDS, build, 'UEFIFind', 'UEFIFind')
+        if not (os.path.exists(extract) and os.path.exists(find)):
+            print('%-6s not built (harness.py build --only %s)' % (build, build))
+            ok = False
+            continue
+        work = os.path.join(BUILDS, 'cli-work', build)
+        if os.path.isdir(os.path.join(work, 'ro')):
+            os.chmod(os.path.join(work, 'ro'), 0o700)
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(os.path.join(work, 'ro'))
+        image, ro_image = os.path.join(work, 'volume.bin'), os.path.join(work, 'ro', 'volume.bin')
+        for path in (image, ro_image):
+            with open(path, 'wb') as f:
+                f.write(make_crafted.volume([]))
+        os.chmod(os.path.join(work, 'ro'), 0o500)
+        cases = [('report', [extract, image, 'report'], True),
+                 ('missing input', [extract, os.path.join(work, 'missing.bin')], False),
+                 ('unknown mode', [extract, image, guid, '-m', 'foo'], False),
+                 ('bad section type', [extract, image, guid, '-t', 'zz'], False),
+                 ('GUID not found', [extract, image, guid], False),
+                 ('read-only folder', [extract, ro_image, 'dump'], False),
+                 ('find: unknown mode', [find, image, 'nowhere', 'list', 'AABB'], False),
+                 ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
+        try:
+            for name, cmd, succeeds in cases:
+                r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, errors='replace', timeout=120)
+                message = r.stderr.strip().split('\n')[-1] if r.stderr.strip() else ''
+                good = r.returncode == 0 if succeeds else bool(r.returncode and message)
+                ok = ok and good
+                print('%-6s %-26s %-6s exit %-3d %s' % (build, name, 'ok' if good else 'FAILED', r.returncode,
+                                                         message[:80]))
+        finally:
+            os.chmod(os.path.join(work, 'ro'), 0o700)
+    sys.exit(0 if ok else 1)
 
 
 def cmd_lint(a):
@@ -593,10 +727,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('build'); s.add_argument('--only', default='plain,qt,san')
-    s.add_argument('--jobs', default=8)
+    s.add_argument('--jobs', default=os.cpu_count() or 4)
     s = sub.add_parser('check'); s.add_argument('--sets', default='corpus,crafted,fuzzregress')
     s.add_argument('--backends', help='only these backends of each set')
-    s.add_argument('--work', default=os.path.join(BUILDS, 'check-work')); s.add_argument('--jobs', default=4)
+    s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
+    s.add_argument('--jobs', default=max(1, (os.cpu_count() or 4) // 3), help='per set and backend')
     s.add_argument('--parallel', type=int, default=3); s.add_argument('--show', type=int, default=10)
     s = sub.add_parser('snapshot-at'); s.add_argument('source'); s.add_argument('names', nargs='*')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
@@ -607,7 +742,11 @@ def main():
     s.add_argument('--work', default=os.path.join(BUILDS, 'time-work')); s.add_argument('--jobs', default=4)
     s = sub.add_parser('changes'); s.add_argument('workdir')
     s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
+    s.add_argument('--added', action='append', default=[], metavar='REGEX')
+    s.add_argument('--removed', action='append', default=[], metavar='REGEX')
     s.add_argument('--show', type=int, default=20)
+    s = sub.add_parser('tally'); s.add_argument('workdir'); s.add_argument('regex')
+    s.add_argument('--removed', action='store_true'); s.add_argument('--show', type=int, default=60)
     s = sub.add_parser('record'); s.add_argument('--set', default='corpus', choices=sorted(SETS))
     s.add_argument('--backends', required=True); s.add_argument('--from-work')
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
@@ -626,6 +765,8 @@ def main():
     s = sub.add_parser('lint'); s.add_argument('--base', default='HEAD')
     s = sub.add_parser('format'); s.add_argument('--base', default='HEAD')
     s.add_argument('--check', action='store_true')
+    s = sub.add_parser('same-code'); s.add_argument('ref')
+    s = sub.add_parser('cli'); s.add_argument('--builds', default='root,meson')
     s = sub.add_parser('coverage'); s.add_argument('sources', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress')
     s.add_argument('--only-in', choices=sorted(SETS), help='report what only this set reaches')

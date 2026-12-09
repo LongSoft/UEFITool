@@ -243,6 +243,34 @@ class Compile(unittest.TestCase):
             repo.close()
             shutil.rmtree(build)
 
+    def test_a_header_stands_for_the_sources_that_include_it(self):
+        export = tempfile.mkdtemp()
+        try:
+            files = (('a.h', 'int g();\n'), ('b.h', '#include "a.h"\n'), ('x.h', ''),
+                     ('a.cpp', '#include "b.h"\nint f() { return g(); }\n'), ('c.cpp', '#include <x.h>\n'))
+            for name, text in files:
+                with open(os.path.join(export, name), 'w') as f:
+                    f.write(text)
+            self.assertEqual(commits.including_sources(export, ['a.cpp', 'c.cpp'], ['a.h']), ['a.cpp'])
+        finally:
+            shutil.rmtree(export)
+
+    @unittest.skipUnless(shutil.which('c++'), 'no C++ compiler')
+    def test_a_staged_broken_header_fails_its_sources(self):
+        repo = Repo({'a.h': 'int g();\n', 'a.cpp': '#include "a.h"\nint f() { return g(); }\n'})
+        build = tempfile.mkdtemp()
+        try:
+            source = os.path.join(os.path.realpath(repo.path), 'a.cpp')
+            with open(os.path.join(build, 'compile_commands.json'), 'w') as f:
+                json.dump([dict(directory=build, file=source, arguments=['c++', '-c', source, '-o', 'a.o'])], f)
+            repo.write('a.h', 'int g(\n')
+            commits.stage(repo.path, 'a.h')
+            results = commits.compile_staged(repo.path, os.path.join(build, 'export'), [build], ['a.h'])
+            self.assertEqual([(src, ok) for _, src, ok, _ in results], [('a.cpp', False)])
+        finally:
+            repo.close()
+            shutil.rmtree(build)
+
 
 FAKE_COMMIT = '''
 import subprocess, sys
@@ -320,6 +348,10 @@ class Plan(unittest.TestCase):
         self.assertFalse(os.path.exists(self.log))
         self.assertEqual(git(self.repo.path, 'diff', '--cached', '--name-only'), '')
         self.assertTrue(any(l.startswith('== 2') for l in lines))
+        # Each commit's own diffstat, to check its message against
+        second = lines[[l.startswith('== 2') for l in lines].index(True):]
+        self.assertTrue(any(l.startswith('  | a.cpp') for l in second))
+        self.assertFalse(any(l.startswith('  | b.h') for l in second))
 
     def test_a_file_staged_whole_and_again_later_is_refused(self):
         # The whole file would carry the later commit's change into the earlier one

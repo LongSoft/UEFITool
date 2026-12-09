@@ -92,6 +92,24 @@ def aligned_reads(text, packed):
     return found
 
 
+# Folders built with Qt in some build: a QByteArray from toLocal8Bit() can't go through usprintf's varargs
+QT_FOLDERS = ('common/', 'UEFITool/')
+
+
+def qt_varargs(text):
+    """Lines of usprintf calls that pass toLocal8Bit(). Non-Qt builds take its const char*, but in Qt builds
+    it is a QByteArray, which can't go through varargs (-Wnon-pod-varargs): concatenate UStrings instead."""
+    code, found = strip_code(text), []
+    for m in re.finditer(r'\busprintf\s*\(', code):
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {'(': 1, ')': -1}.get(code[i], 0)
+            i += 1
+        if '.toLocal8Bit()' in code[m.end():i]:
+            found.append(line_of(code, m.start()))
+    return found
+
+
 def git(repo, *args):
     return subprocess.run(['git', '-C', repo] + list(args), capture_output=True, text=True, check=True,
                           errors='surrogateescape').stdout
@@ -188,6 +206,9 @@ def lint(repo, base='HEAD'):
         out += ['c-cast %s:%d: %s' % (p, n, cast) for n, cast in c_casts(texts[p])]
         out += ['aligned-read %s:%d: %s %s' % (p, n, name, how)
                 for n, name, how in aligned_reads(texts[p], packed)]
+        if p.startswith(QT_FOLDERS):
+            out += ['qt-varargs %s:%d: usprintf gets toLocal8Bit(), a QByteArray in Qt builds' % (p, n)
+                    for n in qt_varargs(texts[p])]
     out += ['long-line %s:%d: %d columns' % f for f in long_lines(repo, base, paths)]
     if os.path.exists(os.path.join(repo, '.clang-format')):
         if clang_format_tools():

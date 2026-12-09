@@ -5,6 +5,7 @@ import gzip
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -107,6 +108,41 @@ class WorkDir(unittest.TestCase):
         out = run_quietly(harness.cmd_changes, args)
         self.assertIn('2 changed line pairs match the rules, 1 do not', out)
         self.assertIn('parseVolumeBody: file skipped', out)
+
+
+    def test_changes_with_added_and_removed_compares_lines_as_multisets(self):
+        args = argparse.Namespace(workdir=self.work, expect=[r'Xh$=>h', r'\| unknown$=>| First'], added=[],
+                                  removed=['parseVolumeBody: file skipped'], show=20)
+        out = run_quietly(harness.cmd_changes, args)
+        self.assertIn('1 changed images hold only what the patterns and rules allow, 0 hold more', out)
+        args.removed, args.added = [], ['matches nothing']
+        self.assertIn('0 changed images hold only', run_quietly(harness.cmd_changes, args))
+
+    def test_tally_counts_the_first_group_on_added_or_removed_lines(self):
+        args = argparse.Namespace(workdir=self.work, regex=r'Destination: (\w+)', removed=False, show=10)
+        out = run_quietly(harness.cmd_tally, args)
+        self.assertIn('1 matches, 1 values', out)
+        self.assertIn('1h', out)
+        args.removed = True
+        self.assertIn('1Xh', run_quietly(harness.cmd_tally, args))
+
+
+class Multiset(unittest.TestCase):
+    def test_lines_added_under_a_renamed_item_are_accounted_for(self):
+        # A rename with info lines added around it pairs unrelated lines, but compares fine as multisets
+        old = 'a\n[0] Section / Raw | Raw section\nb\n'
+        new = 'a\n  | Signature: DSDT\n[0] Section / Raw | Raw section with X\n  | Length: 1\nb\n'
+        info = [re.compile(r'^  \| (Signature|Length): ')]
+        diff = unified(old, new)
+        self.assertEqual(harness.unexplained_lines(diff, [], info),
+                         [('-', '[0] Section / Raw | Raw section'),
+                          ('+', '[0] Section / Raw | Raw section with X')])
+        self.assertEqual(harness.unexplained_lines(diff, harness.parse_rules([' with X$=>']), info), [])
+
+    def test_code_tokens_differ_in_code_only(self):
+        self.assertEqual(harness.code_tokens('int  f(int a,\n      int b);\n#define X \\\n    1\n'),
+                         harness.code_tokens('int f(int a, int b);\n#define X 1\n'))
+        self.assertNotEqual(harness.code_tokens('a = b - 1;'), harness.code_tokens('a = b + 1;'))
 
 
 class Summary(unittest.TestCase):

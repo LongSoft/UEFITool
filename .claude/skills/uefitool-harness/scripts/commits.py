@@ -165,17 +165,52 @@ def syntax_only(args, repo, export):
     return out + ['-fsyntax-only']
 
 
+INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]', re.M)
+
+
+def including_sources(export, sources, headers):
+    """The sources (repo-relative, read from the export) that include one of the headers, directly or through
+    other headers of the export, matched by file name: a staged header alone has nothing to compile"""
+    cache = {}
+
+    def includes(rel):
+        if rel not in cache:
+            try:
+                with open(os.path.join(export, rel), errors='replace') as f:
+                    cache[rel] = set(os.path.basename(i) for i in INCLUDE.findall(f.read()))
+            except OSError:
+                cache[rel] = set()
+        return cache[rel]
+
+    names = set(os.path.basename(h) for h in headers)
+    others = [os.path.relpath(os.path.join(d, f), export) for d, _, files in os.walk(export)
+              for f in files if f.endswith('.h')]
+    grew = True
+    while grew:
+        grew = False
+        for h in others:
+            if os.path.basename(h) not in names and includes(h) & names:
+                names.add(os.path.basename(h))
+                grew = True
+    return [s for s in sources if includes(s) & names]
+
+
 def compile_staged(repo, export, builds, sources):
-    """Exports the index and compiles each source from it with each build's flags.
-    Returns a list of (build, source, ok, first errors)."""
+    """Exports the index and compiles each source from it with each build's flags; a header stands for the
+    sources of each build that include it. Returns a list of (build, source, ok, first errors)."""
     repo = os.path.realpath(repo)
     export = os.path.abspath(export).rstrip('/')
     shutil.rmtree(export, ignore_errors=True)
     git(repo, 'checkout-index', '-a', '-f', '--prefix=' + export + '/')
+    headers = [s for s in sources if s.endswith('.h')]
     results = []
     for build in builds:
         by_file = {os.path.realpath(os.path.join(e['directory'], e['file'])): e for e in compile_commands(build)}
-        for src in sources:
+        files = [s for s in sources if not s.endswith('.h')]
+        if headers:
+            known = [os.path.relpath(f, repo) for f in sorted(by_file) if f.startswith(repo + '/')]
+            files += [s for s in including_sources(export, known, headers) if s not in files]
+        for src in files:
             e = by_file.get(os.path.join(repo, src))
             if not e:
                 continue
@@ -217,7 +252,7 @@ def export_tree(repo, source, dest):
 
 def staged_sources(repo):
     names = git(repo, 'diff', '--cached', '--name-only').decode().split('\n')
-    return [n for n in names if n.endswith(('.cpp', '.c'))]
+    return [n for n in names if n.endswith(('.cpp', '.c', '.h'))]
 
 
 def commit_command(message):
@@ -277,10 +312,15 @@ def _run_plan(repo, commits, builds, export, first, dry_run, simulate, log):
         log('== %d %s' % (number, read_text(c['message']).split('\n', 1)[0]))
         if not (simulate and number > first) and git(repo, 'diff', '--cached', '--name-only').strip():
             raise RuntimeError('the index already has staged changes')
+        before = git(repo, 'write-tree').decode().strip()
         for s in c['stage']:
             staged, total = stage(repo, s['file'], s.get('numbers', ()), s.get('func'), s.get('text'),
                                   s.get('not_text'), s.get('count'), s.get('from'))
             log('  staged %d of %d hunks of %s' % (staged, total, s['file']))
+        # The commit's own diffstat, to check the message against what the commit holds
+        after = git(repo, 'write-tree').decode().strip()
+        for line in git(repo, 'diff', '--stat=110', before, after).decode().rstrip().split('\n'):
+            log('  | ' + line.strip())
         problems = whitespace_errors(repo)
         if problems:
             raise RuntimeError('whitespace errors in staged lines:\n' + problems)

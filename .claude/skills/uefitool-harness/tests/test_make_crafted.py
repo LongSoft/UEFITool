@@ -73,6 +73,12 @@ class Builders(unittest.TestCase):
         s = make_crafted.sections(make_crafted.section(0x19, b'x'), make_crafted.section(0x19, b'yy'))
         self.assertEqual(s, b'\x05\0\0\x19x\0\0\0\x06\0\0\x19yy')
 
+    def test_microcode_worst_case_sizes_match_its_header(self):
+        u = make_crafted.microcode_update(16, 3)
+        self.assertEqual(len(u), 48 + 16 + 20 + 3 * 12)
+        self.assertEqual(struct.unpack_from('<II', u, 28), (16, len(u)))
+        self.assertEqual(struct.unpack_from('<I', u, 48 + 16)[0], 3)
+
     def test_extended_section_header(self):
         s = make_crafted.ext_section(0x19, b'abc')
         self.assertEqual(s[:4], b'\xff\xff\xff\x19')

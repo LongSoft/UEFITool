@@ -45,6 +45,16 @@ class Rules(unittest.TestCase):
             ''')
         self.assertEqual(lint.c_casts(code), [(1, '(const UINT8*)')])
 
+    def test_usprintf_with_to_local_8_bit_is_found_across_lines(self):
+        code = textwrap.dedent('''\
+            msg(usprintf("%s: %s", a.toLocal8Bit(),
+                         b.toLocal8Bit()));
+            msg(usprintf("%u", n) + name);
+            std::cout << name.toLocal8Bit();
+            // usprintf("%s", x.toLocal8Bit())
+            ''')
+        self.assertEqual(lint.qt_varargs(code), [1])
+
     def test_reads_through_unpacked_multibyte_casts(self):
         code = textwrap.dedent('''\
             UINT32 a = *reinterpret_cast<const UINT32*>(data + 1);

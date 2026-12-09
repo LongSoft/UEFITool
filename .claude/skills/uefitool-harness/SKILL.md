@@ -5,25 +5,28 @@ description: Build, check and commit UEFITool parser changes with the local regr
 
 # UEFITool regression harness
 
-The harness compares the parser's output on about 1,300 real firmware images with recorded baselines, and
-checks the tree contract on every item. A change is ready when every difference it makes is one you meant,
+The harness compares the parser's output on a local corpus of real firmware images with recorded baselines,
+and checks the tree contract on every item. A change is ready when every difference it makes is one you meant,
 and every suite passes. The tool for each step is `scripts/harness.py` (run with `python3 -I`, see `--help`).
 Use it rather than shell loops: quoting, word splitting and globbing went wrong too often.
 
 ## Where things are
 
 - **Repo:** the checkout this skill is in. Tests are a separate CMake project in `tests/`.
-- **Corpus:** `~/UEFITool-corpus` (`UEFITOOL_CORPUS`). It holds vendor binaries, so it stays local and nothing
-  from it is uploaded or committed.
+- **Corpus:** `~/UEFITool-corpus` by default (`UEFITOOL_CORPUS`). It holds vendor binaries, so it stays local
+  and nothing from it is uploaded or committed.
+  - Each contributor builds their own with the `firmware-samples` skill.
+    Without one, the crafted set still works: `make_crafted.py` writes every crafted image but the
+    few made from corpus images.
   - `images/` and `snapshots/<backend>/`
   - `crafted/` (hand-made images for code no real image reaches) and `fuzz-regressions/` (former fuzzer
     findings)
   - Layout: the `firmware-samples` skill's `references/corpus.md`. Adding images: that skill.
-- **Builds:** `~/UEFITool-builds/{plain,qt,san,fuzz,cov}` (`UEFITOOL_BUILDS`). They are durable; scratchpad
-  builds are lost.
+- **Builds:** `~/UEFITool-builds/{plain,qt,san,fuzz,cov}` by default (`UEFITOOL_BUILDS`). They are durable;
+  scratchpad builds are lost.
   - CMake builds use Ninja when it is on PATH, and find Qt 6 the usual way (`CMAKE_PREFIX_PATH` or PATH).
-  - The test builds run libc++ in extensive hardening mode, and with Apple clang they compile the C
-    decompressors and digests with `-fbounds-safety`. Both trap on a bad access (see Triage).
+  - With libc++ (macOS), the test builds run it in extensive hardening mode, and with Apple clang they compile
+    the C decompressors and digests with `-fbounds-safety`. Both trap on a bad access (see Triage).
   - `qt5` is the Qt test build against Qt 5: the first Qt 5 qmake among `UEFITOOL_QMAKE5`, `qmake-qt5` and
     `qmake` on PATH, and Homebrew's `qt@5`. Its CTest checks the same `qt` baselines, so Qt 5 and Qt 6 must
     parse alike; the Windows release is built with Qt 5.
@@ -65,16 +68,40 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 
    A lost volume or file is a regression unless you can say why the old tree was wrong. For a closer look, read
    the diff in `<work>/diffs/<name>.diff`, or run `~/UEFITool-builds/plain/uefitool_snapshot <image>`.
-   When the change should only rewrite text, prove it with rules: `--expect 'REGEX=>REPLACEMENT'`, repeated,
-   is applied to both lines of every changed pair, and the pairs that still differ are listed. A rule can
-   rewrite old text into new (`'Xh$=>h'`), or blank out a field the change may touch, such as an entry name
-   in item lines and in the messages that quote it. To see what the old code made of an image, such as a
-   crafted one for the fix, use `snapshot-at` (see Commits).
+
+   Prove that a change does only what you meant:
+   - **Rewritten text:** `--expect 'REGEX=>REPLACEMENT'`, repeated, is applied to both lines of every changed
+     pair, and the pairs that still differ are listed. A rule can rewrite old text into new (`'Xh$=>h'`), or
+     blank out a field the change may touch, such as an entry name in item lines and in the messages that
+     quote it. Rules match leftmost, so start their alternatives with a fixed word or a letter class that
+     excludes `:`; a rule starting `.+ at offset` would swallow a `parseRawArea: ` prefix on one line only.
+   - **Added or moved lines:** pairs then join unrelated lines. `--added REGEX` and `--removed REGEX` drop
+     the lines a change may add or remove, `--expect` rules rewrite the rest, and each diff's removed and
+     added lines must then be equal as multisets.
+   - **Info moved to a new item:** neither proves it. Compare the full snapshots with the baselines: fold
+     the old item's moved lines away, drop the new item's block, require the rest to be equal, and compare
+     the moved fields with the new item's.
+
+   To see what the old code made of an image, such as a crafted one for the fix, use `snapshot-at` (see
+   Commits). For a change to names, types or texts the GUI shows, open an example image in the root build's
+   GUI (`open -n ~/UEFITool-builds/root/UEFITool/UEFITool.app --args IMAGE` on macOS) and let the user look
+   before you finish: names that read well in a diff can still mislead in the tree.
 5. **Record intended changes:** `harness.py record --set corpus --backends nonqt,qt --from-work <work dir>`.
    It records the changed images and the new ones. Record each backend that changed, from its own work dir.
 6. **Run the suites:** `harness.py ctest`. Plain, Qt and sanitizer must all pass. ASan uses
    `detect_leaks=0`, because LeakSanitizer doesn't run on macOS arm64.
 7. **Commit,** only when the user asks. See Commits.
+
+## New probes
+
+A probe that recognizes data by a heuristic, such as a signature followed by a length, is calibrated on the
+corpus before it is final:
+1. Write it permissively and run `check`.
+2. `harness.py tally <work dir> 'REGEX'` counts what the first group of REGEX matches on the added lines
+   (signatures, checksum results, item types), with an image for each value. Read the rare values: false
+   positives hide there.
+3. Tighten the probe, and check that no line was removed except the ones it should change: a probe must not
+   take over data another parser found.
 
 ## Crafted images
 
@@ -89,6 +116,10 @@ info texts and messages of rare branches were where most of them were.
    on all three crafted backends.
 4. **After the commit:** add the image's row to `crafted/README.md` in the corpus, with the commit hash of the
    fix it pins down; the hash only exists once the fix is committed.
+
+`make_crafted.py --worst-case NAME OUT` writes an input at a parser's size limits, such as a microcode update
+with 699,000 extended signatures, to time a loop's worst case by hand. Those inputs are slow by design and
+never recorded.
 
 `harness.py coverage --only-in crafted` lists what only crafted images reach. A real sample of those formats is
 worth more than the crafted one; the `firmware-samples` skill collects them.
@@ -111,6 +142,9 @@ worth more than the crafted one; the `firmware-samples` skill collects them.
   positives on paths earlier checks rule out, so read the code before changing anything.
 - **More warnings:** `harness.py build --only meson` compiles the tools with Meson, which switches on more
   warnings than the CMake builds.
+- **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIFind of the root and Meson builds where they
+  must fail, on an empty volume it writes, and checks that each one says why on stderr. No other suite runs
+  the tools, so run it after changing either.
 
 ## Triage
 
@@ -139,9 +173,16 @@ meaningless.
   - Older lines keep their layout until they are changed, so never format whole old files.
   - It finds Homebrew's LLVM, which isn't on PATH, or the clang-format `UEFITOOL_CLANG_FORMAT` names. The
     style was written against clang-format 23, and other major versions break some lines differently.
-  - Tables lined up by hand, such as `case` lists with aligned values, go between `// clang-format off` and
-    `// clang-format on`.
+  - Tables lined up by hand, such as `case` lists with aligned values, `if (...) return` lists and bit-field
+    macros, go between `// clang-format off` and `// clang-format on`. So does a macro with a cast of a
+    negative number, `((UINT8) -1)`, which clang-format takes for a subtraction.
+  - A long `+` chain gets one operand per line: build a long info text with one `info +=` per line.
+  - clang-format lays out an enum or a braced list as one block. In a file whose namespaces are indented
+    (`types.h`), adding one entry re-indents the whole enum; until the whole tree is formatted, keep the old
+    layout by hand and leave that one lint finding.
   - Vendored and generated code is never formatted; our C code is.
+  - A reformat must change layout only: `harness.py same-code REF` compares every own source changed since REF
+    with line splices and whitespace removed, and lists the ones that differ in more.
 - **Image bytes:** read structures from image data through `ByteReader` (`common/bytereader.h`), which checks
   the range and copies, instead of checking a size and casting a pointer.
   - Structures read from images are packed (`#pragma pack(push, 1)`), `EFI_GUID` and `EFI_TIME` included:
@@ -160,6 +201,11 @@ meaningless.
   diffs. `stage` and `commit-plan` refuse staged lines that carry it, and `commit-plan` also refuses staged
   lines that clang-format would change: format the working tree before staging, because git-clang-format
   can't write the index while the working tree holds other changes.
+- **Strings in common code:** `usprintf("%s", name.toLocal8Bit())` builds without Qt, but in Qt builds
+  `toLocal8Bit()` is a QByteArray, which can't go through varargs. Concatenate instead,
+  `UString("Name: ") + name`; lint's qt-varargs rule finds these in `common/` and `UEFITool/`.
+- **Info texts:** the model adds Offset, Full size, Header size and Body size to every item's info, so a
+  parser's info for a new item starts with the item's own fields.
 - **Issue numbers:** don't mention them in code.
 - **Bounds annotations:** the C that `-fbounds-safety` checks (digests, LZMA, Tiano, `common/crypto`) takes only
   the ABI-neutral macros of `common/bounds_safety.h`: `U_COUNTED_BY`, `U_SIZED_BY`, their `_OR_NULL` forms,
@@ -183,9 +229,17 @@ meaningless.
   getter inside a per-byte loop.
 - **Image parsers:** Intel and AMD image parsers run on whole images and capsule bodies only, never on FFS
   file or section contents. Keep both vendors alike.
-- **A new item type** needs, besides `types.h` and `types.cpp`: the checks that group types (such as
-  `isAmdContainer`), and the GUI in `UEFITool/uefitool.cpp` (menu enabling, context menu, save dialog). Only
-  `harness.py build --only root` compiles the GUI, so build it.
+- **A new item type** needs, besides `types.h` and `types.cpp`:
+  - the checks that group types (such as `isAmdContainer`);
+  - `uniqueItemName` in `common/utility.cpp`, which names extracted files (entry types add their text);
+  - the GUI in `UEFITool/uefitool.cpp`: menu enabling, context menu, and the extract save dialog.
+
+  Subtypes are `UINT8`: a value of 256 or more wraps without an error, only a `-Wconstant-conversion`
+  warning. Groups start at multiples of ten; look for a free range below 256. Only `harness.py build --only
+  root` compiles the GUI, so build it.
+- **A new file:** a header goes into the `HEADERS` of `UEFITool/uefitool.pro`, which only `harness.py build
+  --only gui-qt5` checks. It takes the copyright header of an existing file, with the file name and year
+  changed.
 
 ## Commits
 
@@ -197,7 +251,10 @@ meaningless.
   - When one hunk holds two fixes, write the in-between version of the file elsewhere and stage it with
     `stage FILE --from PATH`.
   - `harness.py compile-staged` compiles the staged version of the staged sources, from an export of the index,
-    with the plain and Qt builds' flags. Every commit must compile on its own.
+    with the plain and Qt builds' flags; a staged header stands for the sources that include it. Every commit
+    must compile on its own.
+  - UEFIExtract and UEFIFind sources are only in the root and Meson builds, and the plain and Qt builds skip
+    them without a word: give `--builds plain,root` when a commit touches them.
 - **Many commits at once:** `harness.py commit-plan PLAN.json` stages, checks whitespace, compiles and commits
   each commit of a plan in turn, and stops at the first problem. The plan:
   `{"commits": [{"message": "01.txt", "stage": [{"file": "common/ffsparser.cpp", "func": "parseDepex",
@@ -205,6 +262,7 @@ meaningless.
   - `--simulate` stages and compiles every commit on top of the one before without committing, then resets
     the index. Run it before the real run. `--dry-run` stages and compiles the next commit only, and
     `--first N` resumes.
+  - Every run prints each commit's own diffstat: check the message against it.
   - A plan that stages a file whole and stages it again in a later commit is refused: the whole file would
     carry the later change into the earlier commit, and compiling can't tell. Give the earlier commit an
     in-between version with `"from"`, which works for files new in that commit too.
@@ -215,9 +273,10 @@ meaningless.
 - **The commit command:** `git commit -F <message>`, or the command `UEFITOOL_COMMIT_CMD` names, which gets the
   message file as its last argument. Use the local command when the user has set one up.
 - **No attribution:** no `Co-Authored-By` or other Claude line.
-- **Stays local:** nothing is pushed and no PR is opened.
+- **Publishing:** push or open a pull request only when the user asks.
 - **Message:** an imperative title, then prose wrapped at about 72 columns: what went wrong, on which input,
-  and what the code does now.
+  and what the code does now. Write it from the staged diff (`git diff --cached --stat`, the functions it
+  adds), not from memory of the work: messages drafted from memory left out half of what their commits held.
 - **File modes:** keep them as they are.
 
 ## The skill's own scripts
