@@ -7,6 +7,7 @@ Builders to start from: volume(files) with ffs_file() and section() for FFS, fit
 the top of 4 GB whose FIT points to the items, acm_v0_with_info_table() for ACMs. hashlib has sm3 through
 OpenSSL 3, for SM2 key hashes.
 Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFITool-corpus
+       python3 -I make_crafted.py --only NAME OUT   writes one crafted image to OUT, to look at before recording
        python3 -I make_crafted.py --worst-case NAME OUT   writes an input at a size limit, to time by hand
 """
 import base64
@@ -817,6 +818,54 @@ WORST_CASES = {
 }
 
 
+def builders(corpus):
+    """Image name -> function that builds it. Images made by changing a corpus image are there only when that
+    image is."""
+    images = {
+        'crafted-nested-volumes-3000.bin': nested_volumes,
+        'crafted-capsule-with-unparseable-image.bin': capsule_with_unparseable_image,
+        'crafted-nvar-data-entry-linked-from-entry-0.bin': nvar_data_entry_linked_from_entry_0,
+        'crafted-intel-image-without-volumes.bin': intel_image_without_volumes,
+        'crafted-cpd-short-module-attributes.bin': cpd_short_module_attributes,
+        'crafted-cpd-unknown-header-version.bin': cpd_unknown_header_version,
+        'crafted-ifwi16-partition-size-wrap.bin': ifwi16_partition_size_wrap,
+        'crafted-amd-every-entry-type.bin': amd_every_entry_type,
+        'crafted-short-section-headers.bin': short_section_headers,
+        'crafted-compressed-vtf-after-real-one.bin': compressed_vtf_after_real_one,
+        'crafted-depex-expressions.bin': depex_expressions,
+        'crafted-pe-header-offset-wraps.bin': pe_header_offset_wraps,
+        'crafted-guided-sections.bin': guided_sections,
+        'crafted-guided-section-certificate-wraps.bin': guided_section_certificate_wraps,
+        'crafted-guided-section-signed-data-offsets.bin': guided_section_signed_data_offsets,
+        'crafted-ffs3-extended-section-headers.bin': ffs3_extended_section_headers,
+        'crafted-nvar-extended-headers.bin': nvar_extended_headers,
+        'crafted-nvram-nss-and-fdc-vss2.bin': nvram_nss_and_fdc_vss2,
+        'crafted-nvram-store-failures.bin': nvram_store_failures,
+        'crafted-nvram-fdc-vss2-copied-size.bin': nvram_fdc_vss2_copied_size,
+        'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base,
+        'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region,
+        'crafted-intel-descriptor-backup-differs.bin': intel_descriptor_backup_differs,
+        'crafted-intel-descriptor-16k-ese-and-fdv.bin': intel_descriptor_16k_ese_and_fdv,
+        'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda,
+        'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km,
+        'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
+        'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0,
+        'crafted-leaked-keys.bin': leaked_keys,
+        'crafted-raw-file-probes.bin': raw_file_probes,
+    }
+    images.update((name, lambda data=data: data) for name, data in capsules().items())
+    for name, source, build in (
+            ('crafted-evsa-extended-entry-size-0.bin', EVSA_BASE, evsa_extended_entry_size_0),
+            ('crafted-insyde-range-hash-mismatch.bin', INSYDE_BASE,
+             insyde_range_hash_mismatch),
+            ('crafted-phoenix-flash-map-variables.bin', FLASH_MAP_VARIABLE_BASE, phoenix_flash_map_variables)):
+        if corpus_image(corpus, source):
+            images[name] = lambda build=build: build(corpus)
+        else:
+            print(f'{name}: skipped, its base image is not in the corpus')
+    return images
+
+
 def main():
     if sys.argv[1:2] == ['--worst-case']:
         if len(sys.argv) != 4 or sys.argv[2] not in WORST_CASES:
@@ -824,54 +873,19 @@ def main():
         with open(sys.argv[3], 'wb') as f:
             f.write(WORST_CASES[sys.argv[2]]())
         return
-    default = os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus')
-    corpus = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else default)
+    corpus = os.path.expanduser(os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus'))
+    if sys.argv[1:2] == ['--only']:
+        images = builders(corpus)
+        if len(sys.argv) != 4 or sys.argv[2] not in images:
+            sys.exit('usage: make_crafted.py --only NAME OUT, names: ' + ', '.join(sorted(images)))
+        with open(sys.argv[3], 'wb') as f:
+            f.write(images[sys.argv[2]]())
+        return
+    corpus = os.path.expanduser(sys.argv[1]) if len(sys.argv) > 1 else corpus
     out = os.path.join(corpus, 'crafted', 'images')
     os.makedirs(out, exist_ok=True)
-    images = {
-        'crafted-nested-volumes-3000.bin': nested_volumes(),
-        'crafted-capsule-with-unparseable-image.bin': capsule_with_unparseable_image(),
-        'crafted-nvar-data-entry-linked-from-entry-0.bin': nvar_data_entry_linked_from_entry_0(),
-        'crafted-intel-image-without-volumes.bin': intel_image_without_volumes(),
-        'crafted-cpd-short-module-attributes.bin': cpd_short_module_attributes(),
-        'crafted-cpd-unknown-header-version.bin': cpd_unknown_header_version(),
-        'crafted-ifwi16-partition-size-wrap.bin': ifwi16_partition_size_wrap(),
-        'crafted-amd-every-entry-type.bin': amd_every_entry_type(),
-        'crafted-short-section-headers.bin': short_section_headers(),
-        'crafted-compressed-vtf-after-real-one.bin': compressed_vtf_after_real_one(),
-        'crafted-depex-expressions.bin': depex_expressions(),
-        'crafted-pe-header-offset-wraps.bin': pe_header_offset_wraps(),
-        'crafted-guided-sections.bin': guided_sections(),
-        'crafted-guided-section-certificate-wraps.bin': guided_section_certificate_wraps(),
-        'crafted-guided-section-signed-data-offsets.bin': guided_section_signed_data_offsets(),
-        'crafted-ffs3-extended-section-headers.bin': ffs3_extended_section_headers(),
-        'crafted-nvar-extended-headers.bin': nvar_extended_headers(),
-        'crafted-nvram-nss-and-fdc-vss2.bin': nvram_nss_and_fdc_vss2(),
-        'crafted-nvram-store-failures.bin': nvram_store_failures(),
-        'crafted-nvram-fdc-vss2-copied-size.bin': nvram_fdc_vss2_copied_size(),
-        'crafted-intel-region-limit-below-base.bin': intel_region_limit_below_base(),
-        'crafted-intel-descriptor-v2-every-region.bin': intel_descriptor_v2_every_region(),
-        'crafted-intel-descriptor-backup-differs.bin': intel_descriptor_backup_differs(),
-        'crafted-intel-descriptor-16k-ese-and-fdv.bin': intel_descriptor_16k_ese_and_fdv(),
-        'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda(),
-        'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
-        'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),
-        'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0(),
-        'crafted-leaked-keys.bin': leaked_keys(),
-        'crafted-raw-file-probes.bin': raw_file_probes(),
-    }
-    images.update(capsules())
-    # Images made by changing a corpus image, only when that image is there
-    for name, source, build in (
-            ('crafted-evsa-extended-entry-size-0.bin', EVSA_BASE, evsa_extended_entry_size_0),
-            ('crafted-insyde-range-hash-mismatch.bin', INSYDE_BASE,
-             insyde_range_hash_mismatch),
-            ('crafted-phoenix-flash-map-variables.bin', FLASH_MAP_VARIABLE_BASE, phoenix_flash_map_variables)):
-        if corpus_image(corpus, source):
-            images[name] = build(corpus)
-        else:
-            print(f'{name}: skipped, its base image is not in the corpus')
-    for name, data in images.items():
+    for name, build in builders(corpus).items():
+        data = build()
         with open(os.path.join(out, name), 'wb') as f:
             f.write(data)
         print(f'{name}: {len(data)} bytes')

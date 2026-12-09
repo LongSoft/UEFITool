@@ -126,6 +126,23 @@ class WorkDir(unittest.TestCase):
         args.removed = True
         self.assertIn('1Xh', run_quietly(harness.cmd_tally, args))
 
+    def test_itemdiff_matches_items_by_content(self):
+        out = run_quietly(harness.cmd_itemdiff, argparse.Namespace(workdir=self.work, show=10))
+        self.assertRegex(out, r'x: \d+ removed, \d+ added, \d+ changed')
+
+    def test_items_without_a_baseline_are_listed_per_backend(self):
+        images = os.path.join(CORPUS, 'images')
+        os.makedirs(images, exist_ok=True)
+        for name in ('x', 'y'):
+            with open(os.path.join(images, name), 'wb') as f:
+                f.write(b'')
+        try:
+            missing = [m for m in harness.missing_baselines() if m[0] == 'corpus']
+            self.assertIn(('corpus', 'nonqt', ['y']), missing)
+            self.assertIn(('corpus', 'qt', ['x', 'y']), missing)
+        finally:
+            shutil.rmtree(images)
+
 
 class Multiset(unittest.TestCase):
     def test_lines_added_under_a_renamed_item_are_accounted_for(self):

@@ -382,6 +382,95 @@ class Plan(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'whitespace'):
             commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
 
+    def test_messages_with_leak_terms_stop_the_plan_before_staging(self):
+        terms = os.path.join(self.dir, 'terms.txt')
+        with open(terms, 'w') as f:
+            f.write('SecretTool\n')
+        old = os.environ.get('UEFITOOL_LEAK_TERMS')
+        os.environ['UEFITOOL_LEAK_TERMS'] = terms
+        try:
+            self.repo.write('b.h', 'int b = 2;\n')
+            plan = self.plan([[dict(file='b.h')]])
+            with open(plan[0]['message'], 'a') as f:
+                f.write('The layout comes from secrettool.\n')
+            with self.assertRaisesRegex(ValueError, r'1\.txt \("SecretTool"\)'):
+                commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
+            self.assertEqual(git(self.repo.path, 'diff', '--cached', '--name-only'), '')
+        finally:
+            if old is None:
+                del os.environ['UEFITOOL_LEAK_TERMS']
+            else:
+                os.environ['UEFITOOL_LEAK_TERMS'] = old
+
+    def test_last_stops_after_that_commit(self):
+        self.repo.write('a.cpp', SOURCE.replace('return 1;', 'return 10;'))
+        self.repo.write('b.h', 'int b = 2;\n')
+        plan = self.plan([[dict(file='b.h')], [dict(file='a.cpp')]])
+        commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0, last=1)
+        log = read(self.log)
+        self.assertIn('+int b = 2;', log)
+        self.assertNotIn('Commit 2', log)
+
+    def test_delete_step_stages_the_removal(self):
+        os.remove(os.path.join(self.repo.path, 'b.h'))
+        plan = self.plan([[dict(file='b.h', delete=True)]])
+        lines = []
+        commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lines.append)
+        self.assertIn('deleted file mode', read(self.log))
+        self.assertIn('  removed 1 of 1 hunks of b.h', lines)
+
+    def test_missing_files_stop_the_plan_before_staging(self):
+        # A typo in the second commit's path must not leave the first commit made
+        self.repo.write('b.h', 'int b = 2;\n')
+        plan = self.plan([[dict(file='b.h')], [dict(file='a.hpp'), dict(file='c.h', delete=True)]])
+        with self.assertRaisesRegex(ValueError, r'a\.hpp \(commit 2\), c\.h \(commit 2, not in the index\)'):
+            commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
+        self.assertFalse(os.path.exists(self.log))
+        self.assertEqual(git(self.repo.path, 'diff', '--cached', '--name-only'), '')
+
+    def test_unwritable_export_folder_stops_the_plan(self):
+        locked = os.path.join(self.dir, 'locked')
+        os.mkdir(locked, 0o500)
+        self.repo.write('b.h', 'int b = 2;\n')
+        plan = self.plan([[dict(file='b.h')]])
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'cannot write the export folder'):
+                commits.run_plan(self.repo.path, plan, [], os.path.join(locked, 'export'), log=lambda _: 0)
+        finally:
+            os.chmod(locked, 0o700)
+        self.assertEqual(git(self.repo.path, 'diff', '--cached', '--name-only'), '')
+
+    def test_from_version_with_lines_the_working_tree_lacks_warns(self):
+        # An in-between version written before another change to the file brings old lines back
+        self.repo.write('a.cpp', SOURCE.replace('return 1;', 'return 10;').replace('return 2;', 'return 20;'))
+        between = os.path.join(self.dir, 'a.cpp.1')
+        with open(between, 'w') as f:
+            f.write(SOURCE.replace('return 1;', 'return 10;').replace('return 2;', 'return 99;'))
+        self.assertEqual(commits.stale_lines(self.repo.path, 'a.cpp', between), ['    return 99;'])
+        with open(between, 'w') as f:
+            f.write(SOURCE.replace('return 1;', 'return 10;'))
+        self.assertEqual(commits.stale_lines(self.repo.path, 'a.cpp', between), [])
+        plan = self.plan([[dict(file='a.cpp', **{'from': between})], [dict(file='a.cpp')]])
+        lines = []
+        commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lines.append)
+        self.assertFalse(any('warning' in l for l in lines))
+
+    def test_a_commit_dated_before_its_parent_is_found(self):
+        tree = git(self.repo.path, 'write-tree').strip()
+        head = git(self.repo.path, 'rev-parse', 'HEAD').strip()
+        for date, expected in (('100', False), ('0', True)):
+            body = ROOT_COMMIT.replace('tree %s\n', 'tree %s\nparent %s\n') % (tree, head)
+            body = body.replace(' 0 +0000', ' %s +0000' % date)
+            commit = git(self.repo.path, 'hash-object', '-t', 'commit', '-w', '--stdin', data=body).strip()
+            git(self.repo.path, 'update-ref', 'HEAD', commit)
+            self.assertEqual(commits.date_before_parent(self.repo.path), expected)
+            head = commit
+        body = ROOT_COMMIT.replace('tree %s\n', 'tree %s\nparent %s\n') % (tree, head)
+        commit = git(self.repo.path, 'hash-object', '-t', 'commit', '-w', '--stdin',
+                     data=body.replace(' 0 +0000', ' 50 +0000')).strip()
+        git(self.repo.path, 'update-ref', 'HEAD', commit)
+        self.assertFalse(commits.date_before_parent(self.repo.path))
+
     @unittest.skipUnless(lint.clang_format_tools(), 'no clang-format')
     def test_staged_lines_clang_format_would_change_stop_the_plan(self):
         self.repo.close()

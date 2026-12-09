@@ -69,6 +69,32 @@ class Rules(unittest.TestCase):
         self.assertEqual(found, [(1, 'UINT32', 'dereferenced'), (2, 'UINT16', 'indexed'),
                                  (3, 'LOOSE', 'member access')])
 
+    def test_shared_access_keys_and_shortcuts_in_a_ui_file(self):
+        ui = textwrap.dedent('''\
+            <ui><widget class="QMainWindow">
+              <widget class="QMenuBar" name="menuBar">
+                <widget class="QMenu" name="menuFile"><property name="title"><string>&amp;File</string></property>
+                  <addaction name="actionOpen"/><addaction name="actionOptions"/><addaction name="actionSave"/>
+                </widget>
+                <widget class="QMenu" name="menuView"><property name="title"><string>&amp;View</string></property>
+                  <addaction name="actionOpen"/><addaction name="actionTools"/>
+                </widget>
+                <addaction name="menuFile"/><addaction name="menuView"/>
+              </widget>
+              <action name="actionOpen"><property name="text"><string>&amp;Open...</string></property>
+                <property name="shortcut"><string>Ctrl+O</string></property></action>
+              <action name="actionOptions"><property name="text"><string>&amp;Options &amp;&amp; more</string>
+                </property><property name="shortcut"><string>Ctrl+O</string></property></action>
+              <action name="actionSave"><property name="text"><string>Save &amp;&amp; &amp;Quit</string></property>
+                </action>
+              <action name="actionTools"><property name="text"><string>&amp;Tools</string></property></action>
+            </widget></ui>
+            ''')
+        self.assertEqual(lint.access_key('Save && &Quit'), 'q')
+        self.assertIsNone(lint.access_key('Fish && Chips'))
+        self.assertEqual(lint.gui_keys(ui), ['menu menuFile: &o in actionOpen, actionOptions',
+                                             'shortcut Ctrl+O: actionOpen, actionOptions'])
+
     def test_vendored_and_generated_code_is_skipped(self):
         for path in ('common/generated/x.cpp', 'common/LZMA/x.h', 'tests/third_party/doctest/doctest.h'):
             self.assertTrue(lint.SKIP.search(path), path)
@@ -109,6 +135,65 @@ class LongLines(Repo):
         self.write('common/b.h', 'w' * 120 + '\n')
         found = lint.long_lines(self.repo, 'HEAD', ['common/a.cpp', 'common/b.h'])
         self.assertEqual(sorted(found), [('common/a.cpp', 3, 116), ('common/b.h', 1, 120)])
+
+    def test_a_long_line_already_long_at_the_base_is_left_out(self):
+        # A reformat re-indents an old long string it can't split; a line made long by the change still counts
+        self.write('common/a.cpp', 'int a;\n    ' + 'x' * 130 + '\n' + 'x' * 120 + ' + y;\n')
+        found = lint.long_lines(self.repo, 'HEAD', ['common/a.cpp'])
+        self.assertEqual(found, [('common/a.cpp', 3, 125)])
+
+
+class LeakTerms(Repo):
+    def test_added_lines_of_any_file_holding_a_term_are_found(self):
+        terms = os.path.join(os.path.dirname(self.repo), os.path.basename(self.repo) + '-terms.txt')
+        with open(terms, 'w') as f:
+            f.write('# sources\nSecretTool\n\nsample-42\n')
+        old = os.environ.get('UEFITOOL_LEAK_TERMS')
+        os.environ['UEFITOOL_LEAK_TERMS'] = terms
+        try:
+            self.write('common/a.cpp', 'int a; // from secrettool\n' + 'x' * 130 + '\n')
+            os.makedirs(os.path.join(self.repo, 'docs'))
+            self.write('docs/notes.md', 'Seen on Sample-42 first.\n')
+            self.assertEqual(lint.leak_terms(), ['SecretTool', 'sample-42'])
+            found = [l for l in lint.lint(self.repo) if l.startswith('leak-term')]
+            self.assertEqual(found, ['leak-term common/a.cpp:1: "SecretTool"',
+                                     'leak-term docs/notes.md:1: "sample-42"'])
+        finally:
+            os.remove(terms)
+            if old is None:
+                del os.environ['UEFITOOL_LEAK_TERMS']
+            else:
+                os.environ['UEFITOOL_LEAK_TERMS'] = old
+
+    def test_no_list_finds_nothing(self):
+        old = os.environ.pop('UEFITOOL_LEAK_TERMS', None)
+        try:
+            self.assertEqual(lint.leak_terms(), [])
+        finally:
+            if old is not None:
+                os.environ['UEFITOOL_LEAK_TERMS'] = old
+
+
+class UnstableLayout(Repo):
+    def fake(self, name, body):
+        path = os.path.join(os.path.dirname(self.repo), os.path.basename(self.repo) + '-' + name)
+        with open(path, 'w') as f:
+            f.write('#!%s -I\nimport sys\n%s\n' % (sys.executable, body))
+        os.chmod(path, 0o755)
+        self.addCleanup(os.remove, path)
+        return path
+
+    def test_a_layout_that_changes_on_every_pass_is_found(self):
+        stable = self.fake('stable', 'sys.stdout.write(sys.stdin.read().strip() + "\\n")')
+        flipping = self.fake('flipping', 'sys.stdout.write(" " + sys.stdin.read())')
+        self.assertEqual(lint.unstable_layout(stable, self.repo, ['common/a.cpp']), [])
+        self.assertEqual(lint.unstable_layout(flipping, self.repo, ['common/a.cpp']), ['common/a.cpp'])
+
+    def test_changed_sources_are_the_changed_and_untracked_ones(self):
+        self.assertEqual(lint.changed_sources(self.repo, 'HEAD'), [])
+        self.write('common/a.cpp', 'int a2;\n')
+        self.write('common/n.h', 'int n;\n')
+        self.assertEqual(lint.changed_sources(self.repo, 'HEAD'), ['common/a.cpp', 'common/n.h'])
 
 
 

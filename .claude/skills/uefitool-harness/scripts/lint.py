@@ -5,9 +5,16 @@
 - aligned-read: a reinterpret_cast to a pointer of a multi-byte type that isn't packed, then dereferenced,
   indexed or used with ->. Image data has no alignment, and UBSan doesn't report a misaligned copy of a whole
   structure, so image bytes are read through ByteReader, a packed type, or readUnaligned for plain integers.
-- long-line: a line added since the base revision that is longer than 115 columns.
+- long-line: a line added since the base revision that is longer than 115 columns, unless its text was
+  already in a line that long at the base, as an old string a reformat can't split.
 - format: lines changed since the base revision, or new files, that clang-format would change with the
   repository's .clang-format. Older lines keep their style; format_changed formats only what changed.
+- format-unstable: a changed file that clang-format lays out differently on a second pass, as it does with
+  some declarations followed by an overlong comment. No pass leaves it alone, so builds and diffs never show it.
+- gui-keys: two entries of one menu of UEFITool/uefitool.ui with the same access key (the letter after &), or
+  one shortcut held by two actions; Qt then picks one without a word.
+- leak-term: an added line, in any file, holding a term of the list UEFITOOL_LEAK_TERMS names: words that
+  must never land, such as sources and sample names, kept outside the repository.
 
 The cast rules skip C code (crypto, digests, bounds_safety.h), which has no C++ casts.
 """
@@ -15,9 +22,10 @@ import os
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 
 LIMIT = 115
-DIRS = ('common', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'tests', 'fuzzing')
+DIRS = ('common', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'tests')
 # Vendored and generated code keeps its own style
 SKIP = re.compile(r'(^|/)(common/(bstrlib|LZMA|Tiano|zlib|brotli|kaitai|generated)/|'
                   r'tests/third_party/|QHexView/|autogen/)')
@@ -115,24 +123,63 @@ def git(repo, *args):
                           errors='surrogateescape').stdout
 
 
-def long_lines(repo, base, paths):
-    """(path, line, length) of lines added since base, in tracked changes and untracked files, over LIMIT"""
-    found, path, number = [], None, 0
+def added_lines(repo, base, paths=()):
+    """(path, line number, text) of the lines added since base, in tracked changes and untracked files"""
+    path, number = None, 0
     for line in git(repo, 'diff', '-U0', '--no-color', base, '--', *paths).split('\n'):
         if line.startswith('+++ '):
             path = line[6:] if line.startswith('+++ b/') else None
         elif line.startswith('@@'):
             number = int(re.match(r'@@ -\S+ \+(\d+)', line).group(1))
         elif line.startswith('+') and path:
-            if len(line) - 1 > LIMIT:
-                found.append((path, number, len(line) - 1))
+            yield path, number, line[1:]
             number += 1
     for path in git(repo, 'ls-files', '--others', '--exclude-standard', '--', *paths).split('\n'):
-        if path:
-            with open(os.path.join(repo, path), errors='surrogateescape') as f:
-                lengths = [len(l.rstrip('\n')) for l in f]
-            found += [(path, n, length) for n, length in enumerate(lengths, 1) if length > LIMIT]
+        full = os.path.join(repo, path)
+        if path and os.path.isfile(full) and os.path.getsize(full) < (1 << 20):
+            with open(full, errors='surrogateescape') as f:
+                for n, l in enumerate(f, 1):
+                    yield path, n, l.rstrip('\n')
+
+
+def squashed(text):
+    return re.sub(r'\s+', '', text)
+
+
+def long_lines(repo, base, paths):
+    """(path, line, length) of lines added since base over LIMIT, leaving out a line whose text was already in
+    a line over LIMIT at the base: a reformat re-indents old long strings and comments it can't split"""
+    found, old = [], {}
+    for path, number, text in added_lines(repo, base, paths):
+        if len(text) <= LIMIT:
+            continue
+        if path not in old:
+            r = subprocess.run(['git', '-C', repo, 'show', '%s:%s' % (base, path)], capture_output=True,
+                               text=True, errors='surrogateescape')
+            old[path] = [squashed(l) for l in r.stdout.split('\n') if len(l) > LIMIT] if not r.returncode else []
+        if not any(squashed(text) in l for l in old[path]):
+            found.append((path, number, len(text)))
     return found
+
+
+def leak_terms():
+    """The terms of the file UEFITOOL_LEAK_TERMS names, one per line, # starting a comment line"""
+    path = os.environ.get('UEFITOOL_LEAK_TERMS')
+    if not path:
+        return []
+    with open(os.path.expanduser(path), errors='surrogateescape') as f:
+        return [l.strip() for l in f if l.strip() and not l.lstrip().startswith('#')]
+
+
+def leaks(text, terms):
+    """The terms text holds, case ignored"""
+    low = text.lower()
+    return [t for t in terms if t.lower() in low]
+
+
+def leaked_lines(repo, base, terms):
+    """(path, line, term) for every added line of every file that holds a term"""
+    return [(path, n, t) for path, n, text in added_lines(repo, base) for t in leaks(text, terms)]
 
 
 def clang_format_tools():
@@ -194,6 +241,65 @@ def format_changed(repo, base='HEAD', staged=False, check=False):
     return sorted(files)
 
 
+def access_key(text):
+    """The letter after a single & in a menu text, lower case; && is a literal ampersand"""
+    m = re.search(r'(?<!&)&([^&\s])', text.replace('&&', ''))
+    return m.group(1).lower() if m else None
+
+
+def gui_keys(ui_text):
+    """Access keys shared by two entries of one menu, and shortcuts held by two actions, of a Qt .ui file"""
+    root = ET.fromstring(ui_text)
+
+    def prop(element, name):
+        found = element.find("property[@name='%s']/string" % name)
+        return found.text or '' if found is not None else ''
+
+    texts = {a.get('name'): prop(a, 'text') for a in root.iter('action')}
+    shortcuts = {}
+    for name in texts:
+        key = prop(root.find(".//action[@name='%s']" % name), 'shortcut')
+        if key:
+            shortcuts.setdefault(key, []).append(name)
+    menus = {m.get('name'): m for m in root.iter('widget') if m.get('class') in ('QMenu', 'QMenuBar')}
+    out = []
+    for menu_name, menu in sorted(menus.items()):
+        keys = {}
+        for entry in menu.findall('addaction'):
+            name = entry.get('name')
+            text = texts.get(name) if name in texts else prop(menus[name], 'title') if name in menus else ''
+            key = access_key(text or '')
+            if key:
+                keys.setdefault(key, []).append(name)
+        out += ['menu %s: &%s in %s' % (menu_name, k, ', '.join(v)) for k, v in sorted(keys.items()) if len(v) > 1]
+    out += ['shortcut %s: %s' % (k, ', '.join(v)) for k, v in sorted(shortcuts.items()) if len(v) > 1]
+    return out
+
+
+def unstable_layout(binary, repo, paths):
+    """Paths whose clang-format output clang-format changes again: some layouts flip on every pass"""
+    unstable = []
+    for path in paths:
+        full = os.path.join(repo, path)
+        with open(full, 'rb') as f:
+            text = f.read()
+        once = subprocess.run([binary, '--style=file', '--assume-filename=' + full], input=text, cwd=repo,
+                              capture_output=True, check=True).stdout
+        twice = subprocess.run([binary, '--style=file', '--assume-filename=' + full], input=once, cwd=repo,
+                               capture_output=True, check=True).stdout
+        if once != twice:
+            unstable.append(path)
+    return unstable
+
+
+def changed_sources(repo, base):
+    """Own sources that differ from base or are untracked"""
+    paths = own_sources(repo)
+    changed = set(git(repo, 'diff', '--name-only', base, '--', *paths).split())
+    changed |= set(git(repo, 'ls-files', '--others', '--exclude-standard', '--', *paths).split())
+    return sorted(p for p in changed if os.path.exists(os.path.join(repo, p)))
+
+
 def lint(repo, base='HEAD'):
     """Every finding, as 'rule path:line: detail' lines"""
     paths = own_sources(repo)
@@ -214,6 +320,14 @@ def lint(repo, base='HEAD'):
         if clang_format_tools():
             out += ['format %s: changed lines clang-format would change (harness.py format)' % p
                     for p in format_changed(repo, base, check=True)]
+            out += ['format-unstable %s: clang-format lays it out differently on each pass; move an overlong '
+                    'trailing comment above its declaration' % p
+                    for p in unstable_layout(clang_format_tools()[1], repo, changed_sources(repo, base))]
         else:
             out.append('format: clang-format not found; install LLVM or set UEFITOOL_CLANG_FORMAT')
+    ui = os.path.join(repo, 'UEFITool', 'uefitool.ui')
+    if os.path.exists(ui):
+        with open(ui, encoding='utf-8') as f:
+            out += ['gui-keys UEFITool/uefitool.ui: ' + finding for finding in gui_keys(f.read())]
+    out += ['leak-term %s:%d: "%s"' % f for f in leaked_lines(repo, base, leak_terms())]
     return out

@@ -54,3 +54,24 @@ Structures are in `common/me.h` and `common/ffs.h`.
 
   Checked over every Huffman module of the corpus: each chunk starts inside its item, so no item cuts data
   short. The "compressed but doesn't have metadata, length adjusted" message shows on every ME 11 module.
+
+## Checksums
+
+- **FPT header:** the checksum8 covers HeaderLength bytes that end at the end of the 20h-byte header, so a
+  HeaderLength of 30h takes in the 10h-byte ROM bypass vector before it. FPT 2.1 headers have a CRC32 over the
+  header and its entries, with the CRC field zeroed.
+- **ME update images** carry placeholder checksums, and aren't parsed as ME regions.
+- These rules came from the bytes of real images. Survey the bytes before writing a checksum check, and test
+  the branch no real image reaches by flipping a bit in a scratch copy.
+
+## The descriptor of Meteor Lake and later
+
+- **A 16 KB region:** the descriptor, Backup 1, Backup 2 and Spare, 4 KB each.
+- **Hash** at 320h: SHA-256 over the descriptor with the hash field set to FFh bytes, its dwords byte-swapped
+  and stored in reverse order. The recovery policy is at 340h, and an FDV manifest (`$MN2`) at 800h.
+- **Regions:** 9 is Padding and 10 is ESE (OSSE).
+- **CPU straps** sit at `(MIP base << 4) + (FLMAP2 & FFCh)` from Tiger Lake on.
+- **Older facts the parser relies on:** the EC access bit is `1 << 8`; ICH9 VSCC tables leave unused slots
+  zero.
+- A layout the parser doesn't know yet doesn't show in the snapshots, so find the images that use it by
+  reading their descriptors from the bytes.

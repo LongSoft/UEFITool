@@ -24,6 +24,8 @@ ACMs, key manifests (KM) and boot policy manifests (BPM) are Kaitai parsers: `co
 - The information table (UUID, chipset, processor and TPM lists) gives the ACM version that Intel advisories
   name. Its list offsets and counts come from the image, so a list running past the module is a parse failure
   with a message (crafted image `crafted-boot-guard-acm-lists-and-ecdsa-km.bin`).
+- **Byte order:** an ACM's key and signature are both little-endian; PKCS#1 verifies that way on header
+  versions 0 and 3. A modulus shows its byte order: it is odd, and its top bit is set.
 - Pre-Coffee Lake BIOS ACMs have no information table and aren't encrypted (about 5 bits of entropy per byte).
   The UUID found elsewhere in such images belongs to SINIT ACMs outside the FIT.
 
@@ -34,9 +36,9 @@ ACMs, key manifests (KM) and boot policy manifests (BPM) are Kaitai parsers: `co
   mismatch in every algorithm at once is the sign of mixed-up sets, not of a modified image.
 - **Signed ranges:** a v1 KM is signed up to its key signature, a v1 BPM up to its PMSG element, and v2
   manifests up to `KeySignatureOffset`.
-- **RSA:** the modulus is stored little-endian and the signature big-endian. Intel's RSA schemes use SHA-256 and
-  SHA-384 only. The ACM trusts a manifest once its signature verifies, so an invalid one stops the boot.
-  Images have one manifest of each kind, while a crafted FIT can point thousands of entries at one manifest,
+- **RSA:** the modulus is stored little-endian and the signature big-endian, unlike an ACM's. Intel's RSA schemes
+  use SHA-256 and SHA-384 only. The ACM trusts a manifest once its signature verifies, so an invalid one stops the
+  boot. Images have one manifest of each kind, while a crafted FIT can point thousands of entries at one manifest,
   so only the first manifest of a kind is checked.
 - **ECC** (Intel's "Key Usage in Integrated Firmware Images"): KeyAlg 0023h. A key is Version, KeySize (the
   bits of one coordinate), Qx and Qy; a signature is Version, KeySize, HashAlg, R and S, all little-endian.
@@ -48,3 +50,7 @@ ACMs, key manifests (KM) and boot policy manifests (BPM) are Kaitai parsers: `co
 - Test vectors made with our own code prove nothing about the layout: check them with an independent
   implementation, such as Go's `crypto/rsa`, which needs no modules.
 - `make_crafted.py` builds FIT images with `fit_volume(items)`; Python's `hashlib` has `sm3` through OpenSSL 3.
+  A current OpenSSL also makes independent test vectors, SM2 included.
+- **Exported keys:** UEFIExtract dumps and the GUI save Boot Guard public keys as PEM files. Prove an export by
+  reading the key back with OpenSSL and verifying the image's signatures with that modulus; `harness.py cli`
+  checks the files a dump writes.

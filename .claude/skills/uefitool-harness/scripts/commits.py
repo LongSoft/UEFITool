@@ -4,6 +4,7 @@ compiled from an export of the index, and committed one plan step at a time. har
 Hunks come from `git diff -U0`, so two fixes on neighbouring lines are separate hunks, unlike the default three
 lines of context, which merges them. A hunk is applied to the index copy of its file, never to the working tree.
 """
+import difflib
 import filecmp
 import io
 import json
@@ -112,9 +113,12 @@ def write_index(repo, path, content):
     git(repo, 'update-index', '--add', '--cacheinfo', '%s,%s,%s' % (mode, sha, path))
 
 
-def stage(repo, path, numbers=(), func=None, text=None, not_text=None, count=None, source=None):
-    """Stages chosen -U0 hunks of path, all of a new file, or the content of source as the index version of
-    path (for a commit that needs part of a hunk). Returns (staged, total) hunk counts."""
+def stage(repo, path, numbers=(), func=None, text=None, not_text=None, count=None, source=None, delete=False):
+    """Stages chosen -U0 hunks of path, all of a new file, the content of source as the index version of path
+    (for a commit that needs part of a hunk), or the removal of path. Returns (staged, total) hunk counts."""
+    if delete:
+        git(repo, 'rm', '--cached', '-q', '--', path)
+        return 1, 1
     if source is not None:
         write_index(repo, path, read_text(source))
         return 1, 1
@@ -264,8 +268,9 @@ def commit_command(message):
 
 def load_plan(path):
     """A plan is JSON: {"commits": [{"message": FILE, "stage": [STEP...], "compile": [SOURCE...]}]}, where a
-    step is {"file": PATH} with optional "numbers", "func", "text", "not_text", "count", or "from" (a file
-    whose content becomes the index version). Message and "from" paths are relative to the plan."""
+    step is {"file": PATH} with optional "numbers", "func", "text", "not_text", "count", "from" (a file whose
+    content becomes the index version) or "delete": true (stages the file's removal). "file" and "compile"
+    paths are relative to the repository, "message" and "from" paths to the plan."""
     with open(path) as f:
         plan = json.load(f)
     base = os.path.dirname(os.path.abspath(path))
@@ -292,31 +297,106 @@ def check_plan(commits):
                 whole[s['file']] = number
 
 
-def run_plan(repo, commits, builds, export, first=1, dry_run=False, simulate=False, log=print):
-    """Stages, compiles and commits each commit of the plan in turn, from the first-th on. Stops at the first
-    problem; with dry_run, stops after staging and compiling one commit and leaves it staged. With simulate,
-    stages and compiles every commit on top of the one before without committing, then resets the index."""
-    check_plan(commits)
+def check_files(repo, commits):
+    """Refuses a plan whose steps name files that aren't there, before anything is staged. A file to delete
+    must be in the index; a step with "from" may name a file the working tree doesn't hold yet."""
+    missing = []
+    for number, c in enumerate(commits, 1):
+        if not os.path.exists(c['message']):
+            missing.append('%s (commit %d)' % (c['message'], number))
+        for s in c['stage']:
+            if s.get('delete'):
+                if not git(repo, 'ls-files', '--', s['file']).strip():
+                    missing.append('%s (commit %d, not in the index)' % (s['file'], number))
+            elif not os.path.exists(s['from'] if 'from' in s else os.path.join(repo, s['file'])):
+                missing.append('%s (commit %d)' % (s.get('from', s['file']), number))
+    if missing:
+        raise ValueError('the plan names files that are not there: ' + ', '.join(missing))
+
+
+def check_messages(commits):
+    """Refuses a plan whose messages hold a term of the UEFITOOL_LEAK_TERMS list, before anything is staged"""
+    terms = lint.leak_terms()
+    found = ['%s ("%s")' % (os.path.basename(c['message']), t) for c in commits
+             for t in lint.leaks(read_text(c['message']), terms)]
+    if found:
+        raise ValueError('messages hold terms of the leak list: ' + ', '.join(found))
+
+
+def check_writable(path):
+    """Fails before anything is staged when the export folder can't be written, as in an agent's sandbox that
+    keeps the builds folder read-only"""
     try:
-        _run_plan(repo, commits, builds, export, first, dry_run, simulate, log)
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, '.write-test')
+        with open(probe, 'w'):
+            pass
+        os.remove(probe)
+    except OSError as e:
+        raise RuntimeError('cannot write the export folder %s (%s); run where it can be written' % (path, e))
+
+
+def stale_lines(repo, path, source):
+    """Lines a "from" version adds to the index version that the working tree file doesn't hold. A version
+    written before an earlier commit changed the file brings that commit's old lines back; a line a later
+    commit of the plan changes again shows here too, so this only warns."""
+    try:
+        base = index_blob(repo, path).split('\n')
+    except RuntimeError:
+        base = []
+    new = read_text(source).split('\n')
+    final_path = os.path.join(repo, path)
+    final = set(read_text(final_path).split('\n')) if os.path.exists(final_path) else set()
+    added = []
+    for op, _, _, j1, j2 in difflib.SequenceMatcher(None, base, new, autojunk=False).get_opcodes():
+        if op in ('replace', 'insert'):
+            added += [line for line in new[j1:j2] if line not in final]
+    return added
+
+
+def date_before_parent(repo):
+    """True when HEAD is dated before its parent, which a commit command that dates commits by day can do"""
+    dates = git(repo, 'log', '-2', '--format=%ct', 'HEAD').decode().split()
+    return len(dates) == 2 and int(dates[0]) < int(dates[1])
+
+
+def run_plan(repo, commits, builds, export, first=1, dry_run=False, simulate=False, log=print, last=None):
+    """Stages, compiles and commits each commit of the plan in turn, from the first-th to the last-th. Stops at
+    the first problem; with dry_run, stops after staging and compiling one commit and leaves it staged. With
+    simulate, stages and compiles every commit on top of the one before without committing, then resets the
+    index."""
+    check_plan(commits)
+    check_files(repo, commits)
+    check_messages(commits)
+    check_writable(export)
+    try:
+        _run_plan(repo, commits, builds, export, first, dry_run, simulate, log, last)
     finally:
         if simulate:
             git(repo, 'reset', '-q')
             log('index reset to HEAD')
 
 
-def _run_plan(repo, commits, builds, export, first, dry_run, simulate, log):
+def _run_plan(repo, commits, builds, export, first, dry_run, simulate, log, last):
     for number, c in enumerate(commits, 1):
         if number < first:
             continue
+        if last is not None and number > last:
+            break
         log('== %d %s' % (number, read_text(c['message']).split('\n', 1)[0]))
         if not (simulate and number > first) and git(repo, 'diff', '--cached', '--name-only').strip():
             raise RuntimeError('the index already has staged changes')
         before = git(repo, 'write-tree').decode().strip()
         for s in c['stage']:
+            if 'from' in s:
+                stale = stale_lines(repo, s['file'], s['from'])
+                if stale:
+                    log('  warning: the "from" version of %s adds %d lines the working tree lacks, first: %s'
+                        % (s['file'], len(stale), stale[0].strip()[:60]))
             staged, total = stage(repo, s['file'], s.get('numbers', ()), s.get('func'), s.get('text'),
-                                  s.get('not_text'), s.get('count'), s.get('from'))
-            log('  staged %d of %d hunks of %s' % (staged, total, s['file']))
+                                  s.get('not_text'), s.get('count'), s.get('from'), s.get('delete', False))
+            log('  %s %d of %d hunks of %s' % ('removed' if s.get('delete') else 'staged', staged, total,
+                                               s['file']))
         # The commit's own diffstat, to check the message against what the commit holds
         after = git(repo, 'write-tree').decode().strip()
         for line in git(repo, 'diff', '--stat=110', before, after).decode().rstrip().split('\n'):
@@ -342,6 +422,8 @@ def _run_plan(repo, commits, builds, export, first, dry_run, simulate, log):
         if r.returncode:
             raise RuntimeError('commit failed: ' + (r.stderr or r.stdout).strip())
         log('  ' + git(repo, 'log', '-1', '--format=%h %s').decode().strip())
+        if date_before_parent(repo):
+            raise RuntimeError('the new commit is dated before its parent; fix the commit command\'s dates')
     if simulate:
         left = git(repo, 'diff', '--name-only').decode().strip()
         log('left unstaged after all commits: ' + (left.replace('\n', ', ') if left else 'nothing'))

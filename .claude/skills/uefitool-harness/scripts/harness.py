@@ -17,6 +17,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            lines as multisets, those patterns' lines left out
   tally   WORKDIR REGEX [--removed]        count what REGEX (its first group) matches on the added lines
                                            (removed lines) of a work dir's diffs
+  itemdiff WORKDIR [--show N]              compare the old and new trees of a work dir's changed images by
+                                           item (kind, name, base, offset, size) instead of by path, so items
+                                           an insertion renumbers don't count as changed
   record  --set SET --backends B,B [--from-work DIR | NAMES...]   record baselines (changed and new images)
   ctest   [--only plain,qt,san]            run the CTest suites
   time    [--set S] [--backend B] [--runs N]   time one backend over a set, N runs (use a quiet machine)
@@ -27,12 +30,22 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   snapshot-at REF|index [NAME...] [--set S] [--filter RX]
                                            build the snapshot tool from a git ref or the staged index in
                                            a scratch build and check it against the nonqt baselines
+  tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
+  item-at SNAP OFFSET...                   the items whose bytes hold each image offset (hex), outermost first
+  messages REGEX [--sets S,S] [--group image|chain|FIELD]   count the baselines' messages REGEX matches by
+                                           image, by the item chain above the item, or by the value of an
+                                           info field (such as 'Machine type') in the item's subtree
+  query   EXPR [--sets S,S] [--show N]     the baselines' items a Python expression is true for, over the
+                                           item's fields (type, subtype, name, base, offset, size, header,
+                                           body, tail, pdata, info, messages, parent, image; snapread.py)
+  find-bytes HEX... [--sets S,S] [--reversed]   the image offsets of byte patterns, also reversed, and the
+                                           items holding them
   hunks   FILE                             list FILE's unstaged hunks, cut at every unchanged line (-U0)
   stage   FILE [N...] [--func RX] [--text RX] [--not-text RX] [--count N] [--from PATH]
                                            stage chosen -U0 hunks into the index (or PATH's content as FILE)
   compile-staged [--builds plain,qt] [SOURCE...]   compile the staged version of sources (default: the
                                            staged .cpp files) from an export of the index
-  commit-plan PLAN [--first N] [--dry-run | --simulate]
+  commit-plan PLAN [--first N] [--last N] [--dry-run | --simulate]
                                            stage, compile and commit each commit of a JSON plan in turn;
                                            --simulate stages and compiles all of them, commits none
   lint    [--base REF]                     C-style pointer casts, reads through casts to unpacked types,
@@ -40,8 +53,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            changed lines clang-format would change
   format  [--base REF] [--check]           clang-format the lines of the own sources changed since REF
                                            (default HEAD) and new files whole; --check only lists them
-  same-code REF                            check that the own sources differ from REF in layout only (line
-                                           splices and whitespace), as a reformat must
+  same-code REF [--file PATH --as REPO_PATH]   check that the own sources differ from REF in layout only
+                                           (line splices and whitespace), as a reformat must; or that PATH
+                                           differs from REF's REPO_PATH in layout only
   cli     [--builds root,meson]            run UEFIExtract and UEFIFind on cases where they must fail, and
                                            check that each says why on stderr; then dump by section type
                                            and Boot Guard keys, and find the section types of patterns
@@ -54,7 +68,7 @@ from concurrent.futures import ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import commits, coverage, info_audit, lint  # noqa: E402
+import commits, coverage, info_audit, lint, snapread  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -449,6 +463,116 @@ def cmd_tally(a):
         print('%8d  %-40s e.g. %s' % (count, value[:40], examples[value]))
 
 
+def snapshot_file(arg, backend='nonqt'):
+    """A snapshot file given as a path, or the baseline of an image name (or image path) in any set"""
+    if os.path.isfile(arg) and '.snap' in arg:
+        return arg
+    name = os.path.basename(arg)
+    for root, _ in SETS.values():
+        path = os.path.join(root, 'snapshots', backend, name + '.snap.gz')
+        if os.path.exists(path):
+            return path
+    sys.exit('no snapshot %s, and no %s baseline of an image of that name' % (arg, backend))
+
+
+def baseline_files(sets, backend='nonqt'):
+    out = []
+    for s in sets.split(','):
+        d = os.path.join(SETS[s][0], 'snapshots', backend)
+        out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.snap.gz')]
+    return out
+
+
+def cmd_tree(a):
+    items = snapread.parse(snapread.read(snapshot_file(a.snap)))
+    rx = re.compile(a.grep, re.I) if a.grep else None
+    for i in items:
+        if a.depth is not None and i['depth'] > a.depth:
+            continue
+        if rx and not rx.search(snapread.describe(i) + '\n' + '\n'.join(i['info'])):
+            continue
+        print('  ' * i['depth'] + snapread.describe(i))
+
+
+def parse_offset(text):
+    text = text.lower()
+    return int(text[:-1] if text.endswith('h') else text, 16)
+
+
+def cmd_item_at(a):
+    items = snapread.parse(snapread.read(snapshot_file(a.snap)))
+    for offset in a.offsets:
+        print('%Xh:' % parse_offset(offset))
+        for i in snapread.covering(items, parse_offset(offset)) or [None]:
+            print('  ' + (snapread.describe(i) if i else 'no item holds it'))
+
+
+def cmd_messages(a):
+    results = snapread.scan(baseline_files(a.sets), snapread._messages_one, (a.regex, a.group), a.jobs)
+    groups, images, examples = collections.Counter(), collections.defaultdict(set), {}
+    for image, found in results:
+        for key, line in found:
+            groups[key] += 1
+            images[key].add(image)
+            examples.setdefault(key, (image, line))
+    print('%d messages in %d images, %d groups' % (sum(groups.values()), len(set().union(*images.values()))
+                                                    if images else 0, len(groups)))
+    for key, count in groups.most_common(a.show):
+        image, line = examples[key]
+        print('%6d in %4d images  %s\n        e.g. %s: %s' % (count, len(images[key]), key[:150], image,
+                                                            line[:150]))
+
+
+def cmd_query(a):
+    results = snapread.scan(baseline_files(a.sets), snapread._query_one, (a.expr,), a.jobs)
+    total, shown = 0, 0
+    for image, found in results:
+        total += len(found)
+        for line in found:
+            if shown < a.show:
+                print('%s: %s' % (image, line))
+                shown += 1
+    print('%d items in %d images' % (total, sum(1 for _, found in results if found)))
+
+
+def cmd_find_bytes(a):
+    patterns = []
+    for h in a.patterns:
+        raw = bytes.fromhex(h)
+        patterns.append((h, raw))
+        if a.reversed and raw[::-1] != raw:
+            patterns.append((h + ' reversed', raw[::-1]))
+    hits = 0
+    for s in a.sets.split(','):
+        for image in set_images(s):
+            data, items = read_bytes(image), None
+            for label, raw in patterns:
+                for offset in snapread.find_all(data, raw):
+                    if items is None:
+                        snap = os.path.join(SETS[s][0], 'snapshots', 'nonqt', os.path.basename(image) + '.snap.gz')
+                        items = snapread.parse(snapread.read(snap)) if os.path.exists(snap) else []
+                    chain = snapread.covering(items, offset)
+                    print('%s %Xh %s: %s' % (os.path.basename(image), offset, label,
+                                             snapread.describe(chain[-1]) if chain else 'no item'))
+                    hits += 1
+    print('%d hits' % hits)
+
+
+def cmd_itemdiff(a):
+    work = a.workdir.rstrip('/')
+    set_name, backend = os.path.basename(work).split('-', 1)
+    gold_dir = os.path.join(SETS[set_name][0], 'snapshots', backend)
+    for n in work_names(work, ('changed',)):
+        old = snapread.parse(load_snapshot(os.path.join(gold_dir, n + '.snap')))
+        new = snapread.parse(load_snapshot(os.path.join(work, 'new', n + '.snap')))
+        removed, added, changed = snapread.item_diff(old, new)
+        print('%s: %d removed, %d added, %d changed, %d items before, %d after'
+              % (n, len(removed), len(added), len(changed), len(old), len(new)))
+        for label, group in (('-', removed), ('+', added), ('~', changed)):
+            for i in group[:a.show]:
+                print('  %s %s' % (label, snapread.describe(i)))
+
+
 def cmd_record(a):
     root = SETS[a.set][0]
     names = list(a.names)
@@ -475,7 +599,26 @@ def cmd_record(a):
         sys.exit(1)
 
 
+def missing_baselines():
+    """(set, backend, image names) of the images of each set without a baseline on a backend: a new crafted
+    image fails every suite until it is recorded"""
+    out = []
+    for set_name, (root, backends) in sorted(SETS.items()):
+        if not os.path.isdir(os.path.join(root, 'images')):
+            continue
+        for backend in backends:
+            folder = os.path.join(root, 'snapshots', backend)
+            names = [os.path.basename(i) for i in set_images(set_name)
+                     if not os.path.exists(os.path.join(folder, os.path.basename(i) + '.snap.gz'))]
+            if names:
+                out.append((set_name, backend, names))
+    return out
+
+
 def cmd_ctest(a):
+    for set_name, backend, names in missing_baselines():
+        print('no %s baseline in %s: %s\n  record: harness.py record --set %s --backends %s %s'
+              % (backend, set_name, ', '.join(names), set_name, backend, ' '.join(names)))
     for kind in a.only.split(','):
         r = run(['ctest', '--test-dir', os.path.join(BUILDS, kind), '-j', '3', '--timeout', '3600'])
         lines = [l for l in r.stdout.splitlines() if 'tests passed' in l or 'Failed' in l or '***' in l]
@@ -523,7 +666,7 @@ def cmd_compile_staged(a):
 def cmd_commit_plan(a):
     try:
         commits.run_plan(REPO, commits.load_plan(a.plan), build_dirs(a.builds),
-                         os.path.join(BUILDS, 'staged-export'), a.first, a.dry_run, a.simulate)
+                         os.path.join(BUILDS, 'staged-export'), a.first, a.dry_run, a.simulate, last=a.last)
     except (ValueError, RuntimeError) as e:
         sys.exit('stopped: %s' % e)
 
@@ -550,7 +693,11 @@ def cmd_format(a):
     for path in files:
         print(('would format ' if a.check else 'formatted ') + path)
     print('format: %d files' % len(files))
-    sys.exit(1 if a.check and files else 0)
+    unstable = lint.unstable_layout(tools[1], REPO, lint.changed_sources(REPO, a.base))
+    for path in unstable:
+        print('unstable layout in %s: a second pass changes it again; move an overlong trailing comment above '
+              'its declaration' % path)
+    sys.exit(1 if (a.check and files) or unstable else 0)
 
 
 def code_tokens(text):
@@ -560,7 +707,17 @@ def code_tokens(text):
 
 
 def cmd_same_code(a):
-    """Checks that the own sources changed since REF differ from it in layout only, as a reformat must"""
+    """Checks that the own sources changed since REF differ from it in layout only, as a reformat must. With
+    --file, compares that file (an in-between version kept outside the tree) with REF's version of --as."""
+    if a.file:
+        old = subprocess.run(['git', 'show', '%s:%s' % (a.ref, a.as_path)], cwd=REPO, capture_output=True,
+                             text=True, errors='surrogateescape')
+        if old.returncode:
+            sys.exit('no %s at %s' % (a.as_path, a.ref))
+        same = code_tokens(old.stdout) == code_tokens(read_text(a.file))
+        verdict = 'does not differ from' if same else 'differs from'
+        print('same-code: %s %s %s:%s in more than layout' % (a.file, verdict, a.ref, a.as_path))
+        sys.exit(0 if same else 1)
     paths = lint.own_sources(REPO)
     changed = subprocess.run(['git', 'diff', '--name-only', a.ref, '--'] + paths, cwd=REPO, capture_output=True,
                              text=True, check=True).stdout.split()
@@ -593,10 +750,13 @@ def dump_by_type_image():
                        mc.ffs_file(lzma_file_guid, 0x02,
                                    mc.guided('EE4E5898-3914-4259-9D6E-DC7BD79403CF', 0x01, b'', compressed))],
                       size=0x3000)
-    # The freeform file has type 02h too, and children, so it must not be dumped with the GUIDed section
+    # The freeform file has type 02h too, and children, so it must not be dumped with the GUIDed section.
+    # Without a type, unc_data mode dumps the items with uncompressed data, which all have children.
     dumps = [('dump: volume image body', fv_guid, 'body', '17', {'body.bin': fv_image}),
              ('dump: unc_data by type', lzma_file_guid, 'unc_data', '2', {'unc_data.bin': packed}),
-             ('dump: body by type', lzma_file_guid, 'body', '02', {'body.bin': compressed, 'body_1.bin': None})]
+             ('dump: unc_data, no type', lzma_file_guid, 'unc_data', None, {'unc_data.bin': packed}),
+             ('dump: body by type', lzma_file_guid, 'body', '02', {'body.bin': compressed, 'body_1.bin': None}),
+             ('dump: by item name', 'Raw section', 'body', None, {'body.bin': b'packed data'})]
     return image, dumps
 
 
@@ -630,7 +790,7 @@ def cmd_cli(a):
     dumps by section type must succeed and write the expected files, and UEFIFind must name the sections. A dump
     of an image with Boot Guard keys must write them as PEM files."""
     import make_crafted
-    ok, guid = True, '11111111-0000-0000-0000-000000000000'
+    ok, guid, usage_shown = True, '11111111-0000-0000-0000-000000000000', False
     dump_image, dumps = dump_by_type_image()
     keys_image, key_files = boot_guard_keys_image()
     # UEFIFind's sections result names the innermost section holding the pattern, FF for none
@@ -665,10 +825,15 @@ def cmd_cli(a):
                  ('find: unknown mode', [find, image, 'nowhere', 'list', 'AABB'], False),
                  ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
         cases = [c + ({}, None) for c in cases]
-        for n, (name, dump_guid, mode, stype, files) in enumerate(dumps):
+        for n, (name, item, mode, stype, files) in enumerate(dumps):
             out = os.path.join(work, 'typed-%d' % n)
-            cases.append((name, [extract, typed, dump_guid, '-o', out, '-m', mode, '-t', stype], True,
-                          dict((os.path.join(out, f), data) for f, data in files.items()), None))
+            cases.append((name, [extract, typed, item, '-o', out, '-m', mode] + (['-t', stype] if stype else []),
+                          True, dict((os.path.join(out, f), data) for f, data in files.items()), None))
+        # A relative output folder is relative to the working directory, which the cases run in
+        name, item, mode, stype, files = dumps[0]
+        relative = dict((os.path.join(work, 'typed-relative', f), data) for f, data in files.items())
+        cases.append(('dump: relative -o', [extract, typed, item, '-o', 'typed-relative', '-m', mode, '-t', stype],
+                      True, relative, None))
         keyed = os.path.join(work, 'keys.bin')
         with open(keyed, 'wb') as f:
             f.write(keys_image)
@@ -694,8 +859,19 @@ def cmd_cli(a):
                 ok = ok and good
                 print('%-6s %-26s %-6s exit %-3d %s' % (build, name, 'ok' if good else 'FAILED', r.returncode,
                                                          message[:80]))
+            # A dump of chosen items must not leave the folders of items it skipped
+            empty = [os.path.relpath(root, work) for root, dirs, files in os.walk(work) if not dirs and not files]
+            ok = ok and not empty
+            print('%-6s %-26s %-6s %s' % (build, 'no empty dump folders', 'FAILED' if empty else 'ok',
+                                         ', '.join(empty)[:80]))
         finally:
             os.chmod(os.path.join(work, 'ro'), 0o700)
+        if not usage_shown:
+            # What the tools accept and return, to read whenever a change touches either
+            for tool in (extract, find):
+                r = subprocess.run([tool], capture_output=True, text=True, errors='replace', timeout=60)
+                print('\n' + (r.stdout + r.stderr).strip() + '\n')
+            usage_shown = True
     sys.exit(0 if ok else 1)
 
 
@@ -853,6 +1029,17 @@ def main():
     s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('tally'); s.add_argument('workdir'); s.add_argument('regex')
     s.add_argument('--removed', action='store_true'); s.add_argument('--show', type=int, default=60)
+    s = sub.add_parser('itemdiff'); s.add_argument('workdir'); s.add_argument('--show', type=int, default=10)
+    s = sub.add_parser('tree'); s.add_argument('snap'); s.add_argument('--depth', type=int)
+    s.add_argument('--grep')
+    s = sub.add_parser('item-at'); s.add_argument('snap'); s.add_argument('offsets', nargs='+')
+    s = sub.add_parser('messages'); s.add_argument('regex'); s.add_argument('--sets', default='corpus')
+    s.add_argument('--group', default='image'); s.add_argument('--show', type=int, default=30)
+    s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s = sub.add_parser('query'); s.add_argument('expr'); s.add_argument('--sets', default='corpus')
+    s.add_argument('--show', type=int, default=50); s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s = sub.add_parser('find-bytes'); s.add_argument('patterns', nargs='+', metavar='HEX')
+    s.add_argument('--sets', default='corpus'); s.add_argument('--reversed', action='store_true')
     s = sub.add_parser('record'); s.add_argument('--set', default='corpus', choices=sorted(SETS))
     s.add_argument('--backends', required=True); s.add_argument('--from-work')
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
@@ -864,6 +1051,7 @@ def main():
     s = sub.add_parser('compile-staged'); s.add_argument('sources', nargs='*')
     s.add_argument('--builds', default='plain,qt')
     s = sub.add_parser('commit-plan'); s.add_argument('plan'); s.add_argument('--first', type=int, default=1)
+    s.add_argument('--last', type=int)
     s.add_argument('--dry-run', action='store_true'); s.add_argument('--simulate', action='store_true')
     s.add_argument('--builds', default='plain,qt')
     s = sub.add_parser('audit'); s.add_argument('--sets', default='corpus,crafted')
@@ -871,7 +1059,8 @@ def main():
     s = sub.add_parser('lint'); s.add_argument('--base', default='HEAD')
     s = sub.add_parser('format'); s.add_argument('--base', default='HEAD')
     s.add_argument('--check', action='store_true')
-    s = sub.add_parser('same-code'); s.add_argument('ref')
+    s = sub.add_parser('same-code'); s.add_argument('ref'); s.add_argument('--file')
+    s.add_argument('--as', dest='as_path', help='the repository path --file stands for')
     s = sub.add_parser('cli'); s.add_argument('--builds', default='root,meson')
     s = sub.add_parser('coverage'); s.add_argument('sources', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress')

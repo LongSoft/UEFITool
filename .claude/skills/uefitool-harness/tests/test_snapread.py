@@ -1,0 +1,123 @@
+"""Tests of snapread.py: reading snapshots, items at offsets, queries and item diffs. Run: harness.py selftest"""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import snapread  # noqa: E402
+
+SNAPSHOT = '''# uefitool_snapshot v1
+# size 3000h
+## tree
+[0] Image / UEFI | UEFI image
+  offset=0h base=0h fixed=1 compressed=0 marking=0
+  header=0 body=3000h:0120F53C tail=0
+  | Base: 0h
+[0.0] Volume / FFSv2 | 61C0F511-A691-4F54-974F-B9A42172CE53
+  offset=0h base=0h fixed=1 compressed=0 marking=0
+  header=78h:9D6BACD9 body=1F88h:1943592B tail=0
+  pdata: volume ffsVersion=2 usedSpace=0h
+  | Revision: 2
+[0.0.0] File / PEI module | 1B45CC0A-156A-428A-AF62-49864DA0E6E6 | PeiCore
+  offset=78h base=78h fixed=0 compressed=0 marking=0
+  header=18h:1C4DBA8E body=C4h:CE24E532 tail=0 align=4h:FFFFFFFF
+  | Machine type: x86
+[0.0.0.0] Section / GUID defined | LZMA
+  offset=18h base=90h fixed=0 compressed=0 marking=0
+  header=18h:29318D21 body=ACh:01490C53 tail=0 uncompressed=200h:CA1E48E1
+[0.0.0.0.0] Section / PE32 image | PE32 image section
+  offset=0h base=- fixed=1 compressed=1 marking=0
+  header=4h:4549F112 body=1FCh:0367F44E tail=0
+  | Machine type: x86-64
+[0.1] Padding / Empty (0xFF) | Padding
+  offset=2000h base=2000h fixed=0 compressed=0 marking=0
+  header=0 body=1000h:00000000 tail=0
+## messages
+[0.0.0] parseFile: invalid data checksum 12h, should be 34h
+[0.0.0.0.0] performSecondPass: the last VTF appears inside compressed item
+## fit
+## security
+## addresses
+addressDiff=FF800000h
+## result
+parse=0 (Success)
+'''
+
+
+class Parse(unittest.TestCase):
+    def setUp(self):
+        self.items = snapread.parse(SNAPSHOT)
+
+    def test_fields_of_each_item(self):
+        volume = self.items[1]
+        self.assertEqual((volume['path'], volume['depth'], volume['type'], volume['subtype']),
+                         ('0.0', 1, 'Volume', 'FFSv2'))
+        self.assertEqual((volume['header'], volume['body'], snapread.size(volume)), (0x78, 0x1F88, 0x2000))
+        self.assertEqual(volume['pdata'], 'volume ffsVersion=2 usedSpace=0h')
+        self.assertEqual(volume['info'], ['Revision: 2'])
+        file_ = self.items[2]
+        self.assertEqual((file_['name'], file_['align'], file_['messages']),
+                         ('1B45CC0A-156A-428A-AF62-49864DA0E6E6 | PeiCore', 4,
+                          ['parseFile: invalid data checksum 12h, should be 34h']))
+        self.assertEqual(self.items[3]['uncompressed'], 0x200)
+        self.assertIsNone(self.items[4]['base'])
+
+    def test_items_covering_an_offset_leave_compressed_data_out(self):
+        self.assertEqual([i['path'] for i in snapread.covering(self.items, 0xA0)],
+                         ['0', '0.0', '0.0.0', '0.0.0.0'])
+        self.assertEqual([i['path'] for i in snapread.covering(self.items, 0x2FFF)], ['0', '0.1'])
+        self.assertEqual(snapread.covering(self.items, 0x3000), [])
+
+    def test_info_field_is_taken_from_the_item_or_below_it(self):
+        self.assertEqual(snapread.info_field(self.items, self.items[2], 'Machine type'), 'x86')
+        self.assertEqual(snapread.info_field(self.items, self.items[3], 'Machine type'), 'x86-64')
+        self.assertIsNone(snapread.info_field(self.items, self.items[5], 'Machine type'))
+
+    def test_query_sees_fields_and_the_parent(self):
+        by_path = {i['path']: i for i in self.items}
+        query = compile("type == 'Section' and parent['type'] == 'File' and re.search('LZMA', name)", 'q', 'eval')
+        self.assertEqual([i['path'] for i in self.items if snapread.query_item(query, by_path, i, 'x')],
+                         ['0.0.0.0'])
+        query = compile("'usedSpace=0h' in pdata and size > 0x1000", 'q', 'eval')
+        self.assertEqual([i['path'] for i in self.items if snapread.query_item(query, by_path, i, 'x')], ['0.0'])
+
+    def test_find_all_finds_overlapping_hits(self):
+        self.assertEqual(snapread.find_all(b'aaab', b'aa'), [0, 1])
+
+
+class Messages(unittest.TestCase):
+    def test_grouped_by_chain_and_by_field(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, 'image.bin.snap')
+        with open(path, 'w') as f:
+            f.write(SNAPSHOT)
+        try:
+            image, found = snapread._messages_one((path, 'VTF|checksum', 'chain'))
+            self.assertEqual(image, 'image.bin')
+            self.assertEqual([k for k, _ in found], ['Image/UEFI > Volume/FFSv2 > File/PEI module',
+                                                     'Image/UEFI > Volume/FFSv2 > File/PEI module > Section/GUID '
+                                                     'defined > Section/PE32 image'])
+            _, found = snapread._messages_one((path, 'checksum', 'Machine type'))
+            self.assertEqual(found, [('Machine type: x86',
+                                      '[0.0.0] parseFile: invalid data checksum 12h, should be 34h')])
+        finally:
+            shutil.rmtree(d)
+
+
+class ItemDiff(unittest.TestCase):
+    def test_an_inserted_item_renumbers_nothing(self):
+        old = snapread.parse(SNAPSHOT)
+        inserted = SNAPSHOT.replace('[0.1] Padding', '[0.2] Padding').replace(
+            '## messages', '[0.1] Raw / Store | NVAR store\n  offset=1000h base=1000h fixed=0 compressed=0 '
+                           'marking=0\n  header=0 body=1000h:0 tail=0\n## messages')
+        inserted = inserted.replace('| Revision: 2', '| Revision: 3')
+        removed, added, changed = snapread.item_diff(old, snapread.parse(inserted))
+        self.assertEqual(removed, [])
+        self.assertEqual([i['path'] for i in added], ['0.1'])
+        self.assertEqual([i['path'] for i in changed], ['0.0'])
+
+
+if __name__ == '__main__':
+    unittest.main()
