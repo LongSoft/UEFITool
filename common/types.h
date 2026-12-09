@@ -126,6 +126,9 @@ namespace Subtypes {
         Reserved1Region,
         Reserved2Region,
         PttRegion,
+        // Region 10 when it holds the OSSE, also known as IPSE, instead of the Innovation Engine, so it has no
+        // region number of its own
+        OsseRegion,
     };
 
     // AMD directory regions, after room for more Intel descriptor regions
