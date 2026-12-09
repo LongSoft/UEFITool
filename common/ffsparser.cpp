@@ -2441,7 +2441,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 
                     // Add unexpected alignment bytes to tree item info
                     UString info;
-                    for (UINT8 i = 0; i < numAlignmentBytes; i++) {
+                    for (UINT32 i = 0; i < numAlignmentBytes; i++) {
                         info += usprintf(i ? " %02X" : "%02X", (UINT8)alignmentBytes.at(i));
                     }
                     model->addInfo(fileIndex, UString("\nAlignment bytes: ") + info);
@@ -3011,7 +3011,7 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
 
                     // Add unexpected alignment bytes to tree item info
                     UString info;
-                    for (UINT8 i = 0; i < numAlignmentBytes; i++) {
+                    for (UINT32 i = 0; i < numAlignmentBytes; i++) {
                         info += usprintf(i ? " %02X" : "%02X", (UINT8)alignmentBytes.at(i));
                     }
                     model->addInfo(sectionIndex, UString("\nAlignment bytes: ") + info);
