@@ -1833,6 +1833,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
     if (dataSize < sizeof(UINT32))
         return U_STORES_NOT_FOUND;
 
+    const ByteReader reader(data);
     UINT32 offset = localOffset;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         const UINT32* currentPos = (const UINT32*)(data.constData() + offset);
@@ -1865,46 +1866,43 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             if (offset < localOffset + EFI_FV_SIGNATURE_OFFSET)
                 continue;
 
-            // Prevent OOB access
-            if (restSize + EFI_FV_SIGNATURE_OFFSET < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
+            // The smallest volume header holds one block map entry and the zero entry that ends the map
+            const UINT32 volumeOffset = offset - EFI_FV_SIGNATURE_OFFSET;
+            EFI_FIRMWARE_VOLUME_HEADER volumeHeader;
+            if (dataSize - volumeOffset < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
+                || !reader.read(volumeOffset, volumeHeader)) {
                 continue;
             }
-            const EFI_FIRMWARE_VOLUME_HEADER* volumeHeader = (const EFI_FIRMWARE_VOLUME_HEADER*)(data.constData() + offset - EFI_FV_SIGNATURE_OFFSET);
-            restSize -= sizeof(EFI_FIRMWARE_VOLUME_HEADER);
-            if (volumeHeader->FvLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY) || volumeHeader->FvLength >= 0xFFFFFFFFUL) {
+            if (volumeHeader.FvLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
+                || volumeHeader.FvLength >= 0xFFFFFFFFUL) {
                 continue;
             }
-            if (volumeHeader->Revision != 1 && volumeHeader->Revision != 2) {
+            if (volumeHeader.Revision != 1 && volumeHeader.Revision != 2) {
                 continue;
             }
 
-            // Calculate alternative volume size using its BlockMap
+            // Calculate alternative volume size using its BlockMap, which must end before the data does
             nextItemAlternativeSize = 0;
-
-            // Prevent OOB access
-            if (restSize + EFI_FV_SIGNATURE_OFFSET < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
-                continue;
-            }
-            const EFI_FV_BLOCK_MAP_ENTRY* entry = (const EFI_FV_BLOCK_MAP_ENTRY*)(data.constData() + offset - EFI_FV_SIGNATURE_OFFSET + sizeof(EFI_FIRMWARE_VOLUME_HEADER));
-            restSize -= sizeof(EFI_FV_BLOCK_MAP_ENTRY);
-            while (entry->NumBlocks != 0 && entry->Length != 0) {
-                // Check if we are past the end of the volume
-                if (restSize + EFI_FV_SIGNATURE_OFFSET < sizeof(EFI_FV_BLOCK_MAP_ENTRY)) {
-                    // This volume is broken, but we can't use continue here because we need to continue the outer loop
-                    goto continue_searching;
+            UINT64 entryOffset = (UINT64)volumeOffset + sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+            EFI_FV_BLOCK_MAP_ENTRY entry;
+            bool blockMapEnds = false;
+            while (reader.read(entryOffset, entry)) {
+                if (entry.NumBlocks == 0 || entry.Length == 0) {
+                    blockMapEnds = true;
+                    break;
                 }
-
-                nextItemAlternativeSize += entry->NumBlocks * entry->Length;
-                restSize -= sizeof(EFI_FV_BLOCK_MAP_ENTRY);
-                entry += 1;
+                nextItemAlternativeSize += entry.NumBlocks * entry.Length;
+                entryOffset += sizeof(EFI_FV_BLOCK_MAP_ENTRY);
+            }
+            if (!blockMapEnds) {
+                continue;
             }
 
             // All checks passed, volume found
             nextItemType = Types::Volume;
-            nextItemSize = (UINT32)volumeHeader->FvLength;
-            nextItemOffset = offset - EFI_FV_SIGNATURE_OFFSET;
+            nextItemSize = (UINT32)volumeHeader.FvLength;
+            nextItemOffset = volumeOffset;
             break;
-continue_searching: {}
         }
         else if (readUnaligned(currentPos) == BPDT_GREEN_SIGNATURE
                  || readUnaligned(currentPos) == BPDT_YELLOW_SIGNATURE) {
