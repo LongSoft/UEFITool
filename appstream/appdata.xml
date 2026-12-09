@@ -13,7 +13,42 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="A77" date="2026-12-06" />
     <release version="A76" date="2026-10-24" />
+    <release version="A75" date="2026-07-10" />
+    <release version="A74" date="2026-04-16" />
+    <release version="A73" date="2026-01-26" />
+    <release version="A72" date="2025-06-16" />
+    <release version="A71" date="2025-04-28" />
+    <release version="A70" date="2025-03-13" />
+    <release version="A69" date="2025-02-21" />
+    <release version="A68" date="2023-11-04" />
+    <release version="A67" date="2023-06-20" />
+    <release version="A66" date="2023-04-24" />
+    <release version="A65" date="2023-02-25" />
+    <release version="A64" date="2023-02-13" />
+    <release version="A63" date="2023-01-29" />
+    <release version="A62" date="2022-10-03" />
+    <release version="A61" date="2022-09-10" />
+    <release version="A60" date="2022-08-27" />
+    <release version="A59" date="2021-10-14" />
+    <release version="A58" date="2020-11-07" />
+    <release version="A57" date="2020-03-24" />
+    <release version="A56" date="2019-12-29" />
+    <release version="A55" date="2019-02-10" />
+    <release version="A54" date="2019-01-07" />
+    <release version="A53" date="2018-11-17" />
+    <release version="A52" date="2018-10-10" />
+    <release version="A51" date="2018-06-13" />
+    <release version="A50" date="2018-05-08" />
+    <release version="A49" date="2018-05-04" />
+    <release version="A47" date="2018-02-25" />
+    <release version="A46" date="2018-02-15" />
+    <release version="A45" date="2017-12-11" />
+    <release version="A44" date="2017-11-06" />
+    <release version="A43" date="2017-10-12" />
+    <release version="A40" date="2017-03-09" />
+    <release version="A32" date="2016-07-18" />
   </releases>
   <url type="homepage">https://github.com/LongSoft/UEFITool</url>
   <developer_name>LongSoft</developer_name>
