@@ -1028,7 +1028,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
 
             // Add tree item
             UModelIndex paddingIndex = addPadding(model, headerSize + itemOffset, padding, index);
-            msg(usprintf("%s: one of objects inside overlaps the end of data", __FUNCTION__), paddingIndex);
+            msg(usprintf("%s: ", __FUNCTION__)
+                    + itemTypeToUString(itemType)
+                    + usprintf(" at offset %Xh with size %Xh overlaps the end of data, only %Xh bytes are left",
+                               headerSize + itemOffset, itemSize, (UINT32)data.size() - itemOffset),
+                paddingIndex);
 
             // Update variables
             prevItemOffset = itemOffset;
