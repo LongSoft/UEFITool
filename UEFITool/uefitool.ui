@@ -329,7 +329,7 @@
     </widget>
     <widget class="QMenu" name="menuHashBodyActions">
      <property name="title">
-      <string>Hash &amp;body</string>
+      <string>Hash bo&amp;dy</string>
      </property>
      <addaction name="actionBodyHashCrc32"/>
      <addaction name="separator"/>
@@ -343,7 +343,7 @@
     </widget>
     <widget class="QMenu" name="menuHashUncompressedActions">
      <property name="title">
-      <string>Hash &amp;uncompressed</string>
+      <string>Hash u&amp;ncompressed</string>
      </property>
      <addaction name="actionUncompressedHashCrc32"/>
      <addaction name="separator"/>
@@ -938,7 +938,7 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>Export disc&amp;overed GUIDs...</string>
+    <string>&amp;Export discovered GUIDs...</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+Alt+O</string>
