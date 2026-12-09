@@ -190,7 +190,7 @@ private:
     USTATUS parseBpdtRegion(const UByteArray & region, const UINT32 localOffset, const UINT32 sbpdtOffsetFixup, const UModelIndex & parent, UModelIndex & index, UString & meVersion);
     USTATUS parseCpdRegion(const UByteArray & region, const UINT32 localOffset, const UModelIndex & parent, UModelIndex & index);
     USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
-    USTATUS parseSignedPackageInfoData(const UModelIndex & index);
+    USTATUS parseCpdExtensionEntries(const UModelIndex & index, const UINT32 type, const bool inMetadata);
 
     bool nestedTooDeep(const UModelIndex & index);
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);

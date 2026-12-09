@@ -87,7 +87,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::CpdEntry:                   return UString("CPD entry");
         case Types::CpdPartition:               return UString("CPD partition");
         case Types::CpdExtension:               return UString("CPD extension");
-        case Types::CpdSpiEntry:                return UString("CPD SPI entry");
+        case Types::CpdExtensionEntry:          return UString("CPD extension entry");
         case Types::StartupApDataEntry:         return UString("Startup AP data");
         case Types::DirectoryTable:             return UString("Table");
         case Types::DirectoryTableEntry:        return UString("Table entry");
