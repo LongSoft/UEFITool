@@ -495,12 +495,14 @@ def descriptor(regions, v2=False, vscc=(), version=0xFFFFFFFF):
     """A descriptor with the given {region number: (base, limit)} in 4 KB blocks, and other regions unused."""
     d = bytearray(b'\xff' * 0x1000)
     d[0x10:0x14] = struct.pack('<I', 0x0FF0A55A)
-    # Component section at 30h, region section at 40h, master section at 80h
-    struct.pack_into('<IIII', d, 0x14, 0x00040003, 0x00000008, 0, version)
+    # Component section at 30h, region section at 40h, master section at 80h, or at 60h in v1 as in real legacy
+    # descriptors, whose region table has room for 8 entries
+    masters = 0x80 if v2 else 0x60
+    struct.pack_into('<IIII', d, 0x14, 0x00040003, masters >> 4, 0, version)
     struct.pack_into('<I', d, 0x30, 0x00020000 if v2 else 0)      # ReadClockFrequency is 0 only in v1
     for k in range(16):
         struct.pack_into('<HH', d, 0x40 + 4 * k, *regions.get(k, (0x7FFF, 0)))
-    struct.pack_into('<IIII', d, 0x80, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF)
+    struct.pack_into('<IIII', d, masters, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF)
     struct.pack_into('<BBH', d, 0xEFC, 0xE0 if vscc else 0, 2 * len(vscc), 0)
     for k, (vendor, dev0, dev1) in enumerate(vscc):
         struct.pack_into('<BBBBI', d, 0xE00 + 8 * k, vendor, dev0, dev1, 0, 0x20052005)

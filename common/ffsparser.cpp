@@ -444,10 +444,13 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         return U_INVALID_FLASH_DESCRIPTOR;
     }
 
-    UINT8 descriptorVersion = 2;
-    // Check descriptor version by getting hardcoded value of zero in FlashParameters.ReadClockFrequency
-    if (componentSection.FlashParameters.ReadClockFrequency == 0)
-        descriptorVersion = 1;
+    // Legacy descriptors hardcode a read clock of zero, and put masters 20h after the regions, room for 8 entries.
+    // Alder Lake and later zero the read clock too, but their masters leave room for 16 region entries
+    UINT8 descriptorVersion = 1;
+    if (componentSection.FlashParameters.ReadClockFrequency != 0
+        || (descriptorMap.MasterBase > descriptorMap.RegionBase
+            && (UINT32)(descriptorMap.MasterBase - descriptorMap.RegionBase) * 0x10 >= 16 * sizeof(UINT32)))
+        descriptorVersion = 2;
 
     // Regions
     std::vector<REGION_INFO> regions;
