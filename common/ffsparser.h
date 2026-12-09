@@ -155,6 +155,7 @@ private:
     UModelIndex lastVtf;
     UINT32 imageBase;
     UINT64 addressDiff;
+    UINT32 fitPointer;
     UINT64 pspMaxOffset;
     UINT32 pspRomSize;
     UINT32 pspSlotBase;
@@ -283,6 +284,7 @@ private:
     USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
 
     USTATUS parseResetVectorData();
+    bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;
 
     UModelIndex imageIndex(const UModelIndex & index) const
         { return model->type(index) == Types::Image ? index : model->findParentOfType(index, Types::Image); }

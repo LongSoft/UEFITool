@@ -135,6 +135,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     openedImage = buffer;
     imageBase = 0;
     addressDiff = 0x100000000ULL;
+    fitPointer = 0;
     indexesAddressDiffs.clear();
     pspFilesList.clear();
     protectedRegionsBase = 0;
@@ -4008,6 +4009,24 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     const UINT32 vtfSize = model->fullSize(lastVtf);
     addressDiff = 0xFFFFFFFFULL - model->base(lastVtf) - vtfSize + 1;
 
+    // The FIT pointer sits right below 4 GB, at the end of the last VTF in most images. Some images keep reset
+    // code of their own after the last volume, and there the end of the image is the top of the address space
+    const UByteArray vtfBody = model->body(lastVtf);
+    if (vtfBody.size() >= INTEL_FIT_POINTER_OFFSET)
+        fitPointer = readUnaligned((const UINT32*)(vtfBody.constData() + vtfBody.size()
+                                                   - INTEL_FIT_POINTER_OFFSET));
+    if (!fitSignatureAt(fitPointer, addressDiff) && openedImage.size() >= INTEL_FIT_POINTER_OFFSET) {
+        const UINT64 imageEndDiff = 0x100000000ULL - (UINT64)openedImage.size();
+        const UINT32 imageEndPointer = readUnaligned((const UINT32*)(openedImage.constData() + openedImage.size()
+                                                                     - INTEL_FIT_POINTER_OFFSET));
+        if (imageEndDiff != addressDiff && fitSignatureAt(imageEndPointer, imageEndDiff)) {
+            msg(usprintf("%s: the FIT pointer of the last VTF leads nowhere, but the one at the end of the image "
+                         "does, so the image ends at 4 GB", __FUNCTION__), index);
+            addressDiff = imageEndDiff;
+            fitPointer = imageEndPointer;
+        }
+    }
+
     // Parse reset vector data
     parseResetVectorData();
 
@@ -4021,6 +4040,16 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     checkTeImageBase(index);
 
     return U_SUCCESS;
+}
+
+bool FfsParser::fitSignatureAt(const UINT32 address, const UINT64 diff) const
+{
+    if (address < diff)
+        return false;
+    const UINT64 offset = address - diff;
+    const UINT64 signature = INTEL_FIT_SIGNATURE;
+    return offset + sizeof(signature) <= (UINT64)openedImage.size()
+        && memcmp(openedImage.constData() + offset, &signature, sizeof(signature)) == 0;
 }
 
 USTATUS FfsParser::parseResetVectorData()
