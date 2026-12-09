@@ -3,6 +3,9 @@ QT += core gui widgets
 TARGET = UEFITool
 TEMPLATE = app
 
+# Built in the repository root, a binary without an extension would take the name of the UEFITool folder there
+!win32:!app_bundle:equals(OUT_PWD, $$clean_path($$PWD/..)): DESTDIR = $$OUT_PWD/bin
+
 CONFIG += c++11
 
 DEFINES += "U_ENABLE_FIT_PARSING_SUPPORT"
