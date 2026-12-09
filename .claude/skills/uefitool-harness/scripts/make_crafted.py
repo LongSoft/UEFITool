@@ -354,6 +354,14 @@ def guided_sections():
     return volume([ffs_file('11111111-0000-0000-0000-000000000003', 0x02, secs)])
 
 
+def guided_section_certificate_wraps():
+    """A signed GUIDed section whose certificate length takes the data offset past 64 KB. The offset was summed
+    in 16 bits, wrapped to 8, and the section data started inside its header."""
+    cert = struct.pack('<IHH', 0x10000 - 24 + 8, 0x200, 0x0002)
+    secs = sections(guided('0F9D89E8-9259-4F76-A5AF-0C89E34023DF', 0x01, cert, raw_section(b'data'), 24))
+    return volume([ffs_file('11111111-0000-0000-0000-000000000008', 0x02, secs)])
+
+
 def ffs3_extended_section_headers():
     """An FFSv3 volume with GUIDed, freeform, version, Phoenix and Insyde postcode, compressed and raw
     sections, each with the extended section header."""
@@ -612,6 +620,7 @@ def main():
         'crafted-depex-expressions.bin': depex_expressions(),
         'crafted-pe-header-offset-wraps.bin': pe_header_offset_wraps(),
         'crafted-guided-sections.bin': guided_sections(),
+        'crafted-guided-section-certificate-wraps.bin': guided_section_certificate_wraps(),
         'crafted-ffs3-extended-section-headers.bin': ffs3_extended_section_headers(),
         'crafted-nvar-extended-headers.bin': nvar_extended_headers(),
         'crafted-nvram-nss-and-fdc-vss2.bin': nvram_nss_and_fdc_vss2(),
