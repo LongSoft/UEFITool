@@ -60,8 +60,9 @@ typedef struct FLASH_DESCRIPTOR_MAP_ {
     UINT32 : 5;
     // FLMAP 1
     UINT32 MasterBase : 8;
-    UINT32 NumberOfMasters : 2;         // Zero-based number of flash masters
-    UINT32 : 6;
+    // Zero-based number of flash masters, three bits wide
+    UINT32 NumberOfMasters : 3;
+    UINT32 : 5;
     UINT32 PchStrapsBase : 8;
     UINT32 NumberOfPchStraps : 8;       // One-based number of UINT32s to read as PCH straps, min=0, max=255 (1 Kb)
     // FLMAP 2
