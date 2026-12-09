@@ -198,13 +198,13 @@ FFS3_GUID = guid_bytes('5473C07A-3DCB-4DCA-BD6F-1E9689E7349A')
 OTHER_GUID = '22222222-0000-0000-0000-000000000001'
 
 
-def ffs_file(name, ftype, body):
+def ffs_file(name, ftype, body, state=0xF8):
     """An FFS file with a valid header checksum, no data checksum, and its state for erase polarity 1."""
     size = 24 + len(body)
     hdr = bytearray(guid_bytes(name) + b'\0\0' + bytes([ftype, 0]) + size.to_bytes(3, 'little') + b'\0')
     hdr[16] = (-sum(hdr)) & 0xFF
     hdr[17] = 0xAA
-    hdr[23] = 0xF8
+    hdr[23] = state
     return bytes(hdr) + body
 
 
@@ -229,17 +229,31 @@ def raw_section(tag):
     return section(0x19, tag)
 
 
-def volume(files, size=0x2000, fs_guid=None):
-    """An FFSv2 volume, or a volume of the given file system GUID, holding files aligned to 8 bytes."""
+def volume(files, size=0x2000, fs_guid=None, empty=0xFF):
+    """An FFSv2 volume, or a volume of the given file system GUID, holding files aligned to 8 bytes. The empty
+    byte sets the erase polarity and fills the alignment and the free space."""
     h = bytearray(volume_header(size, checksum=True))
-    if fs_guid:
-        h[0x10:0x20] = fs_guid
+    if fs_guid or empty != 0xFF:
+        if fs_guid:
+            h[0x10:0x20] = fs_guid
+        if empty != 0xFF:
+            struct.pack_into('<I', h, 0x2C, 0x0004F6FF)
         struct.pack_into('<H', h, 0x32, 0)
         struct.pack_into('<H', h, 0x32, (-sum(struct.unpack('<36H', h))) & 0xFFFF)
-    body = b''.join(f + b'\xff' * (-len(f) % 8) for f in files)
+    fill = bytes([empty])
+    body = b''.join(f + fill * (-len(f) % 8) for f in files)
     v = bytes(h) + body
     assert len(v) <= size
-    return v + b'\xff' * (size - len(v))
+    return v + fill * (size - len(v))
+
+
+def pad_files_erase_polarity_0():
+    """Pad files of 00h in a volume of erase polarity 0, one with data after its free space. Pad files took FFh
+    as their empty byte whatever their volume's polarity, so their 00h read as data."""
+    pad = ffs_file(OTHER_GUID, 0xF0, b'\0' * 0x40, state=0x07)
+    pad_with_data = ffs_file('22222222-0000-0000-0000-000000000002', 0xF0, b'\0' * 0x20 + b'DATA' * 4, state=0x07)
+    raw = ffs_file('22222222-0000-0000-0000-000000000003', 0x01, b'raw file', state=0x07)
+    return volume([pad, pad_with_data, raw], empty=0x00)
 
 
 def lzma_alone(data):
@@ -605,6 +619,7 @@ def main():
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km(),
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests(),
         'crafted-insyde-range-hash-mismatch.bin': insyde_range_hash_mismatch(corpus),
+        'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0(),
     }
     images.update(capsules())
     for name, data in images.items():
