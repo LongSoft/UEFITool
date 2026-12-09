@@ -361,7 +361,7 @@ jobs:
         run: cmake -E make_directory ${{runner.workspace}}/build
       - name: Configure everything
         working-directory: ${{runner.workspace}}/build
-        run: CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake ../UEFITool/fuzzing
+        run: CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake -DUEFITOOL_TESTS_FUZZ=ON -DUEFITOOL_TESTS_SANITIZE=ON ../UEFITool/tests
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash
@@ -373,7 +373,7 @@ jobs:
         shell: bash
         run: |
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-          zip -qryj ../dist/ffsparser_fuzzer_NE_${UEFITOOL_VER}_x64_linux.zip ./ffsparser_fuzzer
+          zip -qryj ../dist/uefitool_fuzzers_NE_${UEFITOOL_VER}_x64_linux.zip ./uefitool_*_fuzzer
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
