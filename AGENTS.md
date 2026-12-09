@@ -89,4 +89,4 @@ Commits:
 - an imperative title, then a prose body explaining the failure, the input that shows it, and the new
   behavior;
 - no AI attribution lines;
-- commit only when asked, and never push.
+- commit only when asked, and push or open pull requests only when asked.
