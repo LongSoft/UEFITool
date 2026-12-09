@@ -36,6 +36,13 @@ have one path per line. The corpus layout is in `references/corpus.md`.
 - **LVFS:** public firmware cabinets are at `https://fwupd.org/downloads/<hash>-<name>.cab`. Links to older
   mirrors (rhcloud, bare IP addresses) map to the same path there; many cabinets are withdrawn and gone.
 - **Vendor update packages,** unpacked with the tools above.
+- **Forums** about BIOS modding and Intel ME firmware: their threads are full of
+  dumps, regions and packages that are rare elsewhere.
+  - **Reading a topic:** read it as JSON, `/t/<id>.json?page=N`, which gives 20 posts per page.
+  - **Attachments:** they are relative `/uploads/short-url/<key>.<ext>` links inside the post HTML. They
+    download without a login.
+  - **Other links:** links to pixeldrain, Mega or cloud drives are often dead.
+  - **Read only:** never post or log in.
 - **A format only crafted images reach:** `harness.py coverage --only-in crafted` (the `uefitool-harness`
   skill) lists the parser code no real image reaches; look for images of those formats.
 
