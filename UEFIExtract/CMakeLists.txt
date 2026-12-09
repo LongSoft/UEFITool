@@ -98,6 +98,11 @@ ADD_DEFINITIONS(
 
 ADD_EXECUTABLE(UEFIExtract ${PROJECT_SOURCES} uefiextract.manifest)
 
+# The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
+IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+ TARGET_COMPILE_OPTIONS(UEFIExtract PRIVATE -Wall -Wextra)
+ENDIF()
+
 IF(UNIX)
  SET_TARGET_PROPERTIES(UEFIExtract PROPERTIES OUTPUT_NAME uefiextract)
 ENDIF()

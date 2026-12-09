@@ -21,7 +21,7 @@ Needed for some tasks:
   `common/generated/` from `common/ksy/` with `python3 kaitai_regenerate.py`.
 - **Qt 5 builds:** a Qt 5 qmake, to check that the GUI still builds the way the Windows release is built.
   The scripts take `UEFITOOL_QMAKE5`, `qmake-qt5` or `qmake` from PATH.
-- **Meson,** for the second build of the command-line tools, which turns on more warnings.
+- **Meson,** for the second build of the command-line tools.
 - **codespell,** for spelling in comments and texts.
 - **Fuzzing:** a Clang with libFuzzer, such as LLVM's own; Apple's Clang has none. Set `CC` and `CXX` to it.
 - **Collecting firmware samples:** the GitHub CLI (`gh`), innoextract, 7-Zip (`7zz`), unar, and

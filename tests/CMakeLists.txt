@@ -110,6 +110,10 @@ ELSE()
 ENDIF()
 
 ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES})
+# The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
+IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -Wall -Wextra)
+ENDIF()
 # Apple clang checks the bounds annotations of the decompressors, digests and crypto, which read image data with
 # raw pointers, and traps on a violation. Other compilers don't have the flag, and it is C only.
 INCLUDE(CheckCCompilerFlag)
