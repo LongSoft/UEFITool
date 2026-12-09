@@ -19,7 +19,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Format parsers:** `meparser.cpp`, `nvramparser.cpp` (NVAR, VSS, EVSA, FTW, Phoenix, Insyde, Apple stores)
   and `fitparser.cpp` (FIT, Boot Guard).
 - **Kaitai:** `common/ksy/*.ksy` are the sources of the Kaitai parsers in `common/generated/`. Regenerate
-  with `./kaitai_regenerate.sh` and never edit generated files by hand.
+  with `python3 kaitai_regenerate.py` and never edit generated files by hand.
 - **Tree:** `treemodel.*` and `treeitem.*`.
   - An item's header, body and tail never change after it is created; there are deliberately no methods to
     update them.

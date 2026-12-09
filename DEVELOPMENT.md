@@ -18,7 +18,7 @@ Needed for some tasks:
   against clang-format 23; other major versions break some lines differently. `UEFITOOL_CLANG_FORMAT` names
   the binary when it isn't on PATH.
 - **Kaitai parsers:** the Kaitai Struct compiler (`kaitai-struct-compiler`), to regenerate
-  `common/generated/` from `common/ksy/` with `./kaitai_regenerate.sh` on Linux or macOS.
+  `common/generated/` from `common/ksy/` with `python3 kaitai_regenerate.py`.
 - **Qt 5 builds:** a Qt 5 qmake, to check that the GUI still builds the way the Windows release is built.
   The scripts take `UEFITOOL_QMAKE5`, `qmake-qt5` or `qmake` from PATH.
 - **Meson,** for the second build of the command-line tools, which turns on more warnings.

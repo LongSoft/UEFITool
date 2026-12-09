@@ -217,8 +217,8 @@ meaningless.
   - Nullability completeness warnings fire only in headers. Check new annotations with `clang -fbounds-safety
     -Wall -Wextra -Wnullability-completeness -Wnullable-to-nonnull-conversion` on each checked C file, and
     compile the headers once as C++11.
-- **Kaitai:** edit `common/ksy/*.ksy`, then run `./kaitai_regenerate.sh` from the repo root. Check that only the
-  generated files you meant changed: the script regenerates all of them and post-processes them with sed.
+- **Kaitai:** edit `common/ksy/*.ksy`, then run `python3 kaitai_regenerate.py`. Check that only the generated
+  files you meant changed: the script regenerates all of them and applies the fixes its `FIXES` list holds.
   - A long `.ksy` expression can be split over lines inside single quotes. Confirm the generated C++ is
     byte-identical to the one-line version.
   - `_io.pos` counts from the start of the stream the item was parsed from, not from the structure (the FIT
