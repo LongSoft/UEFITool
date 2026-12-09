@@ -7462,7 +7462,7 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray& amdImage, const UINT32
     const Subtypes::DirectorySubtypes type = Subtypes::ComboDirectory;
 
     const ByteReader reader(amdImage);
-    for (int i = 0; i < numEntries; i++) {
+    for (UINT32 i = 0; i < numEntries; i++) {
         USTATUS result = U_ELEMENTS_NOT_FOUND;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_PSP_COMBO_ENTRY);
         AMD_PSP_COMBO_ENTRY e;
@@ -7519,7 +7519,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
     const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::BIOSDirectory;
 
-    for (int i = 0; i < numEntries; i++) {
+    for (UINT32 i = 0; i < numEntries; i++) {
         USTATUS result;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_BIOS_DIRECTORY_ENTRY);
         AMD_BIOS_DIRECTORY_ENTRY e;
@@ -7549,9 +7549,9 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
                 + (e.SubProgram ? usprintf(", SubProgram %Xh", e.SubProgram) : "")
                 + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
             childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                usprintf("%d - ", i + 1), entryText, entryInfo,
-                UByteArray(), amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(),
-                Fixed, parent);
+                                        usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
+                                        amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(),
+                                        Fixed, parent);
         }
         const UModelIndex entryIndex = childIndex;
 
@@ -7592,7 +7592,6 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray& amdImage, const UINT32 
         if (!nameTail.isEmpty())
             if (!probe)
                 model->setName(entryIndex, model->name(entryIndex) + nameTail);
-
     }
 
     return U_SUCCESS;
@@ -7609,7 +7608,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
     const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::PSPDirectory;
 
-    for (int i = 0; i < numEntries; i++) {
+    for (UINT32 i = 0; i < numEntries; i++) {
         USTATUS result;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_PSP_DIRECTORY_ENTRY);
         AMD_PSP_DIRECTORY_ENTRY e;
@@ -7633,9 +7632,9 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray& amdImage, const UINT32 o
                 + (e.SubProgram ? usprintf(", SubProgram %Xh", e.SubProgram) : "")
                 + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
             childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                usprintf("%d - ", i + 1), entryText, entryInfo,
-                UByteArray(), amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(),
-                Fixed, parent);
+                                        usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
+                                        amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(),
+                                        Fixed, parent);
         }
         const UModelIndex entryIndex = childIndex;
 
