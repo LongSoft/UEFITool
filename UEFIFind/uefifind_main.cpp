@@ -28,13 +28,18 @@ static int fail(const USTATUS status, const UString & message)
     return (int)status;
 }
 
+// clang-format off
 void print_usage()
 {
     std::cout << "UEFIFind " PROGRAM_VERSION << std::endl <<
         "Usage: UEFIFind {-h | --help | -v | -version}" << std::endl <<
-        "       UEFIFind imagefile {header | body | all} {list | count} pattern" << std::endl <<
+        "       UEFIFind imagefile {header | body | all} {list | count | sections} pattern" << std::endl <<
+        "         sections lists each file GUID with the type of the section the pattern is in, FF if none," <<
+        std::endl <<
+        "         as UEFIExtract -t takes it." << std::endl <<
         "       UEFIFind imagefile file patternsfile" << std::endl;
 }
+// clang-format on
 
 int main(int argc, char *argv[])
 {
@@ -74,12 +79,12 @@ int main(int argc, char *argv[])
             return fail(U_INVALID_PARAMETER, usprintf("unknown search mode \"%s\"", modeArg.toLocal8Bit()));
 
         // Get result type
-        bool count;
-        if (subModeArg == UString("list"))
-            count = false;
-        else if (subModeArg == UString("count"))
+        bool count = false, sections = false;
+        if (subModeArg == UString("count"))
             count = true;
-        else
+        else if (subModeArg == UString("sections"))
+            sections = true;
+        else if (subModeArg != UString("list"))
             return fail(U_INVALID_PARAMETER, usprintf("unknown result type \"%s\"", subModeArg.toLocal8Bit()));
 
         // Parse input file
@@ -91,7 +96,7 @@ int main(int argc, char *argv[])
 
         // Go find the supplied pattern
         UString found;
-        result = w.find(mode, count, patternArg, found);
+        result = w.find(mode, count, patternArg, found, sections);
         if (result)
             return fail(result,
                         usprintf("cannot search for \"%s\": %s", patternArg.toLocal8Bit(),
@@ -163,19 +168,19 @@ int main(int argc, char *argv[])
             }
 
             // Get result type
-            bool count;
-            if (list.at(1) == UString("list"))
-                count = false;
-            else if (list.at(1) == UString("count"))
+            bool count = false, sections = false;
+            if (list.at(1) == UString("count"))
                 count = true;
-            else {
+            else if (list.at(1) == UString("sections"))
+                sections = true;
+            else if (list.at(1) != UString("list")) {
                 std::cout << line << std::endl << "skipped, invalid result type" << std::endl << std::endl;
                 continue;
             }
 
             // Go find the supplied pattern
             UString found;
-            result = w.find(mode, count, list.at(2), found);
+            result = w.find(mode, count, list.at(2), found, sections);
             if (result) {
                 std::cout
                     << line

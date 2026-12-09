@@ -44,7 +44,8 @@ USTATUS UEFIFind::init(const UString & path)
     return U_SUCCESS;
 }
 
-USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hexPattern, const UINT8 mode, std::set<std::pair<UModelIndex, UModelIndex> > & files)
+USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hexPattern, const UINT8 mode,
+                                    std::set<std::pair<UModelIndex, UModelIndex>> & files, const bool sections)
 {
     if (!index.isValid())
         return U_SUCCESS;
@@ -67,7 +68,7 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
 
     bool hasChildren = (model->rowCount(index) > 0);
     for (int i = 0; i < model->rowCount(index); i++) {
-        findFileRecursive(index.model()->index(i, index.column(), index), hexPattern, mode, files);
+        findFileRecursive(index.model()->index(i, index.column(), index), hexPattern, mode, files, sections);
     }
 
     // TODO: handle a case where an item has both compressed and uncompressed bodies
@@ -96,7 +97,18 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
         offset = -1;
     }
 
-    if (offset >= 0) {
+    // The sections result pairs a file with the innermost section the pattern is in, none for its header
+    if (offset >= 0 && sections) {
+        const UINT8 type = model->type(index);
+        UModelIndex section;
+        if (type == Types::Section)
+            section = index;
+        else if (type != Types::File)
+            section = model->findParentOfType(index, Types::Section);
+        const UModelIndex file = type == Types::File ? index : model->findParentOfType(index, Types::File);
+        files.insert(std::pair<UModelIndex, UModelIndex>(file, section));
+    }
+    else if (offset >= 0) {
         if (model->type(index) != Types::File) {
             UModelIndex parentFile = model->findParentOfType(index, Types::File);
             if (model->type(index) == Types::Section && model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID)
@@ -112,14 +124,15 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
     return U_SUCCESS;
 }
 
-USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result)
+USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result,
+                       const bool sections)
 {
     UModelIndex root = model->index(0, 0);
     std::set<std::pair<UModelIndex, UModelIndex> > files;
 
     result.clear();
 
-    USTATUS returned = findFileRecursive(root, hexPattern, mode, files);
+    USTATUS returned = findFileRecursive(root, hexPattern, mode, files, sections);
     if (returned)
         return returned;
 
@@ -136,8 +149,11 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
             data = model->header(indexes.first).left(16);
         result += guidToUString(*reinterpret_cast<const EFI_GUID*>(data.constData()));
 
+        // Section type as UEFIExtract -t takes it, where FF means none
+        if (sections)
+            result += usprintf(" %02X", indexes.second.isValid() ? model->subtype(indexes.second) : 0xFF);
         // Special case of freeform subtype GUID files
-        if (indexes.second.isValid() && model->subtype(indexes.second) == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
+        else if (indexes.second.isValid() && model->subtype(indexes.second) == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
             data = model->header(indexes.second);
             result += UString(" ") + (guidToUString(
                 *reinterpret_cast<const EFI_GUID*>(data.constData() + sizeof(EFI_COMMON_SECTION_HEADER))));
