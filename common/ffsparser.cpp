@@ -7522,9 +7522,6 @@ USTATUS FfsParser::parseAMDImage(const UByteArray& amdImage, const UINT32 localO
     return U_SUCCESS;
 }
 
-// Parses the bytes of an AMD image, bank, directory region or PSP file no item covers as raw areas,
-// so volumes, microcode and padding fill the gaps between PSP structures. A PSP file without children
-// is parsed only if a raw area item is found in it, so firmware binaries stay single items.
 // An AMD image, bank, directory region or PSP file, which PSP structures are placed into by range
 bool FfsParser::isAmdContainer(const UModelIndex& index) const
 {
@@ -7534,6 +7531,9 @@ bool FfsParser::isAmdContainer(const UModelIndex& index) const
         || type == Types::DirectoryRegion || type == Types::PspFile;
 }
 
+// Parses the bytes of an AMD image, bank, directory region or PSP file no item covers as raw areas,
+// so volumes, microcode and padding fill the gaps between PSP structures. A PSP file without children
+// is parsed only if a raw area item is found in it, so firmware binaries stay single items.
 USTATUS FfsParser::parseAmdRawAreas(const UModelIndex& index, const bool recursive)
 {
     if (!isAmdContainer(index))
