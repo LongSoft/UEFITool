@@ -4988,6 +4988,11 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                      ucodeHeader.Checksum, calculated), index);
     if (msgUnknownOrDamagedMicrocodeTail)
         msg(usprintf("%s: extended header of size %Xh (%u) found, but it's damaged or has unknown format", __FUNCTION__, (UINT32)tail.size(), (UINT32)tail.size()), index);
+    // The Intel SDM says the total size is always a multiple of 1024, while the checksum only needs a multiple
+    // of 4, so an update of another size is still shown, with this message
+    if (ucodeHeader.TotalSize % 1024 != 0)
+        msg(usprintf("%s: microcode total size %Xh (%u) should be a multiple of 1024 according to the Intel SDM",
+                     __FUNCTION__, ucodeHeader.TotalSize, ucodeHeader.TotalSize), index);
 
     // No need to parse the body further for now
     return U_SUCCESS;
