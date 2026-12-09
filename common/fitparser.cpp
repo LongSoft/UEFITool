@@ -23,6 +23,7 @@
 #include "digest/sm3.h"
 #include "crypto/rsa.h"
 #include "bytereader.h"
+#include "keydatabase.h"
 
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
@@ -471,7 +472,7 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         acmInfo += usprintf("ACM RSA Public Key:");
         acmInfo += hexBytes(header->rsa_public_key(), true);
         acmInfo += "\n";
-        addPublicKey("ACM", rsaPublicKeyPem(header->rsa_public_key(), exponent));
+        addPublicKey("ACM", rsaPublicKeyPem(header->rsa_public_key(), exponent), parent, acmInfo);
 
         // Add RsaSignature
         acmInfo += UString("ACM RSA Signature:");
@@ -570,7 +571,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += "\n";
         addPublicKey(
             "Key Manifest",
-            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()));
+            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
+            parent, kmInfo);
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
@@ -703,7 +705,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
             const intel_keym_v2_t::public_key_t* key = key_signature->public_key();
             const intel_keym_v2_t::signature_t* signature = key_signature->signature();
             addEccKeySignature("Key Manifest", key->qx(), key->qy(), key_signature->sig_scheme(),
-                               signature->hash_algorithm_id(), signature->r(), signature->s(), kmInfo,
+                               signature->hash_algorithm_id(), signature->r(), signature->s(), parent, kmInfo,
                                keyHashSha256, keyHashSha384, keyHashSm3);
             securityInfo += kmInfo + "\n";
             bgKeyManifestFound = true;
@@ -717,7 +719,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += "\n";
         addPublicKey(
             "Key Manifest",
-            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()));
+            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
+            parent, kmInfo);
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
@@ -776,8 +779,10 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
 }
 
 // Keeps the first key of each kind: images have one ACM and one manifest of each kind, while a crafted FIT can
-// point thousands of entries at them
-void FitParser::addPublicKey(const UString & kind, const UByteArray & pem)
+// point thousands of entries at them. Anyone can sign manifests with a leaked key, and Boot Guard then lets
+// any firmware boot
+void FitParser::addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index,
+                             UString & info)
 {
     if (pem.isEmpty())
         return;
@@ -786,6 +791,17 @@ void FitParser::addPublicKey(const UString & kind, const UByteArray & pem)
             return;
     }
     publicKeys.push_back(std::pair<UString, UByteArray>(kind, pem));
+
+    const UString leakedKey = leakedKeyLookup(pem);
+    if (!leakedKey.isEmpty()) {
+        info += kind + UString(" Public Key is leaked: ") + leakedKey + "\n";
+        msg(usprintf("%s: opened image uses a leaked Boot Guard ", __FUNCTION__)
+                + kind
+                + UString(" key (")
+                + leakedKey
+                + UString("), rendering its Boot Guard useless"),
+            index);
+    }
 }
 
 // Intel's ECC keys are the coordinates Qx and Qy, which the key hashes in the KM and in the fuses cover as stored,
@@ -793,12 +809,12 @@ void FitParser::addPublicKey(const UString & kind, const UByteArray & pem)
 // the check against, and a wrong guess at their layout would call valid images unbootable
 void FitParser::addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
                                    const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
-                                   const std::string & s, UString & info, UByteArray & keyHashSha256,
-                                   UByteArray & keyHashSha384, UByteArray & keyHashSm3)
+                                   const std::string & s, const UModelIndex & index, UString & info,
+                                   UByteArray & keyHashSha256, UByteArray & keyHashSha384, UByteArray & keyHashSm3)
 {
     info += manifest + UString(" Public Key Qx:") + hexBytes(qx, true) + "\n";
     info += manifest + UString(" Public Key Qy:") + hexBytes(qy, true) + "\n";
-    addPublicKey(manifest, eccPublicKeyPem(qx, qy, scheme == TCG_SIGNATURE_SCHEME_ID_SM2));
+    addPublicKey(manifest, eccPublicKeyPem(qx, qy, scheme == TCG_SIGNATURE_SCHEME_ID_SM2), index, info);
 
     const std::string key = qx + qy;
     UINT8 hash[SHA384_HASH_SIZE] = {};
@@ -1045,7 +1061,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += "\n";
                 addPublicKey("Boot Policy",
                              rsaPublicKeyPem(key_signature->public_key()->modulus(),
-                                             key_signature->public_key()->exponent()));
+                                             key_signature->public_key()->exponent()),
+                             parent, bpInfo);
 
                 // Calculate and add PubKey hashes
                 UINT8 hash[SHA384_HASH_SIZE];
@@ -1365,7 +1382,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             const intel_acbp_v2_t::public_key_t* key = key_signature->public_key();
             const intel_acbp_v2_t::signature_t* signature = key_signature->signature();
             addEccKeySignature("Boot Policy", key->qx(), key->qy(), key_signature->sig_scheme(),
-                               signature->hash_algorithm_id(), signature->r(), signature->s(), bpInfo,
+                               signature->hash_algorithm_id(), signature->r(), signature->s(), parent, bpInfo,
                                bgBpHashSha256, bgBpHashSha384, bgBpHashSm3);
             securityInfo += bpInfo + "\n";
             bgBootPolicyFound = true;
@@ -1379,7 +1396,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bpInfo += "\n";
         addPublicKey(
             "Boot Policy",
-            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()));
+            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
+            parent, bpInfo);
 
         // Calculate and add PubKey hashes
         UINT8 hash[SHA384_HASH_SIZE];

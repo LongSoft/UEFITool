@@ -11,6 +11,7 @@ SET(PROJECT_SOURCES
  ffsdumper.cpp
  uefidump.cpp
  ../common/guiddatabase.cpp
+ ../common/keydatabase.cpp
  ../common/types.cpp
  ../common/filesystem.cpp
  ../common/descriptor.cpp

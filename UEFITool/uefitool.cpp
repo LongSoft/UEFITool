@@ -142,8 +142,9 @@ markingEnabled(true)
     // Set current directory
     currentDir = ".";
 
-    // Load built-in GUID database
+    // Load built-in GUID and leaked key databases
     initGuidDatabase(":/guids.csv");
+    initKeyDatabase(":/leakedkeys.pem");
 
     // Initialize non-persistent data
     init();

@@ -34,6 +34,7 @@ bstrlib = static_library('bstrlib',
 uefitoolcommon = static_library('uefitoolcommon',
   sources: [
     'guiddatabase.cpp',
+    'keydatabase.cpp',
     'types.cpp',
     'descriptor.cpp',
     'filesystem.cpp',

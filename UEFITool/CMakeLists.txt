@@ -37,6 +37,7 @@ SET(PROJECT_SOURCES
  hexspinbox.cpp
  ../common/fitparser.cpp
  ../common/guiddatabase.cpp
+ ../common/keydatabase.cpp
  ../common/nvram.cpp
  ../common/nvramparser.cpp
  ../common/meparser.cpp

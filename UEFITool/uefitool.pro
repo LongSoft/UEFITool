@@ -23,6 +23,7 @@ HEADERS += uefitool.h \
  hexspinbox.h \
  ../common/fitparser.h \
  ../common/guiddatabase.h \
+ ../common/keydatabase.h \
  ../common/nvram.h \
  ../common/nvramparser.h \
  ../common/meparser.h \
@@ -108,6 +109,7 @@ SOURCES += uefitool_main.cpp \
  hexspinbox.cpp \
  ../common/fitparser.cpp \
  ../common/guiddatabase.cpp \
+ ../common/keydatabase.cpp \
  ../common/nvram.cpp \
  ../common/nvramparser.cpp \
  ../common/meparser.cpp \

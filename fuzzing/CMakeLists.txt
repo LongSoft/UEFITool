@@ -21,6 +21,7 @@ SET(PROJECT_SOURCES
  ../common/types.cpp
  ../common/descriptor.cpp
  ../common/guiddatabase.cpp
+ ../common/keydatabase.cpp
  ../common/ffs.cpp
  ../common/nvram.cpp
  ../common/nvramparser.cpp
