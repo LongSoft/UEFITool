@@ -44,6 +44,8 @@ class Curate(unittest.TestCase):
             leaf(self.root, 'downloads/projects/fwupd-12-dock.bin', IFD + b'1', 'fwupd-12-dock.bin', ['ifd']),
             leaf(self.root, 'downloads/projects/factory-0-laptop.cap', IFD + b'3', 'factory-0-laptop.cap',
                  ['ifd']),
+            leaf(self.root, 'downloads/projects/topics-121067-board-dump.bin', IFD + b'4',
+                 'topics-121067-board-dump.bin', ['ifd']),
             leaf(self.root, 'downloads/local/old/board.bin', b'\x55' * 0x2000, 'old/board.bin', ['bpdt?']),
             leaf(self.root, 'downloads/local/new/board.bin', IFD + b'2', 'new/board.bin', ['ifd']),
             leaf(self.root, 'downloads/463-crash.dat', b'\x01' * 0x2000, '463-crash.dat', []),
@@ -62,7 +64,8 @@ class Curate(unittest.TestCase):
             corpus = {c['name']: c for c in json.load(f)}
         # The copy, the text file and the local file with a weak hint only are left out
         self.assertEqual(sorted(corpus), ['005-BIOS.ROM', '463-crash.dat', 'L-new_board.bin',
-                                          'factory-0-laptop.cap', 'fwupd-12-dock.bin'])
+                                          'factory-0-laptop.cap', 'fwupd-12-dock.bin',
+                                          'topics-121067-board-dump.bin'])
         self.assertEqual(corpus['005-BIOS.ROM']['issue_title'], 'Parsing fails')
         self.assertEqual(corpus['005-BIOS.ROM']['class_'], 'firmware')
         self.assertEqual(corpus['463-crash.dat']['class_'], 'crash-regression')
@@ -71,6 +74,8 @@ class Curate(unittest.TestCase):
         # A download site has no issue list: issue 0 and no title
         self.assertEqual(corpus['factory-0-laptop.cap']['project'], 'Vendor BIOS downloads')
         self.assertIsNone(corpus['factory-0-laptop.cap'].get('project_issue_title'))
+        # Forum topic numbers run to six digits
+        self.assertEqual(corpus['topics-121067-board-dump.bin']['project_issue'], 121067)
         image = os.path.join(self.root, 'images', '005-BIOS.ROM')
         self.assertEqual(os.stat(image).st_ino,
                          os.stat(os.path.join(self.root, 'extracted/005-bios.zip/BIOS.ROM')).st_ino)

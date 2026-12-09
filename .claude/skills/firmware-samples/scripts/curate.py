@@ -70,7 +70,7 @@ for mpath in sorted(sys.argv[2:]):
         seen.add(e['sha256'])
         m = re.match(r'^(\d{1,4})-', e['origin'])  # issue numbers only; hash-prefixed names must not match
         issue = int(m.group(1)) if m else None
-        pm = re.match(r'^([a-z]+)-(\d{1,5})-', e['origin'])
+        pm = re.match(r'^([a-z]+)-(\d{1,6})-', e['origin'])  # some sources number topics with six digits
         project = pm.group(1) if pm and pm.group(1) in PROJECTS else None
         project_issue = int(pm.group(2)) if project else None
         if issue is None and not any(not h.endswith('?') for h in e['hints']):  # weak hints ('?') don't count
