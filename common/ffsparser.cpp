@@ -5509,13 +5509,22 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
     UByteArray body = region.mid(sizeof(BPDT_HEADER), ptBodySize);
 
     UString name = UString("BPDT partition table");
-    UString info = usprintf("Number of entries: %u\nVersion: %02Xh\nRedundancyFlag: %Xh\n"
-                            "IFWI version: %Xh\nFITC version: %u.%u.%u.%u",
-                            ptHeader.NumEntries,
-                            ptHeader.HeaderVersion,
-                            ptHeader.RedundancyFlag,
-                            ptHeader.IfwiVersion,
-                            ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild);
+    UString info =
+        usprintf("Number of entries: %u\nVersion: %02Xh\nRedundancyFlag: %Xh\nChecksum: %08Xh",
+                 ptHeader.NumEntries, ptHeader.HeaderVersion, ptHeader.RedundancyFlag, ptHeader.Checksum);
+    // Version 2 headers keep a CRC32 of the header after the signature and of the entries, with the checksum
+    // field zeroed. What version 1 headers keep there is not known, so only its value is shown
+    if (ptHeader.HeaderVersion == BPDT_HEADER_VERSION_2) {
+        const UINT32 coveredOffset = sizeof(ptHeader.Signature);
+        UByteArray covered = region.mid(coveredOffset, ptSize - coveredOffset);
+        memset(covered.data() + offsetof(BPDT_HEADER, Checksum) - coveredOffset, 0, sizeof(ptHeader.Checksum));
+        const UINT32 calculated =
+            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
+        info += (calculated == ptHeader.Checksum) ? UString(", valid")
+                                                  : usprintf(", invalid, should be %08Xh", calculated);
+    }
+    info += usprintf("\nIFWI version: %Xh\nFITC version: %u.%u.%u.%u", ptHeader.IfwiVersion, ptHeader.FitcMajor,
+                     ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild);
 
     // Add tree item
     index = model->addItem(localOffset, Types::BpdtStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, parent);
