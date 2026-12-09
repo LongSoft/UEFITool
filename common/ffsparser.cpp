@@ -558,10 +558,19 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Sort regions in ascending order
     std::sort(regions.begin(), regions.end());
 
+    // Region 0 is the descriptor region: 16 KB from Meteor Lake on, with the descriptor, its backup copy and spare
+    // space, and 64 KB on some server boards. Older descriptors leave the entry zero for 4 KB
+    UINT32 descriptorRegionSize = FLASH_DESCRIPTOR_SIZE;
+    const UINT32 descriptorEntrySize = calculateRegionSize(0, regionSection.DescriptorLimit);
+    if (regionSection.DescriptorBase == 0
+        && descriptorEntrySize > descriptorRegionSize
+        && descriptorEntrySize <= regions.front().offset)
+        descriptorRegionSize = descriptorEntrySize;
+
     // Check for intersections and paddings between regions
     REGION_INFO region;
     // Check intersection with the descriptor
-    if (regions.front().offset < FLASH_DESCRIPTOR_SIZE) {
+    if (regions.front().offset < descriptorRegionSize) {
         msg(usprintf("%s: ", __FUNCTION__)
             + itemSubtypeToUString(Types::Region, regions.front().type)
             + UString(" region has intersection with flash descriptor"),
@@ -569,9 +578,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     // Check for padding between descriptor and the first region
-    else if (regions.front().offset > FLASH_DESCRIPTOR_SIZE) {
-        region.offset = FLASH_DESCRIPTOR_SIZE;
-        region.length = regions.front().offset - FLASH_DESCRIPTOR_SIZE;
+    else if (regions.front().offset > descriptorRegionSize) {
+        region.offset = descriptorRegionSize;
+        region.length = regions.front().offset - descriptorRegionSize;
         region.data = intelImage.mid(region.offset, region.length);
         region.type = getPaddingType(region.data);
         regions.insert(regions.begin(), region);
@@ -627,7 +636,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
     // Descriptor
     // Get descriptor info
-    UByteArray body = intelImage.left(FLASH_DESCRIPTOR_SIZE);
+    UByteArray body = intelImage.left(descriptorRegionSize);
     name = UString("Descriptor region");
     const UINT8* reserved = descriptor.ReservedVector;
     info = usprintf("ReservedVector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
@@ -642,6 +651,23 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         if (regions[i].type != Subtypes::ZeroPadding && regions[i].type != Subtypes::OnePadding && regions[i].type != Subtypes::DataPadding)
             info += "\n" + itemSubtypeToUString(Types::Region, regions[i].type)
             + usprintf(" region offset: %Xh", regions[i].offset + localOffset);
+    }
+
+    // The 16 KB descriptor region keeps a backup copy of the descriptor after it, for the platform to recover
+    // from. A copy that differs is worth a warning: an edit made to one of them only
+    FLASH_DESCRIPTOR_HEADER backupHeader;
+    if (descriptorRegionSize >= 2 * FLASH_DESCRIPTOR_SIZE
+        && reader.read(FLASH_DESCRIPTOR_SIZE, backupHeader)
+        && backupHeader.Signature == FLASH_DESCRIPTOR_SIGNATURE) {
+        const bool identical =
+            intelImage.mid(FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE) == intelImage.left(FLASH_DESCRIPTOR_SIZE);
+        info += usprintf("\nBackup copy at %Xh: %s", FLASH_DESCRIPTOR_SIZE + localOffset,
+                         identical ? "identical" : "differs");
+        if (!identical) {
+            msg(usprintf("%s: descriptor backup copy at %Xh differs from the descriptor", __FUNCTION__,
+                         FLASH_DESCRIPTOR_SIZE + localOffset),
+                index);
+        }
     }
 
     // Region access settings
