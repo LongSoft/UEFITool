@@ -18,7 +18,7 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 {
-    // Same limits as fuzzing/ffsparser_fuzzer.cpp
+    // Smaller inputs hold no structure the parsers look for, and larger ones only slow the fuzzer down
     if (size < 16 || size > 128 * 1024 * 1024)
         return 0;
     parseAndCheck(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size));
