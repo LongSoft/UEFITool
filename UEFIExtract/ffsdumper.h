@@ -50,9 +50,11 @@ private:
     USTATUS recursiveDump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
                           const UINT8 sectionType, const UString & selector);
     bool isSelected(const UModelIndex & index, const UString & selector) const;
+    bool makePath(const UString & path) const;
     USTATUS writeFile(const UString & filename, const UByteArray & data, const bool text = false);
     TreeModel* model;
     UString currentPath;
+    UString dumpPath;
     bool dumped;
     int counterHeader, counterBody, counterUncData, counterRaw, counterInfo;
     std::set<UModelIndex> fileList;
