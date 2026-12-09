@@ -388,6 +388,25 @@ def guided_section_certificate_wraps():
     return volume([ffs_file('11111111-0000-0000-0000-000000000008', 0x02, secs)])
 
 
+def guided_section_signed_data_offsets():
+    """Signed GUIDed sections whose DataOffset points past the certificate, as EDK2 builds them without
+    ProcessingRequired, also with the extended header in FFSv3, and sections whose DataOffset points into the
+    certificate. The certificate was added to a DataOffset that already covered it, and the data was lost."""
+    rsa_guid, signed_guid = 'A7717414-C616-4977-9420-844712A735BF', '0F9D89E8-9259-4F76-A5AF-0C89E34023DF'
+    rsa_block = guid_bytes('51AA59DE-FDF2-4EA3-BC63-875FB7842EE9') + b'\x11' * 256 + b'\x22' * 256
+    cert = struct.pack('<IHH', 24 + 528, 0x200, 0x0EF1) + guid_bytes(rsa_guid) + b'\x5a' * 528
+    inner = raw_section(b'data')
+    ffs2 = sections(
+        guided(rsa_guid, 0x02, rsa_block, inner, 0x18 + len(rsa_block)),
+        guided(rsa_guid, 0x02, rsa_block, inner, 0x30),
+        guided(signed_guid, 0x02, cert, inner, 0x18 + len(cert)),
+        guided(signed_guid, 0x02, cert, inner, 0x20),
+    )
+    ffs3 = sections(guided(rsa_guid, 0x02, rsa_block, inner, 0x1C + len(rsa_block), ext=True))
+    return (volume([ffs_file('11111111-0000-0000-0000-000000000009', 0x02, ffs2)])
+            + volume([ffs_file('11111111-0000-0000-0000-00000000000A', 0x02, ffs3)], fs_guid=FFS3_GUID))
+
+
 def ffs3_extended_section_headers():
     """An FFSv3 volume with GUIDed, freeform, version, Phoenix and Insyde postcode, compressed and raw
     sections, each with the extended section header."""
@@ -728,6 +747,7 @@ def main():
         'crafted-pe-header-offset-wraps.bin': pe_header_offset_wraps(),
         'crafted-guided-sections.bin': guided_sections(),
         'crafted-guided-section-certificate-wraps.bin': guided_section_certificate_wraps(),
+        'crafted-guided-section-signed-data-offsets.bin': guided_section_signed_data_offsets(),
         'crafted-ffs3-extended-section-headers.bin': ffs3_extended_section_headers(),
         'crafted-nvar-extended-headers.bin': nvar_extended_headers(),
         'crafted-nvram-nss-and-fdc-vss2.bin': nvram_nss_and_fdc_vss2(),

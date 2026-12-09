@@ -3254,6 +3254,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
     bool msgNoAuthStatusAttribute = false;
     bool msgNoProcessingRequiredAttributeCompressed = false;
     bool msgNoProcessingRequiredAttributeSigned = false;
+    bool msgUnexpectedSignedDataOffset = false;
     bool msgInvalidCrc = false;
     bool msgUnknownCertType = false;
     bool msgUnknownCertSubtype = false;
@@ -3328,11 +3329,14 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         }
 
         // Get certificate type and length
-        if ((UINT32)section.size() < headerSize + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256))
+        const UINT32 certificateEnd = headerSize + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256);
+        if ((UINT32)section.size() < certificateEnd)
             return U_INVALID_SECTION;
 
-        // Adjust dataOffset
-        dataOffset += sizeof(EFI_CERT_BLOCK_RSA2048_SHA256);
+        // The data follows the certificate block, where the extraction handler reads it. DataOffset points
+        // at the block when ProcessingRequired is set, and past it otherwise, for cores without a handler
+        msgUnexpectedSignedDataOffset = (dataOffset != headerSize && dataOffset != certificateEnd);
+        dataOffset = certificateEnd;
         additionalInfo += UString("\nCertificate type: RSA2048/SHA256");
         msgSignedSectionFound = true;
     }
@@ -3348,11 +3352,12 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         UINT32 certLength = winCertificate.Length;
         UINT16 certType = winCertificate.CertificateType;
 
-        // Adjust dataOffset. The certificate length comes from the image, so the sum is checked in 64 bits;
-        // in 16 bits it wrapped, and the section data started inside the header
-        if ((UINT64)dataOffset + certLength > (UINT64)section.size())
+        // The data follows the certificate, which DataOffset points at or past, as in RSA2048/SHA256 sections.
+        // The certificate length comes from the image, so the sum is checked in 64 bits
+        if ((UINT64)headerSize + certLength > (UINT64)section.size())
             return U_INVALID_SECTION;
-        dataOffset += certLength;
+        msgUnexpectedSignedDataOffset = (dataOffset != headerSize && dataOffset != headerSize + certLength);
+        dataOffset = headerSize + certLength;
 
         // Check certificate type
         if (certType == WIN_CERT_TYPE_EFI_GUID) {
@@ -3417,6 +3422,10 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
             msg(usprintf("%s: compressed GUIDed section without ProcessingRequired attribute", __FUNCTION__), index);
         if (msgNoProcessingRequiredAttributeSigned)
             msg(usprintf("%s: signed GUIDed section without ProcessingRequired attribute", __FUNCTION__), index);
+        if (msgUnexpectedSignedDataOffset)
+            msg(usprintf("%s: signed GUIDed section data offset %Xh points neither to its certificate nor past it",
+                         __FUNCTION__, guidDefinedSectionHeader.DataOffset),
+                index);
         if (msgInvalidCrc)
             msg(usprintf("%s: CRC32 GUIDed section with invalid checksum", __FUNCTION__), index);
         if (msgUnknownCertType)
