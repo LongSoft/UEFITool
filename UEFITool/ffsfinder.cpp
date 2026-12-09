@@ -20,7 +20,8 @@
 #include <QRegExp>
 #endif
 
-USTATUS FfsFinder::findHexPattern(const UByteArray & hexPattern, const UINT8 mode) {
+USTATUS FfsFinder::findHexPattern(const UByteArray & hexPattern, const UINT8 mode)
+{
     const UModelIndex rootIndex = model->index(0, 0);
     USTATUS ret = findHexPattern(rootIndex, hexPattern, mode);
     if (ret != U_SUCCESS)
@@ -79,7 +80,7 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
         if (offset % 2 == 0) {
             // For patterns that cross header|body boundary, skip patterns entirely located in body, since
             // children search above has already found them.
-            if (!(hasChildren && mode == SEARCH_MODE_ALL && offset/2 >= model->headerSize(index))) {
+            if (!(hasChildren && mode == SEARCH_MODE_ALL && offset / 2 >= model->headerSize(index))) {
                 UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
                 UString name = model->name(index);
                 if (model->parent(index) == parentFileIndex) {
@@ -89,10 +90,14 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
                     name = model->name(parentFileIndex) + UString("/.../") + name;
                 }
 
-                msg(UString("Hex pattern \"") + UString(hexPattern)
-                    + UString("\" found as \"") + hexBody.mid(offset, hexPattern.length()).toUpper()
-                    + UString("\" in ") + name
-                    + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header", offset / 2),
+                msg(UString("Hex pattern \"")
+                        + UString(hexPattern)
+                        + UString("\" found as \"")
+                        + hexBody.mid(offset, hexPattern.length()).toUpper()
+                        + UString("\" in ")
+                        + name
+                        + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header",
+                                   offset / 2),
                     index);
                 ret = U_SUCCESS;
             }
@@ -108,7 +113,8 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
     return ret;
 }
 
-USTATUS FfsFinder::findGuidPattern(const UByteArray & guidPattern, const UINT8 mode) {
+USTATUS FfsFinder::findGuidPattern(const UByteArray & guidPattern, const UINT8 mode)
+{
     const UModelIndex rootIndex = model->index(0, 0);
     USTATUS ret = findGuidPattern(rootIndex, guidPattern, mode);
     if (ret != U_SUCCESS)
@@ -191,10 +197,13 @@ USTATUS FfsFinder::findGuidPattern(const UModelIndex & index, const UByteArray &
                 name = model->name(parentFileIndex) + UString("/.../") + name;
             }
 
-            msg(UString("GUID pattern \"") + UString(guidPattern)
-                + UString("\" found as \"") + hexBody.mid(offset, hexPattern.length()).toUpper()
-                + UString("\" in ") + name
-                + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header", offset / 2),
+            msg(UString("GUID pattern \"")
+                    + UString(guidPattern)
+                    + UString("\" found as \"")
+                    + hexBody.mid(offset, hexPattern.length()).toUpper()
+                    + UString("\" in ")
+                    + name
+                    + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header", offset / 2),
                 index);
             ret = U_SUCCESS;
         }
@@ -209,16 +218,22 @@ USTATUS FfsFinder::findGuidPattern(const UModelIndex & index, const UByteArray &
     return ret;
 }
 
-USTATUS FfsFinder::findTextPattern(const UString & pattern, const UINT8 mode, const bool unicode, const Qt::CaseSensitivity caseSensitive) {
+USTATUS FfsFinder::findTextPattern(const UString & pattern, const UINT8 mode, const bool unicode,
+                                   const Qt::CaseSensitivity caseSensitive)
+{
     const UModelIndex rootIndex = model->index(0, 0);
     USTATUS ret = findTextPattern(rootIndex, pattern, mode, unicode, caseSensitive);
     if (ret != U_SUCCESS)
-        msg((unicode ? UString("Unicode") : UString("ASCII")) + UString(" text \"")
-            + UString(pattern) + UString("\" could not be found"), rootIndex);
+        msg((unicode ? UString("Unicode") : UString("ASCII"))
+                + UString(" text \"")
+                + UString(pattern)
+                + UString("\" could not be found"),
+            rootIndex);
     return ret;
 }
 
-USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pattern, const UINT8 mode, const bool unicode, const Qt::CaseSensitivity caseSensitive)
+USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pattern, const UINT8 mode,
+                                   const bool unicode, const Qt::CaseSensitivity caseSensitive)
 {
     if (pattern.isEmpty())
         return U_INVALID_PARAMETER;
@@ -229,7 +244,9 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
     USTATUS ret = U_ITEM_NOT_FOUND;
     bool hasChildren = (model->rowCount(index) > 0);
     for (int i = 0; i < model->rowCount(index); i++) {
-        if (U_SUCCESS == findTextPattern(index.model()->index(i, index.column(), index), pattern, mode, unicode, caseSensitive))
+        if (U_SUCCESS
+            == findTextPattern(index.model()->index(i, index.column(), index), pattern, mode, unicode,
+                               caseSensitive))
             ret = U_SUCCESS;
     }
 
@@ -237,8 +254,8 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
         UString info = model->info(index);
         UString searchPattern;
         if (unicode)
-            searchPattern = UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()),
-                                                pattern.length() * 2);
+            searchPattern =
+                UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()), pattern.length() * 2);
         else
             searchPattern = pattern;
 
@@ -252,7 +269,13 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
                 name = model->name(parentFileIndex) + UString("/.../") + name;
             }
 
-            msg((unicode ? UString("Unicode") : UString("ASCII")) + UString(" text \"") + UString(pattern) + UString("\" found in ") + name + UString(" information"), index);
+            msg((unicode ? UString("Unicode") : UString("ASCII"))
+                    + UString(" text \"")
+                    + UString(pattern)
+                    + UString("\" found in ")
+                    + name
+                    + UString(" information"),
+                index);
             ret = U_SUCCESS;
         }
         if (mode == SEARCH_MODE_INFO)
@@ -292,9 +315,12 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             name = model->name(parentFileIndex) + UString("/.../") + name;
         }
 
-        msg((unicode ? UString("Unicode") : UString("ASCII")) + UString(" text \"") + UString(pattern)
-            + UString("\" found in ") + name
-            + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header", offset),
+        msg((unicode ? UString("Unicode") : UString("ASCII"))
+                + UString(" text \"")
+                + UString(pattern)
+                + UString("\" found in ")
+                + name
+                + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header", offset),
             index);
         ret = U_SUCCESS;
     }

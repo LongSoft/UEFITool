@@ -15,13 +15,11 @@
 #include <QString>
 #include "uefitool.h"
 
-class UEFIToolApplication : public QApplication
-{
+class UEFIToolApplication : public QApplication {
     UEFITool* tool;
 
 public:
-    UEFIToolApplication(int &argc, char **argv)
-    : QApplication(argc, argv)
+    UEFIToolApplication(int & argc, char** argv) : QApplication(argc, argv)
     {
         setOrganizationName("CodeRush");
         setOrganizationDomain("coderush.me");
@@ -32,14 +30,12 @@ public:
         tool = new UEFITool();
     }
 
-    virtual ~UEFIToolApplication() {
-        delete tool;
-    }
+    virtual ~UEFIToolApplication() { delete tool; }
 
-    virtual bool event(QEvent *event)
+    virtual bool event(QEvent* event)
     {
         if (event->type() == QEvent::FileOpen) {
-            QFileOpenEvent *openEvent = static_cast<QFileOpenEvent *>(event);
+            QFileOpenEvent* openEvent = static_cast<QFileOpenEvent*>(event);
             tool->openImageFile(openEvent->file());
         }
 
@@ -69,7 +65,7 @@ public:
     }
 };
 
-int main(int argc, char *argv[])
+int main(int argc, char* argv[])
 {
     UEFIToolApplication a(argc, argv);
     return a.startup();

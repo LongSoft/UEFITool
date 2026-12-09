@@ -19,26 +19,21 @@
 #include "../common/treemodel.h"
 #include "ui_hexviewdialog.h"
 
-class HexViewDialog : public QDialog
-{
+class HexViewDialog : public QDialog {
     Q_OBJECT
 
 public:
-    enum HexViewType {
-        fullHexView,
-        bodyHexView,
-        uncompressedHexView
-    };
+    enum HexViewType { fullHexView, bodyHexView, uncompressedHexView };
 
-    HexViewDialog(QWidget *parent = 0);
+    HexViewDialog(QWidget* parent = 0);
     ~HexViewDialog();
     Ui::HexViewDialog* ui;
 
     void setItem(const UModelIndex & index, HexViewType dataType);
-    void setFont(const QFont &font);
+    void setFont(const QFont & font);
 
 private:
-    QHexView * hexView;
+    QHexView* hexView;
 };
 
 #endif // HEXVIEWDIALOG_H

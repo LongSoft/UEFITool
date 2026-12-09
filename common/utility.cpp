@@ -34,7 +34,10 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
     for (UINT32 i = 0; i < length; i++) {
         hexString += usprintf("%02X", bytes[i]);
 
-        if (ascii && i > 0 && bytes[i] == '\x00') { // Check for the rest of the buffer being zeroes, and make the whole previous string visible, if so
+        if (ascii
+            && i > 0
+            && bytes[i]
+                == '\x00') { // Check for the rest of the buffer being zeroes, and make the whole previous string visible, if so
             for (UINT32 j = i + 1; j < length; j++) {
                 if (bytes[j] != '\x00') {
                     ascii = false;
@@ -47,7 +50,7 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
                 break;
             }
         }
-        else if (bytes[i] < '\x20' || bytes[i] > '\x7E') {  // Explicit ascii codes to avoid locale dependency
+        else if (bytes[i] < '\x20' || bytes[i] > '\x7E') { // Explicit ascii codes to avoid locale dependency
             ascii = false;
         }
 
@@ -87,9 +90,7 @@ UString uniqueItemName(const UModelIndex & index)
         case Types::PhoenixFlashMapEntry:
         case Types::InsydeFlashDeviceMapEntry:
         case Types::AcpiTable:
-        case Types::File:
-            name = itemText.isEmpty() ? itemName : itemName + '_' + itemText;
-            break;
+        case Types::File:    name = itemText.isEmpty() ? itemName : itemName + '_' + itemText; break;
         case Types::Section: {
             // Get parent file name
             UModelIndex fileIndex = model->findParentOfType(index, Types::File);
@@ -97,8 +98,9 @@ UString uniqueItemName(const UModelIndex & index)
             name = fileText.isEmpty() ? model->name(fileIndex) : model->name(fileIndex) + '_' + fileText;
 
             // Special case of GUIDed sections
-            if (model->subtype(index) == EFI_SECTION_GUID_DEFINED || model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
-                name = model->name(index) +'_' + name;
+            if (model->subtype(index) == EFI_SECTION_GUID_DEFINED
+                || model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
+                name = model->name(index) + '_' + name;
             }
         } break;
     }
@@ -108,8 +110,9 @@ UString uniqueItemName(const UModelIndex & index)
 
     // Create final name
     name = itemTypeToUString(model->type(index))
-    + (subtypeString.length() ? ('_' + subtypeString) : UString())
-    + '_' + name;
+        + (subtypeString.length() ? ('_' + subtypeString) : UString())
+        + '_'
+        + name;
 
     fixFileName(name, true);
 
@@ -117,23 +120,24 @@ UString uniqueItemName(const UModelIndex & index)
 }
 
 // Makes the name usable as a file name
-void fixFileName(UString &name, bool replaceSpaces)
+void fixFileName(UString & name, bool replaceSpaces)
 {
     // Replace some symbols with underscores for compatibility
     const char table[] = {
-        '/', // Banned in *nix and Windows
+        '/',                                      // Banned in *nix and Windows
         '<', '>', ':', '\"', '\\', '|', '?', '*', // Banned in Windows
     };
     int nameLength = (int)name.length(); // Note: Qt uses int for whatever reason.
     for (int i = 0; i < nameLength; i++) {
-        if (
-            name[i] < (char)0x20 || // ASCII control characters, banned in Windows, hard to work with in *nix
-            name[i] > (char)0x7f || // high ASCII characters
+        if (name[i] < (char)0x20
+            || // ASCII control characters, banned in Windows, hard to work with in *nix
+            name[i] > (char)0x7f
+            ||                                // high ASCII characters
             (replaceSpaces && name[i] == ' ') // Provides better readability
-            ) {
-                name[i] = '_';
-                continue;
-            }
+        ) {
+            name[i] = '_';
+            continue;
+        }
         for (size_t j = 0; j < sizeof(table); j++) {
             if (name[i] == table[j]) {
                 name[i] = '_';
@@ -182,17 +186,17 @@ UString errorCodeToUString(USTATUS errorCode)
         case U_UNKNOWN_IMAGE_TYPE:              return UString("Unknown executable image type");
         case U_UNKNOWN_PE_OPTIONAL_HEADER_TYPE: return UString("Unknown PE optional header type");
         case U_UNKNOWN_RELOCATION_TYPE:         return UString("Unknown relocation type");
-        case U_COMPLEX_BLOCK_MAP:               return UString("Block map structure too complex for correct analysis");
-        case U_DIR_ALREADY_EXIST:               return UString("Directory already exists");
-        case U_DIR_CREATE:                      return UString("Directory can't be created");
-        case U_DIR_CHANGE:                      return UString("Change directory failed");
-        case U_DEPEX_PARSE_FAILED:              return UString("Dependency expression parsing failed");
-        case U_TRUNCATED_IMAGE:                 return UString("Image is truncated");
-        case U_INVALID_CAPSULE:                 return UString("Invalid capsule");
-        case U_STORES_NOT_FOUND:                return UString("Stores not found");
-        case U_INVALID_STORE_SIZE:              return UString("Invalid store size");
-        case U_INVALID_STORE:                   return UString("Invalid store");
-        default:                                return usprintf("Unknown error %02lX", errorCode);
+        case U_COMPLEX_BLOCK_MAP:  return UString("Block map structure too complex for correct analysis");
+        case U_DIR_ALREADY_EXIST:  return UString("Directory already exists");
+        case U_DIR_CREATE:         return UString("Directory can't be created");
+        case U_DIR_CHANGE:         return UString("Change directory failed");
+        case U_DEPEX_PARSE_FAILED: return UString("Dependency expression parsing failed");
+        case U_TRUNCATED_IMAGE:    return UString("Image is truncated");
+        case U_INVALID_CAPSULE:    return UString("Invalid capsule");
+        case U_STORES_NOT_FOUND:   return UString("Stores not found");
+        case U_INVALID_STORE_SIZE: return UString("Invalid store size");
+        case U_INVALID_STORE:      return UString("Invalid store");
+        default:                   return usprintf("Unknown error %02lX", errorCode);
     }
 }
 
@@ -205,7 +209,8 @@ UINT64 maxDecompressedSize(const UINT64 compressedSize)
 }
 
 // Compression routines
-USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm, UINT32 & dictionarySize, UByteArray & decompressedData, UByteArray & efiDecompressedData)
+USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm,
+                   UINT32 & dictionarySize, UByteArray & decompressedData, UByteArray & efiDecompressedData)
 {
     const UINT8* data;
     UINT32 dataSize;
@@ -223,8 +228,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
     // For all but LZMA dictionary size is 0
     dictionarySize = 0;
 
-    switch (compressionType)
-    {
+    switch (compressionType) {
         case EFI_NOT_COMPRESSED: {
             decompressedData = compressedData;
             algorithm = COMPRESSION_ALGORITHM_NONE;
@@ -265,14 +269,16 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             // Decompress section data using both algorithms
             USTATUS result = U_SUCCESS;
             // Try Tiano
-            USTATUS TianoResult = TianoDecompress(data, dataSize, decompressed, decompressedSize, scratch, scratchSize);
+            USTATUS TianoResult =
+                TianoDecompress(data, dataSize, decompressed, decompressedSize, scratch, scratchSize);
             // Try EFI 1.1
-            USTATUS EfiResult = EfiDecompress(data, dataSize, efiDecompressed, decompressedSize, scratch, scratchSize);
+            USTATUS EfiResult =
+                EfiDecompress(data, dataSize, efiDecompressed, decompressedSize, scratch, scratchSize);
             if (EfiResult == U_SUCCESS && TianoResult == U_SUCCESS) { // Both decompressions are OK
                 algorithm = COMPRESSION_ALGORITHM_UNDECIDED;
                 decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
-                efiDecompressedData = UByteArray(reinterpret_cast<const char*>(efiDecompressed),
-                                                 (int)decompressedSize);
+                efiDecompressedData =
+                    UByteArray(reinterpret_cast<const char*>(efiDecompressed), (int)decompressedSize);
             }
             else if (TianoResult == U_SUCCESS) { // Only Tiano is OK
                 algorithm = COMPRESSION_ALGORITHM_TIANO;
@@ -280,8 +286,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             }
             else if (EfiResult == U_SUCCESS) { // Only EFI 1.1 is OK
                 algorithm = COMPRESSION_ALGORITHM_EFI11;
-                decompressedData = UByteArray(reinterpret_cast<const char*>(efiDecompressed),
-                                              (int)decompressedSize);
+                decompressedData =
+                    UByteArray(reinterpret_cast<const char*>(efiDecompressed), (int)decompressedSize);
             }
             else { // Both decompressions failed
                 result = U_STANDARD_DECOMPRESSION_FAILED;
@@ -452,7 +458,7 @@ UINT32 calculateChecksum32(const UINT32* buffer, UINT32 bufferSize)
 }
 
 // Returns 0x00..0xFF if an array is filled by a single repeated value, and 0xFFFFFFFF if not
-UINT32 uniformByte(const UByteArray& a, const UINT32 rcIfEmpty)
+UINT32 uniformByte(const UByteArray & a, const UINT32 rcIfEmpty)
 {
     if (a.isEmpty())
         return rcIfEmpty;
@@ -463,7 +469,7 @@ UINT32 uniformByte(const UByteArray& a, const UINT32 rcIfEmpty)
 }
 
 // Returns true if an array is filled by a specified single repeated value or an array is empty
-UINT32 isUniformByte(const UByteArray& a, const UINT8 value)
+UINT32 isUniformByte(const UByteArray & a, const UINT8 value)
 {
     return uniformByte(a, value) == value;
 }
@@ -472,10 +478,8 @@ UINT32 isUniformByte(const UByteArray& a, const UINT8 value)
 UINT8 getPaddingType(const UByteArray & padding)
 {
     switch (uniformByte(padding)) {
-        case 0:
-            return Subtypes::ZeroPadding;
-        case 0xFF:
-            return Subtypes::OnePadding;
+        case 0:    return Subtypes::ZeroPadding;
+        case 0xFF: return Subtypes::OnePadding;
     }
     return Subtypes::DataPadding;
 }
@@ -498,8 +502,8 @@ static inline int char2hex(char c)
     return -1;
 }
 
-INTN findPattern(const UINT8 *pattern, const UINT8 *patternMask, UINTN patternSize,
-                 const UINT8 *data, UINTN dataSize, UINTN dataOff)
+INTN findPattern(const UINT8* pattern, const UINT8* patternMask, UINTN patternSize, const UINT8* data,
+                 UINTN dataSize, UINTN dataOff)
 {
     if (patternSize == 0 || dataSize == 0 || dataOff >= dataSize || dataSize - dataOff < patternSize)
         return -1;
@@ -522,7 +526,7 @@ INTN findPattern(const UINT8 *pattern, const UINT8 *patternMask, UINTN patternSi
     return -1;
 }
 
-bool makePattern(const CHAR8 *textPattern, std::vector<UINT8> &pattern, std::vector<UINT8> &patternMask)
+bool makePattern(const CHAR8* textPattern, std::vector<UINT8> & pattern, std::vector<UINT8> & patternMask)
 {
     UINTN len = std::strlen(textPattern);
 
@@ -562,8 +566,8 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
     if (input.size() == 0)
         return U_SUCCESS;
 
-    z_stream stream = {};
-    stream.next_in = (z_const Bytef *)input.data();
+    z_stream stream = { };
+    stream.next_in = (z_const Bytef*)input.data();
     stream.avail_in = (uInt)input.size();
     stream.zalloc = Z_NULL;
     stream.zfree = Z_NULL;
@@ -576,7 +580,7 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
 
     const UINT64 maxSize = maxDecompressedSize((UINT64)input.size());
     while (ret == Z_OK) {
-        Bytef out[0x1000] = {};
+        Bytef out[0x1000] = { };
         stream.next_out = out;
         stream.avail_out = sizeof(out);
 
@@ -593,14 +597,14 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
     return ret == Z_STREAM_END ? U_SUCCESS : U_GZIP_DECOMPRESSION_FAILED;
 }
 
-USTATUS zlibDecompress(const UByteArray& input, UByteArray& output)
+USTATUS zlibDecompress(const UByteArray & input, UByteArray & output)
 {
     output.clear();
 
     if (input.size() == 0)
         return U_SUCCESS;
 
-    z_stream stream = {};
+    z_stream stream = { };
     stream.next_in = (z_const Bytef*)input.data();
     stream.avail_in = (uInt)input.size();
     stream.zalloc = Z_NULL;
@@ -614,7 +618,7 @@ USTATUS zlibDecompress(const UByteArray& input, UByteArray& output)
 
     const UINT64 maxSize = maxDecompressedSize((UINT64)input.size());
     while (ret == Z_OK) {
-        Bytef out[0x1000] = {};
+        Bytef out[0x1000] = { };
         stream.next_out = out;
         stream.avail_out = sizeof(out);
 
@@ -631,17 +635,17 @@ USTATUS zlibDecompress(const UByteArray& input, UByteArray& output)
     return ret == Z_STREAM_END ? U_SUCCESS : U_ZLIB_DECOMPRESSION_FAILED;
 }
 
-USTATUS brotliDecompress(const UByteArray& input, UByteArray& output)
+USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)
 {
     output.clear();
 
     if (input.size() == 0)
         return U_SUCCESS;
 
-    const uint8_t *next_in = reinterpret_cast<const uint8_t*>(input.data());
+    const uint8_t* next_in = reinterpret_cast<const uint8_t*>(input.data());
     size_t avail_in = input.size();
 
-    BrotliDecoderStateStruct *decoder = BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
+    BrotliDecoderStateStruct* decoder = BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
     if (decoder == nullptr)
         return U_BROTLI_DECOMPRESSION_FAILED;
 
@@ -650,12 +654,13 @@ USTATUS brotliDecompress(const UByteArray& input, UByteArray& output)
     const UINT64 maxSize = maxDecompressedSize((UINT64)input.size());
     if (ret_param != BROTLI_FALSE) {
         while (ret == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) {
-            uint8_t out[0x1000] = {};
-            uint8_t *next_out = out;
+            uint8_t out[0x1000] = { };
+            uint8_t* next_out = out;
             size_t avail_out = sizeof(out);
 
             ret = BrotliDecoderDecompressStream(decoder, &avail_in, &next_in, &avail_out, &next_out, NULL);
-            if ((ret == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT || ret == BROTLI_DECODER_RESULT_SUCCESS) && avail_out != sizeof(out))
+            if ((ret == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT || ret == BROTLI_DECODER_RESULT_SUCCESS)
+                && avail_out != sizeof(out))
                 output += UByteArray(reinterpret_cast<char*>(out), (UINT32)(sizeof(out) - avail_out));
             if ((UINT64)output.size() > maxSize) {
                 output.clear();
@@ -692,7 +697,7 @@ UString fourCC(const UINT32 value)
  * of the network protocol.
  *
  */
-UINT32 fletcher32(const UByteArray& img)
+UINT32 fletcher32(const UByteArray & img)
 {
     UINT32 c0;
     UINT32 c1;

@@ -24,15 +24,14 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsparser.h"
 
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
-class NvramParser
-{
+class NvramParser {
 public:
     // Default constructor and destructor
-    NvramParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) {}
-    ~NvramParser() {}
+    NvramParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) { }
+    ~NvramParser() { }
 
     // Returns messages
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return messagesVector; }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
     // Clears messages
     void clearMessages() { messagesVector.clear(); }
 
@@ -43,34 +42,41 @@ public:
     USTATUS parseNvarStore(const UModelIndex & index, const bool probe = false);
 
 private:
-    TreeModel *model;
-    FfsParser *ffsParser;
-    std::vector<std::pair<UString, UModelIndex> > messagesVector;
+    TreeModel* model;
+    FfsParser* ffsParser;
+    std::vector<std::pair<UString, UModelIndex>> messagesVector;
 
     void parsePhoenixFlashMapVariable(const UModelIndex & index);
-    void msg(const UString & message, const UModelIndex & index = UModelIndex()) {
+    void msg(const UString & message, const UModelIndex & index = UModelIndex())
+    {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     };
 };
 #else
-class NvramParser
-{
+class NvramParser {
 public:
     // Default constructor and destructor
-    NvramParser(TreeModel* treeModel, FfsParser* parser) { U_UNUSED_PARAMETER(treeModel); U_UNUSED_PARAMETER(parser); }
-    ~NvramParser() {}
+    NvramParser(TreeModel* treeModel, FfsParser* parser)
+    {
+        U_UNUSED_PARAMETER(treeModel);
+        U_UNUSED_PARAMETER(parser);
+    }
+    ~NvramParser() { }
 
     // Returns messages
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return std::vector<std::pair<UString, UModelIndex> >(); }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const
+    {
+        return std::vector<std::pair<UString, UModelIndex>>();
+    }
     // Clears messages
-    void clearMessages() {}
+    void clearMessages() { }
 
     // NVRAM parsing
     USTATUS parseNvramVolumeBody(const UModelIndex &, const UINT32 = 0, const UINT32 = 0, const UINT32 = 0)
     {
         return U_SUCCESS;
     }
-    USTATUS parseNvarStore(const UModelIndex &, const bool probe = false)  { return U_SUCCESS; }
+    USTATUS parseNvarStore(const UModelIndex &, const bool probe = false) { return U_SUCCESS; }
 };
 #endif // U_ENABLE_NVRAM_PARSING_SUPPORT
 #endif // NVRAMPARSER_H

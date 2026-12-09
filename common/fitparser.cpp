@@ -108,11 +108,14 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
             tempFitHeader->ChecksumValid = 0;
             if (calculateChecksum8(reinterpret_cast<const UINT8*>(tempFitHeader), fitSize) == fitHeader.Checksum) {
                 msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
-                             "ChecksumValid bit clear", __FUNCTION__, fitHeader.Checksum, calculated), fitIndex);
+                             "ChecksumValid bit clear",
+                             __FUNCTION__, fitHeader.Checksum, calculated),
+                    fitIndex);
             }
             else {
                 msg(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh", __FUNCTION__,
-                             fitHeader.Checksum, calculated), fitIndex);
+                             fitHeader.Checksum, calculated),
+                    fitIndex);
             }
         }
     }
@@ -158,11 +161,8 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
             if (reader.read(fitOffset + (UINT64)i * sizeof(INTEL_FIT_ENTRY), policy)) {
                 info = usprintf("Index: %04Xh, BitPosition: %02Xh, AccessWidth: %02Xh, DataRegAddr: %04Xh, "
                                 "IndexRegAddr: %04Xh",
-                                policy.Index,
-                                policy.BitPosition,
-                                policy.AccessWidthInBytes,
-                                policy.DataRegisterAddress,
-                                policy.IndexRegisterAddress);
+                                policy.Index, policy.BitPosition, policy.AccessWidthInBytes,
+                                policy.DataRegisterAddress, policy.IndexRegisterAddress);
             }
         }
         // Only elements in the image need to be parsed
@@ -184,12 +184,14 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                         break;
 
                     case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:
-                        (void)parseFitEntryBootGuardKeyManifest(item, localOffset, itemIndex, info, currentEntrySize);
+                        (void)parseFitEntryBootGuardKeyManifest(item, localOffset, itemIndex, info,
+                                                                currentEntrySize);
                         kmIndex = itemIndex;
                         break;
 
                     case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:
-                        (void)parseFitEntryBootGuardBootPolicy(item, localOffset, itemIndex, info, currentEntrySize);
+                        (void)parseFitEntryBootGuardBootPolicy(item, localOffset, itemIndex, info,
+                                                               currentEntrySize);
                         bpIndex = itemIndex;
                         break;
 
@@ -230,7 +232,10 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
             // Check key hashes
             if (!bgKmHash.isEmpty()
                 && !(bgKmHash == bgBpHashSha256 || bgKmHash == bgBpHashSha384 || bgKmHash == bgBpHashSm3)) {
-                msg(usprintf("%s: Boot Policy key hash stored in Key Manifest differs from the hash of the public key stored in Boot Policy", __FUNCTION__), bpIndex);
+                msg(usprintf(
+                        "%s: Boot Policy key hash stored in Key Manifest differs from the hash of the public key stored in Boot Policy",
+                        __FUNCTION__),
+                    bpIndex);
                 return U_SUCCESS;
             }
         }
@@ -262,33 +267,38 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
 
     // The second pass found the FIT pointer, at the end of the last VTF or of the image
     UINT32 storedFitAddress = ffsParser->fitPointer;
-    for (INT32 offset = (INT32)model->body(index).indexOf(fitSignature);
-         offset >= 0;
+    for (INT32 offset = (INT32)model->body(index).indexOf(fitSignature); offset >= 0;
          offset = (INT32)model->body(index).indexOf(fitSignature, offset + 1)) {
         // FIT candidate found, calculate its physical address
-        UINT32 fitAddress = (UINT32)(model->base(index) + (UINT32)ffsParser->addressDiff + model->headerSize(index) + (UINT32)offset);
+        UINT32 fitAddress = (UINT32)(model->base(index)
+                                     + (UINT32)ffsParser->addressDiff
+                                     + model->headerSize(index)
+                                     + (UINT32)offset);
 
         // Check FIT address to be stored in the last VTF
         if (fitAddress == storedFitAddress) {
             // Valid FIT table must have at least two entries
-            if (model->bodySize(index) < offset + 2*sizeof(INTEL_FIT_ENTRY)) {
+            if (model->bodySize(index) < offset + 2 * sizeof(INTEL_FIT_ENTRY)) {
                 msg(usprintf("%s: FIT table candidate found, too small to contain real FIT", __FUNCTION__), index);
             }
             else {
                 // Real FIT found
                 found = index;
                 fitOffset = offset;
-                msg(usprintf("%s: real FIT table found at physical address %08Xh", __FUNCTION__, fitAddress), found);
+                msg(usprintf("%s: real FIT table found at physical address %08Xh", __FUNCTION__, fitAddress),
+                    found);
                 break;
             }
         }
         else if (model->rowCount(index) == 0) { // Show messages only to leaf items
-            msg(usprintf("%s: FIT table candidate found, but not referenced from the last VTF", __FUNCTION__), index);
+            msg(usprintf("%s: FIT table candidate found, but not referenced from the last VTF", __FUNCTION__),
+                index);
         }
     }
 }
 
-USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
+USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset,
+                                          const UModelIndex & parent, UString & info, UINT32 & realSize)
 {
     U_UNUSED_PARAMETER(parent);
     const ByteReader reader(microcode);
@@ -302,12 +312,8 @@ USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UI
     }
 
     // Valid microcode found
-    info = usprintf("CpuSignature: %08Xh, Revision: %08Xh, Date: %02X.%02X.%04X",
-                    ucodeHeader.ProcessorSignature,
-                    ucodeHeader.UpdateRevision,
-                    ucodeHeader.DateDay,
-                    ucodeHeader.DateMonth,
-                    ucodeHeader.DateYear);
+    info = usprintf("CpuSignature: %08Xh, Revision: %08Xh, Date: %02X.%02X.%04X", ucodeHeader.ProcessorSignature,
+                    ucodeHeader.UpdateRevision, ucodeHeader.DateDay, ucodeHeader.DateMonth, ucodeHeader.DateYear);
     realSize = ucodeHeader.TotalSize;
 
     return U_SUCCESS;
@@ -320,7 +326,7 @@ static UString acmInfoLists(intel_acm_t::info_table_t* table, bool & failed)
     UString info;
     try {
         if (!table->_is_null_chipset_id_list()) {
-            const std::vector<std::unique_ptr<intel_acm_t::chipset_id_t> >* ids =
+            const std::vector<std::unique_ptr<intel_acm_t::chipset_id_t>>* ids =
                 table->chipset_id_list()->chipset_ids();
             info += usprintf("Chipset IDs: %u\n", (UINT32)ids->size());
             for (size_t i = 0; i < ids->size(); i++) {
@@ -330,13 +336,14 @@ static UString acmInfoLists(intel_acm_t::info_table_t* table, bool & failed)
             }
         }
         if (!table->_is_null_processor_id_list()) {
-            const std::vector<std::unique_ptr<intel_acm_t::processor_id_t> >* ids =
+            const std::vector<std::unique_ptr<intel_acm_t::processor_id_t>>* ids =
                 table->processor_id_list()->processor_ids();
             info += usprintf("Processor IDs: %u\n", (UINT32)ids->size());
             for (size_t i = 0; i < ids->size(); i++) {
                 const intel_acm_t::processor_id_t* id = ids->at(i).get();
-                info += usprintf("FMS: %08Xh, FMSMask: %08Xh, PlatformId: %016" PRIX64 "h, PlatformMask: %016"
-                                 PRIX64 "h\n", id->fms(), id->fms_mask(), id->platform_id(), id->platform_mask());
+                info += usprintf("FMS: %08Xh, FMSMask: %08Xh, PlatformId: %016" PRIX64
+                                 "h, PlatformMask: %016" PRIX64 "h\n",
+                                 id->fms(), id->fms_mask(), id->platform_id(), id->platform_mask());
             }
         }
         if (!table->_is_null_tpm_info_list()) {
@@ -353,7 +360,8 @@ static UString acmInfoLists(intel_acm_t::info_table_t* table, bool & failed)
     return info;
 }
 
-USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
+USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent,
+                                    UString & info, UINT32 & realSize)
 {
     try {
         umemstream is(acm.constData(), acm.size());
@@ -368,16 +376,14 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         if (header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V0_0
             && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V3_0
             && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
-            msg(usprintf("%s: Intel ACM with unknown header version %08Xh found", __FUNCTION__, header->header_version()), parent);
+            msg(usprintf("%s: Intel ACM with unknown header version %08Xh found", __FUNCTION__,
+                         header->header_version()),
+                parent);
         }
 
         // Valid ACM found
-        info = usprintf("LocalOffset: %08Xh, EntryPoint: %08Xh, ACM SVN: %04Xh, Date: %02X.%02X.%04X",
-                        localOffset,
-                        header->entry_point(),
-                        header->acm_svn(),
-                        header->date_day(),
-                        header->date_month(),
+        info = usprintf("LocalOffset: %08Xh, EntryPoint: %08Xh, ACM SVN: %04Xh, Date: %02X.%02X.%04X", localOffset,
+                        header->entry_point(), header->acm_svn(), header->date_day(), header->date_month(),
                         header->date_year());
 
         // Populate ACM info
@@ -385,7 +391,7 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         if (header->module_subtype() == intel_acm_t::MODULE_SUBTYPE_TXT) {
             acmInfo = "TXT ACM ";
         }
-        else if(header->module_subtype() == intel_acm_t::MODULE_SUBTYPE_STARTUP) {
+        else if (header->module_subtype() == intel_acm_t::MODULE_SUBTYPE_STARTUP) {
             acmInfo = "Startup ACM ";
         }
         else if (header->module_subtype() == intel_acm_t::MODULE_SUBTYPE_BOOT_GUARD) {
@@ -393,72 +399,57 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         }
         else {
             acmInfo = usprintf("Unknown ACM (%04Xh)", header->module_subtype());
-            msg(usprintf("%s: Intel ACM with unknown subtype %04Xh found", __FUNCTION__, header->module_subtype()), parent);
+            msg(usprintf("%s: Intel ACM with unknown subtype %04Xh found", __FUNCTION__, header->module_subtype()),
+                parent);
         }
 
-        acmInfo += usprintf("found at base %Xh\n"
-                            "ModuleType: %04Xh\n"
-                            "ModuleSubtype: %04Xh\n"
-                            "HeaderSize: %08Xh\n"
-                            "HeaderVersion: %08Xh\n"
-                            "ChipsetId: %04Xh\n"
-                            "Flags: %04Xh\n"
-                            "ModuleVendor: %04Xh\n"
-                            "Date: %02X.%02X.%04X\n"
-                            "ModuleSize: %08Xh\n"
-                            "AcmSvn: %04Xh\n"
-                            "SeSvn: %04Xh\n"
-                            "CodeControlFlags: %08Xh\n"
-                            "ErrorEntryPoint: %08Xh\n"
-                            "GdtMax: %08Xh\n"
-                            "GdtBase: %08Xh\n"
-                            "SegmentSel: %08Xh\n"
-                            "EntryPoint: %08Xh\n"
-                            "KeySize: %08Xh\n"
-                            "ScratchSpaceSize: %08Xh\n",
-                            model->base(parent) + localOffset,
-                            header->module_type(),
-                            header->module_subtype(),
-                            header->header_size() * (UINT32)sizeof(UINT32),
-                            header->header_version(),
-                            header->chipset_id(),
-                            header->flags(),
-                            header->module_vendor(),
-                            header->date_day(), header->date_month(), header->date_year(),
-                            header->module_size() * (UINT32)sizeof(UINT32),
-                            header->acm_svn(),
-                            header->se_svn(),
-                            header->code_control_flags(),
-                            header->error_entry_point(),
-                            header->gdt_max(),
-                            header->gdt_base(),
-                            header->segment_sel(),
-                            header->entry_point(),
-                            header->key_size() * (UINT32)sizeof(UINT32),
-                            header->scratch_space_size() * (UINT32)sizeof(UINT32));
+        acmInfo += usprintf(
+            "found at base %Xh\n"
+            "ModuleType: %04Xh\n"
+            "ModuleSubtype: %04Xh\n"
+            "HeaderSize: %08Xh\n"
+            "HeaderVersion: %08Xh\n"
+            "ChipsetId: %04Xh\n"
+            "Flags: %04Xh\n"
+            "ModuleVendor: %04Xh\n"
+            "Date: %02X.%02X.%04X\n"
+            "ModuleSize: %08Xh\n"
+            "AcmSvn: %04Xh\n"
+            "SeSvn: %04Xh\n"
+            "CodeControlFlags: %08Xh\n"
+            "ErrorEntryPoint: %08Xh\n"
+            "GdtMax: %08Xh\n"
+            "GdtBase: %08Xh\n"
+            "SegmentSel: %08Xh\n"
+            "EntryPoint: %08Xh\n"
+            "KeySize: %08Xh\n"
+            "ScratchSpaceSize: %08Xh\n",
+            model->base(parent) + localOffset, header->module_type(), header->module_subtype(),
+            header->header_size() * (UINT32)sizeof(UINT32), header->header_version(), header->chipset_id(),
+            header->flags(), header->module_vendor(), header->date_day(), header->date_month(),
+            header->date_year(), header->module_size() * (UINT32)sizeof(UINT32), header->acm_svn(),
+            header->se_svn(), header->code_control_flags(), header->error_entry_point(), header->gdt_max(),
+            header->gdt_base(), header->segment_sel(), header->entry_point(),
+            header->key_size() * (UINT32)sizeof(UINT32), header->scratch_space_size() * (UINT32)sizeof(UINT32));
 
         // Add the information table, it holds the version of the ACM, which advisories name, and what it runs on
         intel_acm_t::body_t* body = parsed.body();
         if (body->has_info()) {
             intel_acm_t::info_table_t* table = body->info();
             const std::string revision = table->acm_revision();
-            acmInfo += usprintf("ACM Information Table:\n"
-                                "ChipsetAcmType: %02Xh\n"
-                                "Version: %02Xh\n"
-                                "Length: %04Xh\n"
-                                "OsSinitDataVersion: %08Xh\n"
-                                "MinMleHeaderVersion: %08Xh\n"
-                                "Capabilities: %08Xh\n"
-                                "AcmVersion: %02Xh\n"
-                                "AcmRevision: %u.%u.%u\n",
-                                table->chipset_acm_type(),
-                                table->version(),
-                                table->length(),
-                                table->os_sinit_data_version(),
-                                table->min_mle_header_version(),
-                                table->capabilities(),
-                                table->acm_version(),
-                                (UINT8)revision[0], (UINT8)revision[1], (UINT8)revision[2]);
+            acmInfo +=
+                usprintf("ACM Information Table:\n"
+                         "ChipsetAcmType: %02Xh\n"
+                         "Version: %02Xh\n"
+                         "Length: %04Xh\n"
+                         "OsSinitDataVersion: %08Xh\n"
+                         "MinMleHeaderVersion: %08Xh\n"
+                         "Capabilities: %08Xh\n"
+                         "AcmVersion: %02Xh\n"
+                         "AcmRevision: %u.%u.%u\n",
+                         table->chipset_acm_type(), table->version(), table->length(),
+                         table->os_sinit_data_version(), table->min_mle_header_version(), table->capabilities(),
+                         table->acm_version(), (UINT8)revision[0], (UINT8)revision[1], (UINT8)revision[2]);
             bool listsFailed = false;
             acmInfo += acmInfoLists(table, listsFailed);
             if (listsFailed)
@@ -498,26 +489,30 @@ void FitParser::checkManifestSignature(const UString & manifest, const UByteArra
                                        const std::string & signature, const UModelIndex & index, UString & info)
 {
     const std::string key(modulus.rbegin(), modulus.rend());
-    const rsa_signature_check check
-        = rsa_check_signature(reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(), exponent,
-                              reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(),
-                              scheme, hashAlgorithm,
-                              reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
+    const rsa_signature_check check = rsa_check_signature(
+        reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(), exponent,
+        reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(), scheme, hashAlgorithm,
+        reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
     if (check == RSA_SIGNATURE_VALID) {
         info += manifest + UString(" Signature Check: valid\n");
     }
     else if (check == RSA_SIGNATURE_INVALID) {
         info += manifest + UString(" Signature Check: invalid\n");
-        msg(usprintf("%s: Boot Guard ", __FUNCTION__) + manifest
-            + UString(" signature is invalid, opened image may refuse to boot"), index);
+        msg(usprintf("%s: Boot Guard ", __FUNCTION__)
+                + manifest
+                + UString(" signature is invalid, opened image may refuse to boot"),
+            index);
     }
     else {
-        info += manifest + usprintf(" Signature Check: not supported for SigScheme %04Xh with ", scheme)
-            + hashTypeToUString(hashAlgorithm) + usprintf(" and a %u-bit key\n", (UINT32)modulus.size() * 8);
+        info += manifest
+            + usprintf(" Signature Check: not supported for SigScheme %04Xh with ", scheme)
+            + hashTypeToUString(hashAlgorithm)
+            + usprintf(" and a %u-bit key\n", (UINT32)modulus.size() * 8);
     }
 }
 
-USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
+USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
+                                                     const UModelIndex & parent, UString & info, UINT32 & realSize)
 {
     U_UNUSED_PARAMETER(realSize);
 
@@ -529,25 +524,18 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         intel_keym_v1_t parsed(&ks);
 
         // Valid KM found
-        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, KM Version: %02Xh, KM SVN: %02Xh",
-                        localOffset,
-                        parsed.version(),
-                        parsed.km_version(),
-                        parsed.km_svn());
+        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, KM Version: %02Xh, KM SVN: %02Xh", localOffset,
+                        parsed.version(), parsed.km_version(), parsed.km_svn());
 
         // Populate KM info
-        UString kmInfo
-        = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
-                   "Tag: '__KEYM__'\n"
-                   "Version: %02Xh\n"
-                   "KmVersion: %02Xh\n"
-                   "KmSvn: %02Xh\n"
-                   "KmId: %02Xh\n",
-                   model->base(parent) + localOffset,
-                   parsed.version(),
-                   parsed.km_version(),
-                   parsed.km_svn(),
-                   parsed.km_id());
+        UString kmInfo = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
+                                  "Tag: '__KEYM__'\n"
+                                  "Version: %02Xh\n"
+                                  "KmVersion: %02Xh\n"
+                                  "KmSvn: %02Xh\n"
+                                  "KmId: %02Xh\n",
+                                  model->base(parent) + localOffset, parsed.version(), parsed.km_version(),
+                                  parsed.km_svn(), parsed.km_id());
 
         // Add KM hash
         kmInfo += UString("KM Hash (") + hashTypeToUString(parsed.km_hash()->hash_algorithm_id()) + "): ";
@@ -560,9 +548,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                            "Version: %02Xh\n"
                            "KeyId: %04Xh\n"
                            "SigScheme: %04Xh\n",
-                           key_signature->version(),
-                           key_signature->key_id(),
-                           key_signature->sig_scheme());
+                           key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
 
         // Add PubKey
         kmInfo += usprintf("Key Manifest Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
@@ -576,14 +562,16 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
-        UINT8 hash[SHA384_HASH_SIZE] = {};
-        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(), hash);
+        UINT8 hash[SHA384_HASH_SIZE] = { };
+        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
+               hash);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus Only, SHA256): ");
         for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
             kmInfo += usprintf("%02X", hash[i]);
         }
         kmInfo += "\n";
-        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(), hash);
+        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
+               hash);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus Only, SHA384): ");
         for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
             kmInfo += usprintf("%02X", hash[i]);
@@ -591,7 +579,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += "\n";
         // Calculate the hashes of public key modulus + exponent
         UByteArray dataToHash;
-        dataToHash += UByteArray(key_signature->public_key()->modulus().data(), (UINT32)key_signature->public_key()->modulus().length());
+        dataToHash += UByteArray(key_signature->public_key()->modulus().data(),
+                                 (UINT32)key_signature->public_key()->modulus().length());
         UINT32 exponent = key_signature->public_key()->exponent();
         dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
         sha256(dataToHash.constData(), dataToHash.size(), hash);
@@ -640,31 +629,22 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         intel_keym_v2_t::header_t* header = parsed.header();
 
         // Valid KM found
-        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, KM Version: %02Xh, KM SVN: %02Xh",
-                        localOffset,
-                        header->version(),
-                        parsed.km_version(),
-                        parsed.km_svn());
+        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, KM Version: %02Xh, KM SVN: %02Xh", localOffset,
+                        header->version(), parsed.km_version(), parsed.km_svn());
 
         // Populate KM info
-        UString kmInfo
-        = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
-                   "Tag: '__KEYM__'\n"
-                   "Version: %02Xh\n"
-                   "KmVersion: %02Xh\n"
-                   "KmSvn: %02Xh\n"
-                   "KmId: %02Xh\n"
-                   "KeySignatureOffset: %04Xh\n"
-                   "FPFHashAlgorithmId: %04Xh\n"
-                   "HashCount: %04Xh\n",
-                   model->base(parent) + localOffset,
-                   header->version(),
-                   parsed.km_version(),
-                   parsed.km_svn(),
-                   parsed.km_id(),
-                   parsed.key_signature_offset(),
-                   parsed.fpf_hash_algorithm_id(),
-                   parsed.num_km_hashes());
+        UString kmInfo = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
+                                  "Tag: '__KEYM__'\n"
+                                  "Version: %02Xh\n"
+                                  "KmVersion: %02Xh\n"
+                                  "KmSvn: %02Xh\n"
+                                  "KmId: %02Xh\n"
+                                  "KeySignatureOffset: %04Xh\n"
+                                  "FPFHashAlgorithmId: %04Xh\n"
+                                  "HashCount: %04Xh\n",
+                                  model->base(parent) + localOffset, header->version(), parsed.km_version(),
+                                  parsed.km_svn(), parsed.km_id(), parsed.key_signature_offset(),
+                                  parsed.fpf_hash_algorithm_id(), parsed.num_km_hashes());
 
         // Add KM hashes
         if (parsed.num_km_hashes() == 0) {
@@ -677,7 +657,9 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                 const auto & current_km_hash = parsed.km_hashes()->at(i);
 
                 // Add KM hash
-                kmInfo += usprintf("UsageFlags: %016" PRIX64 "h, ", current_km_hash->usage_flags()) + hashTypeToUString(current_km_hash->hash_algorithm_id()) + ": ";
+                kmInfo += usprintf("UsageFlags: %016" PRIX64 "h, ", current_km_hash->usage_flags())
+                    + hashTypeToUString(current_km_hash->hash_algorithm_id())
+                    + ": ";
                 kmInfo += hexBytes(current_km_hash->hash(), false, current_km_hash->len_hash());
                 kmInfo += "\n";
 
@@ -694,9 +676,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                            "Version: %02Xh\n"
                            "KeyId: %04Xh\n"
                            "SigScheme: %04Xh\n",
-                           key_signature->version(),
-                           key_signature->key_id(),
-                           key_signature->sig_scheme());
+                           key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
 
         // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The fuses
         // hold the hash of this key, so nothing in the image needs its hashes
@@ -724,14 +704,16 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
-        UINT8 hash[SHA384_HASH_SIZE] = {};
-        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(), hash);
+        UINT8 hash[SHA384_HASH_SIZE] = { };
+        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
+               hash);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus Only, SHA256): ");
         for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
             kmInfo += usprintf("%02X", hash[i]);
         }
         kmInfo += "\n";
-        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(), hash);
+        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
+               hash);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus Only, SHA384): ");
         for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
             kmInfo += usprintf("%02X", hash[i]);
@@ -739,7 +721,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += "\n";
         // Calculate the hashes of public key modulus + exponent
         UByteArray dataToHash;
-        dataToHash += UByteArray(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length());
+        dataToHash += UByteArray(key_signature->public_key()->modulus().data(),
+                                 key_signature->public_key()->modulus().length());
         UINT32 exponent = key_signature->public_key()->exponent();
         dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
         sha256(dataToHash.constData(), dataToHash.size(), hash);
@@ -817,27 +800,36 @@ void FitParser::addEccKeySignature(const UString & manifest, const std::string &
     addPublicKey(manifest, eccPublicKeyPem(qx, qy, scheme == TCG_SIGNATURE_SCHEME_ID_SM2), index, info);
 
     const std::string key = qx + qy;
-    UINT8 hash[SHA384_HASH_SIZE] = {};
+    UINT8 hash[SHA384_HASH_SIZE] = { };
     sha256(key.data(), (unsigned long)key.size(), hash);
     keyHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
     sha384(key.data(), (unsigned long)key.size(), hash);
     keyHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
     sm3(key.data(), (unsigned long)key.size(), hash);
     keyHashSm3 = UByteArray(reinterpret_cast<const char*>(hash), SM3_HASH_SIZE);
-    info += manifest + UString(" Public Key Hash (Qx+Qy, SHA256): ")
-        + hexBytes(std::string(keyHashSha256.constData(), keyHashSha256.size())) + "\n";
-    info += manifest + UString(" Public Key Hash (Qx+Qy, SHA384): ")
-        + hexBytes(std::string(keyHashSha384.constData(), keyHashSha384.size())) + "\n";
-    info += manifest + UString(" Public Key Hash (Qx+Qy, SM3): ")
-        + hexBytes(std::string(keyHashSm3.constData(), keyHashSm3.size())) + "\n";
+    info += manifest
+        + UString(" Public Key Hash (Qx+Qy, SHA256): ")
+        + hexBytes(std::string(keyHashSha256.constData(), keyHashSha256.size()))
+        + "\n";
+    info += manifest
+        + UString(" Public Key Hash (Qx+Qy, SHA384): ")
+        + hexBytes(std::string(keyHashSha384.constData(), keyHashSha384.size()))
+        + "\n";
+    info += manifest
+        + UString(" Public Key Hash (Qx+Qy, SM3): ")
+        + hexBytes(std::string(keyHashSm3.constData(), keyHashSm3.size()))
+        + "\n";
 
     info += manifest + UString(" Signature R:") + hexBytes(r, true) + "\n";
     info += manifest + UString(" Signature S:") + hexBytes(s, true) + "\n";
-    info += manifest + usprintf(" Signature Check: not supported for SigScheme %04Xh with ", scheme)
-        + hashTypeToUString(hashAlgorithm) + usprintf(" and a %u-bit ECC key\n", (UINT32)qx.size() * 8);
+    info += manifest
+        + usprintf(" Signature Check: not supported for SigScheme %04Xh with ", scheme)
+        + hashTypeToUString(hashAlgorithm)
+        + usprintf(" and a %u-bit ECC key\n", (UINT32)qx.size() * 8);
 }
 
-USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset, const UModelIndex & parent, UString & info, UINT32 &realSize)
+USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
+                                                    const UModelIndex & parent, UString & info, UINT32 & realSize)
 {
     U_UNUSED_PARAMETER(realSize);
 
@@ -849,35 +841,28 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         intel_acbp_v1_t parsed(&ks);
 
         // Valid BPM found
-        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, BP SVN: %02Xh, ACM SVN: %02Xh",
-                        localOffset,
-                        parsed.version(),
-                        parsed.bp_svn(),
-                        parsed.acm_svn());
+        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, BP SVN: %02Xh, ACM SVN: %02Xh", localOffset,
+                        parsed.version(), parsed.bp_svn(), parsed.acm_svn());
 
-        UString bpInfo
-        = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"
-                   "StructureId: '__ACBP__'\n"
-                   "Version: %02Xh\n"
-                   "BPMRevision: %02Xh\n"
-                   "BPSVN: %02Xh\n"
-                   "ACMSVN: %02Xh\n"
-                   "NEMDataSize: %04Xh\n",
-                   model->base(parent) + localOffset,
-                   parsed.version(),
-                   parsed.bpm_revision(),
-                   parsed.bp_svn(),
-                   parsed.acm_svn(),
-                   parsed.nem_data_size());
+        UString bpInfo = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"
+                                  "StructureId: '__ACBP__'\n"
+                                  "Version: %02Xh\n"
+                                  "BPMRevision: %02Xh\n"
+                                  "BPSVN: %02Xh\n"
+                                  "ACMSVN: %02Xh\n"
+                                  "NEMDataSize: %04Xh\n",
+                                  model->base(parent) + localOffset, parsed.version(), parsed.bpm_revision(),
+                                  parsed.bp_svn(), parsed.acm_svn(), parsed.nem_data_size());
 
         bpInfo += UString("Boot Policy Elements:\n");
         for (const auto & element : *parsed.elements()) {
             const auto & element_header = element->header();
 
-            UINT64 structure_id = (UINT64) element_header->structure_id();
+            UINT64 structure_id = (UINT64)element_header->structure_id();
             const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
 
-            bpInfo += UString("StructureId: '") + uFromLatin1(structure_id_bytes, sizeof(structure_id))
+            bpInfo += UString("StructureId: '")
+                + uFromLatin1(structure_id_bytes, sizeof(structure_id))
                 + usprintf("'\nVersion: %02Xh\n", element_header->version());
 
             // IBBS
@@ -894,15 +879,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                    "DmaProtectionLimit1: %016" PRIX64 "h\n"
                                    "IbbEntryPoint: %08Xh\n"
                                    "IbbSegmentsCount: %02Xh\n",
-                                   ibbs_body->flags(),
-                                   ibbs_body->mch_bar(),
-                                   ibbs_body->vtd_bar(),
-                                   ibbs_body->dma_protection_base0(),
-                                   ibbs_body->dma_protection_limit0(),
-                                   ibbs_body->dma_protection_base1(),
-                                   ibbs_body->dma_protection_limit1(),
-                                   ibbs_body->ibb_entry_point(),
-                                   ibbs_body->num_ibb_segments());
+                                   ibbs_body->flags(), ibbs_body->mch_bar(), ibbs_body->vtd_bar(),
+                                   ibbs_body->dma_protection_base0(), ibbs_body->dma_protection_limit0(),
+                                   ibbs_body->dma_protection_base1(), ibbs_body->dma_protection_limit1(),
+                                   ibbs_body->ibb_entry_point(), ibbs_body->num_ibb_segments());
 
                 // Check for non-empty PostIbbHash
                 if (ibbs_body->post_ibb_hash()->len_hash() == 0) {
@@ -912,10 +892,11 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     // Add postIbbHash protected range
                     // The v1 hash is 32 bytes long, whatever its length field states
                     const std::string postIbbHashBytes = ibbs_body->post_ibb_hash()->hash();
-                    UByteArray postIbbHash(postIbbHashBytes.data(), (int)std::min(postIbbHashBytes.size(),
-                        (size_t)ibbs_body->post_ibb_hash()->len_hash()));
+                    UByteArray postIbbHash(
+                        postIbbHashBytes.data(),
+                        (int)std::min(postIbbHashBytes.size(), (size_t)ibbs_body->post_ibb_hash()->len_hash()));
                     if (getPaddingType(postIbbHash) == Subtypes::DataPadding) {
-                        PROTECTED_RANGE range = {};
+                        PROTECTED_RANGE range = { };
                         range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB;
                         range.AlgorithmId = ibbs_body->post_ibb_hash()->hash_algorithm_id();
                         range.Hash = postIbbHash;
@@ -923,18 +904,21 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     }
 
                     // Add PostIbbHash
-                    bpInfo += UString("PostIBB Hash (") + hashTypeToUString(ibbs_body->post_ibb_hash()->hash_algorithm_id()) + "): ";
+                    bpInfo += UString("PostIBB Hash (")
+                        + hashTypeToUString(ibbs_body->post_ibb_hash()->hash_algorithm_id())
+                        + "): ";
                     bpInfo += hexBytes(ibbs_body->post_ibb_hash()->hash(), false,
-                        ibbs_body->post_ibb_hash()->len_hash());
+                                       ibbs_body->post_ibb_hash()->len_hash());
                     bpInfo += "\n";
                 }
 
                 // Add IbbHash
-                bpInfo += UString("IBB Hash (") + hashTypeToUString(ibbs_body->ibb_hash()->hash_algorithm_id()) + "): ";
+                bpInfo +=
+                    UString("IBB Hash (") + hashTypeToUString(ibbs_body->ibb_hash()->hash_algorithm_id()) + "): ";
                 bpInfo += hexBytes(ibbs_body->ibb_hash()->hash(), false, ibbs_body->ibb_hash()->len_hash());
                 bpInfo += "\n";
                 const std::string ibbHash = ibbs_body->ibb_hash()->hash();
-                PROTECTED_RANGE ibbDigest = {};
+                PROTECTED_RANGE ibbDigest = { };
                 ibbDigest.AlgorithmId = ibbs_body->ibb_hash()->hash_algorithm_id();
                 const size_t ibbHashSize = std::min((size_t)ibbs_body->ibb_hash()->len_hash(), ibbHash.size());
                 ibbDigest.Hash = UByteArray(ibbHash.data(), (int)ibbHashSize);
@@ -950,14 +934,14 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     for (UINT8 i = 0; i < ibbs_body->num_ibb_segments(); i++) {
                         const auto & current_segment = ibbs_body->ibb_segments()->at(i);
 
-                        bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n",
-                                           current_segment->flags(),
-                                           current_segment->base(),
-                                           current_segment->size());
+                        bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n", current_segment->flags(),
+                                           current_segment->base(), current_segment->size());
 
                         if (current_segment->flags() == intel_acbp_v1_t::IBB_SEGMENT_TYPE_IBB
-                            && current_segment->base() != 0xFFFFFFFF && current_segment->size() != 0 && current_segment->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = {};
+                            && current_segment->base() != 0xFFFFFFFF
+                            && current_segment->size() != 0
+                            && current_segment->size() != 0xFFFFFFFF) {
+                            PROTECTED_RANGE range = { };
                             range.Offset = current_segment->base();
                             range.Size = current_segment->size();
                             range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
@@ -975,9 +959,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += usprintf("TotalSize: %04Xh\n"
                                    "Version: %08Xh\n"
                                    "NumEntries: %08Xh\n",
-                                   pmda_body->total_size(),
-                                   pmda_body->version(),
-                                   pmda_body->num_entries());
+                                   pmda_body->total_size(), pmda_body->version(), pmda_body->num_entries());
                 if (pmda_body->num_entries() == 0) {
                     bpInfo += UString("PMDA Entries: N/A\n");
                 }
@@ -989,8 +971,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             const auto & current_element = pmda_body->entries_v1()->at(i);
 
                             // Add element
-                            bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n",
-                                               current_element->base(),
+                            bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n", current_element->base(),
                                                current_element->size());
 
                             // Add hash
@@ -999,13 +980,16 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             bpInfo += "\n";
 
                             // Add protected range
-                            if (current_element->base() != 0xFFFFFFFF && current_element->size() != 0 && current_element->size() != 0xFFFFFFFF) {
-                                PROTECTED_RANGE range = {};
+                            if (current_element->base() != 0xFFFFFFFF
+                                && current_element->size() != 0
+                                && current_element->size() != 0xFFFFFFFF) {
+                                PROTECTED_RANGE range = { };
                                 range.Offset = current_element->base();
                                 range.Size = current_element->size();
                                 range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
                                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                                range.Hash = UByteArray(current_element->hash().data(), (UINT32)current_element->hash().size());
+                                range.Hash = UByteArray(current_element->hash().data(),
+                                                        (UINT32)current_element->hash().size());
                                 ffsParser->protectedRanges.push_back(range);
                             }
                         }
@@ -1016,22 +1000,23 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             const auto & current_element = pmda_body->entries_v2()->at(i);
 
                             // Add element
-                            bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n",
-                                               current_element->base(),
+                            bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n", current_element->base(),
                                                current_element->size());
 
                             // Add hash. The v1 hash field is 32 bytes long, and a shorter digest like SHA-1 fills
                             // only the start of it, as the length field states
                             const std::string hashBytes = current_element->hash()->hash();
-                            const size_t hashSize = std::min(hashBytes.size(),
-                                                             (size_t)current_element->hash()->len_hash());
+                            const size_t hashSize =
+                                std::min(hashBytes.size(), (size_t)current_element->hash()->len_hash());
                             bpInfo += hashTypeToUString(current_element->hash()->hash_algorithm_id()) + ": ";
                             bpInfo += hexBytes(hashBytes, false, hashSize);
                             bpInfo += "\n";
 
                             // Add protected range
-                            if (current_element->base() != 0xFFFFFFFF && current_element->size() != 0 && current_element->size() != 0xFFFFFFFF) {
-                                PROTECTED_RANGE range = {};
+                            if (current_element->base() != 0xFFFFFFFF
+                                && current_element->size() != 0
+                                && current_element->size() != 0xFFFFFFFF) {
+                                PROTECTED_RANGE range = { };
                                 range.Offset = current_element->base();
                                 range.Size = current_element->size();
                                 range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
@@ -1050,12 +1035,11 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                    "Version: %02Xh\n"
                                    "KeyId: %04Xh\n"
                                    "SigScheme: %04Xh\n",
-                                   key_signature->version(),
-                                   key_signature->key_id(),
-                                   key_signature->sig_scheme());
+                                   key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
 
                 // Add PubKey
-                bpInfo += usprintf("Boot Policy Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
+                bpInfo +=
+                    usprintf("Boot Policy Public Key Exponent: %Xh\n", key_signature->public_key()->exponent());
                 bpInfo += usprintf("Boot Policy Public Key:");
                 bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
                 bpInfo += "\n";
@@ -1067,7 +1051,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 // Calculate and add PubKey hashes
                 UINT8 hash[SHA384_HASH_SIZE];
                 // SHA256
-                sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length() , hash);
+                sha256(key_signature->public_key()->modulus().data(),
+                       key_signature->public_key()->modulus().length(), hash);
                 bpInfo += UString("Boot Policy Public Key Hash (SHA256): ");
                 for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
                     bpInfo += usprintf("%02X", hash[i]);
@@ -1075,7 +1060,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += "\n";
                 bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
                 // SHA384
-                sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length() , hash);
+                sha384(key_signature->public_key()->modulus().data(),
+                       key_signature->public_key()->modulus().length(), hash);
                 bpInfo += UString("Boot Policy Public Key Hash (SHA384): ");
                 for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
                     bpInfo += usprintf("%02X", hash[i]);
@@ -1116,33 +1102,23 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         kaitai::kstream ks(&is);
         intel_acbp_v2_t parsed(&ks); // This already verified the version to be >= 0x20
         // Valid BPM found
-        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, BP SVN: %02Xh, ACM SVN: %02Xh",
-                        localOffset,
-                        parsed.version(),
-                        parsed.bp_svn(),
-                        parsed.acm_svn());
+        info = usprintf("LocalOffset: %08Xh, Version: %02Xh, BP SVN: %02Xh, ACM SVN: %02Xh", localOffset,
+                        parsed.version(), parsed.bp_svn(), parsed.acm_svn());
 
         // Add BP header and body info
-        UString bpInfo
-        = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"
-                   "StructureId: '__ACBP__'\n"
-                   "Version: %02Xh\n"
-                   "HeaderSpecific: %02Xh\n"
-                   "TotalSize: %04Xh\n"
-                   "KeySignatureOffset: %04Xh\n"
-                   "BPMRevision: %02Xh\n"
-                   "BPSVN: %02Xh\n"
-                   "ACMSVN: %02Xh\n"
-                   "NEMDataSize: %04Xh\n",
-                   model->base(parent) + localOffset,
-                   parsed.version(),
-                   parsed.header_specific(),
-                   parsed.total_size(),
-                   parsed.key_signature_offset(),
-                   parsed.bpm_revision(),
-                   parsed.bp_svn(),
-                   parsed.acm_svn(),
-                   parsed.nem_data_size());
+        UString bpInfo = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"
+                                  "StructureId: '__ACBP__'\n"
+                                  "Version: %02Xh\n"
+                                  "HeaderSpecific: %02Xh\n"
+                                  "TotalSize: %04Xh\n"
+                                  "KeySignatureOffset: %04Xh\n"
+                                  "BPMRevision: %02Xh\n"
+                                  "BPSVN: %02Xh\n"
+                                  "ACMSVN: %02Xh\n"
+                                  "NEMDataSize: %04Xh\n",
+                                  model->base(parent) + localOffset, parsed.version(), parsed.header_specific(),
+                                  parsed.total_size(), parsed.key_signature_offset(), parsed.bpm_revision(),
+                                  parsed.bp_svn(), parsed.acm_svn(), parsed.nem_data_size());
 
         bpInfo += UString("Boot Policy Elements:\n");
         for (const auto & element : *parsed.elements()) {
@@ -1151,13 +1127,13 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             UINT64 structure_id = element_header->structure_id();
             const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
 
-            bpInfo += UString("StructureId: '") + uFromLatin1(structure_id_bytes, sizeof(structure_id))
+            bpInfo += UString("StructureId: '")
+                + uFromLatin1(structure_id_bytes, sizeof(structure_id))
                 + usprintf("'\nVersion: %02Xh\n"
-                               "HeaderSpecific: %02Xh\n"
-                               "TotalSize: %04Xh\n",
-                               element_header->version(),
-                               element_header->header_specific(),
-                               element_header->total_size());
+                           "HeaderSpecific: %02Xh\n"
+                           "TotalSize: %04Xh\n",
+                           element_header->version(), element_header->header_specific(),
+                           element_header->total_size());
 
             // IBBS
             if (element->_is_null_ibbs_body() == false) {
@@ -1177,18 +1153,11 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                    "IbbDigestsSize: %02Xh\n"
                                    "IbbDigestsCount: %02Xh\n"
                                    "IbbSegmentsCount: %02Xh\n",
-                                   ibbs_body->set_number(),
-                                   ibbs_body->pbet_value(),
-                                   ibbs_body->flags(),
-                                   ibbs_body->mch_bar(),
-                                   ibbs_body->vtd_bar(),
-                                   ibbs_body->dma_protection_base0(),
-                                   ibbs_body->dma_protection_limit0(),
-                                   ibbs_body->dma_protection_base1(),
-                                   ibbs_body->dma_protection_limit1(),
-                                   ibbs_body->ibb_entry_point(),
-                                   ibbs_body->ibb_digests_size(),
-                                   ibbs_body->num_ibb_digests(),
+                                   ibbs_body->set_number(), ibbs_body->pbet_value(), ibbs_body->flags(),
+                                   ibbs_body->mch_bar(), ibbs_body->vtd_bar(), ibbs_body->dma_protection_base0(),
+                                   ibbs_body->dma_protection_limit0(), ibbs_body->dma_protection_base1(),
+                                   ibbs_body->dma_protection_limit1(), ibbs_body->ibb_entry_point(),
+                                   ibbs_body->ibb_digests_size(), ibbs_body->num_ibb_digests(),
                                    ibbs_body->num_ibb_segments());
 
                 // Check for non-empty PostIbbHash
@@ -1197,9 +1166,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 }
                 else {
                     // Add postIbbHash protected range
-                    UByteArray postIbbHash(ibbs_body->post_ibb_digest()->hash().data(), ibbs_body->post_ibb_digest()->len_hash());
+                    UByteArray postIbbHash(ibbs_body->post_ibb_digest()->hash().data(),
+                                           ibbs_body->post_ibb_digest()->len_hash());
                     if (getPaddingType(postIbbHash) == Subtypes::DataPadding) {
-                        PROTECTED_RANGE range = {};
+                        PROTECTED_RANGE range = { };
                         range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB;
                         range.AlgorithmId = ibbs_body->post_ibb_digest()->hash_algorithm_id();
                         range.Hash = postIbbHash;
@@ -1207,9 +1177,11 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     }
 
                     // Add PostIbbDigest
-                    bpInfo += UString("PostIBB Hash (") + hashTypeToUString(ibbs_body->post_ibb_digest()->hash_algorithm_id()) + "): ";
+                    bpInfo += UString("PostIBB Hash (")
+                        + hashTypeToUString(ibbs_body->post_ibb_digest()->hash_algorithm_id())
+                        + "): ";
                     bpInfo += hexBytes(ibbs_body->post_ibb_digest()->hash(), false,
-                        ibbs_body->post_ibb_digest()->len_hash());
+                                       ibbs_body->post_ibb_digest()->len_hash());
                     bpInfo += "\n";
                 }
 
@@ -1219,15 +1191,18 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 }
                 else {
                     // Add ObbHash
-                    bpInfo += UString("OBB Hash (") + hashTypeToUString(ibbs_body->obb_digest()->hash_algorithm_id()) + "): ";
-                    bpInfo += hexBytes(ibbs_body->obb_digest()->hash(), false,
-                        ibbs_body->obb_digest()->len_hash());
+                    bpInfo += UString("OBB Hash (")
+                        + hashTypeToUString(ibbs_body->obb_digest()->hash_algorithm_id())
+                        + "): ";
+                    bpInfo +=
+                        hexBytes(ibbs_body->obb_digest()->hash(), false, ibbs_body->obb_digest()->len_hash());
                     bpInfo += "\n";
 
                     // Add ObbHash protected range
-                    UByteArray obbHash(ibbs_body->obb_digest()->hash().data(), ibbs_body->obb_digest()->len_hash());
+                    UByteArray obbHash(ibbs_body->obb_digest()->hash().data(),
+                                       ibbs_body->obb_digest()->len_hash());
                     if (getPaddingType(obbHash) == Subtypes::DataPadding) {
-                        PROTECTED_RANGE range = {};
+                        PROTECTED_RANGE range = { };
                         range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB;
                         range.AlgorithmId = ibbs_body->obb_digest()->hash_algorithm_id();
                         range.Hash = obbHash;
@@ -1248,7 +1223,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         bpInfo += hashTypeToUString(current_hash->hash_algorithm_id()) + ": ";
                         bpInfo += hexBytes(hash, false, current_hash->len_hash());
                         bpInfo += "\n";
-                        PROTECTED_RANGE ibbDigest = {};
+                        PROTECTED_RANGE ibbDigest = { };
                         ibbDigest.AlgorithmId = current_hash->hash_algorithm_id();
                         ibbDigest.IbbSet = ibbs_body->set_number();
                         ibbDigest.Hash = UByteArray(hash.data(), (int)hash.size());
@@ -1266,16 +1241,16 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     for (UINT8 i = 0; i < ibbs_body->num_ibb_segments(); i++) {
                         const auto & current_segment = ibbs_body->ibb_segments()->at(i);
 
-                        bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n",
-                                           current_segment->flags(),
-                                           current_segment->base(),
-                                           current_segment->size());
+                        bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n", current_segment->flags(),
+                                           current_segment->base(), current_segment->size());
 
                         if (current_segment->flags() == intel_acbp_v2_t::IBB_SEGMENT_TYPE_IBB
-                            && current_segment->base() != 0xFFFFFFFF && current_segment->size() != 0 && current_segment->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = {};
+                            && current_segment->base() != 0xFFFFFFFF
+                            && current_segment->size() != 0
+                            && current_segment->size() != 0xFFFFFFFF) {
+                            PROTECTED_RANGE range = { };
                             range.Offset = current_segment->base();
-                            range.Size =current_segment->size();
+                            range.Size = current_segment->size();
                             range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB;
                             range.IbbSet = ibbs_body->set_number();
                             range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
@@ -1292,9 +1267,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += usprintf("TotalSize: %04Xh\n"
                                    "Version: %08Xh\n"
                                    "NumEntries: %08Xh\n",
-                                   pmda_body->total_size(),
-                                   pmda_body->version(),
-                                   pmda_body->num_entries());
+                                   pmda_body->total_size(), pmda_body->version(), pmda_body->num_entries());
 
                 if (pmda_body->num_entries() == 0) {
                     bpInfo += UString("PMDA Entries: N/A\n");
@@ -1307,8 +1280,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         const std::string hashBytes = current_entry->hash()->hash();
 
                         // Add element
-                        bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n",
-                                           current_entry->base(),
+                        bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n", current_entry->base(),
                                            current_entry->size());
 
                         // Add hash
@@ -1317,9 +1289,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         bpInfo += "\n";
 
                         // Add protected range
-                        if (current_entry->base() != 0xFFFFFFFF && current_entry->size() != 0
+                        if (current_entry->base() != 0xFFFFFFFF
+                            && current_entry->size() != 0
                             && current_entry->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = {};
+                            PROTECTED_RANGE range = { };
                             range.Offset = current_entry->base();
                             range.Size = current_entry->size();
                             range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
@@ -1338,26 +1311,28 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         const char* entry_id_bytes = reinterpret_cast<const char*>(&entry_id);
 
                         // Add element
-                        bpInfo += UString("EntryId: '") + uFromLatin1(entry_id_bytes, 4)
+                        bpInfo += UString("EntryId: '")
+                            + uFromLatin1(entry_id_bytes, 4)
                             + usprintf("', Version: %04Xh, Address: %08Xh, Size: %08Xh\n",
-                                           current_entry->version(),
-                                           current_entry->base(),
-                                           current_entry->size());
+                                       current_entry->version(), current_entry->base(), current_entry->size());
 
                         // Add hash
                         bpInfo += hashTypeToUString(current_entry->hash()->hash_algorithm_id()) + ": ";
-                        bpInfo += hexBytes(current_entry->hash()->hash(), false,
-                            current_entry->hash()->len_hash());
+                        bpInfo +=
+                            hexBytes(current_entry->hash()->hash(), false, current_entry->hash()->len_hash());
                         bpInfo += "\n";
 
                         // Add protected range
-                        if (current_entry->base() != 0xFFFFFFFF && current_entry->size() != 0 && current_entry->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = {};
+                        if (current_entry->base() != 0xFFFFFFFF
+                            && current_entry->size() != 0
+                            && current_entry->size() != 0xFFFFFFFF) {
+                            PROTECTED_RANGE range = { };
                             range.Offset = current_entry->base();
                             range.Size = current_entry->size();
                             range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
                             range.AlgorithmId = current_entry->hash()->hash_algorithm_id();
-                            range.Hash = UByteArray(current_entry->hash()->hash().data(), current_entry->hash()->hash().size());
+                            range.Hash = UByteArray(current_entry->hash()->hash().data(),
+                                                    current_entry->hash()->hash().size());
                             ffsParser->protectedRanges.push_back(range);
                         }
                     }
@@ -1372,9 +1347,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                            "Version: %02Xh\n"
                            "KeyId: %04Xh\n"
                            "SigScheme: %04Xh\n",
-                           key_signature->version(),
-                           key_signature->key_id(),
-                           key_signature->sig_scheme());
+                           key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
 
         // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The Key
         // Manifest holds a hash of this key, which the FIT check compares with these
@@ -1402,7 +1375,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         // Calculate and add PubKey hashes
         UINT8 hash[SHA384_HASH_SIZE];
         // SHA256
-        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length() , hash);
+        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
+               hash);
         bpInfo += UString("Boot Policy Public Key Hash (SHA256): ");
         for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
             bpInfo += usprintf("%02X", hash[i]);
@@ -1410,7 +1384,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bpInfo += "\n";
         bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
         // SHA384
-        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length() , hash);
+        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
+               hash);
         bpInfo += UString("Boot Policy Public Key Hash (SHA384): ");
         for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
             bpInfo += usprintf("%02X", hash[i]);

@@ -85,21 +85,21 @@ typedef size_t USTATUS;
 #define U_UNKNOWN_MANIFEST_HEADER_VERSION 252
 #define U_INVALID_ME_PARTITION_TABLE      253
 
-#define U_NOT_IMPLEMENTED                 255
+#define U_NOT_IMPLEMENTED 255
 
 // EDK2 porting definitions
-typedef uint8_t   BOOLEAN;
-typedef int8_t    INT8;
-typedef uint8_t   UINT8;
-typedef int16_t   INT16;
-typedef uint16_t  UINT16;
-typedef int32_t   INT32;
-typedef uint32_t  UINT32;
-typedef int64_t   INT64;
-typedef uint64_t  UINT64;
-typedef char      CHAR8;
-typedef uint16_t  CHAR16;
-typedef size_t    UINTN;
+typedef uint8_t BOOLEAN;
+typedef int8_t INT8;
+typedef uint8_t UINT8;
+typedef int16_t INT16;
+typedef uint16_t UINT16;
+typedef int32_t INT32;
+typedef uint32_t UINT32;
+typedef int64_t INT64;
+typedef uint64_t UINT64;
+typedef char CHAR8;
+typedef uint16_t CHAR16;
+typedef size_t UINTN;
 typedef ptrdiff_t INTN;
 
 #define CONST  const
@@ -111,41 +111,41 @@ typedef ptrdiff_t INTN;
 #endif
 
 #ifndef TRUE
-#define TRUE  ((BOOLEAN)(1==1))
+#define TRUE ((BOOLEAN)(1 == 1))
 #endif
 
 #ifndef FALSE
-#define FALSE ((BOOLEAN)(0==1))
+#define FALSE ((BOOLEAN)(0 == 1))
 #endif
 
 #define IN
 #define OUT
 #define EFIAPI
-#define EFI_STATUS UINTN
-#define EFI_SUCCESS U_SUCCESS
+#define EFI_STATUS            UINTN
+#define EFI_SUCCESS           U_SUCCESS
 #define EFI_INVALID_PARAMETER U_INVALID_PARAMETER
-#define EFI_OUT_OF_RESOURCES U_OUT_OF_RESOURCES
-#define EFI_BUFFER_TOO_SMALL U_BUFFER_TOO_SMALL
-#define EFI_ERROR(X) (X)
+#define EFI_OUT_OF_RESOURCES  U_OUT_OF_RESOURCES
+#define EFI_BUFFER_TOO_SMALL  U_BUFFER_TOO_SMALL
+#define EFI_ERROR(X)          (X)
 
 // Compression algorithms
-#define COMPRESSION_ALGORITHM_UNKNOWN                0
-#define COMPRESSION_ALGORITHM_NONE                   1
-#define COMPRESSION_ALGORITHM_EFI11                  2
-#define COMPRESSION_ALGORITHM_TIANO                  3
-#define COMPRESSION_ALGORITHM_UNDECIDED              4
-#define COMPRESSION_ALGORITHM_LZMA                   5
-#define COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY      6
-#define COMPRESSION_ALGORITHM_LZMAF86                7
-#define COMPRESSION_ALGORITHM_GZIP                   8
-#define COMPRESSION_ALGORITHM_ZLIB                   9
-#define COMPRESSION_ALGORITHM_BROTLI                 10
+#define COMPRESSION_ALGORITHM_UNKNOWN           0
+#define COMPRESSION_ALGORITHM_NONE              1
+#define COMPRESSION_ALGORITHM_EFI11             2
+#define COMPRESSION_ALGORITHM_TIANO             3
+#define COMPRESSION_ALGORITHM_UNDECIDED         4
+#define COMPRESSION_ALGORITHM_LZMA              5
+#define COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY 6
+#define COMPRESSION_ALGORITHM_LZMAF86           7
+#define COMPRESSION_ALGORITHM_GZIP              8
+#define COMPRESSION_ALGORITHM_ZLIB              9
+#define COMPRESSION_ALGORITHM_BROTLI            10
 
 // Item create modes
-#define CREATE_MODE_APPEND    0
-#define CREATE_MODE_PREPEND   1
-#define CREATE_MODE_BEFORE    2
-#define CREATE_MODE_AFTER     3
+#define CREATE_MODE_APPEND  0
+#define CREATE_MODE_PREPEND 1
+#define CREATE_MODE_BEFORE  2
+#define CREATE_MODE_AFTER   3
 
 // Item extract modes
 #define EXTRACT_MODE_AS_IS        0
@@ -153,16 +153,16 @@ typedef ptrdiff_t INTN;
 #define EXTRACT_MODE_UNCOMPRESSED 2
 
 // Item replace modes
-#define REPLACE_MODE_AS_IS    0
-#define REPLACE_MODE_BODY     1
+#define REPLACE_MODE_AS_IS 0
+#define REPLACE_MODE_BODY  1
 
 // Item patch modes
-#define PATCH_MODE_HEADER     0
-#define PATCH_MODE_BODY       1
+#define PATCH_MODE_HEADER 0
+#define PATCH_MODE_BODY   1
 
 // Patch types
-#define PATCH_TYPE_OFFSET    'O'
-#define PATCH_TYPE_PATTERN   'P'
+#define PATCH_TYPE_OFFSET  'O'
+#define PATCH_TYPE_PATTERN 'P'
 
 // Erase polarity types
 #define ERASE_POLARITY_FALSE   0
@@ -170,10 +170,10 @@ typedef ptrdiff_t INTN;
 #define ERASE_POLARITY_UNKNOWN 0xFF
 
 // Search modes
-#define SEARCH_MODE_HEADER    1
-#define SEARCH_MODE_BODY      2
-#define SEARCH_MODE_ALL       3
-#define SEARCH_MODE_INFO      4
+#define SEARCH_MODE_HEADER 1
+#define SEARCH_MODE_BODY   2
+#define SEARCH_MODE_ALL    3
+#define SEARCH_MODE_INFO   4
 
 // The UEFI spec defines a GUID as 16 bytes at byte offsets, and images store GUIDs and times at any offset,
 // as do Kaitai byte fields, which can start at odd addresses. Packed, both types can be read in place there,
@@ -185,29 +185,29 @@ typedef struct EFI_GUID_ {
     UINT32 Data1;
     UINT16 Data2;
     UINT16 Data3;
-    UINT8  Data4[8];
+    UINT8 Data4[8];
 } EFI_GUID;
 
 // EFI Time
 typedef struct EFI_TIME_ {
-    UINT16  Year;       // Year:       2000 - 20XX
-    UINT8   Month;      // Month:      1 - 12
-    UINT8   Day;        // Day:        1 - 31
-    UINT8   Hour;       // Hour:       0 - 23
-    UINT8   Minute;     // Minute:     0 - 59
-    UINT8   Second;     // Second:     0 - 59
-    UINT8   Reserved0;
-    UINT32  Nanosecond; // Nanosecond: 0 - 999,999,999
-    INT16   TimeZone;   // TimeZone:   -1440 to 1440 or UNSPECIFIED (0x07FF)
-    UINT8   Daylight;   // Daylight:   ADJUST_DAYLIGHT (1) or IN_DAYLIGHT (2)
-    UINT8   Reserved1;
+    UINT16 Year;  // Year:       2000 - 20XX
+    UINT8 Month;  // Month:      1 - 12
+    UINT8 Day;    // Day:        1 - 31
+    UINT8 Hour;   // Hour:       0 - 23
+    UINT8 Minute; // Minute:     0 - 59
+    UINT8 Second; // Second:     0 - 59
+    UINT8 Reserved0;
+    UINT32 Nanosecond; // Nanosecond: 0 - 999,999,999
+    INT16 TimeZone;    // TimeZone:   -1440 to 1440 or UNSPECIFIED (0x07FF)
+    UINT8 Daylight;    // Daylight:   ADJUST_DAYLIGHT (1) or IN_DAYLIGHT (2)
+    UINT8 Reserved1;
 } EFI_TIME;
 
 #pragma pack(pop)
 
 // Align to 4 or 8 bytes
-#define ALIGN4(Value) (((Value)+3) & ~3)
-#define ALIGN8(Value) (((Value)+7) & ~7)
+#define ALIGN4(Value) (((Value) + 3) & ~3)
+#define ALIGN8(Value) (((Value) + 7) & ~7)
 
 // Unused parameter declaration
 #define U_UNUSED_PARAMETER(x) ((void)x)

@@ -53,7 +53,7 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
     if (hexPattern.isEmpty())
         return U_INVALID_PARAMETER;
 
-    const char *hexPatternRaw = hexPattern.toLocal8Bit();
+    const char* hexPatternRaw = hexPattern.toLocal8Bit();
     std::vector<UINT8> pattern, patternMask;
     if (!makePattern(hexPatternRaw, pattern, patternMask))
         return U_INVALID_PARAMETER;
@@ -89,7 +89,7 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
             data = model->header(index) + model->body(index);
     }
 
-    const UINT8 *rawData = reinterpret_cast<const UINT8 *>(data.constData());
+    const UINT8* rawData = reinterpret_cast<const UINT8*>(data.constData());
     INTN offset = findPattern(pattern.data(), patternMask.data(), pattern.size(), rawData, data.size(), 0);
 
     // For patterns that cross header|body boundary, skip patterns entirely located in body, since
@@ -129,7 +129,7 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
                        const bool sections)
 {
     UModelIndex root = model->index(0, 0);
-    std::set<std::pair<UModelIndex, UModelIndex> > files;
+    std::set<std::pair<UModelIndex, UModelIndex>> files;
 
     result.clear();
 
@@ -143,7 +143,8 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
         return U_SUCCESS;
     }
 
-    for (std::set<std::pair<UModelIndex, UModelIndex> >::const_iterator citer = files.begin(); citer != files.end(); ++citer) {
+    for (std::set<std::pair<UModelIndex, UModelIndex>>::const_iterator citer = files.begin(); citer != files.end();
+         ++citer) {
         UByteArray data(16, '\x00');
         std::pair<UModelIndex, UModelIndex> indexes = *citer;
         if (!model->hasEmptyHeader(indexes.first))
@@ -156,8 +157,9 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
         // Special case of freeform subtype GUID files
         else if (indexes.second.isValid() && model->subtype(indexes.second) == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
             data = model->header(indexes.second);
-            result += UString(" ") + (guidToUString(
-                *reinterpret_cast<const EFI_GUID*>(data.constData() + sizeof(EFI_COMMON_SECTION_HEADER))));
+            result += UString(" ")
+                + (guidToUString(
+                    *reinterpret_cast<const EFI_GUID*>(data.constData() + sizeof(EFI_COMMON_SECTION_HEADER))));
         }
 
         result += UString("\n");

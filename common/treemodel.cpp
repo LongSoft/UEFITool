@@ -16,23 +16,29 @@
 #include "stack"
 
 #if defined(QT_CORE_LIB)
-QVariant TreeModel::data(const UModelIndex &index, int role) const
+QVariant TreeModel::data(const UModelIndex & index, int role) const
 {
     if (!index.isValid())
         return QVariant();
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
 
     if (role == Qt::DisplayRole) {
         return item->data(index.column()).toLocal8Bit();
     }
-#if defined (QT_GUI_LIB)
+#if defined(QT_GUI_LIB)
     else if (role == Qt::BackgroundRole) {
         if (markingEnabledFlag && marking(index) != BootGuardMarking::None) {
             switch (marking(index)) {
-            case BootGuardMarking::BootGuardFullyInRange: return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkRed    : Qt::red   )); break;
-            case BootGuardMarking::VendorFullyInRange:    return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkCyan   : Qt::cyan  )); break;
-            case BootGuardMarking::PartiallyInRange:      return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkYellow : Qt::yellow)); break;
+                case BootGuardMarking::BootGuardFullyInRange:
+                    return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkRed : Qt::red));
+                    break;
+                case BootGuardMarking::VendorFullyInRange:
+                    return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkCyan : Qt::cyan));
+                    break;
+                case BootGuardMarking::PartiallyInRange:
+                    return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkYellow : Qt::yellow));
+                    break;
             }
         }
     }
@@ -44,7 +50,7 @@ QVariant TreeModel::data(const UModelIndex &index, int role) const
     return QVariant();
 }
 
-Qt::ItemFlags TreeModel::flags(const UModelIndex &index) const
+Qt::ItemFlags TreeModel::flags(const UModelIndex & index) const
 {
     if (!index.isValid())
         return Qt::NoItemFlags;
@@ -52,8 +58,7 @@ Qt::ItemFlags TreeModel::flags(const UModelIndex &index) const
     return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
 }
 
-QVariant TreeModel::headerData(int section, Qt::Orientation orientation,
-                               int role) const
+QVariant TreeModel::headerData(int section, Qt::Orientation orientation, int role) const
 {
     if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
         switch (section) {
@@ -68,7 +73,7 @@ QVariant TreeModel::headerData(int section, Qt::Orientation orientation,
     return QVariant();
 }
 #else
-UString TreeModel::data(const UModelIndex &index, int role) const
+UString TreeModel::data(const UModelIndex & index, int role) const
 {
     if (!index.isValid())
         return UString();
@@ -76,7 +81,7 @@ UString TreeModel::data(const UModelIndex &index, int role) const
     if (role != 0 && role != 0x0100)
         return UString();
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
 
     if (role == 0)
         return item->data(index.column());
@@ -84,12 +89,10 @@ UString TreeModel::data(const UModelIndex &index, int role) const
         return item->info();
 }
 
-UString TreeModel::headerData(int section, int orientation,
-                              int role) const
+UString TreeModel::headerData(int section, int orientation, int role) const
 {
     if (orientation == 1 && role == 0) {
-        switch (section)
-        {
+        switch (section) {
             case 0: return UString("Name");
             case 1: return UString("Action");
             case 2: return UString("Type");
@@ -102,7 +105,7 @@ UString TreeModel::headerData(int section, int orientation,
 }
 #endif
 
-int TreeModel::columnCount(const UModelIndex &parent) const
+int TreeModel::columnCount(const UModelIndex & parent) const
 {
     if (parent.isValid())
         return static_cast<TreeItem*>(parent.internalPointer())->columnCount();
@@ -110,35 +113,35 @@ int TreeModel::columnCount(const UModelIndex &parent) const
         return rootItem->columnCount();
 }
 
-UModelIndex TreeModel::index(int row, int column, const UModelIndex &parent) const
+UModelIndex TreeModel::index(int row, int column, const UModelIndex & parent) const
 {
     if (!hasIndex(row, column, parent))
         return UModelIndex();
 
-    TreeItem *parentItem;
+    TreeItem* parentItem;
 
     if (!parent.isValid())
         parentItem = rootItem;
     else
         parentItem = static_cast<TreeItem*>(parent.internalPointer());
 
-    TreeItem *childItem = parentItem->child(row);
+    TreeItem* childItem = parentItem->child(row);
     if (childItem)
         return createIndex(row, column, childItem);
     else
         return UModelIndex();
 }
 
-UModelIndex TreeModel::parent(const UModelIndex &index) const
+UModelIndex TreeModel::parent(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UModelIndex();
 
-    TreeItem *childItem = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* childItem = static_cast<TreeItem*>(index.internalPointer());
     if (childItem == rootItem)
         return UModelIndex();
 
-    TreeItem *parentItem = childItem->parent();
+    TreeItem* parentItem = childItem->parent();
 
     if (parentItem == rootItem)
         return UModelIndex();
@@ -146,9 +149,9 @@ UModelIndex TreeModel::parent(const UModelIndex &index) const
     return createIndex(parentItem->row(), 0, parentItem);
 }
 
-int TreeModel::rowCount(const UModelIndex &parent) const
+int TreeModel::rowCount(const UModelIndex & parent) const
 {
-    TreeItem *parentItem;
+    TreeItem* parentItem;
     if (parent.column() > 0)
         return 0;
 
@@ -160,7 +163,7 @@ int TreeModel::rowCount(const UModelIndex &parent) const
     return parentItem->childCount();
 }
 
-UINT32 TreeModel::base(const UModelIndex &current) const
+UINT32 TreeModel::base(const UModelIndex & current) const
 {
     // Rewrite this as loop if we ever see an image that is too deep for this naive implementation
     if (!current.isValid())
@@ -174,39 +177,39 @@ UINT32 TreeModel::base(const UModelIndex &current) const
     }
 }
 
-UINT32 TreeModel::offset(const UModelIndex &index) const
+UINT32 TreeModel::offset(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->offset();
 }
 
-UINT8 TreeModel::type(const UModelIndex &index) const
+UINT8 TreeModel::type(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->type();
 }
 
-UINT8 TreeModel::subtype(const UModelIndex &index) const
+UINT8 TreeModel::subtype(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->subtype();
 }
 
-UINT8 TreeModel::marking(const UModelIndex &index) const
+UINT8 TreeModel::marking(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->marking();
 }
 
-UByteArray TreeModel::full(const UModelIndex& index) const
+UByteArray TreeModel::full(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UByteArray();
@@ -214,140 +217,140 @@ UByteArray TreeModel::full(const UModelIndex& index) const
     return item->full();
 }
 
-UINT32 TreeModel::fullSize(const UModelIndex &index) const
+UINT32 TreeModel::fullSize(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->fullSize();
 }
 
-UByteArray TreeModel::header(const UModelIndex &index) const
+UByteArray TreeModel::header(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UByteArray();
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->header();
 }
 
-bool TreeModel::hasEmptyHeader(const UModelIndex &index) const
+bool TreeModel::hasEmptyHeader(const UModelIndex & index) const
 {
     if (!index.isValid())
         return true;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->hasEmptyHeader();
 }
 
-UINT32 TreeModel::headerSize(const UModelIndex &index) const
+UINT32 TreeModel::headerSize(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->headerSize();
 }
 
-UByteArray TreeModel::body(const UModelIndex &index) const
+UByteArray TreeModel::body(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UByteArray();
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->body();
 }
 
-bool TreeModel::hasEmptyBody(const UModelIndex &index) const
+bool TreeModel::hasEmptyBody(const UModelIndex & index) const
 {
     if (!index.isValid())
         return true;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->hasEmptyBody();
 }
 
-UINT32 TreeModel::bodySize(const UModelIndex &index) const
+UINT32 TreeModel::bodySize(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->bodySize();
 }
 
-UByteArray TreeModel::tail(const UModelIndex &index) const
+UByteArray TreeModel::tail(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UByteArray();
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->tail();
 }
 
-bool TreeModel::hasEmptyTail(const UModelIndex &index) const
+bool TreeModel::hasEmptyTail(const UModelIndex & index) const
 {
     if (!index.isValid())
         return true;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->hasEmptyTail();
 }
 
-UINT32 TreeModel::tailSize(const UModelIndex &index) const
+UINT32 TreeModel::tailSize(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->tailSize();
 }
 
-UString TreeModel::name(const UModelIndex &index) const
+UString TreeModel::name(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UString();
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->name();
 }
 
-UString TreeModel::text(const UModelIndex &index) const
+UString TreeModel::text(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UString();
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->text();
 }
 
-UString TreeModel::info(const UModelIndex &index) const
+UString TreeModel::info(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UString();
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->info();
 }
 
-UINT8 TreeModel::action(const UModelIndex &index) const
+UINT8 TreeModel::action(const UModelIndex & index) const
 {
     if (!index.isValid())
         return Actions::NoAction;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->action();
 }
 
-bool TreeModel::fixed(const UModelIndex &index) const
+bool TreeModel::fixed(const UModelIndex & index) const
 {
     if (!index.isValid())
         return false;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->fixed();
 }
 
-bool TreeModel::compressed(const UModelIndex &index) const
+bool TreeModel::compressed(const UModelIndex & index) const
 {
     if (!index.isValid())
         return false;
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->compressed();
 }
 
-void TreeModel::setFixed(const UModelIndex &index, const bool fixed)
+void TreeModel::setFixed(const UModelIndex & index, const bool fixed)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setFixed(fixed);
 
     if (!item->parent())
@@ -367,12 +370,12 @@ void TreeModel::setFixed(const UModelIndex &index, const bool fixed)
     emit dataChanged(index, index);
 }
 
-void TreeModel::setCompressed(const UModelIndex &index, const bool compressed)
+void TreeModel::setCompressed(const UModelIndex & index, const bool compressed)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setCompressed(compressed);
 
     emit dataChanged(index, index);
@@ -396,33 +399,33 @@ void TreeModel::TreeModel::setMarkingDarkMode(const bool enabled)
     emit layoutChanged();
 }
 
-void TreeModel::setMarking(const UModelIndex &index, const UINT8 marking)
+void TreeModel::setMarking(const UModelIndex & index, const UINT8 marking)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setMarking(marking);
 
     emit dataChanged(index, index);
 }
 
-void TreeModel::setOffset(const UModelIndex &index, const UINT32 offset)
+void TreeModel::setOffset(const UModelIndex & index, const UINT32 offset)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setOffset(offset);
     emit dataChanged(index, index);
 }
 
-void TreeModel::setType(const UModelIndex &index, const UINT8 data)
+void TreeModel::setType(const UModelIndex & index, const UINT8 data)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setType(data);
     emit dataChanged(index, index);
 }
@@ -432,162 +435,161 @@ void TreeModel::setSubtype(const UModelIndex & index, const UINT8 subtype)
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setSubtype(subtype);
     emit dataChanged(index, index);
 }
 
-void TreeModel::setName(const UModelIndex &index, const UString &data)
+void TreeModel::setName(const UModelIndex & index, const UString & data)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setName(data);
     emit dataChanged(index, index);
 }
 
-void TreeModel::setText(const UModelIndex &index, const UString &data)
+void TreeModel::setText(const UModelIndex & index, const UString & data)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setText(data);
     emit dataChanged(index, index);
 }
 
-void TreeModel::setInfo(const UModelIndex &index, const UString &data)
+void TreeModel::setInfo(const UModelIndex & index, const UString & data)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setInfo(data);
     emit dataChanged(index, index);
 }
 
-void TreeModel::addInfo(const UModelIndex &index, const UString &data, const bool append)
+void TreeModel::addInfo(const UModelIndex & index, const UString & data, const bool append)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->addInfo(data, append);
     emit dataChanged(index, index);
 }
 
-void TreeModel::setAction(const UModelIndex &index, const UINT8 action)
+void TreeModel::setAction(const UModelIndex & index, const UINT8 action)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setAction(action);
     emit dataChanged(index, index);
 }
 
-UByteArray TreeModel::parsingData(const UModelIndex &index) const
+UByteArray TreeModel::parsingData(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UByteArray();
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->parsingData();
 }
 
-bool TreeModel::hasEmptyParsingData(const UModelIndex &index) const
+bool TreeModel::hasEmptyParsingData(const UModelIndex & index) const
 {
     if (!index.isValid())
         return true;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->hasEmptyParsingData();
 }
 
-void TreeModel::setParsingData(const UModelIndex &index, const UByteArray &data)
+void TreeModel::setParsingData(const UModelIndex & index, const UByteArray & data)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setParsingData(data);
     emit dataChanged(index, index);
 }
 
-UByteArray TreeModel::alignmentBytes(const UModelIndex &index) const
+UByteArray TreeModel::alignmentBytes(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UByteArray();
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->alignmentBytes();
 }
 
-bool TreeModel::hasEmptyAlignmentBytes(const UModelIndex &index) const
+bool TreeModel::hasEmptyAlignmentBytes(const UModelIndex & index) const
 {
     if (!index.isValid())
         return true;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->hasEmptyAlignmentBytes();
 }
 
-void TreeModel::setAlignmentBytes(const UModelIndex &index, const UByteArray &data)
+void TreeModel::setAlignmentBytes(const UModelIndex & index, const UByteArray & data)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setAlignmentBytes(data);
     emit dataChanged(index, index);
 }
 
-UByteArray TreeModel::uncompressedData(const UModelIndex &index) const
+UByteArray TreeModel::uncompressedData(const UModelIndex & index) const
 {
     if (!index.isValid())
         return UByteArray();
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->uncompressedData();
 }
 
-bool TreeModel::hasEmptyUncompressedData(const UModelIndex &index) const
+bool TreeModel::hasEmptyUncompressedData(const UModelIndex & index) const
 {
     if (!index.isValid())
         return true;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->hasEmptyUncompressedData();
 }
 
-void TreeModel::setUncompressedData(const UModelIndex &index, const UByteArray &data)
+void TreeModel::setUncompressedData(const UModelIndex & index, const UByteArray & data)
 {
     if (!index.isValid())
         return;
 
-    TreeItem *item = static_cast<TreeItem*>(index.internalPointer());
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     item->setUncompressedData(data);
     emit dataChanged(index, index);
 }
 
-UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype,
-                               const UString & name, const UString & text, const UString & info,
-                               const UByteArray & header, const UByteArray & body, const UByteArray & tail,
-                               const ItemFixedState fixed,
+UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
+                               const UString & text, const UString & info, const UByteArray & header,
+                               const UByteArray & body, const UByteArray & tail, const ItemFixedState fixed,
                                const UModelIndex & parent, const UINT8 requestedMode)
 {
-    TreeItem *item = 0;
-    TreeItem *parentItem = 0;
+    TreeItem* item = 0;
+    TreeItem* parentItem = 0;
     int parentColumn = 0;
     UINT8 mode = requestedMode;
 
     if (!parent.isValid())
         parentItem = rootItem;
-    else
-    {
+    else {
         // Appending to the parent of the insertion point puts the item before it
-        if (mode == CREATE_MODE_APPEND && insertionPoint
+        if (mode == CREATE_MODE_APPEND
+            && insertionPoint
             && insertionPoint->parent() == static_cast<TreeItem*>(parent.internalPointer())) {
             mode = CREATE_MODE_BEFORE;
         }
@@ -623,10 +625,10 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
     else
         return UModelIndex();
 
-    TreeItem *newItem = new TreeItem(offset, type, subtype, name, text, info, header, body, tail, Movable,
+    TreeItem* newItem = new TreeItem(offset, type, subtype, name, text, info, header, body, tail, Movable,
                                      this->compressed(parent), parentItem);
-    const UModelIndex parentIndex = parentItem == rootItem ? UModelIndex()
-                                                           : createIndex(parentItem->row(), 0, parentItem);
+    const UModelIndex parentIndex =
+        parentItem == rootItem ? UModelIndex() : createIndex(parentItem->row(), 0, parentItem);
     beginInsertRows(parentIndex, row, row);
     if (mode == CREATE_MODE_APPEND)
         parentItem->appendChild(newItem);
@@ -643,12 +645,12 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
     return created;
 }
 
-UModelIndex TreeModel::findParentOfType(const UModelIndex& index, UINT8 type) const
+UModelIndex TreeModel::findParentOfType(const UModelIndex & index, UINT8 type) const
 {
     if (!index.isValid() || !index.parent().isValid())
         return UModelIndex();
 
-    TreeItem *item;
+    TreeItem* item;
     UModelIndex parent = index.parent();
 
     for (item = static_cast<TreeItem*>(parent.internalPointer());
@@ -661,7 +663,7 @@ UModelIndex TreeModel::findParentOfType(const UModelIndex& index, UINT8 type) co
     return UModelIndex();
 }
 
-UModelIndex TreeModel::findLastParentOfType(const UModelIndex& index, UINT8 type) const
+UModelIndex TreeModel::findLastParentOfType(const UModelIndex & index, UINT8 type) const
 {
     if (!index.isValid())
         return UModelIndex();
@@ -680,9 +682,9 @@ UModelIndex TreeModel::findLastParentOfType(const UModelIndex& index, UINT8 type
     return lastParentOfType;
 }
 
-UModelIndex TreeModel::findByBase(const UINT32 base, const UModelIndex& parent) const
+UModelIndex TreeModel::findByBase(const UINT32 base, const UModelIndex & parent) const
 {
-    UModelIndex parentIndex = parent.isValid() ? parent : index(0,0);
+    UModelIndex parentIndex = parent.isValid() ? parent : index(0, 0);
     // The base of a child is the base of its parent plus its offset, computing it from the root
     // for every child made searches in wide trees quadratic
     UINT32 parentBase = this->base(parentIndex);
@@ -694,8 +696,12 @@ goDeeper:
 
         UINT32 currentBase = parentBase + offset(currentIndex);
         UINT32 fullSize = this->fullSize(currentIndex);
-        if ((compressed(currentIndex) == false || (compressed(currentIndex) == true && compressed(currentIndex.parent()) == false)) // Base is meaningful only for true uncompressed items
-            && currentBase <= base && base < currentBase + fullSize) { // Base must be in range [currentBase, currentBase + fullSize)
+        if ((compressed(currentIndex) == false
+             || (compressed(currentIndex) == true
+                 && compressed(currentIndex.parent())
+                     == false)) // Base is meaningful only for true uncompressed items
+            && currentBase <= base
+            && base < currentBase + fullSize) { // Base must be in range [currentBase, currentBase + fullSize)
             // Found a better candidate
             parentIndex = currentIndex;
             parentBase = currentBase;

@@ -25,12 +25,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsdumper.h"
 #include "uefidump.h"
 
-enum ReadType {
-    READ_INPUT,
-    READ_OUTPUT,
-    READ_MODE,
-    READ_SECTION
-};
+enum ReadType { READ_INPUT, READ_OUTPUT, READ_MODE, READ_SECTION };
 
 // clang-format off
 void print_usage()
@@ -85,7 +80,7 @@ static USTATUS writeReport(const UString & path, const std::vector<UString> & re
     return file ? U_SUCCESS : U_FILE_WRITE;
 }
 
-int main(int argc, char *argv[])
+int main(int argc, char* argv[])
 {
     initGuidDatabase("guids.csv");
     initKeyDatabase("leakedkeys.pem");
@@ -189,26 +184,31 @@ int main(int argc, char *argv[])
         std::vector<UINT8> sectionTypes;
         ReadType readType = READ_INPUT;
         for (int i = 2; i < argc; i++) {
-            const char *arg = argv[i];
+            const char* arg = argv[i];
             if (!std::strcmp(arg, "-i")) {
                 readType = READ_INPUT;
                 continue;
-            } else if (!std::strcmp(arg, "-o")) {
+            }
+            else if (!std::strcmp(arg, "-o")) {
                 readType = READ_OUTPUT;
                 continue;
-            } else if (!std::strcmp(arg, "-m")) {
+            }
+            else if (!std::strcmp(arg, "-m")) {
                 readType = READ_MODE;
                 continue;
-            } else if (!std::strcmp(arg, "-t")) {
+            }
+            else if (!std::strcmp(arg, "-t")) {
                 readType = READ_SECTION;
                 continue;
             }
 
             if (readType == READ_INPUT) {
                 inputs.push_back(arg);
-            } else if (readType == READ_OUTPUT) {
+            }
+            else if (readType == READ_OUTPUT) {
                 outputs.push_back(getAbsPath(arg));
-            } else if (readType == READ_MODE) {
+            }
+            else if (readType == READ_MODE) {
                 if (!std::strcmp(arg, "all"))
                     modes.push_back(FfsDumper::DUMP_ALL);
                 else if (!std::strcmp(arg, "body"))
@@ -223,17 +223,19 @@ int main(int argc, char *argv[])
                     modes.push_back(FfsDumper::DUMP_FILE);
                 else
                     return fail(U_INVALID_PARAMETER, usprintf("unknown mode \"%s\"", arg));
-            } else if (readType == READ_SECTION) {
-                char *converted = const_cast<char *>(arg);
+            }
+            else if (readType == READ_SECTION) {
+                char* converted = const_cast<char*>(arg);
                 UINT8 sectionType = (UINT8)std::strtol(arg, &converted, 16);
                 if (converted == arg)
                     return fail(U_INVALID_PARAMETER, usprintf("invalid section type \"%s\"", arg));
                 sectionTypes.push_back(sectionType);
             }
         }
-        if (inputs.empty() || (!outputs.empty() && inputs.size() != outputs.size()) ||
-            (!modes.empty() && inputs.size() != modes.size()) ||
-            (!sectionTypes.empty() && inputs.size() != sectionTypes.size()))
+        if (inputs.empty()
+            || (!outputs.empty() && inputs.size() != outputs.size())
+            || (!modes.empty() && inputs.size() != modes.size())
+            || (!sectionTypes.empty() && inputs.size() != sectionTypes.size()))
             return fail(U_INVALID_PARAMETER, UString("give an item for every -o, -m and -t value"));
 
         USTATUS lastError = U_SUCCESS;

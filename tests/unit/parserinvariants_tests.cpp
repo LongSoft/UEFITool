@@ -35,8 +35,8 @@ static UModelIndex add(TreeModel & model, UINT32 offset, const UByteArray & body
 }
 
 // A root over the whole image with two children, the second one at the given offset with the given body
-static std::vector<std::string> rules(UINT32 rootOffset, const UByteArray & rootBody,
-                                      UINT32 offset2, const UByteArray & body2)
+static std::vector<std::string> rules(UINT32 rootOffset, const UByteArray & rootBody, UINT32 offset2,
+                                      const UByteArray & body2)
 {
     TreeModel model;
     const UModelIndex root = add(model, rootOffset, rootBody, UModelIndex());

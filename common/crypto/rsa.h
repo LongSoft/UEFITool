@@ -25,11 +25,11 @@ enum rsa_signature_check { RSA_SIGNATURE_VALID, RSA_SIGNATURE_INVALID, RSA_SIGNA
 // Checks an RSASSA-PKCS1-v1_5 or RSASSA-PSS signature with SHA256 or SHA384 of the data, as Boot Guard manifests
 // sign them. The modulus and the signature are big-endian and of one size, a multiple of 32 bits up to 4096 bits.
 // Scheme and hash are TCG algorithm IDs; others, and other keys, are reported as not supported
-enum rsa_signature_check rsa_check_signature(const uint8_t *U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
                                              uint32_t modulus_size, uint32_t exponent,
-                                             const uint8_t *U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                             const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
                                              uint32_t signature_size, uint16_t scheme, uint16_t hash_algorithm,
-                                             const uint8_t *U_COUNTED_BY(data_size) U_NONNULL data,
+                                             const uint8_t* U_COUNTED_BY(data_size) U_NONNULL data,
                                              uint32_t data_size);
 
 #ifdef __cplusplus

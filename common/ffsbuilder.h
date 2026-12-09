@@ -21,21 +21,21 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ustring.h"
 #include "treemodel.h"
 
-class FfsBuilder
-{
+class FfsBuilder {
 public:
-    FfsBuilder(const TreeModel * treeModel) : model(treeModel) {}
-    ~FfsBuilder() {}
+    FfsBuilder(const TreeModel* treeModel) : model(treeModel) { }
+    ~FfsBuilder() { }
 
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return messagesVector; }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
     void clearMessages() { messagesVector.clear(); }
 
     USTATUS build(const UModelIndex & root, UByteArray & image);
 
 private:
     const TreeModel* model;
-    std::vector<std::pair<UString, UModelIndex> > messagesVector;
-    void msg(const UString & message, const UModelIndex &index = UModelIndex()) {
+    std::vector<std::pair<UString, UModelIndex>> messagesVector;
+    void msg(const UString & message, const UModelIndex & index = UModelIndex())
+    {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     }
 

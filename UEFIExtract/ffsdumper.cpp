@@ -63,7 +63,8 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
         fprintf(stderr, "Dump into \"%s\" stopped: %s.\n", static_cast<const char*>(path.toLocal8Bit()),
                 static_cast<const char*>(errorCodeToUString(result).toLocal8Bit()));
         return result;
-    } else if (!dumped) {
+    }
+    else if (!dumped) {
         if (removeDirectory(path)) {
             printf("Removed directory \"%s\" since nothing was dumped.\n",
                    static_cast<const char*>(path.toLocal8Bit()));
@@ -228,12 +229,13 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
         // Always dump info unless explicitly prohibited
         if ((dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT || dumpMode == DUMP_INFO)
             && (sectionType == IgnoreSectionType || model->subtype(index) == sectionType)) {
-            UString info = usprintf("Type: %s\nSubtype: %s\n%s%s\n",
-                itemTypeToUString(model->type(index)).toLocal8Bit(),
-                itemSubtypeToUString(model->type(index), model->subtype(index)).toLocal8Bit(),
-                (model->text(index).isEmpty() ? UString("") :
-                    usprintf("Text: %s\n", model->text(index).toLocal8Bit())).toLocal8Bit(),
-                model->info(index).toLocal8Bit());
+            UString info =
+                usprintf("Type: %s\nSubtype: %s\n%s%s\n", itemTypeToUString(model->type(index)).toLocal8Bit(),
+                         itemSubtypeToUString(model->type(index), model->subtype(index)).toLocal8Bit(),
+                         (model->text(index).isEmpty() ? UString("")
+                                                       : usprintf("Text: %s\n", model->text(index).toLocal8Bit()))
+                             .toLocal8Bit(),
+                         model->info(index).toLocal8Bit());
 
             UString filename;
             if (counterInfo == 0)
@@ -260,8 +262,9 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
         UString childPath = path;
         if (dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT) {
-            UString name = usprintf("%d %s", i, (useText ? model->text(childIndex) : model->name(childIndex)).toLocal8Bit());
-            fixFileName (name, false);
+            UString name =
+                usprintf("%d %s", i, (useText ? model->text(childIndex) : model->name(childIndex)).toLocal8Bit());
+            fixFileName(name, false);
             childPath = usprintf("%s/%s", path.toLocal8Bit(), name.toLocal8Bit());
         }
         result = recursiveDump(childIndex, childPath, dumpMode, sectionType, selector);

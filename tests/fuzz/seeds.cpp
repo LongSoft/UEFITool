@@ -43,24 +43,27 @@ static UByteArray seedOf(const TreeModel & model, const UModelIndex & index, See
     const UINT8 type = model.type(index);
     const UINT8 subtype = model.subtype(index);
     switch (target) {
-    case ImageTarget:
-        if (type == Types::Volume || type == Types::Capsule || type == Types::BpdtStore
-            || type == Types::IntelMicrocode || type == Types::AmdMicrocode
-            || type == Types::InsydeFlashDeviceMapStore || type == Types::DellDvarStore)
-            return static_cast<const TreeItem*>(index.internalPointer())->full();
-        break;
-    case NvramTarget:
-        if (type == Types::Volume && subtype == Subtypes::NvramVolume)
-            return UByteArray(1, '\0') + model.body(index);
-        if (hasChildOfType(model, index, Types::NvarEntry))
-            return UByteArray(1, '\x01') + model.body(index);
-        break;
-    case MeTarget:
-        if (type == Types::Region && subtype == Subtypes::MeRegion)
-            return model.body(index);
-        break;
-    default:
-        break;
+        case ImageTarget:
+            if (type == Types::Volume
+                || type == Types::Capsule
+                || type == Types::BpdtStore
+                || type == Types::IntelMicrocode
+                || type == Types::AmdMicrocode
+                || type == Types::InsydeFlashDeviceMapStore
+                || type == Types::DellDvarStore)
+                return static_cast<const TreeItem*>(index.internalPointer())->full();
+            break;
+        case NvramTarget:
+            if (type == Types::Volume && subtype == Subtypes::NvramVolume)
+                return UByteArray(1, '\0') + model.body(index);
+            if (hasChildOfType(model, index, Types::NvarEntry))
+                return UByteArray(1, '\x01') + model.body(index);
+            break;
+        case MeTarget:
+            if (type == Types::Region && subtype == Subtypes::MeRegion)
+                return model.body(index);
+            break;
+        default: break;
     }
     return UByteArray();
 }
@@ -89,15 +92,13 @@ static UINT32 fitComponentSize(const UByteArray & image, UINT32 offset, const IN
     const UINT32 left = (UINT32)image.size() - offset;
     const UINT32* fields = reinterpret_cast<const UINT32*>(image.constData() + offset);
     switch (entry.Type) {
-    case INTEL_FIT_TYPE_MICROCODE:  // DataSize 0 means the old fixed size of 2000 bytes
-        return left < 0x30 ? 0 : readUnaligned(fields + 7) == 0 ? 2048 : readUnaligned(fields + 8);
-    case INTEL_FIT_TYPE_STARTUP_AC_MODULE:  // In 4-byte units
-        return left < 0x1C || readUnaligned(fields + 6) > 0x40000000 ? 0 : readUnaligned(fields + 6) * 4;
-    case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:
-    case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:
-        return entry.Size;
-    default:
-        return 0;
+        case INTEL_FIT_TYPE_MICROCODE: // DataSize 0 means the old fixed size of 2000 bytes
+            return left < 0x30 ? 0 : readUnaligned(fields + 7) == 0 ? 2048 : readUnaligned(fields + 8);
+        case INTEL_FIT_TYPE_STARTUP_AC_MODULE: // In 4-byte units
+            return left < 0x1C || readUnaligned(fields + 6) > 0x40000000 ? 0 : readUnaligned(fields + 6) * 4;
+        case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:
+        case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:  return entry.Size;
+        default:                                     return 0;
     }
 }
 
@@ -115,14 +116,17 @@ static UByteArray fitSeed(const UByteArray & image)
         return UByteArray();
     const UINT32 fitOffset = (UINT32)(fitAddress - base);
     const INTEL_FIT_ENTRY header = *reinterpret_cast<const INTEL_FIT_ENTRY*>(image.constData() + fitOffset);
-    if (header.Address != INTEL_FIT_SIGNATURE || header.Size < 2 || header.Size > 0x1000
+    if (header.Address != INTEL_FIT_SIGNATURE
+        || header.Size < 2
+        || header.Size > 0x1000
         || header.Size * sizeof(INTEL_FIT_ENTRY) > size - fitOffset)
         return UByteArray();
     UByteArray seed = image.mid(fitOffset, header.Size * sizeof(INTEL_FIT_ENTRY));
     for (int pass = 0; pass < 2; pass++) {
         for (UINT32 i = 1; i < header.Size; i++) {
             INTEL_FIT_ENTRY entry = reinterpret_cast<const INTEL_FIT_ENTRY*>(seed.constData())[i];
-            if ((entry.Type == INTEL_FIT_TYPE_MICROCODE) != (pass == 1) || entry.Address < base
+            if ((entry.Type == INTEL_FIT_TYPE_MICROCODE) != (pass == 1)
+                || entry.Address < base
                 || entry.Address >= 0x100000000ULL)
                 continue;
             const UINT32 offset = (UINT32)(entry.Address - base);
@@ -159,13 +163,16 @@ int main(int argc, char* argv[])
             maxSize = (size_t)strtoul(argv[++first], NULL, 0);
         else if (!strcmp(argv[first], "--target") && first + 1 < argc) {
             const std::string name = argv[++first];
-            target = name == "nvram" ? NvramTarget : name == "me" ? MeTarget : name == "fit" ? FitTarget
-                   : ImageTarget;
+            target = name == "nvram" ? NvramTarget
+                : name == "me"       ? MeTarget
+                : name == "fit"      ? FitTarget
+                                     : ImageTarget;
         }
     }
     if (dir.empty() || first >= argc) {
-        std::cerr << "Usage: uefitool_seeds -o dir [--target image|nvram|me|fit] [--max-size bytes] image..."
-                  << std::endl;
+        std::cerr
+            << "Usage: uefitool_seeds -o dir [--target image|nvram|me|fit] [--max-size bytes] image..."
+            << std::endl;
         return 2;
     }
     std::set<UINT32> seen;
@@ -178,8 +185,8 @@ int main(int argc, char* argv[])
         const UByteArray image(bytes.data(), (int32_t)bytes.size());
         if (target == FitTarget) {
             const UByteArray seed = fitSeed(image);
-            const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const Bytef*>(seed.constData()),
-                                             (uInt)seed.size());
+            const UINT32 crc =
+                (UINT32)crc32(0, reinterpret_cast<const Bytef*>(seed.constData()), (uInt)seed.size());
             if (!seed.isEmpty() && seen.insert(crc).second) {
                 char name[64];
                 snprintf(name, sizeof(name), "/FIT-%08X.bin", crc);

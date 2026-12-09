@@ -22,9 +22,8 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffs.h"
 #include "utility.h"
 
-struct OperatorLessForGuids
-{
-    bool operator()(const EFI_GUID& lhs, const EFI_GUID& rhs) const
+struct OperatorLessForGuids {
+    bool operator()(const EFI_GUID & lhs, const EFI_GUID & rhs) const
     {
         return (memcmp(&lhs, &rhs, sizeof(EFI_GUID)) < 0);
     }
@@ -34,7 +33,7 @@ typedef std::map<EFI_GUID, UString, OperatorLessForGuids> GuidDatabase;
 
 UString guidDatabaseLookup(const EFI_GUID guid);
 void initGuidDatabase(const UString & path = "", UINT32* numEntries = NULL);
-GuidDatabase guidDatabaseFromTreeRecursive(TreeModel * model, const UModelIndex index);
+GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex index);
 USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db);
 
 #endif // GUID_DATABASE_H

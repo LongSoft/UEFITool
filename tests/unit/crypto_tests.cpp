@@ -48,13 +48,13 @@ static UByteArray fromHex(const char* hex)
     return bytes;
 }
 
-static rsa_signature_check checkRsa(const UByteArray & modulus, const UINT32 exponent, const UByteArray & signature,
-                                    const UINT16 scheme, const UINT16 hashAlgorithm, const UByteArray & data)
+static rsa_signature_check checkRsa(const UByteArray & modulus, const UINT32 exponent,
+                                    const UByteArray & signature, const UINT16 scheme, const UINT16 hashAlgorithm,
+                                    const UByteArray & data)
 {
     return rsa_check_signature(reinterpret_cast<const UINT8*>(modulus.constData()), (UINT32)modulus.size(),
-                               exponent,
-                               reinterpret_cast<const UINT8*>(signature.constData()), (UINT32)signature.size(),
-                               scheme, hashAlgorithm,
+                               exponent, reinterpret_cast<const UINT8*>(signature.constData()),
+                               (UINT32)signature.size(), scheme, hashAlgorithm,
                                reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
 }
 
@@ -71,18 +71,19 @@ TEST_CASE("RSA signatures of both Boot Guard schemes verify, and a change to the
 
     // An empty salt leaves the 01 byte last in the PSS data block
     CHECK(checkRsa(n, 65537, fromHex(rsaPssSha256NoSalt), TCG_SIGNATURE_SCHEME_ID_RSAPSS,
-                            TCG_HASH_ALGORITHM_ID_SHA256, data) == RSA_SIGNATURE_VALID);
+                   TCG_HASH_ALGORITHM_ID_SHA256, data)
+          == RSA_SIGNATURE_VALID);
 
     UByteArray otherData = data;
     otherData[0] = 'u';
-    CHECK(checkRsa(n, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256,
-                            otherData) == RSA_SIGNATURE_INVALID);
-    CHECK(checkRsa(n, 65537, pss, TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA384,
-                            otherData) == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(n, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, otherData)
+          == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(n, 65537, pss, TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA384, otherData)
+          == RSA_SIGNATURE_INVALID);
     UByteArray otherSignature = pss;
     otherSignature[100] = (char)(otherSignature[100] ^ 1);
-    CHECK(checkRsa(n, 65537, otherSignature, TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA384,
-                            data) == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(n, 65537, otherSignature, TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA384, data)
+          == RSA_SIGNATURE_INVALID);
     CHECK(checkRsa(n, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA256, data)
           == RSA_SIGNATURE_INVALID);
     CHECK(checkRsa(n, 3, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
@@ -99,19 +100,19 @@ TEST_CASE("RSA keys and schemes the check can't handle are told apart from signa
     CHECK(checkRsa(n, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SM3, data)
           == RSA_SIGNATURE_NOT_SUPPORTED);
     const UByteArray hugeKey(516, (char)0xFF);
-    CHECK(checkRsa(hugeKey, 65537, hugeKey, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256,
-                            data) == RSA_SIGNATURE_NOT_SUPPORTED);
+    CHECK(checkRsa(hugeKey, 65537, hugeKey, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
+          == RSA_SIGNATURE_NOT_SUPPORTED);
 
     // A signature must be below the modulus and as long, and a modulus is odd with its top bit set
     CHECK(checkRsa(n, 65537, n, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
           == RSA_SIGNATURE_INVALID);
-    CHECK(checkRsa(n, 65537, pkcs1.left(124), TCG_SIGNATURE_SCHEME_ID_RSASSA,
-                            TCG_HASH_ALGORITHM_ID_SHA256, data) == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(n, 65537, pkcs1.left(124), TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
+          == RSA_SIGNATURE_INVALID);
     UByteArray evenKey = n;
     evenKey[127] = (char)(evenKey[127] & 0xFE);
-    CHECK(checkRsa(evenKey, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256,
-                            data) == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(evenKey, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
+          == RSA_SIGNATURE_INVALID);
     const UByteArray zeroKey(128, '\0');
-    CHECK(checkRsa(zeroKey, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256,
-                            data) == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(zeroKey, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
+          == RSA_SIGNATURE_INVALID);
 }

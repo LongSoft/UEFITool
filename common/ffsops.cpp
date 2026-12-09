@@ -93,8 +93,7 @@ USTATUS FfsOperations::rebuild(const UModelIndex & index)
 
     // Rebuild parent, if it has no action now
     UModelIndex parent = index.parent();
-    if (parent.isValid() && model->type(parent) != Types::Root
-        && model->action(parent) == Actions::NoAction)
+    if (parent.isValid() && model->type(parent) != Types::Root && model->action(parent) == Actions::NoAction)
         rebuild(parent);
 
     return U_SUCCESS;

@@ -23,24 +23,22 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/filesystem.h"
 #include "../common/utility.h"
 
-class FfsDumper
-{
+class FfsDumper {
 public:
-    enum DumpMode {
-        DUMP_CURRENT,
-        DUMP_ALL,
-        DUMP_BODY,
-        DUMP_UNC_DATA,
-        DUMP_HEADER,
-        DUMP_INFO,
-        DUMP_FILE
-    };
+    enum DumpMode { DUMP_CURRENT, DUMP_ALL, DUMP_BODY, DUMP_UNC_DATA, DUMP_HEADER, DUMP_INFO, DUMP_FILE };
 
     static const UINT8 IgnoreSectionType = 0xFF;
 
-    explicit FfsDumper(TreeModel * treeModel) : model(treeModel), dumped(false),
-        counterHeader(0), counterBody(0), counterUncData(0), counterRaw(0), counterInfo(0) {}
-    ~FfsDumper() {};
+    explicit FfsDumper(TreeModel* treeModel)
+        : model(treeModel),
+          dumped(false),
+          counterHeader(0),
+          counterBody(0),
+          counterUncData(0),
+          counterRaw(0),
+          counterInfo(0)
+    { }
+    ~FfsDumper() { };
 
     USTATUS dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode = DUMP_CURRENT,
                  const UINT8 sectionType = IgnoreSectionType, const UString & selector = UString());

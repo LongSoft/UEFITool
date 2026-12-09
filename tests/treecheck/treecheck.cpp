@@ -44,9 +44,17 @@ static std::string format(const TreeModel & model, const InvariantViolation & v)
     if (!v.index.isValid())
         return str(v.rule) + " " + str(v.text);
     const UINT8 type = model.type(v.index);
-    return str(v.rule) + " [" + str(ParserInvariants::itemPath(v.index)) + "] " + str(itemTypeToUString(type))
-        + " / " + str(itemSubtypeToUString(type, model.subtype(v.index))) + " | " + str(model.name(v.index))
-        + ": " + str(v.text);
+    return str(v.rule)
+        + " ["
+        + str(ParserInvariants::itemPath(v.index))
+        + "] "
+        + str(itemTypeToUString(type))
+        + " / "
+        + str(itemSubtypeToUString(type, model.subtype(v.index)))
+        + " | "
+        + str(model.name(v.index))
+        + ": "
+        + str(v.text);
 }
 
 int main(int argc, char* argv[])

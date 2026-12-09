@@ -22,14 +22,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 #include "ffsparser.h"
 
-class FfsOperations
-{
+class FfsOperations {
 public:
+    FfsOperations(TreeModel* treeModel) : model(treeModel) { }
+    ~FfsOperations() { };
 
-    FfsOperations(TreeModel * treeModel) : model(treeModel) {}
-    ~FfsOperations() {};
-
-    std::vector<std::pair<UString, UModelIndex> > getMessages() const { return messagesVector; }
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
     void clearMessages() { messagesVector.clear(); }
 
     USTATUS extract(const UModelIndex & index, UString & name, UByteArray & extracted, const UINT8 mode);
@@ -39,11 +37,12 @@ public:
     USTATUS rebuild(const UModelIndex & index);
 
 private:
-    TreeModel * model;
+    TreeModel* model;
 
-    std::vector<std::pair<UString, UModelIndex> > messagesVector;
+    std::vector<std::pair<UString, UModelIndex>> messagesVector;
 
-    void msg(const UString & message, const UModelIndex &index = UModelIndex()) {
+    void msg(const UString & message, const UModelIndex & index = UModelIndex())
+    {
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     }
 };

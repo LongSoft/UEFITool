@@ -18,28 +18,28 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ubytearray.h"
 
 // Make sure we use right packing rules
-#pragma pack(push,1)
+#pragma pack(push, 1)
 
 // Flash descriptor header
 typedef struct FLASH_DESCRIPTOR_HEADER_ {
-    UINT8  ReservedVector[16];     // Reserved for ARM ResetVector, 0xFFs on x86/x86-64 machines
-    UINT32 Signature;              // 0x0FF0A55A
+    UINT8 ReservedVector[16]; // Reserved for ARM ResetVector, 0xFFs on x86/x86-64 machines
+    UINT32 Signature;         // 0x0FF0A55A
 } FLASH_DESCRIPTOR_HEADER;
 
 // Flash descriptor signature
 #define FLASH_DESCRIPTOR_SIGNATURE 0x0FF0A55A
 
 // Descriptor region size
-#define FLASH_DESCRIPTOR_SIZE      0x1000
+#define FLASH_DESCRIPTOR_SIZE 0x1000
 
 // Maximum base value in descriptor map
-#define FLASH_DESCRIPTOR_MAX_BASE  0xE0
+#define FLASH_DESCRIPTOR_MAX_BASE 0xE0
 
 // Descriptor version was reserved in older firmware
 #define FLASH_DESCRIPTOR_VERSION_INVALID 0xFFFFFFFF
 // The only known version found in Coffee Lake
-#define FLASH_DESCRIPTOR_VERSION_MAJOR   1
-#define FLASH_DESCRIPTOR_VERSION_MINOR   0
+#define FLASH_DESCRIPTOR_VERSION_MAJOR 1
+#define FLASH_DESCRIPTOR_VERSION_MINOR 0
 
 // Descriptor version present in Coffee Lake and newer
 typedef struct _FLASH_DESCRIPTOR_VERSION {
@@ -53,10 +53,10 @@ typedef struct _FLASH_DESCRIPTOR_VERSION {
 typedef struct FLASH_DESCRIPTOR_MAP_ {
     // FLMAP0
     UINT32 ComponentBase : 8;
-    UINT32 NumberOfFlashChips : 2;      // Zero-based number of flash chips installed on board
+    UINT32 NumberOfFlashChips : 2; // Zero-based number of flash chips installed on board
     UINT32 : 6;
     UINT32 RegionBase : 8;
-    UINT32 NumberOfRegions : 3;         // Reserved in v2 descriptor
+    UINT32 NumberOfRegions : 3; // Reserved in v2 descriptor
     UINT32 : 5;
     // FLMAP 1
     UINT32 MasterBase : 8;
@@ -64,13 +64,14 @@ typedef struct FLASH_DESCRIPTOR_MAP_ {
     UINT32 NumberOfMasters : 3;
     UINT32 : 5;
     UINT32 PchStrapsBase : 8;
-    UINT32 NumberOfPchStraps : 8;       // One-based number of UINT32s to read as PCH straps, min=0, max=255 (1 Kb)
+    UINT32 NumberOfPchStraps : 8; // One-based number of UINT32s to read as PCH straps, min=0, max=255 (1 Kb)
     // FLMAP 2
     UINT32 ProcStrapsBase : 8;
-    UINT32 NumberOfProcStraps : 8;      // One-based number of UINT32s to read as processor straps, min=0, max=255 (1 Kb)
+    UINT32 NumberOfProcStraps
+        : 8; // One-based number of UINT32s to read as processor straps, min=0, max=255 (1 Kb)
     UINT32 : 16;
     // FLMAP 3
-    UINT32 DescriptorVersion;           // Reserved prior to Coffee Lake
+    UINT32 DescriptorVersion; // Reserved prior to Coffee Lake
 } FLASH_DESCRIPTOR_MAP;
 
 // Component section structure
@@ -86,12 +87,12 @@ typedef struct FLASH_PARAMETERS_ {
 typedef struct FLASH_DESCRIPTOR_COMPONENT_SECTION_ {
     // Bit field with SPI flash parameters, changes almost every CPU generation, so will remain mostly undefined for now
     FLASH_PARAMETERS FlashParameters;
-    UINT8            InvalidInstruction0;  // Instructions for SPI chip, that must not be executed, like FLASH ERASE
-    UINT8            InvalidInstruction1;  //
-    UINT8            InvalidInstruction2;  //
-    UINT8            InvalidInstruction3;  //
+    UINT8 InvalidInstruction0; // Instructions for SPI chip, that must not be executed, like FLASH ERASE
+    UINT8 InvalidInstruction1; //
+    UINT8 InvalidInstruction2; //
+    UINT8 InvalidInstruction3; //
     // Upper 16 bit of partition boundary address. Default is 0x0000, which makes the boundary to be 0x00001000
-    UINT16           PartitionBoundary;
+    UINT16 PartitionBoundary;
     UINT16 : 16;
 } FLASH_DESCRIPTOR_COMPONENT_SECTION;
 
@@ -99,38 +100,38 @@ typedef struct FLASH_DESCRIPTOR_COMPONENT_SECTION_ {
 // All base and limit register are storing upper part of actual UINT32 base and limit
 // If limit is zero - region is not present
 typedef struct FLASH_DESCRIPTOR_REGION_SECTION_ {
-    UINT16 DescriptorBase;             // Descriptor
-    UINT16 DescriptorLimit;            //
-    UINT16 BiosBase;                   // BIOS
-    UINT16 BiosLimit;                  //
-    UINT16 MeBase;                     // Management Engine
-    UINT16 MeLimit;                    //
-    UINT16 GbeBase;                    // Gigabit Ethernet
-    UINT16 GbeLimit;                   //
-    UINT16 PdrBase;                    // Platform Data
-    UINT16 PdrLimit;                   //
-    UINT16 DevExp1Base;                // Device Expansion 1
-    UINT16 DevExp1Limit;               //
-    UINT16 Bios2Base;                  // Secondary BIOS
-    UINT16 Bios2Limit;                 //
-    UINT16 MicrocodeBase;              // CPU microcode
-    UINT16 MicrocodeLimit;             //
-    UINT16 EcBase;                     // Embedded Controller
-    UINT16 EcLimit;                    //
-    UINT16 DevExp2Base;                // Device Expansion 2
-    UINT16 DevExp2Limit;               //
-    UINT16 IeBase;                     // Innovation Engine
-    UINT16 IeLimit;                    //
-    UINT16 Tgbe1Base;                  // 10 Gigabit Ethernet 1
-    UINT16 Tgbe1Limit;                 //
-    UINT16 Tgbe2Base;                  // 10 Gigabit Ethernet 2
-    UINT16 Tgbe2Limit;                 //
-    UINT16 Reserved1Base;              // Reserved 1
-    UINT16 Reserved1Limit;             //
-    UINT16 Reserved2Base;              // Reserved 2
-    UINT16 Reserved2Limit;             //
-    UINT16 PttBase;                    // Platform Trust Technology
-    UINT16 PttLimit;                   //
+    UINT16 DescriptorBase;  // Descriptor
+    UINT16 DescriptorLimit; //
+    UINT16 BiosBase;        // BIOS
+    UINT16 BiosLimit;       //
+    UINT16 MeBase;          // Management Engine
+    UINT16 MeLimit;         //
+    UINT16 GbeBase;         // Gigabit Ethernet
+    UINT16 GbeLimit;        //
+    UINT16 PdrBase;         // Platform Data
+    UINT16 PdrLimit;        //
+    UINT16 DevExp1Base;     // Device Expansion 1
+    UINT16 DevExp1Limit;    //
+    UINT16 Bios2Base;       // Secondary BIOS
+    UINT16 Bios2Limit;      //
+    UINT16 MicrocodeBase;   // CPU microcode
+    UINT16 MicrocodeLimit;  //
+    UINT16 EcBase;          // Embedded Controller
+    UINT16 EcLimit;         //
+    UINT16 DevExp2Base;     // Device Expansion 2
+    UINT16 DevExp2Limit;    //
+    UINT16 IeBase;          // Innovation Engine
+    UINT16 IeLimit;         //
+    UINT16 Tgbe1Base;       // 10 Gigabit Ethernet 1
+    UINT16 Tgbe1Limit;      //
+    UINT16 Tgbe2Base;       // 10 Gigabit Ethernet 2
+    UINT16 Tgbe2Limit;      //
+    UINT16 Reserved1Base;   // Reserved 1
+    UINT16 Reserved1Limit;  //
+    UINT16 Reserved2Base;   // Reserved 2
+    UINT16 Reserved2Limit;  //
+    UINT16 PttBase;         // Platform Trust Technology
+    UINT16 PttLimit;        //
 } FLASH_DESCRIPTOR_REGION_SECTION;
 
 // Master section
@@ -202,11 +203,11 @@ typedef struct FLASH_DESCRIPTOR_UPPER_MAP_ {
 
 // VSCC table entry structure
 typedef struct VSCC_TABLE_ENTRY_ {
-    UINT8   VendorId;          // JEDEC VendorID byte
-    UINT8   DeviceId0;         // JEDEC DeviceID first byte
-    UINT8   DeviceId1;         // JEDEC DeviceID second byte
-    UINT8   ReservedZero;      // Reserved, must be zero
-    UINT32  VsccRegisterValue; // VSCC register value
+    UINT8 VendorId;           // JEDEC VendorID byte
+    UINT8 DeviceId0;          // JEDEC DeviceID first byte
+    UINT8 DeviceId1;          // JEDEC DeviceID second byte
+    UINT8 ReservedZero;       // Reserved, must be zero
+    UINT32 VsccRegisterValue; // VSCC register value
 } VSCC_TABLE_ENTRY;
 
 // The 16 KB descriptor region of Meteor Lake and later: the descriptor, its backup copy, a second backup slot and
@@ -223,27 +224,27 @@ typedef struct VSCC_TABLE_ENTRY_ {
 
 
 // AMD signatures
-#define AMD_EMBEDDED_FIRMWARE_SIGNATURE             0x55AA55AA
-#define AMD_PSP_DIRECTORY_HEADER_SIGNATURE          0x50535024  // "$PSP"
-#define AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE        0x324C5024  // "$PL2"
-#define AMD_BIOS_HEADER_SIGNATURE                   0x44484224  // "$BHD"
-#define AMD_BHDL2_HEADER_SIGNATURE                  0x324C4224  // "$BL2"
-#define AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE    0x50535032  // "2PSP"
-#define AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE     0x44484232  // "2BHD"
+#define AMD_EMBEDDED_FIRMWARE_SIGNATURE          0x55AA55AA
+#define AMD_PSP_DIRECTORY_HEADER_SIGNATURE       0x50535024 // "$PSP"
+#define AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE     0x324C5024 // "$PL2"
+#define AMD_BIOS_HEADER_SIGNATURE                0x44484224 // "$BHD"
+#define AMD_BHDL2_HEADER_SIGNATURE               0x324C4224 // "$BL2"
+#define AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE 0x50535032 // "2PSP"
+#define AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE  0x44484232 // "2BHD"
 
 // A PSP file with a 100h-byte header has this signature at 10h and its size in flash at 6Ch
-#define AMD_PSP_FILE_HEADER_SIGNATURE               0x31535024  // "$PS1"
-#define AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET        0x10
-#define AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET         0x6C
-#define AMD_PSP_FILE_HEADER_SIZE                    0x100
+#define AMD_PSP_FILE_HEADER_SIGNATURE        0x31535024 // "$PS1"
+#define AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET 0x10
+#define AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET  0x6C
+#define AMD_PSP_FILE_HEADER_SIZE             0x100
 
-#define AMD_EMBEDDED_FIRMWARE_OFFSET                0x20000
+#define AMD_EMBEDDED_FIRMWARE_OFFSET 0x20000
 
 typedef enum AMD_ADDR_MODE_ {
-    AMD_ADDR_PHYSICAL = 0,	    // Physical address
-    AMD_ADDR_REL_BIOS,	        // Relative to beginning of image
-    AMD_ADDR_REL_TABLE,	        // Relative to table
-    AMD_ADDR_REL_SLOT,	        // Relative to table entry
+    AMD_ADDR_PHYSICAL = 0, // Physical address
+    AMD_ADDR_REL_BIOS,     // Relative to beginning of image
+    AMD_ADDR_REL_TABLE,    // Relative to table
+    AMD_ADDR_REL_SLOT,     // Relative to table entry
 } AMD_ADDR_MODE;
 
 typedef enum AMD_FW_TYPE_ {
@@ -332,7 +333,7 @@ typedef enum AMD_FW_TYPE_ {
     AMD_FW_SPIROM_CFG = 0x5c,
     AMD_FW_MPIO = 0x5d,
     AMD_FW_DF_TOPOLOGY = 0x5e,
-    AMD_FW_TPMLITE = 0x5f, /* family 17h & 19h */
+    AMD_FW_TPMLITE = 0x5f,    /* family 17h & 19h */
     AMD_FW_PSP_SMUSCS = 0x5f, /* family 15h & 16h */
     AMD_FW_PSP_RAS_DRIVER = 0x64,
     AMD_FW_PSP_RAS_TA = 0x65,
@@ -421,17 +422,17 @@ typedef enum AMD_BIOS_TYPE_ {
 
 // Embedded firmware descriptor
 typedef struct AMD_EMBEDDED_FIRMWARE_ {
-    UINT32 Signature;           // 0x55AA55AA
-    UINT32 IMC_Firmware;        // Pointer to IMC blob
-    UINT32 GEC_Firmware;        // Pointer to GEC blob
-    UINT32 xHCI_Firmware;       // Pointer to xHCI blob
-    UINT32 PSP_Directory;       // Use NewPSP_Directory when 0 or AMD_INVALID_SIZE
-    UINT32 NewPSP_Directory;    // Could be upper 32-bit of PSP_Directory
-    UINT32 BIOS0_Entry;         // Unused?
-    UINT32 BIOS1_Entry;         // Used by EFS1.0
+    UINT32 Signature;        // 0x55AA55AA
+    UINT32 IMC_Firmware;     // Pointer to IMC blob
+    UINT32 GEC_Firmware;     // Pointer to GEC blob
+    UINT32 xHCI_Firmware;    // Pointer to xHCI blob
+    UINT32 PSP_Directory;    // Use NewPSP_Directory when 0 or AMD_INVALID_SIZE
+    UINT32 NewPSP_Directory; // Could be upper 32-bit of PSP_Directory
+    UINT32 BIOS0_Entry;      // Unused?
+    UINT32 BIOS1_Entry;      // Used by EFS1.0
     // Might be a BIOS directory or Combo directory table
-    UINT32 BIOS2_Entry;         // Unused?
-    UINT32 EFS_Generation;      // only used after RAVEN/PICASSO
+    UINT32 BIOS2_Entry;    // Unused?
+    UINT32 EFS_Generation; // only used after RAVEN/PICASSO
     // EFS 1.0
     //  PLATFORM_CARRIZO      15h (60-6fh)  10220B00h
     //  PLATFORM_STONEYRIDGE  15h (60-6fh)  10220B00h
@@ -446,7 +447,7 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
     //  PLATFORM_GLINDA       17h
     //  PLATFORM_GENOA        19h           BC0C0111h
     //  PLATFORM_FAEGAN       19h           BC0E1000h
-    UINT32 BIOS3_Entry;         // only used when not using A/B recovery
+    UINT32 BIOS3_Entry; // only used when not using A/B recovery
     // Might be a BIOS directory or Combo directory table
     UINT32 BackupPSP_Directory;
     UINT32 Promontory_Firmware;
@@ -474,15 +475,15 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
         Version      : 1
 // clang-format on
 
-#define AMD_ADDITIONAL_INFO_DEF \
-union {                             \
-    struct {                        \
-        AMD_ADDITIONAL_INFO_V0_DEF; \
-    };                              \
-    struct {                        \
-        AMD_ADDITIONAL_INFO_V1_DEF; \
-    } v1;                           \
-}
+#define AMD_ADDITIONAL_INFO_DEF                                                                                   \
+    union {                                                                                                       \
+        struct {                                                                                                  \
+            AMD_ADDITIONAL_INFO_V0_DEF;                                                                           \
+        };                                                                                                        \
+        struct {                                                                                                  \
+            AMD_ADDITIONAL_INFO_V1_DEF;                                                                           \
+        } v1;                                                                                                     \
+    }
 
 typedef struct AMD_ADDITIONAL_INFO_ {
     union {
@@ -493,9 +494,9 @@ typedef struct AMD_ADDITIONAL_INFO_ {
     };
 } AMD_ADDITIONAL_INFO;
 
-#define AMD_COMMON_HEADER_DEF \
-    UINT32 Cookie;   \
-    UINT32 Checksum; \
+#define AMD_COMMON_HEADER_DEF                                                                                     \
+    UINT32 Cookie;                                                                                                \
+    UINT32 Checksum;                                                                                              \
     UINT32 NumEntries
 
 // Common part of PSP/BIOS/Combo headers
@@ -503,13 +504,13 @@ typedef struct AMD_COMMON_HEADER_ {
     AMD_COMMON_HEADER_DEF;
 } AMD_COMMON_HEADER;
 
-#define AMD_PSPBIOS_COMMON_HEADER_DEF \
-    AMD_COMMON_HEADER_DEF;                  \
-    union {                                 \
-        AMD_ADDITIONAL_INFO AdditionalInfo; \
-        struct {                            \
-            AMD_ADDITIONAL_INFO_DEF;        \
-        };                                  \
+#define AMD_PSPBIOS_COMMON_HEADER_DEF                                                                             \
+    AMD_COMMON_HEADER_DEF;                                                                                        \
+    union {                                                                                                       \
+        AMD_ADDITIONAL_INFO AdditionalInfo;                                                                       \
+        struct {                                                                                                  \
+            AMD_ADDITIONAL_INFO_DEF;                                                                              \
+        };                                                                                                        \
     }
 
 // Common part of PSP/BIOS headers
@@ -519,13 +520,13 @@ typedef struct AMD_PSPBIOS_COMMON_HEADER_ {
 
 // PSP directory header
 typedef struct AMD_PSP_DIRECTORY_HEADER_ {
-    AMD_PSPBIOS_COMMON_HEADER_DEF;  // cookie = 0x50535024
+    AMD_PSPBIOS_COMMON_HEADER_DEF; // cookie = 0x50535024
 } AMD_PSP_DIRECTORY_HEADER;
 
-#define AMD_ADDRESS_ADDRESSMODE_DEF \
-    UINT64               \
-        Address     : 62,\
-        AddrMode    : 2
+#define AMD_ADDRESS_ADDRESSMODE_DEF                                                                               \
+    UINT64                                                                                                        \
+    Address:                                                                                                      \
+    62, AddrMode : 2
 
 typedef struct AMD_ADDRESS_ADDRESSMODE_ {
     union {
@@ -536,12 +537,10 @@ typedef struct AMD_ADDRESS_ADDRESSMODE_ {
     };
 } AMD_ADDRESS_ADDRESSMODE;
 
-#define AMD_PSP_DIRECTORY_ENTRY_FLAGS_DEF \
-    UINT16              \
-        RomId       : 2,\
-        Writable    : 1,\
-        Instance    : 4,\
-        Reserved    : 9
+#define AMD_PSP_DIRECTORY_ENTRY_FLAGS_DEF                                                                         \
+    UINT16                                                                                                        \
+    RomId:                                                                                                        \
+    2, Writable : 1, Instance : 4, Reserved : 9
 
 typedef struct AMD_PSP_DIRECTORY_ENTRY_FLAGS_ {
     union {
@@ -553,8 +552,8 @@ typedef struct AMD_PSP_DIRECTORY_ENTRY_FLAGS_ {
 } AMD_PSP_DIRECTORY_ENTRY_FLAGS;
 
 typedef struct AMD_PSP_DIRECTORY_ENTRY_ {
-    UINT8  Type;
-    UINT8  SubProgram;
+    UINT8 Type;
+    UINT8 SubProgram;
     union {
         AMD_PSP_DIRECTORY_ENTRY_FLAGS Flags;
         struct {
@@ -572,8 +571,8 @@ typedef struct AMD_PSP_DIRECTORY_ENTRY_ {
 
 // PSP combo directory header
 typedef struct AMD_PSP_COMBO_DIRECTORY_HEADER_ {
-    AMD_COMMON_HEADER_DEF;  // cookie = 0x50535032
-    UINT32 Lookup; // 0 - by PSP Id, 1 - by Family Id
+    AMD_COMMON_HEADER_DEF; // cookie = 0x50535032
+    UINT32 Lookup;         // 0 - by PSP Id, 1 - by Family Id
     UINT64 Reserved[2];
 } AMD_PSP_COMBO_DIRECTORY_HEADER;
 
@@ -586,20 +585,14 @@ typedef struct AMD_PSP_COMBO_ENTRY_ {
 
 // BIOS directory header
 typedef struct AMD_BIOS_DIRECTORY_HEADER_ {
-    AMD_PSPBIOS_COMMON_HEADER_DEF;  // cookie = 0x44484224
+    AMD_PSPBIOS_COMMON_HEADER_DEF; // cookie = 0x44484224
 } AMD_BIOS_DIRECTORY_HEADER;
 
-#define AMD_BIOS_DIRECTORY_ENTRY_FLAGS_DEF \
-    UINT16              \
-        ResetImage  : 1,\
-        CopyImage   : 1,\
-        ReadOnly    : 1,\
-        Compressed  : 1,\
-        Instance    : 4,\
-        SubProgram  : 3,\
-        RomId       : 2,\
-        Writable    : 1,\
-        Reserved    : 2
+#define AMD_BIOS_DIRECTORY_ENTRY_FLAGS_DEF                                                                        \
+    UINT16                                                                                                        \
+    ResetImage:                                                                                                   \
+    1, CopyImage : 1, ReadOnly : 1, Compressed : 1, Instance : 4, SubProgram : 3, RomId : 2, Writable : 1,        \
+        Reserved : 2
 
 typedef struct AMD_BIOS_DIRECTORY_ENTRY_FLAGS_ {
     union {
@@ -611,8 +604,8 @@ typedef struct AMD_BIOS_DIRECTORY_ENTRY_FLAGS_ {
 } AMD_BIOS_DIRECTORY_ENTRY_FLAGS;
 
 typedef struct AMD_BIOS_DIRECTORY_ENTRY_ {
-    UINT8  Type;
-    UINT8  RegionType;
+    UINT8 Type;
+    UINT8 RegionType;
     union {
         AMD_BIOS_DIRECTORY_ENTRY_FLAGS Flags;
         struct {
@@ -633,8 +626,8 @@ typedef struct AMD_ISH_DIRECTORY_TABLE_ {
     UINT32 Checksum;
     UINT32 BootPriority; // 0xFFFFFFFF: A/B, 1: B/A
     UINT32 UpdateRetryCount;
-    UINT8  GlitchRetryCount;
-    UINT8  Reserved_1[3];
+    UINT8 GlitchRetryCount;
+    UINT8 Reserved_1[3];
     UINT32 L2Address;
     UINT32 PspId;
     UINT32 SlotMaxSize;

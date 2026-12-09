@@ -49,8 +49,7 @@ inline void parseAndCheck(const UByteArray & image)
     const std::vector<InvariantViolation> violations = invariants.verify(image);
     if (!violations.empty()) {
         const InvariantViolation & v = violations[0];
-        fprintf(stderr, "PARSER INVARIANT VIOLATED: %s [%s] %s\n",
-                static_cast<const char*>(v.rule.toLocal8Bit()),
+        fprintf(stderr, "PARSER INVARIANT VIOLATED: %s [%s] %s\n", static_cast<const char*>(v.rule.toLocal8Bit()),
                 static_cast<const char*>(ParserInvariants::itemPath(v.index).toLocal8Bit()),
                 static_cast<const char*>(v.text.toLocal8Bit()));
         abort();
@@ -101,11 +100,11 @@ inline UByteArray file(const UByteArray & guid, UINT8 type, const UByteArray & b
     UByteArray f = guid + UByteArray(sizeof(EFI_FFS_FILE_HEADER) - guid.size(), '\0') + body;
     put(f, 0x12, type, 1);
     put(f, 0x14, f.size(), 3);
-    const UINT8 headerChecksum = calculateChecksum8(reinterpret_cast<const UINT8*>(f.constData()),
-                                                    sizeof(EFI_FFS_FILE_HEADER));
+    const UINT8 headerChecksum =
+        calculateChecksum8(reinterpret_cast<const UINT8*>(f.constData()), sizeof(EFI_FFS_FILE_HEADER));
     put(f, 0x10, headerChecksum, 1);
     put(f, 0x11, FFS_FIXED_CHECKSUM2, 1);
-    put(f, 0x17, (UINT8)~(EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID), 1);
+    put(f, 0x17, (UINT8) ~(EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID), 1);
     return f;
 }
 
@@ -130,11 +129,11 @@ inline UByteArray meImage(const UByteArray & me)
     putBytes(image, (1 + meBlocks) * 0x1000, bios);
     UByteArray descriptor(0x1000 - 0x10, '\0');
     put(descriptor, 0x00, FLASH_DESCRIPTOR_SIGNATURE, 4);
-    put(descriptor, 0x04, 0x02040003, 4);                // components at 30h, regions at 40h, 3 regions
-    put(descriptor, 0x08, 0x00000006, 4);                // masters at 60h
-    put(descriptor, 0x34, 1 + meBlocks, 2);              // BIOS base and limit
+    put(descriptor, 0x04, 0x02040003, 4);   // components at 30h, regions at 40h, 3 regions
+    put(descriptor, 0x08, 0x00000006, 4);   // masters at 60h
+    put(descriptor, 0x34, 1 + meBlocks, 2); // BIOS base and limit
     put(descriptor, 0x36, 1 + meBlocks, 2);
-    put(descriptor, 0x38, 1, 2);                         // ME base and limit
+    put(descriptor, 0x38, 1, 2); // ME base and limit
     put(descriptor, 0x3A, meBlocks, 2);
     putBytes(image, 0x10, descriptor);
     putBytes(image, 0x1000, me);
@@ -156,8 +155,9 @@ inline UByteArray fitVolume(const UByteArray & fit)
     UByteArray vtfBody(FIT_INPUT_OFFSET - sizeof(EFI_FFS_FILE_HEADER), '\xFF');
     put(vtfBody, vtfBody.size() - INTEL_FIT_POINTER_OFFSET, FIT_INPUT_ADDRESS, 8);
     const UByteArray rawFileGuid(16, '\x46');
-    return volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID, file(rawFileGuid, EFI_FV_FILETYPE_RAW, body)
-                  + file(EFI_FFS_VOLUME_TOP_FILE_GUID, EFI_FV_FILETYPE_RAW, vtfBody));
+    return volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID,
+                  file(rawFileGuid, EFI_FV_FILETYPE_RAW, body)
+                      + file(EFI_FFS_VOLUME_TOP_FILE_GUID, EFI_FV_FILETYPE_RAW, vtfBody));
 }
 
 // A 256 KB AMD image with the input where the PSP looks for its embedded firmware structure. The first 4 bytes

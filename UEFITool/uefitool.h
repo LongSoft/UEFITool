@@ -57,15 +57,14 @@
 
 
 namespace Ui {
-    class UEFITool;
+class UEFITool;
 }
 
-class UEFITool : public QMainWindow
-{
+class UEFITool : public QMainWindow {
     Q_OBJECT
 
 public:
-    explicit UEFITool(QWidget *parent = 0);
+    explicit UEFITool(QWidget* parent = 0);
     ~UEFITool();
 
     void openImageFile(QString path);
@@ -76,9 +75,9 @@ public:
 
 private slots:
     void init();
-    void populateUi(const QItemSelection &selected);
-    void populateUi(const QModelIndex &current);
-    void scrollTreeView(QListWidgetItem* item); // For messages
+    void populateUi(const QItemSelection & selected);
+    void populateUi(const QModelIndex & current);
+    void scrollTreeView(QListWidgetItem* item);  // For messages
     void scrollTreeView(QTableWidgetItem* item); // For FIT table entries
 
     void openImageFile();
@@ -211,7 +210,7 @@ private:
     void dragEnterEvent(QDragEnterEvent* event);
     void dropEvent(QDropEvent* event);
     void contextMenuEvent(QContextMenuEvent* event);
-    void updateRecentFilesMenu(const QString& fileName = QString());
+    void updateRecentFilesMenu(const QString & fileName = QString());
     bool checkDock(QDockWidget* const dock);
     void showParserMessages();
     void showFinderMessages();

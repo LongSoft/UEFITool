@@ -77,12 +77,14 @@ void ParserInvariants::checkRoot(const UByteArray & image)
     if (model->offset(root) != 0)
         report("R1-offset", root, UString("offset is ") + hex(model->offset(root)) + UString(", expected 0"));
     if ((UINT64)model->fullSize(root) != (UINT64)image.size()) {
-        report("R1-size", root, UString("size is ") + hex(model->fullSize(root)) + UString(", image is ")
-            + hex((UINT64)image.size()));
+        report(
+            "R1-size", root,
+            UString("size is ") + hex(model->fullSize(root)) + UString(", image is ") + hex((UINT64)image.size()));
         return;
     }
     const TreeItem* r = item(root);
-    if (!same(r->header(), image, 0) || !same(r->body(), image, r->headerSize())
+    if (!same(r->header(), image, 0)
+        || !same(r->body(), image, r->headerSize())
         || !same(r->tail(), image, (UINT64)r->headerSize() + r->bodySize()))
         report("R1-data", root, "bytes differ from the input image");
 }
@@ -112,8 +114,14 @@ void ParserInvariants::checkItem(const UModelIndex & index)
             for (UModelIndex i = parent; i.isValid() && !isAncestor; i = i.parent())
                 isAncestor = (i == found->second);
             if (!isAncestor)
-                report("R4-duplicate", index, UString("range ") + hex(key.first) + UString("+") + hex(key.second)
-                    + UString(" is also item [") + itemPath(found->second) + UString("]"));
+                report("R4-duplicate", index,
+                       UString("range ")
+                           + hex(key.first)
+                           + UString("+")
+                           + hex(key.second)
+                           + UString(" is also item [")
+                           + itemPath(found->second)
+                           + UString("]"));
         }
     }
 
@@ -133,7 +141,7 @@ void ParserInvariants::checkChildren(const UModelIndex & index)
     const UINT64 end = start + (UINT64)data.size();
     const UString where = boundary ? UString("uncompressed data") : UString("body");
 
-    std::vector<std::pair<UINT64, int> > order;
+    std::vector<std::pair<UINT64, int>> order;
     for (int i = 0; i < model->rowCount(index); i++)
         order.push_back(std::make_pair((UINT64)model->offset(model->index(i, 0, index)), i));
     if (!std::is_sorted(order.begin(), order.end()))
@@ -148,28 +156,49 @@ void ParserInvariants::checkChildren(const UModelIndex & index)
         const UINT64 size = c->fullSize();
         const UINT64 align = c->hasEmptyAlignmentBytes() ? 0 : (UINT64)c->alignmentBytes().size();
         if (offset > expected)
-            report("R2-gap", index, where + UString(" bytes ") + hex(expected) + UString("..") + hex(offset - 1)
-                + UString(" are not covered, next child is [") + itemPath(child) + UString("]"));
+            report("R2-gap", index,
+                   where
+                       + UString(" bytes ")
+                       + hex(expected)
+                       + UString("..")
+                       + hex(offset - 1)
+                       + UString(" are not covered, next child is [")
+                       + itemPath(child)
+                       + UString("]"));
         else if (offset < expected)
-            report("R2-overlap", child, UString("starts at ") + hex(offset) + UString(", previous child ends at ")
-                + hex(expected));
+            report("R2-overlap", child,
+                   UString("starts at ") + hex(offset) + UString(", previous child ends at ") + hex(expected));
         if (offset < start || offset + size + align > end) {
-            report("R2-bounds", child, UString("range ") + hex(offset) + UString("..")
-                + hex(offset + size + align - 1) + UString(" is outside parent ") + where + UString(" ")
-                + hex(start) + UString("..") + hex(end - 1));
+            report("R2-bounds", child,
+                   UString("range ")
+                       + hex(offset)
+                       + UString("..")
+                       + hex(offset + size + align - 1)
+                       + UString(" is outside parent ")
+                       + where
+                       + UString(" ")
+                       + hex(start)
+                       + UString("..")
+                       + hex(end - 1));
         }
         else {
             const UINT64 pos = offset - start;
-            if (!same(c->header(), data, pos) || !same(c->body(), data, pos + c->headerSize())
+            if (!same(c->header(), data, pos)
+                || !same(c->body(), data, pos + c->headerSize())
                 || !same(c->tail(), data, pos + c->headerSize() + c->bodySize()))
-                report("R2-data", child, UString("bytes differ from parent ") + where + UString(" at ")
-                    + hex(offset));
+                report("R2-data", child,
+                       UString("bytes differ from parent ") + where + UString(" at ") + hex(offset));
             else if (align && !same(c->alignmentBytes(), data, pos + size))
                 report("R2-data", child, UString("alignment bytes differ from parent ") + where);
         }
         expected = std::max(expected, offset + size + align);
     }
     if (expected < end)
-        report("R2-gap", index, where + UString(" bytes ") + hex(expected) + UString("..") + hex(end - 1)
-            + UString(" after the last child are not covered"));
+        report("R2-gap", index,
+               where
+                   + UString(" bytes ")
+                   + hex(expected)
+                   + UString("..")
+                   + hex(end - 1)
+                   + UString(" after the last child are not covered"));
 }
