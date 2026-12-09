@@ -44,12 +44,16 @@ void print_usage()
         << "       UEFIExtract imagefile guids  - only generate GUID database, no dump or report needed." << std::endl
         << "         Dumping the tree also saves its Boot Guard public keys into the .dump folder as PEM files."
         << std::endl
-        << "       UEFIExtract imagefile GUID_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ] -" << std::endl
-        << "         Dump only FFS file(s) with specific GUID(s), without report or GUID database." << std::endl
+        << "       UEFIExtract imagefile ITEM_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ] -"
+        << std::endl
+        << "         Dump only the given items, without report or GUID database. A GUID selects the FFS files"
+        << std::endl
+        << "         with it, any other text the items with that name or text, such as ME partitions." << std::endl
+        << "         Every item selected is dumped with everything inside it." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
         << "         Modes other than all and info skip items with children, except sections of the given type."
         << std::endl
-        << "         Return value is 0 if every GUID was dumped, else the error code of the last one that failed."
+        << "         Return value is 0 if every item was dumped, else the error code of the last one that failed."
         << std::endl;
 }
 // clang-format on
@@ -227,7 +231,7 @@ int main(int argc, char *argv[])
         if (inputs.empty() || (!outputs.empty() && inputs.size() != outputs.size()) ||
             (!modes.empty() && inputs.size() != modes.size()) ||
             (!sectionTypes.empty() && inputs.size() != sectionTypes.size()))
-            return fail(U_INVALID_PARAMETER, UString("give a GUID for every -o, -m and -t value"));
+            return fail(U_INVALID_PARAMETER, UString("give an item for every -o, -m and -t value"));
 
         USTATUS lastError = U_SUCCESS;
         for (size_t i = 0; i < inputs.size(); i++) {
@@ -237,7 +241,7 @@ int main(int argc, char *argv[])
             result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i]);
             if (result) {
                 fail(result,
-                     usprintf("GUID %s: %s", inputs[i].toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
+                     usprintf("item %s: %s", inputs[i].toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
                 lastError = result;
             }
         }

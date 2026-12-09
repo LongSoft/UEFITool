@@ -42,11 +42,14 @@ public:
         counterHeader(0), counterBody(0), counterUncData(0), counterRaw(0), counterInfo(0) {}
     ~FfsDumper() {};
 
-    USTATUS dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode = DUMP_CURRENT, const UINT8 sectionType = IgnoreSectionType, const UString & guid = UString());
+    USTATUS dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode = DUMP_CURRENT,
+                 const UINT8 sectionType = IgnoreSectionType, const UString & selector = UString());
     USTATUS dumpPublicKeys(const std::vector<std::pair<UString, UByteArray>> & keys, const UString & path);
 
 private:
-    USTATUS recursiveDump(const UModelIndex & root, const UString & path, const DumpMode dumpMode, const UINT8 sectionType, const UString & guid);
+    USTATUS recursiveDump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
+                          const UINT8 sectionType, const UString & selector);
+    bool isSelected(const UModelIndex & index, const UString & selector) const;
     USTATUS writeFile(const UString & filename, const UByteArray & data, const bool text = false);
     TreeModel* model;
     UString currentPath;
