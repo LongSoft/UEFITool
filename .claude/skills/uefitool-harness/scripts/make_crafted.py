@@ -134,11 +134,25 @@ def cpd_short_module_attributes():
     for k, (name, offset) in enumerate(((b'DATA', 0x100), (b'MOD.met', 0x140), (b'MOD', 0x180))):
         struct.pack_into('<12sIII', cpd, 0x10 + 24 * k, name, offset, 0x40, 0)
     struct.pack_into('<IIIII', cpd, 0x140, 10, 8, 0, 0, 0x80)   # extension type and length, end, CompressedSize
+    return fpt_with_cpd(cpd)
+
+
+def fpt_with_cpd(cpd):
+    """A descriptor image whose ME region has an FPT with one FTPR partition, which holds the given CPD."""
     fpt = bytearray(b'\xff' * 0x1000)
     struct.pack_into('<4sIBBBB', fpt, 0, b'$FPT', 1, 0x20, 0x10, 0x20, 0)
     struct.pack_into('<4s4sII12x4x', fpt, 0x20, b'FTPR', b'\xff' * 4, 0x1000, len(cpd))
     fpt[0x20 + 31] = 0                                         # EntryValid
     return me_image(bytes(fpt) + bytes(cpd))
+
+
+def cpd_unknown_header_version():
+    """A CPD of header version 3. Only versions 1 and 2 are known, and for others the entries were read from
+    offset 0, over the CPD header itself."""
+    cpd = bytearray(b'\xff' * 0x200)
+    struct.pack_into('<4sIBBBBI', cpd, 0, b'$CPD', 1, 3, 1, 0x10, 0, 0)
+    struct.pack_into('<12sIII', cpd, 0x10, b'DATA', 0x100, 0x40, 0)
+    return fpt_with_cpd(cpd)
 
 
 def ifwi16_partition_size_wrap():
@@ -614,6 +628,7 @@ def main():
         'crafted-nvar-data-entry-linked-from-entry-0.bin': nvar_data_entry_linked_from_entry_0(),
         'crafted-intel-image-without-volumes.bin': intel_image_without_volumes(),
         'crafted-cpd-short-module-attributes.bin': cpd_short_module_attributes(),
+        'crafted-cpd-unknown-header-version.bin': cpd_unknown_header_version(),
         'crafted-ifwi16-partition-size-wrap.bin': ifwi16_partition_size_wrap(),
         'crafted-amd-every-entry-type.bin': amd_every_entry_type(),
         'crafted-short-section-headers.bin': short_section_headers(),
