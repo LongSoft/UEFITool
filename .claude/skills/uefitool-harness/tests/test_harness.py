@@ -305,5 +305,37 @@ class Suites(unittest.TestCase):
             harness.cmd_build, harness.run, harness.missing_baselines = saved
 
 
+class Timing(unittest.TestCase):
+    def test_measure_reads_the_childs_own_time_memory_and_exit_code(self):
+        seconds, peak, code = harness.measure([sys.executable, '-I', '-c', 'x = bytearray(64 << 20); exit(3)'])
+        self.assertGreater(seconds, 0)
+        self.assertGreaterEqual(peak, 64)
+        self.assertEqual(code, 3)
+
+    def test_worst_cases_at_two_sizes_get_ratios(self):
+        import make_crafted
+        builds = tempfile.mkdtemp()
+        saved = harness.BUILDS, dict(make_crafted.WORST_CASES)
+        try:
+            tool = os.path.join(builds, 'plain', 'uefitool_snapshot')
+            os.makedirs(os.path.dirname(tool))
+            with open(tool, 'w') as f:
+                f.write('#!/bin/sh\nexit 0\n')
+            os.chmod(tool, 0o755)
+            harness.BUILDS = builds
+            make_crafted.WORST_CASES.clear()
+            make_crafted.WORST_CASES.update({'fill-1m': lambda: bytes(1 << 20), 'fill-4m': lambda: bytes(4 << 20),
+                                             'other': lambda: b''})
+            out = run_quietly(harness.cmd_worst_case, argparse.Namespace(regex='fill', brute_force=False))
+            self.assertIn('fill-4m', out)
+            self.assertNotIn('other', out)
+            self.assertRegex(out, r'fill +size x4\.0: time x[0-9.]+, memory x[0-9.]+')
+        finally:
+            harness.BUILDS = saved[0]
+            make_crafted.WORST_CASES.clear()
+            make_crafted.WORST_CASES.update(saved[1])
+            shutil.rmtree(builds)
+
+
 if __name__ == '__main__':
     unittest.main()

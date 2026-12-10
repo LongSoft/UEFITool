@@ -66,7 +66,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            and Boot Guard keys, and find the section types of patterns
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile
+import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
@@ -289,21 +289,28 @@ def cmd_check(a):
                 print('      ... %d more %s, see %s' % (len(names) - a.show, kind, where))
 
 
-def cmd_snapshot_at(a):
-    """The snapshot tool built from a git ref or the staged index, checked against the nonqt baselines: what
-    an intermediate commit or an older parser makes of the images. The build is a scratch one beside the others."""
+def snapshot_tool_at(source, jobs):
+    """The snapshot tool built from a git ref or the staged index ('index'), in a scratch build beside the
+    others (seconds when little changed)"""
     export, bdir = os.path.join(BUILDS, 'at-source'), os.path.join(BUILDS, 'at')
-    commits.export_tree(REPO, a.source, export)
+    commits.export_tree(REPO, source, export)
     if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
         r = run(['cmake'] + generator() + ['-S', os.path.join(export, 'tests'), '-B', bdir,
                  '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DUEFITOOL_CORPUS=' + CORPUS])
         if r.returncode:
             sys.exit('configure failed:\n' + (r.stdout + r.stderr)[-2000:])
-    r = run(['cmake', '--build', bdir, '--target', 'uefitool_snapshot', '-j', str(a.jobs)])
+    r = run(['cmake', '--build', bdir, '--target', 'uefitool_snapshot', '-j', str(jobs)])
     if r.returncode:
-        sys.exit('build at %s failed:\n%s' % (a.source, (r.stdout + r.stderr)[-2000:]))
+        sys.exit('build at %s failed:\n%s' % (source, (r.stdout + r.stderr)[-2000:]))
+    return os.path.join(bdir, 'uefitool_snapshot')
+
+
+def cmd_snapshot_at(a):
+    """The snapshot tool built from a git ref or the staged index, checked against the nonqt baselines: what
+    an intermediate commit or an older parser makes of the images. The build is a scratch one beside the others."""
+    tool = snapshot_tool_at(a.source, a.jobs)
     wdir = os.path.join(a.work, '%s-at' % a.set)
-    r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', os.path.join(bdir, 'uefitool_snapshot'),
+    r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', tool,
              '--corpus', SETS[a.set][0], '--backend', 'nonqt', '--work', wdir, '--jobs', str(a.jobs),
              '--timeout', '600'] + (['--filter', a.filter] if a.filter else []) + a.names)
     line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
@@ -313,6 +320,83 @@ def cmd_snapshot_at(a):
         print('      changed: ' + n)
     if changed:
         print('review with: harness.py changes ' + wdir)
+
+
+def measure(cmd):
+    """(seconds, peak memory in MB, exit code) of one run of cmd, its output dropped. The child's own resource
+    usage comes from wait4, so runs in parallel don't mix"""
+    start = time.perf_counter()
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _, status, usage = os.wait4(p.pid, 0)
+    p.returncode = os.waitstatus_to_exitcode(status)
+    # ru_maxrss counts bytes on macOS and kilobytes on Linux
+    return time.perf_counter() - start, usage.ru_maxrss / (1 << 20 if sys.platform == 'darwin' else 1 << 10), \
+        p.returncode
+
+
+def cmd_time_compare(a):
+    """Times the snapshot tool built at REF and the plain build's one image by image, one run after another
+    on a quiet machine, and lists the images whose time or peak memory grew the most: a total can't show a
+    detector that costs 20% on a few images. Without REF, times the plain build alone and lists the slowest"""
+    tools = [('old', snapshot_tool_at(a.ref, a.jobs))] if a.ref else []
+    tools.append(('new', os.path.join(BUILDS, 'plain', 'uefitool_snapshot')))
+    images = [i for i in set_images(a.set) if not a.filter or re.search(a.filter, os.path.basename(i))]
+    if a.largest:
+        images = sorted(images, key=os.path.getsize, reverse=True)[:a.largest]
+    options = ['--brute-force'] if a.brute_force else []
+    rows = []
+    for image in images:
+        row = {}
+        for label, tool in tools:
+            runs = [measure([tool] + options + ['-o', os.devnull, image]) for _ in range(a.runs)]
+            row[label] = (min(r[0] for r in runs), max(r[1] for r in runs), runs[-1][2])
+        rows.append((os.path.basename(image), row))
+    for label, _ in tools:
+        failed = [n for n, row in rows if row[label][2]]
+        print('%s: %d images, %.1f s, peak %.0f MB%s' % (label, len(rows), sum(r[label][0] for _, r in rows),
+              max([r[label][1] for _, r in rows] or [0]), ', failed: ' + ', '.join(failed[:5]) if failed else ''))
+    if len(tools) == 1:
+        for n, row in sorted(rows, key=lambda r: -r[1]['new'][0])[:a.show]:
+            print('%8.2f s %7.0f MB  %s' % (row['new'][0], row['new'][1], n))
+        return
+    growth = (('time', lambda r: r['new'][0] - r['old'][0]), ('memory', lambda r: r['new'][1] - r['old'][1]))
+    for title, key in growth:
+        print('largest %s growth:' % title)
+        for n, row in sorted(rows, key=lambda r: -key(r[1]))[:a.show]:
+            print('  %7.2f > %7.2f s  %6.0f > %6.0f MB  %s' % (row['old'][0], row['new'][0], row['old'][1],
+                                                            row['new'][1], n))
+
+
+def cmd_worst_case(a):
+    """Writes each worst case of make_crafted.py whose name matches, times it with the plain build's snapshot
+    tool and reports its peak memory; a case made at two sizes (NAME-4m, NAME-16m) gets the ratios, which must
+    stay near the size ratio for time and memory alike"""
+    import make_crafted
+    names = [n for n in make_crafted.WORST_CASES if re.search(a.regex or '', n)]
+    tool = os.path.join(BUILDS, 'plain', 'uefitool_snapshot')
+    results = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in names:
+            path = os.path.join(tmp, name)
+            with open(path, 'wb') as f:
+                f.write(make_crafted.WORST_CASES[name]())
+            size = os.path.getsize(path)
+            brute_force = a.brute_force or name.startswith('bf-')
+            seconds, peak, code = measure([tool] + (['--brute-force'] if brute_force else []) + ['-o', os.devnull,
+                                                                                               path])
+            os.remove(path)
+            results[name] = (size, seconds, peak)
+            print('%-34s %6.1f MB %8.2f s %7.0f MB peak%s%s' % (name, size / (1 << 20), seconds, peak,
+                  ', brute-force' if brute_force else '', ', exit %d' % code if code else ''))
+    groups = collections.defaultdict(list)
+    for name, result in results.items():
+        m = re.match(r'^(.*)-(\d+)m$', name)
+        if m:
+            groups[m.group(1)].append(result)
+    for kind, sizes in sorted(groups.items()):
+        if len(sizes) == 2:
+            (s1, t1, m1), (s2, t2, m2) = sorted(sizes)
+            print('%-34s size x%.1f: time x%.1f, memory x%.1f' % (kind, s2 / s1, t2 / max(t1, 0.001), m2 / m1))
 
 
 def cmd_time(a):
@@ -1265,6 +1349,14 @@ def main():
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
     s.add_argument('--jobs', type=int, default=os.cpu_count()); s.add_argument('--show', type=int, default=10)
+    s = sub.add_parser('time-compare'); s.add_argument('ref', nargs='?', help='git ref, or index')
+    s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
+    s.add_argument('--largest', type=int, help='only the N largest images')
+    s.add_argument('--runs', type=int, default=2)
+    s.add_argument('--brute-force', action='store_true'); s.add_argument('--show', type=int, default=10)
+    s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s = sub.add_parser('worst-case'); s.add_argument('regex', nargs='?')
+    s.add_argument('--brute-force', action='store_true', help='every case in brute-force mode, not only bf-*')
     s = sub.add_parser('time'); s.add_argument('--set', default='corpus', choices=sorted(SETS))
     s.add_argument('--backend', default='nonqt'); s.add_argument('--runs', type=int, default=2)
     s.add_argument('--work', default=os.path.join(BUILDS, 'time-work')); s.add_argument('--jobs', default=4)
