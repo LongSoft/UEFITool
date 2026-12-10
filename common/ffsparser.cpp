@@ -197,10 +197,17 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         }
     }
 
-    // The brute-force search goes before the info, so its finds get their offsets and addresses too
+    // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the
+    // first pass failed on can still hold items, and an image with finds counts as parsed, as they are shown
     if (bruteForce && root.isValid()) {
         progressPhase = ParsePhaseBruteForce;
         performBruteForcePass(root);
+        if (result != U_SUCCESS && !bruteForceFinds.empty()) {
+            msg(usprintf("%s: image parsing failed with error ", __FUNCTION__)
+                + errorCodeToUString(result)
+                + UString(", the brute-force search found items in it"));
+            result = U_SUCCESS;
+        }
     }
 
     addInfoRecursive(root);
