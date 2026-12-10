@@ -233,7 +233,14 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         bruteForceGaps.insert(gap.internalPointer());
     }
     scanner.clearMessages();
+    bruteForceWork.resize(BfDetectorCount, 0);
     for (UINT8 detector = 0; detector < BfDetectorCount; detector++) {
+        // A detector stopped by the budget used all of it, as the charge that stopped it isn't taken
+        const UINT64 budget = (UINT64)dataSize * BRUTE_FORCE_WORK_FACTOR;
+        const UINT64 used =
+            leafIndex.workOutAt[detector] != UINT32_MAX ? budget : budget - leafIndex.work[detector];
+        if (dataSize > 0)
+            bruteForceWork[detector] = std::max(bruteForceWork[detector], (UINT32)(used * 100 / dataSize));
         if (leafIndex.workOutAt[detector] != UINT32_MAX)
             msg(usprintf("%s: brute-force search stopped looking for %s at offset %Xh, after parsing candidates "
                          "over %u times the size of the data",
@@ -430,6 +437,14 @@ static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
         extent = std::max(extent, (UINT64)entry.Offset.Offset + entry.Length);
     }
     return extent;
+}
+
+std::vector<std::pair<UString, UINT32>> FfsParser::getBruteForceWork() const
+{
+    std::vector<std::pair<UString, UINT32>> out;
+    for (UINT8 detector = 0; detector < bruteForceWork.size(); detector++)
+        out.push_back(std::make_pair(UString(bruteForceDetectorName(detector)), bruteForceWork[detector]));
+    return out;
 }
 
 bool FfsParser::bruteForceSpend(BruteForceLeafIndex & leafIndex, const UINT8 detector, const UINT32 offset,
