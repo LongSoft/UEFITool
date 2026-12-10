@@ -24,6 +24,7 @@
 #include <QStyleHints>
 #endif
 #include <QProxyStyle>
+#include <QStyledItemDelegate>
 
 class DockProxyStyle : public QProxyStyle {
 public:
@@ -37,6 +38,26 @@ public:
             return;
         }
         QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+};
+
+// Shows the items a brute-force search found, and the items inside them, in italics, so they stand apart in the
+// tree from the items of the normal parse
+class BruteForceFindsDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSet<const void*> finds;
+
+protected:
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex & index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        for (QModelIndex current = index.sibling(index.row(), 0); current.isValid(); current = current.parent()) {
+            if (finds.contains(current.internalPointer())) {
+                option->font.setItalic(true);
+                return;
+            }
+        }
     }
 };
 
@@ -60,6 +81,8 @@ UEFITool::UEFITool(QWidget* parent)
     hexViewDialog = new HexViewDialog(this);
     goToAddressDialog = new GoToAddressDialog(this);
     goToBaseDialog = new GoToBaseDialog(this);
+    findsDelegate = new BruteForceFindsDelegate(this);
+    ui->structureTreeView->setItemDelegate(findsDelegate);
     model = NULL;
     ffsParser = NULL;
     ffsFinder = NULL;
@@ -184,6 +207,8 @@ void UEFITool::init()
     ui->bruteForceTableWidget->clear();
     ui->bruteForceTableWidget->setRowCount(0);
     ui->bruteForceTableWidget->setColumnCount(0);
+    ui->bruteForceDock->setWindowTitle(tr("Brute force"));
+    findsDelegate->finds.clear();
     ui->fitTableWidget->clear();
     ui->fitTableWidget->setRowCount(0);
     ui->fitTableWidget->setColumnCount(0);
@@ -1208,8 +1233,10 @@ void UEFITool::openImageFile(QString path)
     ui->structureTreeView->selectionModel()->select(
         root, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
 
-    // After a brute-force search the tree shows the first item it found, and the status bar how many it found
+    // After a brute-force search its tab is in front, over the FIT and security ones filled after it, the tree
+    // shows the first item it found, and the status bar how many it found
     if (ffsParser->getBruteForce()) {
+        ui->bruteForceDock->raise();
         const int found = ui->bruteForceTableWidget->rowCount();
         if (found > 0)
             ui->bruteForceTableWidget->setCurrentCell(0, 0);
@@ -1423,6 +1450,7 @@ void UEFITool::showBruteForceFinds()
         return;
 
     const std::vector<QModelIndex> finds = ffsParser->getBruteForceFinds();
+    ui->bruteForceDock->setWindowTitle(tr("Brute force (%1)").arg(finds.size()));
     ui->bruteForceTableWidget->clear();
     ui->bruteForceTableWidget->setRowCount((int)finds.size());
     ui->bruteForceTableWidget->setColumnCount(7);
@@ -1460,6 +1488,7 @@ void UEFITool::showBruteForceFinds()
             item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
             ui->bruteForceTableWidget->setItem((int)i, j, item);
         }
+        findsDelegate->finds.insert(index.internalPointer());
         for (QModelIndex ancestor = parent; ancestor.isValid(); ancestor = ancestor.parent())
             ui->structureTreeView->expand(ancestor);
     }
@@ -1467,7 +1496,6 @@ void UEFITool::showBruteForceFinds()
     ui->bruteForceTableWidget->resizeColumnsToContents();
     ui->bruteForceTableWidget->resizeRowsToContents();
     enableDock(ui->bruteForceDock, true);
-    ui->bruteForceDock->raise();
 }
 
 void UEFITool::showBuilderMessages()
