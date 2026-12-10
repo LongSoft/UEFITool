@@ -145,6 +145,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         UString info;
         UModelIndex itemIndex;
         const INTEL_FIT_ENTRY & currentEntry = fitEntries[i];
+        UString address = usprintf("%016" PRIX64 "h", currentEntry.Address);
         UINT32 currentEntrySize = currentEntry.Size;
 
         // Check sanity
@@ -156,7 +157,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         // Special case of version 0 entries for TXT and TPM policies
         if ((currentEntry.Type == INTEL_FIT_TYPE_TXT_POLICY || currentEntry.Type == INTEL_FIT_TYPE_TPM_POLICY)
             && currentEntry.Version == 0) {
-            // The policy takes the place of the address
+            // The policy takes the place of the address: an index and the I/O ports to reach it, which the info
+            // shows field by field, so the address column names the form, as the header's names the table
+            address = UString("Index/IO         ");
             INTEL_FIT_INDEX_IO_ADDRESS policy;
             if (reader.read(fitOffset + (UINT64)i * sizeof(INTEL_FIT_ENTRY), policy)) {
                 info = usprintf("Index: %04Xh, BitPosition: %02Xh, AccessWidth: %02Xh, DataRegAddr: %04Xh, "
@@ -211,7 +214,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         }
 
         // Add entry to fitTable
-        currentStrings.push_back(usprintf("%016" PRIX64 "h", currentEntry.Address));
+        currentStrings.push_back(address);
         currentStrings.push_back(usprintf("%08Xh", currentEntrySize));
         currentStrings.push_back(usprintf("%04Xh", currentEntry.Version));
         currentStrings.push_back(usprintf("%02Xh", currentEntry.Checksum));
