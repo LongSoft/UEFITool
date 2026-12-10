@@ -168,7 +168,7 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
     UString name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4);
     const UINT8 subtype = (UINT8)(Subtypes::CodeFptPartition + entry.Type);
     UModelIndex index = model->addItem(offset, Types::FptPartition, subtype, name, UString(),
-                                       usprintf("Partition type: %02Xh\n", entry.Type), UByteArray(), partition,
+                                       usprintf("Partition type: %02Xh", entry.Type), UByteArray(), partition,
                                        UByteArray(), Fixed, parent);
 
     // Populate ME version from FTPR partition
