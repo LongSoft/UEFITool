@@ -2147,7 +2147,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     // Add text
     UString text;
     if (hasAppleCrc32)
-        text += UString("AppleCRC32 ");
+        text += UString("AppleCRC32");
 
     // Add tree item
     UINT8 subtype = Subtypes::UnknownVolume;
@@ -2603,7 +2603,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                     model->setParsingData(
                         index,
                         UByteArray(reinterpret_cast<const char*>(&volumeParsingData), sizeof(volumeParsingData)));
-                    model->setText(index, model->text(index) + "UsedSpace ");
+                    const UString text = model->text(index);
+                    model->setText(index, text.isEmpty() ? UString("UsedSpace") : text + " UsedSpace");
                 }
             }
 
