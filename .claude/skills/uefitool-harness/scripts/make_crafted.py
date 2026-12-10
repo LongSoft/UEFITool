@@ -874,6 +874,7 @@ def builders(corpus):
         'crafted-bf-cut-volume.bin': bf_cut_volume,
         'crafted-bf-images-in-raw-files.bin': bf_images_in_raw_files,
         'crafted-bf-images-in-unknown-section.bin': bf_images_in_unknown_section,
+        'crafted-bf-me-stores.bin': bf_me_stores,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -958,6 +959,49 @@ def bf_images_in_unknown_section():
     last = volume([ffs_file(vtf, 0x01, b'\0' * (0x1000 - 0x48 - 24))], size=0x1000)
     return first + last
 
+
+def bf_me_stores():
+    """Brute-force mode: a section of unknown type 30h holding a CPD of header version 2 with a manifest and a
+    module, a CPD whose entry count would take its entries past 4 GB, an FPT after a zero ROM bypass vector
+    with an FTPR partition holding a CPD and an MFS partition, and a copy of the FPT with a wrong header
+    checksum. The first CPD and the FPT are found with their partitions; the other two stay data."""
+    def manifest():
+        m = bytearray(0x80)
+        struct.pack_into('<IIII', m, 0, 4, 0x20, 0x10000, 0)
+        struct.pack_into('<I', m, 0x1C, 0x324E4D24)                   # $MN2
+        struct.pack_into('<HHHH', m, 0x24, 1, 2, 3, 4)
+        return bytes(m)
+
+    cpd = bytearray(b'\xff' * 0x1C0)
+    struct.pack_into('<4sIBBBBII', cpd, 0, b'$CPD', 2, 2, 1, 0x14, 0, 0, 0)
+    struct.pack_into('<12sIII', cpd, 0x14, b'TEST.man', 0x100, 0x80, 0)
+    struct.pack_into('<12sIII', cpd, 0x2C, b'MOD', 0x180, 0x40, 0)
+    cpd[0x100:0x180] = manifest()
+    cpd[0x180:0x1C0] = b'MODULE' * 10 + b'\0' * 4
+
+    wrapping = bytearray(b'\xff' * 0x40)
+    struct.pack_into('<4sIBBBB4s', wrapping, 0, b'$CPD', 0x0AAAAAAB, 1, 1, 0x10, 0, b'WRAP')
+
+    ftpr = bytearray(b'\xff' * 0x200)
+    struct.pack_into('<4sIBBBB4s', ftpr, 0, b'$CPD', 1, 1, 1, 0x10, 0, b'FTPR')
+    struct.pack_into('<12sIII', ftpr, 0x10, b'FTPR.man', 0x40, 0x80, 0)
+    ftpr[0x40:0xC0] = manifest()
+
+    def fpt(valid):
+        f = bytearray(b'\xff' * 0x400)
+        f[0:0x10] = b'\0' * 0x10                                       # ROM bypass vector
+        struct.pack_into('<4sIBBBBHHIIHHHH', f, 0x10, b'$FPT', 2, 0x20, 0x10, 0x20, 0, 0, 0, 0, 0, 11, 0, 0, 1)
+        for k, (name, offset, size) in enumerate(((b'FTPR', 0x100, 0x200), (b'MFS ', 0x300, 0x100))):
+            struct.pack_into('<4s4sII12x4x', f, 0x30 + 0x20 * k, name, b'\xff' * 4, offset, size)
+            f[0x30 + 0x20 * k + 31] = 0                                 # EntryValid
+        f[0x10 + 11] = (-sum(f[0x10:0x30])) & 0xFF if valid else 0x5A
+        f[0x100:0x300] = ftpr
+        f[0x300:0x400] = b'MFSDATA!' * 0x20
+        return bytes(f)
+
+    data = (b'junk' * 4 + bytes(cpd) + b'junk' * 4 + bytes(wrapping) + b'junk' * 4 + fpt(True)
+            + b'junk' * 4 + fpt(False)[0x10:])
+    return volume([ffs_file('77777777-0000-0000-0000-000000000020', 0x02, section(0x30, data))], size=0x2000)
 
 def main():
     if sys.argv[1:2] == ['--worst-case']:

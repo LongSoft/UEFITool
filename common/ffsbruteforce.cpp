@@ -21,6 +21,8 @@
 #include "bytereader.h"
 #include "descriptor.h"
 #include "ffs.h"
+#include "me.h"
+#include "meparser.h"
 #include "types.h"
 #include "utility.h"
 
@@ -145,20 +147,8 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UINT32 headerSize = model->headerSize(leaf);
     BruteForceRawHit rawHit = { false, 0, 0, 0, 0 };
 
-    // Images are rare, so the signatures they can start from are searched for once per leaf, not at every byte
-    BruteForceImageStarts imageStarts;
-    const UINT32 descriptorSignature = FLASH_DESCRIPTOR_SIGNATURE;
-    const UByteArray descriptorBytes(reinterpret_cast<const char*>(&descriptorSignature), sizeof(UINT32));
-    for (int at = data.indexOf(descriptorBytes, 0x10); at >= 0; at = data.indexOf(descriptorBytes, at + 1))
-        imageStarts.intel.insert((UINT32)at - 0x10);
-    const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
-    const UByteArray efsBytes(reinterpret_cast<const char*>(&efsSignature), sizeof(UINT32));
-    for (int at = data.indexOf(efsBytes); at >= 0; at = data.indexOf(efsBytes, at + 1)) {
-        for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); i++) {
-            if ((UINT32)at >= amdEfsOffsets[i])
-                imageStarts.amd.insert((UINT32)at - amdEfsOffsets[i]);
-        }
-    }
+    BruteForceStarts starts;
+    bruteForceFindStarts(data, starts);
     std::vector<std::pair<UModelIndex, bool>> fixedStates;
     for (UModelIndex current = leaf; current.isValid(); current = current.parent())
         fixedStates.push_back(std::make_pair(current, model->fixed(current)));
@@ -167,7 +157,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     UINT32 offset = 0;
     while (offset < dataSize) {
         BruteForceFind find;
-        if (!bruteForceDetectAt(scanner, data, offset, imageStarts, rawHit, find)) {
+        if (!bruteForceDetectAt(scanner, data, offset, starts, rawHit, find)) {
             offset++;
             continue;
         }
@@ -194,17 +184,62 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         model->setFixed(fixedStates[i - 1].first, fixedStates[i - 1].second);
 }
 
+// The offsets of a signature in data, for the structures that start at or near one
+static std::vector<UINT32> signatureOffsets(const UByteArray & data, const UINT32 signature)
+{
+    std::vector<UINT32> offsets;
+    const UByteArray bytes(reinterpret_cast<const char*>(&signature), sizeof(signature));
+    for (int at = data.indexOf(bytes); at >= 0; at = data.indexOf(bytes, at + 1))
+        offsets.push_back((UINT32)at);
+    return offsets;
+}
+
+// Images and partition tables are rare, so the signatures they start from are searched for once per leaf, not
+// at every byte. An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header
+// length 30h) or when they are zero, as in ME regions; FPT 2.1 headers have none
+void FfsParser::bruteForceFindStarts(const UByteArray & data, BruteForceStarts & starts)
+{
+    std::vector<UINT32> at = signatureOffsets(data, FLASH_DESCRIPTOR_SIGNATURE);
+    for (size_t i = 0; i < at.size(); i++) {
+        if (at[i] >= 0x10)
+            starts.intel.insert(at[i] - 0x10);
+    }
+    at = signatureOffsets(data, AMD_EMBEDDED_FIRMWARE_SIGNATURE);
+    for (size_t i = 0; i < at.size(); i++) {
+        for (size_t j = 0; j < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); j++) {
+            if (at[i] >= amdEfsOffsets[j])
+                starts.amd.insert(at[i] - amdEfsOffsets[j]);
+        }
+    }
+    at = signatureOffsets(data, FPT_HEADER_SIGNATURE);
+    const ByteReader reader(data);
+    const UByteArray zeros(ME_ROM_BYPASS_VECTOR_SIZE, '\x00');
+    for (size_t i = 0; i < at.size(); i++) {
+        FPT_HEADER header;
+        const bool bypassVector = at[i] >= ME_ROM_BYPASS_VECTOR_SIZE
+            && reader.read(at[i], header)
+            && header.HeaderVersion != FPT_HEADER_VERSION_21
+            && (header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER)
+                || data.mid(at[i] - ME_ROM_BYPASS_VECTOR_SIZE, ME_ROM_BYPASS_VECTOR_SIZE) == zeros);
+        starts.fpt.insert(bypassVector ? at[i] - ME_ROM_BYPASS_VECTOR_SIZE : at[i]);
+    }
+    at = signatureOffsets(data, CPD_SIGNATURE);
+    starts.cpd.insert(at.begin(), at.end());
+}
+
 // The detectors are tried at each offset in order, and the first that accepts a candidate starting there wins
 bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                   const BruteForceImageStarts & imageStarts, BruteForceRawHit & rawHit,
+                                   const BruteForceStarts & starts, BruteForceRawHit & rawHit,
                                    BruteForceFind & find)
 {
     // A flash image holds volumes and stores the raw-area scanner would find on their own
-    if (!imageStarts.intel.empty()
-        && imageStarts.intel.count(offset) > 0
-        && bruteForceIntelImageAt(data, offset, find))
+    if (starts.intel.count(offset) > 0 && bruteForceIntelImageAt(data, offset, find))
         return true;
-    if (!imageStarts.amd.empty() && imageStarts.amd.count(offset) > 0 && bruteForceAmdImageAt(data, offset, find))
+    if (starts.amd.count(offset) > 0 && bruteForceAmdImageAt(data, offset, find))
+        return true;
+    if (starts.fpt.count(offset) > 0 && bruteForceMeStoreAt(BfFptStore, data, offset, find))
+        return true;
+    if (starts.cpd.count(offset) > 0 && bruteForceMeStoreAt(BfCpdStore, data, offset, find))
         return true;
 
     // The raw-area scanner reports the next item from where it starts, which stays the next one until the search
@@ -293,6 +328,16 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
                                model->headerSize(leaf) + find.offset, leaf, imageIndex);
         if (imageIndex.isValid())
             bruteForceImages.insert(imageIndex.internalPointer());
+    }
+    else if (find.detector == BfFptStore || find.detector == BfCpdStore) {
+        UModelIndex storeIndex;
+        bool checksumValid;
+        const UByteArray store = model->body(leaf).mid(find.offset, find.size);
+        const UINT32 localOffset = model->headerSize(leaf) + find.offset;
+        if (find.detector == BfFptStore)
+            (void)meParser->parseFptStore(store, localOffset, leaf, storeIndex, checksumValid);
+        else
+            (void)parseCpdRegion(store, localOffset, leaf, storeIndex);
     }
     else if (find.cutSize > 0) {
         bruteForceAddCutVolume(leaf, find);
@@ -444,6 +489,36 @@ bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offse
         return false;
 
     find.detector = BfAmdImage;
+    find.offset = offset;
+    find.size = size;
+    find.cutSize = 0;
+    return true;
+}
+
+// A partition table ends with the last partition its parser keeps from the rest of the data, in a scratch tree.
+// Drivers and tools compare data with an FPT's signature, so an FPT counts only with a valid header checksum
+bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
+                                    BruteForceFind & find)
+{
+    TreeModel scratchModel;
+    FfsParser scratchParser(&scratchModel);
+    UModelIndex storeIndex;
+    bool checksumValid = true;
+    const USTATUS result = detector == BfFptStore
+        ? scratchParser.meParser->parseFptStore(data.mid(offset), 0, UModelIndex(), storeIndex, checksumValid)
+        : scratchParser.parseCpdRegion(data.mid(offset), 0, UModelIndex(), storeIndex);
+    if (result != U_SUCCESS || !checksumValid)
+        return false;
+    UINT32 size = 0;
+    for (int row = 0; row < scratchModel.rowCount(UModelIndex()); row++) {
+        const UModelIndex child = scratchModel.index(row, 0, UModelIndex());
+        if (scratchModel.type(child) == Types::FptPartition || scratchModel.type(child) == Types::CpdPartition)
+            size = std::max(size, scratchModel.offset(child) + scratchModel.fullSize(child));
+    }
+    if (size == 0)
+        return false;
+
+    find.detector = detector;
     find.offset = offset;
     find.size = size;
     find.cutSize = 0;
