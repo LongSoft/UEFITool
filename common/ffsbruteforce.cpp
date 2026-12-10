@@ -48,9 +48,7 @@ static UINT32 subtreeSize(const TreeModel* model, const UModelIndex & index)
 // A find is marked in its info and listed, and the items it brings are counted
 void FfsParser::bruteForceRecordFind(const UModelIndex & index)
 {
-    model->addInfo(index,
-                   model->info(index).isEmpty() ? UString("Found by brute-force search")
-                                                : UString("\nFound by brute-force search"));
+    model->addInfoLine(index, UString("Found by brute-force search"));
     bruteForceFinds.push_back(index);
     bruteForceFound += subtreeSize(model, index);
 }
