@@ -358,6 +358,7 @@ private:
                                 UModelIndex & index, const bool probe = false);
     USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
                           UModelIndex & index, const bool wholeBody = false);
+    bool amdRomAt(const UByteArray & image, const UINT32 efsOffset);
     // The offsets from the start of a ROM the PSP looks for an embedded firmware structure at
     static const UINT32 amdEfsOffsets[8];
     bool isAmdContainer(const UModelIndex & index) const;
@@ -383,7 +384,8 @@ private:
         BfAcpiTable,
         BfExecutable,
         BfFfsFiles,
-        BfSections
+        BfSections,
+        BfDetectorCount
     };
     // A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
     struct BruteForceFind {
@@ -405,42 +407,44 @@ private:
     bool bruteForceSearchable(const UModelIndex & index) const;
     void collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const;
     void bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner, std::vector<UModelIndex> & found);
-    // What the search reads from a leaf once: where an image or a partition table could start, from the
-    // signatures found in it, where a file header could, from its type and state, running byte sums for the
-    // checksums of files, and the facts of the volume it is in. The search marks where no run of sections starts
+    // What the search reads from a leaf once: where a file header could start, from its type and state, running
+    // byte sums for the checksums of files, and the facts of the volume it is in. The search marks where no run of
+    // sections starts, and counts down the bytes each detector may still parse candidates over
     struct BruteForceLeafIndex {
-        std::set<UINT32> intel;
-        std::set<UINT32> amd;
-        std::set<UINT32> fpt;
-        std::set<UINT32> cpd;
-        std::set<UINT32> nvar;
-        std::set<UINT32> pe;
-        std::set<UINT32> te;
         bool ownImageAtStart;
         std::vector<bool> fileHeaders;
         std::vector<UINT8> sums;
         VOLUME_PARSING_DATA facts;
         std::vector<bool> noSections;
+        UINT64 work[BfDetectorCount];
+        UINT32 workOutAt[BfDetectorCount];
     };
     static void bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & leafIndex);
+    static bool bruteForceSpend(BruteForceLeafIndex & leafIndex, const UINT8 detector, const UINT32 offset,
+                                const UINT64 bytes);
+    static const char* bruteForceDetectorName(const UINT8 detector);
     bool bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
                             BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit, BruteForceFind & find);
     bool bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                 BruteForceRawHit & rawHit, BruteForceFind & find);
-    bool bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
-    bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
+                                 BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
+                                 BruteForceFind & find);
+    bool bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                BruteForceFind & find);
+    bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                              BruteForceFind & find);
     bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
-                             BruteForceFind & find);
-    bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
+                             BruteForceLeafIndex & leafIndex, BruteForceFind & find);
+    bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                               BruteForceFind & find);
     static bool bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UINT8> & sums,
                                       const UINT32 offset, BruteForceFind & find);
     static bool bruteForceExecutableAt(const UByteArray & data, const UINT32 offset,
-                                       const BruteForceLeafIndex & leafIndex, BruteForceFind & find);
+                                       BruteForceLeafIndex & leafIndex, BruteForceFind & find);
     void bruteForceAddExecutable(const UModelIndex & leaf, const BruteForceFind & find);
     static bool bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
                                      BruteForceFind & find);
     static bool bruteForceSectionValid(const UByteArray & data, const UINT32 offset, const UINT32 size,
-                                       const UINT32 headerSize, const VOLUME_PARSING_DATA & facts);
+                                       const UINT32 headerSize, BruteForceLeafIndex & leafIndex);
     bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);
