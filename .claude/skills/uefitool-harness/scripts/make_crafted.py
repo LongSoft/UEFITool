@@ -939,6 +939,7 @@ def builders(corpus):
         'crafted-bf-nvar-store.bin': bf_nvar_store,
         'crafted-bf-acpi-tables.bin': bf_acpi_tables,
         'crafted-bf-executables.bin': bf_executables,
+        'crafted-bf-images-at-section-start.bin': bf_images_at_section_start,
         'crafted-bf-section-streams.bin': bf_section_streams,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
@@ -1167,6 +1168,21 @@ def bf_executables():
             + pe32_plus_image(0x200, 0x100, b'') + pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40) + b'junk'
             + pe32_plus_image(0xFFFFFF00, 0x200, b'') + b'junk' + pe32_plus_image(0x200, 0x100, b'\xc3' * 0x40))
     return volume([ffs_file('77777777-0000-0000-0000-000000000060', 0x02, section(0x30, data))], size=0x2000)
+
+def bf_images_at_section_start():
+    """Brute-force mode: a PE32+ image at the start of a section of unknown type 30h, of a freeform subtype GUID
+    section, and of a GUID-defined section of an unknown GUID, which the normal parse leaves as data, then the
+    same image as a PE32 section, a raw section and a raw file, which the normal parse shows as images. Brute
+    force finds the first three and none of the others."""
+    image = pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40)
+    bodies = [section(0x30, image), section(0x18, guid_bytes(OTHER_GUID) + image),
+              guided('33333333-0000-0000-0000-000000000001', 0x01, b'', image), section(0x10, image),
+              section(0x19, image)]
+    files = [ffs_file('77777777-0000-0000-0000-0000000000%02X' % (0x70 + i), 0x02, body)
+             for i, body in enumerate(bodies)]
+    files.append(ffs_file('77777777-0000-0000-0000-000000000075', 0x01, image))
+    return volume(files, size=0x2000)
+
 
 def bf_section_streams():
     """Brute-force mode: two raw files whose bodies start with junk, so they aren't taken for sections. The first
