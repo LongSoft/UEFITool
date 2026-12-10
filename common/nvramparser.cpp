@@ -522,7 +522,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // No need to parse further, not a VSS store
                 goto not_vss;
             }
-            //TODO: consider this check to become hard bail as it was before
+            // A store whose size runs past the volume fails to parse below and stays unparsed, with a message;
+            // the copy is cut only to stay in the data, and for the stores whose size is taken from the room left
             UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
 
             // This copy is required for possible FDC workaround
