@@ -160,9 +160,21 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UINT8 leafType = model->type(leaf);
     leafIndex.ownImageAtStart =
         leafType == Types::Section || leafType == Types::File || leafType == Types::ExecutableImage;
-    std::vector<std::pair<UModelIndex, bool>> fixedStates;
-    for (UModelIndex current = leaf; current.isValid(); current = current.parent())
-        fixedStates.push_back(std::make_pair(current, model->fixed(current)));
+    // Sections found take their header layout from the volume the leaf is in, as those of its files do, and the
+    // one of FFS version 2 outside a volume
+    if (!volumeFacts(leaf, leafIndex.facts)) {
+        leafIndex.facts = VOLUME_PARSING_DATA();
+        leafIndex.facts.ffsVersion = 2;
+        leafIndex.facts.emptyByte = 0xFF;
+    }
+    std::vector<UModelIndex> ancestors;
+    std::vector<bool> fixedStates;
+    std::vector<UString> texts;
+    for (UModelIndex current = leaf; current.isValid(); current = current.parent()) {
+        ancestors.push_back(current);
+        fixedStates.push_back(model->fixed(current));
+        texts.push_back(model->text(current));
+    }
     bool anyFind = false;
     UINT32 gapOffset = 0;
     UINT32 offset = 0;
@@ -189,10 +201,13 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     }
     scanner.clearMessages();
 
-    // A fixed item fixes its ancestors in place, but finds are read-only, so the leaf and the items above it
-    // keep the state the normal parse gave them. Restored from the root down, as a fixed item's parent is fixed
-    for (size_t i = fixedStates.size(); anyFind && i > 0; i--)
-        model->setFixed(fixedStates[i - 1].first, fixedStates[i - 1].second);
+    // A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are
+    // read-only, so the leaf and the items above it keep the state and text the normal parse gave them. Restored
+    // from the root down, as a fixed item's parent is fixed
+    for (size_t i = ancestors.size(); anyFind && i > 0; i--) {
+        model->setFixed(ancestors[i - 1], fixedStates[i - 1]);
+        model->setText(ancestors[i - 1], texts[i - 1]);
+    }
 }
 
 // Running byte sums of data, from which the 8-bit sum of any range of it takes one subtraction
@@ -317,6 +332,31 @@ static std::vector<UINT32> signatureOffsets(const UByteArray & data, const UINT3
     return offsets;
 }
 
+// The section types files hold, of which a run of sections is made
+static bool bruteForceSectionTypeKnown(const UINT8 type)
+{
+    switch (type) {
+        case EFI_SECTION_COMPRESSION:
+        case EFI_SECTION_GUID_DEFINED:
+        case EFI_SECTION_DISPOSABLE:
+        case EFI_SECTION_PE32:
+        case EFI_SECTION_PIC:
+        case EFI_SECTION_TE:
+        case EFI_SECTION_DXE_DEPEX:
+        case EFI_SECTION_VERSION:
+        case EFI_SECTION_USER_INTERFACE:
+        case EFI_SECTION_COMPATIBILITY16:
+        case EFI_SECTION_FIRMWARE_VOLUME_IMAGE:
+        case EFI_SECTION_FREEFORM_SUBTYPE_GUID:
+        case EFI_SECTION_RAW:
+        case EFI_SECTION_PEI_DEPEX:
+        case EFI_SECTION_MM_DEPEX:
+        case PHOENIX_SECTION_POSTCODE:
+        case INSYDE_SECTION_POSTCODE:           return true;
+    }
+    return false;
+}
+
 // Images and partition tables are rare, so the signatures they start from are searched for once per leaf, not
 // at every byte. An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header
 // length 30h) or when they are zero, as in ME regions; FPT 2.1 headers have none
@@ -362,11 +402,12 @@ void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex
         leafIndex.fileHeaders[(size_t)i] = ffsFileTypeValid(bytes[i + offsetof(EFI_FFS_FILE_HEADER, Type)])
             && ffsFileStateValid(bytes[i + offsetof(EFI_FFS_FILE_HEADER, State)]);
     }
+    leafIndex.noSections.assign((size_t)data.size(), false);
 }
 
 // The detectors are tried at each offset in order, and the first that accepts a candidate starting there wins
 bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                   const BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
+                                   BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
                                    BruteForceFind & find)
 {
     // A flash image holds volumes and stores the raw-area scanner would find on their own
@@ -383,20 +424,22 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
     if (bruteForceRawAreaItemAt(scanner, data, offset, rawHit, find))
         return true;
 
-    // ACPI tables and files outside volumes, which no parser looks for, come last, as they have no signature
+    // ACPI tables, images, files and sections outside volumes, which no parser looks for, come last, as they have
+    // no signature or a short one. Sections have the weakest headers of all
     if (bruteForceAcpiTableAt(data, leafIndex.sums, offset, find))
         return true;
     if (bruteForceExecutableAt(data, offset, leafIndex, find))
         return true;
     std::vector<std::pair<UINT32, UINT32>> files;
     VOLUME_PARSING_DATA facts;
-    if (!leafIndex.fileHeaders[offset] || !ffsRunAt(data, leafIndex.sums, offset, files, facts))
-        return false;
-    find.detector = BfFfsFiles;
-    find.offset = offset;
-    find.size = files.back().first + files.back().second - offset;
-    find.cutSize = 0;
-    return true;
+    if (leafIndex.fileHeaders[offset] && ffsRunAt(data, leafIndex.sums, offset, files, facts)) {
+        find.detector = BfFfsFiles;
+        find.offset = offset;
+        find.size = files.back().first + files.back().second - offset;
+        find.cutSize = 0;
+        return true;
+    }
+    return bruteForceSectionsAt(data, offset, leafIndex, find);
 }
 
 bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
@@ -512,6 +555,9 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     }
     else if (find.detector == BfFfsFiles) {
         bruteForceAddFfsRun(leaf, find);
+    }
+    else if (find.detector == BfSections) {
+        (void)parseSections(model->body(leaf).mid(find.offset, find.size), leaf, false, find.offset);
     }
     else if (find.cutSize > 0) {
         bruteForceAddCutVolume(leaf, find);
@@ -933,8 +979,9 @@ static UINT64 teImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & 
     return end;
 }
 
-// The first image that starts inside the bytes an image is given and ends past them. The outer image must have
-// been cut short before it, as images whose files were cut to their headers and packed one after another are
+// The first image that starts inside the bytes an image or a section is given and ends past them. The outer one
+// must have been cut short before it, as images whose files were cut to their headers and packed one after
+// another are
 static UINT32 nextOverrunningImage(const UByteArray & data, const std::set<UINT32> & starts, const bool te,
                                    const UINT32 offset, const UINT32 limit)
 {
@@ -1030,4 +1077,263 @@ void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteFor
     const UString info = model->info(index);
     if (info.length() > 0 && info[0] == '\n')
         model->setInfo(index, info.mid(1, info.length() - 1));
+}
+
+// The size of the header of a section that can be in a run, or 0 for one that can't: a type no file holds, or a
+// size smaller than the header or past the data. Volumes of FFS version 3 state a size past the common header
+// when it doesn't fit its 24 bits
+static UINT32 bruteForceSectionHeaderSize(const UByteArray & data, const UINT64 offset, const UINT8 ffsVersion,
+                                          UINT32 & size)
+{
+    const ByteReader reader(data);
+    EFI_COMMON_SECTION_HEADER header;
+    if (!reader.read(offset, header) || !bruteForceSectionTypeKnown(header.Type))
+        return 0;
+
+    UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    size = uint24ToUint32(header.Size);
+    EFI_COMMON_SECTION_HEADER2 header2;
+    if (ffsVersion == 3 && size == EFI_SECTION2_IS_USED) {
+        if (!reader.read(offset, header2))
+            return 0;
+        size = header2.ExtendedSize;
+        headerSize = sizeof(EFI_COMMON_SECTION_HEADER2);
+    }
+    if (size < headerSize || size > (UINT64)data.size() - offset)
+        return 0;
+    return headerSize;
+}
+
+// An image section holds one image, which ends at the end of its body or a few bytes before it, where the body
+// is aligned. Code that happens to hold a section header before an image of its own claims more or less
+static bool bruteForceSectionImageFits(const UByteArray & data, const UINT32 offset, const UINT32 size,
+                                       const bool te)
+{
+    UINT64 headersEnd;
+    const UINT64 end = te ? teImageEnd(data, offset, headersEnd) : peImageEnd(data, offset, headersEnd);
+    return end > 0 && end <= size && size - end <= 8;
+}
+
+// A section parsed in a scratch tree shows that its run is real when it holds what its type says: an image that
+// fits it, a volume, or sections of which one shows it in turn
+static bool bruteForceSectionContentsValid(const TreeModel* model, const UModelIndex & index)
+{
+    if (model->type(index) == Types::Volume)
+        return true;
+    if (model->type(index) != Types::Section)
+        return false;
+    const UByteArray body = model->body(index);
+    switch (model->subtype(index)) {
+        case EFI_SECTION_PE32:
+        case EFI_SECTION_PIC:          return bruteForceSectionImageFits(body, 0, (UINT32)body.size(), false);
+        case EFI_SECTION_TE:           return bruteForceSectionImageFits(body, 0, (UINT32)body.size(), true);
+        case EFI_SECTION_COMPRESSION:
+        case EFI_SECTION_GUID_DEFINED:
+        case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: break;
+        default:                                return false;
+    }
+    for (int row = 0; row < model->rowCount(index); row++) {
+        if (bruteForceSectionContentsValid(model, model->index(row, 0, index)))
+            return true;
+    }
+    return false;
+}
+
+// A section that holds others is taken only when its first bytes are those of a real one: a GUID its parser
+// knows, sizes that agree with the compressed data, or a volume signature. Data holds headers of such sections by
+// chance, which can claim megabytes and run up to a real section, and a disposable section shows nothing
+static bool bruteForceSectionLooksReal(const UByteArray & data, const UINT32 offset, const UINT32 size,
+                                       const UINT32 headerSize)
+{
+    const ByteReader reader(data);
+    const UINT32 bodyOffset = offset + headerSize;
+    const UINT32 bodySize = size - headerSize;
+    EFI_COMMON_SECTION_HEADER header;
+    if (!reader.read(offset, header))
+        return false;
+    switch (header.Type) {
+        case EFI_SECTION_COMPRESSION: {
+            // A compressed body states its sizes too, and real sections agree with them
+            EFI_COMPRESSION_SECTION compression;
+            if (bodySize < sizeof(compression) || !reader.read(bodyOffset, compression))
+                return false;
+            const UINT32 dataOffset = bodyOffset + sizeof(compression);
+            const UINT32 dataSize = bodySize - sizeof(compression);
+            UINT32 compressedSize = 0;
+            UINT32 originalSize = 0;
+            UINT64 lzmaSize = 0;
+            UINT64 legacyLzmaSize = 0;
+            if (compression.CompressionType == EFI_NOT_COMPRESSED) {
+                if (compression.UncompressedLength != dataSize)
+                    return false;
+            }
+            else if (compression.CompressionType == EFI_STANDARD_COMPRESSION) {
+                if (!reader.read(dataOffset, compressedSize)
+                    || !reader.read(dataOffset + sizeof(UINT32), originalSize)
+                    || (UINT64)compressedSize + 2 * sizeof(UINT32) != dataSize
+                    || originalSize != compression.UncompressedLength)
+                    return false;
+            }
+            else if (compression.CompressionType == EFI_CUSTOMIZED_COMPRESSION) {
+                // An LZMA header holds its decoded size at 5, and Intel's legacy LZMA one follows a size
+                const bool lzma =
+                    reader.read(dataOffset + 5, lzmaSize) && lzmaSize == compression.UncompressedLength;
+                const bool legacy = reader.read(dataOffset + sizeof(UINT32) + 5, legacyLzmaSize)
+                    && legacyLzmaSize == compression.UncompressedLength;
+                if (!lzma && !legacy)
+                    return false;
+            }
+            else {
+                return false;
+            }
+            break;
+        }
+        case EFI_SECTION_GUID_DEFINED: {
+            EFI_GUID_DEFINED_SECTION guided;
+            if (bodySize < sizeof(guided) || !reader.read(bodyOffset, guided))
+                return false;
+            const UByteArray guid(reinterpret_cast<const char*>(&guided.SectionDefinitionGuid), sizeof(EFI_GUID));
+            if (guid != EFI_GUIDED_SECTION_CRC32
+                && guid != EFI_GUIDED_SECTION_TIANO
+                && guid != EFI_GUIDED_SECTION_LZMA
+                && guid != EFI_GUIDED_SECTION_LZMA_HP
+                && guid != EFI_GUIDED_SECTION_LZMA_MS
+                && guid != EFI_GUIDED_SECTION_LZMAF86
+                && guid != EFI_GUIDED_SECTION_GZIP
+                && guid != EFI_GUIDED_SECTION_ZLIB_AMD
+                && guid != EFI_GUIDED_SECTION_BROTLI
+                && guid != EFI_CERT_TYPE_RSA2048_SHA256_GUID
+                && guid != EFI_FIRMWARE_CONTENTS_SIGNED_GUID)
+                return false;
+            break;
+        }
+        case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: {
+            UINT32 signature;
+            if (!reader.read((UINT64)bodyOffset + EFI_FV_SIGNATURE_OFFSET, signature)
+                || signature != EFI_FV_SIGNATURE)
+                return false;
+            break;
+        }
+        case EFI_SECTION_DISPOSABLE: return false;
+        default:                     break;
+    }
+    return true;
+}
+
+// Image sections are checked in place, and the others that hold what shows a run real are parsed in a scratch
+// tree, once the walk found their first bytes are those of a real one
+bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 offset, const UINT32 size,
+                                       const UINT32 headerSize, const VOLUME_PARSING_DATA & facts)
+{
+    EFI_COMMON_SECTION_HEADER header;
+    if (!ByteReader(data).read(offset, header))
+        return false;
+    switch (header.Type) {
+        case EFI_SECTION_PE32:
+        case EFI_SECTION_PIC:
+            return bruteForceSectionImageFits(data, offset + headerSize, size - headerSize, false);
+        case EFI_SECTION_TE: return bruteForceSectionImageFits(data, offset + headerSize, size - headerSize, true);
+        case EFI_SECTION_COMPRESSION:
+        case EFI_SECTION_GUID_DEFINED:
+        case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: break;
+        default:                                return false;
+    }
+
+    // The scratch tree's root stands for the leaf, whose facts the sections below it get
+    TreeModel scratchModel;
+    FfsParser scratchParser(&scratchModel);
+    const UByteArray section = data.mid(offset, size);
+    const UModelIndex root =
+        scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
+                             UByteArray(), section, UByteArray(), Fixed, UModelIndex());
+    scratchParser.bruteForceFileFacts[root.internalPointer()] = facts;
+    (void)scratchParser.parseSections(section, root);
+    const UModelIndex first = scratchModel.index(0, 0, root);
+    return first.isValid() && bruteForceSectionContentsValid(&scratchModel, first);
+}
+
+// Sections outside a file follow each other at 4-byte steps from the first, with zeros between them, and a run of
+// them counts only when one of them shows it is real, as most data holds a few bytes that look like a section
+// header. A run that doesn't count holds no run that does from any of its sections on, which the leaf index marks,
+// so each section is walked over once
+bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                     BruteForceFind & find)
+{
+    // Most offsets fail on the type byte, which is read before anything else
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
+    if ((UINT64)offset + sizeof(EFI_COMMON_SECTION_HEADER) > (UINT64)data.size()
+        || !bruteForceSectionTypeKnown(bytes[offset + offsetof(EFI_COMMON_SECTION_HEADER, Type)])
+        || leafIndex.noSections[offset])
+        return false;
+    std::vector<UINT32> starts;
+    std::vector<UINT32> sizes;
+    size_t firstValid = SIZE_MAX;
+    bool joined = false;
+    UINT64 at = offset;
+    for (;;) {
+        UINT32 size;
+        const UINT32 headerSize = bruteForceSectionHeaderSize(data, at, leafIndex.facts.ffsVersion, size);
+        if (headerSize == 0 || !bruteForceSectionLooksReal(data, (UINT32)at, size, headerSize))
+            break;
+
+        // A run that reaches the start of one that didn't count goes on with sections known to show nothing
+        joined = joined || leafIndex.noSections[(size_t)at];
+        if (joined && firstValid == SIZE_MAX)
+            break;
+        starts.push_back((UINT32)at);
+        sizes.push_back(size);
+        if (!joined
+            && firstValid == SIZE_MAX
+            && bruteForceSectionValid(data, (UINT32)at, size, headerSize, leafIndex.facts))
+            firstValid = starts.size() - 1;
+
+        const UINT64 end = at + size;
+        const UINT64 next = offset + ALIGN4(end - offset);
+        if (next > (UINT64)data.size())
+            break;
+        UINT64 zeros = end;
+        while (zeros < next && data.at((int)zeros) == '\x00')
+            zeros++;
+        if (zeros < next)
+            break;
+        at = next;
+    }
+    if (firstValid == SIZE_MAX) {
+        for (size_t i = 0; i < starts.size(); i++)
+            leafIndex.noSections[starts[i]] = true;
+        return false;
+    }
+
+    // A header that passes the walk can still fail its parser, such as a GUID-defined one whose data offset lies
+    // past it, and a section's bytes never hold the start of an FFS file or an image that ends past them, as
+    // headers that data holds by chance and files cut short do. The run ends before such a section. If that
+    // leaves out the section that shows the run real, the runs from the sections before it don't count either
+    TreeModel scratchModel;
+    FfsParser scratchParser(&scratchModel);
+    const UModelIndex root =
+        scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
+                             UByteArray(), UByteArray(), UByteArray(), Fixed, UModelIndex());
+    scratchParser.bruteForceFileFacts[root.internalPointer()] = leafIndex.facts;
+    for (size_t i = 0; i < starts.size(); i++) {
+        UModelIndex probed;
+        if (scratchParser.parseSectionHeader(data.mid(starts[i], sizes[i]), 0, root, probed, true) == U_SUCCESS
+            && nextOverrunningFile(data, leafIndex.fileHeaders, leafIndex.sums, starts[i], sizes[i]) == UINT32_MAX
+            && nextOverrunningImage(data, leafIndex.pe, false, starts[i], sizes[i]) == UINT32_MAX
+            && nextOverrunningImage(data, leafIndex.te, true, starts[i], sizes[i]) == UINT32_MAX)
+            continue;
+        if (i <= firstValid) {
+            for (size_t j = 0; j < i; j++)
+                leafIndex.noSections[starts[j]] = true;
+            return false;
+        }
+        starts.resize(i);
+        sizes.resize(i);
+        break;
+    }
+
+    find.detector = BfSections;
+    find.offset = offset;
+    find.size = starts.back() + sizes.back() - offset;
+    find.cutSize = 0;
+    return true;
 }
