@@ -244,6 +244,10 @@ public:
     {
         insertionPoint = before.isValid() ? static_cast<TreeItem*>(before.internalPointer()) : NULL;
     }
+    UModelIndex getInsertionPoint() const
+    {
+        return insertionPoint ? createIndex(insertionPoint->row(), 0, insertionPoint) : UModelIndex();
+    }
 
     UModelIndex findParentOfType(const UModelIndex & index, UINT8 type) const;
     UModelIndex findLastParentOfType(const UModelIndex & index, UINT8 type) const;

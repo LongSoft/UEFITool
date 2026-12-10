@@ -31,6 +31,13 @@ static UINT32 subtreeSize(const TreeModel* model, const UModelIndex & index)
     return size;
 }
 
+static void addFoundInfo(TreeModel* model, const UModelIndex & index)
+{
+    model->addInfo(index,
+                   model->info(index).isEmpty() ? UString("Found by brute-force search")
+                                                : UString("\nFound by brute-force search"));
+}
+
 USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
 {
     // Finds are parsed by the normal parsers, which also set the VTF, address, PSP and Boot Guard state, but
@@ -275,9 +282,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
             bruteForceGaps.insert(index.internalPointer());
             continue;
         }
-        model->addInfo(index,
-                       model->info(index).isEmpty() ? UString("Found by brute-force search")
-                                                    : UString("\nFound by brute-force search"));
+        addFoundInfo(model, index);
         for (size_t i = 0; i < markedProtectedRanges.size(); i++)
             markProtectedRangeRecursive(index, markedProtectedRanges[i]);
         bruteForceFound += subtreeSize(model, index);
@@ -303,4 +308,45 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
         model->setParsingData(volumeIndex, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
     }
     (void)parseVolumeBody(volumeIndex);
+}
+
+// A flash image in a raw file or section spans the volumes and stores the raw-area parser would split it into, so
+// brute-force mode tries such a body as an Intel and then an AMD image first. It is parsed only when a scratch
+// parser accepts it, as an image parser that fails can leave its image in the tree
+USTATUS FfsParser::tryImageParsersFirst(const UModelIndex & index)
+{
+    const UByteArray body = model->body(index);
+    for (int vendor = 0; vendor < 2; vendor++) {
+        TreeModel scratchModel;
+        FfsParser scratchParser(&scratchModel);
+        UModelIndex scratchIndex;
+        const USTATUS scratchResult = vendor == 0
+            ? scratchParser.parseIntelImage(body, 0, UModelIndex(), scratchIndex)
+            : scratchParser.parseAMDImage(body, 0, UModelIndex(), scratchIndex, true);
+        if (scratchResult != U_SUCCESS)
+            continue;
+
+        // The image parsers set the image base and the AMD parser's state for the image they parse, which the
+        // parse of the image around this one goes on with afterwards
+        const UModelIndex insertionPoint = model->getInsertionPoint();
+        const auto saved =
+            std::make_tuple(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset,
+                            pspRomSize, pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth,
+                            pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles);
+        UModelIndex imageIndex;
+        const USTATUS result = vendor == 0
+            ? parseIntelImage(body, model->headerSize(index), index, imageIndex)
+            : parseAMDImage(body, model->headerSize(index), index, imageIndex, true);
+        std::tie(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset, pspRomSize,
+                 pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories,
+                 pspFilesList, amdVolumeRanges, pspDeferredFiles) = saved;
+        model->setInsertionPoint(insertionPoint);
+        if (!imageIndex.isValid())
+            return result;
+
+        addFoundInfo(model, imageIndex);
+        bruteForceFound += subtreeSize(model, imageIndex);
+        return result;
+    }
+    return U_ITEM_NOT_FOUND;
 }
