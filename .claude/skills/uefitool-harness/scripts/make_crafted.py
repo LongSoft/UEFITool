@@ -871,6 +871,7 @@ def builders(corpus):
         'crafted-leaked-keys.bin': leaked_keys,
         'crafted-raw-file-probes.bin': raw_file_probes,
         'crafted-bf-volume-in-unknown-section.bin': bf_volume_in_unknown_section,
+        'crafted-bf-cut-volume.bin': bf_cut_volume,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -883,6 +884,29 @@ def builders(corpus):
         else:
             print(f'{name}: skipped, its base image is not in the corpus')
     return images
+
+
+def bf_cut_volume():
+    """Brute-force mode: volumes in sections of unknown type 30h whose FvLength runs past the section, one cut
+    in its free space and one inside its second file, one whose block map disagrees with its FvLength, and a
+    copy of a header without its volume. The first two are found cut short at the end of their section; the
+    other two stay data."""
+    def two_files(tag, size):
+        return volume([ffs_file('55555555-0000-0000-0000-0000000000%02X' % tag, 0x02,
+                                raw_section(b'first file %d' % tag)),
+                       ffs_file('55555555-0000-0000-0000-0000000000%02X' % (tag + 1), 0x02,
+                                raw_section(b'second file %d ' % tag + b'\xa5' * size))], size=0x1000)
+    in_free_space = two_files(1, 0x100)[:0x1000 - 0x40]
+    in_second_file = two_files(3, 0x800)[:0x600]
+    bad_map = bytearray(two_files(5, 0x100))
+    struct.pack_into('<I', bad_map, 0x38, 2)
+    struct.pack_into('<H', bad_map, 0x32, 0)
+    struct.pack_into('<H', bad_map, 0x32, (-sum(struct.unpack('<36H', bad_map[:0x48]))) & 0xFFFF)
+    header_copy = volume([], size=0x1000)[:0x48] + b'\xa5' * 0x38
+    holders = [section(0x30, b'junk' * 4 + v)
+               for v in (in_free_space, in_second_file, bytes(bad_map[:0x800]), header_copy)]
+    return volume([ffs_file('55555555-0000-0000-0000-0000000000%02X' % (0x10 + k), 0x02, h)
+                   for k, h in enumerate(holders)], size=0x3000)
 
 
 def main():

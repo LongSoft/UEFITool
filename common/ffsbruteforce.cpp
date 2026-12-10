@@ -185,16 +185,18 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
             != U_SUCCESS)
             rawHit.offset = UINT32_MAX;
     }
-    if (rawHit.offset == offset
-        && rawHit.size > 0
-        && rawHit.size <= dataSize - offset
-        && bruteForceRawItemValid(scanner, data.mid(offset, rawHit.size), rawHit)) {
-        find.detector = BfRawAreaItem;
-        find.offset = offset;
-        find.size = rawHit.size;
-        return true;
-    }
-    return false;
+    if (rawHit.offset != offset || rawHit.size == 0)
+        return false;
+
+    // A volume may run past the end of the leaf, which then holds the part of it that is there
+    const bool cut = rawHit.size > dataSize - offset;
+    if (cut && rawHit.type != Types::Volume)
+        return false;
+    find.detector = BfRawAreaItem;
+    find.offset = offset;
+    find.size = cut ? dataSize - offset : rawHit.size;
+    find.cutSize = rawHit.size - find.size;
+    return bruteForceRawItemValid(scanner, data.mid(offset, find.size), rawHit);
 }
 
 // A candidate counts only when its parser accepts it, so it is parsed in a scratch tree first, and one that
@@ -216,12 +218,29 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
     // A volume's header is all its parser checks before it adds the volume. Drivers carry header templates
     // they fill in at run time, and encrypted data holds headers by chance, so the checksum must be valid too
     if (hit.type == Types::Volume) {
+        // Of a cut volume only the header can be checked, so its block map must agree with its length too
+        const bool cut = (UINT32)candidate.size() < hit.size;
+        if (cut && hit.altSize != hit.size)
+            return false;
         UModelIndex volumeIndex;
         EFI_FIRMWARE_VOLUME_HEADER header;
-        return scratchParser.parseVolumeHeader(candidate, 0, UModelIndex(), volumeIndex) == U_SUCCESS
-            && ByteReader(candidate).read(0, header)
-            && calculateChecksum16(reinterpret_cast<const UINT16*>(candidate.constData()), header.HeaderLength)
-            == 0;
+        if (scratchParser.parseVolumeHeader(candidate, 0, UModelIndex(), volumeIndex) != U_SUCCESS
+            || !ByteReader(candidate).read(0, header)
+            || calculateChecksum16(reinterpret_cast<const UINT16*>(candidate.constData()), header.HeaderLength)
+                != 0)
+            return false;
+        if (!cut)
+            return true;
+
+        // Drivers and files keep copies of volume headers without the volume, so a cut volume counts only
+        // when the part that is there holds a file or a store
+        (void)scratchParser.parseVolumeBody(volumeIndex);
+        for (int row = 0; row < scratchModel.rowCount(volumeIndex); row++) {
+            const UINT8 type = scratchModel.type(scratchModel.index(row, 0, volumeIndex));
+            if (type != Types::Padding && type != Types::FreeSpace)
+                return true;
+        }
+        return false;
     }
     const UModelIndex area =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
@@ -236,7 +255,10 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
 {
     // The raw-area parser over exactly the find parses it the way it parses the same item in a raw area
     const int firstRow = model->rowCount(leaf);
-    (void)parseRawArea(leaf, find.offset, find.size);
+    if (find.cutSize > 0)
+        bruteForceAddCutVolume(leaf, find);
+    else
+        (void)parseRawArea(leaf, find.offset, find.size);
 
     // A parser that added nothing leaves the bytes to padding, so the leaf's children still cover its body
     if (model->rowCount(leaf) == firstRow) {
@@ -261,4 +283,24 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
         bruteForceFound += subtreeSize(model, index);
         found.push_back(index);
     }
+}
+
+// The raw-area parser takes a volume cut short only when the cut is in its free space. In data searched by
+// brute force, where any structure can end at the end of the leaf, the volume is parsed as far as it goes
+void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find)
+{
+    UModelIndex volumeIndex;
+    const UByteArray volume = model->body(leaf).mid(find.offset, find.size);
+    if (parseVolumeHeader(volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
+        return;
+
+    msg(usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
+                 __FUNCTION__, find.size + find.cutSize, find.cutSize),
+        volumeIndex);
+    VOLUME_PARSING_DATA pdata;
+    if (model->parsingData(volumeIndex, pdata)) {
+        pdata.cutSize = find.cutSize;
+        model->setParsingData(volumeIndex, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+    }
+    (void)parseVolumeBody(volumeIndex);
 }
