@@ -10,9 +10,10 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
- Usage: uefitool_snapshot [--brute-force] [--guids guids.csv] [--keys leakedkeys.pem] [--unpacked DIR]
-                          [-o output.txt] image
- -o - writes to stdout, as no -o does.
+ Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv] [--keys leakedkeys.pem]
+                          [--unpacked DIR] [-o output.txt] image
+ -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
+ leaf to stderr, in hundredths of the leaf's size.
  */
 
 #include <cstdio>
@@ -353,12 +354,14 @@ int main(int argc, char* argv[])
 #else
     std::string keysPath;
 #endif
-    bool bruteForce = false;
+    bool bruteForce = false, bruteForceWork = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc)
             outPath = argv[++i];
         else if (!strcmp(argv[i], "--brute-force"))
             bruteForce = true;
+        else if (!strcmp(argv[i], "--bf-work"))
+            bruteForceWork = true;
         else if (!strcmp(argv[i], "--guids") && i + 1 < argc)
             guidsPath = argv[++i];
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
@@ -374,7 +377,7 @@ int main(int argc, char* argv[])
     }
     if (imagePath.empty()) {
         std::cerr
-            << "Usage: uefitool_snapshot [--brute-force] [--guids guids.csv] [--keys leakedkeys.pem] "
+            << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv] [--keys leakedkeys.pem] "
                "[--unpacked DIR] [-o output.txt] image"
             << std::endl;
         return 2;
@@ -404,6 +407,12 @@ int main(int argc, char* argv[])
     parser.setBruteForce(bruteForce);
     USTATUS result = parser.parse(UByteArray(bytes.data(), (int32_t)bytes.size()));
 
+    // Apart from the snapshot, which stays the same with or without it
+    if (bruteForceWork) {
+        std::vector<std::pair<UString, UINT32>> work = parser.getBruteForceWork();
+        for (size_t i = 0; i < work.size(); i++)
+            std::cerr << "bf-work " << str(work[i].first) << ": " << work[i].second << '\n';
+    }
     if (!unpackedPath.empty() && !writeUnpacked(model, UModelIndex(), unpackedPath)) {
         std::cerr << "Can't write the uncompressed data into " << unpackedPath << std::endl;
         return 2;

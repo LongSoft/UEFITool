@@ -126,6 +126,15 @@ TEST_CASE("The brute-force search finds a volume inside an unknown section, and 
     CHECK(countItems(bfModel, Types::File) == 2);
     CHECK(hasMessage(bf, "brute-force search found"));
     CHECK(ParserInvariants(&bfModel).verify(image).empty());
+
+    // The volume found was parsed over once, in hundredths of the leaf's size, and no detector ran out
+    CHECK(normal.getBruteForceWork().empty());
+    const std::vector<std::pair<UString, UINT32>> work = bf.getBruteForceWork();
+    REQUIRE(work.size() == 10);
+    CHECK(str(work[0].first) == "volumes and stores");
+    CHECK(work[0].second == 100 * inner.size() / (16 + inner.size()));
+    for (size_t i = 0; i < work.size(); i++)
+        CHECK(work[i].second < 6400);
 }
 
 // The brute-force search only adds items below leaves, so the items of the normal parse keep their rows

@@ -150,6 +150,9 @@ public:
     std::vector<UModelIndex> getBruteForceFinds() const { return bruteForceFinds; }
     // The items the finds bring, the finds and everything parsed inside them
     UINT32 getBruteForceItemCount() const { return bruteForceFound; }
+    // For each detector, the most work it did in one leaf, in hundredths of the leaf's size: how close the
+    // search came to the budget that stops it, which is what a change to a detector or the budget is tuned by
+    std::vector<std::pair<UString, UINT32>> getBruteForceWork() const;
 
     // Progress of parse(), phase by phase. The callback returns whether to go on, and false stops only the
     // brute-force search, as the tree is whole only once the other phases finish
@@ -219,6 +222,7 @@ private:
     bool bruteForce;
     UINT32 bruteForceFound;
     std::vector<UModelIndex> bruteForceFinds;
+    std::vector<UINT32> bruteForceWork;
     ParseProgressCallback progressCallback;
     void* progressContext;
     UINT8 progressPhase;

@@ -753,6 +753,39 @@ def cmd_query(a):
     print('%d items in %d images' % (total, sum(1 for _, found in results if found)))
 
 
+def bf_work_of(image):
+    """{detector: the most work it did in one leaf of image, in hundredths of the leaf's size}"""
+    r = run([os.path.join(BUILDS, 'plain', 'uefitool_snapshot'), '--brute-force', '--bf-work', '-o', os.devnull,
+             image])
+    work = {}
+    for line in r.stderr.splitlines():
+        m = re.match(r'^bf-work (.+): (\d+)$', line)
+        if m:
+            work[m.group(1)] = int(m.group(2))
+    return os.path.basename(image), work
+
+
+def cmd_bf_work(a):
+    """How close each brute-force detector came to its work budget over the images of the sets: the largest
+    share in one leaf, the image it was in, and the images where it used half its budget or all of it. A change
+    to a detector or to the budget factor is tuned by these, before real finds get cut off"""
+    images = [i for s in a.sets.split(',') for i in set_images(s)]
+    largest, half, full = {}, collections.Counter(), collections.defaultdict(list)
+    with ThreadPoolExecutor(a.jobs) as pool:
+        for name, work in pool.map(bf_work_of, images):
+            for detector, used in work.items():
+                if used > largest.get(detector, (-1, ''))[0]:
+                    largest[detector] = (used, name)
+                half[detector] += used * 2 >= a.factor * 100
+                if used >= a.factor * 100:
+                    full[detector].append(name)
+    print('%d images; work in times the leaf size, the budget is %d times' % (len(images), a.factor))
+    for detector, (used, name) in sorted(largest.items(), key=lambda kv: -kv[1][0]):
+        print('%-24s largest %6.2f in %s; half the budget in %d images, all of it in %d%s'
+              % (detector, used / 100.0, name, half[detector], len(full[detector]),
+                 ': ' + ', '.join(full[detector][:3]) if full[detector] else ''))
+
+
 def cmd_survey(a):
     """Groups the items a query selects by the image bytes around their base: what precedes and starts a
     structure across the corpus, such as the bytes before every FPT, in one step"""
@@ -1435,6 +1468,9 @@ def main():
     s = sub.add_parser('query'); s.add_argument('expr'); s.add_argument('--sets', default='corpus')
     s.add_argument('--show', type=int, default=50); s.add_argument('--jobs', type=int, default=os.cpu_count())
     s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))
+    s = sub.add_parser('bf-work'); s.add_argument('--sets', default='corpus,crafted')
+    s.add_argument('--factor', type=int, default=64, help="BRUTE_FORCE_WORK_FACTOR in ffsbruteforce.cpp")
+    s.add_argument('--jobs', type=int, default=os.cpu_count())
     s = sub.add_parser('survey'); s.add_argument('expr', help='a query expression, as for query')
     s.add_argument('--before', type=int, default=16); s.add_argument('--after', type=int, default=16)
     s.add_argument('--sets', default='corpus'); s.add_argument('--backend', default='nonqt')

@@ -337,5 +337,30 @@ class Timing(unittest.TestCase):
             shutil.rmtree(builds)
 
 
+class BruteForceWork(unittest.TestCase):
+    def test_largest_share_and_images_at_half_or_all_of_the_budget(self):
+        builds = tempfile.mkdtemp()
+        saved = harness.BUILDS, harness.set_images
+        try:
+            tool = os.path.join(builds, 'plain', 'uefitool_snapshot')
+            os.makedirs(os.path.dirname(tool))
+            # The last argument is the image: its name says how much work the sections detector did
+            with open(tool, 'w') as f:
+                f.write('#!/bin/sh\nfor a; do last=$a; done\n'
+                        'echo "bf-work sections: ${last##*-}" >&2\necho "bf-work FFS files: 0" >&2\n')
+            os.chmod(tool, 0o755)
+            harness.BUILDS = builds
+            harness.set_images = lambda s: ['/x/a-150', '/x/b-3200', '/x/c-6400']
+            out = run_quietly(harness.cmd_bf_work, argparse.Namespace(sets='corpus', factor=64, jobs=2))
+            self.assertIn('3 images; work in times the leaf size, the budget is 64 times', out)
+            self.assertRegex(out, r'sections +largest +64\.00 in c-6400; half the budget in 2 images, '
+                                  r'all of it in 1: c-6400')
+            self.assertRegex(out, r'FFS files +largest +0\.00 in a-150; half the budget in 0 images, '
+                                  r'all of it in 0\n')
+        finally:
+            harness.BUILDS, harness.set_images = saved
+            shutil.rmtree(builds)
+
+
 if __name__ == '__main__':
     unittest.main()
