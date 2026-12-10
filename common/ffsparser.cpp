@@ -3151,7 +3151,8 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
     return U_SUCCESS;
 }
 
-USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex & index, const bool probe)
+USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex & index, const bool probe,
+                                 const UINT32 areaOffset)
 {
     // Sanity check
     if (!index.isValid())
@@ -3159,10 +3160,12 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
     if (!probe && nestedTooDeep(index))
         return U_SUCCESS;
 
-    // Search for and parse all sections
+    // Search for and parse all sections. They may be in a part of the body only, which a brute-force search found,
+    // and are at their offset from the start of the item then too
     UINT32 fileBodySize = (UINT32)sections.size();
-    UINT32 fileHeaderSize = model->headerSize(index);
+    UINT32 fileHeaderSize = model->headerSize(index) + areaOffset;
     UINT32 sectionOffset = 0;
+    const int firstRow = model->rowCount(index);
     USTATUS result = U_SUCCESS;
 
     // Obtain required information from parent volume
@@ -3265,7 +3268,7 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
     // keeps the choice of each parent from its last section instead of following one rule per volume
 
     // Parse bodies, will be skipped if probing
-    for (int i = 0; i < model->rowCount(index); i++) {
+    for (int i = firstRow; i < model->rowCount(index); i++) {
         UModelIndex current = index.model()->index(i, 0, index);
 
         switch (model->type(current)) {

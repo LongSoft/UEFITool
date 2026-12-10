@@ -879,6 +879,7 @@ def builders(corpus):
         'crafted-bf-nvar-store.bin': bf_nvar_store,
         'crafted-bf-acpi-tables.bin': bf_acpi_tables,
         'crafted-bf-executables.bin': bf_executables,
+        'crafted-bf-section-streams.bin': bf_section_streams,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -1106,6 +1107,27 @@ def bf_executables():
             + pe32_plus_image(0x200, 0x100, b'') + pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40) + b'junk'
             + pe32_plus_image(0xFFFFFF00, 0x200, b'') + b'junk' + pe32_plus_image(0x200, 0x100, b'\xc3' * 0x40))
     return volume([ffs_file('77777777-0000-0000-0000-000000000060', 0x02, section(0x30, data))], size=0x2000)
+
+def bf_section_streams():
+    """Brute-force mode: two raw files whose bodies start with junk, so they aren't taken for sections. The first
+    holds a PE32 section and a UI section, junk, a run of two raw sections, junk, and a PE32 section whose size
+    runs past the file. The second holds an LZMA GUID-defined section with a PE32 and a UI section in it, junk,
+    and a section of compression type 0 that holds a raw section only. The PE32 section and the GUID-defined one
+    are found with the sections after them; the runs that hold raw sections only stay data, and the image in the
+    section that runs past the file is found on its own."""
+    lzma_guid = 'EE4E5898-3914-4259-9D6E-DC7BD79403CF'
+    image = pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40)
+    ui = section(0x15, 'Sections'.encode('utf-16-le') + b'\0\0')
+    past = bytearray(section(0x10, image))
+    past[0:3] = (0x1000).to_bytes(3, 'little')
+    first = (b'junkjunk' + sections(section(0x10, image), ui) + b'junk'
+             + sections(raw_section(b'raw section one'), raw_section(b'raw section two')) + b'junk' + bytes(past))
+    inner = sections(section(0x10, image), ui)
+    second = (b'junkjunk' + guided(lzma_guid, 0x01, b'', lzma_alone(inner)) + b'junk'
+              + section(0x01, struct.pack('<IB', 12, 0) + raw_section(b'rawonly!')))
+    return volume([ffs_file('77777777-0000-0000-0000-000000000070', 0x01, first),
+                   ffs_file('77777777-0000-0000-0000-000000000071', 0x01, second)], size=0x2000)
+
 
 def main():
     if sys.argv[1:2] == ['--worst-case']:
