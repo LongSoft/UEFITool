@@ -1665,7 +1665,8 @@ void UEFITool::readSettings()
         3, settings.value("tree/columnWidth3", ui->structureTreeView->columnWidth(3)).toInt());
     markingEnabled = settings.value("tree/markingEnabled", true).toBool();
     ui->actionToggleBootGuardMarking->setChecked(markingEnabled);
-    ui->actionLockDocks->setChecked(settings.value("mainWindow/docksLocked", false).toBool());
+    // Docks are locked unless the user unlocked them, so a stray drag can't take one apart from the others
+    ui->actionLockDocks->setChecked(settings.value("mainWindow/docksLocked", true).toBool());
     openImageDir = settings.value("paths/openImageDir", ".").toString();
     openGuidDatabaseDir = settings.value("paths/openGuidDatabaseDir", ".").toString();
     openKeyDatabaseDir = settings.value("paths/openKeyDatabaseDir", ".").toString();
