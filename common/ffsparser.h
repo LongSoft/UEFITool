@@ -148,6 +148,8 @@ public:
     // The items the brute-force search found, in the order it found them. Items inside a find are not listed
     // apart, as they open from it
     std::vector<UModelIndex> getBruteForceFinds() const { return bruteForceFinds; }
+    // The items the finds bring, the finds and everything parsed inside them
+    UINT32 getBruteForceItemCount() const { return bruteForceFound; }
 
     // Progress of parse(), phase by phase. The callback returns whether to go on, and false stops only the
     // brute-force search, as the tree is whole only once the other phases finish
