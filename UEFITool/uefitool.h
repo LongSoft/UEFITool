@@ -57,6 +57,8 @@
 #include "ffsfinder.h"
 
 
+class BruteForceFindsDelegate;
+
 namespace Ui {
 class UEFITool;
 }
@@ -207,6 +209,7 @@ private:
     bool bruteForceRequested;
     bool parsing;
     QElapsedTimer progressTimer;
+    BruteForceFindsDelegate* findsDelegate;
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
 
