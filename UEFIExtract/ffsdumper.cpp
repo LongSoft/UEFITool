@@ -44,11 +44,14 @@ static bool isGuidString(const UString & text)
 }
 
 USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
-                        const UINT8 sectionType, const UString & selector)
+                        const UINT8 sectionType, const UString & selector, const std::vector<UINT8> & pattern,
+                        const std::vector<UINT8> & patternMask)
 {
     dumped = false;
     counterHeader = counterBody = counterRaw = counterInfo = 0;
     fileList.clear();
+    this->pattern = pattern;
+    this->patternMask = patternMask;
 
     if (changeDirectory(path)) {
         fprintf(stderr, "Directory \"%s\" already exists.\n", static_cast<const char*>(path.toLocal8Bit()));
@@ -58,7 +61,7 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     currentPath = path;
     dumpPath = path;
 
-    USTATUS result = recursiveDump(root, path, dumpMode, sectionType, selector);
+    USTATUS result = recursiveDump(root, path, dumpMode, sectionType, selector, false);
     if (result) {
         fprintf(stderr, "Dump into \"%s\" stopped: %s.\n", static_cast<const char*>(path.toLocal8Bit()),
                 static_cast<const char*>(errorCodeToUString(result).toLocal8Bit()));
@@ -95,6 +98,27 @@ bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) 
     return false;
 }
 
+// The pattern is looked for in everything the dump of an item holds: the header and body of the item and of each
+// item below it, and the uncompressed data the items below compressed ones are parsed from. A match may cross from
+// a header into its body, or from one section into the next in uncompressed data
+bool FfsDumper::holdsPattern(const UModelIndex & index) const
+{
+    if (holdsPattern(model->header(index) + model->body(index)) || holdsPattern(model->uncompressedData(index)))
+        return true;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        if (holdsPattern(model->index(i, 0, index)))
+            return true;
+    }
+    return false;
+}
+
+bool FfsDumper::holdsPattern(const UByteArray & data) const
+{
+    return findPattern(pattern.data(), patternMask.data(), pattern.size(),
+                       reinterpret_cast<const UINT8*>(data.constData()), (UINTN)data.size(), 0)
+        >= 0;
+}
+
 // Folders are made only on the way to an item that is dumped, so dumping a few items leaves no empty folders for
 // the rest of the tree. Names of item folders have no slashes, so the path below the dump folder splits at them
 bool FfsDumper::makePath(const UString & path) const
@@ -119,12 +143,20 @@ bool FfsDumper::makePath(const UString & path) const
 }
 
 USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path, const DumpMode dumpMode,
-                                 const UINT8 sectionType, const UString & selector)
+                                 const UINT8 sectionType, const UString & selector, const bool patternFound)
 {
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
+    // The pattern is looked for once, in the topmost item a selector picks, which is dumped with everything in it.
+    // Nothing inside an item without the pattern can hold it, so the item is skipped with all it holds
+    bool found = patternFound;
     if (isSelected(index, selector)) {
+        if (!found && !pattern.empty()) {
+            if (!holdsPattern(index))
+                return U_SUCCESS;
+            found = true;
+        }
 
         if (!makePath(path)) {
             fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
@@ -267,7 +299,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
             fixFileName(name, false);
             childPath = usprintf("%s/%s", path.toLocal8Bit(), name.toLocal8Bit());
         }
-        result = recursiveDump(childIndex, childPath, dumpMode, sectionType, selector);
+        result = recursiveDump(childIndex, childPath, dumpMode, sectionType, selector, found);
         if (result)
             return result;
     }

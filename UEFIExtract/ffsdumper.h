@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define FFSDUMPER_H
 
 #include <set>
+#include <vector>
 
 #include "../common/basetypes.h"
 #include "../common/ustring.h"
@@ -41,13 +42,17 @@ public:
     ~FfsDumper() { };
 
     USTATUS dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode = DUMP_CURRENT,
-                 const UINT8 sectionType = IgnoreSectionType, const UString & selector = UString());
+                 const UINT8 sectionType = IgnoreSectionType, const UString & selector = UString(),
+                 const std::vector<UINT8> & pattern = std::vector<UINT8>(),
+                 const std::vector<UINT8> & patternMask = std::vector<UINT8>());
     USTATUS dumpPublicKeys(const std::vector<std::pair<UString, UByteArray>> & keys, const UString & path);
 
 private:
     USTATUS recursiveDump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
-                          const UINT8 sectionType, const UString & selector);
+                          const UINT8 sectionType, const UString & selector, const bool patternFound);
     bool isSelected(const UModelIndex & index, const UString & selector) const;
+    bool holdsPattern(const UModelIndex & index) const;
+    bool holdsPattern(const UByteArray & data) const;
     bool makePath(const UString & path) const;
     USTATUS writeFile(const UString & filename, const UByteArray & data, const bool text = false);
     TreeModel* model;
@@ -56,5 +61,6 @@ private:
     bool dumped;
     int counterHeader, counterBody, counterUncData, counterRaw, counterInfo;
     std::set<UModelIndex> fileList;
+    std::vector<UINT8> pattern, patternMask;
 };
 #endif // FFSDUMPER_H
