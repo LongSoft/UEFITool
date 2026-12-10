@@ -145,6 +145,16 @@ public:
     void setBruteForce(const bool enabled) { bruteForce = enabled; }
     bool getBruteForce() const { return bruteForce; }
 
+    // Progress of parse(), phase by phase. The callback returns whether to go on, and false stops only the
+    // brute-force search, as the tree is whole only once the other phases finish
+    enum ParsePhase { ParsePhaseFirstPass = 0, ParsePhaseSecondPass, ParsePhaseBruteForce, ParsePhaseTreeCheck };
+    typedef bool (*ParseProgressCallback)(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
+    void setProgressCallback(ParseProgressCallback callback, void* context)
+    {
+        progressCallback = callback;
+        progressContext = context;
+    }
+
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const;
 
@@ -202,6 +212,15 @@ private:
     // Brute-force mode, and the search state parse() resets
     bool bruteForce;
     UINT32 bruteForceFound;
+    ParseProgressCallback progressCallback;
+    void* progressContext;
+    UINT8 progressPhase;
+    UINT64 progressDone;
+    UINT64 bruteForceSearched;
+    UINT64 bruteForceQueued;
+    bool bruteForceStopped;
+    bool reportProgress(const UINT8 phase, const UINT64 done, const UINT64 total);
+    void reportFirstPassProgress(const UModelIndex & index);
     // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
     std::set<const void*> bruteForceGaps;
     std::set<const void*> bruteForceImages;
