@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -12,6 +13,23 @@ FUZZ = tempfile.mkdtemp()
 os.environ['UEFITOOL_FUZZ'] = FUZZ  # fuzz.py reads its folder from the environment when it is imported
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import fuzz  # noqa: E402
+
+
+class Targets(unittest.TestCase):
+    def test_every_target_is_built_and_every_image_target_replayed(self):
+        # A target missing from the build or the replay test passes every other check: its campaigns can't
+        # start, or its regression images are never run through it again
+        cmake = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'tests',
+                             'CMakeLists.txt')
+        with open(cmake) as f:
+            text = f.read()
+        wrapped = re.search(r'FOREACH\(WRAPPED ([a-z ]+)\)', text).group(1).split()
+        for name, (binary, _, _, _) in fuzz.TARGETS.items():
+            if name in wrapped:
+                self.assertEqual(binary, 'uefitool_%s_fuzzer' % name)
+                continue
+            self.assertRegex(text, r'ADD_EXECUTABLE\(%s fuzz/treecheck_fuzzer\.cpp\)' % binary, name)
+            self.assertRegex(text, r'replay\.py\s+\$<TARGET_FILE:%s>' % binary, name)
 
 
 class Split(unittest.TestCase):

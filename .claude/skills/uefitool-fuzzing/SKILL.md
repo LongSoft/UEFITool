@@ -34,6 +34,14 @@ their own watchers and word-split paths.
   - `scripts/make_amd_seeds.py <corpus> <out>` makes the AMD seeds;
   - the `fuzzreplay` and `fuzzreplay_bruteforce` CTests of the fuzz build replay `fuzz-regressions` and
     `crafted` through the image and brute-force targets.
+- **A new target** has to reach every step, or it passes the others and is silently left out of one:
+  1. `tests/CMakeLists.txt`: the executable, and for a target that takes whole images a replay test.
+  2. `TARGETS` in `fuzz.py`, with its folder, dictionary and options; the default split then gives it a share.
+  3. A target that parses in another mode (as `bruteforce` does) also needs it in `verify`, which must run
+     its images through that target with the mode on, and its own backends in `REGRESSION_BACKENDS`, or its
+     images verify as "ok on old" and get no baseline in that mode.
+
+  `harness.py selftest` checks the first two: every target is built, and every image target replayed.
 
 ## A campaign
 
@@ -96,6 +104,14 @@ Patterns seen before:
     signatures summing the whole update per entry (54 s for one 16 MB update), or FIT entries pointing at one
     manifest. Time the worst case the size limits allow, not only what the fuzzer found: build it with
     `make_crafted.py --worst-case` (the harness skill), or by hand and then add it there.
+
+  A slow unit of the brute-force target is often a small input whose compressed section expands to
+  megabytes, which the search reads at about 27 MB/s. That is linear: time it against the size it
+  decompresses to (`harness.py body` writes the data) before calling it quadratic.
+- **An R2 gap right after a brute-force find:** the detector and the code that adds the find disagree on its
+  extent. Seen when the adder parsed a run of files again from the first file, so steps aligned to the leaf's
+  start fell elsewhere. A find whose children end before its size shows it; the adder must use the
+  detector's origin, or take its result.
 - **Blind spots:** a misaligned copy of a whole structure isn't reported by UBSan, and on Apple arm64 short
   Kaitai strings are aligned anyway, so campaigns here can't find misaligned reads. Structures read from images
   are packed for that reason (see the harness skill's Code constraints).
