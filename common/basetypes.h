@@ -19,7 +19,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <stddef.h>
 #include "bounds_safety.h"
 
-// TODO: improve
+// Status codes of the parsers and tools. The tools exit with them, so a code keeps its number when others
+// go, and every code has a text in errorCodeToUString
 typedef size_t USTATUS;
 #define U_SUCCESS                         0
 #define U_INVALID_PARAMETER               1
@@ -27,24 +28,16 @@ typedef size_t USTATUS;
 #define U_OUT_OF_RESOURCES                3
 #define U_OUT_OF_MEMORY                   4
 #define U_FILE_OPEN                       5
-#define U_FILE_READ                       6
 #define U_FILE_WRITE                      7
 #define U_ITEM_NOT_FOUND                  8
 #define U_UNKNOWN_ITEM_TYPE               9
 #define U_INVALID_FLASH_DESCRIPTOR        10
 #define U_INVALID_REGION                  11
 #define U_EMPTY_REGION                    12
-#define U_BIOS_REGION_NOT_FOUND           13
 #define U_VOLUMES_NOT_FOUND               14
 #define U_INVALID_VOLUME                  15
-#define U_VOLUME_REVISION_NOT_SUPPORTED   16
-#define U_COMPLEX_BLOCK_MAP               17
-#define U_UNKNOWN_FFS                     18
 #define U_INVALID_FILE                    19
 #define U_INVALID_SECTION                 20
-#define U_UNKNOWN_SECTION                 21
-#define U_STANDARD_COMPRESSION_FAILED     22
-#define U_CUSTOMIZED_COMPRESSION_FAILED   23
 #define U_STANDARD_DECOMPRESSION_FAILED   24
 #define U_CUSTOMIZED_DECOMPRESSION_FAILED 25
 #define U_GZIP_DECOMPRESSION_FAILED       26
@@ -52,9 +45,6 @@ typedef size_t USTATUS;
 #define U_DEPEX_PARSE_FAILED              28
 #define U_UNKNOWN_EXTRACT_MODE            29
 #define U_UNKNOWN_REPLACE_MODE            30
-#define U_UNKNOWN_IMAGE_TYPE              31
-#define U_UNKNOWN_PE_OPTIONAL_HEADER_TYPE 32
-#define U_UNKNOWN_RELOCATION_TYPE         33
 #define U_DIR_ALREADY_EXIST               34
 #define U_DIR_CREATE                      35
 #define U_DIR_CHANGE                      36
@@ -68,21 +58,11 @@ typedef size_t USTATUS;
 #define U_INVALID_ACM                     44
 #define U_INVALID_BOOT_GUARD_KEY_MANIFEST 45
 #define U_INVALID_BOOT_GUARD_BOOT_POLICY  46
-#define U_INVALID_TXT_CONF                47
 #define U_ELEMENTS_NOT_FOUND              48
-#define U_PEI_CORE_ENTRY_POINT_NOT_FOUND  49
-#define U_INVALID_STORE_SIZE              50
-#define U_UNKNOWN_COMPRESSION_ALGORITHM   51
-#define U_NOTHING_TO_PATCH                52
-#define U_UNKNOWN_PATCH_TYPE              53
-#define U_PATCH_OFFSET_OUT_OF_BOUNDS      54
-#define U_INVALID_SYMBOL                  55
 #define U_ZLIB_DECOMPRESSION_FAILED       56
 #define U_INVALID_STORE                   57
 #define U_BROTLI_DECOMPRESSION_FAILED     58
 
-#define U_INVALID_MANIFEST                251
-#define U_UNKNOWN_MANIFEST_HEADER_VERSION 252
 #define U_INVALID_ME_PARTITION_TABLE      253
 
 #define U_NOT_IMPLEMENTED 255
