@@ -12,8 +12,10 @@ Run with python3 -I. Layout: ~/UEFITool-fuzz/{build,corpus,seeds,artifacts<N>,lo
                                build B (default: the campaign build) or with F, group them by signature (a
                                deadly signal by its first project frames), and
                                optionally save the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
-  verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one
-  regress-add IMAGE...         copy images into fuzz-regressions and record their baselines
+  verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one;
+                               an image triage named bruteforce-* runs with the brute-force search on
+  regress-add IMAGE...         copy images into fuzz-regressions and record their baselines on every backend
+                               of the set, the brute-force ones included
 """
 import argparse, json, os, re, shutil, signal, subprocess, sys, threading, time
 from collections import OrderedDict
@@ -31,6 +33,8 @@ ENV = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')  # LeakSanitizer does not 
 # Target -> (fuzzer binary, working dir, dictionary, extra options). The image target lives in the root.
 TARGETS = OrderedDict([
     ('image', ('uefitool_treecheck_fuzzer', F, 'uefi.dict', ['-max_len=262144', '-timeout=10'])),
+    ('bruteforce', ('uefitool_bruteforce_fuzzer', os.path.join(F, 'bruteforce'), 'uefi.dict',
+                    ['-max_len=262144', '-timeout=10'])),
     ('nvram', ('uefitool_nvram_fuzzer', os.path.join(F, 'nvram'), 'nvram.dict',
                ['-max_len=1048576', '-timeout=30'])),
     ('me', ('uefitool_me_fuzzer', os.path.join(F, 'me'), 'me.dict', ['-max_len=1048576', '-timeout=30'])),
@@ -43,6 +47,11 @@ TARGETS = OrderedDict([
 
 def state_path(n):
     return os.path.join(F, 'campaign-%s.json' % n)
+
+
+# Every backend the harness checks the regression set on, so a new image has a baseline in each
+REGRESSION_BACKENDS = ('treecheck-nonqt', 'treecheck-qt', 'modeltest-qt', 'bruteforce-treecheck-nonqt',
+                       'bruteforce-modeltest-qt')
 
 
 def artifacts_dir(target, n):
@@ -216,15 +225,23 @@ def cmd_triage(a):
               max(i[2] for i in items), items[0][0]))
 
 
+def verify_commands(image, old=None, new=None):
+    """The old fuzzer's and the new treecheck's command lines for an image. Triage names the images of the
+    bruteforce target after it, and those fail only with the search on, so both run them with it"""
+    brute = os.path.basename(image).startswith('bruteforce-')
+    old = old or os.path.join(F, 'build', TARGETS['bruteforce' if brute else 'image'][0])
+    new = new or os.path.join(BUILDS, 'plain', 'uefitool_treecheck')
+    return [old, '-timeout=120', image], [new] + (['--brute-force'] if brute else []) + [image]
+
+
 def cmd_verify(a):
-    old = a.old or os.path.join(F, 'build', 'uefitool_treecheck_fuzzer')
-    new = a.new or os.path.join(BUILDS, 'plain', 'uefitool_treecheck')
     for image in a.images:
-        out, seconds, _ = run_measured([old, '-timeout=120', image], 150)
+        old_cmd, new_cmd = verify_commands(image, a.old, a.new)
+        out, seconds, _ = run_measured(old_cmd, 150)
         old_sig = signature(out, seconds, 120)
         if old_sig == 'ok':
             old_sig = 'ok in %.1f s' % seconds
-        out, seconds, _ = run_measured([new, image], 150)
+        out, seconds, _ = run_measured(new_cmd, 150)
         status = re.search(r'parse=\d+ violations=\d+', out)
         print('%-24s old: %-60s new: %s in %.2f s' % (os.path.basename(image)[:24], old_sig,
               status.group(0) if status else 'NO RESULT', seconds))
@@ -237,10 +254,10 @@ def cmd_regress_add(a):
         shutil.copyfile(image, os.path.join(REGRESSIONS, 'images', name))
         names.append(name)
     subprocess.run([sys.executable, '-I', HARNESS, 'record', '--set', 'fuzzregress',
-                    '--backends', 'treecheck-nonqt,treecheck-qt,modeltest-qt'] + names)
+                    '--backends', ','.join(REGRESSION_BACKENDS)] + names)
     for name in names:
         lines = []
-        for backend in ('treecheck-nonqt', 'treecheck-qt', 'modeltest-qt'):
+        for backend in REGRESSION_BACKENDS:
             p = os.path.join(REGRESSIONS, 'snapshots', backend, name + '.snap.gz')
             lines.append(subprocess.run(['gzip', '-dc', p], capture_output=True, text=True).stdout.split('\n')[1]
                          if os.path.exists(p) else 'missing')

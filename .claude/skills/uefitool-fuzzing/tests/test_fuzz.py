@@ -26,8 +26,22 @@ class Split(unittest.TestCase):
 
 class DefaultSplit(unittest.TestCase):
     def test_every_core_but_two_shared_evenly_the_rest_to_image(self):
-        self.assertEqual(dict(fuzz.default_split(14)), dict(image=4, nvram=2, me=2, fit=2, amd=2))
-        self.assertEqual(dict(fuzz.default_split(4)), dict(image=1, nvram=1, me=1, fit=1, amd=1))
+        self.assertEqual(dict(fuzz.default_split(14)), dict(image=2, bruteforce=2, nvram=2, me=2, fit=2, amd=2))
+        self.assertEqual(dict(fuzz.default_split(4)),
+                         dict(image=1, bruteforce=1, nvram=1, me=1, fit=1, amd=1))
+        self.assertEqual(dict(fuzz.default_split(16)), dict(image=4, bruteforce=2, nvram=2, me=2, fit=2, amd=2))
+
+
+class Verify(unittest.TestCase):
+    def test_brute_force_images_run_with_the_search_on(self):
+        old, new = fuzz.verify_commands('/x/bruteforce-crash-1')
+        self.assertTrue(old[0].endswith('uefitool_bruteforce_fuzzer'))
+        self.assertEqual(new[1:], ['--brute-force', '/x/bruteforce-crash-1'])
+        old, new = fuzz.verify_commands('/x/fit-crash-1')
+        self.assertTrue(old[0].endswith('uefitool_treecheck_fuzzer'))
+        self.assertEqual(new[1:], ['/x/fit-crash-1'])
+        self.assertEqual(fuzz.verify_commands('/x/crash-1', 'OLD', 'NEW'), (['OLD', '-timeout=120', '/x/crash-1'],
+                                                                           ['NEW', '/x/crash-1']))
 
 
 class Signature(unittest.TestCase):

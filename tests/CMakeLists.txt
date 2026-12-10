@@ -169,6 +169,11 @@ IF(UEFITOOL_TESTS_FUZZ)
   ADD_EXECUTABLE(uefitool_treecheck_fuzzer fuzz/treecheck_fuzzer.cpp)
   TARGET_LINK_LIBRARIES(uefitool_treecheck_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_treecheck_fuzzer PRIVATE -fsanitize=fuzzer)
+  # The same target with the brute-force search on
+  ADD_EXECUTABLE(uefitool_bruteforce_fuzzer fuzz/treecheck_fuzzer.cpp)
+  TARGET_COMPILE_DEFINITIONS(uefitool_bruteforce_fuzzer PRIVATE FUZZ_BRUTE_FORCE)
+  TARGET_LINK_LIBRARIES(uefitool_bruteforce_fuzzer PRIVATE uefitool_common)
+  TARGET_LINK_OPTIONS(uefitool_bruteforce_fuzzer PRIVATE -fsanitize=fuzzer)
   # Targets that wrap the input into an image where the NVRAM, ME, FIT or AMD parser finds it
   FOREACH(WRAPPED nvram me fit amd)
     STRING(TOUPPER ${WRAPPED} WRAPPED_UPPER)
@@ -190,6 +195,9 @@ IF(UEFITOOL_TESTS_FUZZ)
     ADD_TEST(NAME fuzzreplay COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/replay.py
                                      $<TARGET_FILE:uefitool_treecheck_fuzzer> ${REPLAY_DIRS})
     SET_TESTS_PROPERTIES(fuzzreplay PROPERTIES TIMEOUT 3600)
+    ADD_TEST(NAME fuzzreplay_bruteforce COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/replay.py
+                                                $<TARGET_FILE:uefitool_bruteforce_fuzzer> ${REPLAY_DIRS})
+    SET_TESTS_PROPERTIES(fuzzreplay_bruteforce PROPERTIES TIMEOUT 3600)
   ENDIF()
   RETURN()
 ENDIF()

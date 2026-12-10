@@ -12,7 +12,8 @@ their own watchers and word-split paths.
 ## Targets and builds
 
 - **Targets:** `tests/fuzz/`. Every target parses an image and aborts on the first invariant violation.
-  - `treecheck_fuzzer`: whole images, called "image" in fuzz.py.
+  - `treecheck_fuzzer`: whole images, called "image" in fuzz.py. Built with `FUZZ_BRUTE_FORCE` it is the
+    `bruteforce` target, which parses them with the brute-force search on.
   - `wrapped_fuzzer.cpp`: puts its input where one parser looks for data (`fuzz_common.h`):
     - `nvram`: NVRAM volume or NVAR store body;
     - `me`: the ME region of a descriptor image;
@@ -31,7 +32,8 @@ their own watchers and word-split paths.
 - **Seeds:**
   - the `uefitool_seeds` tool of the tests project extracts items from corpus images;
   - `scripts/make_amd_seeds.py <corpus> <out>` makes the AMD seeds;
-  - the `fuzzreplay` CTest of the fuzz build replays `fuzz-regressions` and `crafted` through the image target.
+  - the `fuzzreplay` and `fuzzreplay_bruteforce` CTests of the fuzz build replay `fuzz-regressions` and
+    `crafted` through the image and brute-force targets.
 
 ## A campaign
 
