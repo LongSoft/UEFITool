@@ -364,13 +364,13 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
 
             // Add GUID index information
             if (!entry_body->_is_null_guid_index())
-                info += usprintf("GUID index: %u", entry_body->guid_index());
+                info += usprintf("GUID index: %u\n", entry_body->guid_index());
 
-            // Add attributes info
+            // Add attributes info, after the lines above, which end in a line break, as the model's own do
             // Kaitai has parsed the entry from these bytes, so the read can't fail
             NVAR_ENTRY_HEADER entryHeader = { };
             (void)reader.read(entry->offset(), entryHeader);
-            info += usprintf("\nAttributes: %02Xh", entryHeader.Attributes);
+            info += usprintf("Attributes: %02Xh", entryHeader.Attributes);
 
             // Translate attributes to text
             if (entryHeader.Attributes != 0x00 && entryHeader.Attributes != 0xFF)
