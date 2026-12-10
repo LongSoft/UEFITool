@@ -224,6 +224,27 @@
     </layout>
    </widget>
   </widget>
+  <widget class="QDockWidget" name="bruteForceDock">
+   <property name="features">
+    <set>QDockWidget::DockWidgetFeature::DockWidgetClosable|QDockWidget::DockWidgetFeature::DockWidgetFloatable|QDockWidget::DockWidgetFeature::DockWidgetMovable</set>
+   </property>
+   <property name="allowedAreas">
+    <set>Qt::DockWidgetArea::AllDockWidgetAreas</set>
+   </property>
+   <property name="windowTitle">
+    <string>Brute force</string>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>8</number>
+   </attribute>
+   <widget class="QWidget" name="bruteForceWidgetContents">
+    <layout class="QVBoxLayout" name="verticalLayout_9">
+     <item>
+      <widget class="QTableWidget" name="bruteForceTableWidget"/>
+     </item>
+    </layout>
+   </widget>
+  </widget>
   <widget class="QDockWidget" name="builderMessagesDock">
    <property name="features">
     <set>QDockWidget::DockWidgetFeature::DockWidgetClosable|QDockWidget::DockWidgetFeature::DockWidgetFloatable|QDockWidget::DockWidgetFeature::DockWidgetMovable</set>
@@ -551,6 +572,8 @@
     <addaction name="actionGoToAddress"/>
     <addaction name="separator"/>
     <addaction name="actionSearch"/>
+    <addaction name="separator"/>
+    <addaction name="actionBruteForce"/>
     <addaction name="separator"/>
     <addaction name="menuCapsuleActions"/>
     <addaction name="menuImageActions"/>
@@ -885,6 +908,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+B</string>
+   </property>
+  </action>
+  <action name="actionBruteForce">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Br&amp;ute-force search</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+F</string>
+   </property>
+   <property name="toolTip">
+    <string>Parse the opened image again, searching the data no parser explained for more structures</string>
    </property>
   </action>
   <action name="actionGenerateReport">
