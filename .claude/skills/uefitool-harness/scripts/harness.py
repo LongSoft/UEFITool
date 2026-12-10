@@ -66,7 +66,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            and Boot Guard keys, and find the section types of patterns
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys
+import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
@@ -587,6 +587,38 @@ def cmd_query(a):
     print('%d items in %d images' % (total, sum(1 for _, found in results if found)))
 
 
+def unpacked_hits(image, patterns, brute_force):
+    """Hit lines for patterns in image, its bytes and the uncompressed data of its items, from one parse with
+    the plain snapshot tool, whose tree maps each hit to the innermost item holding it"""
+    out = []
+    with tempfile.TemporaryDirectory() as tmp:
+        unpacked = os.path.join(tmp, 'unpacked')
+        os.mkdir(unpacked)
+        snap = os.path.join(tmp, 'image.snap')
+        r = run([os.path.join(BUILDS, 'plain', 'uefitool_snapshot'), '--unpacked', unpacked, '-o', snap, image]
+                + (['--brute-force'] if brute_force else []))
+        if r.returncode:
+            return ['%s: the snapshot tool failed: %s' % (os.path.basename(image), r.stderr.strip()[:100])]
+        items = snapread.parse(snapread.read(snap))
+        by_path = dict((i['path'], i) for i in items)
+        data = read_bytes(image)
+        for label, raw in patterns:
+            for offset in snapread.find_all(data, raw):
+                chain = snapread.covering(items, offset)
+                out.append('%s %Xh %s: %s' % (os.path.basename(image), offset, label,
+                                              snapread.describe(chain[-1]) if chain else 'no item'))
+        for name in sorted(os.listdir(unpacked)):
+            parent = by_path[name[:-len('.bin')]]
+            data = read_bytes(os.path.join(unpacked, name))
+            for label, raw in patterns:
+                for position in snapread.find_all(data, raw):
+                    chain = snapread.covering_unpacked(items, parent, position)
+                    out.append('%s [%s] uncompressed +%Xh %s: %s'
+                               % (os.path.basename(image), parent['path'], position, label,
+                                  snapread.describe((chain or [parent])[-1])))
+    return out
+
+
 def cmd_find_bytes(a):
     patterns = []
     for h in a.patterns:
@@ -596,6 +628,14 @@ def cmd_find_bytes(a):
             patterns.append((h + ' reversed', raw[::-1]))
     hits = 0
     for s in a.sets.split(','):
+        if a.decompressed:
+            # One parse per image, in threads, as each is a process of its own
+            with ThreadPoolExecutor(a.jobs) as pool:
+                for lines in pool.map(lambda i: unpacked_hits(i, patterns, a.brute_force), set_images(s)):
+                    for line in lines:
+                        print(line)
+                    hits += sum(1 for line in lines if ': the snapshot tool failed: ' not in line)
+            continue
         for image in set_images(s):
             data, items = read_bytes(image), None
             for label, raw in patterns:
@@ -1115,6 +1155,10 @@ def main():
     s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))
     s = sub.add_parser('find-bytes'); s.add_argument('patterns', nargs='+', metavar='HEX')
     s.add_argument('--sets', default='corpus'); s.add_argument('--reversed', action='store_true')
+    s.add_argument('--decompressed', action='store_true', help='also search the uncompressed data of every item, '
+                   'parsing each image with the plain build instead of reading its baseline')
+    s.add_argument('--brute-force', action='store_true', help='with --decompressed, parse in brute-force mode')
+    s.add_argument('--jobs', type=int, default=os.cpu_count())
     s = sub.add_parser('record'); s.add_argument('--set', default='corpus', choices=sorted(SETS))
     s.add_argument('--backends', required=True); s.add_argument('--from-work')
     s.add_argument('--all', action='store_true', help='every image of the set, for a new backend')

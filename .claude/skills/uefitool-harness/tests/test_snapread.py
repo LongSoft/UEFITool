@@ -87,6 +87,36 @@ class Parse(unittest.TestCase):
         self.assertEqual(snapread.find_all(b'aaab', b'aa'), [0, 1])
 
 
+# As the snapshot tool writes them, items in uncompressed data have offsets that count from their parent's start,
+# with the parent's header before the uncompressed data
+UNPACKED = '''## tree
+[0] Section / GUID defined | LZMA
+  offset=0h base=0h fixed=0 compressed=1 marking=0
+  header=18h:1 body=26h:2 tail=0 uncompressed=40h:3
+[0.0] Section / Raw | Raw section
+  offset=18h base=- fixed=0 compressed=1 marking=0
+  header=4h:4 body=Ch:5 tail=0
+[0.1] Section / Compression | Compressed section
+  offset=28h base=- fixed=0 compressed=1 marking=0
+  header=9h:6 body=Fh:7 tail=0 uncompressed=10h:8
+[0.1.0] Section / Raw | Raw section
+  offset=9h base=- fixed=0 compressed=1 marking=0
+  header=4h:9 body=Ch:A tail=0
+## messages
+'''
+
+
+class CoveringUnpacked(unittest.TestCase):
+    def test_a_position_in_uncompressed_data_maps_to_its_items(self):
+        items = snapread.parse(UNPACKED)
+        paths = lambda chain: [i['path'] for i in chain]
+        self.assertEqual(paths(snapread.covering_unpacked(items, items[0], 0x5)), ['0.0'])
+        # The second section holds uncompressed data of its own, so its children are found from it, not here
+        self.assertEqual(paths(snapread.covering_unpacked(items, items[0], 0x12)), ['0.1'])
+        self.assertEqual(paths(snapread.covering_unpacked(items, items[2], 0x2)), ['0.1.0'])
+        self.assertEqual(paths(snapread.covering_unpacked(items, items[0], 0x3F)), [])
+
+
 class Messages(unittest.TestCase):
     def test_grouped_by_chain_and_by_field(self):
         d = tempfile.mkdtemp()

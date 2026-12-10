@@ -88,6 +88,26 @@ def covering(items, offset):
             i['base'] <= offset < i['base'] + size(i)]
 
 
+def covering_unpacked(items, parent, position):
+    """The items that hold position in the uncompressed data of parent, outermost first. A child's offset counts
+    from its parent's start with the uncompressed data in place of the body, and an item with uncompressed data
+    of its own holds its children there, so the chain ends at it"""
+    children = {}
+    for i in items:
+        if '.' in i['path']:
+            children.setdefault(i['path'].rsplit('.', 1)[0], []).append(i)
+    chain, current, pos = [], parent, position + (parent['header'] or 0)
+    while True:
+        hit = [c for c in children.get(current['path'], []) if c['offset'] <= pos < c['offset'] + size(c)]
+        if not hit:
+            return chain
+        current = hit[0]
+        chain.append(current)
+        if current['uncompressed'] is not None:
+            return chain
+        pos -= current['offset']
+
+
 def ancestors(items, item):
     """The items above item, outermost first"""
     by_path = {i['path']: i for i in items}
