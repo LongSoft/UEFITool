@@ -1211,6 +1211,16 @@ void UEFITool::openImageFile(QString path)
 
     QByteArray buffer = inputFile.readAll();
     inputFile.close();
+    parseImage(buffer, path);
+}
+
+// The bytes and path of the image parsed last are kept, also when its parse fails, so a brute-force search runs
+// on the same bytes, whatever the file holds by then
+void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
+{
+    const QFileInfo fileInfo = QFileInfo(path);
+    parsedImage = buffer;
+    parsedImagePath = path;
 
     init();
     setWindowTitle(tr("UEFITool %1 - %2").arg(version).arg(fileInfo.fileName()));
@@ -1224,6 +1234,8 @@ void UEFITool::openImageFile(QString path)
     showParserMessages();
     showBruteForceFinds();
     if (result) {
+        // The search can find items in an image the parse fails on
+        ui->actionBruteForce->setEnabled(!ffsParser->getBruteForce() && model->rowCount(QModelIndex()) > 0);
         QMessageBox::critical(this, tr("Image parsing failed"), errorCodeToUString(result), QMessageBox::Ok);
         return;
     }
@@ -1383,14 +1395,16 @@ void UEFITool::toggleBootGuardMarking(bool enabled)
     markingEnabled = enabled;
 }
 
-// The search runs as part of a parse, so the opened image is parsed again with it, and the next image opened is
-// parsed without it
+// The search runs as part of a parse, so the image parsed last is parsed again with it, and the next image opened
+// is parsed without it
 void UEFITool::bruteForceSearch()
 {
-    if (currentPath.isEmpty())
+    if (parsing || parsedImagePath.isEmpty())
         return;
+    const QByteArray buffer = parsedImage;
+    const QString path = parsedImagePath;
     bruteForceRequested = true;
-    openImageFile(currentPath);
+    parseImage(buffer, path);
     bruteForceRequested = false;
 }
 

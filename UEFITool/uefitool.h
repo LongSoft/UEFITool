@@ -198,6 +198,8 @@ private:
     QHexView selectedHexView;
     QString currentDir;
     QString currentPath;
+    QByteArray parsedImage;
+    QString parsedImagePath;
     QString currentProgramPath;
     QString openImageDir;
     QString openGuidDatabaseDir;
@@ -212,6 +214,7 @@ private:
     BruteForceFindsDelegate* findsDelegate;
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
+    void parseImage(const QByteArray & buffer, const QString & path);
 
     bool eventFilter(QObject* obj, QEvent* event);
     void dragEnterEvent(QDragEnterEvent* event);
