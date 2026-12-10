@@ -361,6 +361,8 @@ private:
     USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
                           UModelIndex & index, const bool wholeBody = false);
     bool amdRomAt(const UByteArray & image, const UINT32 efsOffset);
+    static bool amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, const UINT32 span,
+                                          const UINT32 efsOffset);
     // The offsets from the start of a ROM the PSP looks for an embedded firmware structure at
     static const UINT32 amdEfsOffsets[8];
     bool isAmdContainer(const UModelIndex & index) const;

@@ -887,6 +887,9 @@ BRUTE_FORCE_FILLS = {
 # tool on the file). They aren't crafted images: they are slow by design and not recorded.
 WORST_CASES = {
     'microcode-extended-signatures': lambda: microcode_update(0x1000, 699000),
+    # An AMD embedded firmware structure after four empty bytes every 8 bytes, each of which the AMD image parser
+    # probes as the start of a ROM
+    'amd-structure-fill': lambda: fill(b'\x00\x00\x00\x00\xaa\x55\xaa\x55', 16 << 20),
     # Brute-force search time must grow linearly with the data, so the 64 MB one takes at most 5 times as long
     'bf-junk-16m': lambda: junk(16 << 20),
     'bf-junk-64m': lambda: junk(64 << 20),
