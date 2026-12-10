@@ -6,7 +6,10 @@
   indexed or used with ->. Image data has no alignment, and UBSan doesn't report a misaligned copy of a whole
   structure, so image bytes are read through ByteReader, a packed type, or readUnaligned for plain integers.
 - long-line: a line added since the base revision that is longer than 115 columns, unless its text was
-  already in a line that long at the base, as an old string a reformat can't split.
+  already in a line that long at the base, as an old string a reformat can't split. It reads the sources, the
+  Python scripts and the CMake and Meson build files.
+- spelling: an added line holding a term in a spelling the project doesn't use, such as brute-force without
+  its dash, matched across a line break and the comment or string marks around it.
 - format: lines changed since the base revision, or new files, that clang-format would change with the
   repository's .clang-format. Older lines keep their style; format_changed formats only what changed.
 - format-unstable: a changed file that clang-format lays out differently on a second pass, as it does with
@@ -159,6 +162,38 @@ def long_lines(repo, base, paths):
             old[path] = [squashed(l) for l in r.stdout.split('\n') if len(l) > LIMIT] if not r.returncode else []
         if not any(squashed(text) in l for l in old[path]):
             found.append((path, number, len(text)))
+    return found
+
+
+# Build files and scripts follow the line limit too; vendored trees have none of them
+OTHER_LINES = ('*.py', 'CMakeLists.txt', '*/CMakeLists.txt', '*.cmake', 'meson.build', '*/meson.build')
+
+# One spelling per term: the pattern of the spelling the project doesn't use, and the one it does. The gap
+# between the words takes a line break with the comment or string marks of the next line, and the snapshot
+# section header '## brute force' keeps its old spelling
+SPELLINGS = [
+    (re.compile(r'(?<!## )\bbrute(?:[ \t]+|[ \t]*\n[\s#/*"\'|]*)force\b', re.I), 'brute-force'),
+]
+
+
+def misspelled(repo, base):
+    """(path, line, preferred term) for each term spelled the way SPELLINGS rules out that starts or ends on a
+    line added since base"""
+    added = {}
+    for path, number, _ in added_lines(repo, base):
+        added.setdefault(path, set()).add(number)
+    found = []
+    for path, numbers in sorted(added.items()):
+        full = os.path.join(repo, path)
+        if SKIP.search(path) or not os.path.isfile(full):
+            continue
+        with open(full, errors='surrogateescape') as f:
+            text = f.read()
+        for rx, preferred in SPELLINGS:
+            for m in rx.finditer(text):
+                first, last = line_of(text, m.start()), line_of(text, m.end())
+                if first in numbers or last in numbers:
+                    found.append((path, first, preferred))
     return found
 
 
@@ -316,6 +351,8 @@ def lint(repo, base='HEAD'):
             out += ['qt-varargs %s:%d: usprintf gets toLocal8Bit(), a QByteArray in Qt builds' % (p, n)
                     for n in qt_varargs(texts[p])]
     out += ['long-line %s:%d: %d columns' % f for f in long_lines(repo, base, paths)]
+    out += ['long-line %s:%d: %d columns' % f for f in long_lines(repo, base, OTHER_LINES)]
+    out += ['spelling %s:%d: write "%s"' % f for f in misspelled(repo, base)]
     if os.path.exists(os.path.join(repo, '.clang-format')):
         if clang_format_tools():
             out += ['format %s: changed lines clang-format would change (harness.py format)' % p

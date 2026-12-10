@@ -125,6 +125,7 @@ class Repo(unittest.TestCase):
         shutil.rmtree(self.repo)
 
     def write(self, name, content):
+        os.makedirs(os.path.dirname(os.path.join(self.repo, name)), exist_ok=True)
         with open(os.path.join(self.repo, name), 'w') as f:
             f.write(content)
 
@@ -141,6 +142,37 @@ class LongLines(Repo):
         self.write('common/a.cpp', 'int a;\n    ' + 'x' * 130 + '\n' + 'x' * 120 + ' + y;\n')
         found = lint.long_lines(self.repo, 'HEAD', ['common/a.cpp'])
         self.assertEqual(found, [('common/a.cpp', 3, 125)])
+
+    def test_scripts_and_build_files_count_too(self):
+        self.write('tools/run.py', 'x = 1\n' + 'y' * 116 + '\n')
+        self.write('tests/CMakeLists.txt', 'z' * 117 + '\n')
+        self.write('tests/notes.txt', 'w' * 130 + '\n')
+        found = lint.long_lines(self.repo, 'HEAD', lint.OTHER_LINES)
+        self.assertEqual(sorted(found), [('tests/CMakeLists.txt', 1, 117), ('tools/run.py', 2, 116)])
+
+
+class Spelling(Repo):
+    # The term is built from its words, so this file holds none of the spellings the rule finds
+    TERM = ' '.join(['brute', 'force'])
+
+    def test_a_term_split_over_lines_and_comment_marks_is_found(self):
+        t = self.TERM
+        self.write('common/a.cpp', '// The %s search\n// stops early: %s\n//   %s\n' % (t, 'Brute', 'force')
+                   + 'int bruteForce; // brute-force\nout << "## %s";\n' % t)
+        self.write('tools/doc.py', '"""Runs the brute-\nforce search, and the brute\n    force one"""\n')
+        self.assertEqual(sorted(lint.misspelled(self.repo, 'HEAD')),
+                         [('common/a.cpp', 1, 'brute-force'), ('common/a.cpp', 2, 'brute-force'),
+                          ('tools/doc.py', 2, 'brute-force')])
+
+    def test_old_lines_are_left_alone(self):
+        self.write('common/a.cpp', '// %s\n' % self.TERM)
+        git(self.repo, 'add', '-A')
+        env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
+                   GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid')
+        subprocess.run(['git', '-C', self.repo, 'commit', '-q', '-m', 'old'], env=env, check=True,
+                       capture_output=True)
+        self.write('common/a.cpp', '// %s\n// and the %s pass\n' % (self.TERM, self.TERM))
+        self.assertEqual(lint.misspelled(self.repo, 'HEAD'), [('common/a.cpp', 2, 'brute-force')])
 
 
 class LeakTerms(Repo):

@@ -1029,11 +1029,11 @@ def bf_images_in_raw_files():
 
 
 def bf_images_in_unknown_section():
-    """Brute-force mode: a section of unknown type 30h holding an Intel image (a descriptor and a BIOS region with a
-    volume), a descriptor whose BIOS region runs to 128 MB, and an AMD ROM, then a volume ending in a VTF, so the
-    image has addresses. The images are found, without CPU addresses of their own; the descriptor with its region
-    past the data is not. Data the normal parse reads as a raw area, such as non-UEFI data in free space, splits
-    an Intel image at its BIOS region's volume before the search runs."""
+    """Brute-force mode: a section of unknown type 30h holding an Intel image (a descriptor and a BIOS region
+    with a volume), a descriptor whose BIOS region runs to 128 MB, and an AMD ROM, then a volume ending in a VTF,
+    so the image has addresses. The images are found, without CPU addresses of their own; the descriptor with its
+    region past the data is not. Data the normal parse reads as a raw area, such as non-UEFI data in free space,
+    splits an Intel image at its BIOS region's volume before the search runs."""
     vtf = '1BA0062E-C779-4582-8566-336AE8F78F09'
     bios = volume([ffs_file('77777777-0000-0000-0000-000000000001', 0x02, raw_section(b'in the BIOS region'))],
                   size=0x1000)
@@ -1152,8 +1152,8 @@ def bf_acpi_tables():
     checksums, then an SSDT with an invalid checksum, one with Length FFFFFFFFh and one of revision 0, as string
     lists in code make them. The first two are found as ACPI tables; the others stay data."""
     aml = b'\x10\x0a' * 8
-    data = (b'junk' * 3 + acpi_table(b'SSDT', b'BFSSDT01', aml) + b'junk' * 2 + acpi_table(b'DSDT', b'BFDSDT01', aml)
-            + acpi_table(b'SSDT', b'BADCKSUM', aml, valid=False)
+    data = (b'junk' * 3 + acpi_table(b'SSDT', b'BFSSDT01', aml) + b'junk' * 2
+            + acpi_table(b'DSDT', b'BFDSDT01', aml) + acpi_table(b'SSDT', b'BADCKSUM', aml, valid=False)
             + acpi_table(b'SSDT', b'BIGTABLE', aml, length=0xFFFFFFFF)
             + acpi_table(b'UPTE', b'LUME_FUL', aml, revision=0) + b'junk' * 3)
     return volume([ffs_file('77777777-0000-0000-0000-000000000050', 0x02, section(0x30, data))], size=0x1000)
@@ -1163,7 +1163,8 @@ def pe32_plus_image(pointer, raw_size, payload):
     payload follows the headers, which end at 200h."""
     image = bytearray(minimal_pe32_plus())
     struct.pack_into('<H', image, 0x46, 1)                                 # one section
-    image += b'.text\0\0\0' + struct.pack('<IIIIIIHHI', raw_size, 0x1000, raw_size, pointer, 0, 0, 0, 0, 0x60000020)
+    image += b'.text\0\0\0' + struct.pack('<IIIIIIHHI', raw_size, 0x1000, raw_size, pointer, 0, 0, 0, 0,
+                                          0x60000020)
     return bytes(image) + bytes(0x200 - len(image)) + payload
 
 
