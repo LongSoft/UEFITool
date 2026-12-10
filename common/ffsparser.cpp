@@ -62,7 +62,14 @@ FfsParser::FfsParser(TreeModel* treeModel)
       pspDirectoryDepth(0),
       protectedRegionsBase(0),
       bruteForce(false),
-      bruteForceFound(0)
+      bruteForceFound(0),
+      progressCallback(NULL),
+      progressContext(NULL),
+      progressPhase(ParsePhaseFirstPass),
+      progressDone(0),
+      bruteForceSearched(0),
+      bruteForceQueued(0),
+      bruteForceStopped(false)
 {
     fitParser = new FitParser(treeModel, this);
     nvramParser = new NvramParser(treeModel, this);
@@ -167,12 +174,20 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     bruteForceGaps.clear();
     bruteForceImages.clear();
     bruteForceFileFacts.clear();
+    progressPhase = ParsePhaseFirstPass;
+    progressDone = 0;
+    bruteForceSearched = 0;
+    bruteForceQueued = 0;
+    bruteForceStopped = false;
 
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
         if (lastVtf.isValid()) {
+            progressPhase = ParsePhaseSecondPass;
+            (void)reportProgress(ParsePhaseSecondPass, 0, 1);
             result = performSecondPass(root);
+            (void)reportProgress(ParsePhaseSecondPass, 1, 1);
         }
         // Only x86 firmware starts from a Volume Top File, and an image without a SEC core isn't a whole
         // firmware image, so a missing VTF is a problem only next to x86 code in a SEC core
@@ -182,15 +197,47 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too
-    if (bruteForce && root.isValid())
+    if (bruteForce && root.isValid()) {
+        progressPhase = ParsePhaseBruteForce;
         performBruteForcePass(root);
+    }
 
     addInfoRecursive(root);
 
     // Make sure all parsers upheld the invariants from parserinvariants.h, tell the user if they didn't
+    progressPhase = ParsePhaseTreeCheck;
+    (void)reportProgress(ParsePhaseTreeCheck, 0, 1);
     if (root.isValid())
         verifyParserInvariants(buffer);
+    (void)reportProgress(ParsePhaseTreeCheck, 1, 1);
     return result;
+}
+
+// A callback that returns false in the brute-force phase stops the search, which then returns at the next point
+// where the tree is whole. The other phases always finish
+bool FfsParser::reportProgress(const UINT8 phase, const UINT64 done, const UINT64 total)
+{
+    if (progressCallback == NULL)
+        return true;
+    if (!progressCallback(progressContext, phase, done < total ? done : total, total)
+        && phase == ParsePhaseBruteForce)
+        bruteForceStopped = true;
+    return !bruteForceStopped;
+}
+
+// The first pass has gone as far into the image as the end of the furthest item not in compressed data. The
+// parsers that run on a find in the brute-force phase are the first pass's, but report nothing then
+void FfsParser::reportFirstPassProgress(const UModelIndex & index)
+{
+    if (progressCallback == NULL
+        || progressPhase != ParsePhaseFirstPass
+        || !index.isValid()
+        || model->compressed(index))
+        return;
+    const UINT64 end = (UINT64)model->base(index) + model->fullSize(index);
+    if (end > progressDone)
+        progressDone = end;
+    (void)reportProgress(ParsePhaseFirstPass, progressDone, (UINT64)openedImage.size());
 }
 
 void FfsParser::verifyParserInvariants(const UByteArray & buffer)
@@ -1851,6 +1898,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         }
 
         // Go to next item
+        if (model->rowCount(index) > 0)
+            reportFirstPassProgress(model->index(model->rowCount(index) - 1, 0, index));
         prevItemOffset = itemOffset;
         prevItemSize = itemSize;
         prevItemType = itemType;
@@ -2698,6 +2747,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 break;
             default: return U_UNKNOWN_ITEM_TYPE;
         }
+        reportFirstPassProgress(current);
     }
 
     return U_SUCCESS;

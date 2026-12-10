@@ -176,3 +176,94 @@ TEST_CASE("Brute force skips a volume header whose checksum is wrong")
     // The file in the skipped volume is found on its own, as files outside volumes are
     CHECK(countItems(bfModel, Types::File) == 2);
 }
+
+struct ProgressCall {
+    UINT8 phase;
+    UINT64 done;
+    UINT64 total;
+};
+
+struct ProgressLog {
+    std::vector<ProgressCall> calls;
+    bool stopInBruteForce;
+};
+
+static bool recordProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total)
+{
+    ProgressLog* log = static_cast<ProgressLog*>(context);
+    const ProgressCall call = { phase, done, total };
+    log->calls.push_back(call);
+    return !(log->stopInBruteForce && phase == FfsParser::ParsePhaseBruteForce);
+}
+
+static int countPhase(const ProgressLog & log, const UINT8 phase)
+{
+    int count = 0;
+    for (size_t i = 0; i < log.calls.size(); i++)
+        count += log.calls[i].phase == phase ? 1 : 0;
+    return count;
+}
+
+TEST_CASE("Progress phases come in order and done never exceeds total")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    ProgressLog log = { std::vector<ProgressCall>(), false };
+    parser.setProgressCallback(recordProgress, &log);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE_FALSE(log.calls.empty());
+    CHECK(log.calls.front().phase == FfsParser::ParsePhaseFirstPass);
+    CHECK(log.calls.back().phase == FfsParser::ParsePhaseTreeCheck);
+    CHECK(countPhase(log, FfsParser::ParsePhaseBruteForce) > 0);
+    for (size_t i = 0; i < log.calls.size(); i++) {
+        CHECK(log.calls[i].done <= log.calls[i].total);
+        if (i > 0)
+            CHECK(log.calls[i - 1].phase <= log.calls[i].phase);
+    }
+}
+
+TEST_CASE("Stopping in the brute-force phase keeps a valid tree")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    ProgressLog log = { std::vector<ProgressCall>(), true };
+    parser.setProgressCallback(recordProgress, &log);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    // The search stops at its first report, and the tree check still runs
+    CHECK(countPhase(log, FfsParser::ParsePhaseBruteForce) == 1);
+    CHECK(countPhase(log, FfsParser::ParsePhaseTreeCheck) > 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A parse without a callback is the same as one with it")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel plainModel;
+    FfsParser plain(&plainModel);
+    plain.setBruteForce(true);
+    REQUIRE(plain.parse(image) == U_SUCCESS);
+    TreeModel reportedModel;
+    FfsParser reported(&reportedModel);
+    reported.setBruteForce(true);
+    ProgressLog log = { std::vector<ProgressCall>(), false };
+    reported.setProgressCallback(recordProgress, &log);
+    REQUIRE(reported.parse(image) == U_SUCCESS);
+    CHECK(countItems(plainModel, Types::Volume) == countItems(reportedModel, Types::Volume));
+    CHECK(countItems(plainModel, Types::File) == countItems(reportedModel, Types::File));
+}

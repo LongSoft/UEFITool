@@ -62,6 +62,8 @@ USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
              protectedRegionsBase, dxeCore) = saved;
 
     msg(usprintf("%s: brute-force search found %u items", __FUNCTION__, bruteForceFound));
+    if (bruteForceStopped)
+        msg(usprintf("%s: brute-force search was stopped before it searched all data", __FUNCTION__));
     return U_SUCCESS;
 }
 
@@ -72,14 +74,22 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
     TreeModel scannerModel;
     FfsParser scanner(&scannerModel);
 
-    // Each leaf is searched once, and the leaves of each find join the queue
+    // Each leaf is searched once, and the leaves of each find join the queue. Progress is in bytes of the leaves
+    // searched out of those queued so far, as finds add leaves while the search goes on
     std::vector<UModelIndex> leaves;
     collectBruteForceLeaves(root, leaves);
-    for (size_t i = 0; i < leaves.size(); i++) {
+    for (size_t i = 0; i < leaves.size(); i++)
+        bruteForceQueued += model->bodySize(leaves[i]);
+    for (size_t i = 0; i < leaves.size() && !bruteForceStopped; i++) {
         std::vector<UModelIndex> found;
         bruteForceSearchLeaf(leaves[i], scanner, found);
+        const size_t queued = leaves.size();
         for (size_t j = 0; j < found.size(); j++)
             collectBruteForceLeaves(found[j], leaves);
+        for (size_t j = queued; j < leaves.size(); j++)
+            bruteForceQueued += model->bodySize(leaves[j]);
+        bruteForceSearched += model->bodySize(leaves[i]);
+        (void)reportProgress(ParsePhaseBruteForce, bruteForceSearched, bruteForceQueued);
     }
 }
 
@@ -178,7 +188,14 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     bool anyFind = false;
     UINT32 gapOffset = 0;
     UINT32 offset = 0;
+    UINT32 reported = 0;
     while (offset < dataSize) {
+        // A stop ends the search of the leaf too, whose rest is padding after the finds before it
+        if (progressCallback != NULL && offset - reported >= 0x10000) {
+            reported = offset;
+            if (!reportProgress(ParsePhaseBruteForce, bruteForceSearched + offset, bruteForceQueued))
+                break;
+        }
         BruteForceFind find;
         if (!bruteForceDetectAt(scanner, data, offset, leafIndex, rawHit, find)) {
             offset++;
