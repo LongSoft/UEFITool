@@ -600,7 +600,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += "\n";
 
         // Add Signature
-        kmInfo += UString("Key Manifest Signature: ");
+        kmInfo += UString("Key Manifest Signature:");
         kmInfo += hexBytes(key_signature->signature()->signature(), true);
         kmInfo += "\n";
 
@@ -742,7 +742,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += "\n";
 
         // Add Signature
-        kmInfo += UString("Key Manifest Signature: ");
+        kmInfo += UString("Key Manifest Signature:");
         kmInfo += hexBytes(key_signature->signature()->signature(), true);
         kmInfo += "\n";
 
@@ -1073,7 +1073,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
 
                 // Add Signature
-                bpInfo += UString("Boot Policy Signature: ");
+                bpInfo += UString("Boot Policy Signature:");
                 bpInfo += hexBytes(key_signature->signature()->signature(), true);
                 bpInfo += "\n";
 
@@ -1397,7 +1397,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
 
         // Add Signature
-        bpInfo += UString("Boot Policy Signature: ");
+        bpInfo += UString("Boot Policy Signature:");
         bpInfo += hexBytes(key_signature->signature()->signature(), true);
         bpInfo += "\n";
         if (!bgBootPolicyFound) {
