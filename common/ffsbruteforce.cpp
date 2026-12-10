@@ -302,8 +302,9 @@ static bool ffsFileAt(const UByteArray & data, const std::vector<UINT8> & sums, 
 }
 
 // Files in a volume follow each other at 8-byte boundaries, and some capsules pack them at 4-byte ones, so a run
-// goes on at the next of either where a file of the same erase polarity starts. Its facts stand in for those of
-// the volume the files would be in: FFS version 3 when one of them is a large file
+// goes on at the next of either where a file of the same erase polarity starts. The steps count from the run's
+// first file, which was on one in its volume, as the data around a copied run can start anywhere. Its facts
+// stand in for those of the volume the files would be in: FFS version 3 when one of them is a large file
 static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, const UINT32 offset,
                      std::vector<std::pair<UINT32, UINT32>> & files, VOLUME_PARSING_DATA & facts)
 {
@@ -324,8 +325,8 @@ static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, c
         files.push_back(std::make_pair(at, size));
         if (large)
             facts.ffsVersion = 3;
-        const UINT64 end = (UINT64)at + size;
-        const UINT64 next[2] = { (end + 7) & ~(UINT64)7, (end + 3) & ~(UINT64)3 };
+        const UINT64 end = (UINT64)at + size - offset;
+        const UINT64 next[2] = { offset + ((end + 7) & ~(UINT64)7), offset + ((end + 3) & ~(UINT64)3) };
         bool found = false;
         for (int i = 0; i < 2 && !found; i++) {
             UINT8 nextEmptyByte;

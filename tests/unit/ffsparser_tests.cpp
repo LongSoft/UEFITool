@@ -319,3 +319,33 @@ TEST_CASE("The report lists brute-force finds after the tree, with the item each
     REQUIRE(finds.size() == 1);
     CHECK(reportHas(lines, " | found in " + str(model.name(finds[0].parent()))));
 }
+
+// Brute force on an unknown section that holds two files after three bytes, the second one at the given offset
+// past the end of the first
+static void bruteForceTwoFiles(const size_t gap, FfsParser & parser, UByteArray & image)
+{
+    const std::string first =
+        ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(36, 'x')));
+    const std::string second =
+        ffsFile(0x33, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(36, 'y')));
+    const std::string body = std::string(3, 'j') + first + std::string(gap, 'k') + second + std::string(5, 'z');
+    image = toBytes(
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, body)))));
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+}
+
+TEST_CASE("Brute force counts the steps between files from the first file of a run")
+{
+    // The first file is 40h bytes long, at an offset that is not a multiple of 4. The next one right after it is
+    // on its run's 8-byte step, and the one a byte further is only on a step counted from the start of the data
+    for (size_t gap = 0; gap < 2; gap++) {
+        TreeModel model;
+        FfsParser parser(&model);
+        UByteArray image;
+        bruteForceTwoFiles(gap, parser, image);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::File) == 3);
+        CHECK(parser.getBruteForceFinds().size() == 2);
+    }
+}
