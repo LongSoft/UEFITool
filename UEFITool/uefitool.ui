@@ -232,7 +232,7 @@
     <set>Qt::DockWidgetArea::AllDockWidgetAreas</set>
    </property>
    <property name="windowTitle">
-    <string>Brute force</string>
+    <string>Brute-force</string>
    </property>
    <attribute name="dockWidgetArea">
     <number>8</number>

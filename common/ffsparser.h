@@ -212,7 +212,7 @@ private:
     std::vector<PROTECTED_RANGE> ibbDigests;
     UINT64 protectedRegionsBase;
     UModelIndex dxeCore;
-    // The ranges the second pass marked items in, so items brute force finds get the same marking
+    // The ranges the second pass marked items in, so items the brute-force search finds get the same marking
     std::vector<PROTECTED_RANGE> markedProtectedRanges;
 
     // Brute-force mode, and the search state parse() resets

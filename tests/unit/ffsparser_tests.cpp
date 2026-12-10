@@ -104,7 +104,7 @@ static bool hasMessage(const FfsParser & parser, const std::string & text)
     return false;
 }
 
-TEST_CASE("Brute force finds a volume inside an unknown section, and only with the mode on")
+TEST_CASE("The brute-force search finds a volume inside an unknown section, and only with the mode on")
 {
     // Section type 30h is unknown, so the section is a leaf the normal parse leaves alone
     const std::string inner = ffsVolume(std::vector<std::string>(
@@ -128,7 +128,7 @@ TEST_CASE("Brute force finds a volume inside an unknown section, and only with t
     CHECK(ParserInvariants(&bfModel).verify(image).empty());
 }
 
-// Brute force only adds items below leaves, so the items of the normal parse keep their rows
+// The brute-force search only adds items below leaves, so the items of the normal parse keep their rows
 static bool sameFixedFlags(const TreeModel & normalModel, const UModelIndex & normalIndex,
                            const TreeModel & bfModel, const UModelIndex & bfIndex)
 {
@@ -141,7 +141,7 @@ static bool sameFixedFlags(const TreeModel & normalModel, const UModelIndex & no
     return true;
 }
 
-TEST_CASE("Brute force leaves the fixed flags of the normal items alone")
+TEST_CASE("The brute-force search leaves the fixed flags of the normal items alone")
 {
     // The padding before the find is fixed, which would fix the section and everything above it
     const std::string inner = ffsVolume(std::vector<std::string>(
@@ -160,7 +160,7 @@ TEST_CASE("Brute force leaves the fixed flags of the normal items alone")
     CHECK(sameFixedFlags(normalModel, UModelIndex(), bfModel, UModelIndex()));
 }
 
-TEST_CASE("Brute force skips a volume header whose checksum is wrong")
+TEST_CASE("The brute-force search skips a volume header whose checksum is wrong")
 {
     // Drivers carry volume header templates they fill in at run time, with a checksum that doesn't match
     std::string inner = ffsVolume(std::vector<std::string>(
@@ -289,7 +289,7 @@ TEST_CASE("A parse without a callback is the same as one with it")
     CHECK(countItems(plainModel, Types::File) == countItems(reportedModel, Types::File));
 }
 
-TEST_CASE("Brute force lists each find once, and only the item a search found")
+TEST_CASE("The brute-force search lists each find once, and only the item a search found")
 {
     const std::string inner = ffsVolume(std::vector<std::string>(
         1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
@@ -340,8 +340,8 @@ TEST_CASE("The report lists brute-force finds after the tree, with the item each
     CHECK(reportHas(lines, " | found in " + str(model.name(finds[0].parent()))));
 }
 
-// Brute force on an unknown section that holds two files after three bytes, the second one at the given offset
-// past the end of the first
+// A brute-force search on an unknown section that holds two files after three bytes, the second one at the given
+// offset past the end of the first
 static void bruteForceTwoFiles(const size_t gap, FfsParser & parser, UByteArray & image)
 {
     const std::string first =
@@ -355,7 +355,7 @@ static void bruteForceTwoFiles(const size_t gap, FfsParser & parser, UByteArray 
     REQUIRE(parser.parse(image) == U_SUCCESS);
 }
 
-TEST_CASE("Brute force counts the steps between files from the first file of a run")
+TEST_CASE("The brute-force search counts the steps between files from the first file of a run")
 {
     // The first file is 40h bytes long, at an offset that is not a multiple of 4. The next one right after it is
     // on its run's 8-byte step, and the one a byte further is only on a step counted from the start of the data
