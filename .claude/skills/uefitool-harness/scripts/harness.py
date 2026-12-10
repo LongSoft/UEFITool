@@ -10,17 +10,20 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            Qt 5), meson (the tools with Meson) and cov
                                            (coverage); fails when a build fails or warns
   check   [--sets S,S] [--backends B,B] [--work DIR]   check snapshot sets against their baselines
-  changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]...
+  changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;
                                            with --added or --removed, compare each diff's removed and added
-                                           lines as multisets, those patterns' lines left out
-  tally   WORKDIR REGEX [--removed]        count what REGEX (its first group) matches on the added lines
-                                           (removed lines) of a work dir's diffs
-  itemdiff WORKDIR [--show N]              compare the old and new trees of a work dir's changed images by
-                                           item (kind, name, base, offset, size) instead of by path, so items
-                                           an insertion renumbers don't count as changed
-  record  --set SET --backends B,B [--from-work DIR | NAMES...]   record baselines (changed and new images)
+                                           lines as multisets, those patterns' lines left out; with
+                                           --against, compare with backend B's baselines instead of its own
+                                           (a bruteforce backend's snapshots with the normal parse's)
+  tally   WORKDIR REGEX [--removed] [--against B]   count what REGEX (its first group) matches on the added
+                                           lines (removed lines) of a work dir's diffs
+  itemdiff WORKDIR [--show N] [--against B]   compare the old and new trees of a work dir's changed images
+                                           by item (kind, name, base, offset, size) instead of by path, so
+                                           items an insertion renumbers don't count as changed
+  record  --set SET --backends B,B [--from-work DIR | NAMES... | --all]   record baselines (changed and new
+                                           images, or all of a new backend's)
   ctest   [--only plain,qt,san]            run the CTest suites
   time    [--set S] [--backend B] [--runs N]   time one backend over a set, N runs (use a quiet machine)
   audit   [--sets corpus,crafted] [--out DIR]  check info texts and messages in the nonqt baselines
@@ -32,6 +35,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            a scratch build and check it against the nonqt baselines
   tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
   item-at SNAP OFFSET...                   the items whose bytes hold each image offset (hex), outermost first
+                                           (tree, item-at, messages and query read the nonqt baselines, or
+                                           those of --backend B)
   messages REGEX [--sets S,S] [--group image|chain|FIELD]   count the baselines' messages REGEX matches by
                                            image, by the item chain above the item, or by the value of an
                                            info field (such as 'Machine type') in the item's subtree
@@ -91,17 +96,24 @@ BUILD_OPTIONS = {
             '-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping'],
 }
 BUILD_TYPES = {'cov': 'Debug'}
-# Snapshot backend -> (build kind, tool)
+# Snapshot backend -> (build kind, tool, tool options); the bruteforce ones parse in brute-force mode
 BACKENDS = {
-    'nonqt': ('plain', 'uefitool_snapshot'), 'qt': ('qt', 'uefitool_snapshot'),
-    'treecheck-nonqt': ('plain', 'uefitool_treecheck'), 'treecheck-qt': ('qt', 'uefitool_treecheck'),
-    'modeltest-qt': ('qt', 'uefitool_modeltest'),
+    'nonqt': ('plain', 'uefitool_snapshot', []), 'qt': ('qt', 'uefitool_snapshot', []),
+    'treecheck-nonqt': ('plain', 'uefitool_treecheck', []), 'treecheck-qt': ('qt', 'uefitool_treecheck', []),
+    'modeltest-qt': ('qt', 'uefitool_modeltest', []),
+    'bruteforce-nonqt': ('plain', 'uefitool_snapshot', ['--brute-force']),
+    'bruteforce-treecheck-nonqt': ('plain', 'uefitool_treecheck', ['--brute-force']),
+    'bruteforce-modeltest-qt': ('qt', 'uefitool_modeltest', ['--brute-force']),
 }
 # Snapshot set -> (corpus root, backends with baselines)
 SETS = {
-    'corpus': (CORPUS, ['nonqt', 'qt', 'treecheck-nonqt', 'treecheck-qt', 'modeltest-qt']),
-    'crafted': (os.path.join(CORPUS, 'crafted'), ['nonqt', 'qt', 'modeltest-qt']),
-    'fuzzregress': (os.path.join(CORPUS, 'fuzz-regressions'), ['treecheck-nonqt', 'treecheck-qt', 'modeltest-qt']),
+    'corpus': (CORPUS, ['nonqt', 'qt', 'treecheck-nonqt', 'treecheck-qt', 'modeltest-qt', 'bruteforce-nonqt',
+                        'bruteforce-treecheck-nonqt']),
+    'crafted': (os.path.join(CORPUS, 'crafted'), ['nonqt', 'qt', 'modeltest-qt', 'bruteforce-nonqt',
+                                                  'bruteforce-modeltest-qt']),
+    'fuzzregress': (os.path.join(CORPUS, 'fuzz-regressions'), ['treecheck-nonqt', 'treecheck-qt', 'modeltest-qt',
+                                                               'bruteforce-treecheck-nonqt',
+                                                               'bruteforce-modeltest-qt']),
 }
 
 
@@ -110,8 +122,18 @@ def run(cmd, **kw):
 
 
 def tool_path(backend):
-    kind, tool = BACKENDS[backend]
+    kind, tool, _ = BACKENDS[backend]
     return os.path.join(BUILDS, kind, tool)
+
+
+def tool_options(backend):
+    """snapshots.py options that pass the backend's tool options on to the tool"""
+    return ['--tool-arg=' + o for o in BACKENDS[backend][2]]
+
+
+def full_snapshots(backend):
+    """Whether the backend writes whole trees and messages, rather than a status and its violations or failures"""
+    return BACKENDS[backend][1] == 'uefitool_snapshot'
 
 
 # Homebrew's prefix of a formula, for the keg-only ones (qt@5, llvm) that aren't on PATH
@@ -240,7 +262,8 @@ def check_one(set_name, backend, work, jobs):
     root = SETS[set_name][0]
     wdir = os.path.join(work, '%s-%s' % (set_name, backend))
     r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', tool_path(backend), '--corpus', root,
-             '--backend', backend, '--work', wdir, '--jobs', str(jobs), '--timeout', '600'])
+             '--backend', backend, '--work', wdir, '--jobs', str(jobs), '--timeout', '600']
+            + tool_options(backend))
     line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
     result = line[-1].strip() if line else 'no result: ' + (r.stderr or r.stdout)[-300:]
     return set_name, backend, result, work_names(wdir, ('changed',)), work_names(wdir, ('new',))
@@ -255,7 +278,7 @@ def cmd_check(a):
     with ThreadPoolExecutor(a.parallel) as pool:
         results = list(pool.map(lambda p: check_one(p[0], p[1], a.work, a.jobs), pairs))
     for set_name, backend, line, changed, new in results:
-        print('%-11s %-16s %s' % (set_name, backend, line))
+        print('%-11s %-26s %s' % (set_name, backend, line))
         for kind, names in (('changed', changed), ('new', new)):
             for n in names[:a.show]:
                 print('      %s: %s' % (kind, n))
@@ -394,11 +417,38 @@ def unexplained_lines(diff, rules, added=(), removed=()):
             + [('+', l) for l in sorted((plus - minus).elements())])
 
 
+def compared(workdir, against=None):
+    """(backend, changed names, baseline dir, diff dir) of a check work dir. With against, its new and changed
+    snapshots are compared with that backend's baselines instead of its own, such as a brute-force backend with
+    the normal parse, and the diffs go to against-BACKEND/ in the work dir"""
+    work = workdir.rstrip('/')
+    set_name, backend = os.path.basename(work).split('-', 1)
+    if not against:
+        return (backend, work_names(work, ('changed',)), os.path.join(SETS[set_name][0], 'snapshots', backend),
+                os.path.join(work, 'diffs'))
+    gold_dir = os.path.join(SETS[set_name][0], 'snapshots', against)
+    diff_dir = os.path.join(work, 'against-' + against)
+    shutil.rmtree(diff_dir, ignore_errors=True)
+    os.makedirs(diff_dir)
+    names = []
+    for name in work_names(work):
+        new, old = os.path.join(work, 'new', name + '.snap'), os.path.join(gold_dir, name + '.snap.gz')
+        if not (os.path.exists(new) and os.path.exists(old)):
+            continue
+        with gzip.open(old, 'rb') as f:
+            r = subprocess.run(['diff', '-u', '--label', against + '/' + name, '--label', 'new/' + name, '-', new],
+                               input=f.read(), capture_output=True)
+        if r.returncode == 1:
+            with open(os.path.join(diff_dir, name + '.diff'), 'wb') as f:
+                f.write(r.stdout)
+            names.append(name)
+    return against, names, gold_dir, diff_dir
+
+
 def cmd_changes(a):
     work = a.workdir.rstrip('/')
-    set_name, backend = os.path.basename(work).split('-', 1)
-    gold_dir = os.path.join(SETS[set_name][0], 'snapshots', backend)
-    names, new_images = work_names(work, ('changed',)), work_names(work, ('new',))
+    backend, names, gold_dir, diff_dir = compared(work, getattr(a, 'against', None))
+    new_images = [] if getattr(a, 'against', None) else work_names(work, ('new',))
     rules = parse_rules(a.expect)
     added = [re.compile(x) for x in getattr(a, 'added', [])]
     removed = [re.compile(x) for x in getattr(a, 'removed', [])]
@@ -408,17 +458,17 @@ def cmd_changes(a):
                                                  'skipped/overlaps/truncated messages'))
     for n in names:
         if multiset:
-            left = unexplained_lines(read_text(os.path.join(work, 'diffs', n + '.diff')), rules, added, removed)
+            left = unexplained_lines(read_text(os.path.join(diff_dir, n + '.diff')), rules, added, removed)
             if left:
                 unexplained.append((n, left))
         elif rules:
-            diff = read_text(os.path.join(work, 'diffs', n + '.diff'))
+            diff = read_text(os.path.join(diff_dir, n + '.diff'))
             bad = unexpected_pairs(diff, rules)
             unexpected += [(n, old, new) for old, new in bad]
             confirmed += len(changed_pairs(diff)) - len(bad)
         old = tree_summary(load_snapshot(os.path.join(gold_dir, n + '.snap')))
         new = tree_summary(load_snapshot(os.path.join(work, 'new', n + '.snap')))
-        if not backend.startswith(('nonqt', 'qt')):
+        if not full_snapshots(backend):
             print('%-56s %s > %s' % (n[:56], old['status'], new['status']))
             continue
         root = '=' if old['root'] == new['root'] else '%s > %s' % (old['root'][:13], new['root'][:13])
@@ -449,8 +499,9 @@ def cmd_tally(a):
     it has one, with an image for each value: what a new probe found over the corpus, to read the rare hits"""
     rx, side = re.compile(a.regex), '-' if a.removed else '+'
     counts, examples = collections.Counter(), {}
-    for n in work_names(a.workdir.rstrip('/'), ('changed',)):
-        for line in read_text(os.path.join(a.workdir, 'diffs', n + '.diff')).split('\n'):
+    _, names, _, diff_dir = compared(a.workdir, getattr(a, 'against', None))
+    for n in names:
+        for line in read_text(os.path.join(diff_dir, n + '.diff')).split('\n'):
             if not line.startswith(side) or line.startswith(side * 3):
                 continue
             m = rx.search(line[1:])
@@ -484,7 +535,7 @@ def baseline_files(sets, backend='nonqt'):
 
 
 def cmd_tree(a):
-    items = snapread.parse(snapread.read(snapshot_file(a.snap)))
+    items = snapread.parse(snapread.read(snapshot_file(a.snap, a.backend)))
     rx = re.compile(a.grep, re.I) if a.grep else None
     for i in items:
         if a.depth is not None and i['depth'] > a.depth:
@@ -500,7 +551,7 @@ def parse_offset(text):
 
 
 def cmd_item_at(a):
-    items = snapread.parse(snapread.read(snapshot_file(a.snap)))
+    items = snapread.parse(snapread.read(snapshot_file(a.snap, a.backend)))
     for offset in a.offsets:
         print('%Xh:' % parse_offset(offset))
         for i in snapread.covering(items, parse_offset(offset)) or [None]:
@@ -508,7 +559,8 @@ def cmd_item_at(a):
 
 
 def cmd_messages(a):
-    results = snapread.scan(baseline_files(a.sets), snapread._messages_one, (a.regex, a.group), a.jobs)
+    results = snapread.scan(baseline_files(a.sets, a.backend), snapread._messages_one, (a.regex, a.group),
+                            a.jobs)
     groups, images, examples = collections.Counter(), collections.defaultdict(set), {}
     for image, found in results:
         for key, line in found:
@@ -524,7 +576,7 @@ def cmd_messages(a):
 
 
 def cmd_query(a):
-    results = snapread.scan(baseline_files(a.sets), snapread._query_one, (a.expr,), a.jobs)
+    results = snapread.scan(baseline_files(a.sets, a.backend), snapread._query_one, (a.expr,), a.jobs)
     total, shown = 0, 0
     for image, found in results:
         total += len(found)
@@ -560,9 +612,8 @@ def cmd_find_bytes(a):
 
 def cmd_itemdiff(a):
     work = a.workdir.rstrip('/')
-    set_name, backend = os.path.basename(work).split('-', 1)
-    gold_dir = os.path.join(SETS[set_name][0], 'snapshots', backend)
-    for n in work_names(work, ('changed',)):
+    _, names, gold_dir, _ = compared(work, getattr(a, 'against', None))
+    for n in names:
         old = snapread.parse(load_snapshot(os.path.join(gold_dir, n + '.snap')))
         new = snapread.parse(load_snapshot(os.path.join(work, 'new', n + '.snap')))
         removed, added, changed = snapread.item_diff(old, new)
@@ -578,17 +629,17 @@ def cmd_record(a):
     names = list(a.names)
     if a.from_work:
         names += work_names(a.from_work)  # changed images and new ones, which have no baseline yet
-    if not names:
-        sys.exit('no names to record')
+    if not names and not a.all:
+        sys.exit('no names to record, give names, --from-work or --all')
     bad = []
     for backend in a.backends.split(','):
         r = run([sys.executable, '-I', SNAPSHOTS_PY, 'record', '--tool', tool_path(backend), '--corpus', root,
                  '--backend', backend, '--work', os.path.join(a.work, 'record-' + backend), '--jobs', '4',
-                 '--timeout', '600'] + names)
-        print('%-16s %s' % (backend, ((r.stdout + r.stderr).strip().splitlines() or ['no output'])[-1]))
-        if backend.startswith(('treecheck', 'modeltest')):
+                 '--timeout', '600'] + tool_options(backend) + names)
+        print('%-26s %s' % (backend, ((r.stdout + r.stderr).strip().splitlines() or ['no output'])[-1]))
+        if not full_snapshots(backend):
             # A violation or model failure is a bug to fix, recording it would make every later check accept it
-            for n in names:
+            for n in names or [os.path.basename(i) for i in set_images(a.set)]:
                 status = load_snapshot(os.path.join(root, 'snapshots', backend, n + '.snap')).split('\n')[1]
                 if not status.endswith(('violations=0', 'failures=0')):
                     bad.append('%s %s: %s' % (backend, n, status))
@@ -1026,22 +1077,28 @@ def main():
     s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
     s.add_argument('--added', action='append', default=[], metavar='REGEX')
     s.add_argument('--removed', action='append', default=[], metavar='REGEX')
-    s.add_argument('--show', type=int, default=20)
+    s.add_argument('--show', type=int, default=20); s.add_argument('--against', choices=sorted(BACKENDS))
     s = sub.add_parser('tally'); s.add_argument('workdir'); s.add_argument('regex')
     s.add_argument('--removed', action='store_true'); s.add_argument('--show', type=int, default=60)
+    s.add_argument('--against', choices=sorted(BACKENDS))
     s = sub.add_parser('itemdiff'); s.add_argument('workdir'); s.add_argument('--show', type=int, default=10)
+    s.add_argument('--against', choices=sorted(BACKENDS))
     s = sub.add_parser('tree'); s.add_argument('snap'); s.add_argument('--depth', type=int)
-    s.add_argument('--grep')
+    s.add_argument('--grep'); s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))
     s = sub.add_parser('item-at'); s.add_argument('snap'); s.add_argument('offsets', nargs='+')
+    s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))
     s = sub.add_parser('messages'); s.add_argument('regex'); s.add_argument('--sets', default='corpus')
     s.add_argument('--group', default='image'); s.add_argument('--show', type=int, default=30)
     s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))
     s = sub.add_parser('query'); s.add_argument('expr'); s.add_argument('--sets', default='corpus')
     s.add_argument('--show', type=int, default=50); s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))
     s = sub.add_parser('find-bytes'); s.add_argument('patterns', nargs='+', metavar='HEX')
     s.add_argument('--sets', default='corpus'); s.add_argument('--reversed', action='store_true')
     s = sub.add_parser('record'); s.add_argument('--set', default='corpus', choices=sorted(SETS))
     s.add_argument('--backends', required=True); s.add_argument('--from-work')
+    s.add_argument('--all', action='store_true', help='every image of the set, for a new backend')
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
     s = sub.add_parser('ctest'); s.add_argument('--only', default='plain,qt,san')
     s = sub.add_parser('hunks'); s.add_argument('file')

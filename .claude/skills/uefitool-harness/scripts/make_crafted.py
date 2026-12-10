@@ -801,6 +801,24 @@ def insyde_range_hash_mismatch(corpus):
     return bytes(b)
 
 
+LZMA_GUID = 'EE4E5898-3914-4259-9D6E-DC7BD79403CF'
+
+
+def bf_volume_in_unknown_section():
+    """Brute-force mode: volumes in sections of unknown type 30h, one of them inside an LZMA section, and a
+    candidate volume whose FvLength FFFFFFF0h runs far past its section. The normal parse leaves the unknown
+    sections as data; brute force finds the two volumes, the one in decompressed data marked compressed."""
+    def holder(tag):
+        inner = volume([ffs_file('44444444-0000-0000-0000-0000000000%02X' % tag, 0x02,
+                                 raw_section(b'inner volume %d' % tag))], size=0x1000)
+        return section(0x30, b'junk' * 4 + inner)
+    wrapping = section(0x30, b'junk' * 4 + bytes(volume_header(0xFFFFFFF0)) + b'\xa5' * 0x40)
+    return volume([ffs_file('44444444-0000-0000-0000-000000000010', 0x02, holder(1)),
+                   ffs_file('44444444-0000-0000-0000-000000000011', 0x02,
+                            guided(LZMA_GUID, 0x01, b'', lzma_alone(holder(2)))),
+                   ffs_file('44444444-0000-0000-0000-000000000012', 0x02, wrapping)], size=0x3000)
+
+
 def microcode_update(data_size, extended):
     """An Intel microcode update with data_size bytes of data and `extended` extended signature entries"""
     total = 48 + data_size + 20 + 12 * extended
@@ -852,6 +870,7 @@ def builders(corpus):
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0,
         'crafted-leaked-keys.bin': leaked_keys,
         'crafted-raw-file-probes.bin': raw_file_probes,
+        'crafted-bf-volume-in-unknown-section.bin': bf_volume_in_unknown_section,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (

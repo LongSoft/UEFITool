@@ -12,7 +12,7 @@
  Checks the TreeModel of one parsed image with QAbstractItemModelTester, the consistency Qt views rely on.
  The tester rechecks the whole tree on every model signal, which is quadratic while the parser adds items
  one by one, so it walks the finished tree, and the signals sent during parsing get lighter checks here.
- Usage: uefitool_modeltest [-o output.txt] image
+ Usage: uefitool_modeltest [--brute-force] [-o output.txt] image
  */
 
 #include <cstdio>
@@ -41,9 +41,12 @@ static void collectFailures(QtMsgType type, const QMessageLogContext & context, 
 int main(int argc, char* argv[])
 {
     std::string imagePath, outPath;
+    bool bruteForce = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc)
             outPath = argv[++i];
+        else if (!strcmp(argv[i], "--brute-force"))
+            bruteForce = true;
         else if (argv[i][0] != '-' && imagePath.empty())
             imagePath = argv[i];
         else {
@@ -52,7 +55,7 @@ int main(int argc, char* argv[])
         }
     }
     if (imagePath.empty()) {
-        fprintf(stderr, "Usage: uefitool_modeltest [-o output.txt] image\n");
+        fprintf(stderr, "Usage: uefitool_modeltest [--brute-force] [-o output.txt] image\n");
         return 2;
     }
     std::ifstream in(imagePath.c_str(), std::ios::binary);
@@ -100,6 +103,7 @@ int main(int argc, char* argv[])
             rowsBefore = -1;
         });
     FfsParser parser(&model);
+    parser.setBruteForce(bruteForce);
     (void)parser.parse(image);
     if (layoutChanges > 0)
         failures.push_back("layoutAboutToBeChanged() without layoutChanged()");

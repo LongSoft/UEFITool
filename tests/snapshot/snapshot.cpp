@@ -10,7 +10,7 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
- Usage: uefitool_snapshot [--guids guids.csv] [-o output.txt] image
+ Usage: uefitool_snapshot [--brute-force] [--guids guids.csv] [--keys leakedkeys.pem] [-o output.txt] image
  */
 
 #include <cstdio>
@@ -319,9 +319,12 @@ int main(int argc, char* argv[])
 #else
     std::string keysPath;
 #endif
+    bool bruteForce = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc)
             outPath = argv[++i];
+        else if (!strcmp(argv[i], "--brute-force"))
+            bruteForce = true;
         else if (!strcmp(argv[i], "--guids") && i + 1 < argc)
             guidsPath = argv[++i];
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
@@ -335,7 +338,8 @@ int main(int argc, char* argv[])
     }
     if (imagePath.empty()) {
         std::cerr
-            << "Usage: uefitool_snapshot [--guids guids.csv] [--keys leakedkeys.pem] [-o output.txt] image"
+            << "Usage: uefitool_snapshot [--brute-force] [--guids guids.csv] [--keys leakedkeys.pem] "
+               "[-o output.txt] image"
             << std::endl;
         return 2;
     }
@@ -361,6 +365,7 @@ int main(int argc, char* argv[])
 
     TreeModel model;
     FfsParser parser(&model);
+    parser.setBruteForce(bruteForce);
     USTATUS result = parser.parse(UByteArray(bytes.data(), (int32_t)bytes.size()));
 
     std::ostringstream out;

@@ -18,6 +18,7 @@ SET(PROJECT_SOURCES
  ../common/nvram.cpp
  ../common/nvramparser.cpp
  ../common/ffsparser.cpp
+ ../common/ffsbruteforce.cpp
  ../common/parserinvariants.cpp
  ../common/amd_microcode.cpp
  ../common/fitparser.cpp

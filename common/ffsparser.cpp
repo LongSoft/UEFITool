@@ -60,7 +60,9 @@ FfsParser::FfsParser(TreeModel* treeModel)
       pspOutOfRange(0),
       pspInsertAnywhere(false),
       pspDirectoryDepth(0),
-      protectedRegionsBase(0)
+      protectedRegionsBase(0),
+      bruteForce(false),
+      bruteForceFound(0)
 {
     fitParser = new FitParser(treeModel, this);
     nvramParser = new NvramParser(treeModel, this);
@@ -104,10 +106,6 @@ std::vector<std::pair<UString, UByteArray>> FfsParser::getPublicKeys() const
 {
     return fitParser->getPublicKeys();
 }
-
-// Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
-// are about 20 levels deep, so parsing stops well before the stack can run out
-#define FFS_PARSER_MAX_NESTING_LEVEL 64
 
 // Malformed PSP tables can point at one another in loops and long chains, and nest PSP files in one another,
 // while real AMD items are at most 7 levels deep, so directories and AMD items stop at 16 levels
@@ -164,6 +162,9 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     lastVtf = UModelIndex();
     x86SecCoreFound = false;
     dxeCore = UModelIndex();
+    markedProtectedRanges.clear();
+    bruteForceFound = 0;
+    bruteForceGaps.clear();
 
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
@@ -177,6 +178,10 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
             msg(usprintf("%s: not a single Volume Top File is found, the image may be corrupted", __FUNCTION__));
         }
     }
+
+    // The brute-force search goes before the info, so its finds get their offsets and addresses too
+    if (bruteForce && root.isValid())
+        performBruteForcePass(root);
 
     addInfoRecursive(root);
 
@@ -4854,7 +4859,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             }
             if (std::find(ibbSets.begin(), ibbSets.end(), protectedRanges[i].IbbSet) == ibbSets.end())
                 ibbSets.push_back(protectedRanges[i].IbbSet);
-            markProtectedRangeRecursive(index, protectedRanges[i]);
+            markProtectedRange(index, protectedRanges[i]);
         }
     }
 
@@ -4978,7 +4983,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                 model->findByBase(protectedRanges[i].Offset));
                         }
 
-                        markProtectedRangeRecursive(index, protectedRanges[i]);
+                        markProtectedRange(index, protectedRanges[i]);
                     }
                     catch (...) {
                         // Do nothing, this range is likely not found in the image
@@ -5019,7 +5024,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                 model->findByBase(protectedRanges[i].Offset));
                         }
 
-                        markProtectedRangeRecursive(index, protectedRanges[i]);
+                        markProtectedRange(index, protectedRanges[i]);
                     }
                     catch (...) {
                         // Do nothing, this range is likely not found in the image
@@ -5045,7 +5050,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         model->findByBase(protectedRanges[i].Offset));
                 }
 
-                markProtectedRangeRecursive(index, protectedRanges[i]);
+                markProtectedRange(index, protectedRanges[i]);
             }
             catch (...) {
                 // Do nothing, this range is likely not found in the image
@@ -5056,7 +5061,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 protectedRanges[i].Offset -= (UINT32)addressDiff;
                 bool partsOutside = protectedRangeOutsideImage(protectedRanges[i], "AMI v3");
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                markProtectedRangeRecursive(index, protectedRanges[i]);
+                markProtectedRange(index, protectedRanges[i]);
 
                 // Process second range
                 if (i + 1 < (UINT32)protectedRanges.size()
@@ -5064,7 +5069,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     protectedRanges[i + 1].Offset -= (UINT32)addressDiff;
                     partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 1], "AMI v3");
                     protectedParts += openedImage.mid(protectedRanges[i + 1].Offset, protectedRanges[i + 1].Size);
-                    markProtectedRangeRecursive(index, protectedRanges[i + 1]);
+                    markProtectedRange(index, protectedRanges[i + 1]);
 
                     // Process third range
                     if (i + 2 < (UINT32)protectedRanges.size()
@@ -5073,7 +5078,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 2], "AMI v3");
                         protectedParts +=
                             openedImage.mid(protectedRanges[i + 2].Offset, protectedRanges[i + 2].Size);
-                        markProtectedRangeRecursive(index, protectedRanges[i + 2]);
+                        markProtectedRange(index, protectedRanges[i + 2]);
 
                         // Process fourth range
                         if (i + 3 < (UINT32)protectedRanges.size()
@@ -5082,7 +5087,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                             partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 3], "AMI v3");
                             protectedParts +=
                                 openedImage.mid(protectedRanges[i + 3].Offset, protectedRanges[i + 3].Size);
-                            markProtectedRangeRecursive(index, protectedRanges[i + 3]);
+                            markProtectedRange(index, protectedRanges[i + 3]);
                             i += 3; // Skip 3 already processed ranges
                         }
                         else {
@@ -5123,7 +5128,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         model->findByBase(protectedRanges[i].Offset));
                 }
 
-                markProtectedRangeRecursive(index, protectedRanges[i]);
+                markProtectedRange(index, protectedRanges[i]);
             }
             catch (...) {
                 // Do nothing, this range is likely not found in the image
@@ -5177,7 +5182,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         model->findByBase(protectedRanges[i].Offset));
                 }
 
-                markProtectedRangeRecursive(index, protectedRanges[i]);
+                markProtectedRange(index, protectedRanges[i]);
             }
             catch (...) {
                 // Do nothing, this range is likely not found in the image
@@ -5201,7 +5206,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         model->findByBase(protectedRanges[i].Offset));
                 }
 
-                markProtectedRangeRecursive(index, protectedRanges[i]);
+                markProtectedRange(index, protectedRanges[i]);
             }
             catch (...) {
                 // Do nothing, this range is likely not found in the image
@@ -5210,6 +5215,13 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     }
 
     return U_SUCCESS;
+}
+
+// Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
+void FfsParser::markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range)
+{
+    markedProtectedRanges.push_back(range);
+    markProtectedRangeRecursive(index, range);
 }
 
 USTATUS FfsParser::markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range)

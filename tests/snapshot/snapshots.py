@@ -9,6 +9,9 @@ def parse_args():
     p.add_argument('command', choices=('record', 'check'))
     p.add_argument('names', nargs='*', help='only these images')
     p.add_argument('--tool', required=True, help='path to uefitool_snapshot')
+    p.add_argument('--tool-arg', dest='tool_args', action='append', default=[],
+                   help='an option for the tool, put before the image, as in --tool-arg=--brute-force; '
+                        'repeatable')
     p.add_argument('--corpus', default=os.environ.get('UEFITOOL_CORPUS'),
                    help='corpus root with images/ and corpus.json (default: $UEFITOOL_CORPUS)')
     p.add_argument('--golden', default=os.environ.get('UEFITOOL_SNAPSHOTS'),
@@ -46,7 +49,7 @@ def select_images(a):
 def run_tool(a, image, out):
     t = time.time()
     try:
-        p = subprocess.run([a.tool, '-o', out, image], capture_output=True, timeout=a.timeout)
+        p = subprocess.run([a.tool, '-o', out] + a.tool_args + [image], capture_output=True, timeout=a.timeout)
         rc, err = p.returncode, p.stderr.decode('utf-8', 'replace').strip()
     except subprocess.TimeoutExpired:
         rc, err = 'timeout', ''

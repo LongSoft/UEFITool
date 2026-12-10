@@ -169,9 +169,53 @@ class Summary(unittest.TestCase):
                          ('Image / UEFI', 4, 1, 2, 1))
 
     def test_check_pairs_filter_backends(self):
-        self.assertEqual(harness.check_pairs('crafted'), [('crafted', 'nonqt'), ('crafted', 'qt'),
-                                                          ('crafted', 'modeltest-qt')])
+        self.assertEqual(harness.check_pairs('crafted'),
+                         [('crafted', 'nonqt'), ('crafted', 'qt'), ('crafted', 'modeltest-qt'),
+                          ('crafted', 'bruteforce-nonqt'), ('crafted', 'bruteforce-modeltest-qt')])
         self.assertEqual(harness.check_pairs('corpus,crafted', 'qt'), [('corpus', 'qt'), ('crafted', 'qt')])
+
+
+class BruteForceBackends(unittest.TestCase):
+    def test_bruteforce_backends_run_their_tool_with_the_option(self):
+        self.assertTrue(harness.tool_path('bruteforce-treecheck-nonqt').endswith(
+            os.path.join('plain', 'uefitool_treecheck')))
+        self.assertEqual(harness.tool_options('bruteforce-modeltest-qt'), ['--tool-arg=--brute-force'])
+        self.assertEqual(harness.tool_options('nonqt'), [])
+        self.assertTrue(harness.full_snapshots('bruteforce-nonqt'))
+        self.assertFalse(harness.full_snapshots('bruteforce-treecheck-nonqt'))
+
+    def test_check_passes_the_option_to_snapshots_py(self):
+        commands = []
+        real_run = harness.run
+        harness.run = lambda cmd, **kw: commands.append(cmd) or argparse.Namespace(stdout='', stderr='')
+        try:
+            harness.check_one('crafted', 'bruteforce-nonqt', tempfile.mkdtemp(), 1)
+            harness.check_one('crafted', 'nonqt', tempfile.mkdtemp(), 1)
+        finally:
+            harness.run = real_run
+        self.assertIn('--tool-arg=--brute-force', commands[0])
+        self.assertNotIn('--tool-arg=--brute-force', commands[1])
+
+    def test_changes_against_another_backend_compares_with_its_baselines(self):
+        work = os.path.join(tempfile.mkdtemp(), 'corpus-bruteforce-nonqt')
+        gold = os.path.join(CORPUS, 'snapshots', 'nonqt')
+        for d in (gold, os.path.join(work, 'new')):
+            os.makedirs(d, exist_ok=True)
+        try:
+            with gzip.open(os.path.join(gold, 'x.snap.gz'), 'wt') as f:
+                f.write(OLD)
+            with open(os.path.join(work, 'new', 'x.snap'), 'w') as f:
+                f.write(NEW)
+            with open(os.path.join(work, 'results.json'), 'w') as f:
+                json.dump([dict(name='x', status='new')], f)
+            args = argparse.Namespace(workdir=work, expect=[], show=20, against='nonqt')
+            self.assertIn('1 changed, 0 new', run_quietly(harness.cmd_changes, args))
+            args = argparse.Namespace(workdir=work, regex=r'Destination: (\w+)', removed=False, show=10,
+                                      against='nonqt')
+            self.assertIn('1 matches, 1 values', run_quietly(harness.cmd_tally, args))
+        finally:
+            shutil.rmtree(os.path.dirname(work))
+            shutil.rmtree(os.path.join(CORPUS, 'snapshots'))
 
 
 class BuildProblems(unittest.TestCase):

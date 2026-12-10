@@ -124,6 +124,7 @@ SOURCES += uefitool_main.cpp \
  ../common/utility.cpp \
  ../common/ffsbuilder.cpp \
  ../common/ffsparser.cpp \
+ ../common/ffsbruteforce.cpp \
  ../common/parserinvariants.cpp \
  ../common/amd_microcode.cpp \
  ../common/ffsreport.cpp \

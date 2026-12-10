@@ -49,10 +49,15 @@ an unquoted `$LIST` into words, so `for f in $LIST` runs once, over all of it).
   - `nonqt` and `qt`: full trees and messages.
   - `treecheck-nonqt` and `treecheck-qt`: parse status and invariant violations.
   - `modeltest-qt`: QAbstractItemModelTester failures.
+  - `bruteforce-nonqt`, `bruteforce-treecheck-nonqt` and `bruteforce-modeltest-qt`: the same tools with
+    `--brute-force`, the mode that also searches the data no parser explained (`common/ffsbruteforce.cpp`).
 - **Snapshot sets:**
-  - `corpus`: all five backends.
-  - `crafted`: `nonqt`, `qt` and `modeltest-qt`.
-  - `fuzzregress`: the two treecheck backends and `modeltest-qt`.
+  - `corpus`: the five normal backends, `bruteforce-nonqt` and `bruteforce-treecheck-nonqt`.
+  - `crafted`: `nonqt`, `qt`, `modeltest-qt`, `bruteforce-nonqt` and `bruteforce-modeltest-qt`.
+  - `fuzzregress`: the treecheck and modeltest backends of both modes.
+- **Brute-force snapshots against the normal ones:** `changes`, `tally` and `itemdiff` take `--against nonqt`
+  to compare a `bruteforce-nonqt` work dir with the normal baselines, which shows what the search adds. A new
+  backend is recorded whole with `record --all`.
 
 ## The tree contract
 
