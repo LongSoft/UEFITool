@@ -147,8 +147,8 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UINT32 headerSize = model->headerSize(leaf);
     BruteForceRawHit rawHit = { false, 0, 0, 0, 0 };
 
-    BruteForceStarts starts;
-    bruteForceFindStarts(data, starts);
+    BruteForceLeafIndex leafIndex;
+    bruteForceIndexLeaf(data, leafIndex);
     std::vector<std::pair<UModelIndex, bool>> fixedStates;
     for (UModelIndex current = leaf; current.isValid(); current = current.parent())
         fixedStates.push_back(std::make_pair(current, model->fixed(current)));
@@ -157,7 +157,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     UINT32 offset = 0;
     while (offset < dataSize) {
         BruteForceFind find;
-        if (!bruteForceDetectAt(scanner, data, offset, starts, rawHit, find)) {
+        if (!bruteForceDetectAt(scanner, data, offset, leafIndex, rawHit, find)) {
             offset++;
             continue;
         }
@@ -184,6 +184,117 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         model->setFixed(fixedStates[i - 1].first, fixedStates[i - 1].second);
 }
 
+// Running byte sums of data, from which the 8-bit sum of any range of it takes one subtraction
+static void runningSums(const UByteArray & data, std::vector<UINT8> & sums)
+{
+    sums.resize((size_t)data.size() + 1);
+    sums[0] = 0;
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
+    for (int i = 0; i < data.size(); i++)
+        sums[i + 1] = (UINT8)(sums[i] + bytes[i]);
+}
+
+// A file type is a standard or an OEM one, and a state has the header and the data valid, for either erase
+// polarity. These two bytes rule out most offsets of data, before anything else is read
+static bool ffsFileTypeValid(const UINT8 type)
+{
+    return (type >= EFI_FV_FILETYPE_RAW && type <= EFI_FV_FILETYPE_MM_CORE_STANDALONE)
+        || (type >= EFI_FV_FILETYPE_OEM_MIN && type <= EFI_FV_FILETYPE_OEM_MAX)
+        || type == EFI_FV_FILETYPE_PAD;
+}
+
+static bool ffsFileStateValid(const UINT8 state)
+{
+    const UINT8 bits = (state & EFI_FILE_ERASE_POLARITY) ? (UINT8)~state : state;
+    return (bits & ~(EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_MARKED_FOR_UPDATE))
+        == (EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID);
+}
+
+// An FFS file header outside a volume counts when its checksums are valid, its type is a standard or OEM one,
+// its state has the header and data valid for either erase polarity, and the file fits in the data. The data
+// checksum comes from the running sums, as checking each candidate's body would take quadratic time
+static bool ffsFileAt(const UByteArray & data, const std::vector<UINT8> & sums, const UINT32 offset, UINT32 & size,
+                      bool & large, UINT8 & emptyByte)
+{
+    const ByteReader reader(data);
+    EFI_FFS_FILE_HEADER header;
+    if (!reader.read(offset, header))
+        return false;
+    if (!ffsFileTypeValid(header.Type) || !ffsFileStateValid(header.State))
+        return false;
+
+    const bool largeFile = (header.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
+    UINT32 headerSize = sizeof(EFI_FFS_FILE_HEADER);
+    UINT64 fileSize = uint24ToUint32(header.Size);
+    if (largeFile) {
+        EFI_FFS_FILE_HEADER2 header2;
+        if (!reader.read(offset, header2))
+            return false;
+        headerSize = sizeof(EFI_FFS_FILE_HEADER2);
+        fileSize = header2.ExtendedSize;
+    }
+    if (fileSize < headerSize || fileSize > (UINT64)data.size() - offset)
+        return false;
+
+    // The header checksum leaves out both checksums and the state, as the file header parser does
+    const UINT8 headerSum = (UINT8)(sums[offset + headerSize]
+                                    - sums[offset]
+                                    - header.IntegrityCheck.Checksum.Header
+                                    - header.IntegrityCheck.Checksum.File
+                                    - header.State);
+    if ((UINT8)(header.IntegrityCheck.Checksum.Header + headerSum) != 0)
+        return false;
+    const UINT8 bodySum = (UINT8)(sums[offset + (UINT32)fileSize] - sums[offset + headerSize]);
+    if ((header.Attributes & FFS_ATTRIB_CHECKSUM) ? (UINT8)(header.IntegrityCheck.Checksum.File + bodySum) != 0
+                                                  : header.IntegrityCheck.Checksum.File != FFS_FIXED_CHECKSUM2)
+        return false;
+
+    size = (UINT32)fileSize;
+    large = largeFile;
+    emptyByte = (header.State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
+    return true;
+}
+
+// Files in a volume follow each other at 8-byte boundaries, and some capsules pack them at 4-byte ones, so a run
+// goes on at the next of either where a file of the same erase polarity starts. Its facts stand in for those of
+// the volume the files would be in: FFS version 3 when one of them is a large file
+static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, const UINT32 offset,
+                     std::vector<std::pair<UINT32, UINT32>> & files, VOLUME_PARSING_DATA & facts)
+{
+    UINT32 size;
+    bool large;
+    UINT8 emptyByte;
+    if (!ffsFileAt(data, sums, offset, size, large, emptyByte))
+        return false;
+    facts = VOLUME_PARSING_DATA();
+    facts.alignment = 8;
+    facts.ffsVersion = 2;
+    facts.emptyByte = emptyByte;
+    facts.revision = 2;
+    facts.isWeakAligned = TRUE;
+    files.clear();
+    UINT32 at = offset;
+    for (;;) {
+        files.push_back(std::make_pair(at, size));
+        if (large)
+            facts.ffsVersion = 3;
+        const UINT64 end = (UINT64)at + size;
+        const UINT64 next[2] = { (end + 7) & ~(UINT64)7, (end + 3) & ~(UINT64)3 };
+        bool found = false;
+        for (int i = 0; i < 2 && !found; i++) {
+            UINT8 nextEmptyByte;
+            if (next[i] < (UINT64)data.size()
+                && ffsFileAt(data, sums, (UINT32)next[i], size, large, nextEmptyByte)
+                && nextEmptyByte == emptyByte) {
+                at = (UINT32)next[i];
+                found = true;
+            }
+        }
+        if (!found)
+            return true;
+    }
+}
+
 // The offsets of a signature in data, for the structures that start at or near one
 static std::vector<UINT32> signatureOffsets(const UByteArray & data, const UINT32 signature)
 {
@@ -197,18 +308,18 @@ static std::vector<UINT32> signatureOffsets(const UByteArray & data, const UINT3
 // Images and partition tables are rare, so the signatures they start from are searched for once per leaf, not
 // at every byte. An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header
 // length 30h) or when they are zero, as in ME regions; FPT 2.1 headers have none
-void FfsParser::bruteForceFindStarts(const UByteArray & data, BruteForceStarts & starts)
+void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & leafIndex)
 {
     std::vector<UINT32> at = signatureOffsets(data, FLASH_DESCRIPTOR_SIGNATURE);
     for (size_t i = 0; i < at.size(); i++) {
         if (at[i] >= 0x10)
-            starts.intel.insert(at[i] - 0x10);
+            leafIndex.intel.insert(at[i] - 0x10);
     }
     at = signatureOffsets(data, AMD_EMBEDDED_FIRMWARE_SIGNATURE);
     for (size_t i = 0; i < at.size(); i++) {
         for (size_t j = 0; j < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); j++) {
             if (at[i] >= amdEfsOffsets[j])
-                starts.amd.insert(at[i] - amdEfsOffsets[j]);
+                leafIndex.amd.insert(at[i] - amdEfsOffsets[j]);
         }
     }
     at = signatureOffsets(data, FPT_HEADER_SIGNATURE);
@@ -221,27 +332,52 @@ void FfsParser::bruteForceFindStarts(const UByteArray & data, BruteForceStarts &
             && header.HeaderVersion != FPT_HEADER_VERSION_21
             && (header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER)
                 || data.mid(at[i] - ME_ROM_BYPASS_VECTOR_SIZE, ME_ROM_BYPASS_VECTOR_SIZE) == zeros);
-        starts.fpt.insert(bypassVector ? at[i] - ME_ROM_BYPASS_VECTOR_SIZE : at[i]);
+        leafIndex.fpt.insert(bypassVector ? at[i] - ME_ROM_BYPASS_VECTOR_SIZE : at[i]);
     }
     at = signatureOffsets(data, CPD_SIGNATURE);
-    starts.cpd.insert(at.begin(), at.end());
+    leafIndex.cpd.insert(at.begin(), at.end());
+    runningSums(data, leafIndex.sums);
+
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
+    leafIndex.fileHeaders.assign((size_t)data.size(), false);
+    for (UINT64 i = 0; i + sizeof(EFI_FFS_FILE_HEADER) <= (UINT64)data.size(); i++) {
+        leafIndex.fileHeaders[(size_t)i] = ffsFileTypeValid(bytes[i + offsetof(EFI_FFS_FILE_HEADER, Type)])
+            && ffsFileStateValid(bytes[i + offsetof(EFI_FFS_FILE_HEADER, State)]);
+    }
 }
 
 // The detectors are tried at each offset in order, and the first that accepts a candidate starting there wins
 bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                   const BruteForceStarts & starts, BruteForceRawHit & rawHit,
+                                   const BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
                                    BruteForceFind & find)
 {
     // A flash image holds volumes and stores the raw-area scanner would find on their own
-    if (starts.intel.count(offset) > 0 && bruteForceIntelImageAt(data, offset, find))
+    if (leafIndex.intel.count(offset) > 0 && bruteForceIntelImageAt(data, offset, find))
         return true;
-    if (starts.amd.count(offset) > 0 && bruteForceAmdImageAt(data, offset, find))
+    if (leafIndex.amd.count(offset) > 0 && bruteForceAmdImageAt(data, offset, find))
         return true;
-    if (starts.fpt.count(offset) > 0 && bruteForceMeStoreAt(BfFptStore, data, offset, find))
+    if (leafIndex.fpt.count(offset) > 0 && bruteForceMeStoreAt(BfFptStore, data, offset, find))
         return true;
-    if (starts.cpd.count(offset) > 0 && bruteForceMeStoreAt(BfCpdStore, data, offset, find))
+    if (leafIndex.cpd.count(offset) > 0 && bruteForceMeStoreAt(BfCpdStore, data, offset, find))
+        return true;
+    if (bruteForceRawAreaItemAt(scanner, data, offset, rawHit, find))
         return true;
 
+    // Files outside volumes, which no parser looks for, come last, as their headers have no signature
+    std::vector<std::pair<UINT32, UINT32>> files;
+    VOLUME_PARSING_DATA facts;
+    if (!leafIndex.fileHeaders[offset] || !ffsRunAt(data, leafIndex.sums, offset, files, facts))
+        return false;
+    find.detector = BfFfsFiles;
+    find.offset = offset;
+    find.size = files.back().first + files.back().second - offset;
+    find.cutSize = 0;
+    return true;
+}
+
+bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
+                                        BruteForceRawHit & rawHit, BruteForceFind & find)
+{
     // The raw-area scanner reports the next item from where it starts, which stays the next one until the search
     // passes it; a candidate its parser rejects is passed, and the scanner goes on from the byte after it
     const UINT32 dataSize = (UINT32)data.size();
@@ -338,6 +474,9 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
             (void)meParser->parseFptStore(store, localOffset, leaf, storeIndex, checksumValid);
         else
             (void)parseCpdRegion(store, localOffset, leaf, storeIndex);
+    }
+    else if (find.detector == BfFfsFiles) {
+        bruteForceAddFfsRun(leaf, find);
     }
     else if (find.cutSize > 0) {
         bruteForceAddCutVolume(leaf, find);
@@ -523,4 +662,45 @@ bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & dat
     find.size = size;
     find.cutSize = 0;
     return true;
+}
+
+// Files outside a volume take their FFS version, erase polarity and alignment from their run, which the leaf holds
+// while their headers are parsed, and each file afterwards, for the sections in it and the searches below it.
+// The leaf may itself be a file of another run, whose facts it gets back
+void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find)
+{
+    const UByteArray run = model->body(leaf).mid(find.offset, find.size);
+    std::vector<UINT8> sums;
+    runningSums(run, sums);
+    std::vector<std::pair<UINT32, UINT32>> files;
+    VOLUME_PARSING_DATA facts;
+    if (!ffsRunAt(run, sums, 0, files, facts))
+        return;
+
+    const void* leafKey = leaf.internalPointer();
+    const std::map<const void*, VOLUME_PARSING_DATA>::const_iterator previous = bruteForceFileFacts.find(leafKey);
+    const bool leafHadFacts = previous != bruteForceFileFacts.end();
+    const VOLUME_PARSING_DATA leafFacts = leafHadFacts ? previous->second : VOLUME_PARSING_DATA();
+    bruteForceFileFacts[leafKey] = facts;
+    const UINT32 localOffset = model->headerSize(leaf) + find.offset;
+    UINT32 end = 0;
+    for (size_t i = 0; i < files.size(); i++) {
+        const UINT32 start = files[i].first;
+        if (start > end)
+            addPadding(model, localOffset + end, run.mid(end, start - end), leaf);
+        UModelIndex fileIndex;
+        const UByteArray file = run.mid(start, files[i].second);
+        if (parseFileHeader(file, localOffset + start, leaf, fileIndex) == U_SUCCESS) {
+            bruteForceFileFacts[fileIndex.internalPointer()] = facts;
+            (void)parseFileBody(fileIndex);
+        }
+        else {
+            addPadding(model, localOffset + start, file, leaf);
+        }
+        end = start + files[i].second;
+    }
+    if (leafHadFacts)
+        bruteForceFileFacts[leafKey] = leafFacts;
+    else
+        bruteForceFileFacts.erase(leafKey);
 }

@@ -875,6 +875,7 @@ def builders(corpus):
         'crafted-bf-images-in-raw-files.bin': bf_images_in_raw_files,
         'crafted-bf-images-in-unknown-section.bin': bf_images_in_unknown_section,
         'crafted-bf-me-stores.bin': bf_me_stores,
+        'crafted-bf-ffs-files.bin': bf_ffs_files,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -1002,6 +1003,41 @@ def bf_me_stores():
     data = (b'junk' * 4 + bytes(cpd) + b'junk' * 4 + bytes(wrapping) + b'junk' * 4 + fpt(True)
             + b'junk' * 4 + fpt(False)[0x10:])
     return volume([ffs_file('77777777-0000-0000-0000-000000000020', 0x02, section(0x30, data))], size=0x2000)
+
+def minimal_pe32_plus():
+    """A PE32+ image of headers only: a DOS header, the PE signature, an x64 file header and an optional header
+    of an EFI boot service driver."""
+    dos = bytearray(0x40)
+    dos[0:2] = b'MZ'
+    struct.pack_into('<I', dos, 0x3C, 0x40)
+    coff = struct.pack('<HHIIIHH', 0x8664, 0, 0, 0, 0, 0xF0, 0x2022)
+    opt = bytearray(0xF0)
+    struct.pack_into('<HBB', opt, 0, 0x20B, 14, 0)
+    struct.pack_into('<II', opt, 16, 0x1000, 0x1000)                 # entry point and base of code
+    struct.pack_into('<QII', opt, 24, 0x10000000, 0x1000, 0x200)      # image base, alignments
+    struct.pack_into('<II', opt, 56, 0x2000, 0x200)                   # image and headers size
+    struct.pack_into('<H', opt, 68, 0x0B)                             # EFI boot service driver
+    struct.pack_into('<I', opt, 108, 16)
+    return bytes(dos) + b'PE\0\0' + coff + bytes(opt)
+
+
+def bf_ffs_files():
+    """Brute-force mode: non-UEFI data in the free space of a volume holding three FFS files, the second 4 bytes
+    after the end of the first: a DXE driver with a PE32 section, a freeform file with a raw section and a raw
+    file. A file whose size field claims FFFFFFh follows. The three files are found with their sections; the
+    last one doesn't fit and stays data."""
+    driver = ffs_file('77777777-0000-0000-0000-000000000030', 0x07, section(0x10, minimal_pe32_plus()))
+    freeform = ffs_file('77777777-0000-0000-0000-000000000031', 0x02, raw_section(b'freeform file 16'))
+    raw = ffs_file('77777777-0000-0000-0000-000000000032', 0x01, b'raw file body, 28 bytes long')
+    claims = bytearray(ffs_file('77777777-0000-0000-0000-000000000033', 0x01, b'claims 16 MB'))
+    claims[20:23] = b'\xff\xff\xff'
+    claims[16] = 0
+    claims[16] = (-(sum(claims[:24]) - claims[17] - claims[23])) & 0xFF
+    assert len(driver) % 8 == 4 and len(freeform) % 8 == 4
+    data = b'junk' * 2 + driver + freeform + raw + b'junk' * 2 + bytes(claims)
+    first = volume([ffs_file('77777777-0000-0000-0000-000000000010', 0x02, raw_section(b'before the data'))],
+                   size=0x2000)
+    return first[:0x100] + data + first[0x100 + len(data):]
 
 def main():
     if sys.argv[1:2] == ['--worst-case']:
