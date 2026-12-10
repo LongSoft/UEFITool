@@ -877,6 +877,7 @@ def builders(corpus):
         'crafted-bf-me-stores.bin': bf_me_stores,
         'crafted-bf-ffs-files.bin': bf_ffs_files,
         'crafted-bf-nvar-store.bin': bf_nvar_store,
+        'crafted-bf-acpi-tables.bin': bf_acpi_tables,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -1055,6 +1056,26 @@ def bf_nvar_store():
     past_end = b'NVAR' + struct.pack('<H', 0x400) + b'\xff\xff\xff' + bytes([0x87]) + guid + b'Big\0'
     data = b'junk' * 3 + first + link + third + data_only + b'junk' * 3 + past_end
     return volume([ffs_file('77777777-0000-0000-0000-000000000040', 0x02, section(0x30, data))], size=0x1000)
+
+def acpi_table(signature, table_id, aml, valid=True, length=None, revision=2):
+    """An ACPI table with an AML body, whose checksum is valid or one off, and a Length that may differ from
+    its size."""
+    table = bytearray(signature + struct.pack('<IBB', length or 36 + len(aml), revision, 0) + b'OEMID ' + table_id
+                      + struct.pack('<I4sI', 1, b'INTL', 0x20200925) + aml)
+    table[9] = (-sum(table) + (0 if valid else 1)) & 0xFF
+    return bytes(table)
+
+
+def bf_acpi_tables():
+    """Brute-force mode: a section of unknown type 30h holding junk, an SSDT, junk and a DSDT with valid
+    checksums, then an SSDT with an invalid checksum, one with Length FFFFFFFFh and one of revision 0, as string
+    lists in code make them. The first two are found as ACPI tables; the others stay data."""
+    aml = b'\x10\x0a' * 8
+    data = (b'junk' * 3 + acpi_table(b'SSDT', b'BFSSDT01', aml) + b'junk' * 2 + acpi_table(b'DSDT', b'BFDSDT01', aml)
+            + acpi_table(b'SSDT', b'BADCKSUM', aml, valid=False)
+            + acpi_table(b'SSDT', b'BIGTABLE', aml, length=0xFFFFFFFF)
+            + acpi_table(b'UPTE', b'LUME_FUL', aml, revision=0) + b'junk' * 3)
+    return volume([ffs_file('77777777-0000-0000-0000-000000000050', 0x02, section(0x30, data))], size=0x1000)
 
 def main():
     if sys.argv[1:2] == ['--worst-case']:

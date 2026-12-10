@@ -35,4 +35,17 @@ typedef struct EFI_ACPI_DESCRIPTION_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
+// Any four capital letters, digits or '!' make a signature, not a list of known ones, because many tables in use
+// are OEM tables the spec only reserves a name for. Other structures that start with a 4CC and their length, such
+// as "$BDR", stay raw data. Inline, as brute-force searches check it at every offset
+inline bool acpiSignatureValid(const CHAR8* signature)
+{
+    for (int i = 0; i < 4; i++) {
+        const CHAR8 c = signature[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!'))
+            return false;
+    }
+    return true;
+}
+
 #endif // ACPI_H
