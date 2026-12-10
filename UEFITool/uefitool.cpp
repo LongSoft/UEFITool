@@ -203,6 +203,31 @@ UEFITool::UEFITool(QWidget* parent)
         connect(dock, SIGNAL(visibilityChanged(bool)), this, SLOT(onDockStateChange()));
     }
     connect(&dockTimer, SIGNAL(timeout()), this, SLOT(checkAndUpdateDocks()));
+    // The message lists and tables stay for the life of the window, so they are connected here once; init()
+    // runs for every image opened and connects only the selection model of the new tree model
+    connect(ui->parserMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
+            SLOT(scrollTreeView(QListWidgetItem*)));
+    connect(ui->parserMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
+            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->finderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
+            SLOT(scrollTreeView(QListWidgetItem*)));
+    connect(ui->finderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
+            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->builderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
+            SLOT(scrollTreeView(QListWidgetItem*)));
+    connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
+            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->fitTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
+            SLOT(scrollTreeView(QTableWidgetItem*)));
+    // The brute-force table is there to find items, so a click or a move to another row selects the item
+    connect(ui->bruteForceTableWidget, SIGNAL(itemClicked(QTableWidgetItem*)), this,
+            SLOT(scrollTreeView(QTableWidgetItem*)));
+    connect(ui->bruteForceTableWidget, SIGNAL(currentItemChanged(QTableWidgetItem*, QTableWidgetItem*)), this,
+            SLOT(scrollTreeView(QTableWidgetItem*)));
+#if QT_VERSION_MAJOR >= 6 && QT_VERSION_MINOR >= 5
+    connect(QGuiApplication::styleHints(), SIGNAL(colorSchemeChanged(Qt::ColorScheme)), this,
+            SLOT(updateUiForNewColorScheme(Qt::ColorScheme)));
+#endif
     connect(QCoreApplication::instance(), SIGNAL(aboutToQuit()), this, SLOT(writeSettings()));
 
     // Enable Drag-and-Drop actions
@@ -314,25 +339,6 @@ void UEFITool::init()
     connect(ui->structureTreeView->selectionModel(),
             SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)), this,
             SLOT(populateUi(const QItemSelection &)));
-    connect(ui->parserMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
-            SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->parserMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
-            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->finderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
-            SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->finderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
-            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->builderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
-            SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
-            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->fitTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
-            SLOT(scrollTreeView(QTableWidgetItem*)));
-    // The brute-force table is there to find items, so a click or a move to another row selects the item
-    connect(ui->bruteForceTableWidget, SIGNAL(itemClicked(QTableWidgetItem*)), this,
-            SLOT(scrollTreeView(QTableWidgetItem*)));
-    connect(ui->bruteForceTableWidget, SIGNAL(currentItemChanged(QTableWidgetItem*, QTableWidgetItem*)), this,
-            SLOT(scrollTreeView(QTableWidgetItem*)));
 
     // Allow enter/return pressing to scroll tree view
     ui->parserMessagesListWidget->installEventFilter(this);
@@ -362,8 +368,6 @@ void UEFITool::init()
     // It also supposed to work in all OSes, but still requires changing the default style on Windows from Vista to Fusion
     auto styleHints = QGuiApplication::styleHints();
     model->setMarkingDarkMode(styleHints->colorScheme() == Qt::ColorScheme::Dark);
-    connect(styleHints, SIGNAL(colorSchemeChanged(Qt::ColorScheme)), this,
-            SLOT(updateUiForNewColorScheme(Qt::ColorScheme)));
 
 #if defined Q_OS_WIN
     QApplication::setStyle(QStyleFactory::create("Fusion"));
