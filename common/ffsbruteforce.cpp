@@ -933,7 +933,8 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
 
 // A run of NVAR entries goes on while each one has the signature, a size past its header that fits, and a link,
 // if any, that stays inside the data. The run parses in a scratch tree as it will in the leaf, and a lone entry
-// counts only with a name and data, as code that looks for entries holds their signature too
+// counts only with a name and data, as code that looks for entries holds their signature too. A store holds at
+// least one entry with the valid bit, so a run with none, such as data that repeats the header, is no store
 bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset,
                                       BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
@@ -943,6 +944,7 @@ bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offs
     const ByteReader reader(data);
     UINT32 end = offset;
     UINT32 entries = 0;
+    bool anyValid = false;
     NVAR_ENTRY_HEADER header;
     while (reader.read(end, header)
            && header.Signature == NVRAM_NVAR_ENTRY_SIGNATURE
@@ -951,8 +953,10 @@ bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offs
            && (header.Next == 0xFFFFFF || (UINT64)end + header.Next < (UINT64)data.size())) {
         end += header.Size;
         entries++;
+        anyValid = anyValid || (header.Attributes & NVRAM_NVAR_ENTRY_VALID) != 0;
     }
-    if (entries == 0 || !bruteForceSpend(leafIndex, BfNvarStore, offset, end - offset))
+    // The walk is charged whether the run counts or not, as each entry of a run that doesn't starts another walk
+    if (entries == 0 || !bruteForceSpend(leafIndex, BfNvarStore, offset, end - offset) || !anyValid)
         return false;
 
     TreeModel scratchModel;
