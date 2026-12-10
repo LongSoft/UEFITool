@@ -145,6 +145,10 @@ public:
     void setBruteForce(const bool enabled) { bruteForce = enabled; }
     bool getBruteForce() const { return bruteForce; }
 
+    // The items the brute-force search found, in the order it found them. Items inside a find are not listed
+    // apart, as they open from it
+    std::vector<UModelIndex> getBruteForceFinds() const { return bruteForceFinds; }
+
     // Progress of parse(), phase by phase. The callback returns whether to go on, and false stops only the
     // brute-force search, as the tree is whole only once the other phases finish
     enum ParsePhase { ParsePhaseFirstPass = 0, ParsePhaseSecondPass, ParsePhaseBruteForce, ParsePhaseTreeCheck };
@@ -212,6 +216,7 @@ private:
     // Brute-force mode, and the search state parse() resets
     bool bruteForce;
     UINT32 bruteForceFound;
+    std::vector<UModelIndex> bruteForceFinds;
     ParseProgressCallback progressCallback;
     void* progressContext;
     UINT8 progressPhase;
@@ -441,6 +446,7 @@ private:
                            std::vector<UModelIndex> & found);
     void bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find);
     void bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find);
+    void bruteForceRecordFind(const UModelIndex & index);
     USTATUS tryImageParsersFirst(const UModelIndex & index);
     USTATUS parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,
                              const UModelIndex & parent, UModelIndex & imageIndex);

@@ -227,9 +227,9 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
     return "unknown " + part(data);
 }
 
-static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIndex & index)
+// The first line of an item, which the brute-force section repeats for each find
+static void itemHead(std::ostream & out, const TreeModel & model, const UModelIndex & index)
 {
-    const TreeItem* item = static_cast<const TreeItem*>(index.internalPointer());
     const UINT8 type = model.type(index);
     const UINT8 subtype = model.subtype(index);
 
@@ -245,6 +245,12 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
     if (!model.text(index).isEmpty())
         out << " | " << esc(str(model.text(index)));
     out << '\n';
+}
+
+static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIndex & index)
+{
+    const TreeItem* item = static_cast<const TreeItem*>(index.internalPointer());
+    itemHead(out, model, index);
 
     // Base is only valid for items physically present in the image, not for children of compressed ones
     const UModelIndex parent = index.parent();
@@ -291,6 +297,13 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
     std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++)
         out << '[' << path(messages[i].second) << "] " << esc(str(messages[i].first)) << '\n';
+
+    if (parser.getBruteForce()) {
+        out << "## brute force\n";
+        std::vector<UModelIndex> finds = parser.getBruteForceFinds();
+        for (size_t i = 0; i < finds.size(); i++)
+            itemHead(out, model, finds[i]);
+    }
 
     out << "## fit\n";
     std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
