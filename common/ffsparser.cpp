@@ -664,6 +664,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // BIOS region
+    bool biosRegionEmpty = false;
     if (regionSection.BiosLimit && regionSection.BiosLimit >= regionSection.BiosBase) {
         REGION_INFO bios;
         bios.type = Subtypes::BiosRegion;
@@ -694,6 +695,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         if ((UINT32)intelImage.size() > bios.offset) {
             bios.data = intelImage.mid(bios.offset, bios.length);
             regions.push_back(bios);
+        }
+        else {
+            biosRegionEmpty = true;
         }
     }
     else {
@@ -860,6 +864,12 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Add Intel image tree item
     index = model->addItem(localOffset, Types::Image, Subtypes::IntelImage, name, UString(), info, UByteArray(),
                            intelImage, UByteArray(), Fixed, parent);
+    // Only the Gigabyte layout can leave the BIOS region no bytes, when the ME region ends at the end of the image
+    if (biosRegionEmpty)
+        msg(usprintf("%s: BIOS region is empty, as the Gigabyte-specific descriptor puts it after the ME region, "
+                     "which ends at the end of the image",
+                     __FUNCTION__),
+            index);
 
     // Descriptor
     // Get descriptor info
