@@ -160,13 +160,17 @@ void NvramParser::parsePhoenixFlashMapVariable(const UModelIndex & index)
     }
 }
 
-USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
+USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe, const UINT32 areaOffset,
+                                    const UINT32 areaSize)
 {
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    UByteArray nvar = model->body(index);
+    // A part of the body is parsed as a store of its own, with its entries at their offsets from the start of
+    // the item. The GUID store that ends a whole store is out of its reach
+    const bool area = areaSize != UINT32_MAX;
+    UByteArray nvar = area ? model->body(index).mid(areaOffset, areaSize) : model->body(index);
     const ByteReader reader(nvar);
 
     // Nothing to parse in an empty store
@@ -176,14 +180,15 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
     // Obtain required fields from parsing data
     UINT8 emptyByte = 0xFF;
     VOLUME_PARSING_DATA pdata;
-    if (model->parsingData(index, pdata)) {
+    if (area ? ffsParser->volumeFacts(index, pdata) : model->parsingData(index, pdata)) {
         emptyByte = pdata.emptyByte;
     }
 
     // End of the last entry added to the tree, Kaitai instances are lazy and can fail after that
     UINT32 parsedSize = 0;
+    const UINT32 localOffset = model->headerSize(index) + areaOffset;
+    const int firstRow = model->rowCount(index);
     try {
-        const UINT32 localOffset = model->headerSize(index);
         umemstream is(nvar.constData(), nvar.size());
         kaitai::kstream ks(&is);
         ami_nvar_t parsed(&ks);
@@ -285,7 +290,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
 
                         if ((UINT32)previousEntry->next() + (UINT32)previousEntry->offset()
                             == (UINT32)entry->offset()) { // Previous link is present and valid
-                            prevEntryIndex = index.model()->index(i, 0, index);
+                            prevEntryIndex = model->index(firstRow + (int)i, 0, index);
                             // Make sure that we are linking to a valid entry
                             NVAR_ENTRY_PARSING_DATA pd;
                             if (!model->parsingData(prevEntryIndex, pd) || !pd.isValid) {
@@ -338,7 +343,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
                 // The list begins at the end of the store and goes backwards
                 const UINT64 guidOffset = (UINT64)sizeof(EFI_GUID) * (entry_body->guid_index() + 1);
                 EFI_GUID g;
-                if (guidOffset > reader.size() || !reader.read(reader.size() - guidOffset, g))
+                if (area || guidOffset > reader.size() || !reader.read(reader.size() - guidOffset, g))
                     goto processing_done;
                 name = guidToUString(g);
                 guid = guidToUString(g, false);
@@ -449,7 +454,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe)
         // Entries added before the failure stay, the rest of the store becomes padding
         if (parsedSize > 0 && parsedSize < (UINT32)nvar.size()) {
             UByteArray padding = nvar.mid(parsedSize);
-            addPadding(model, model->headerSize(index) + parsedSize, padding, index);
+            addPadding(model, localOffset + parsedSize, padding, index);
         }
         return U_INVALID_STORE;
     }
