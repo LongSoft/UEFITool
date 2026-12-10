@@ -25,7 +25,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsdumper.h"
 #include "uefidump.h"
 
-enum ReadType { READ_INPUT, READ_OUTPUT, READ_MODE, READ_SECTION };
+enum ReadType { READ_INPUT, READ_OUTPUT, READ_MODE, READ_SECTION, READ_PATTERN };
 
 // clang-format off
 void print_usage()
@@ -42,8 +42,9 @@ void print_usage()
         << "         in every mode, and the report lists the items it found." << std::endl
         << "         Dumping the tree also saves its Boot Guard public keys into the .dump folder as PEM files."
         << std::endl
-        << "       UEFIExtract imagefile ITEM_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ] -"
+        << "       UEFIExtract imagefile ITEM_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ]"
         << std::endl
+        << "                             [ -p PATTERN_1 ... ] -" << std::endl
         << "         Dump only the given items, without report or GUID database. A GUID selects the FFS files"
         << std::endl
         << "         with it, any other text the items with that name or text, such as ME partitions." << std::endl
@@ -52,6 +53,9 @@ void print_usage()
         << "         Modes other than all and info skip items with children, except sections of the given type,"
         << std::endl
         << "         and in unc_data mode items with uncompressed data, which always have children." << std::endl
+        << "         Pattern is hex digits, . for any digit: an item is dumped only when it holds the pattern"
+        << std::endl
+        << "         in its header or body, or in anything inside it, decompressed data included." << std::endl
         << "         Return value is 0 if every item was dumped, else the error code of the last one that failed."
         << std::endl;
 }
@@ -199,6 +203,8 @@ int main(int argc, char* argv[])
         std::vector<UString> inputs, outputs;
         std::vector<FfsDumper::DumpMode> modes;
         std::vector<UINT8> sectionTypes;
+        std::vector<UString> patternTexts;
+        std::vector<std::vector<UINT8>> patterns, patternMasks;
         ReadType readType = READ_INPUT;
         for (int i = 2; i < argc; i++) {
             const char* arg = argv[i];
@@ -216,6 +222,10 @@ int main(int argc, char* argv[])
             }
             else if (!std::strcmp(arg, "-t")) {
                 readType = READ_SECTION;
+                continue;
+            }
+            else if (!std::strcmp(arg, "-p")) {
+                readType = READ_PATTERN;
                 continue;
             }
 
@@ -248,22 +258,37 @@ int main(int argc, char* argv[])
                     return fail(U_INVALID_PARAMETER, usprintf("invalid section type \"%s\"", arg));
                 sectionTypes.push_back(sectionType);
             }
+            else if (readType == READ_PATTERN) {
+                std::vector<UINT8> pattern, patternMask;
+                if (!makePattern(arg, pattern, patternMask))
+                    return fail(U_INVALID_PARAMETER, usprintf("invalid pattern \"%s\"", arg));
+                patternTexts.push_back(arg);
+                patterns.push_back(pattern);
+                patternMasks.push_back(patternMask);
+            }
         }
         if (inputs.empty()
             || (!outputs.empty() && inputs.size() != outputs.size())
             || (!modes.empty() && inputs.size() != modes.size())
-            || (!sectionTypes.empty() && inputs.size() != sectionTypes.size()))
-            return fail(U_INVALID_PARAMETER, UString("give an item for every -o, -m and -t value"));
+            || (!sectionTypes.empty() && inputs.size() != sectionTypes.size())
+            || (!patterns.empty() && inputs.size() != patterns.size()))
+            return fail(U_INVALID_PARAMETER, UString("give an item for every -o, -m, -t and -p value"));
 
         USTATUS lastError = U_SUCCESS;
         for (size_t i = 0; i < inputs.size(); i++) {
             UString outPath = outputs.empty() ? path + UString(".dump") : outputs[i];
             FfsDumper::DumpMode mode = modes.empty() ? FfsDumper::DUMP_ALL : modes[i];
             UINT8 type = sectionTypes.empty() ? FfsDumper::IgnoreSectionType : sectionTypes[i];
-            result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i]);
+            if (patterns.empty())
+                result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i]);
+            else
+                result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i], patterns[i],
+                                        patternMasks[i]);
             if (result) {
+                const UString item =
+                    patterns.empty() ? inputs[i] : inputs[i] + UString(" with pattern ") + patternTexts[i];
                 fail(result,
-                     usprintf("item %s: %s", inputs[i].toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
+                     usprintf("item %s: %s", item.toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
                 lastError = result;
             }
         }
