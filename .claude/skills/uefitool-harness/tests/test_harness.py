@@ -287,5 +287,23 @@ class BuildProblems(unittest.TestCase):
                                     'ld: warning: ignoring duplicate libraries'])
 
 
+class Suites(unittest.TestCase):
+    def test_ctest_builds_what_it_runs_unless_told_not_to(self):
+        calls = []
+        saved = harness.cmd_build, harness.run, harness.missing_baselines
+        harness.cmd_build = lambda a: calls.append(('build', a.only))
+        harness.run = lambda cmd, **kw: calls.append(('run', cmd[3])) or argparse.Namespace(stdout='', stderr='')
+        harness.missing_baselines = lambda: []
+        try:
+            run_quietly(harness.cmd_ctest, argparse.Namespace(only='plain,qt', no_build=False))
+            self.assertEqual(calls[0], ('build', 'plain,qt'))
+            self.assertEqual(len(calls), 3)
+            del calls[:]
+            run_quietly(harness.cmd_ctest, argparse.Namespace(only='plain', no_build=True))
+            self.assertEqual([c[0] for c in calls], ['run'])
+        finally:
+            harness.cmd_build, harness.run, harness.missing_baselines = saved
+
+
 if __name__ == '__main__':
     unittest.main()

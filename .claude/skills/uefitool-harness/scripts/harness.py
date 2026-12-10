@@ -789,6 +789,9 @@ def missing_baselines():
 
 
 def cmd_ctest(a):
+    # A suite runs what is built, so a test fixed since the last build would still fail in the builds not rebuilt
+    if not a.no_build:
+        cmd_build(argparse.Namespace(only=a.only, jobs=os.cpu_count() or 4, clean=False))
     for set_name, backend, names in missing_baselines():
         print('no %s baseline in %s: %s\n  record: harness.py record --set %s --backends %s %s'
               % (backend, set_name, ', '.join(names), set_name, backend, ' '.join(names)))
@@ -796,6 +799,45 @@ def cmd_ctest(a):
         r = run(['ctest', '--test-dir', os.path.join(BUILDS, kind), '-j', '3', '--timeout', '3600'])
         lines = [l for l in r.stdout.splitlines() if 'tests passed' in l or 'Failed' in l or '***' in l]
         print('%-6s %s' % (kind, ' | '.join(lines) or r.stdout[-300:]))
+
+
+def cmd_unit(a):
+    """Builds the unit test binary of each build and runs it: seconds, where the suites take many minutes, so a
+    new test is run right after it is written"""
+    good = True
+    for kind in a.only.split(','):
+        bdir = os.path.join(BUILDS, kind)
+        r = run(['cmake', '--build', bdir, '--target', 'uefitool_unit_tests', '-j', str(os.cpu_count() or 4)])
+        if r.returncode:
+            print('%-6s build FAILED\n%s' % (kind, (r.stdout + r.stderr)[-2000:]))
+            good = False
+            continue
+        r = run([os.path.join(bdir, 'uefitool_unit_tests')] + a.args)
+        summary = [l for l in r.stdout.splitlines() if l.startswith('[doctest] test cases') or 'ERROR' in l]
+        print('%-6s %s' % (kind, ' | '.join(summary[:6]) or r.stdout[-300:]))
+        if r.returncode:
+            print(r.stdout[-3000:])
+            good = False
+    if not good:
+        sys.exit(1)
+
+
+def gui_binary():
+    app = os.path.join(BUILDS, 'root', 'UEFITool', 'UEFITool.app', 'Contents', 'MacOS', 'UEFITool')
+    return app if os.path.exists(app) else os.path.join(BUILDS, 'root', 'UEFITool', 'UEFITool')
+
+
+def cmd_gui(a):
+    """Starts the root build's GUI on an image, detached, with its output in a log. In the agent sandbox the GUI
+    gets no window server and `open` is refused, so this runs with the sandbox off"""
+    binary = gui_binary()
+    if not os.path.exists(binary):
+        sys.exit('no %s, run harness.py build --only root first' % binary)
+    log = a.log or os.path.join(BUILDS, 'gui.log')
+    with open(log, 'w') as f:
+        p = subprocess.Popen([binary] + [os.path.abspath(i) for i in a.images], stdout=f, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+    print('UEFITool started, process %d, log %s' % (p.pid, log))
 
 
 def cmd_hunks(a):
@@ -1266,6 +1308,10 @@ def main():
     s.add_argument('--all', action='store_true', help='every image of the set, for a new backend')
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
     s = sub.add_parser('ctest'); s.add_argument('--only', default='plain,qt,san')
+    s.add_argument('--no-build', action='store_true', help='run the suites as built, without building first')
+    s = sub.add_parser('unit'); s.add_argument('--only', default='plain')
+    s.add_argument('args', nargs='*', help='doctest options, such as -tc="name*"')
+    s = sub.add_parser('gui'); s.add_argument('images', nargs='*'); s.add_argument('--log')
     s = sub.add_parser('hunks'); s.add_argument('file')
     s = sub.add_parser('stage'); s.add_argument('file'); s.add_argument('numbers', nargs='*', type=int)
     s.add_argument('--func'); s.add_argument('--text'); s.add_argument('--not-text')
