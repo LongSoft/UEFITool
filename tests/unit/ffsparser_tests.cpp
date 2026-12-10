@@ -248,6 +248,26 @@ TEST_CASE("Stopping in the brute-force phase keeps a valid tree")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("Stopping in the middle of a leaf keeps the finds before it and a valid tree")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    // A leaf reports progress every 10000h bytes searched, so the first report, which stops the search, comes
+    // after the first volume and before the second, which a search that went on would find too
+    const std::string data = std::string(16, 'j') + inner + std::string(0x10000, 'j') + inner;
+    const UByteArray image = toBytes(
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, data)))));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    ProgressLog log = { std::vector<ProgressCall>(), true };
+    parser.setProgressCallback(recordProgress, &log);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Volume) == 2);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A parse without a callback is the same as one with it")
 {
     const std::string inner = ffsVolume(std::vector<std::string>(
