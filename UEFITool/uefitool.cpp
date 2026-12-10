@@ -1293,12 +1293,12 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
         root, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
 
     // After a brute-force search its tab is in front, over the FIT and security ones filled after it, the tree
-    // shows the first item it found, and the status bar how many it found
+    // shows the first item it found, and the status bar how many items it found, as its last message does
     if (ffsParser->getBruteForce()) {
         ui->bruteForceDock->raise();
-        const int found = ui->bruteForceTableWidget->rowCount();
-        if (found > 0)
+        if (ui->bruteForceTableWidget->rowCount() > 0)
             ui->bruteForceTableWidget->setCurrentCell(0, 0);
+        const UINT32 found = ffsParser->getBruteForceItemCount();
         ui->statusBar->showMessage(found == 0 ? tr("Brute-force search found nothing new")
                                               : tr("Brute-force search found %1 new items").arg(found));
     }
