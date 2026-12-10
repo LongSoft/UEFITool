@@ -69,7 +69,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   harness's `format` command), and leave older lines as they are.
 - **Issue numbers:** don't put them in code.
 - **Image parsers:** Intel and AMD image parsers run on whole images and capsule bodies, never on the contents
-  of FFS files or sections. Treat both vendors alike.
+  of FFS files or sections. Treat both vendors alike. The brute-force mode is the exception: there, raw file
+  and section bodies are tried as Intel and AMD images first.
 
 ## Workflow
 

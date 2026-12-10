@@ -872,6 +872,7 @@ def builders(corpus):
         'crafted-raw-file-probes.bin': raw_file_probes,
         'crafted-bf-volume-in-unknown-section.bin': bf_volume_in_unknown_section,
         'crafted-bf-cut-volume.bin': bf_cut_volume,
+        'crafted-bf-images-in-raw-files.bin': bf_images_in_raw_files,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -907,6 +908,31 @@ def bf_cut_volume():
                for v in (in_free_space, in_second_file, bytes(bad_map[:0x800]), header_copy)]
     return volume([ffs_file('55555555-0000-0000-0000-0000000000%02X' % (0x10 + k), 0x02, h)
                    for k, h in enumerate(holders)], size=0x3000)
+
+
+def bf_images_in_raw_files():
+    """Brute-force mode: raw files holding an Intel image (a descriptor and a BIOS region with a volume), an AMD
+    ROM of 30000h bytes whose embedded firmware structure at 20000h follows 00 00 80 FE instead of empty bytes,
+    and a descriptor whose region base equals its component base. Image parsers never ran inside files, so the
+    first two stayed raw data; the third must stay so."""
+    bios = volume([ffs_file('66666666-0000-0000-0000-000000000001', 0x02, raw_section(b'in the BIOS region'))],
+                  size=0x1000)
+    intel = descriptor({1: (1, 1)}) + bios
+    broken = bytearray(intel)
+    struct.pack_into('<I', broken, 0x14, 0x00030003)
+    rom_base, efs, psp, psp_file = 0xFFFC0000, 0x20000, 0x21000, 0x22000
+    amd = bytearray(b'\xff' * 0x30000)
+    amd[efs - 4:efs] = b'\x00\x00\x80\xfe'
+    struct.pack_into('<4I', amd, efs, 0x55AA55AA, 0, 0, 0)
+    struct.pack_into('<I', amd, efs + 0x10, rom_base + psp)
+    table = bytearray(b'$PSP' + struct.pack('<III', 0, 1, 0) + struct.pack('<BBHIQ', 0x00, 0, 0, 0x40,
+                                                                         rom_base + psp_file))
+    struct.pack_into('<I', table, 4, fletcher32(bytes(table[8:])))
+    amd[psp:psp + len(table)] = table
+    amd[psp_file:psp_file + 0x40] = b'PSPKEY' * 10 + b'\0' * 4
+    files = [ffs_file('66666666-0000-0000-0000-0000000000%02X' % (0x10 + k), 0x01, bytes(body))
+             for k, body in enumerate((intel, amd, broken))]
+    return volume(files, size=0x40000)
 
 
 def main():

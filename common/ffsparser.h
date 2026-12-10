@@ -325,7 +325,7 @@ private:
     USTATUS pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset, const UModelIndex & parent,
                                 UModelIndex & index, const bool probe = false);
     USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
-                          UModelIndex & index);
+                          UModelIndex & index, const bool wholeBody = false);
     bool isAmdContainer(const UModelIndex & index) const;
     USTATUS parseAmdRawAreas(const UModelIndex & index, const bool recursive = true);
     void parseAmdGaps(const UModelIndex & index, const bool rawArea, const bool recursive);
@@ -366,6 +366,7 @@ private:
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);
     void bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find);
+    USTATUS tryImageParsersFirst(const UModelIndex & index);
 
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);

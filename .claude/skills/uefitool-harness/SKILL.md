@@ -317,7 +317,8 @@ meaningless.
 - **Getters:** Kaitai getters return byte fields by value. Copy a field into a local once; never call the
   getter inside a per-byte loop.
 - **Image parsers:** Intel and AMD image parsers run on whole images and capsule bodies only, never on FFS
-  file or section contents. Keep both vendors alike.
+  file or section contents. Keep both vendors alike. The brute-force mode is the exception: there, raw file
+  and section bodies are tried as Intel and AMD images first.
 - **A new item type** needs, besides `types.h` and `types.cpp`:
   - the checks that group types (such as `isAmdContainer`);
   - `uniqueItemName` in `common/utility.cpp`, which names extracted files (entry types add their text);

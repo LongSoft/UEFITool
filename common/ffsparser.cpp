@@ -3028,6 +3028,8 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             return U_SUCCESS;
         }
 
+        if (bruteForce && tryImageParsersFirst(index) == U_SUCCESS)
+            return U_SUCCESS;
         if (parseSections(model->body(index), index, true) != U_SUCCESS) {
             // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
             // NVAR stores and ACPI tables into raw files without a section around them
@@ -4317,6 +4319,9 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     else if (parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI) { // AMI vendor hash file
         // Parse AMI vendor hash file
         return parseVendorHashFile(parentFileGuid, index);
+    }
+    else if (bruteForce && tryImageParsersFirst(index) == U_SUCCESS) {
+        return U_SUCCESS;
     }
     else if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
         // Rename parent file
@@ -8751,8 +8756,11 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
 }
 
 
+// A whole body, a raw file or section that brute-force mode tries as an image, starts where its ROM does, so an
+// embedded firmware structure is also taken at each offset from its start, whatever the bytes before it are, and
+// the volume around such a body is not reason to give up on the ROM
 USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
-                                 UModelIndex & index)
+                                 UModelIndex & index, const bool wholeBody)
 {
     // An embedded firmware structure follows four empty bytes, at one of the offsets the PSP looks for it at
     // from the start of its ROM. A ROM is at most 32 MB, one starting at a 16 MB page of another is another bank.
@@ -8774,6 +8782,16 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
         (void)reader.read((UINT32)found - sizeof(UINT32), before);
         if (before == 0 || before == 0xFFFFFFFF)
             structures.push_back((UINT32)found);
+    }
+    if (wholeBody) {
+        for (size_t i = 0; i < sizeof(efsOffsets) / sizeof(efsOffsets[0]); i++) {
+            UINT32 value = 0;
+            if (reader.read(efsOffsets[i], value)
+                && value == efsSignature
+                && std::find(structures.begin(), structures.end(), efsOffsets[i]) == structures.end())
+                structures.push_back(efsOffsets[i]);
+        }
+        std::sort(structures.begin(), structures.end());
     }
     std::stable_sort(structures.begin(), structures.end(), [](UINT32 a, UINT32 b) {
         return (a % pageSize != earlyEfsOffset) && (b % pageSize == earlyEfsOffset);
@@ -8842,7 +8860,7 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     // A ROM that starts inside a volume, with its structure in it too, is the contents of a file of the volume,
     // and the image is parsed as UEFI image to show the volume
     bool wrapped = false;
-    if (roms.back().start > 0) {
+    if (roms.back().start > 0 && !wholeBody) {
         findAmdVolumes(amdImage, parent);
         for (size_t i = 0; i < roms.size(); i++) {
             for (size_t v = 0; v < amdVolumeRanges.size(); v++) {
