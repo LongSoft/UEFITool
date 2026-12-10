@@ -185,8 +185,11 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
 }
 
 USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
-                                 UString & meVersion)
+                                 UString & meVersion, const UINT32 localOffset, bool* checksumValid)
 {
+    if (checksumValid)
+        *checksumValid = false;
+
     // The partition table header starts the region or follows the ROM bypass vector
     const ByteReader reader(region);
     UINT32 signature = 0;
@@ -239,6 +242,8 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
         info += (calculated == ptHeader21.HeaderCrc32) ? UString(", valid")
                                                        : usprintf(", invalid, should be %08Xh", calculated);
+        if (checksumValid)
+            *checksumValid = calculated == ptHeader21.HeaderCrc32;
     }
     // Default handling for all other versions, may be too generic in some corner cases
     else {
@@ -262,12 +267,14 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
                 calculateChecksum8(reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
             info += (calculated == ptHeader.HeaderChecksum) ? UString(", valid")
                                                             : usprintf(", invalid, should be %02Xh", calculated);
+            if (checksumValid)
+                *checksumValid = calculated == ptHeader.HeaderChecksum;
         }
     }
 
     // Add tree item
-    index =
-        model->addItem(0, Types::FptStore, 0, name, UString(), info, header, body, UByteArray(), Fixed, parent);
+    index = model->addItem(localOffset, Types::FptStore, 0, name, UString(), info, header, body, UByteArray(),
+                           Fixed, parent);
 
     // Add partition table entries
     std::vector<FPT_PARTITION_INFO> partitions;
@@ -420,7 +427,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             const UINT32 ownSize =
                 firstNested < nextNested ? nested[firstNested].ptEntry.Offset - start : partitions[i].ptEntry.Size;
             UModelIndex partitionIndex =
-                addFptPartition(region, partitions[i].ptEntry, ownSize, start, parent, meVersion);
+                addFptPartition(region, partitions[i].ptEntry, ownSize, localOffset + start, parent, meVersion);
             if (firstNested == nextNested) {
                 continue;
             }
@@ -445,7 +452,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         }
         else if (partitions[i].type == Types::Padding) {
             const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
-            addPadding(model, entry.Offset, region.mid(entry.Offset, entry.Size), parent);
+            addPadding(model, localOffset + entry.Offset, region.mid(entry.Offset, entry.Size), parent);
         }
     }
 

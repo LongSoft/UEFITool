@@ -40,6 +40,14 @@ public:
     // ME parsing
     USTATUS parseMeRegionBody(const UModelIndex & index);
     USTATUS parseOsseRegionBody(const UModelIndex & index);
+    // An FPT and its partitions at localOffset of parent, laid out as in an ME region. checksumValid tells
+    // whether the header has a checksum the parser knows how to check, and it matches
+    USTATUS parseFptStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,
+                          UModelIndex & index, bool & checksumValid)
+    {
+        UString meVersion;
+        return parseFptRegion(store, parent, index, meVersion, localOffset, &checksumValid);
+    }
 
 private:
     TreeModel* model;
@@ -52,7 +60,7 @@ private:
     }
 
     USTATUS parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
-                           UString & meVersion);
+                           UString & meVersion, const UINT32 localOffset = 0, bool* checksumValid = NULL);
     UModelIndex addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry, const UINT32 cpdSize,
                                 const UINT32 offset, const UModelIndex & parent, UString & meVersion);
     USTATUS parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
@@ -89,6 +97,16 @@ public:
     {
         U_UNUSED_PARAMETER(index);
         return U_SUCCESS;
+    }
+    USTATUS parseFptStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,
+                          UModelIndex & index, bool & checksumValid)
+    {
+        U_UNUSED_PARAMETER(store);
+        U_UNUSED_PARAMETER(localOffset);
+        U_UNUSED_PARAMETER(parent);
+        U_UNUSED_PARAMETER(index);
+        checksumValid = false;
+        return U_NOT_IMPLEMENTED;
     }
 };
 #endif // U_ENABLE_ME_PARSING_SUPPORT
