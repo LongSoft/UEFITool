@@ -19,6 +19,7 @@
 #include <QClipboard>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -124,6 +125,7 @@ private slots:
     void collapseItemRecursively();
 
     void toggleBootGuardMarking(bool enabled);
+    void bruteForceSearch();
     void onDockStateChange();
     void enableDock(QDockWidget* const dock, const bool enable);
     void resetDocks();
@@ -205,6 +207,11 @@ private:
     QFont currentFont;
     const QString version;
     bool markingEnabled;
+    bool bruteForceRequested;
+    bool parsing;
+    QElapsedTimer progressTimer;
+
+    static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
 
     bool eventFilter(QObject* obj, QEvent* event);
     void dragEnterEvent(QDragEnterEvent* event);
@@ -214,6 +221,7 @@ private:
     bool checkDock(QDockWidget* const dock);
     void showParserMessages();
     void showFinderMessages();
+    void showBruteForceFinds();
     void showFitTable();
     void showSecurityInfo();
     void exportBootGuardKey(const QString & kind);

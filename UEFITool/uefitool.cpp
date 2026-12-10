@@ -44,7 +44,9 @@ UEFITool::UEFITool(QWidget* parent)
     : QMainWindow(parent),
       ui(new Ui::UEFITool),
       version(tr(PROGRAM_VERSION)),
-      markingEnabled(true)
+      markingEnabled(true),
+      bruteForceRequested(false),
+      parsing(false)
 {
     clipboard = QApplication::clipboard();
 
@@ -105,6 +107,7 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionExportKeyManifestKey, SIGNAL(triggered()), this, SLOT(exportKeyManifestKey()));
     connect(ui->actionExportBootPolicyKey, SIGNAL(triggered()), this, SLOT(exportBootPolicyKey()));
     connect(ui->actionToggleBootGuardMarking, SIGNAL(toggled(bool)), this, SLOT(toggleBootGuardMarking(bool)));
+    connect(ui->actionBruteForce, SIGNAL(triggered()), this, SLOT(bruteForceSearch()));
     connect(ui->actionCopyItemName, SIGNAL(triggered()), this, SLOT(copyItemName()));
     connect(ui->actionExpandItemRecursively, SIGNAL(triggered()), this, SLOT(expandItemRecursively()));
     connect(ui->actionCollapseItemRecursively, SIGNAL(triggered()), this, SLOT(collapseItemRecursively()));
@@ -181,6 +184,9 @@ void UEFITool::init()
     // Clear components
     ui->parserMessagesListWidget->clear();
     ui->finderMessagesListWidget->clear();
+    ui->bruteForceTableWidget->clear();
+    ui->bruteForceTableWidget->setRowCount(0);
+    ui->bruteForceTableWidget->setColumnCount(0);
     ui->fitTableWidget->clear();
     ui->fitTableWidget->setRowCount(0);
     ui->fitTableWidget->setColumnCount(0);
@@ -200,6 +206,7 @@ void UEFITool::init()
 
     // Disable menus
     ui->actionSearch->setEnabled(false);
+    ui->actionBruteForce->setEnabled(false);
     ui->actionGoToBase->setEnabled(false);
     ui->actionGoToAddress->setEnabled(false);
     ui->menuExportBootGuardKey->setEnabled(false);
@@ -228,6 +235,8 @@ void UEFITool::init()
     // ... and ffsParser
     delete ffsParser;
     ffsParser = new FfsParser(model);
+    ffsParser->setBruteForce(bruteForceRequested);
+    ffsParser->setProgressCallback(parseProgress, this);
 
     // Set proper marking state
     model->setMarkingEnabled(markingEnabled);
@@ -253,6 +262,11 @@ void UEFITool::init()
     connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
             SLOT(enableMessagesCopyActions(QListWidgetItem*)));
     connect(ui->fitTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
+            SLOT(scrollTreeView(QTableWidgetItem*)));
+    // The brute-force table is there to find items, so a click or a move to another row selects the item
+    connect(ui->bruteForceTableWidget, SIGNAL(itemClicked(QTableWidgetItem*)), this,
+            SLOT(scrollTreeView(QTableWidgetItem*)));
+    connect(ui->bruteForceTableWidget, SIGNAL(currentItemChanged(QTableWidgetItem*, QTableWidgetItem*)), this,
             SLOT(scrollTreeView(QTableWidgetItem*)));
 
     // Allow enter/return pressing to scroll tree view
@@ -1050,7 +1064,8 @@ void UEFITool::resetDocks()
     tabifyDockWidget(ui->parserMessagesDock, ui->fitDock);
     tabifyDockWidget(ui->fitDock, ui->securityDock);
     tabifyDockWidget(ui->securityDock, ui->finderMessagesDock);
-    tabifyDockWidget(ui->finderMessagesDock, ui->builderMessagesDock);
+    tabifyDockWidget(ui->finderMessagesDock, ui->bruteForceDock);
+    tabifyDockWidget(ui->bruteForceDock, ui->builderMessagesDock);
     ui->parserMessagesDock->raise();
     tabifyDockWidget(ui->infoDock, ui->hexViewDock);
     ui->infoDock->raise();
@@ -1109,7 +1124,8 @@ void UEFITool::openRecentImageFile()
 
 void UEFITool::openImageFile(QString path)
 {
-    if (path.trimmed().isEmpty())
+    // The window takes no input while it parses, but a drop could still start another parse
+    if (parsing || path.trimmed().isEmpty())
         return;
 
     QFileInfo fileInfo = QFileInfo(path);
@@ -1135,8 +1151,13 @@ void UEFITool::openImageFile(QString path)
     setWindowTitle(tr("UEFITool %1 - %2").arg(version).arg(fileInfo.fileName()));
 
     // Parse the image
+    parsing = true;
+    progressTimer.start();
     USTATUS result = ffsParser->parse(buffer);
+    parsing = false;
+    ui->statusBar->clearMessage();
     showParserMessages();
+    showBruteForceFinds();
     if (result) {
         QMessageBox::critical(this, tr("Image parsing failed"), errorCodeToUString(result), QMessageBox::Ok);
         return;
@@ -1157,6 +1178,8 @@ void UEFITool::openImageFile(QString path)
     delete ffsFinder;
     ffsFinder = new FfsFinder(model);
     ui->actionSearch->setEnabled(true);
+    // The brute-force search runs once for an opened image
+    ui->actionBruteForce->setEnabled(!ffsParser->getBruteForce());
     // ... and other operations
     delete ffsOps;
     ffsOps = new FfsOperations(model);
@@ -1202,6 +1225,15 @@ void UEFITool::openImageFile(QString path)
     QModelIndex root = model->index(0, 0, QModelIndex());
     ui->structureTreeView->selectionModel()->select(
         root, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+
+    // After a brute-force search the tree shows the first item it found, and the status bar how many it found
+    if (ffsParser->getBruteForce()) {
+        const int found = ui->bruteForceTableWidget->rowCount();
+        if (found > 0)
+            ui->bruteForceTableWidget->setCurrentCell(0, 0);
+        ui->statusBar->showMessage(found == 0 ? tr("Brute-force search found nothing new")
+                                              : tr("Brute-force search found %1 new items").arg(found));
+    }
 }
 
 void UEFITool::enableMessagesCopyActions(QListWidgetItem* item)
@@ -1276,6 +1308,43 @@ void UEFITool::toggleBootGuardMarking(bool enabled)
     markingEnabled = enabled;
 }
 
+// The search runs as part of a parse, so the opened image is parsed again with it, and the next image opened is
+// parsed without it
+void UEFITool::bruteForceSearch()
+{
+    if (currentPath.isEmpty())
+        return;
+    bruteForceRequested = true;
+    openImageFile(currentPath);
+    bruteForceRequested = false;
+}
+
+// The parse runs in the GUI thread, so the callback updates the status bar and lets the window repaint, at most
+// every 100 ms. User input waits until the parse is done, as the tree is still being built
+bool UEFITool::parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total)
+{
+    UEFITool* window = static_cast<UEFITool*>(context);
+    if (window->progressTimer.elapsed() < 100)
+        return true;
+    window->progressTimer.restart();
+
+    QString name;
+    switch (phase) {
+        case FfsParser::ParsePhaseFirstPass:  name = tr("Parsing"); break;
+        case FfsParser::ParsePhaseSecondPass: name = tr("Checking FIT and Boot Guard"); break;
+        case FfsParser::ParsePhaseBruteForce: name = tr("Brute-force search"); break;
+        case FfsParser::ParsePhaseTreeCheck:  name = tr("Checking the tree"); break;
+        default:                              name = tr("Parsing"); break;
+    }
+    // Phases that report only their start and end have no percentage worth showing
+    if (total > 1)
+        window->ui->statusBar->showMessage(tr("%1: %2%").arg(name).arg((int)(done * 100 / total)));
+    else
+        window->ui->statusBar->showMessage(name);
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    return true;
+}
+
 // Emit double click signal of QListWidget on enter/return key pressed
 bool UEFITool::eventFilter(QObject* obj, QEvent* event)
 {
@@ -1301,6 +1370,8 @@ void UEFITool::dragEnterEvent(QDragEnterEvent* event)
 
 void UEFITool::dropEvent(QDropEvent* event)
 {
+    if (parsing)
+        return;
     QString path = event->mimeData()->urls().at(0).toLocalFile();
     openImageFile(path);
 }
@@ -1341,6 +1412,61 @@ void UEFITool::showFinderMessages()
     enableDock(ui->finderMessagesDock, true);
     ui->finderMessagesDock->raise();
     ui->finderMessagesListWidget->scrollToBottom();
+}
+
+// Lists the items the brute-force search found in a table with the tree's columns and the item each was found
+// in, as a find can be a copy of an item the tree already had elsewhere. The tree is opened down to each find
+void UEFITool::showBruteForceFinds()
+{
+    if (!ffsParser || !ffsParser->getBruteForce())
+        return;
+
+    const std::vector<QModelIndex> finds = ffsParser->getBruteForceFinds();
+    ui->bruteForceTableWidget->clear();
+    ui->bruteForceTableWidget->setRowCount((int)finds.size());
+    ui->bruteForceTableWidget->setColumnCount(7);
+    ui->bruteForceTableWidget->setHorizontalHeaderLabels(QStringList()
+                                                         << tr("Found in")
+                                                         << tr("Offset")
+                                                         << tr("Size")
+                                                         << tr("Type")
+                                                         << tr("Subtype")
+                                                         << tr("Name")
+                                                         << tr("Text"));
+    ui->bruteForceTableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->bruteForceTableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->bruteForceTableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
+    ui->bruteForceTableWidget->horizontalHeader()->setStretchLastSection(true);
+
+    for (size_t i = 0; i < finds.size(); i++) {
+        const QModelIndex index = finds[i];
+        // Items in decompressed data have no offset in the image
+        const QModelIndex parent = index.parent();
+        const bool hasBase = !model->compressed(index) || (parent.isValid() && !model->compressed(parent));
+        QString foundIn = model->name(parent);
+        if (!model->text(parent).isEmpty())
+            foundIn += QString(" ") + model->text(parent);
+        const QStringList columns = QStringList()
+            << foundIn
+            << (hasBase ? usprintf("%08Xh", model->base(index)) : tr("decompressed"))
+            << usprintf("%Xh", model->fullSize(index))
+            << itemTypeToUString(model->type(index))
+            << itemSubtypeToUString(model->type(index), model->subtype(index))
+            << model->name(index)
+            << model->text(index);
+        for (int j = 0; j < columns.size(); j++) {
+            QTableWidgetItem* item = new QTableWidgetItem(columns[j]);
+            item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
+            ui->bruteForceTableWidget->setItem((int)i, j, item);
+        }
+        for (QModelIndex ancestor = parent; ancestor.isValid(); ancestor = ancestor.parent())
+            ui->structureTreeView->expand(ancestor);
+    }
+
+    ui->bruteForceTableWidget->resizeColumnsToContents();
+    ui->bruteForceTableWidget->resizeRowsToContents();
+    enableDock(ui->bruteForceDock, true);
+    ui->bruteForceDock->raise();
 }
 
 void UEFITool::showBuilderMessages()
@@ -1483,7 +1609,7 @@ void UEFITool::readWindowSettings()
     restoreGeometry(settings.value("mainWindow/geometry").toByteArray());
     if (false
         == restoreState(settings.value("mainWindow/windowState").toByteArray(),
-                        1)) { // Manually update the state version to 1
+                        2)) { // Version 2 added the Brute force tab, which an older layout lacks
         // We need to reset the UI for state version transition here to prevent a possible crash
         resetDocks();
     }
@@ -1537,7 +1663,7 @@ void UEFITool::writeSettings()
 {
     QSettings settings(this);
     settings.setValue("mainWindow/geometry", saveGeometry());
-    settings.setValue("mainWindow/windowState", saveState(1)); // Manually update the state version to 1
+    settings.setValue("mainWindow/windowState", saveState(2)); // Version 2 added the Brute force tab
     settings.setValue("tree/columnWidth0", ui->structureTreeView->columnWidth(0));
     settings.setValue("tree/columnWidth1", ui->structureTreeView->columnWidth(1));
     settings.setValue("tree/columnWidth2", ui->structureTreeView->columnWidth(2));
