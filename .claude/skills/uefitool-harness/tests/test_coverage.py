@@ -27,6 +27,21 @@ SHOW = '''\
 '''
 
 
+class ProfileSet(unittest.TestCase):
+    def test_options_go_before_the_image(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        # A stand-in for the snapshot tool that writes its arguments where the profile would go
+        tool = os.path.join(tmp, 'tool')
+        with open(tool, 'w') as f:
+            f.write('#!/bin/sh\necho "$@" > "$LLVM_PROFILE_FILE"\n')
+        os.chmod(tool, 0o755)
+        prof = os.path.join(tmp, 'prof')
+        self.assertEqual(coverage.profile_set(tool, ['a.bin'], prof, 1, options=['--brute-force']), [])
+        with open(os.path.join(prof, '00000.profraw')) as f:
+            self.assertEqual(f.read(), '--brute-force a.bin\n')
+
+
 class LineCounts(unittest.TestCase):
     def test_lines_get_their_function_and_reach(self):
         counts = coverage.line_counts(SHOW)

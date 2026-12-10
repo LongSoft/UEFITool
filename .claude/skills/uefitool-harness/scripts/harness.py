@@ -945,12 +945,13 @@ def cmd_coverage(a):
         sets.append(a.only_in)
     merged = {}
     for s in sets:
-        slow = coverage.profile_set(binary, set_images(s), os.path.join(a.out, s), a.jobs)
+        slow = coverage.profile_set(binary, set_images(s), os.path.join(a.out, s), a.jobs,
+                                    options=['--brute-force'] if a.brute_force else [])
         merged[s] = os.path.join(a.out, s + '.profdata')
         coverage.merge(profdata, os.path.join(a.out, s), merged[s])
         print('%-11s profiled%s' % (s, ', timed out: ' + ', '.join(slow) if slow else ''))
     sources = a.sources or sorted(os.path.join('common', f) for f in os.listdir(os.path.join(REPO, 'common'))
-                                  if f.endswith('parser.cpp'))
+                                  if f.endswith('parser.cpp') or (a.brute_force and f == 'ffsbruteforce.cpp'))
     report = []
     for src in sources:
         path = os.path.join(REPO, src)
@@ -1124,6 +1125,8 @@ def main():
     s.add_argument('--only-in', choices=sorted(SETS), help='report what only this set reaches')
     s.add_argument('--out', default=os.path.join(BUILDS, 'cov-work'))
     s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s.add_argument('--brute-force', action='store_true', help='parse with the brute-force search on, and '
+                   'report on its source too')
     sub.add_parser('selftest')
     s = sub.add_parser('analyze'); s.add_argument('--jobs', type=int, default=2)
     s.add_argument('--only', default='clang,spell')

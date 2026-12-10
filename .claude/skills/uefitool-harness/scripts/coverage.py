@@ -36,8 +36,8 @@ def llvm_tool(build, name):
     return shutil.which(name) or name
 
 
-def profile_set(binary, images, prof_dir, jobs, timeout=900):
-    """Runs binary on every image with a profile of its own; returns the images that timed out"""
+def profile_set(binary, images, prof_dir, jobs, timeout=900, options=()):
+    """Runs binary with options on every image with a profile of its own; returns the images that timed out"""
     os.makedirs(prof_dir, exist_ok=True)
     for f in os.listdir(prof_dir):
         os.remove(os.path.join(prof_dir, f))
@@ -46,8 +46,8 @@ def profile_set(binary, images, prof_dir, jobs, timeout=900):
         i, path = item
         env = dict(os.environ, LLVM_PROFILE_FILE=os.path.join(prof_dir, '%05d.profraw' % i))
         try:
-            subprocess.run([binary, path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=timeout)
+            subprocess.run([binary] + list(options) + [path], env=env, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=timeout)
         except subprocess.TimeoutExpired:
             return path
 
