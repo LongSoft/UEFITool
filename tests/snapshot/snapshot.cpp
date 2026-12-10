@@ -10,7 +10,9 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
- Usage: uefitool_snapshot [--brute-force] [--guids guids.csv] [--keys leakedkeys.pem] [-o output.txt] image
+ Usage: uefitool_snapshot [--brute-force] [--guids guids.csv] [--keys leakedkeys.pem] [--unpacked DIR]
+                          [-o output.txt] image
+ -o - writes to stdout, as no -o does.
  */
 
 #include <cstdio>
@@ -325,9 +327,27 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
     out << "## result\nparse=" << result << " (" << esc(str(errorCodeToUString(result))) << ")\n";
 }
 
+// Writes the uncompressed data of every item that has some into dir, as <path>.bin, so a search for bytes the
+// image holds only compressed reads them from the same parse. dir must exist
+static bool writeUnpacked(const TreeModel & model, const UModelIndex & index, const std::string & dir)
+{
+    if (index.isValid() && !model.hasEmptyUncompressedData(index)) {
+        const UByteArray data = model.uncompressedData(index);
+        std::ofstream f((dir + "/" + path(index) + ".bin").c_str(), std::ios::binary | std::ios::trunc);
+        f.write(data.constData(), data.size());
+        if (!f)
+            return false;
+    }
+    for (int i = 0; i < model.rowCount(index); i++) {
+        if (!writeUnpacked(model, model.index(i, 0, index), dir))
+            return false;
+    }
+    return true;
+}
+
 int main(int argc, char* argv[])
 {
-    std::string imagePath, outPath, guidsPath;
+    std::string imagePath, outPath, guidsPath, unpackedPath;
 #ifdef UEFITOOL_LEAKED_KEYS
     std::string keysPath = UEFITOOL_LEAKED_KEYS;
 #else
@@ -343,6 +363,8 @@ int main(int argc, char* argv[])
             guidsPath = argv[++i];
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
             keysPath = argv[++i];
+        else if (!strcmp(argv[i], "--unpacked") && i + 1 < argc)
+            unpackedPath = argv[++i];
         else if (argv[i][0] != '-' && imagePath.empty())
             imagePath = argv[i];
         else {
@@ -353,7 +375,7 @@ int main(int argc, char* argv[])
     if (imagePath.empty()) {
         std::cerr
             << "Usage: uefitool_snapshot [--brute-force] [--guids guids.csv] [--keys leakedkeys.pem] "
-               "[-o output.txt] image"
+               "[--unpacked DIR] [-o output.txt] image"
             << std::endl;
         return 2;
     }
@@ -382,9 +404,14 @@ int main(int argc, char* argv[])
     parser.setBruteForce(bruteForce);
     USTATUS result = parser.parse(UByteArray(bytes.data(), (int32_t)bytes.size()));
 
+    if (!unpackedPath.empty() && !writeUnpacked(model, UModelIndex(), unpackedPath)) {
+        std::cerr << "Can't write the uncompressed data into " << unpackedPath << std::endl;
+        return 2;
+    }
+
     std::ostringstream out;
     dump(out, model, parser, result, bytes.size());
-    if (outPath.empty()) {
+    if (outPath.empty() || outPath == "-") {
         std::cout << out.str();
         return 0;
     }
