@@ -467,11 +467,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     // Obtain required fields from parsing data. A part of a raw area takes the empty byte of the volume the
     // area is in, as the raw area parser does, since the area's own item may keep other parsing data
     UINT8 emptyByte = 0xFF;
-    VOLUME_PARSING_DATA pdata;
-    const UModelIndex volumeIndex = areaSize ? model->findParentOfType(index, Types::Volume) : index;
-    if (volumeIndex.isValid() && model->parsingData(volumeIndex, pdata)) {
-        emptyByte = pdata.emptyByte;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (ffsParser->volumeFacts(areaSize ? index.parent() : index, volumeParsingData))
+        emptyByte = volumeParsingData.emptyByte;
 
     // Get local offset, items of a part of the body are at their offset from the start of the item
     const UINT32 localOffset = model->headerSize(index) + areaOffset;
