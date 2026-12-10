@@ -718,13 +718,18 @@ USTATUS FfsParser::tryImageParsersFirst(const UModelIndex & index)
         if (scratchResult != U_SUCCESS)
             continue;
 
+        // Once the image is in the tree, the body is parsed, so the caller doesn't parse it in another way too
         UModelIndex imageIndex;
         const USTATUS result = parseNestedImage(vendor == 1, body, model->headerSize(index), index, imageIndex);
         if (!imageIndex.isValid())
             return result;
-
+        if (result != U_SUCCESS)
+            msg(usprintf("%s: image parsing failed with error ", __FUNCTION__)
+                    + errorCodeToUString(result)
+                    + UString(" after the image was added"),
+                imageIndex);
         bruteForceRecordFind(imageIndex);
-        return result;
+        return U_SUCCESS;
     }
     return U_ITEM_NOT_FOUND;
 }
