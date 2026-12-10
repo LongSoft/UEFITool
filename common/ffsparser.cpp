@@ -1286,6 +1286,17 @@ USTATUS FfsParser::parseBiosRegion(const UByteArray & bios, const UINT32 localOf
     return parseRawArea(index);
 }
 
+// The facts of the nearest volume at or above an item, which the files and sections in it follow: FFS version,
+// erase polarity and alignment. Outside any volume there are none, and the callers keep their defaults
+bool FfsParser::volumeFacts(const UModelIndex & index, VOLUME_PARSING_DATA & facts) const
+{
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        if (model->type(current) == Types::Volume)
+            return model->parsingData(current, facts);
+    }
+    return false;
+}
+
 USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize)
 {
     // Sanity check
@@ -1299,13 +1310,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 headerSize = model->headerSize(index) + areaOffset;
 
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
-    // Obtain the empty byte from the parent volume, if it exists; only NVRAM stores found below need it
+    // Obtain the empty byte from the volume the area is in, if there is one; only NVRAM stores found below need it
     UINT8 emptyByte = 0xFF;
-    UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        emptyByte = pdata.emptyByte;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(index.parent(), volumeParsingData))
+        emptyByte = volumeParsingData.emptyByte;
 #endif
 
     // Search for the first item
@@ -2740,10 +2749,8 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     bool isWeakAligned = false;
     UINT32 volumeAlignment = 0xFFFFFFFF;
     UINT8 volumeRevision = 2;
-    UModelIndex parentVolumeIndex =
-        model->type(parent) == Types::Volume ? parent : model->findParentOfType(parent, Types::Volume);
     VOLUME_PARSING_DATA volumeParsingData;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, volumeParsingData)) {
+    if (volumeFacts(parent, volumeParsingData)) {
         ffsVersion = volumeParsingData.ffsVersion;
         volumeAlignment = volumeParsingData.alignment;
         volumeRevision = volumeParsingData.revision;
@@ -3066,11 +3073,9 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
 
     // Check if all bytes of the file are empty, by the erase polarity of the volume it is in
     UINT8 emptyByte = 0xFF;
-    UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        emptyByte = pdata.emptyByte;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(index, volumeParsingData))
+        emptyByte = volumeParsingData.emptyByte;
 
     // Check if the whole padding file is empty
     if (isUniformByte(body, emptyByte))
@@ -3154,11 +3159,9 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    UModelIndex parentVolumeIndex = model->findParentOfType(index, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        ffsVersion = pdata.ffsVersion;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(index, volumeParsingData))
+        ffsVersion = volumeParsingData.ffsVersion;
 
     // Iterate over sections
     UINT32 sectionSize = 0;
@@ -3321,11 +3324,9 @@ USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UI
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        ffsVersion = pdata.ffsVersion;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(parent, volumeParsingData))
+        ffsVersion = volumeParsingData.ffsVersion;
 
     // Obtain header fields
     UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3365,11 +3366,9 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        ffsVersion = pdata.ffsVersion;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(parent, volumeParsingData))
+        ffsVersion = volumeParsingData.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3416,11 +3415,9 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        ffsVersion = pdata.ffsVersion;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(parent, volumeParsingData))
+        ffsVersion = volumeParsingData.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3669,11 +3666,9 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        ffsVersion = pdata.ffsVersion;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(parent, volumeParsingData))
+        ffsVersion = volumeParsingData.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3721,11 +3716,9 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        ffsVersion = pdata.ffsVersion;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(parent, volumeParsingData))
+        ffsVersion = volumeParsingData.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3765,11 +3758,9 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    UModelIndex parentVolumeIndex = model->findParentOfType(parent, Types::Volume);
-    VOLUME_PARSING_DATA pdata;
-    if (parentVolumeIndex.isValid() && model->parsingData(parentVolumeIndex, pdata)) {
-        ffsVersion = pdata.ffsVersion;
-    }
+    VOLUME_PARSING_DATA volumeParsingData;
+    if (volumeFacts(parent, volumeParsingData))
+        ffsVersion = volumeParsingData.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
