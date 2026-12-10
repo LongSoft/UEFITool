@@ -61,6 +61,16 @@ protected:
     }
 };
 
+// Columns take the width of their contents, but the last one fills the rest of the table. The header stretches it
+// again only when the table is resized, which a table filled while shown isn't, so the stretch is set anew
+static void fitTableColumns(QTableWidget* table)
+{
+    table->resizeColumnsToContents();
+    table->resizeRowsToContents();
+    table->horizontalHeader()->setStretchLastSection(false);
+    table->horizontalHeader()->setStretchLastSection(true);
+}
+
 UEFITool::UEFITool(QWidget* parent)
     : QMainWindow(parent),
       ui(new Ui::UEFITool),
@@ -1449,7 +1459,10 @@ void UEFITool::showBruteForceFinds()
     if (!ffsParser || !ffsParser->getBruteForce())
         return;
 
+    // The tab is shown before the table is filled, as the FIT one is, so the last column stretches to the width
+    // of the shown table
     const std::vector<QModelIndex> finds = ffsParser->getBruteForceFinds();
+    enableDock(ui->bruteForceDock, true);
     ui->bruteForceDock->setWindowTitle(tr("Brute force (%1)").arg(finds.size()));
     ui->bruteForceTableWidget->clear();
     ui->bruteForceTableWidget->setRowCount((int)finds.size());
@@ -1493,9 +1506,7 @@ void UEFITool::showBruteForceFinds()
             ui->structureTreeView->expand(ancestor);
     }
 
-    ui->bruteForceTableWidget->resizeColumnsToContents();
-    ui->bruteForceTableWidget->resizeRowsToContents();
-    enableDock(ui->bruteForceDock, true);
+    fitTableColumns(ui->bruteForceTableWidget);
 }
 
 void UEFITool::showBuilderMessages()
@@ -1766,8 +1777,7 @@ void UEFITool::showFitTable()
         }
     }
 
-    ui->fitTableWidget->resizeColumnsToContents();
-    ui->fitTableWidget->resizeRowsToContents();
+    fitTableColumns(ui->fitTableWidget);
     ui->fitDock->raise();
 }
 
