@@ -79,6 +79,12 @@ class Builders(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<II', u, 28), (16, len(u)))
         self.assertEqual(struct.unpack_from('<I', u, 48 + 16)[0], 3)
 
+    def test_junk_is_the_same_for_a_seed(self):
+        self.assertEqual(len(make_crafted.junk(100)), 100)
+        self.assertEqual(make_crafted.junk(100), make_crafted.junk(100))
+        self.assertNotEqual(make_crafted.junk(100, 1), make_crafted.junk(100))
+        self.assertIn('bf-junk-64m', make_crafted.WORST_CASES)
+
     def test_extended_section_header(self):
         s = make_crafted.ext_section(0x19, b'abc')
         self.assertEqual(s[:4], b'\xff\xff\xff\x19')
