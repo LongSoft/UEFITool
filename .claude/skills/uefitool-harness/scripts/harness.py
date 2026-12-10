@@ -803,11 +803,20 @@ def dump_by_type_image():
                       size=0x3000)
     # The freeform file has type 02h too, and children, so it must not be dumped with the GUIDed section.
     # Without a type, unc_data mode dumps the items with uncompressed data, which all have children.
-    dumps = [('dump: volume image body', fv_guid, 'body', '17', {'body.bin': fv_image}),
-             ('dump: unc_data by type', lzma_file_guid, 'unc_data', '2', {'unc_data.bin': packed}),
-             ('dump: unc_data, no type', lzma_file_guid, 'unc_data', None, {'unc_data.bin': packed}),
-             ('dump: body by type', lzma_file_guid, 'body', '02', {'body.bin': compressed, 'body_1.bin': None}),
-             ('dump: by item name', 'Raw section', 'body', None, {'body.bin': b'packed data'})]
+    # A pattern picks an item that holds it anywhere inside, here in a volume image and in decompressed data,
+    # with . for any digit
+    packed_pattern = 'packed data'.encode().hex().upper()
+    packed_pattern = packed_pattern[:3] + '...' + packed_pattern[6:]
+    dumps = [('dump: volume image body', fv_guid, 'body', '17', {'body.bin': fv_image}, None),
+             ('dump: unc_data by type', lzma_file_guid, 'unc_data', '2', {'unc_data.bin': packed}, None),
+             ('dump: unc_data, no type', lzma_file_guid, 'unc_data', None, {'unc_data.bin': packed}, None),
+             ('dump: body by type', lzma_file_guid, 'body', '02', {'body.bin': compressed, 'body_1.bin': None},
+              None),
+             ('dump: by item name', 'Raw section', 'body', None, {'body.bin': b'packed data'}, None),
+             ('dump: pattern in a volume', fv_guid, 'body', '17', {'body.bin': fv_image},
+              b'inner raw file'.hex()),
+             ('dump: pattern in unc_data', lzma_file_guid, 'unc_data', None, {'unc_data.bin': packed},
+              packed_pattern)]
     return image, dumps
 
 
@@ -872,16 +881,25 @@ def cmd_cli(a):
                  ('unknown mode', [extract, image, guid, '-m', 'foo'], False),
                  ('bad section type', [extract, image, guid, '-t', 'zz'], False),
                  ('GUID not found', [extract, image, guid], False),
+                 ('pattern not in item', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p',
+                                          b'packed data'.hex()], False),
+                 ('pattern with bad digit', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p', 'ZZ'],
+                  False),
+                 ('pattern of odd length', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p', 'ABC'],
+                  False),
+                 ('pattern without item', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p', 'AA',
+                                           'BB'], False),
                  ('read-only folder', [extract, ro_image, 'dump'], False),
                  ('find: unknown mode', [find, image, 'nowhere', 'list', 'AABB'], False),
                  ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
         cases = [c + ({}, None) for c in cases]
-        for n, (name, item, mode, stype, files) in enumerate(dumps):
+        for n, (name, item, mode, stype, files, pattern) in enumerate(dumps):
             out = os.path.join(work, 'typed-%d' % n)
-            cases.append((name, [extract, typed, item, '-o', out, '-m', mode] + (['-t', stype] if stype else []),
+            cases.append((name, [extract, typed, item, '-o', out, '-m', mode] + (['-t', stype] if stype else [])
+                          + (['-p', pattern] if pattern else []),
                           True, dict((os.path.join(out, f), data) for f, data in files.items()), None))
         # A relative output folder is relative to the working directory, which the cases run in
-        name, item, mode, stype, files = dumps[0]
+        name, item, mode, stype, files, _ = dumps[0]
         relative = dict((os.path.join(work, 'typed-relative', f), data) for f, data in files.items())
         cases.append(('dump: relative -o', [extract, typed, item, '-o', 'typed-relative', '-m', mode, '-t', stype],
                       True, relative, None))
