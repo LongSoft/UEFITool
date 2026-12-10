@@ -13,6 +13,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef FFSPARSER_H
 #define FFSPARSER_H
 
+#include <map>
 #include <set>
 #include <vector>
 
@@ -204,6 +205,7 @@ private:
     // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
     std::set<const void*> bruteForceGaps;
     std::set<const void*> bruteForceImages;
+    std::map<const void*, VOLUME_PARSING_DATA> bruteForceFileFacts;
 
     // First pass
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
@@ -344,7 +346,7 @@ private:
     void pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
 
     // Brute-force search, in ffsbruteforce.cpp
-    enum BruteForceDetector { BfRawAreaItem, BfIntelImage, BfAmdImage, BfFptStore, BfCpdStore };
+    enum BruteForceDetector { BfRawAreaItem, BfIntelImage, BfAmdImage, BfFptStore, BfCpdStore, BfFfsFiles };
     // A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
     struct BruteForceFind {
         UINT8 detector;
@@ -365,16 +367,23 @@ private:
     bool bruteForceSearchable(const UModelIndex & index) const;
     void collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const;
     void bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner, std::vector<UModelIndex> & found);
-    // Where an image or a partition table could start in a leaf, from the signatures found in it
-    struct BruteForceStarts {
+    // What the search reads from a leaf once: where an image or a partition table could start, from the
+    // signatures found in it, where a file header could, from its type and state, and running byte sums for
+    // the checksums of files
+    struct BruteForceLeafIndex {
         std::set<UINT32> intel;
         std::set<UINT32> amd;
         std::set<UINT32> fpt;
         std::set<UINT32> cpd;
+        std::vector<bool> fileHeaders;
+        std::vector<UINT8> sums;
     };
-    static void bruteForceFindStarts(const UByteArray & data, BruteForceStarts & starts);
+    static void bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & leafIndex);
     bool bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                            const BruteForceStarts & starts, BruteForceRawHit & rawHit, BruteForceFind & find);
+                            const BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
+                            BruteForceFind & find);
+    bool bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
+                                 BruteForceRawHit & rawHit, BruteForceFind & find);
     bool bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
     bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
     bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
@@ -383,6 +392,7 @@ private:
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);
     void bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find);
+    void bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find);
     USTATUS tryImageParsersFirst(const UModelIndex & index);
     USTATUS parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,
                              const UModelIndex & parent, UModelIndex & imageIndex);

@@ -173,5 +173,6 @@ TEST_CASE("Brute force skips a volume header whose checksum is wrong")
     bf.setBruteForce(true);
     REQUIRE(bf.parse(image) == U_SUCCESS);
     CHECK(countItems(bfModel, Types::Volume) == 1);
-    CHECK(hasMessage(bf, "brute-force search found 0 items"));
+    // The file in the skipped volume is found on its own, as files outside volumes are
+    CHECK(countItems(bfModel, Types::File) == 2);
 }

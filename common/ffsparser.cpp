@@ -166,6 +166,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     bruteForceFound = 0;
     bruteForceGaps.clear();
     bruteForceImages.clear();
+    bruteForceFileFacts.clear();
 
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
@@ -1287,10 +1288,17 @@ USTATUS FfsParser::parseBiosRegion(const UByteArray & bios, const UINT32 localOf
 }
 
 // The facts of the nearest volume at or above an item, which the files and sections in it follow: FFS version,
-// erase polarity and alignment. Outside any volume there are none, and the callers keep their defaults
+// erase polarity and alignment. Files the brute-force search found outside volumes have their run's instead,
+// and outside both there are none, and the callers keep their defaults
 bool FfsParser::volumeFacts(const UModelIndex & index, VOLUME_PARSING_DATA & facts) const
 {
     for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        const std::map<const void*, VOLUME_PARSING_DATA>::const_iterator found =
+            bruteForceFileFacts.find(current.internalPointer());
+        if (found != bruteForceFileFacts.end()) {
+            facts = found->second;
+            return true;
+        }
         if (model->type(current) == Types::Volume)
             return model->parsingData(current, facts);
     }
