@@ -172,13 +172,20 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UINT32 headerSize = model->headerSize(leaf);
     BruteForceRawHit rawHit = { false, 0, 0, 0, 0 };
 
-    // An image at the start of a section, a file or an image found before is that item's own, which the normal
-    // parse or the find already shows
+    // An image at the start of an image found before, of an image section, or of a raw section or file is that
+    // item's own, which the find or the normal parse already shows. Other sections, such as unknown or freeform
+    // ones, are data to the normal parse, so an image at their start is a find
     BruteForceLeafIndex leafIndex;
     bruteForceIndexLeaf(data, leafIndex);
     const UINT8 leafType = model->type(leaf);
-    leafIndex.ownImageAtStart =
-        leafType == Types::Section || leafType == Types::File || leafType == Types::ExecutableImage;
+    const UINT8 leafSubtype = model->subtype(leaf);
+    leafIndex.ownImageAtStart = leafType == Types::ExecutableImage
+        || (leafType == Types::File && (leafSubtype == EFI_FV_FILETYPE_RAW || leafSubtype == EFI_FV_FILETYPE_ALL))
+        || (leafType == Types::Section
+            && (leafSubtype == EFI_SECTION_PE32
+                || leafSubtype == EFI_SECTION_PIC
+                || leafSubtype == EFI_SECTION_TE
+                || leafSubtype == EFI_SECTION_RAW));
     // Sections found take their header layout from the volume the leaf is in, as those of its files do, and the
     // one of FFS version 2 outside a volume
     if (!volumeFacts(leaf, leafIndex.facts)) {
