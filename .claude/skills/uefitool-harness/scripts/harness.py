@@ -904,8 +904,8 @@ def set_images(set_name):
 
 
 def cmd_audit(a):
-    dirs = [os.path.join(SETS[s][0], 'snapshots', 'nonqt') for s in a.sets.split(',')]
-    info_audit.audit(a.out, dirs)
+    dirs = [os.path.join(SETS[s][0], 'snapshots', b) for s in a.sets.split(',') for b in a.backends.split(',')]
+    info_audit.audit(a.out, [d for d in dirs if os.path.isdir(d)])
 
 
 def cmd_format(a):
@@ -1323,6 +1323,7 @@ def main():
     s.add_argument('--dry-run', action='store_true'); s.add_argument('--simulate', action='store_true')
     s.add_argument('--builds', default='plain,qt')
     s = sub.add_parser('audit'); s.add_argument('--sets', default='corpus,crafted')
+    s.add_argument('--backends', default='nonqt,bruteforce-nonqt')
     s.add_argument('--out', default=os.path.join(BUILDS, 'audit'))
     s = sub.add_parser('lint'); s.add_argument('--base', default='HEAD')
     s = sub.add_parser('format'); s.add_argument('--base', default='HEAD')

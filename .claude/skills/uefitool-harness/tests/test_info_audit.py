@@ -20,6 +20,8 @@ SNAPSHOT = textwrap.dedent('''\
       | Attributes: 1h ()
       | Size: 20h (16)
       | Alignment bytes: 4
+      | 
+      | Found by brute-force search
     ## messages
     [0] parseSections: bytes should all be 0x00
     ## fit
@@ -61,6 +63,8 @@ class Scan(unittest.TestCase):
         self.assertEqual(labels['Full size'], 1)
         self.assertIn('hex and decimal disagree', hits)  # 20h is not 16
         self.assertEqual(len(hits['hex and decimal disagree']), 1)  # 10h (16) agrees
+        # An info that ended in a line break shows as an empty line once text is appended to it
+        self.assertEqual(list(hits['empty info line']), ['info\tImage / UEFI'])
 
     def test_audit_writes_its_reports(self):
         out = os.path.join(self.dir, 'out')

@@ -1,4 +1,6 @@
-"""Audits the info texts and messages in nonqt snapshot baselines: harness.py audit runs it.
+"""Audits the info texts and messages in nonqt snapshot baselines, and in the brute-force ones, where text the
+search appends to an item's info shows an info that ended in a line break as an empty line: harness.py audit
+runs it.
 
 Every info line of a tree item ("  | ..."), every message and the security and FIT sections are reduced to
 shapes (numbers, GUIDs and hex dumps replaced), checked against style rules and spelled against the system
@@ -95,6 +97,9 @@ def scan(path):
             for title, rx in RULES:
                 if rx.search(line):
                     hits[title].setdefault(kind + '\t' + shape(line), (name, item, line))
+            if kind == 'info' and not line.strip():
+                hits['empty info line'].setdefault(kind + '\t' + item.split('] ', 1)[-1].split(' | ')[0],
+                                                   (name, item, line))
             for h, d in HEX_DEC.findall(line):
                 if int(h, 16) != int(d):
                     hits['hex and decimal disagree'].setdefault(kind + '\t' + shape(line), (name, item, line))
@@ -140,12 +145,12 @@ def audit(out, dirs, log=print):
                 name, line = word_ex[w]
                 fh.write(f'{n:8}  {w:20}  e.g. {name}: {line[:150]}\n')
     with open(os.path.join(out, 'anomalies.txt'), 'w') as fh:
-        for title, _ in RULES + [('hex and decimal disagree', None)]:
+        for title, _ in RULES + [('hex and decimal disagree', None), ('empty info line', None)]:
             d = hits.get(title, {})
             fh.write(f'=== {title}: {len(d)} shapes\n')
             for k, (name, item, line) in sorted(d.items())[:400]:
                 fh.write(f'  {k}\n      {name} {item[:90]}\n      {line[:200]}\n')
     log(f'{len(paths)} snapshots, {len(templates)} shapes, {len(labels)} labels, written to {out}')
-    for title, _ in RULES + [('hex and decimal disagree', None)]:
+    for title, _ in RULES + [('hex and decimal disagree', None), ('empty info line', None)]:
         log(f'{len(hits.get(title, {})):6}  {title}')
     return hits
