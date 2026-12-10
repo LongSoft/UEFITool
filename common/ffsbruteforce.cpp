@@ -136,10 +136,10 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
         case Types::BpdtPartition:
         case Types::PspFile:
         case Types::ExecutableImage: return true;
-        case Types::Padding:       return subtype == Subtypes::DataPadding;
-        case Types::Region:        return subtype != Subtypes::DescriptorRegion;
-        case Types::Volume:        return subtype == Subtypes::UnknownVolume;
-        case Types::CpdPartition:  return subtype == Subtypes::CodeCpdPartition;
+        case Types::Padding:         return subtype == Subtypes::DataPadding;
+        case Types::Region:          return subtype != Subtypes::DescriptorRegion;
+        case Types::Volume:          return subtype == Subtypes::UnknownVolume;
+        case Types::CpdPartition:    return subtype == Subtypes::CodeCpdPartition;
         case Types::File:
             return subtype == EFI_FV_FILETYPE_RAW
                 || subtype == EFI_FV_FILETYPE_ALL
