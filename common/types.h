@@ -84,6 +84,8 @@ enum ItemTypes {
     AcpiTable,
     // The 4 KB parts of the 16 KB descriptor region of Meteor Lake and later
     FlashDescriptor,
+    // A PE or TE image outside an image section, found by a brute-force search
+    ExecutableImage,
 };
 }
 
@@ -247,6 +249,11 @@ enum FlashDescriptorSubtypes {
     MainFlashDescriptor = 30,
     BackupFlashDescriptor,
     SpareFlashDescriptor,
+};
+
+enum ExecutableImageSubtypes {
+    Pe32ExecutableImage = 40,
+    TeExecutableImage,
 };
 }
 

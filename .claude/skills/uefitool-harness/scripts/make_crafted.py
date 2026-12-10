@@ -878,6 +878,7 @@ def builders(corpus):
         'crafted-bf-ffs-files.bin': bf_ffs_files,
         'crafted-bf-nvar-store.bin': bf_nvar_store,
         'crafted-bf-acpi-tables.bin': bf_acpi_tables,
+        'crafted-bf-executables.bin': bf_executables,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -1076,6 +1077,35 @@ def bf_acpi_tables():
             + acpi_table(b'SSDT', b'BIGTABLE', aml, length=0xFFFFFFFF)
             + acpi_table(b'UPTE', b'LUME_FUL', aml, revision=0) + b'junk' * 3)
     return volume([ffs_file('77777777-0000-0000-0000-000000000050', 0x02, section(0x30, data))], size=0x1000)
+
+def pe32_plus_image(pointer, raw_size, payload):
+    """A PE32+ image with one section, whose raw data the section table puts at pointer with raw_size bytes;
+    payload follows the headers, which end at 200h."""
+    image = bytearray(minimal_pe32_plus())
+    struct.pack_into('<H', image, 0x46, 1)                                 # one section
+    image += b'.text\0\0\0' + struct.pack('<IIIIIIHHI', raw_size, 0x1000, raw_size, pointer, 0, 0, 0, 0, 0x60000020)
+    return bytes(image) + bytes(0x200 - len(image)) + payload
+
+
+def te_image():
+    """A TE image of an x86 PEI module with one section, whose data follows the section table."""
+    stripped = 0x1B8
+    header = struct.pack('<HHBBHIIQ', 0x5A56, 0x014C, 1, 0x0B, stripped, 0x50, 0x50, 0xFFF00000) + bytes(16)
+    pointer = 0x50 + stripped - 0x28
+    table = b'.text\0\0\0' + struct.pack('<IIIIIIHHI', 0x20, 0x50, 0x20, pointer, 0, 0, 0, 0, 0x60000020)
+    return header + table + b'\xc3' * 0x20
+
+
+def bf_executables():
+    """Brute-force mode: a section of unknown type 30h holding junk, a PE32+ image with one section, junk, a TE
+    image, the headers of a PE32+ image followed by a whole one, as files cut to their headers hold them, a
+    PE32+ image whose section data ends past 4 GB, and a PE32+ image whose section data runs past the end of
+    the section. All but the wrapping one are found as executable images, the headers cut short where the
+    next image starts and the last at the end of the section."""
+    data = (b'junk' * 3 + pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40) + b'junk' * 2 + te_image() + b'junk'
+            + pe32_plus_image(0x200, 0x100, b'') + pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40) + b'junk'
+            + pe32_plus_image(0xFFFFFF00, 0x200, b'') + b'junk' + pe32_plus_image(0x200, 0x100, b'\xc3' * 0x40))
+    return volume([ffs_file('77777777-0000-0000-0000-000000000060', 0x02, section(0x30, data))], size=0x2000)
 
 def main():
     if sys.argv[1:2] == ['--worst-case']:

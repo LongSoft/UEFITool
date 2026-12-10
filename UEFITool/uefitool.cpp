@@ -416,7 +416,8 @@ void UEFITool::populateUi(const QModelIndex & current)
                                      || type == Types::StartupApDataEntry
                                      || type == Types::AmdMicrocode
                                      || type == Types::AcpiTable
-                                     || type == Types::FlashDescriptor);
+                                     || type == Types::FlashDescriptor
+                                     || type == Types::ExecutableImage);
     ui->menuStoreActions->setEnabled(type == Types::VssStore
                                      || type == Types::Vss2Store
                                      || type == Types::FdcStore
@@ -820,6 +821,12 @@ void UEFITool::extract(const UINT8 mode)
                 path = QFileDialog::getSaveFileName(this, tr("Save ACPI table to file"),
                                                     name + (subtype == Subtypes::AmlAcpiTable ? ".aml" : ".dat"),
                                                     tr("ACPI table files (*.aml *.dat *.bin);;All files (*)"));
+                break;
+            case Types::ExecutableImage:
+                path =
+                    QFileDialog::getSaveFileName(this, tr("Save executable image to file"),
+                                                 name + (subtype == Subtypes::TeExecutableImage ? ".te" : ".efi"),
+                                                 tr("Executable image files (*.efi *.te *.bin);;All files (*)"));
                 break;
             default:
                 path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin",

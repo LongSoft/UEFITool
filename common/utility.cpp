@@ -103,6 +103,14 @@ UString uniqueItemName(const UModelIndex & index)
                 name = model->name(index) + '_' + name;
             }
         } break;
+        case Types::ExecutableImage: {
+            // An image found in a file takes the file's name, as sections do
+            const UModelIndex fileIndex = model->findParentOfType(index, Types::File);
+            if (fileIndex.isValid()) {
+                const UString fileText = model->text(fileIndex);
+                name = fileText.isEmpty() ? model->name(fileIndex) : model->name(fileIndex) + '_' + fileText;
+            }
+        } break;
     }
 
     // Populate subtypeString
