@@ -295,24 +295,11 @@
     <property name="title">
      <string>&amp;File</string>
     </property>
-    <widget class="QMenu" name="menuExportBootGuardKey">
-     <property name="enabled">
-      <bool>false</bool>
-     </property>
-     <property name="title">
-      <string>Export Boot Guard public &amp;key</string>
-     </property>
-     <addaction name="actionExportAcmKey"/>
-     <addaction name="actionExportKeyManifestKey"/>
-     <addaction name="actionExportBootPolicyKey"/>
-    </widget>
     <addaction name="actionOpenImageFile"/>
     <addaction name="actionOpenImageFileInNewWindow"/>
     <addaction name="actionSaveImageFile"/>
     <addaction name="separator"/>
     <addaction name="actionGenerateReport"/>
-    <addaction name="separator"/>
-    <addaction name="menuExportBootGuardKey"/>
     <addaction name="separator"/>
     <addaction name="actionLoadGuidDatabase"/>
     <addaction name="actionLoadDefaultGuidDatabase"/>
@@ -935,30 +922,6 @@
     <string>Ctrl+Alt+R</string>
    </property>
   </action>
-  <action name="actionExportAcmKey">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>&amp;ACM...</string>
-   </property>
-  </action>
-  <action name="actionExportKeyManifestKey">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>&amp;Key Manifest...</string>
-   </property>
-  </action>
-  <action name="actionExportBootPolicyKey">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>&amp;Boot Policy...</string>
-   </property>
-  </action>
   <action name="actionUnloadGuidDatabase">
    <property name="text">
     <string>&amp;Unload GUID database</string>
@@ -1015,7 +978,7 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>E&amp;xport discovered keys...</string>
+    <string>E&amp;xport discovered public keys...</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+Alt+K</string>

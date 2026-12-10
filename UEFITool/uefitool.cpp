@@ -103,9 +103,6 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionLoadDefaultKeyDatabase, SIGNAL(triggered()), this, SLOT(loadDefaultKeyDatabase()));
     connect(ui->actionExportDiscoveredKeys, SIGNAL(triggered()), this, SLOT(exportDiscoveredKeys()));
     connect(ui->actionGenerateReport, SIGNAL(triggered()), this, SLOT(generateReport()));
-    connect(ui->actionExportAcmKey, SIGNAL(triggered()), this, SLOT(exportAcmKey()));
-    connect(ui->actionExportKeyManifestKey, SIGNAL(triggered()), this, SLOT(exportKeyManifestKey()));
-    connect(ui->actionExportBootPolicyKey, SIGNAL(triggered()), this, SLOT(exportBootPolicyKey()));
     connect(ui->actionToggleBootGuardMarking, SIGNAL(toggled(bool)), this, SLOT(toggleBootGuardMarking(bool)));
     connect(ui->actionBruteForce, SIGNAL(triggered()), this, SLOT(bruteForceSearch()));
     connect(ui->actionCopyItemName, SIGNAL(triggered()), this, SLOT(copyItemName()));
@@ -209,10 +206,6 @@ void UEFITool::init()
     ui->actionBruteForce->setEnabled(false);
     ui->actionGoToBase->setEnabled(false);
     ui->actionGoToAddress->setEnabled(false);
-    ui->menuExportBootGuardKey->setEnabled(false);
-    ui->actionExportAcmKey->setEnabled(false);
-    ui->actionExportKeyManifestKey->setEnabled(false);
-    ui->actionExportBootPolicyKey->setEnabled(false);
     ui->actionExportDiscoveredKeys->setEnabled(false);
     ui->menuCapsuleActions->setEnabled(false);
     ui->menuImageActions->setEnabled(false);
@@ -1196,18 +1189,7 @@ void UEFITool::openImageFile(QString path)
     ui->actionGenerateReport->setEnabled(true);
 
     // Enable exporting the Boot Guard public keys the image has
-    const std::vector<std::pair<QString, QByteArray>> keys = ffsParser->getPublicKeys();
-    bool acmKey = false, keyManifestKey = false, bootPolicyKey = false;
-    for (size_t i = 0; i < keys.size(); i++) {
-        acmKey = acmKey || keys[i].first == "ACM";
-        keyManifestKey = keyManifestKey || keys[i].first == "Key Manifest";
-        bootPolicyKey = bootPolicyKey || keys[i].first == "Boot Policy";
-    }
-    ui->actionExportAcmKey->setEnabled(acmKey);
-    ui->actionExportKeyManifestKey->setEnabled(keyManifestKey);
-    ui->actionExportBootPolicyKey->setEnabled(bootPolicyKey);
-    ui->menuExportBootGuardKey->setEnabled(!keys.empty());
-    ui->actionExportDiscoveredKeys->setEnabled(!keys.empty());
+    ui->actionExportDiscoveredKeys->setEnabled(!ffsParser->getPublicKeys().empty());
 
     // Enable saving GUIDs
     ui->actionExportDiscoveredGuids->setEnabled(true);
@@ -1878,8 +1860,8 @@ void UEFITool::exportDiscoveredKeys()
     const QString fileName = QFileInfo(currentPath).fileName();
     for (size_t i = 0; i < keys.size(); i++)
         keys[i].first = tr("%1 key from %2").arg(keys[i].first, fileName);
-    QString path = QFileDialog::getSaveFileName(this, tr("Save discovered keys to leaked key database"),
-                                                currentPath + ".keys.pem", tr("PEM files (*.pem);;All files (*)"));
+    QString path = QFileDialog::getSaveFileName(this, tr("Save discovered public keys"), currentPath + ".keys.pem",
+                                                tr("PEM files (*.pem);;All files (*)"));
     if (!path.isEmpty() && keyDatabaseExportToFile(path, keys) != U_SUCCESS)
         QMessageBox::critical(this, tr("Export failed"), tr("Can't write %1").arg(path), QMessageBox::Ok);
 }
@@ -1901,42 +1883,6 @@ void UEFITool::generateReport()
             }
         }
     }
-}
-
-// The save dialog offers the key under the image's name and the one UEFIExtract gives it in a dump
-void UEFITool::exportBootGuardKey(const QString & kind)
-{
-    const std::vector<std::pair<QString, QByteArray>> keys = ffsParser->getPublicKeys();
-    for (size_t i = 0; i < keys.size(); i++) {
-        if (keys[i].first != kind)
-            continue;
-
-        const QString path = QFileDialog::getSaveFileName(this, tr("Save %1 public key").arg(kind),
-                                                          currentPath + "." + kind + " public key.pem",
-                                                          tr("PEM files (*.pem);;All files (*)"));
-        if (path.isEmpty())
-            return;
-
-        QFile file(path);
-        if (!file.open(QFile::WriteOnly) || file.write(keys[i].second) != keys[i].second.size())
-            QMessageBox::critical(this, tr("Export failed"), tr("Can't write %1").arg(path), QMessageBox::Ok);
-        return;
-    }
-}
-
-void UEFITool::exportAcmKey()
-{
-    exportBootGuardKey("ACM");
-}
-
-void UEFITool::exportKeyManifestKey()
-{
-    exportBootGuardKey("Key Manifest");
-}
-
-void UEFITool::exportBootPolicyKey()
-{
-    exportBootGuardKey("Boot Policy");
 }
 
 void UEFITool::clearRecentlyOpenedFilesList()

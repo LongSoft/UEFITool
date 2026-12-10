@@ -150,9 +150,6 @@ private slots:
     void exportDiscoveredKeys();
 
     void generateReport();
-    void exportAcmKey();
-    void exportKeyManifestKey();
-    void exportBootPolicyKey();
 
     void hashCrc32();
     void hashSha1();
@@ -224,7 +221,6 @@ private:
     void showBruteForceFinds();
     void showFitTable();
     void showSecurityInfo();
-    void exportBootGuardKey(const QString & kind);
     void showBuilderMessages();
 
     void recursivelyUpdateItemExpandedState(QModelIndex root, bool state);
