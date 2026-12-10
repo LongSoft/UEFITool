@@ -190,6 +190,9 @@ public:
     UString info(const UModelIndex & index) const;
     void setInfo(const UModelIndex & index, const UString & info);
     void addInfo(const UModelIndex & index, const UString & info, const bool append = true);
+    // Appends a line, with a line break before it unless the info is empty or already ends in one: two breaks
+    // in a row show as an empty line, also after the size lines prepended to every info once parsing ends
+    void addInfoLine(const UModelIndex & index, const UString & line);
 
     bool fixed(const UModelIndex & index) const;
     void setFixed(const UModelIndex & index, const bool fixed);

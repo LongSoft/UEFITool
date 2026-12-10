@@ -480,6 +480,17 @@ void TreeModel::addInfo(const UModelIndex & index, const UString & data, const b
     emit dataChanged(index, index);
 }
 
+void TreeModel::addInfoLine(const UModelIndex & index, const UString & line)
+{
+    if (!index.isValid())
+        return;
+
+    const UString current = info(index);
+    // bstrlib's endsWith isn't marked const, though it doesn't change the string
+    const bool endsInBreak = const_cast<UString &>(current).endsWith("\n");
+    addInfo(index, (current.isEmpty() || endsInBreak ? UString() : UString("\n")) + line);
+}
+
 void TreeModel::setAction(const UModelIndex & index, const UINT8 action)
 {
     if (!index.isValid())

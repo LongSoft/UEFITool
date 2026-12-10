@@ -9238,14 +9238,13 @@ void FfsParser::pspAddDeferredFiles(const UByteArray & amdImage, const UModelInd
         }
         else if (exact || (model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found)))) {
             if (file.offset != notedOffset || file.size != notedSize) {
-                model->addInfo(found,
-                               UString("\n")
-                                   + itemSubtypeToUString(Types::PspFile, file.subtype)
-                                   + usprintf(" file at offset %Xh: ", file.offset)
-                                   + file.name
-                                   + UString(", ")
-                                   + file.text
-                                   + UString("\n"));
+                // Parts added after the note start with a line break
+                model->addInfoLine(found,
+                                   itemSubtypeToUString(Types::PspFile, file.subtype)
+                                       + usprintf(" file at offset %Xh: ", file.offset)
+                                       + file.name
+                                       + UString(", ")
+                                       + file.text);
                 notedOffset = file.offset;
                 notedSize = file.size;
             }
