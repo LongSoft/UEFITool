@@ -11,6 +11,7 @@ Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or
        python3 -I make_crafted.py --worst-case NAME OUT   writes an input at a size limit, to time by hand
 """
 import base64
+import functools
 import hashlib
 import json
 import lzma
@@ -835,6 +836,53 @@ def junk(size, seed=0x5EED):
     return random.Random(seed).randbytes(size)
 
 
+def fill(pattern, size):
+    """size bytes of pattern over and over"""
+    return (pattern * (size // len(pattern) + 1))[:size]
+
+
+def nvar_run(size):
+    """NVAR entries of 10h bytes up to the end, each a brute-force candidate whose walk reaches the end"""
+    entry = b'NVAR' + struct.pack('<H', 0x10) + b'\xff\xff\xff\x00' + b'\x11' * 6
+    return fill(entry, size)
+
+
+def guided_chain(size):
+    """CRC32 GUID-defined sections every 24 bytes, each claiming the rest of the data, at most 16 MB of it"""
+    crc32 = uuid.UUID('FC1BCDB0-7D31-49AA-936A-A4600D9DD083').bytes_le
+    out = bytearray()
+    while len(out) + 24 <= size:
+        out += struct.pack('<I', min(size - len(out), 0xFFFFFF) | 0x02000000) + crc32 + struct.pack('<HH', 24, 0)
+    return bytes(out) + b'\x5c' * (size - len(out))
+
+
+def pe_run(size):
+    """PE headers every 200h bytes, each with a section claiming 16 MB of raw data"""
+    header = bytearray(0x40)
+    header[0:2] = b'MZ'
+    struct.pack_into('<I', header, 0x3C, 0x40)
+    header += b'PE\x00\x00' + struct.pack('<HHIIIHH', 0x8664, 1, 0, 0, 0, 0xF0, 0x22)
+    optional = bytearray(0xF0)
+    struct.pack_into('<H', optional, 0, 0x20B)
+    struct.pack_into('<I', optional, 60, 0x200)
+    struct.pack_into('<I', optional, 108, 16)
+    header += optional + b'.text\x00\x00\x00' + struct.pack('<IIII', 0x1000000, 0x1000, 0x1000000, 0x200)
+    return fill(bytes(header) + b'\x5c' * (0x200 - len(header)), size)
+
+
+# Data that holds a format's signature over and over, where each brute-force candidate could cost the rest of the
+# data. Search time must grow linearly with the data, so the 16 MB one takes at most 5 times as long as the 4 MB
+BRUTE_FORCE_FILLS = {
+    'intel-fill': lambda size: fill(b'\x5a\xa5\xf0\x0f', size),
+    'amd-fill': lambda size: fill(b'\xaa\x55\xaa\x55', size),
+    'fpt-fill': lambda size: fill(b'$FPT', size),
+    'cpd-fill': lambda size: fill(b'$CPD', size),
+    'mz-fill': lambda size: fill(b'MZ', size),
+    'nvar-run': nvar_run,
+    'guided-chain': guided_chain,
+    'pe-run': pe_run,
+}
+
 # Inputs at the parsers' size limits, for timing a loop's worst case by hand (harness.py time, or the snapshot
 # tool on the file). They aren't crafted images: they are slow by design and not recorded.
 WORST_CASES = {
@@ -843,6 +891,9 @@ WORST_CASES = {
     'bf-junk-16m': lambda: junk(16 << 20),
     'bf-junk-64m': lambda: junk(64 << 20),
 }
+for _kind, _build in BRUTE_FORCE_FILLS.items():
+    for _megabytes in (4, 16):
+        WORST_CASES['bf-%s-%dm' % (_kind, _megabytes)] = functools.partial(_build, _megabytes << 20)
 
 
 def builders(corpus):
