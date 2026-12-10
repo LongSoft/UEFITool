@@ -8,6 +8,8 @@ the top of 4 GB whose FIT points to the items, acm_v0_with_info_table() for ACMs
 OpenSSL 3, for SM2 key hashes.
 Usage: python3 -I make_crafted.py [<corpus root>], by default UEFITOOL_CORPUS or ~/UEFITool-corpus
        python3 -I make_crafted.py --only NAME OUT   writes one crafted image to OUT, to look at before recording
+       python3 -I make_crafted.py --try NAME [--brute-force]   prints the snapshot of one crafted image, made in
+           a temporary folder and parsed with the plain build's snapshot tool, never written to the corpus
        python3 -I make_crafted.py --worst-case NAME OUT   writes an input at a size limit, to time by hand
 """
 import base64
@@ -18,7 +20,9 @@ import lzma
 import os
 import random
 import struct
+import subprocess
 import sys
+import tempfile
 import uuid
 import zlib
 
@@ -1248,7 +1252,36 @@ def bf_nested_ffs_runs():
     return first[:0x100] + data + first[0x100 + len(data):]
 
 
+def try_image(name, build, brute_force):
+    """The snapshot of one builder's image, made in a temporary folder"""
+    builds = os.path.expanduser(os.environ.get('UEFITOOL_BUILDS', '~/UEFITool-builds'))
+    tool = os.path.join(builds, 'plain', 'uefitool_snapshot')
+    if not os.path.exists(tool):
+        sys.exit('no %s, run harness.py build --only plain first' % tool)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, name)
+        with open(path, 'wb') as f:
+            f.write(build())
+        r = subprocess.run([tool] + (['--brute-force'] if brute_force else []) + [path], capture_output=True,
+                           text=True, errors='replace')
+    sys.stdout.write(r.stdout)
+    if r.returncode:
+        sys.exit('the snapshot tool failed: ' + r.stderr.strip())
+
+
 def main():
+    usage = __doc__[__doc__.index('Usage:'):].rstrip()
+    if sys.argv[1:2] in (['-h'], ['--help']):
+        print(usage)
+        return
+    if sys.argv[1:2] == ['--try']:
+        images = builders(os.path.expanduser(os.environ.get('UEFITOOL_CORPUS', '~/UEFITool-corpus')))
+        if len(sys.argv) not in (3, 4) or sys.argv[2] not in images or sys.argv[3:] not in ([], ['--brute-force']):
+            sys.exit('usage: make_crafted.py --try NAME [--brute-force], names: ' + ', '.join(sorted(images)))
+        return try_image(sys.argv[2], images[sys.argv[2]], sys.argv[3:] == ['--brute-force'])
+    # Any other option is a mistake: taken for the corpus root, it would fill a folder named after it
+    if sys.argv[1:2] and sys.argv[1].startswith('-') and sys.argv[1] not in ('--only', '--worst-case'):
+        sys.exit('unknown option %s\n%s' % (sys.argv[1], usage))
     if sys.argv[1:2] == ['--worst-case']:
         if len(sys.argv) != 4 or sys.argv[2] not in WORST_CASES:
             sys.exit('usage: make_crafted.py --worst-case NAME OUT, names: ' + ', '.join(WORST_CASES))

@@ -55,6 +55,50 @@ class Images(unittest.TestCase):
             shutil.rmtree(other)
 
 
+class Options(unittest.TestCase):
+    def run_main(self, *args):
+        saved, sys.argv = sys.argv, ['make_crafted.py'] + list(args)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                make_crafted.main()
+        finally:
+            sys.argv = saved
+        return out.getvalue()
+
+    def test_help_prints_the_usage_and_writes_nothing(self):
+        cwd = os.getcwd()
+        work = tempfile.mkdtemp()
+        try:
+            os.chdir(work)
+            self.assertIn('--try NAME', self.run_main('--help'))
+            self.assertIn('--worst-case NAME OUT', self.run_main('-h'))
+            with self.assertRaises(SystemExit) as e:
+                self.run_main('--hepl')
+            self.assertIn('unknown option --hepl', str(e.exception))
+            self.assertEqual(os.listdir(work), [])
+        finally:
+            os.chdir(cwd)
+            shutil.rmtree(work)
+
+    def test_try_prints_the_snapshot_tools_output(self):
+        builds = tempfile.mkdtemp()
+        try:
+            tool = os.path.join(builds, 'plain', 'uefitool_snapshot')
+            os.makedirs(os.path.dirname(tool))
+            with open(tool, 'w') as f:
+                f.write('#!/bin/sh\necho "$@"\n')
+            os.chmod(tool, 0o755)
+            os.environ['UEFITOOL_BUILDS'] = builds
+            # Before it, builders() names the images it can't make without the corpus
+            out = self.run_main('--try', 'crafted-bf-work-budget.bin', '--brute-force').strip().split('\n')[-1]
+            self.assertTrue(out.startswith('--brute-force '), out)
+            self.assertTrue(out.endswith('/crafted-bf-work-budget.bin'), out)
+        finally:
+            del os.environ['UEFITOOL_BUILDS']
+            shutil.rmtree(builds)
+
+
 class Builders(unittest.TestCase):
     def test_volume_header_checksum(self):
         v = make_crafted.volume([make_crafted.ffs_file(make_crafted.OTHER_GUID, 0x07, b'')])
