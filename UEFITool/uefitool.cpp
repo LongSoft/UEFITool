@@ -1889,7 +1889,7 @@ void UEFITool::generateReport()
     QString path = QFileDialog::getSaveFileName(this, tr("Save report to text file"), currentPath + ".report.txt",
                                                 tr("Text files (*.txt);;All files (*)"));
     if (!path.isEmpty()) {
-        std::vector<QString> report = ffsReport->generate();
+        std::vector<QString> report = ffsReport->generate(ffsParser->getBruteForceFinds());
         if (report.size()) {
             QFile file;
             file.setFileName(path);

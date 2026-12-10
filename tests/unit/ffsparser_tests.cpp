@@ -18,6 +18,7 @@
 #include "unit_tests.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
+#include "../../common/ffsreport.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
@@ -288,4 +289,33 @@ TEST_CASE("Brute force lists each find once, and only the item a search found")
     const std::vector<UModelIndex> finds = bf.getBruteForceFinds();
     REQUIRE(finds.size() == 1);
     CHECK(bfModel.type(finds[0]) == Types::Volume);
+}
+
+static bool reportHas(const std::vector<UString> & report, const std::string & text)
+{
+    for (size_t i = 0; i < report.size(); i++)
+        if (str(report[i]).find(text) != std::string::npos)
+            return true;
+    return false;
+}
+
+TEST_CASE("The report lists brute-force finds after the tree, with the item each was found in")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    FfsReport report(&model);
+    CHECK_FALSE(reportHas(report.generate(), "Items found by brute-force search"));
+    const std::vector<UString> lines = report.generate(parser.getBruteForceFinds());
+    CHECK(reportHas(lines, "Items found by brute-force search"));
+    // The found volume sits in the unknown section of the outer file
+    const std::vector<UModelIndex> finds = parser.getBruteForceFinds();
+    REQUIRE(finds.size() == 1);
+    CHECK(reportHas(lines, " | found in " + str(model.name(finds[0].parent()))));
 }

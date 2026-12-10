@@ -15,7 +15,7 @@
 #include "ffs.h"
 #include "utility.h"
 
-std::vector<UString> FfsReport::generate()
+std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteForceFinds)
 {
     std::vector<UString> report;
 
@@ -33,14 +33,54 @@ std::vector<UString> FfsReport::generate()
     }
 
     // Generate report recursive
-    report.push_back(
-        UString("        Type         |        Subtype        |   Base   |   Size   |  CRC32   |   Name "));
+    const UString header(
+        "        Type         |        Subtype        |   Base   |   Size   |  CRC32   |   Name ");
+    report.push_back(header);
     USTATUS result = generateRecursive(report, root);
     if (result) {
         report.push_back(usprintf("%s: generateRecursive returned ", __FUNCTION__) + errorCodeToUString(result));
     }
 
+    // Finds are listed apart with the item each was found in, as a find can be a copy of an item the tree has
+    // elsewhere
+    if (!bruteForceFinds.empty()) {
+        report.push_back(UString());
+        report.push_back(UString("Items found by brute-force search:"));
+        report.push_back(header);
+        for (size_t i = 0; i < bruteForceFinds.size(); i++) {
+            const UModelIndex index = bruteForceFinds[i];
+            const UModelIndex parent = index.parent();
+            UString line = itemColumns(index) + model->name(index);
+            if (!model->text(index).isEmpty())
+                line += UString(" | ") + model->text(index);
+            line += UString(" | found in ") + model->name(parent);
+            if (!model->text(parent).isEmpty())
+                line += UString(" ") + model->text(parent);
+            report.push_back(line);
+        }
+    }
+
     return report;
+}
+
+// The columns before an item's name, which the tree and the list of finds share
+UString FfsReport::itemColumns(const UModelIndex & index)
+{
+    // Calculate item CRC32
+    UByteArray data = model->full(index);
+    UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(data.constData()), (uInt)data.size());
+
+    UString offset = "|   N/A    ";
+    if ((!model->compressed(index)) || (index.parent().isValid() && !model->compressed(index.parent()))) {
+        offset = usprintf("| %08X ", model->base(index));
+    }
+
+    return UString(" ")
+        + itemTypeToUString(model->type(index)).leftJustified(20)
+        + UString("| ")
+        + itemSubtypeToUString(model->type(index), model->subtype(index)).leftJustified(22)
+        + offset
+        + usprintf("| %08X | %08X | ", (UINT32)data.size(), crc);
 }
 
 USTATUS FfsReport::generateRecursive(std::vector<UString> & report, const UModelIndex & index, const UINT32 level)
@@ -48,23 +88,9 @@ USTATUS FfsReport::generateRecursive(std::vector<UString> & report, const UModel
     if (!index.isValid())
         return U_SUCCESS; // Nothing to report for invalid index
 
-    // Calculate item CRC32
-    UByteArray data = model->full(index);
-    UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(data.constData()), (uInt)data.size());
-
     // Information on current item
     UString text = model->text(index);
-    UString offset = "|   N/A    ";
-    if ((!model->compressed(index)) || (index.parent().isValid() && !model->compressed(index.parent()))) {
-        offset = usprintf("| %08X ", model->base(index));
-    }
-
-    report.push_back(UString(" ")
-                     + itemTypeToUString(model->type(index)).leftJustified(20)
-                     + UString("| ")
-                     + itemSubtypeToUString(model->type(index), model->subtype(index)).leftJustified(22)
-                     + offset
-                     + usprintf("| %08X | %08X | ", (UINT32)data.size(), crc)
+    report.push_back(itemColumns(index)
                      + urepeated('-', level)
                      + UString(" ")
                      + model->name(index)
