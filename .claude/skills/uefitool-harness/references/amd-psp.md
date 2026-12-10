@@ -13,6 +13,16 @@ Structures are in `common/descriptor.h`.
 - **Banks:** ROMs become banks when there is more than one, or one doesn't cover the whole image. Bank ends are
   capped at the next ROM's start.
 - **ROM size:** the smallest power of two that holds the ROM, from 64 KB to 32 MB (`amdRomSize`).
+- **Precheck:** before a candidate's ROM is copied and probed, `amdEfsMayPointToDirectory` reads the
+  structure's PSP_Directory, NewPSP_Directory and BackupPSP_Directory pointers in place (physical addresses
+  through `amdPhysicalOffset`) and looks for a directory cookie at one of them. The normal scan and the
+  brute-force AMD detector both run it; without it, data of `00000000 AA55AA55` repeated made the scan
+  quadratic. `make_crafted.py --worst-case amd-structure-fill` is that input.
+- **State of a parse:** `parseAMDImage` sets the PSP limits and slot base, the directories probed, the file
+  list, the volume ranges and the deferred files, and `parseAmdGap` sets the model's insertion point and
+  clears it after. An
+  image parsed inside another one, as the brute-force mode does, saves and restores them with the image base,
+  the address diff and the protected regions base (`parseNestedImage`).
 - **Wrapped ROMs:** a ROM that starts inside a volume, with its EFS inside that volume too, is a file's
   contents (Lenovo FL1). The image is then parsed as a UEFI image, as Intel images inside files are.
 

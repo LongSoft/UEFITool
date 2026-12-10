@@ -1,6 +1,6 @@
 ---
 name: uefitool-harness
-description: Build, check and commit UEFITool parser changes with the local regression harness (snapshot baselines over the firmware corpus, tree invariant checks, Qt model tests, sanitizer runs, coverage, info text audits, a code lint for casts, unaligned reads and long lines, clang-format on changed lines). Use it for any change to common/ (FfsParser, NVRAM, ME, FIT, AMD parsers, TreeModel, Kaitai .ksy files), for reviewing snapshot differences, for re-recording baselines, for crafted test images, for splitting a working tree into commits, for checking what an intermediate commit or an older parser makes of an image, and before every UEFITool commit, even when the user only says "fix this parser bug" or "commit it".
+description: Build, check and commit UEFITool parser changes with the local regression harness (snapshot baselines over the firmware corpus, tree invariant checks, Qt model tests, sanitizer runs, coverage, info text audits, a code lint for casts, unaligned reads and long lines, clang-format on changed lines). Use it for any change to common/ (FfsParser, NVRAM, ME, FIT, AMD parsers, TreeModel, Kaitai .ksy files), for reviewing snapshot differences, for re-recording baselines, for crafted test images, for splitting a working tree into commits, for checking what an intermediate commit or an older parser makes of an image, for timing a change and its worst cases, for brute-force detectors and GUI changes, and before every UEFITool commit, even when the user only says "fix this parser bug" or "commit it".
 ---
 
 # UEFITool regression harness
@@ -9,7 +9,9 @@ The harness compares the parser's output on a local corpus of real firmware imag
 and checks the tree contract on every item. A change is ready when every difference it makes is one you meant,
 and every suite passes. The tool for each step is `scripts/harness.py` (run with `python3 -I`, see `--help`).
 Use it rather than shell loops: quoting, word splitting and globbing went wrong too often (zsh doesn't split
-an unquoted `$LIST` into words, so `for f in $LIST` runs once, over all of it).
+an unquoted `$LIST` into words, so `for f in $LIST` runs once, over all of it, and a glob that matches nothing
+ends a `&&` chain after its earlier steps ran). Search with `grep -rn --include`, and write anything longer as a
+Python script.
 
 ## Where things are
 
@@ -25,6 +27,10 @@ an unquoted `$LIST` into words, so `for f in $LIST` runs once, over all of it).
   - Layout: the `firmware-samples` skill's `references/corpus.md`. Adding images: that skill.
 - **Check work dirs:** `~/UEFITool-builds/check-work/<set>-<backend>/` holds `results.json` (each image's
   status), `diffs/<name>.diff` and `new/<name>.snap` for the changed and new images.
+- **Snapshot sections** (`tests/snapshot/snapshot.cpp`): `## tree` (each item: its line, fields, parsing data
+  and info), `## messages`, `## brute force` (only in brute-force mode: the head line of each find), `## fit`,
+  `## security`, `## addresses` and `## result`. Only the corpus manifest's images are checked: a stray file in
+  `images/` is named and left out.
 - **Data files the tests read:** `common/leakedkeys.pem`, the leaked-key list (`UEFITOOL_LEAKED_KEYS` names
   another). Editing it changes the snapshots of the images holding its keys, so check and record it like a
   parser change.
@@ -75,15 +81,25 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    sees what it compiles: `build --only all --clean` compiles all nine builds again, to see every warning.
 2. **Change the code.** Mind the constraints below, then run `harness.py format` to lay out the lines you
    changed, instead of wrapping and aligning them by hand.
+   - Make an edit across several places from a script that reads the files from disk and checks every anchor
+     before writing any: an edit that stops halfway leaves a header changed and its source not. Anchor a block
+     on its first and last lines, not on text `format` may have wrapped since.
+   - Rename an identifier as a whole word, outside comments and strings, and read the comment hits: a plain
+     replace changes the same word in prose, and the slip lands unnoticed.
+   - After writing or changing a unit test, run `harness.py unit` (seconds; `unit -- -tc='NAME*'` picks tests),
+     before any check that takes minutes.
 3. **Rebuild and check:** `harness.py build && harness.py check`. It checks every set and backend, and lists
    the images that changed and the new ones without a baseline. `--sets` and `--backends` narrow it down.
-   A full check takes tens of minutes: start it in the background and wait on its process ID or its output
-   file, never on `pgrep -f` with the command's text, which matches the waiting shell itself.
+   A full check takes tens of minutes: start it through the agent's background mode and wait for its notice,
+   never with a shell `&` or `nohup`, which give none, nor on `pgrep -f` with the command's text, which matches
+   the waiting shell itself. Then run `harness.py ctest` before reviewing: a test that pins the old behavior
+   belongs with the differences it explains. Record new crafted images first, or their suites fail for want
+   of a baseline.
 4. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`. Per image:
    - the root type, before and after;
    - item, volume and file counts;
    - skipped, overlap and truncation messages, before and after;
-   - images that lost a volume or file, listed at the end.
+   - images that lost a volume or file, listed at the end, with each lost volume and file named under the image.
 
    A lost volume or file is a regression unless you can say why the old tree was wrong. For a closer look, read
    the diff in `<work>/diffs/<name>.diff`, or run `~/UEFITool-builds/plain/uefitool_snapshot <image>`.
@@ -102,7 +118,16 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
      `--removed` naming only what it should remove: a changed old item still leaves a removed line.
    - **Renumbered items:** an inserted item renumbers every path after it, so `changes` and `tally` count
      those items as changed. `harness.py itemdiff WORKDIR` matches old and new items by kind, name, base,
-     offset and size instead, and lists what was removed, added or changed.
+     offset and size instead, and lists what was removed, added or changed. It also counts the items whose
+     address info lines were gained, lost or changed (`--addresses` lists them): finding a VTF gives many items
+     addresses, which is not the same as moving the ones they had.
+   - **Only added lines:** `changes --superset` lists, per image, the baseline lines a new snapshot lacks; a
+     change that should only add must leave none.
+   - **One section:** `changes --section NAME` lists the images whose other sections changed, for a change that
+     adds or rewrites one section.
+   - **What kinds of change:** `harness.py kinds WORK` counts the added and removed lines by kind (item type,
+     message with its numbers taken out, info key), and `harness.py parents WORK [TYPE] [--offsets]` the new
+     items by their type and their parent's type. Two runs prove that a change made only the kinds it meant.
    - **Info moved to a new item:** neither proves it. Compare the full snapshots with the baselines: fold
      the old item's moved lines away, drop the new item's block, require the rest to be equal, and compare
      the moved fields with the new item's.
@@ -110,12 +135,13 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    After a probe change, look at the marking changes too (`BootGuardMarking` and the like): a probe that takes
    bytes over moves what other checks mark. To see what the old code made of an image, such as a crafted one for
    the fix, use `snapshot-at` (see Commits). For a change to names, types or texts the GUI shows, open an example
-   image in the root build's GUI (`open -n ~/UEFITool-builds/root/UEFITool/UEFITool.app --args IMAGE` on macOS) and
-   let the user look before you finish: names that read well in a diff can still mislead in the tree.
+   image in the root build's GUI (`harness.py gui IMAGE`, see GUI changes) and let the user look before you
+   finish: names that read well in a diff can still mislead in the tree.
 5. **Record intended changes:** `harness.py record --set corpus --backends nonqt,qt --from-work <work dir>`.
    It records the changed images and the new ones. Record each backend that changed, from its own work dir.
-6. **Run the suites:** `harness.py ctest`. Plain, Qt and sanitizer must all pass. ASan uses
-   `detect_leaks=0`, because LeakSanitizer doesn't run on macOS arm64.
+6. **Run the suites:** `harness.py ctest`. Plain, Qt and sanitizer must all pass. It builds the builds it runs
+   first (`--no-build` runs them as built). ASan uses `detect_leaks=0`, because LeakSanitizer doesn't run on
+   macOS arm64.
 7. **Commit,** only when the user asks. See Commits.
 
 **Alternatives:** when a fix can go more than one way, prototype one at a time: save each as a patch, measure
@@ -137,7 +163,12 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
 - `harness.py query EXPR`: the items a Python expression is true for, over their fields, such as
   `"type == 'Volume' and 'usedSpace=0h' in pdata and parent['type'] == 'Region'"`.
 - `harness.py find-bytes HEX... [--reversed]`: the image offsets of byte patterns, and the items holding them.
-  Bytes inside compressed data aren't found; UEFIFind's pattern file mode searches those, slowly.
+  `--decompressed` parses each image once more with the plain build and searches the uncompressed data of its
+  items too, mapping each hit to the innermost item holding it (`--brute-force` for finds).
+- `harness.py body IMAGE PATH -o OUT [--part header|body|whole] [--brute-force]`: an item's bytes by its tree
+  path, also inside compressed data, where the item has no place in the image.
+- `harness.py survey EXPR [--before N] [--after N]`: the items a query selects, grouped by the image bytes
+  around their base, to settle what precedes or starts a structure across the corpus.
 
 ## New probes
 
@@ -152,6 +183,20 @@ corpus before it is final:
 
 - Require a positive marker of what follows a header, such as a variable's start, never only "not the empty
   pattern": a minimized image has garbage there.
+- Code carries templates: drivers hold volume headers with zero or wrong checksums, and modules hold copies of
+  other structures. A probe that reads PE and TE bodies or other code requires the structure's own checksum.
+- A structure cut short by the end of the data needs content in the part that is there: a valid header alone
+  matches the header copies tools and drivers keep.
+- Tally a probe without a searchable signature (a few letters, a length and an 8-bit checksum) by signature and
+  by the fields it doesn't check. A value repeated across many images is one chance hit copied, not
+  independent evidence.
+- Look for claims that cover other finds: a size from an unchecked header field can swallow a real structure
+  after it, which shows only as lost volumes or files.
+- Look for false starts: a header found by chance before a real structure, whose size ends where that one
+  starts, borrows its validation. The prefix must validate on its own bytes, and must not hold the start of a
+  stronger structure running past it.
+- Tighten a probe on the crafted set first and read its diff: a stricter rule can undo a decision a crafted
+  image pins down, which the corpus may not show.
 - To find which images use a layout, or what a checksum covers, survey the image bytes, not the snapshots:
   a layout the parser doesn't know yet doesn't show in them. For a checksum, compute it over each candidate
   range in every image, then tally which range matches.
@@ -163,19 +208,29 @@ info texts and messages of rare branches were where most of them were.
 
 1. **Find the gaps:** `harness.py build --only cov`, then `harness.py coverage` lists the code no image of the
    sets reaches, by function, with the lines that build texts counted apart (`gaps.txt` in its out dir).
+   `--brute-force` parses in brute-force mode and reports `ffsbruteforce.cpp` too. Over every set it takes
+   long; `--sets crafted --out DIR` confirms in a minute that new images reach the lines they were made for.
 2. **Build an image** for each gap worth reaching: a function in `make_crafted.py`, added to `main()`.
    Images that change a corpus image are made only when that image is there.
-3. **Check and record:** `make_crafted.py --only NAME OUT` writes one image to look at first; then run
-   `make_crafted.py`, look at the snapshot of the new image, and record it by name on all three crafted
-   backends. `harness.py ctest` lists the images without a baseline, with the record command for them.
-4. **After the commit:** add the image's row to `crafted/README.md` in the corpus, with the commit hash of the
-   fix it pins down; the hash only exists once the fix is committed.
+3. **Check and record:** `make_crafted.py --try NAME [--brute-force]` prints the snapshot of one image made in a
+   temporary folder, and `--only NAME OUT` writes it; then run `make_crafted.py`, look at the snapshot of the
+   new image, and record it by name on every crafted backend. `harness.py ctest` lists the images without a
+   baseline, with the record command for them.
+4. **After the commit:** add the image's row to `crafted/README.md` in the corpus, with the hash of the commit
+   whose behavior it pins down: the fix, or an earlier commit when the image pins behavior added before it.
+   The hash only exists once that commit is made, and a reword of the branch changes it.
 
 - Images made from a corpus image find it by SHA-256 through `corpus.json`, so no corpus file name is in the
   repository.
 - Follow format rules read from a build tool's source, and write the image in `make_crafted.py`; don't build or
   run third-party build tools for it. Name in a comment what each offset of a research table points at.
 - Narrowing a parser's entry can take a branch away from a crafted image: check the crafted coverage again.
+- Data meant to stay unexplained goes where no parser probes: a section or file of an unknown type, a PE body,
+  data that fails to decompress. Non-UEFI data in a volume's free space goes through the raw-area parser,
+  which finds images and stores in it before any brute-force search.
+- Helpers: `volume`, `ffs_file`, `section`, `large_ffs_file` (EFI_FFS_FILE_HEADER2, whose header is 32 bytes
+  with its 64-bit ExtendedSize), `fit_volume`. `make_crafted.py --help` lists the options; it refuses others,
+  which it once took for the corpus folder.
 
 `make_crafted.py --worst-case NAME OUT` writes an input at a parser's size limits, such as a microcode update
 with 699,000 extended signatures, to time a loop's worst case by hand. Those inputs are slow by design and
@@ -193,11 +248,13 @@ worth more than the crafted one; the `firmware-samples` skill collects them.
   access keys and shortcuts shared in `UEFITool/uefitool.ui`, and added lines holding a term of the list
   `UEFITOOL_LEAK_TERMS` names (a file kept outside the repository). Run it before staging; it must report
   nothing. Our C code (`common/crypto`, `common/digest`, `bounds_safety.h`) gets the line and format checks
-  only.
-- **Info texts and messages:** `harness.py audit` reads every nonqt baseline in seconds, reduces lines to
-  shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty `()`, `0x`
-  numbers and words not in the dictionary (`anomalies.txt` and `words.txt` in its out dir). Many rules are
-  noisy, so read the anomalies by rule.
+  only. The line rule also reads Python scripts and CMake and Meson files, and a spelling rule finds a term
+  written the way the project doesn't, across line breaks and comment marks: brute-force takes its dash
+  everywhere but in the snapshot section header.
+- **Info texts and messages:** `harness.py audit` reads every nonqt and brute-force baseline in seconds,
+  reduces lines to shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty
+  `()`, `0x` numbers, empty info lines and words not in the dictionary (`anomalies.txt` and `words.txt` in its
+  out dir). Many rules are noisy, so read the anomalies by rule.
 - **Analyzer and spelling:** `harness.py build --only root` builds the GUI and tools from the repo root with
   Qt 6, exports `compile_commands.json`, and checks that the GUI still builds. Then `harness.py analyze` runs
   clang's static analyzer on the project's own sources, and codespell when it is installed, with vendored and
@@ -211,6 +268,11 @@ worth more than the crafted one; the `firmware-samples` skill collects them.
   and that no empty folders stay, and prints each tool's usage once. No other suite runs the tools, so run it
   after changing either, and add a case for a dump or usage fix. Read the usage whenever a change touches
   what a tool returns or accepts: nothing else checks it.
+  - A new option needs a success case that only the option's own path can pass (for UEFIExtract's `-p`, a
+    pattern the image's raw bytes don't hold, found in decompressed data), and a failure case for each refusal.
+    Dump cases take an optional pattern.
+  - UEFIFind searches an item's children rather than its uncompressed data, so it misses a match that crosses
+    two sections in decompressed data; UEFIExtract `-p` finds it. This difference is known.
 
 ## Triage
 
@@ -226,7 +288,18 @@ worth more than the crafted one; the `firmware-samples` skill collects them.
 
 `harness.py time --set corpus --backend nonqt` runs one backend twice; the second run counts, the first warms
 the file cache. Time on a quiet machine: a fuzzing campaign or a build running next to it makes the numbers
-meaningless.
+meaningless. `check` runs backends side by side, so its times can't show a slowdown of 10 to 20%.
+
+- **Against the commit before:** `harness.py time-compare REF [--largest N] [--brute-force]` builds REF's
+  snapshot tool, runs it and the plain build's one after the other image by image, and lists the images whose
+  time or peak memory grew the most. A new per-offset check needs this per-image view: a total hides it.
+  Without REF it times the plain build alone and lists the slowest images.
+- **Worst cases:** `harness.py worst-case [REGEX]` times each worst case of `make_crafted.py` with its peak
+  memory, and gives the ratios for cases made at two sizes, which must stay near the size ratio. Time is not
+  the only cost: an item costs about 4 KB in the tree, and nested sections copy their bytes up to the nesting
+  limit, so data that makes an item every few bytes takes gigabytes in linear time.
+- **Where the time goes:** `sample PID 5` on the slowest image's run, started from a Python script, not a shell
+  `&`. Measure a guessed fix before keeping it: one that seemed cheaper made a detector slower.
 
 ## Code constraints
 
@@ -267,6 +340,12 @@ meaningless.
 - **Work per entry:** a check repeated for every table entry over data the entries share costs entries times
   size: one 16 MB microcode update took 54 s. Do the shared part once, or bound the entries checked, and time
   the worst case the size limits allow.
+  - A copy per candidate is the same cost: a `mid()` of a whole ROM before a probe that reads a few fields.
+    Read the fields in place first (`amdEfsMayPointToDirectory` reads an AMD structure's directory pointers).
+  - A worst case satisfies every check the scan makes before its per-candidate work, the normal parser's own
+    preconditions included; time it on the base branch too, to tell an old cost from a new one.
+- **Patterns:** `makePattern` only resizes its output vectors and ORs mask bits into them, so give it empty
+  vectors for each pattern.
 - **Whitespace:** no trailing whitespace on new lines. The sources are clean of it, apart from vendored code,
   `common/generated` and Markdown (where two trailing spaces break a line), so it only shows up as noise in
   diffs. `stage` and `commit-plan` refuse staged lines that carry it, and `commit-plan` also refuses staged
@@ -283,7 +362,10 @@ meaningless.
   `UString("Name: ") + name`; lint's qt-varargs rule finds these in `common/` and `UEFITool/`.
 - **Info texts:** the model adds Offset, Full size, Header size and Body size to every item's info, so a
   parser's info for a new item starts with the item's own fields. A stored hash or checksum shows as its hex
-  value and ", valid", or ", invalid, should be <expected>"; it gets a message only when invalid.
+  value and ", valid", or ", invalid, should be <expected>"; it gets a message only when invalid. One line
+  break goes between two parts of an info: a part that ends in one, joined to a part that starts with one,
+  shows as an empty line, which `audit` flags (snapshots drop a trailing line break, so text appended later,
+  such as the brute-force note, is what shows it).
 - **Messages:**
   - Give the offset in the item a message is attached to, never a base, which means nothing inside
     compressed data.
@@ -322,7 +404,11 @@ meaningless.
 - **A new item type** needs, besides `types.h` and `types.cpp`:
   - the checks that group types (such as `isAmdContainer`);
   - `uniqueItemName` in `common/utility.cpp`, which names extracted files (entry types add their text);
-  - the GUI in `UEFITool/uefitool.cpp`: menu enabling, context menu, and the extract save dialog.
+  - the GUI in `UEFITool/uefitool.cpp`: menu enabling, context menu, and the extract save dialog;
+  - the parsing data printer in `tests/snapshot/snapshot.cpp`, which decodes it by type and subtype.
+
+  The image parsers' info starts with a line break, as it is appended to the info of the section holding the
+  image: a new item made from it would start with an empty line.
 
   Subtypes are `UINT8`: a value of 256 or more wraps without an error, only a `-Wconstant-conversion`
   warning. Groups start at multiples of ten; look for a free range below 256. Only `harness.py build --only
@@ -330,10 +416,72 @@ meaningless.
 - **GUI actions:** exports use a save dialog per item (`QFileDialog::getSaveFileName`), not a folder picker. A
   new action is disabled in `UEFITool::init()`, which runs before every parse, and enabled only when there is
   something to act on. Menu texts built from data double their ampersands. A shortcut joins the family of its
-  group (Ctrl+Shift for the variants of an action); lint reports shared access keys and shortcuts.
+  group (Ctrl+Shift for the variants of an action); lint reports shared access keys and shortcuts. See GUI
+  changes for the rest.
 - **A new file:** a header goes into the `HEADERS` of `UEFITool/uefitool.pro`, which only `harness.py build
   --only gui-qt5` checks. It takes the copyright header of an existing file, with the file name and year
   changed.
+
+## Brute-force mode
+
+`common/ffsbruteforce.cpp` searches the leaves no parser explained, after both passes, and adds what it finds
+below them. Its detectors run at every offset of every leaf.
+
+- **Finds are read-only for what is above them.** `TreeModel::setFixed` fixes every ancestor, a UI section
+  renames its file, raw sections under the apriori, NVRAM defaults and EVSA file GUIDs rename theirs, and AMD
+  directories extend their parent's name. The search saves and restores the fixed flags and texts of the leaf
+  and its ancestors; other code that adds items below existing ones must do the same. In a diff, the item
+  lines above a find are where a slip shows.
+- **The detector and the adder agree on a find's extent.** An adder that parses a find again uses the
+  detector's origin, or takes its result: a run of files stepped from another start ends elsewhere, leaving
+  an R2 gap.
+- **A nested image parse saves the parser's state.** The image parsers set the image base, the address
+  diff, the protected regions base, the AMD parser's state and the model's insertion point, which the parse
+  around them goes on with; `parseNestedImage` saves and restores them (`references/amd-psp.md`).
+- **Work:** each detector may parse candidates over `BRUTE_FORCE_WORK_FACTOR` times its leaf's size, which
+  bounds a heuristic that would be quadratic on a fill of its signature.
+  - `harness.py bf-work [--sets]` shows the most each detector used in one leaf, and in how many images it used
+    half or all of its budget. Set the factor from what real images use, with room to spare.
+  - A detector's first test is inline and cheap: a call into another file at every offset doubled one cost.
+  - A probe that walks a run and then rejects it still pays for the walk, or skips past the run; otherwise
+    every start inside the run walks the rest of it again.
+  - The `bf-*` worst cases come at 4 and 16 MB: run `harness.py worst-case bf-` after any change to a
+    detector's walk or accept rule.
+- **Review:** compare a `bruteforce-nonqt` work dir with the normal baselines (`--against nonqt`): `changes
+  --superset` must leave nothing missing, apart from raw file and section bodies parsed as images first, and
+  `kinds` and `parents` show what was found where.
+
+## GUI changes
+
+- **Launch:** `harness.py gui IMAGE...` starts the root build's GUI detached, with its output in a log. An
+  agent's sandbox blocks `open` and gives the binary no window server, so run it outside the sandbox. Don't
+  pipe its output into `head`: SIGPIPE ends the app.
+- **Show it before committing** a GUI task, and let the user try it.
+- **Checklist:**
+  - Something run on the opened image is an Action menu item with a separator and a free hotkey, not a View
+    toggle or a setting.
+  - Results go in a table with the tree's columns and where each item was found, never as lines of prose,
+    where a copy of an item reads like a duplicate.
+  - Every table and list has Copy and Copy all.
+  - After an operation that adds items, the tree goes to them (each expanded, the first selected).
+  - A single click navigates in a table that only navigates.
+  - Docks of one tab group overlap: context menus check `isVisible()`.
+  - A new dock raises the `saveState`/`restoreState` version, or a saved layout leaves it untabbed.
+  - `init()` runs for every image opened: connects of widgets that outlive it go in the constructor.
+  - An action that parses again keeps the bytes it parsed: `currentPath` is set only after a successful parse.
+  - After a failed parse: which docks are enabled, which helper objects exist, and what each context-menu
+    action dereferences. Keep a small image that fails the normal parse (an FFS run with no volume) at hand.
+  - Text search looks for text; header bytes are found in the Hex and GUID tabs.
+- **Recipes:**
+  - A `QTableWidget` filled while shown keeps its last column narrow after `resizeColumnsToContents`; toggle
+    `setStretchLastSection(false)` and back after sizing.
+  - Header-click sorting with a row that stays first: a `QTableWidgetItem` subclass whose `operator<` reads
+    the header's sort order, as Qt sorts descending by swapping the operands.
+  - Offscreen probing settles such questions in minutes: `QT_QPA_PLATFORM=offscreen` (also for `harness.py
+    gui`) with a timeout, a temporary probe block driven by `QTimer::singleShot` steps, and a clean copy of the
+    file kept outside the tree to restore. A `QTreeView` on a `TreeModel`, linked against the qt build's
+    `libuefitool_common.a` with `-DQT_CORE_LIB`, checks selection; that library has no `QT_GUI_LIB`, so read
+    markings with `model.marking()`.
 
 ## Releases and repository scripts
 
@@ -390,6 +538,10 @@ meaningless.
 - **Message:** an imperative title, then prose wrapped at about 72 columns: what went wrong, on which input,
   and what the code does now. Write it from the staged diff (`git diff --cached --stat`, the functions it
   adds), not from memory of the work: messages drafted from memory left out half of what their commits held.
+  Before each claim of what the parser does, read the new crafted image's snapshot and one corpus diff per
+  kind of change: messages drafted from a review's wording claimed what the snapshots disproved.
+- **Hashes outside the repository:** a reword gives every later commit a new hash; map the ones quoted outside
+  the repository, such as the crafted README's, to the new commits.
 - **File modes:** keep them as they are.
 
 ## The skill's own scripts
@@ -400,6 +552,10 @@ sources. An agent's sandbox may refuse writes under the builds folder (`build`, 
 
 `harness.py selftest` runs the unit tests of every skill's scripts (`<skill>/tests/test_*.py`, synthetic data
 only, no corpus needed). Run it after changing any of them, and add a test for what you changed.
+
+A process pool fails in an agent's sandbox, which refuses its semaphores: give a new one the fallback to one
+process that `snapread.scan` has, and use a thread pool for work that runs other programs. In the sandbox,
+`diff` can't read its standard input either, so the commands that compare with `--against` run outside it.
 
 ## Reference
 

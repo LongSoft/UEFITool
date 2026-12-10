@@ -8,6 +8,11 @@ Structures are in `common/me.h` and `common/ffs.h`.
 
 - **FPT** (`$FPT`): a partition table. Code partitions (FTPR, NFTP, ...) start with a CPD (ME 11 and later)
   or hold a `$MN2` manifest (`$MAN` on ME 2 to 5); data partitions such as MFS don't.
+  - **Where it starts:** at a 10h-byte ROM bypass vector before `$FPT`, when there is one. A header length of
+    30h takes the vector into the header checksum; it usually holds ARM code, sometimes zeros. With 20h, the
+    10h bytes before `$FPT` are zeros (a vector) or there is no vector. FPT 2.1 headers (version 21h) start at
+    `$FPT`. The brute-force FPT detector places a table by these rules, which this shows in the corpus:
+    `harness.py survey "kind == 'FPT store'" --before 16`.
 - **IFWI 1.6** (`IFWI_16_LAYOUT_HEADER`): a ROM bypass vector, the data partition, five boot partitions and a
   checksum. Each partition holds a BPDT.
 - **IFWI 1.7** (`IFWI_17_LAYOUT_HEADER`): like 1.6 with a header size, flags and a checksum after the ROM
