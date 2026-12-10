@@ -327,6 +327,13 @@ void UEFITool::init()
     ffsParser = new FfsParser(model);
     ffsParser->setBruteForce(bruteForceRequested);
     ffsParser->setProgressCallback(parseProgress, this);
+    // ... and what works on its items, as the tree of an image whose parse failed is shown too
+    delete ffsFinder;
+    ffsFinder = new FfsFinder(model);
+    delete ffsOps;
+    ffsOps = new FfsOperations(model);
+    delete ffsReport;
+    ffsReport = new FfsReport(model);
 
     // Set proper marking state
     model->setMarkingEnabled(markingEnabled);
@@ -1238,8 +1245,10 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     showParserMessages();
     showBruteForceFinds();
     if (result) {
-        // The search can find items in an image the parse fails on
-        ui->actionBruteForce->setEnabled(!ffsParser->getBruteForce() && model->rowCount(QModelIndex()) > 0);
+        // The tree shows what the parse got to, and the search can find more in an image the parse fails on
+        const bool anyItem = model->rowCount(QModelIndex()) > 0;
+        enableDock(ui->structureTreeDock, anyItem);
+        ui->actionBruteForce->setEnabled(!ffsParser->getBruteForce() && anyItem);
         QMessageBox::critical(this, tr("Image parsing failed"), errorCodeToUString(result), QMessageBox::Ok);
         return;
     }
@@ -1255,18 +1264,10 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     // Enable or disable Security tab
     showSecurityInfo();
 
-    // Enable search ...
-    delete ffsFinder;
-    ffsFinder = new FfsFinder(model);
+    // Enable search
     ui->actionSearch->setEnabled(true);
     // The brute-force search runs once for an opened image
     ui->actionBruteForce->setEnabled(!ffsParser->getBruteForce());
-    // ... and other operations
-    delete ffsOps;
-    ffsOps = new FfsOperations(model);
-    // ... and reports
-    delete ffsReport;
-    ffsReport = new FfsReport(model);
 
     // Enable goToBase and goToAddress
     ui->actionGoToBase->setEnabled(true);
