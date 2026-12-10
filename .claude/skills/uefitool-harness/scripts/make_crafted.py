@@ -252,6 +252,17 @@ def ffs_file(name, ftype, body, state=0xF8):
     return bytes(hdr) + body
 
 
+def large_ffs_file(name, ftype, body, state=0xF8):
+    """An FFS file with the large file attribute and the header of FFSv3 volumes: Size 0, and the real size in the
+    64-bit ExtendedSize after the state."""
+    hdr = bytearray(guid_bytes(name) + b'\0\0' + bytes([ftype, 0x01]) + b'\0\0\0\0'
+                    + struct.pack('<Q', 32 + len(body)))
+    hdr[16] = (-sum(hdr)) & 0xFF
+    hdr[17] = 0xAA
+    hdr[23] = state
+    return bytes(hdr) + body
+
+
 def section(stype, body):
     return (4 + len(body)).to_bytes(3, 'little') + bytes([stype]) + body
 
@@ -946,6 +957,8 @@ def builders(corpus):
         'crafted-bf-executables.bin': bf_executables,
         'crafted-bf-images-at-section-start.bin': bf_images_at_section_start,
         'crafted-bf-section-streams.bin': bf_section_streams,
+        'crafted-bf-work-budget.bin': bf_work_budget,
+        'crafted-bf-nested-ffs-runs.bin': bf_nested_ffs_runs,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -1208,6 +1221,30 @@ def bf_section_streams():
               + section(0x01, struct.pack('<IB', 12, 0) + raw_section(b'rawonly!')))
     return volume([ffs_file('77777777-0000-0000-0000-000000000070', 0x01, first),
                    ffs_file('77777777-0000-0000-0000-000000000071', 0x01, second)], size=0x2000)
+
+
+def bf_work_budget():
+    """Brute-force mode: three sections of unknown type 30h, of 4 KB each: one holding a flash descriptor
+    signature every 4 bytes, one NVAR entries with the valid bit clear, and one CRC32 GUID-defined sections that
+    each claim the rest. Each fill runs one detector out of its budget, which the search says once per section,
+    with the offset it stopped at; nothing is found."""
+    fills = [BRUTE_FORCE_FILLS[kind](0x1000) for kind in ('intel-fill', 'nvar-run', 'guided-chain')]
+    driver = ffs_file('77777777-0000-0000-0000-000000000080', 0x02, sections(*[section(0x30, f) for f in fills]))
+    return volume([driver], size=0x4000)
+
+
+def bf_nested_ffs_runs():
+    """Brute-force mode: non-UEFI data in a volume's free space holding a raw file with the large file attribute,
+    whose body holds another raw file between junk, then a raw file at the next 8-byte step. The large file is
+    found with the FFS version 3 its header needs, the file in its body by the search below it, and the file after
+    it as part of the same run."""
+    inner = ffs_file('77777777-0000-0000-0000-000000000091', 0x01, b'inner raw file body')
+    outer = large_ffs_file('77777777-0000-0000-0000-000000000090', 0x01, b'junk' * 2 + inner + b'junk' * 2)
+    after = ffs_file('77777777-0000-0000-0000-000000000092', 0x01, b'raw file after it')
+    data = b'junk' * 2 + outer + b'\xff' * (-len(outer) % 8) + after
+    first = volume([ffs_file('77777777-0000-0000-0000-000000000010', 0x02, raw_section(b'before the data'))],
+                   size=0x2000)
+    return first[:0x100] + data + first[0x100 + len(data):]
 
 
 def main():
