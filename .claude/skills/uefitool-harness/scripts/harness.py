@@ -823,10 +823,15 @@ def cmd_itemdiff(a):
         old = snapread.parse(load_snapshot(os.path.join(gold_dir, n + '.snap')))
         new = snapread.parse(load_snapshot(os.path.join(work, 'new', n + '.snap')))
         removed, added, changed = snapread.item_diff(old, new)
-        print('%s: %d removed, %d added, %d changed, %d items before, %d after'
-              % (n, len(removed), len(added), len(changed), len(old), len(new)))
+        gained, lost, moved = snapread.address_changes(old, new)
+        print('%s: %d removed, %d added, %d changed, %d items before, %d after; addresses: %d gained, %d lost, '
+              '%d changed' % (n, len(removed), len(added), len(changed), len(old), len(new), len(gained),
+                              len(lost), len(moved)))
         for label, group in (('-', removed), ('+', added), ('~', changed)):
             for i in group[:a.show]:
+                print('  %s %s' % (label, snapread.describe(i)))
+        for label, group in (('address gained', gained), ('address lost', lost), ('address changed', moved)):
+            for i in group[:a.show if getattr(a, 'addresses', False) else 0]:
                 print('  %s %s' % (label, snapread.describe(i)))
 
 
@@ -1377,6 +1382,7 @@ def main():
     s.add_argument('--removed', action='store_true'); s.add_argument('--show', type=int, default=60)
     s.add_argument('--against', choices=sorted(BACKENDS))
     s = sub.add_parser('itemdiff'); s.add_argument('workdir'); s.add_argument('--show', type=int, default=10)
+    s.add_argument('--addresses', action='store_true', help='list the items whose address lines changed')
     s.add_argument('--against', choices=sorted(BACKENDS))
     s = sub.add_parser('tree'); s.add_argument('snap'); s.add_argument('--depth', type=int)
     s.add_argument('--grep'); s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))

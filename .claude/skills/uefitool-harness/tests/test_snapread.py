@@ -117,6 +117,17 @@ class CoveringUnpacked(unittest.TestCase):
         self.assertEqual(paths(snapread.covering_unpacked(items, items[0], 0x3F)), [])
 
 
+class AddressChanges(unittest.TestCase):
+    def test_items_gaining_losing_or_changing_addresses_are_told_apart(self):
+        def snap(infos):
+            return '## tree\n' + ''.join('[0.%d] File / Raw | F%d\n  offset=%Xh base=%Xh\n%s' % (
+                n, n, n * 16, n * 16, ''.join('  | %s\n' % l for l in lines)) for n, lines in enumerate(infos))
+        old = snapread.parse(snap([[], ['Address: FFFF0000h'], ['Data address: FFFF1000h'], ['Type: 1']]))
+        new = snapread.parse(snap([['Address: FFFF0000h'], [], ['Data address: FFFF2000h'], ['Type: 2']]))
+        gained, lost, changed = snapread.address_changes(old, new)
+        self.assertEqual([[i['name'] for i in g] for g in (gained, lost, changed)], [['F0'], ['F1'], ['F2']])
+
+
 class LineKind(unittest.TestCase):
     def test_lines_reduce_to_their_kind(self):
         self.assertEqual(snapread.line_kind('[0.1.2] Volume / FFSv2 | 8C8CE578-8A3D-4F1C-9935-896185C32DD3'),

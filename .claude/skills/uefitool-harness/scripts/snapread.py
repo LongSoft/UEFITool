@@ -164,6 +164,33 @@ def item_key(item):
     return (kind(item), item['name'], item['base'], item['offset'], size(item))
 
 
+ADDRESS = re.compile(r'^(?:Header |Data )?[Aa]ddress: ')
+
+
+def addresses(item):
+    """The address lines of an item's info"""
+    return [line for line in item['info'] if ADDRESS.match(line)]
+
+
+def address_changes(old, new):
+    """(gained, lost, changed) items of two parses of one image, matched by item_key: the ones whose info
+    gained address lines, lost them, or holds other ones; a change that finds a VTF gives many items addresses,
+    and these tell that from a change that moves the addresses items had"""
+    left = {}
+    for i in old:
+        left.setdefault(item_key(i), []).append(i)
+    gained, lost, changed = [], [], []
+    for i in new:
+        matches = left.get(item_key(i))
+        if not matches:
+            continue
+        before, after = addresses(matches.pop(0)), addresses(i)
+        if before == after:
+            continue
+        (gained if not before else lost if not after else changed).append(i)
+    return gained, lost, changed
+
+
 def item_diff(old, new):
     """(removed, added, changed) items of two parses of one image, matched by item_key, not by path;
     changed items kept their key but not their info, parsing data or messages"""
