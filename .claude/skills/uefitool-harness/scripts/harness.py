@@ -9,7 +9,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            (tests with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake,
                                            Qt 5), meson (the tools with Meson) and cov
                                            (coverage); fails when a build fails or warns
-  check   [--sets S,S] [--backends B,B] [--work DIR]   check snapshot sets against their baselines
+  check   [--sets S,S] [--backends B,B] [--work DIR] [--full]   check snapshot sets against their baselines;
+                                           the tree-only corpus backends run only after a tree change
   changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;
@@ -24,7 +25,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            items an insertion renumbers don't count as changed
   record  --set SET --backends B,B [--from-work DIR | NAMES... | --all]   record baselines (changed and new
                                            images, or all of a new backend's)
-  ctest   [--only plain,qt,san]            run the CTest suites
+  ctest   [--only plain,qt,san] [--full]   run the CTest suites, leaving out the corpus tests the last check
+                                           proved and the sanitizer corpus tests; --full runs them all
   time    [--set S] [--backend B] [--runs N]   time one backend over a set, N runs (use a quiet machine)
   audit   [--sets corpus,crafted] [--out DIR]  check info texts and messages in the nonqt baselines
   coverage [--sets S,S] [--only-in SET] [--out DIR] [SOURCE...]   parser coverage with the cov build
@@ -116,9 +118,27 @@ SETS = {
                                                                'bruteforce-modeltest-qt']),
 }
 
+# Corpus backends that read only the tree and the parse result, and the backend of full snapshots of the same
+# build whose structure proves them: check runs them only when a structure changed there, or with --full
+STRUCTURE_BACKENDS = {'treecheck-nonqt': 'nonqt', 'treecheck-qt': 'qt', 'modeltest-qt': 'qt',
+                      'bruteforce-treecheck-nonqt': 'bruteforce-nonqt'}
+# The suites' corpus tests and the backends whose check proves them
+CORPUS_TESTS = {'snapshot_nonqt': 'nonqt', 'treecheck_nonqt': 'treecheck-nonqt', 'snapshot_qt': 'qt',
+                'treecheck_qt': 'treecheck-qt', 'modeltest_corpus': 'modeltest-qt',
+                'bruteforce_treecheck_nonqt': 'bruteforce-treecheck-nonqt'}
+
 
 def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, errors='replace', **kw)
+
+
+def fingerprint(path):
+    """Size and modification time of a built tool: a rebuild that relinks it changes them"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_size, st.st_mtime_ns]
 
 
 def tool_path(backend):
@@ -258,15 +278,25 @@ def work_names(wdir, statuses=('changed', 'new')):
     return sorted(f[:-5] for f in os.listdir(diffs) if f.endswith('.diff')) if os.path.isdir(diffs) else []
 
 
+def write_stamp(wdir, backend, started, **extra):
+    """What a check of a work dir ran and when, for ctest to tell whether it proves a corpus test"""
+    os.makedirs(wdir, exist_ok=True)
+    with open(os.path.join(wdir, 'stamp.json'), 'w') as f:
+        json.dump(dict(tool=fingerprint(tool_path(backend)), options=BACKENDS[backend][2], started=started,
+                       **extra), f)
+
+
 def check_one(set_name, backend, work, jobs):
     root = SETS[set_name][0]
     wdir = os.path.join(work, '%s-%s' % (set_name, backend))
+    started = time.time()
     r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', tool_path(backend), '--corpus', root,
              '--backend', backend, '--work', wdir, '--jobs', str(jobs), '--timeout', '600']
             + tool_options(backend))
     line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
     result = line[-1].strip() if line else 'no result: ' + (r.stderr or r.stdout)[-300:]
     stray = [l for l in r.stderr.splitlines() if l.startswith('not in corpus.json')]
+    write_stamp(wdir, backend, started)
     return (set_name, backend, result + ''.join('\n      ' + l for l in stray[:1]), work_names(wdir, ('changed',)),
             work_names(wdir, ('new',)))
 
@@ -275,10 +305,46 @@ def check_pairs(sets, backends=None):
     return [(s, b) for s in sets.split(',') for b in SETS[s][1] if not backends or b in backends.split(',')]
 
 
+def structure_changes(gold_dir, wdir):
+    """Images of a full-snapshot check whose tree or parse result differs from the baseline, not only their
+    names, texts, info or messages; an image without a baseline or that failed counts too"""
+    out = work_names(wdir, ('new', 'failed'))
+    for name in work_names(wdir, ('changed',)):
+        old = snapread.read(os.path.join(gold_dir, name + '.snap.gz'))
+        new = snapread.read(os.path.join(wdir, 'new', name + '.snap'))
+        if snapread.structure(old) != snapread.structure(new):
+            out.append(name)
+    return sorted(out)
+
+
 def cmd_check(a):
     pairs = check_pairs(a.sets, a.backends)
+    # The corpus backends that only check the tree come last, and only when the tree changed
+    deferred = [] if getattr(a, 'full', False) or a.backends else [
+        p for p in pairs
+        if p[0] == 'corpus' and p[1] in STRUCTURE_BACKENDS and ('corpus', STRUCTURE_BACKENDS[p[1]]) in pairs]
+    started = time.time()
+    first = [p for p in pairs if p not in deferred]
     with ThreadPoolExecutor(a.parallel) as pool:
-        results = list(pool.map(lambda p: check_one(p[0], p[1], a.work, a.jobs), pairs))
+        done = list(pool.map(lambda p: check_one(p[0], p[1], a.work, a.jobs), first))
+    proof, needed = {}, []
+    for set_name, backend in deferred:
+        full = STRUCTURE_BACKENDS[backend]
+        if full not in proof:
+            proof[full] = structure_changes(os.path.join(CORPUS, 'snapshots', full),
+                                            os.path.join(a.work, 'corpus-' + full))
+        if proof[full]:
+            needed.append((set_name, backend))
+        else:
+            wdir = os.path.join(a.work, 'corpus-' + backend)
+            shutil.rmtree(wdir, ignore_errors=True)
+            write_stamp(wdir, backend, started, skipped=full)
+            done.append((set_name, backend, 'skipped: no tree or parse result changed in %s (--full checks it)'
+                         % full, [], []))
+    with ThreadPoolExecutor(a.parallel) as pool:
+        done += list(pool.map(lambda p: check_one(p[0], p[1], a.work, a.jobs), needed))
+    order = {p: i for i, p in enumerate(pairs)}
+    results = sorted(done, key=lambda r: order[(r[0], r[1])])
     for set_name, backend, line, changed, new in results:
         print('%-11s %-26s %s' % (set_name, backend, line))
         for kind, names in (('changed', changed), ('new', new)):
@@ -950,17 +1016,69 @@ def missing_baselines():
     return out
 
 
+def covered_by_check(wdir, gold_dir, names, tool):
+    """Why a corpus test needn't run again: the last check of the same tool matched every baseline, recorded
+    since, or found no tree change that could make it differ; None when it must run"""
+    try:
+        with open(os.path.join(wdir, 'stamp.json')) as f:
+            stamp = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if stamp.get('tool') != fingerprint(tool) or stamp['tool'] is None:
+        return None
+
+    def touched(name):
+        path = os.path.join(gold_dir, name + '.snap.gz')
+        return not os.path.exists(path) or os.path.getmtime(path) > stamp['started']
+    if stamp.get('skipped'):
+        # The baselines stand for the earlier tool, whose trees the full snapshots showed unchanged
+        return None if any(touched(n) for n in names) else 'no tree change in %s' % stamp['skipped']
+    try:
+        with open(os.path.join(wdir, 'results.json')) as f:
+            status = {r['name']: r['status'] for r in json.load(f)}
+    except (OSError, ValueError):
+        return None
+    for name in names:
+        if status.get(name) == 'same' and not touched(name):
+            continue
+        # A changed or new image counts once its baseline was recorded from this check
+        gold, new = os.path.join(gold_dir, name + '.snap.gz'), os.path.join(wdir, 'new', name + '.snap')
+        if status.get(name) not in ('changed', 'new') or not os.path.exists(new) or not os.path.exists(gold):
+            return None
+        if snapread.read(new) != snapread.read(gold):
+            return None
+    return 'checked by the last check'
+
+
 def cmd_ctest(a):
+    """Runs the suites, leaving out the corpus tests a check of the same build proved: those parse the whole
+    corpus again for nothing. The sanitizer build's corpus tests run with --full, before a branch lands"""
+    full, work = getattr(a, 'full', False), getattr(a, 'work', os.path.join(BUILDS, 'check-work'))
     # A suite runs what is built, so a test fixed since the last build would still fail in the builds not rebuilt
     if not a.no_build:
         cmd_build(argparse.Namespace(only=a.only, jobs=os.cpu_count() or 4, clean=False))
     for set_name, backend, names in missing_baselines():
         print('no %s baseline in %s: %s\n  record: harness.py record --set %s --backends %s %s'
               % (backend, set_name, ', '.join(names), set_name, backend, ' '.join(names)))
+    names = None
     for kind in a.only.split(','):
-        r = run(['ctest', '--test-dir', os.path.join(BUILDS, kind), '-j', '3', '--timeout', '3600'])
+        skip = {}
+        for test, backend in sorted(CORPUS_TESTS.items()) if not full else []:
+            if kind == 'san' and BACKENDS[backend][0] == 'plain':
+                skip[test] = 'the sanitizer corpus run, with --full before a branch lands'
+            elif kind == BACKENDS[backend][0] and os.path.isdir(os.path.join(CORPUS, 'images')):
+                if names is None:
+                    names = [os.path.basename(i) for i in set_images('corpus')]
+                why = covered_by_check(os.path.join(work, 'corpus-' + backend),
+                                       os.path.join(CORPUS, 'snapshots', backend), names, tool_path(backend))
+                if why:
+                    skip[test] = why
+        cmd = ['ctest', '--test-dir', os.path.join(BUILDS, kind), '-j', '3', '--timeout', '3600']
+        r = run(cmd + (['-E', '^(%s)$' % '|'.join(sorted(skip))] if skip else []))
         lines = [l for l in r.stdout.splitlines() if 'tests passed' in l or 'Failed' in l or '***' in l]
         print('%-6s %s' % (kind, ' | '.join(lines) or r.stdout[-300:]))
+        for test, why in sorted(skip.items()):
+            print('       left out %s: %s' % (test, why))
 
 
 def cmd_unit(a):
@@ -1423,6 +1541,8 @@ def main():
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
     s.add_argument('--jobs', default=max(1, (os.cpu_count() or 4) // 3), help='per set and backend')
     s.add_argument('--parallel', type=int, default=3); s.add_argument('--show', type=int, default=10)
+    s.add_argument('--full', action='store_true', help='check the tree-only corpus backends even when no tree '
+                   'changed')
     s = sub.add_parser('snapshot-at'); s.add_argument('source'); s.add_argument('names', nargs='*')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
@@ -1490,6 +1610,9 @@ def main():
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
     s = sub.add_parser('ctest'); s.add_argument('--only', default='plain,qt,san')
     s.add_argument('--no-build', action='store_true', help='run the suites as built, without building first')
+    s.add_argument('--full', action='store_true', help='every corpus test too, the sanitizer ones included: '
+                   'before a branch lands')
+    s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'), help="the check's work dirs")
     s = sub.add_parser('unit'); s.add_argument('--only', default='plain')
     s.add_argument('args', nargs='*', help='doctest options, such as -tc="name*"')
     s = sub.add_parser('gui'); s.add_argument('images', nargs='*'); s.add_argument('--log')

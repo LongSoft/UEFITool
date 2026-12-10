@@ -90,11 +90,16 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
      before any check that takes minutes.
 3. **Rebuild and check:** `harness.py build && harness.py check`. It checks every set and backend, and lists
    the images that changed and the new ones without a baseline. `--sets` and `--backends` narrow it down.
-   A full check takes tens of minutes: start it through the agent's background mode and wait for its notice,
-   never with a shell `&` or `nohup`, which give none, nor on `pgrep -f` with the command's text, which matches
-   the waiting shell itself. Then run `harness.py ctest` before reviewing: a test that pins the old behavior
-   belongs with the differences it explains. Record new crafted images first, or their suites fail for want
-   of a baseline.
+   - The corpus backends that read only the tree (the treecheck, model test and brute-force treecheck ones)
+     run last, and only when the full snapshots of their build show an item or parse result changed: a change
+     to names, texts, info or messages leaves them out. `--full` runs them anyway.
+   - A check takes minutes: start it through the agent's background mode and wait for its notice, never with
+     a shell `&` or `nohup`, which give none, nor on `pgrep -f` with the command's text, which matches the
+     waiting shell itself.
+   - Several small fixes can share one check: prove each kind of change apart with `changes --expect`, then
+     commit them one by one.
+   - Run `harness.py unit` before reviewing: a test that pins the old behavior belongs with the differences
+     it explains.
 4. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`. Per image:
    - the root type, before and after;
    - item, volume and file counts;
@@ -139,9 +144,14 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    finish: names that read well in a diff can still mislead in the tree.
 5. **Record intended changes:** `harness.py record --set corpus --backends nonqt,qt --from-work <work dir>`.
    It records the changed images and the new ones. Record each backend that changed, from its own work dir.
-6. **Run the suites:** `harness.py ctest`. Plain, Qt and sanitizer must all pass. It builds the builds it runs
-   first (`--no-build` runs them as built). ASan uses `detect_leaks=0`, because LeakSanitizer doesn't run on
-   macOS arm64.
+6. **Run the suites:** `harness.py ctest`, after recording. Plain, Qt and sanitizer must all pass.
+   - It builds the builds it runs first (`--no-build` runs them as built).
+   - It leaves out the corpus tests that the last check of the same binaries proved, once their changes are
+     recorded, as they would parse the whole corpus again for nothing; and the sanitizer build's corpus tests.
+   - Run `harness.py ctest --full` once before a branch lands: the sanitizer's corpus run finds what the
+     others can't, and it checks the tree-only backends the checks left out.
+   - Record new crafted images first, or their suites fail for want of a baseline.
+   - ASan uses `detect_leaks=0`, because LeakSanitizer doesn't run on macOS arm64.
 7. **Commit,** only when the user asks. See Commits.
 
 **Alternatives:** when a fix can go more than one way, prototype one at a time: save each as a patch, measure

@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 # The harness reads its folders from the environment when it is imported
@@ -303,6 +304,119 @@ class Suites(unittest.TestCase):
             self.assertEqual([c[0] for c in calls], ['run'])
         finally:
             harness.cmd_build, harness.run, harness.missing_baselines = saved
+
+
+class FasterSuites(unittest.TestCase):
+    """check runs the tree-only corpus backends only on a tree change, and ctest leaves out what check proved"""
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.gold, self.wdir = os.path.join(self.dir, 'gold'), os.path.join(self.dir, 'work')
+        os.makedirs(self.gold)
+        os.makedirs(os.path.join(self.wdir, 'new'))
+        self.tool = harness.tool_path('nonqt')
+        os.makedirs(os.path.dirname(self.tool), exist_ok=True)
+        with open(self.tool, 'w') as f:
+            f.write('tool')
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def baseline(self, name, text, age=100):
+        path = os.path.join(self.gold, name + '.snap.gz')
+        with gzip.open(path, 'wt') as f:
+            f.write(text)
+        os.utime(path, (time.time() - age, time.time() - age))
+
+    def work(self, statuses, new=None):
+        with open(os.path.join(self.wdir, 'results.json'), 'w') as f:
+            json.dump([dict(name=n, status=st) for n, st in statuses.items()], f)
+        for name, text in (new or {}).items():
+            with open(os.path.join(self.wdir, 'new', name + '.snap'), 'w') as f:
+                f.write(text)
+
+    def test_structure_leaves_out_texts_info_and_messages(self):
+        from snapread import structure
+        self.assertEqual(structure(OLD), structure(NEW))
+        self.assertNotEqual(structure(OLD), structure(OLD.replace('File / DXE driver', 'File / PEI module', 1)))
+        self.assertNotEqual(structure(OLD), structure(OLD.replace('## fit', '## result\nparse=37\n## fit')))
+        moved = OLD.replace('[0.0.1] File', '[0.0.1] File').replace(
+            '| Second\n', '| Second\n  offset=10h base=1010h fixed=0 compressed=0 marking=0\n')
+        self.assertNotEqual(structure(OLD), structure(moved))
+
+    def test_only_tree_changes_new_and_failed_images_count(self):
+        self.baseline('texts', OLD)
+        self.baseline('tree', OLD)
+        self.work({'texts': 'changed', 'tree': 'changed', 'fresh': 'new', 'bad': 'failed', 'ok': 'same'},
+                  {'texts': NEW, 'tree': NEW.replace('Volume / FFSv2', 'Volume / FFSv3')})
+        self.assertEqual(harness.structure_changes(self.gold, self.wdir), ['bad', 'fresh', 'tree'])
+
+    def test_a_check_proves_a_corpus_test_until_the_tool_or_a_baseline_changes(self):
+        self.baseline('a', OLD)
+        self.baseline('b', OLD)
+        self.work({'a': 'same', 'b': 'changed'}, {'b': NEW})
+        harness.write_stamp(self.wdir, 'nonqt', time.time() - 50)
+        covered = lambda: harness.covered_by_check(self.wdir, self.gold, ['a', 'b'], self.tool)
+        # b changed and isn't recorded yet
+        self.assertIsNone(covered())
+        self.baseline('b', NEW, age=10)
+        self.assertEqual(covered(), 'checked by the last check')
+        # An image the check didn't see, a baseline recorded from elsewhere, a rebuilt tool
+        self.assertIsNone(harness.covered_by_check(self.wdir, self.gold, ['a', 'b', 'c'], self.tool))
+        self.baseline('a', NEW, age=10)
+        self.assertIsNone(covered())
+        self.baseline('a', OLD)
+        os.utime(self.tool, (time.time() + 5, time.time() + 5))
+        self.assertIsNone(covered())
+
+    def test_a_skipped_backend_stays_proved_while_its_baselines_stand(self):
+        self.baseline('a', 'status')
+        harness.write_stamp(self.wdir, 'nonqt', time.time() - 50, skipped='nonqt')
+        self.assertEqual(harness.covered_by_check(self.wdir, self.gold, ['a'], self.tool),
+                         'no tree change in nonqt')
+        self.baseline('a', 'status', age=10)
+        self.assertIsNone(harness.covered_by_check(self.wdir, self.gold, ['a'], self.tool))
+
+    def test_check_runs_tree_only_corpus_backends_after_a_tree_change_only(self):
+        ran = []
+        saved = harness.check_one, harness.structure_changes
+        harness.check_one = lambda s, b, work, jobs: ran.append((s, b)) or (s, b, 'check: same', [], [])
+        try:
+            for changes, deferred_run in (([], False), (['x'], True)):
+                del ran[:]
+                harness.structure_changes = lambda gold, wdir: changes
+                a = argparse.Namespace(sets='corpus', backends=None, work=self.dir, jobs=1, parallel=2, show=5,
+                                       full=False)
+                out = run_quietly(harness.cmd_check, a)
+                self.assertEqual(('corpus', 'treecheck-qt') in ran, deferred_run)
+                self.assertIn(('corpus', 'bruteforce-nonqt'), ran)
+                self.assertEqual('skipped: no tree' in out, not deferred_run)
+            self.assertTrue(os.path.exists(os.path.join(self.dir, 'corpus-modeltest-qt', 'stamp.json')))
+        finally:
+            harness.check_one, harness.structure_changes = saved
+
+    def test_ctest_leaves_out_proved_corpus_tests_and_the_sanitizer_corpus(self):
+        cmds = []
+        saved = harness.run, harness.missing_baselines, harness.covered_by_check, harness.set_images
+        harness.run = lambda cmd, **kw: cmds.append(cmd) or argparse.Namespace(stdout='', stderr='')
+        harness.missing_baselines = lambda: []
+        harness.covered_by_check = lambda wdir, gold, names, tool: 'proved' if wdir.endswith('-nonqt') else None
+        harness.set_images = lambda s: []
+        os.makedirs(os.path.join(CORPUS, 'images'), exist_ok=True)
+        try:
+            out = run_quietly(harness.cmd_ctest, argparse.Namespace(only='plain,qt,san', no_build=True,
+                                                                    full=False, work=self.dir))
+            plain, qt, san = cmds
+            self.assertEqual(plain[-2:], ['-E', '^(bruteforce_treecheck_nonqt|snapshot_nonqt|treecheck_nonqt)$'])
+            self.assertNotIn('-E', qt)
+            self.assertEqual(san[-1], '^(bruteforce_treecheck_nonqt|snapshot_nonqt|treecheck_nonqt)$')
+            self.assertIn('left out treecheck_nonqt: proved', out)
+            del cmds[:]
+            run_quietly(harness.cmd_ctest, argparse.Namespace(only='plain,san', no_build=True, full=True,
+                                                              work=self.dir))
+            self.assertTrue(all('-E' not in c for c in cmds))
+        finally:
+            harness.run, harness.missing_baselines, harness.covered_by_check, harness.set_images = saved
+            os.rmdir(os.path.join(CORPUS, 'images'))
 
 
 class Timing(unittest.TestCase):

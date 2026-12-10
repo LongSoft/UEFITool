@@ -176,6 +176,17 @@ def line_kind(line):
     return 'other ' + stripped[:40]
 
 
+# The fields of an item that the tree checks and the model tests read: where it is and what it covers
+STRUCTURE = ('path', 'type', 'subtype', 'offset', 'base', 'header', 'body', 'tail', 'uncompressed', 'align',
+             'fixed', 'compressed', 'marking')
+
+
+def structure(text):
+    """A snapshot's tree and parse result without names, texts, info and messages: two snapshots that agree on
+    it give the same tree check and model test results"""
+    return [tuple(i[k] for k in STRUCTURE) for i in parse(text)], sections(text).get('result')
+
+
 def item_key(item):
     """What an item is, apart from its path: an insertion renumbers the items after it"""
     return (kind(item), item['name'], item['base'], item['offset'], size(item))
