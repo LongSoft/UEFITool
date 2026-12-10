@@ -159,6 +159,7 @@ int main(int argc, char* argv[])
             if (result)
                 return fail(result, usprintf("cannot write \"%s.guids.csv\"", path.toLocal8Bit()));
         }
+        return 0;
     }
     // Generate report, no dump or GUID database
     else if (argc == 3 && !std::strcmp(argv[2], "report")) {
