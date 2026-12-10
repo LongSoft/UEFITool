@@ -8819,6 +8819,19 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
 const UINT32 FfsParser::amdEfsOffsets[8] = { 0x20000,  0xFA0000, 0xF20000, 0xE20000,
                                              0xC20000, 0x820000, 0x120000, 0x1000 };
 
+// Whether a ROM starts at the first byte of an image of at most 32 MB, with an embedded firmware structure at
+// efsOffset that points to a directory, as parseAMDImage probes each structure it finds
+bool FfsParser::amdRomAt(const UByteArray & image, const UINT32 efsOffset)
+{
+    pspRomSize = amdRomSize((UINT32)image.size());
+    pspSlotBase = 0;
+    pspMaxOffset = 0;
+    pspOutOfRange = 0;
+    pspProbedDirectories.clear();
+    UModelIndex efsIndex;
+    return pspParseEFStructure(image, efsOffset, UModelIndex(), efsIndex, true) == U_SUCCESS;
+}
+
 // A whole body, a raw file or section that brute-force mode tries as an image, starts where its ROM does, so an
 // embedded firmware structure is also taken at each offset from its start, whatever the bytes before it are, and
 // the volume around such a body is not reason to give up on the ROM

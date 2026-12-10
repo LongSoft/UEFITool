@@ -17,6 +17,7 @@
 #include "ffsparser.h"
 
 #include <algorithm>
+#include <cstring>
 #include <tuple>
 
 #include "acpi.h"
@@ -30,6 +31,11 @@
 #include "peimage.h"
 #include "types.h"
 #include "utility.h"
+
+// Data packed with one kind of header makes candidates that overlap, each of which its detector would parse over
+// the rest of the data. Each detector parses at most a few times the leaf's size, so the search stays linear in
+// the data whatever it holds, and one that runs out tries no more candidates in the leaf
+static const UINT32 BRUTE_FORCE_WORK_FACTOR = 64;
 
 static UINT32 subtreeSize(const TreeModel* model, const UModelIndex & index)
 {
@@ -220,6 +226,14 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         bruteForceGaps.insert(gap.internalPointer());
     }
     scanner.clearMessages();
+    for (UINT8 detector = 0; detector < BfDetectorCount; detector++) {
+        if (leafIndex.workOutAt[detector] != UINT32_MAX)
+            msg(usprintf("%s: brute-force search stopped looking for %s at offset %Xh, after parsing candidates "
+                         "over %u times the size of the data",
+                         __FUNCTION__, bruteForceDetectorName(detector),
+                         headerSize + leafIndex.workOutAt[detector], BRUTE_FORCE_WORK_FACTOR),
+                leaf);
+    }
 
     // A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are
     // read-only, so the leaf and the items above it keep the state and text the normal parse gave them. Restored
@@ -342,15 +356,103 @@ static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, c
     }
 }
 
-// The offsets of a signature, or of its first bytes, in data, for the structures that start at or near one
-static std::vector<UINT32> signatureOffsets(const UByteArray & data, const UINT32 signature,
-                                            const UINT32 size = sizeof(UINT32))
+// Whether a signature, or its first bytes, is at an offset of data, for the structures that start at or near one
+static bool signatureAt(const UByteArray & data, const UINT64 offset, const UINT32 signature,
+                        const UINT32 size = sizeof(UINT32))
 {
-    std::vector<UINT32> offsets;
-    const UByteArray bytes(reinterpret_cast<const char*>(&signature), size);
-    for (int at = data.indexOf(bytes); at >= 0; at = data.indexOf(bytes, at + 1))
-        offsets.push_back((UINT32)at);
-    return offsets;
+    return offset + size <= (UINT64)data.size() && std::memcmp(data.constData() + offset, &signature, size) == 0;
+}
+
+// An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header length 30h) or when
+// they are zero, as in ME regions; FPT 2.1 headers have none. A table starts at the vector when it has one
+static bool fptStoreStartsAt(const UByteArray & data, const UINT32 offset)
+{
+    for (UINT32 vector = 0; vector <= ME_ROM_BYPASS_VECTOR_SIZE; vector += ME_ROM_BYPASS_VECTOR_SIZE) {
+        const UINT64 signatureOffset = (UINT64)offset + vector;
+        if (!signatureAt(data, signatureOffset, FPT_HEADER_SIGNATURE))
+            continue;
+        FPT_HEADER header;
+        const bool hasVector = signatureOffset >= ME_ROM_BYPASS_VECTOR_SIZE
+            && ByteReader(data).read(signatureOffset, header)
+            && header.HeaderVersion != FPT_HEADER_VERSION_21
+            && (header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER)
+                || data.mid((int)(signatureOffset - ME_ROM_BYPASS_VECTOR_SIZE), ME_ROM_BYPASS_VECTOR_SIZE)
+                    == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00'));
+        if (hasVector == (vector > 0))
+            return true;
+    }
+    return false;
+}
+
+// The bytes past an FPT's start that its header, entries and partitions reach, or 0 when its parser rejects the
+// header, which is all of the data the parser reads. Entries it skips count too, so it is an upper bound
+static UINT64 fptStoreExtent(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    const UINT64 headerOffset =
+        (UINT64)offset + (signatureAt(data, offset, FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE);
+    FPT_HEADER header;
+    if (!reader.read(headerOffset, header) || header.NumEntries >= 0x100)
+        return 0;
+    const UINT64 entriesOffset = headerOffset + sizeof(FPT_HEADER);
+    UINT64 extent = entriesOffset - offset + (UINT64)header.NumEntries * sizeof(FPT_HEADER_ENTRY) + 1;
+    for (UINT32 i = 0; i < header.NumEntries; i++) {
+        FPT_HEADER_ENTRY entry;
+        if (!reader.read(entriesOffset + (UINT64)i * sizeof(entry), entry))
+            return 0;
+        extent = std::max(extent, (UINT64)entry.Offset + entry.Size);
+    }
+    return extent;
+}
+
+// The same for a CPD, whose entries the parser reads only when all of them are in the data
+static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    CPD_REV1_HEADER header;
+    if (!reader.read(offset, header) || (header.HeaderVersion != 1 && header.HeaderVersion != 2))
+        return 0;
+    const UINT64 headerSize = header.HeaderVersion == 2 ? sizeof(CPD_REV2_HEADER) : sizeof(CPD_REV1_HEADER);
+    UINT64 extent = headerSize + (UINT64)header.NumEntries * sizeof(CPD_ENTRY);
+    if (extent > (UINT64)data.size() - offset)
+        return 0;
+    for (UINT32 i = 0; i < header.NumEntries; i++) {
+        CPD_ENTRY entry;
+        if (!reader.read((UINT64)offset + headerSize + (UINT64)i * sizeof(entry), entry))
+            return 0;
+        extent = std::max(extent, (UINT64)entry.Offset.Offset + entry.Length);
+    }
+    return extent;
+}
+
+bool FfsParser::bruteForceSpend(BruteForceLeafIndex & leafIndex, const UINT8 detector, const UINT32 offset,
+                                const UINT64 bytes)
+{
+    if (leafIndex.workOutAt[detector] != UINT32_MAX)
+        return false;
+    if (bytes > leafIndex.work[detector]) {
+        leafIndex.workOutAt[detector] = offset;
+        return false;
+    }
+    leafIndex.work[detector] -= bytes;
+    return true;
+}
+
+const char* FfsParser::bruteForceDetectorName(const UINT8 detector)
+{
+    switch (detector) {
+        case BfRawAreaItem: return "volumes and stores";
+        case BfIntelImage:  return "Intel images";
+        case BfAmdImage:    return "AMD images";
+        case BfFptStore:    return "FPT partition tables";
+        case BfCpdStore:    return "CPD partition tables";
+        case BfNvarStore:   return "NVAR stores";
+        case BfAcpiTable:   return "ACPI tables";
+        case BfExecutable:  return "PE and TE images";
+        case BfFfsFiles:    return "FFS files";
+        case BfSections:    return "sections";
+    }
+    return "items";
 }
 
 // The section types files hold, of which a run of sections is made
@@ -378,44 +480,13 @@ static bool bruteForceSectionTypeKnown(const UINT8 type)
     return false;
 }
 
-// Images and partition tables are rare, so the signatures they start from are searched for once per leaf, not
-// at every byte. An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header
-// length 30h) or when they are zero, as in ME regions; FPT 2.1 headers have none
 void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & leafIndex)
 {
-    std::vector<UINT32> at = signatureOffsets(data, FLASH_DESCRIPTOR_SIGNATURE);
-    for (size_t i = 0; i < at.size(); i++) {
-        if (at[i] >= 0x10)
-            leafIndex.intel.insert(at[i] - 0x10);
-    }
-    at = signatureOffsets(data, AMD_EMBEDDED_FIRMWARE_SIGNATURE);
-    for (size_t i = 0; i < at.size(); i++) {
-        for (size_t j = 0; j < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); j++) {
-            if (at[i] >= amdEfsOffsets[j])
-                leafIndex.amd.insert(at[i] - amdEfsOffsets[j]);
-        }
-    }
-    at = signatureOffsets(data, FPT_HEADER_SIGNATURE);
-    const ByteReader reader(data);
-    const UByteArray zeros(ME_ROM_BYPASS_VECTOR_SIZE, '\x00');
-    for (size_t i = 0; i < at.size(); i++) {
-        FPT_HEADER header;
-        const bool bypassVector = at[i] >= ME_ROM_BYPASS_VECTOR_SIZE
-            && reader.read(at[i], header)
-            && header.HeaderVersion != FPT_HEADER_VERSION_21
-            && (header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER)
-                || data.mid(at[i] - ME_ROM_BYPASS_VECTOR_SIZE, ME_ROM_BYPASS_VECTOR_SIZE) == zeros);
-        leafIndex.fpt.insert(bypassVector ? at[i] - ME_ROM_BYPASS_VECTOR_SIZE : at[i]);
-    }
-    at = signatureOffsets(data, CPD_SIGNATURE);
-    leafIndex.cpd.insert(at.begin(), at.end());
-    at = signatureOffsets(data, NVRAM_NVAR_ENTRY_SIGNATURE);
-    leafIndex.nvar.insert(at.begin(), at.end());
-    at = signatureOffsets(data, EFI_IMAGE_DOS_SIGNATURE, sizeof(UINT16));
-    leafIndex.pe.insert(at.begin(), at.end());
-    at = signatureOffsets(data, EFI_IMAGE_TE_SIGNATURE, sizeof(UINT16));
-    leafIndex.te.insert(at.begin(), at.end());
     runningSums(data, leafIndex.sums);
+    for (UINT8 detector = 0; detector < BfDetectorCount; detector++) {
+        leafIndex.work[detector] = (UINT64)data.size() * BRUTE_FORCE_WORK_FACTOR;
+        leafIndex.workOutAt[detector] = UINT32_MAX;
+    }
 
     const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
     leafIndex.fileHeaders.assign((size_t)data.size(), false);
@@ -432,17 +503,17 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
                                    BruteForceFind & find)
 {
     // A flash image holds volumes and stores the raw-area scanner would find on their own
-    if (leafIndex.intel.count(offset) > 0 && bruteForceIntelImageAt(data, offset, find))
+    if (bruteForceIntelImageAt(data, offset, leafIndex, find))
         return true;
-    if (leafIndex.amd.count(offset) > 0 && bruteForceAmdImageAt(data, offset, find))
+    if (bruteForceAmdImageAt(data, offset, leafIndex, find))
         return true;
-    if (leafIndex.fpt.count(offset) > 0 && bruteForceMeStoreAt(BfFptStore, data, offset, find))
+    if (bruteForceMeStoreAt(BfFptStore, data, offset, leafIndex, find))
         return true;
-    if (leafIndex.cpd.count(offset) > 0 && bruteForceMeStoreAt(BfCpdStore, data, offset, find))
+    if (bruteForceMeStoreAt(BfCpdStore, data, offset, leafIndex, find))
         return true;
-    if (leafIndex.nvar.count(offset) > 0 && bruteForceNvarStoreAt(data, offset, find))
+    if (bruteForceNvarStoreAt(data, offset, leafIndex, find))
         return true;
-    if (bruteForceRawAreaItemAt(scanner, data, offset, rawHit, find))
+    if (bruteForceRawAreaItemAt(scanner, data, offset, leafIndex, rawHit, find))
         return true;
 
     // ACPI tables, images, files and sections outside volumes, which no parser looks for, come last, as they have
@@ -464,7 +535,8 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
 }
 
 bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                        BruteForceRawHit & rawHit, BruteForceFind & find)
+                                        BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
+                                        BruteForceFind & find)
 {
     // The raw-area scanner reports the next item from where it starts, which stays the next one until the search
     // passes it; a candidate its parser rejects is passed, and the scanner goes on from the byte after it
@@ -487,7 +559,8 @@ bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & 
     find.offset = offset;
     find.size = cut ? dataSize - offset : rawHit.size;
     find.cutSize = rawHit.size - find.size;
-    return bruteForceRawItemValid(scanner, data.mid(offset, find.size), rawHit);
+    return bruteForceSpend(leafIndex, BfRawAreaItem, offset, find.size)
+        && bruteForceRawItemValid(scanner, data.mid(offset, find.size), rawHit);
 }
 
 // A candidate counts only when its parser accepts it, so it is parsed in a scratch tree first, and one that
@@ -677,8 +750,13 @@ USTATUS FfsParser::parseNestedImage(const bool amd, const UByteArray & image, co
 
 // An Intel image ends with its last region, which the image parser finds in a scratch tree over the rest of the
 // data. The parser rejects regions past the end of its data, so an image cut short isn't found
-bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find)
+bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset,
+                                       BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
+    if (!signatureAt(data, (UINT64)offset + offsetof(FLASH_DESCRIPTOR_HEADER, Signature),
+                     FLASH_DESCRIPTOR_SIGNATURE)
+        || !bruteForceSpend(leafIndex, BfIntelImage, offset, (UINT32)data.size() - offset))
+        return false;
     TreeModel scratchModel;
     FfsParser scratchParser(&scratchModel);
     UModelIndex imageIndex;
@@ -695,6 +773,8 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
 
     // The data after the last region isn't the image's, and the image must parse without it as well
     if (size < (UINT32)data.size() - offset) {
+        if (!bruteForceSpend(leafIndex, BfIntelImage, offset, size))
+            return false;
         TreeModel exactModel;
         FfsParser exactParser(&exactModel);
         UModelIndex exactIndex;
@@ -710,13 +790,35 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
 
 // An AMD ROM doesn't state its size, so it takes the rest of the data, up to the 32 MB a ROM can have, as a ROM
 // in an image does. Its first ROM must start where the search is, not at a structure further in
-bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find)
+bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                     BruteForceFind & find)
 {
+    // Fill made of the signature's bytes holds it at every other byte, and a structure holds no signature in its
+    // first fields, so a signature with another one next to it starts none
+    std::vector<UINT32> structures;
+    for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); i++) {
+        const UINT64 at = (UINT64)offset + amdEfsOffsets[i];
+        if (signatureAt(data, at, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+            && !signatureAt(data, at + 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+            && !signatureAt(data, at + 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+            && !signatureAt(data, at - 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+            && !signatureAt(data, at - 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE))
+            structures.push_back(amdEfsOffsets[i]);
+    }
     const UINT32 size = std::min((UINT32)data.size() - offset, (UINT32)0x2000000);
+    if (structures.empty() || !bruteForceSpend(leafIndex, BfAmdImage, offset, size))
+        return false;
+
+    // The image parser looks for every structure in its data before it parses one, so it runs only once one of
+    // the structures at the listed offsets points to a directory with the ROM starting at the candidate
+    const UByteArray candidate = data.mid(offset, size);
     TreeModel scratchModel;
     FfsParser scratchParser(&scratchModel);
+    bool rom = false;
+    for (size_t i = 0; i < structures.size() && !rom; i++)
+        rom = scratchParser.amdRomAt(candidate, structures[i]);
     UModelIndex imageIndex;
-    if (scratchParser.parseAMDImage(data.mid(offset, size), 0, UModelIndex(), imageIndex, true) != U_SUCCESS)
+    if (!rom || scratchParser.parseAMDImage(candidate, 0, UModelIndex(), imageIndex, true) != U_SUCCESS)
         return false;
     bool banks = false;
     for (int row = 0; row < scratchModel.rowCount(imageIndex); row++) {
@@ -737,15 +839,27 @@ bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offse
 // A partition table ends with the last partition its parser keeps from the rest of the data, in a scratch tree.
 // Drivers and tools compare data with an FPT's signature, so an FPT counts only with a valid header checksum
 bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
-                                    BruteForceFind & find)
+                                    BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
+    if (!(detector == BfFptStore ? fptStoreStartsAt(data, offset) : signatureAt(data, offset, CPD_SIGNATURE))
+        || leafIndex.workOutAt[detector] != UINT32_MAX)
+        return false;
+
+    // A table is parsed over the bytes its entries reach, which its parser reads no further than, not over all
+    // the rest of the data. A header its parser rejects is rejected here
+    const UINT64 extent = detector == BfFptStore ? fptStoreExtent(data, offset) : cpdStoreExtent(data, offset);
+    const UINT32 rest = (UINT32)data.size() - offset;
+    const UINT32 candidateSize = extent < rest ? (UINT32)extent : rest;
+    if (extent == 0 || !bruteForceSpend(leafIndex, detector, offset, candidateSize))
+        return false;
     TreeModel scratchModel;
     FfsParser scratchParser(&scratchModel);
     UModelIndex storeIndex;
     bool checksumValid = true;
+    const UByteArray candidate = data.mid(offset, candidateSize);
     const USTATUS result = detector == BfFptStore
-        ? scratchParser.meParser->parseFptStore(data.mid(offset), 0, UModelIndex(), storeIndex, checksumValid)
-        : scratchParser.parseCpdRegion(data.mid(offset), 0, UModelIndex(), storeIndex);
+        ? scratchParser.meParser->parseFptStore(candidate, 0, UModelIndex(), storeIndex, checksumValid)
+        : scratchParser.parseCpdRegion(candidate, 0, UModelIndex(), storeIndex);
     if (result != U_SUCCESS || !checksumValid)
         return false;
     UINT32 size = 0;
@@ -808,8 +922,12 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
 // A run of NVAR entries goes on while each one has the signature, a size past its header that fits, and a link,
 // if any, that stays inside the data. The run parses in a scratch tree as it will in the leaf, and a lone entry
 // counts only with a name and data, as code that looks for entries holds their signature too
-bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find)
+bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset,
+                                      BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
+    // The walk over the entries costs as much as the parse, so it doesn't start once the detector ran out
+    if (!signatureAt(data, offset, NVRAM_NVAR_ENTRY_SIGNATURE) || leafIndex.workOutAt[BfNvarStore] != UINT32_MAX)
+        return false;
     const ByteReader reader(data);
     UINT32 end = offset;
     UINT32 entries = 0;
@@ -822,7 +940,7 @@ bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offs
         end += header.Size;
         entries++;
     }
-    if (entries == 0)
+    if (entries == 0 || !bruteForceSpend(leafIndex, BfNvarStore, offset, end - offset))
         return false;
 
     TreeModel scratchModel;
@@ -1001,15 +1119,17 @@ static UINT64 teImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & 
 // The first image that starts inside the bytes an image or a section is given and ends past them. The outer one
 // must have been cut short before it, as images whose files were cut to their headers and packed one after
 // another are
-static UINT32 nextOverrunningImage(const UByteArray & data, const std::set<UINT32> & starts, const bool te,
-                                   const UINT32 offset, const UINT32 limit)
+static UINT32 nextOverrunningImage(const UByteArray & data, const bool te, const UINT32 offset, const UINT32 limit)
 {
-    for (std::set<UINT32>::const_iterator it = starts.upper_bound(offset);
-         it != starts.end() && *it < (UINT64)offset + limit; ++it) {
+    const UINT32 signature = te ? EFI_IMAGE_TE_SIGNATURE : EFI_IMAGE_DOS_SIGNATURE;
+    for (UINT64 at = (UINT64)offset + 1; at < (UINT64)offset + limit; at++) {
+        if (!signatureAt(data, at, signature, sizeof(UINT16)))
+            continue;
         UINT64 headersEnd;
-        const UINT64 innerEnd = te ? teImageEnd(data, *it, headersEnd) : peImageEnd(data, *it, headersEnd);
-        if (innerEnd > 0 && *it + innerEnd > (UINT64)offset + limit)
-            return *it;
+        const UINT64 innerEnd =
+            te ? teImageEnd(data, (UINT32)at, headersEnd) : peImageEnd(data, (UINT32)at, headersEnd);
+        if (innerEnd > 0 && at + innerEnd > (UINT64)offset + limit)
+            return (UINT32)at;
     }
     return UINT32_MAX;
 }
@@ -1035,15 +1155,15 @@ static UINT32 nextOverrunningFile(const UByteArray & data, const std::vector<boo
 // bytes hold the start of an image or file that runs past them is cut short where that starts. None that ends
 // past 4 GB is taken, as its sizes must have wrapped, and none whose headers a cut would leave incomplete
 bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 offset,
-                                       const BruteForceLeafIndex & leafIndex, BruteForceFind & find)
+                                       BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
     if (offset == 0 && leafIndex.ownImageAtStart)
         return false;
     UINT64 headersEnd = 0;
     UINT64 end = 0;
-    if (leafIndex.pe.count(offset) > 0)
+    if (signatureAt(data, offset, EFI_IMAGE_DOS_SIGNATURE, sizeof(UINT16)))
         end = peImageEnd(data, offset, headersEnd);
-    else if (leafIndex.te.count(offset) > 0)
+    else if (signatureAt(data, offset, EFI_IMAGE_TE_SIGNATURE, sizeof(UINT16)))
         end = teImageEnd(data, offset, headersEnd);
     if (end == 0 || end > 0xFFFFFFFFULL)
         return false;
@@ -1051,9 +1171,11 @@ bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 off
     // A cut can leave another image or file across the new end, so the cuts go on until none does
     UINT32 limit = (UINT32)std::min(end, (UINT64)data.size() - offset);
     for (;;) {
+        if (!bruteForceSpend(leafIndex, BfExecutable, offset, limit))
+            return false;
         const UINT32 next =
-            std::min(std::min(nextOverrunningImage(data, leafIndex.pe, false, offset, limit),
-                              nextOverrunningImage(data, leafIndex.te, true, offset, limit)),
+            std::min(std::min(nextOverrunningImage(data, false, offset, limit),
+                              nextOverrunningImage(data, true, offset, limit)),
                      nextOverrunningFile(data, leafIndex.fileHeaders, leafIndex.sums, offset, limit));
         if (next == UINT32_MAX)
             break;
@@ -1242,7 +1364,7 @@ static bool bruteForceSectionLooksReal(const UByteArray & data, const UINT32 off
 // Image sections are checked in place, and the others that hold what shows a run real are parsed in a scratch
 // tree, once the walk found their first bytes are those of a real one
 bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 offset, const UINT32 size,
-                                       const UINT32 headerSize, const VOLUME_PARSING_DATA & facts)
+                                       const UINT32 headerSize, BruteForceLeafIndex & leafIndex)
 {
     EFI_COMMON_SECTION_HEADER header;
     if (!ByteReader(data).read(offset, header))
@@ -1257,6 +1379,8 @@ bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 off
         case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: break;
         default:                                return false;
     }
+    if (!bruteForceSpend(leafIndex, BfSections, offset, size))
+        return false;
 
     // The scratch tree's root stands for the leaf, whose facts the sections below it get
     TreeModel scratchModel;
@@ -1265,7 +1389,7 @@ bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 off
     const UModelIndex root =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
                              UByteArray(), section, UByteArray(), Fixed, UModelIndex());
-    scratchParser.bruteForceFileFacts[root.internalPointer()] = facts;
+    scratchParser.bruteForceFileFacts[root.internalPointer()] = leafIndex.facts;
     (void)scratchParser.parseSections(section, root);
     const UModelIndex first = scratchModel.index(0, 0, root);
     return first.isValid() && bruteForceSectionContentsValid(&scratchModel, first);
@@ -1303,7 +1427,7 @@ bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offse
         sizes.push_back(size);
         if (!joined
             && firstValid == SIZE_MAX
-            && bruteForceSectionValid(data, (UINT32)at, size, headerSize, leafIndex.facts))
+            && bruteForceSectionValid(data, (UINT32)at, size, headerSize, leafIndex))
             firstValid = starts.size() - 1;
 
         const UINT64 end = at + size;
@@ -1335,13 +1459,15 @@ bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offse
     scratchParser.bruteForceFileFacts[root.internalPointer()] = leafIndex.facts;
     for (size_t i = 0; i < starts.size(); i++) {
         UModelIndex probed;
-        if (scratchParser.parseSectionHeader(data.mid(starts[i], sizes[i]), 0, root, probed, true) == U_SUCCESS
+        if (bruteForceSpend(leafIndex, BfSections, offset, sizes[i])
+            && scratchParser.parseSectionHeader(data.mid(starts[i], sizes[i]), 0, root, probed, true) == U_SUCCESS
             && nextOverrunningFile(data, leafIndex.fileHeaders, leafIndex.sums, starts[i], sizes[i]) == UINT32_MAX
-            && nextOverrunningImage(data, leafIndex.pe, false, starts[i], sizes[i]) == UINT32_MAX
-            && nextOverrunningImage(data, leafIndex.te, true, starts[i], sizes[i]) == UINT32_MAX)
+            && nextOverrunningImage(data, false, starts[i], sizes[i]) == UINT32_MAX
+            && nextOverrunningImage(data, true, starts[i], sizes[i]) == UINT32_MAX)
             continue;
+        // The section that fails ends every run it is in there, so none from it on counts either
         if (i <= firstValid) {
-            for (size_t j = 0; j < i; j++)
+            for (size_t j = 0; j <= i; j++)
                 leafIndex.noSections[starts[j]] = true;
             return false;
         }
