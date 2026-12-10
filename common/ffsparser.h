@@ -340,10 +340,12 @@ private:
 
     // Brute-force search, in ffsbruteforce.cpp
     enum BruteForceDetector { BfRawAreaItem };
+    // A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
     struct BruteForceFind {
         UINT8 detector;
         UINT32 offset;
         UINT32 size;
+        UINT32 cutSize;
     };
     // The next item the raw-area scanner finds in a leaf, which holds until the search gets past it
     struct BruteForceRawHit {
@@ -363,6 +365,7 @@ private:
     bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);
+    void bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find);
 
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);

@@ -27,7 +27,8 @@ typedef struct VOLUME_PARSING_DATA_ {
     EFI_GUID extendedHeaderGuid;
     UINT32   alignment;
     UINT32   usedSpace;
-    UINT32   cutSize;  // bytes of free space the volume is missing at its end, its header states them anyway
+    UINT32   cutSize;  // bytes the volume is missing at its end, its header states them anyway: free space,
+                       // or any data in a volume the brute-force search found cut short by the end of its leaf
     BOOLEAN  hasValidUsedSpace;
     UINT8    ffsVersion;
     UINT8    emptyByte;
