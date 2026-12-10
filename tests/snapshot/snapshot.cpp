@@ -197,7 +197,8 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
             return o.str();
         }
     }
-    else if (type == Types::Section && subtype == EFI_SECTION_TE) {
+    else if ((type == Types::Section && subtype == EFI_SECTION_TE)
+             || (type == Types::ExecutableImage && subtype == Subtypes::TeExecutableImage)) {
         TE_IMAGE_SECTION_PARSING_DATA p;
         if (getPdata(data, p)) {
             o

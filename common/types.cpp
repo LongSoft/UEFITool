@@ -96,6 +96,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PspFile:                   return UString("PSP file");
         case Types::AcpiTable:                 return UString("ACPI table");
         case Types::FlashDescriptor:           return UString("Descriptor");
+        case Types::ExecutableImage:           return UString("Executable image");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -285,6 +286,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Backup");
             if (subtype == Subtypes::SpareFlashDescriptor)
                 return UString("Spare");
+            break;
+        case Types::ExecutableImage:
+            if (subtype == Subtypes::Pe32ExecutableImage)
+                return UString("PE32");
+            if (subtype == Subtypes::TeExecutableImage)
+                return UString("TE");
             break;
     }
 

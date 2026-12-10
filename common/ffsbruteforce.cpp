@@ -16,6 +16,7 @@
 
 #include "ffsparser.h"
 
+#include <algorithm>
 #include <tuple>
 
 #include "acpi.h"
@@ -26,6 +27,7 @@
 #include "meparser.h"
 #include "nvram.h"
 #include "nvramparser.h"
+#include "peimage.h"
 #include "types.h"
 #include "utility.h"
 
@@ -113,7 +115,8 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
         case Types::IfwiPartition:
         case Types::FptPartition:
         case Types::BpdtPartition:
-        case Types::PspFile:       return true;
+        case Types::PspFile:
+        case Types::ExecutableImage: return true;
         case Types::Padding:       return subtype == Subtypes::DataPadding;
         case Types::Region:        return subtype != Subtypes::DescriptorRegion;
         case Types::Volume:        return subtype == Subtypes::UnknownVolume;
@@ -150,8 +153,13 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UINT32 headerSize = model->headerSize(leaf);
     BruteForceRawHit rawHit = { false, 0, 0, 0, 0 };
 
+    // An image at the start of a section, a file or an image found before is that item's own, which the normal
+    // parse or the find already shows
     BruteForceLeafIndex leafIndex;
     bruteForceIndexLeaf(data, leafIndex);
+    const UINT8 leafType = model->type(leaf);
+    leafIndex.ownImageAtStart =
+        leafType == Types::Section || leafType == Types::File || leafType == Types::ExecutableImage;
     std::vector<std::pair<UModelIndex, bool>> fixedStates;
     for (UModelIndex current = leaf; current.isValid(); current = current.parent())
         fixedStates.push_back(std::make_pair(current, model->fixed(current)));
@@ -298,11 +306,12 @@ static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, c
     }
 }
 
-// The offsets of a signature in data, for the structures that start at or near one
-static std::vector<UINT32> signatureOffsets(const UByteArray & data, const UINT32 signature)
+// The offsets of a signature, or of its first bytes, in data, for the structures that start at or near one
+static std::vector<UINT32> signatureOffsets(const UByteArray & data, const UINT32 signature,
+                                            const UINT32 size = sizeof(UINT32))
 {
     std::vector<UINT32> offsets;
-    const UByteArray bytes(reinterpret_cast<const char*>(&signature), sizeof(signature));
+    const UByteArray bytes(reinterpret_cast<const char*>(&signature), size);
     for (int at = data.indexOf(bytes); at >= 0; at = data.indexOf(bytes, at + 1))
         offsets.push_back((UINT32)at);
     return offsets;
@@ -341,6 +350,10 @@ void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex
     leafIndex.cpd.insert(at.begin(), at.end());
     at = signatureOffsets(data, NVRAM_NVAR_ENTRY_SIGNATURE);
     leafIndex.nvar.insert(at.begin(), at.end());
+    at = signatureOffsets(data, EFI_IMAGE_DOS_SIGNATURE, sizeof(UINT16));
+    leafIndex.pe.insert(at.begin(), at.end());
+    at = signatureOffsets(data, EFI_IMAGE_TE_SIGNATURE, sizeof(UINT16));
+    leafIndex.te.insert(at.begin(), at.end());
     runningSums(data, leafIndex.sums);
 
     const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
@@ -372,6 +385,8 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
 
     // ACPI tables and files outside volumes, which no parser looks for, come last, as they have no signature
     if (bruteForceAcpiTableAt(data, leafIndex.sums, offset, find))
+        return true;
+    if (bruteForceExecutableAt(data, offset, leafIndex, find))
         return true;
     std::vector<std::pair<UINT32, UINT32>> files;
     VOLUME_PARSING_DATA facts;
@@ -491,6 +506,9 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
         UModelIndex tableIndex;
         (void)parseAcpiTable(model->body(leaf).mid(find.offset, find.size), model->headerSize(leaf) + find.offset,
                              leaf, tableIndex);
+    }
+    else if (find.detector == BfExecutable) {
+        bruteForceAddExecutable(leaf, find);
     }
     else if (find.detector == BfFfsFiles) {
         bruteForceAddFfsRun(leaf, find);
@@ -804,4 +822,212 @@ bool FfsParser::bruteForceAcpiTableAt(const UByteArray & data, const std::vector
     find.size = header.Length;
     find.cutSize = 0;
     return true;
+}
+
+// The PE format allows 96 sections, and real images hold a few
+static const UINT32 PE_MAX_SECTIONS = 96;
+
+// A PE image ends where the last of its headers, section data and certificates ends, and 0 says the bytes hold
+// none. The ends are taken in 64 bits, as each adds up two 32-bit fields, and section data can't start in the
+// headers
+static UINT64 peImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & headersEnd)
+{
+    const ByteReader reader(data);
+    EFI_IMAGE_DOS_HEADER dosHeader;
+    UINT32 peSignature;
+    EFI_IMAGE_FILE_HEADER fileHeader;
+    if (!reader.read(offset, dosHeader)
+        || dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE
+        || !reader.read((UINT64)offset + dosHeader.e_lfanew, peSignature)
+        || peSignature != EFI_IMAGE_PE_SIGNATURE
+        || !reader.read((UINT64)offset + dosHeader.e_lfanew + sizeof(peSignature), fileHeader)
+        || fileHeader.NumberOfSections == 0
+        || fileHeader.NumberOfSections > PE_MAX_SECTIONS)
+        return 0;
+
+    const UINT64 optionalHeaderOffset =
+        (UINT64)offset + dosHeader.e_lfanew + sizeof(peSignature) + sizeof(fileHeader);
+    UINT16 magic = 0;
+    EFI_IMAGE_OPTIONAL_HEADER32 optionalHeader32;
+    EFI_IMAGE_OPTIONAL_HEADER64 optionalHeader64;
+    UINT32 sizeOfHeaders;
+    UINT32 directoryCount;
+    EFI_IMAGE_DATA_DIRECTORY security;
+    if (!reader.read(optionalHeaderOffset, magic))
+        return 0;
+    if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC && reader.read(optionalHeaderOffset, optionalHeader32)) {
+        sizeOfHeaders = optionalHeader32.SizeOfHeaders;
+        directoryCount = optionalHeader32.NumberOfRvaAndSizes;
+        security = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_SECURITY];
+    }
+    else if (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC && reader.read(optionalHeaderOffset, optionalHeader64)) {
+        sizeOfHeaders = optionalHeader64.SizeOfHeaders;
+        directoryCount = optionalHeader64.NumberOfRvaAndSizes;
+        security = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_SECURITY];
+    }
+    else {
+        return 0;
+    }
+
+    const UINT64 sectionTableOffset = optionalHeaderOffset + fileHeader.SizeOfOptionalHeader;
+    headersEnd =
+        sectionTableOffset - offset + (UINT64)fileHeader.NumberOfSections * sizeof(EFI_IMAGE_SECTION_HEADER);
+    UINT64 end = headersEnd > sizeOfHeaders ? headersEnd : sizeOfHeaders;
+    for (UINT32 i = 0; i < fileHeader.NumberOfSections; i++) {
+        EFI_IMAGE_SECTION_HEADER section;
+        if (!reader.read(sectionTableOffset + (UINT64)i * sizeof(section), section))
+            return 0;
+        if (section.SizeOfRawData == 0)
+            continue;
+        if (section.PointerToRawData < headersEnd)
+            return 0;
+        end = std::max(end, (UINT64)section.PointerToRawData + section.SizeOfRawData);
+    }
+    if (directoryCount > EFI_IMAGE_DIRECTORY_ENTRY_SECURITY && security.Size > 0)
+        end = std::max(end, (UINT64)security.VirtualAddress + security.Size);
+    return end;
+}
+
+// A TE image is a PE image with most of its headers stripped, so its section data lies StrippedSize bytes, less
+// its own header, before where the section table says. Only the machines and subsystems of firmware are taken,
+// as its signature is short
+static UINT64 teImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & headersEnd)
+{
+    const ByteReader reader(data);
+    EFI_IMAGE_TE_HEADER teHeader;
+    if (!reader.read(offset, teHeader) || teHeader.Signature != EFI_IMAGE_TE_SIGNATURE)
+        return 0;
+    switch (teHeader.Machine) {
+        case EFI_IMAGE_FILE_MACHINE_I386:
+        case EFI_IMAGE_FILE_MACHINE_AMD64:
+        case EFI_IMAGE_FILE_MACHINE_ARM:
+        case EFI_IMAGE_FILE_MACHINE_THUMB:
+        case EFI_IMAGE_FILE_MACHINE_ARMNT:
+        case EFI_IMAGE_FILE_MACHINE_AARCH64:
+        case EFI_IMAGE_FILE_MACHINE_EBC:
+        case EFI_IMAGE_FILE_MACHINE_IA64:
+        case EFI_IMAGE_FILE_MACHINE_RISCV64:
+        case EFI_IMAGE_FILE_MACHINE_LOONGARCH64: break;
+        default:                                 return 0;
+    }
+    if (teHeader.Subsystem < EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION
+        || teHeader.Subsystem > EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER
+        || teHeader.NumberOfSections == 0
+        || teHeader.NumberOfSections > PE_MAX_SECTIONS
+        || teHeader.StrippedSize < sizeof(teHeader))
+        return 0;
+
+    headersEnd = sizeof(teHeader) + (UINT64)teHeader.NumberOfSections * sizeof(EFI_IMAGE_SECTION_HEADER);
+    const UINT64 stripped = teHeader.StrippedSize - sizeof(teHeader);
+    UINT64 end = headersEnd;
+    for (UINT32 i = 0; i < teHeader.NumberOfSections; i++) {
+        EFI_IMAGE_SECTION_HEADER section;
+        if (!reader.read((UINT64)offset + sizeof(teHeader) + (UINT64)i * sizeof(section), section))
+            return 0;
+        if (section.SizeOfRawData == 0)
+            continue;
+        if (section.PointerToRawData < headersEnd + stripped)
+            return 0;
+        end = std::max(end, (UINT64)section.PointerToRawData + section.SizeOfRawData - stripped);
+    }
+    return end;
+}
+
+// The first image that starts inside the bytes an image is given and ends past them. The outer image must have
+// been cut short before it, as images whose files were cut to their headers and packed one after another are
+static UINT32 nextOverrunningImage(const UByteArray & data, const std::set<UINT32> & starts, const bool te,
+                                   const UINT32 offset, const UINT32 limit)
+{
+    for (std::set<UINT32>::const_iterator it = starts.upper_bound(offset);
+         it != starts.end() && *it < (UINT64)offset + limit; ++it) {
+        UINT64 headersEnd;
+        const UINT64 innerEnd = te ? teImageEnd(data, *it, headersEnd) : peImageEnd(data, *it, headersEnd);
+        if (innerEnd > 0 && *it + innerEnd > (UINT64)offset + limit)
+            return *it;
+    }
+    return UINT32_MAX;
+}
+
+// The same for FFS files, whose checksums make them surer than an image's sizes. A volume an image carries holds
+// files that end inside the image
+static UINT32 nextOverrunningFile(const UByteArray & data, const std::vector<bool> & fileHeaders,
+                                  const std::vector<UINT8> & sums, const UINT32 offset, const UINT32 limit)
+{
+    for (UINT64 at = (UINT64)offset + 1; at < (UINT64)offset + limit; at++) {
+        UINT32 size;
+        bool large;
+        UINT8 emptyByte;
+        if (fileHeaders[(size_t)at]
+            && ffsFileAt(data, sums, (UINT32)at, size, large, emptyByte)
+            && at + size > (UINT64)offset + limit)
+            return (UINT32)at;
+    }
+    return UINT32_MAX;
+}
+
+// An image whose end lies past the leaf is taken cut short at the leaf's end, as other finds are, and one whose
+// bytes hold the start of an image or file that runs past them is cut short where that starts. None that ends
+// past 4 GB is taken, as its sizes must have wrapped, and none whose headers a cut would leave incomplete
+bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 offset,
+                                       const BruteForceLeafIndex & leafIndex, BruteForceFind & find)
+{
+    if (offset == 0 && leafIndex.ownImageAtStart)
+        return false;
+    UINT64 headersEnd = 0;
+    UINT64 end = 0;
+    if (leafIndex.pe.count(offset) > 0)
+        end = peImageEnd(data, offset, headersEnd);
+    else if (leafIndex.te.count(offset) > 0)
+        end = teImageEnd(data, offset, headersEnd);
+    if (end == 0 || end > 0xFFFFFFFFULL)
+        return false;
+
+    // A cut can leave another image or file across the new end, so the cuts go on until none does
+    UINT32 limit = (UINT32)std::min(end, (UINT64)data.size() - offset);
+    for (;;) {
+        const UINT32 next =
+            std::min(std::min(nextOverrunningImage(data, leafIndex.pe, false, offset, limit),
+                              nextOverrunningImage(data, leafIndex.te, true, offset, limit)),
+                     nextOverrunningFile(data, leafIndex.fileHeaders, leafIndex.sums, offset, limit));
+        if (next == UINT32_MAX)
+            break;
+        limit = next - offset;
+    }
+    if (limit < headersEnd)
+        return false;
+
+    find.detector = BfExecutable;
+    find.offset = offset;
+    find.size = limit;
+    find.cutSize = (UINT32)(end - limit);
+    return true;
+}
+
+// The image sections' parsers add the info of an image found outside a section, as they read only its body
+void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteForceFind & find)
+{
+    const UByteArray image = model->body(leaf).mid(find.offset, find.size);
+    UINT16 signature = 0;
+    (void)ByteReader(image).read(0, signature);
+    const bool te = (signature == EFI_IMAGE_TE_SIGNATURE);
+    const UModelIndex index = model->addItem(model->headerSize(leaf) + find.offset, Types::ExecutableImage,
+                                             te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
+                                             UString(te ? "TE image" : "PE32 image"), UString(), UString(),
+                                             UByteArray(), image, UByteArray(), Movable, leaf);
+    if (find.cutSize > 0)
+        msg(usprintf("%s: image size %Xh is cut short by %Xh bytes ", __FUNCTION__, find.size + find.cutSize,
+                     find.cutSize)
+                + UString(find.offset + find.size == (UINT32)model->body(leaf).size()
+                              ? "at the end of the data searched"
+                              : "where an image or file that runs past it starts"),
+            index);
+    if (te)
+        (void)parseTeImageSectionBody(index, false);
+    else
+        (void)parsePeImageSectionBody(index, false);
+
+    // The parsers add their info after a section's own, so it starts with a line break this item has no use for
+    const UString info = model->info(index);
+    if (info.length() > 0 && info[0] == '\n')
+        model->setInfo(index, info.mid(1, info.length() - 1));
 }

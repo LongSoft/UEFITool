@@ -356,6 +356,7 @@ private:
         BfCpdStore,
         BfNvarStore,
         BfAcpiTable,
+        BfExecutable,
         BfFfsFiles
     };
     // A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
@@ -387,6 +388,9 @@ private:
         std::set<UINT32> fpt;
         std::set<UINT32> cpd;
         std::set<UINT32> nvar;
+        std::set<UINT32> pe;
+        std::set<UINT32> te;
+        bool ownImageAtStart;
         std::vector<bool> fileHeaders;
         std::vector<UINT8> sums;
     };
@@ -403,6 +407,9 @@ private:
     bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
     static bool bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UINT8> & sums,
                                       const UINT32 offset, BruteForceFind & find);
+    static bool bruteForceExecutableAt(const UByteArray & data, const UINT32 offset,
+                                       const BruteForceLeafIndex & leafIndex, BruteForceFind & find);
+    void bruteForceAddExecutable(const UModelIndex & leaf, const BruteForceFind & find);
     bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);
