@@ -163,6 +163,23 @@ class WorkDir(unittest.TestCase):
         self.assertEqual(harness.lost_items(OLD, new),
                          ['File/DXE driver 11111111-0000-0000-0000-000000000002 | Second'])
 
+    def test_images_not_in_the_manifest_are_left_out(self):
+        images = os.path.join(CORPUS, 'images')
+        os.makedirs(images, exist_ok=True)
+        for name in ('x', 'stray'):
+            with open(os.path.join(images, name), 'wb') as f:
+                f.write(b'')
+        try:
+            with open(os.path.join(CORPUS, 'corpus.json'), 'w') as f:
+                json.dump([dict(name='x')], f)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual([os.path.basename(i) for i in harness.set_images('corpus')], ['x'])
+            self.assertIn('left out: stray', err.getvalue())
+        finally:
+            shutil.rmtree(images)
+            os.remove(os.path.join(CORPUS, 'corpus.json'))
+
     def test_itemdiff_matches_items_by_content(self):
         out = run_quietly(harness.cmd_itemdiff, argparse.Namespace(workdir=self.work, show=10))
         self.assertRegex(out, r'x: \d+ removed, \d+ added, \d+ changed')

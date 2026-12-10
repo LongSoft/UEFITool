@@ -266,7 +266,9 @@ def check_one(set_name, backend, work, jobs):
             + tool_options(backend))
     line = [l for l in (r.stdout + r.stderr).splitlines() if 'check:' in l]
     result = line[-1].strip() if line else 'no result: ' + (r.stderr or r.stdout)[-300:]
-    return set_name, backend, result, work_names(wdir, ('changed',)), work_names(wdir, ('new',))
+    stray = [l for l in r.stderr.splitlines() if l.startswith('not in corpus.json')]
+    return (set_name, backend, result + ''.join('\n      ' + l for l in stray[:1]), work_names(wdir, ('changed',)),
+            work_names(wdir, ('new',)))
 
 
 def check_pairs(sets, backends=None):
@@ -843,8 +845,20 @@ def cmd_commit_plan(a):
 
 
 def set_images(set_name):
-    d = os.path.join(SETS[set_name][0], 'images')
-    return [os.path.join(d, f) for f in sorted(os.listdir(d)) if not f.startswith('.')]
+    """The images of a set. A set with a manifest (corpus.json) takes only the images it lists, as snapshots.py
+    does, so a stray file in the folder, such as a tool's output written there by mistake, is named and left out"""
+    root = SETS[set_name][0]
+    d = os.path.join(root, 'images')
+    names = [f for f in sorted(os.listdir(d)) if not f.startswith('.')]
+    manifest = os.path.join(root, 'corpus.json')
+    if os.path.exists(manifest):
+        with open(manifest) as f:
+            listed = set(entry['name'] for entry in json.load(f))
+        stray = [n for n in names if n not in listed]
+        if stray:
+            print('not in corpus.json, left out: %s' % ', '.join(stray), file=sys.stderr)
+        names = [n for n in names if n in listed]
+    return [os.path.join(d, f) for f in names]
 
 
 def cmd_audit(a):
