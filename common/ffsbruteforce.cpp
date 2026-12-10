@@ -23,6 +23,8 @@
 #include "ffs.h"
 #include "me.h"
 #include "meparser.h"
+#include "nvram.h"
+#include "nvramparser.h"
 #include "types.h"
 #include "utility.h"
 
@@ -336,6 +338,8 @@ void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex
     }
     at = signatureOffsets(data, CPD_SIGNATURE);
     leafIndex.cpd.insert(at.begin(), at.end());
+    at = signatureOffsets(data, NVRAM_NVAR_ENTRY_SIGNATURE);
+    leafIndex.nvar.insert(at.begin(), at.end());
     runningSums(data, leafIndex.sums);
 
     const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
@@ -359,6 +363,8 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
     if (leafIndex.fpt.count(offset) > 0 && bruteForceMeStoreAt(BfFptStore, data, offset, find))
         return true;
     if (leafIndex.cpd.count(offset) > 0 && bruteForceMeStoreAt(BfCpdStore, data, offset, find))
+        return true;
+    if (leafIndex.nvar.count(offset) > 0 && bruteForceNvarStoreAt(data, offset, find))
         return true;
     if (bruteForceRawAreaItemAt(scanner, data, offset, rawHit, find))
         return true;
@@ -474,6 +480,9 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
             (void)meParser->parseFptStore(store, localOffset, leaf, storeIndex, checksumValid);
         else
             (void)parseCpdRegion(store, localOffset, leaf, storeIndex);
+    }
+    else if (find.detector == BfNvarStore) {
+        (void)nvramParser->parseNvarStore(leaf, false, find.offset, find.size);
     }
     else if (find.detector == BfFfsFiles) {
         bruteForceAddFfsRun(leaf, find);
@@ -703,4 +712,46 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
         bruteForceFileFacts[leafKey] = leafFacts;
     else
         bruteForceFileFacts.erase(leafKey);
+}
+
+// A run of NVAR entries goes on while each one has the signature, a size past its header that fits, and a link,
+// if any, that stays inside the data. The run parses in a scratch tree as it will in the leaf, and a lone entry
+// counts only with a name and data, as code that looks for entries holds their signature too
+bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find)
+{
+    const ByteReader reader(data);
+    UINT32 end = offset;
+    UINT32 entries = 0;
+    NVAR_ENTRY_HEADER header;
+    while (reader.read(end, header)
+           && header.Signature == NVRAM_NVAR_ENTRY_SIGNATURE
+           && header.Size > sizeof(NVAR_ENTRY_HEADER)
+           && header.Size <= (UINT32)data.size() - end
+           && (header.Next == 0xFFFFFF || (UINT64)end + header.Next < (UINT64)data.size())) {
+        end += header.Size;
+        entries++;
+    }
+    if (entries == 0)
+        return false;
+
+    TreeModel scratchModel;
+    FfsParser scratchParser(&scratchModel);
+    const UModelIndex area =
+        scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
+                             UByteArray(), data.mid(offset, end - offset), UByteArray(), Fixed, UModelIndex());
+    if (scratchParser.nvramParser->parseNvarStore(area, true, 0, end - offset) != U_SUCCESS
+        || (UINT32)scratchModel.rowCount(area) != entries)
+        return false;
+    const UModelIndex first = scratchModel.index(0, 0, area);
+    if (entries == 1
+        && (scratchModel.subtype(first) != Subtypes::FullNvarEntry
+            || scratchModel.text(first).isEmpty()
+            || scratchModel.hasEmptyBody(first)))
+        return false;
+
+    find.detector = BfNvarStore;
+    find.offset = offset;
+    find.size = end - offset;
+    find.cutSize = 0;
+    return true;
 }

@@ -346,7 +346,15 @@ private:
     void pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
 
     // Brute-force search, in ffsbruteforce.cpp
-    enum BruteForceDetector { BfRawAreaItem, BfIntelImage, BfAmdImage, BfFptStore, BfCpdStore, BfFfsFiles };
+    enum BruteForceDetector {
+        BfRawAreaItem,
+        BfIntelImage,
+        BfAmdImage,
+        BfFptStore,
+        BfCpdStore,
+        BfNvarStore,
+        BfFfsFiles
+    };
     // A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
     struct BruteForceFind {
         UINT8 detector;
@@ -375,6 +383,7 @@ private:
         std::set<UINT32> amd;
         std::set<UINT32> fpt;
         std::set<UINT32> cpd;
+        std::set<UINT32> nvar;
         std::vector<bool> fileHeaders;
         std::vector<UINT8> sums;
     };
@@ -388,6 +397,7 @@ private:
     bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
     bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
                              BruteForceFind & find);
+    bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
     bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);

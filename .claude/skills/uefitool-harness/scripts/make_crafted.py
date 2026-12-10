@@ -876,6 +876,7 @@ def builders(corpus):
         'crafted-bf-images-in-unknown-section.bin': bf_images_in_unknown_section,
         'crafted-bf-me-stores.bin': bf_me_stores,
         'crafted-bf-ffs-files.bin': bf_ffs_files,
+        'crafted-bf-nvar-store.bin': bf_nvar_store,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -1038,6 +1039,22 @@ def bf_ffs_files():
     first = volume([ffs_file('77777777-0000-0000-0000-000000000010', 0x02, raw_section(b'before the data'))],
                    size=0x2000)
     return first[:0x100] + data + first[0x100 + len(data):]
+
+def bf_nvar_store():
+    """Brute-force mode: a section of unknown type 30h holding junk, then four NVAR entries (two full ones, a
+    link to a data-only entry and the data-only entry), then junk and an entry whose size runs past the end of
+    the section. The four entries are found as items of the section; the last one stays data."""
+    def entry(attrs, body, nxt=0xFFFFFF):
+        return b'NVAR' + struct.pack('<H', 10 + len(body)) + nxt.to_bytes(3, 'little') + bytes([attrs]) + body
+    guid = guid_bytes('11111111-2222-3333-4444-555555555555')
+    first = entry(0x87, guid + b'Setup\0' + b'\x01\x02\x03\x04')
+    third = entry(0x87, guid + b'Lang\0' + b'eng\0')
+    link_body = guid + b'Timeout\0' + b'\x05\x00'
+    link = entry(0x87, link_body, 10 + len(link_body) + len(third))
+    data_only = entry(0x88, b'\x0a\x00')
+    past_end = b'NVAR' + struct.pack('<H', 0x400) + b'\xff\xff\xff' + bytes([0x87]) + guid + b'Big\0'
+    data = b'junk' * 3 + first + link + third + data_only + b'junk' * 3 + past_end
+    return volume([ffs_file('77777777-0000-0000-0000-000000000040', 0x02, section(0x30, data))], size=0x1000)
 
 def main():
     if sys.argv[1:2] == ['--worst-case']:
