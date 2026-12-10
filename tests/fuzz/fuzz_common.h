@@ -33,7 +33,7 @@
 
 // Parses the image, aborts on the first invariant violation, then builds the text report UEFIExtract writes.
 // With UEFITOOL_FUZZ_IMAGE set, the image is saved there first, to turn an input into a regression image.
-inline void parseAndCheck(const UByteArray & image)
+inline void parseAndCheck(const UByteArray & image, const bool bruteForce = false)
 {
     if (const char* path = getenv("UEFITOOL_FUZZ_IMAGE")) {
         if (FILE* f = fopen(path, "wb")) {
@@ -43,6 +43,7 @@ inline void parseAndCheck(const UByteArray & image)
     }
     TreeModel model;
     FfsParser parser(&model);
+    parser.setBruteForce(bruteForce);
     (void)parser.parse(image);
 
     ParserInvariants invariants(&model);
@@ -56,7 +57,7 @@ inline void parseAndCheck(const UByteArray & image)
     }
 
     FfsReport report(&model);
-    (void)report.generate();
+    (void)report.generate(parser.getBruteForceFinds());
 }
 
 namespace FuzzImage {
