@@ -19,6 +19,7 @@
 #include <tuple>
 
 #include "bytereader.h"
+#include "descriptor.h"
 #include "ffs.h"
 #include "types.h"
 #include "utility.h"
@@ -143,6 +144,21 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UINT32 dataSize = (UINT32)data.size();
     const UINT32 headerSize = model->headerSize(leaf);
     BruteForceRawHit rawHit = { false, 0, 0, 0, 0 };
+
+    // Images are rare, so the signatures they can start from are searched for once per leaf, not at every byte
+    BruteForceImageStarts imageStarts;
+    const UINT32 descriptorSignature = FLASH_DESCRIPTOR_SIGNATURE;
+    const UByteArray descriptorBytes(reinterpret_cast<const char*>(&descriptorSignature), sizeof(UINT32));
+    for (int at = data.indexOf(descriptorBytes, 0x10); at >= 0; at = data.indexOf(descriptorBytes, at + 1))
+        imageStarts.intel.insert((UINT32)at - 0x10);
+    const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
+    const UByteArray efsBytes(reinterpret_cast<const char*>(&efsSignature), sizeof(UINT32));
+    for (int at = data.indexOf(efsBytes); at >= 0; at = data.indexOf(efsBytes, at + 1)) {
+        for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); i++) {
+            if ((UINT32)at >= amdEfsOffsets[i])
+                imageStarts.amd.insert((UINT32)at - amdEfsOffsets[i]);
+        }
+    }
     std::vector<std::pair<UModelIndex, bool>> fixedStates;
     for (UModelIndex current = leaf; current.isValid(); current = current.parent())
         fixedStates.push_back(std::make_pair(current, model->fixed(current)));
@@ -151,7 +167,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     UINT32 offset = 0;
     while (offset < dataSize) {
         BruteForceFind find;
-        if (!bruteForceDetectAt(scanner, data, offset, rawHit, find)) {
+        if (!bruteForceDetectAt(scanner, data, offset, imageStarts, rawHit, find)) {
             offset++;
             continue;
         }
@@ -180,8 +196,17 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
 
 // The detectors are tried at each offset in order, and the first that accepts a candidate starting there wins
 bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                   BruteForceRawHit & rawHit, BruteForceFind & find)
+                                   const BruteForceImageStarts & imageStarts, BruteForceRawHit & rawHit,
+                                   BruteForceFind & find)
 {
+    // A flash image holds volumes and stores the raw-area scanner would find on their own
+    if (!imageStarts.intel.empty()
+        && imageStarts.intel.count(offset) > 0
+        && bruteForceIntelImageAt(data, offset, find))
+        return true;
+    if (!imageStarts.amd.empty() && imageStarts.amd.count(offset) > 0 && bruteForceAmdImageAt(data, offset, find))
+        return true;
+
     // The raw-area scanner reports the next item from where it starts, which stays the next one until the search
     // passes it; a candidate its parser rejects is passed, and the scanner goes on from the byte after it
     const UINT32 dataSize = (UINT32)data.size();
@@ -262,10 +287,19 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
 {
     // The raw-area parser over exactly the find parses it the way it parses the same item in a raw area
     const int firstRow = model->rowCount(leaf);
-    if (find.cutSize > 0)
+    if (find.detector == BfIntelImage || find.detector == BfAmdImage) {
+        UModelIndex imageIndex;
+        (void)parseNestedImage(find.detector == BfAmdImage, model->body(leaf).mid(find.offset, find.size),
+                               model->headerSize(leaf) + find.offset, leaf, imageIndex);
+        if (imageIndex.isValid())
+            bruteForceImages.insert(imageIndex.internalPointer());
+    }
+    else if (find.cutSize > 0) {
         bruteForceAddCutVolume(leaf, find);
-    else
+    }
+    else {
         (void)parseRawArea(leaf, find.offset, find.size);
+    }
 
     // A parser that added nothing leaves the bytes to padding, so the leaf's children still cover its body
     if (model->rowCount(leaf) == firstRow) {
@@ -326,21 +360,8 @@ USTATUS FfsParser::tryImageParsersFirst(const UModelIndex & index)
         if (scratchResult != U_SUCCESS)
             continue;
 
-        // The image parsers set the image base and the AMD parser's state for the image they parse, which the
-        // parse of the image around this one goes on with afterwards
-        const UModelIndex insertionPoint = model->getInsertionPoint();
-        const auto saved =
-            std::make_tuple(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset,
-                            pspRomSize, pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth,
-                            pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles);
         UModelIndex imageIndex;
-        const USTATUS result = vendor == 0
-            ? parseIntelImage(body, model->headerSize(index), index, imageIndex)
-            : parseAMDImage(body, model->headerSize(index), index, imageIndex, true);
-        std::tie(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset, pspRomSize,
-                 pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories,
-                 pspFilesList, amdVolumeRanges, pspDeferredFiles) = saved;
-        model->setInsertionPoint(insertionPoint);
+        const USTATUS result = parseNestedImage(vendor == 1, body, model->headerSize(index), index, imageIndex);
         if (!imageIndex.isValid())
             return result;
 
@@ -349,4 +370,82 @@ USTATUS FfsParser::tryImageParsersFirst(const UModelIndex & index)
         return result;
     }
     return U_ITEM_NOT_FOUND;
+}
+
+// The image parsers set the image base and the AMD parser's state for the image they parse, which the parse
+// around an image found inside another one goes on with afterwards, as does the model's insertion point
+USTATUS FfsParser::parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,
+                                    const UModelIndex & parent, UModelIndex & imageIndex)
+{
+    const UModelIndex insertionPoint = model->getInsertionPoint();
+    const auto saved =
+        std::make_tuple(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset,
+                        pspRomSize, pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth,
+                        pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles);
+    const USTATUS result = amd ? parseAMDImage(image, localOffset, parent, imageIndex, true)
+                               : parseIntelImage(image, localOffset, parent, imageIndex);
+    std::tie(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset, pspRomSize,
+             pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories, pspFilesList,
+             amdVolumeRanges, pspDeferredFiles) = saved;
+    model->setInsertionPoint(insertionPoint);
+    return result;
+}
+
+// An Intel image ends with its last region, which the image parser finds in a scratch tree over the rest of the
+// data. The parser rejects regions past the end of its data, so an image cut short isn't found
+bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find)
+{
+    TreeModel scratchModel;
+    FfsParser scratchParser(&scratchModel);
+    UModelIndex imageIndex;
+    if (scratchParser.parseIntelImage(data.mid(offset), 0, UModelIndex(), imageIndex) != U_SUCCESS)
+        return false;
+    UINT32 size = 0;
+    for (int row = 0; row < scratchModel.rowCount(imageIndex); row++) {
+        const UModelIndex child = scratchModel.index(row, 0, imageIndex);
+        if (scratchModel.type(child) == Types::Region)
+            size = std::max(size, scratchModel.offset(child) + scratchModel.fullSize(child));
+    }
+    if (size == 0)
+        return false;
+
+    // The data after the last region isn't the image's, and the image must parse without it as well
+    if (size < (UINT32)data.size() - offset) {
+        TreeModel exactModel;
+        FfsParser exactParser(&exactModel);
+        UModelIndex exactIndex;
+        if (exactParser.parseIntelImage(data.mid(offset, size), 0, UModelIndex(), exactIndex) != U_SUCCESS)
+            return false;
+    }
+    find.detector = BfIntelImage;
+    find.offset = offset;
+    find.size = size;
+    find.cutSize = 0;
+    return true;
+}
+
+// An AMD ROM doesn't state its size, so it takes the rest of the data, up to the 32 MB a ROM can have, as a ROM
+// in an image does. Its first ROM must start where the search is, not at a structure further in
+bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find)
+{
+    const UINT32 size = std::min((UINT32)data.size() - offset, (UINT32)0x2000000);
+    TreeModel scratchModel;
+    FfsParser scratchParser(&scratchModel);
+    UModelIndex imageIndex;
+    if (scratchParser.parseAMDImage(data.mid(offset, size), 0, UModelIndex(), imageIndex, true) != U_SUCCESS)
+        return false;
+    bool banks = false;
+    for (int row = 0; row < scratchModel.rowCount(imageIndex); row++) {
+        if (scratchModel.type(scratchModel.index(row, 0, imageIndex)) == Types::Image)
+            banks = true;
+    }
+    const UModelIndex first = scratchModel.index(0, 0, imageIndex);
+    if (banks && (scratchModel.type(first) != Types::Image || scratchModel.offset(first) != 0))
+        return false;
+
+    find.detector = BfAmdImage;
+    find.offset = offset;
+    find.size = size;
+    find.cutSize = 0;
+    return true;
 }

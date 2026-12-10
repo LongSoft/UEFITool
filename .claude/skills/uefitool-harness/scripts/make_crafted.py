@@ -873,6 +873,7 @@ def builders(corpus):
         'crafted-bf-volume-in-unknown-section.bin': bf_volume_in_unknown_section,
         'crafted-bf-cut-volume.bin': bf_cut_volume,
         'crafted-bf-images-in-raw-files.bin': bf_images_in_raw_files,
+        'crafted-bf-images-in-unknown-section.bin': bf_images_in_unknown_section,
     }
     images.update((name, lambda data=data: data) for name, data in capsules().items())
     for name, source, build in (
@@ -910,16 +911,9 @@ def bf_cut_volume():
                    for k, h in enumerate(holders)], size=0x3000)
 
 
-def bf_images_in_raw_files():
-    """Brute-force mode: raw files holding an Intel image (a descriptor and a BIOS region with a volume), an AMD
-    ROM of 30000h bytes whose embedded firmware structure at 20000h follows 00 00 80 FE instead of empty bytes,
-    and a descriptor whose region base equals its component base. Image parsers never ran inside files, so the
-    first two stayed raw data; the third must stay so."""
-    bios = volume([ffs_file('66666666-0000-0000-0000-000000000001', 0x02, raw_section(b'in the BIOS region'))],
-                  size=0x1000)
-    intel = descriptor({1: (1, 1)}) + bios
-    broken = bytearray(intel)
-    struct.pack_into('<I', broken, 0x14, 0x00030003)
+def small_amd_rom():
+    """An AMD ROM of 30000h bytes whose embedded firmware structure at 20000h follows 00 00 80 FE instead of empty
+    bytes, with a PSP directory of one key entry."""
     rom_base, efs, psp, psp_file = 0xFFFC0000, 0x20000, 0x21000, 0x22000
     amd = bytearray(b'\xff' * 0x30000)
     amd[efs - 4:efs] = b'\x00\x00\x80\xfe'
@@ -930,9 +924,39 @@ def bf_images_in_raw_files():
     struct.pack_into('<I', table, 4, fletcher32(bytes(table[8:])))
     amd[psp:psp + len(table)] = table
     amd[psp_file:psp_file + 0x40] = b'PSPKEY' * 10 + b'\0' * 4
+    return bytes(amd)
+
+
+def bf_images_in_raw_files():
+    """Brute-force mode: raw files holding an Intel image (a descriptor and a BIOS region with a volume), an AMD
+    ROM of 30000h bytes whose embedded firmware structure at 20000h follows 00 00 80 FE instead of empty bytes,
+    and a descriptor whose region base equals its component base. Image parsers never ran inside files, so the
+    first two stayed raw data; the third must stay so."""
+    bios = volume([ffs_file('66666666-0000-0000-0000-000000000001', 0x02, raw_section(b'in the BIOS region'))],
+                  size=0x1000)
+    intel = descriptor({1: (1, 1)}) + bios
+    broken = bytearray(intel)
+    struct.pack_into('<I', broken, 0x14, 0x00030003)
+    amd = small_amd_rom()
     files = [ffs_file('66666666-0000-0000-0000-0000000000%02X' % (0x10 + k), 0x01, bytes(body))
              for k, body in enumerate((intel, amd, broken))]
     return volume(files, size=0x40000)
+
+
+def bf_images_in_unknown_section():
+    """Brute-force mode: a section of unknown type 30h holding an Intel image (a descriptor and a BIOS region with a
+    volume), a descriptor whose BIOS region runs to 128 MB, and an AMD ROM, then a volume ending in a VTF, so the
+    image has addresses. The images are found, without CPU addresses of their own; the descriptor with its region
+    past the data is not. Data the normal parse reads as a raw area, such as non-UEFI data in free space, splits
+    an Intel image at its BIOS region's volume before the search runs."""
+    vtf = '1BA0062E-C779-4582-8566-336AE8F78F09'
+    bios = volume([ffs_file('77777777-0000-0000-0000-000000000001', 0x02, raw_section(b'in the BIOS region'))],
+                  size=0x1000)
+    data = (b'junk' * 4 + descriptor({1: (1, 1)}) + bios + b'junk' * 4 + descriptor({1: (1, 0x7FFF)})
+            + b'junk' * 4 + small_amd_rom())
+    first = volume([ffs_file('77777777-0000-0000-0000-000000000010', 0x02, section(0x30, data))], size=0x40000)
+    last = volume([ffs_file(vtf, 0x01, b'\0' * (0x1000 - 0x48 - 24))], size=0x1000)
+    return first + last
 
 
 def main():

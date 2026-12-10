@@ -165,6 +165,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     markedProtectedRanges.clear();
     bruteForceFound = 0;
     bruteForceGaps.clear();
+    bruteForceImages.clear();
 
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
@@ -4751,11 +4752,15 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
     return U_SUCCESS;
 }
 
-USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses)
+// Brute-force search finds Intel and AMD images in data of the image, which the image's own address mapping
+// doesn't apply to, so no item below one gets CPU addresses
+USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses, bool cpuAddressesAllowed)
 {
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
+    if (bruteForceImages.count(index.internalPointer()) > 0)
+        cpuAddressesAllowed = false;
 
     // Add tail size for elements with non-empty tails
     if (!model->hasEmptyTail(index)) {
@@ -4793,7 +4798,7 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
             enableCpuAddresses =
                 (model->type(index) == Types::Image && model->subtype(index) == Subtypes::UefiImage)
                 || (model->type(index) == Types::Region && model->subtype(index) == Subtypes::BiosRegion);
-        if (enableCpuAddresses) {
+        if (enableCpuAddresses && cpuAddressesAllowed) {
             // Add physical address of the whole item or its header and data portions separately
             UINT64 address = addressDiff + model->base(index);
             for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
@@ -4822,7 +4827,7 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
 
     // Process child items
     for (int i = 0; i < model->rowCount(index); i++) {
-        addInfoRecursive(index.model()->index(i, 0, index), enableCpuAddresses);
+        addInfoRecursive(index.model()->index(i, 0, index), enableCpuAddresses, cpuAddressesAllowed);
     }
 
     return U_SUCCESS;
@@ -8756,6 +8761,9 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
 }
 
 
+const UINT32 FfsParser::amdEfsOffsets[8] = { 0x20000,  0xFA0000, 0xF20000, 0xE20000,
+                                             0xC20000, 0x820000, 0x120000, 0x1000 };
+
 // A whole body, a raw file or section that brute-force mode tries as an image, starts where its ROM does, so an
 // embedded firmware structure is also taken at each offset from its start, whatever the bytes before it are, and
 // the volume around such a body is not reason to give up on the ROM
@@ -8766,8 +8774,6 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     // from the start of its ROM. A ROM is at most 32 MB, one starting at a 16 MB page of another is another bank.
     // Of the offsets a structure can be at, the one its directories resolve inside the ROM with is taken. All
     // structures of a ROM are parsed, the early one at 1000h of an AM5 ROM after the main one.
-    static const UINT32 efsOffsets[] = { 0x20000,  0xFA0000, 0xF20000, 0xE20000,
-                                         0xC20000, 0x820000, 0x120000, 0x1000 };
     static const UINT32 earlyEfsOffset = 0x1000;
     static const UINT32 pageSize = 0x1000000;
     const UINT32 romSizeMax = 2 * pageSize;
@@ -8784,12 +8790,12 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
             structures.push_back((UINT32)found);
     }
     if (wholeBody) {
-        for (size_t i = 0; i < sizeof(efsOffsets) / sizeof(efsOffsets[0]); i++) {
+        for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); i++) {
             UINT32 value = 0;
-            if (reader.read(efsOffsets[i], value)
+            if (reader.read(amdEfsOffsets[i], value)
                 && value == efsSignature
-                && std::find(structures.begin(), structures.end(), efsOffsets[i]) == structures.end())
-                structures.push_back(efsOffsets[i]);
+                && std::find(structures.begin(), structures.end(), amdEfsOffsets[i]) == structures.end())
+                structures.push_back(amdEfsOffsets[i]);
         }
         std::sort(structures.begin(), structures.end());
     }
@@ -8808,11 +8814,11 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
         const UINT32 efs = structures[k];
         UINT32 bestStart = UINT32_MAX, bestOutOfRange = UINT32_MAX;
         bool joined = false;
-        for (size_t i = 0; i < sizeof(efsOffsets) / sizeof(efsOffsets[0]) && !joined; i++) {
-            if (efs < efsOffsets[i])
+        for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]) && !joined; i++) {
+            if (efs < amdEfsOffsets[i])
                 continue;
-            const UINT32 start = efs - efsOffsets[i];
-            if (efsOffsets[i] == earlyEfsOffset && start % pageSize)
+            const UINT32 start = efs - amdEfsOffsets[i];
+            if (amdEfsOffsets[i] == earlyEfsOffset && start % pageSize)
                 continue;
             // Inside a ROM found already, it is another structure of it or one starting another page of it
             AmdRom* holder = NULL;
@@ -8829,7 +8835,7 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
             pspOutOfRange = 0;
             pspProbedDirectories.clear();
             const UByteArray romImage = amdImage.mid(start, span);
-            if (U_SUCCESS != pspParseEFStructure(romImage, efsOffsets[i], UModelIndex(), efsIndex, true))
+            if (U_SUCCESS != pspParseEFStructure(romImage, amdEfsOffsets[i], UModelIndex(), efsIndex, true))
                 continue;
             if (holder && start == holder->start) {
                 holder->efs.push_back(efs);

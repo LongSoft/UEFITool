@@ -202,6 +202,7 @@ private:
     UINT32 bruteForceFound;
     // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
     std::set<const void*> bruteForceGaps;
+    std::set<const void*> bruteForceImages;
 
     // First pass
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
@@ -326,6 +327,8 @@ private:
                                 UModelIndex & index, const bool probe = false);
     USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
                           UModelIndex & index, const bool wholeBody = false);
+    // The offsets from the start of a ROM the PSP looks for an embedded firmware structure at
+    static const UINT32 amdEfsOffsets[8];
     bool isAmdContainer(const UModelIndex & index) const;
     USTATUS parseAmdRawAreas(const UModelIndex & index, const bool recursive = true);
     void parseAmdGaps(const UModelIndex & index, const bool rawArea, const bool recursive);
@@ -339,7 +342,7 @@ private:
     void pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
 
     // Brute-force search, in ffsbruteforce.cpp
-    enum BruteForceDetector { BfRawAreaItem };
+    enum BruteForceDetector { BfRawAreaItem, BfIntelImage, BfAmdImage };
     // A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
     struct BruteForceFind {
         UINT8 detector;
@@ -360,18 +363,29 @@ private:
     bool bruteForceSearchable(const UModelIndex & index) const;
     void collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const;
     void bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner, std::vector<UModelIndex> & found);
+    // Where an Intel or AMD image could start in a leaf, from the signatures found in it
+    struct BruteForceImageStarts {
+        std::set<UINT32> intel;
+        std::set<UINT32> amd;
+    };
     bool bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                            BruteForceRawHit & rawHit, BruteForceFind & find);
+                            const BruteForceImageStarts & imageStarts, BruteForceRawHit & rawHit,
+                            BruteForceFind & find);
+    bool bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
+    bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
     bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);
     void bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find);
     USTATUS tryImageParsersFirst(const UModelIndex & index);
+    USTATUS parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,
+                             const UModelIndex & parent, UModelIndex & imageIndex);
 
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);
     void verifyParserInvariants(const UByteArray & buffer);
-    USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false);
+    USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false,
+                             bool cpuAddressesAllowed = true);
     USTATUS checkTeImageBase(const UModelIndex & index);
 
     USTATUS checkProtectedRanges(const UModelIndex & index);
