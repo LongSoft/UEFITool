@@ -108,6 +108,23 @@ def covering_unpacked(items, parent, position):
         pos -= current['offset']
 
 
+def item_bytes(items, item, image, unpacked, part='body'):
+    """An item's header, body or whole bytes: from the image, or for an item inside compressed data from the
+    uncompressed data of its nearest ancestor that has some (unpacked(path) reads it), its children's offsets
+    added up from there"""
+    if item['base'] is not None:
+        start, data = item['base'], image
+    else:
+        chain = ancestors(items, item)
+        holder = [n for n, i in enumerate(chain) if i['uncompressed'] is not None][-1]
+        below = chain[holder + 1:] + [item]
+        start = sum(i['offset'] for i in below) - (chain[holder]['header'] or 0)
+        data = unpacked(chain[holder]['path'])
+    header, body = item['header'] or 0, item['body'] or 0
+    return {'header': data[start:start + header], 'body': data[start + header:start + header + body],
+            'whole': data[start:start + size(item)]}[part]
+
+
 def ancestors(items, item):
     """The items above item, outermost first"""
     by_path = {i['path']: i for i in items}
@@ -230,6 +247,22 @@ def _query_one(job):
     by_path = {i['path']: i for i in items}
     compiled = compile(expr, '<query>', 'eval')
     return image, [describe(i) for i in items if query_item(compiled, by_path, i, image)]
+
+
+def _survey_one(job):
+    """The bytes around the base of each item matching the query, before and after it, as hex split at the base"""
+    path, expr, images_dir, before, after = job
+    image = os.path.basename(path).rsplit('.snap', 1)[0]
+    items = parse(read(path))
+    by_path = {i['path']: i for i in items}
+    compiled = compile(expr, '<query>', 'eval')
+    found = [i for i in items if i['base'] is not None and query_item(compiled, by_path, i, image)]
+    if not found:
+        return image, []
+    with open(os.path.join(images_dir, image), 'rb') as f:
+        data = f.read()
+    return image, [('%s | %s' % (data[max(0, i['base'] - before):i['base']].hex(' ').upper(),
+                                 data[i['base']:i['base'] + after].hex(' ').upper()), describe(i)) for i in found]
 
 
 def _messages_one(job):

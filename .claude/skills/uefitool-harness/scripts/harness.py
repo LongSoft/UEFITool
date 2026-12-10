@@ -753,6 +753,23 @@ def cmd_query(a):
     print('%d items in %d images' % (total, sum(1 for _, found in results if found)))
 
 
+def cmd_survey(a):
+    """Groups the items a query selects by the image bytes around their base: what precedes and starts a
+    structure across the corpus, such as the bytes before every FPT, in one step"""
+    groups, examples = collections.Counter(), {}
+    for s in a.sets.split(','):
+        images_dir = os.path.join(SETS[s][0], 'images')
+        results = snapread.scan(baseline_files(s, a.backend), snapread._survey_one,
+                                (a.expr, images_dir, a.before, a.after), a.jobs)
+        for image, found in results:
+            for pattern, item in found:
+                groups[pattern] += 1
+                examples.setdefault(pattern, '%s %s' % (image, item))
+    print('%d items, %d patterns' % (sum(groups.values()), len(groups)))
+    for pattern, count in groups.most_common(a.show):
+        print('%6d  %s\n        e.g. %s' % (count, pattern, examples[pattern][:150]))
+
+
 def unpacked_hits(image, patterns, brute_force):
     """Hit lines for patterns in image, its bytes and the uncompressed data of its items, from one parse with
     the plain snapshot tool, whose tree maps each hit to the innermost item holding it"""
@@ -783,6 +800,29 @@ def unpacked_hits(image, patterns, brute_force):
                                % (os.path.basename(image), parent['path'], position, label,
                                   snapread.describe((chain or [parent])[-1])))
     return out
+
+
+def cmd_body(a):
+    """Writes an item's body (or header, or all of it) by its tree path, from one parse with the plain build:
+    an item inside compressed data, such as a brute-force find, has no place in the image to read it from"""
+    with tempfile.TemporaryDirectory() as tmp:
+        unpacked = os.path.join(tmp, 'unpacked')
+        os.mkdir(unpacked)
+        snap = os.path.join(tmp, 'image.snap')
+        r = run([os.path.join(BUILDS, 'plain', 'uefitool_snapshot'), '--unpacked', unpacked, '-o', snap, a.image]
+                + (['--brute-force'] if a.brute_force else []))
+        if r.returncode:
+            sys.exit('the snapshot tool failed: ' + r.stderr.strip())
+        items = snapread.parse(snapread.read(snap))
+        item = [i for i in items if i['path'] == a.path]
+        if not item:
+            sys.exit('no item %s in %s' % (a.path, a.image))
+        data = snapread.item_bytes(items, item[0], read_bytes(a.image), lambda p: read_bytes(
+            os.path.join(unpacked, p + '.bin')), a.part)
+    with open(a.out, 'wb') as f:
+        f.write(data)
+    print('%s: %s, %d bytes of its %s written to %s' % (a.path, snapread.describe(item[0]), len(data), a.part,
+                                                         a.out))
 
 
 def cmd_find_bytes(a):
@@ -1395,6 +1435,13 @@ def main():
     s = sub.add_parser('query'); s.add_argument('expr'); s.add_argument('--sets', default='corpus')
     s.add_argument('--show', type=int, default=50); s.add_argument('--jobs', type=int, default=os.cpu_count())
     s.add_argument('--backend', default='nonqt', choices=sorted(BACKENDS))
+    s = sub.add_parser('survey'); s.add_argument('expr', help='a query expression, as for query')
+    s.add_argument('--before', type=int, default=16); s.add_argument('--after', type=int, default=16)
+    s.add_argument('--sets', default='corpus'); s.add_argument('--backend', default='nonqt')
+    s.add_argument('--show', type=int, default=20); s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s = sub.add_parser('body'); s.add_argument('image'); s.add_argument('path', help='tree path, as 0.2.11')
+    s.add_argument('-o', dest='out', required=True); s.add_argument('--brute-force', action='store_true')
+    s.add_argument('--part', default='body', choices=('header', 'body', 'whole'))
     s = sub.add_parser('find-bytes'); s.add_argument('patterns', nargs='+', metavar='HEX')
     s.add_argument('--sets', default='corpus'); s.add_argument('--reversed', action='store_true')
     s.add_argument('--decompressed', action='store_true', help='also search the uncompressed data of every item, '

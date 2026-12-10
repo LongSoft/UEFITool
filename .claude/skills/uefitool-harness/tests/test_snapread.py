@@ -141,6 +141,40 @@ class LineKind(unittest.TestCase):
         self.assertEqual(snapread.line_kind('  pdata: volume ffsVersion=2'), 'pdata volume')
 
 
+class ItemBytes(unittest.TestCase):
+    def test_bytes_come_from_the_image_or_the_uncompressed_data_holding_them(self):
+        items = snapread.parse(UNPACKED.replace('offset=0h base=0h', 'offset=0h base=10h'))
+        image = bytes(range(256))
+        unpacked = {'0': bytes(range(100, 164)), '0.1': bytes(range(200, 216))}.get
+        self.assertEqual(snapread.item_bytes(items, items[0], image, unpacked, 'header'), image[0x10:0x28])
+        # The raw section starts at 18h of the LZMA section, right after its header: at 0 of the data
+        self.assertEqual(snapread.item_bytes(items, items[1], image, unpacked), bytes(range(104, 116)))
+        self.assertEqual(snapread.item_bytes(items, items[2], image, unpacked, 'whole'), bytes(range(116, 140)))
+        # The raw section in the second compressed section starts at 9h, its header's size
+        self.assertEqual(snapread.item_bytes(items, items[3], image, unpacked), bytes(range(204, 216)))
+
+
+class Survey(unittest.TestCase):
+    def test_bytes_around_each_selected_item_are_split_at_its_base(self):
+        work = tempfile.mkdtemp()
+        try:
+            images = os.path.join(work, 'images')
+            os.makedirs(images)
+            with open(os.path.join(images, 'image.bin'), 'wb') as f:
+                f.write(bytes(range(256)) * 32)
+            snap = os.path.join(work, 'image.bin.snap')
+            with open(snap, 'w') as f:
+                f.write(SNAPSHOT)
+            image, found = snapread._survey_one((snap, "kind == 'File/PEI module'", images, 4, 2))
+            self.assertEqual(image, 'image.bin')
+            self.assertEqual([p for p, _ in found], ['74 75 76 77 | 78 79'])
+            self.assertIn('[0.0.0] File/PEI module', found[0][1])
+            # An item in compressed data has no bytes in the image to show
+            self.assertEqual(snapread._survey_one((snap, "kind == 'Section/PE32 image'", images, 4, 2))[1], [])
+        finally:
+            shutil.rmtree(work)
+
+
 class Messages(unittest.TestCase):
     def test_grouped_by_chain_and_by_field(self):
         d = tempfile.mkdtemp()
