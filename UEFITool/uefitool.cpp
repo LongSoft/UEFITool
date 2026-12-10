@@ -24,6 +24,7 @@
 #include <QStyleHints>
 #endif
 #include <QProxyStyle>
+#include <QHeaderView>
 #include <QStyledItemDelegate>
 
 class DockProxyStyle : public QProxyStyle {
@@ -61,6 +62,24 @@ protected:
     }
 };
 
+// Table rows sort by the text of the column clicked, except a row marked to stay first, such as the FIT's own
+// header entry. Qt sorts the other way by swapping the items it compares, so the order decides the answer
+class SortedTableItem : public QTableWidgetItem {
+public:
+    using QTableWidgetItem::QTableWidgetItem;
+    static const int StaysFirstRole = Qt::UserRole + 1;
+
+    bool operator<(const QTableWidgetItem & other) const override
+    {
+        const bool first = data(StaysFirstRole).toBool();
+        if (first != other.data(StaysFirstRole).toBool()) {
+            const QTableWidget* table = tableWidget();
+            return first == (!table || table->horizontalHeader()->sortIndicatorOrder() == Qt::AscendingOrder);
+        }
+        return QTableWidgetItem::operator<(other);
+    }
+};
+
 // Columns take the width of their contents, but the last one fills the rest of the table. The header stretches it
 // again only when the table is resized, which a table filled while shown isn't, so the stretch is set anew
 static void fitTableColumns(QTableWidget* table)
@@ -69,6 +88,20 @@ static void fitTableColumns(QTableWidget* table)
     table->resizeRowsToContents();
     table->horizontalHeader()->setStretchLastSection(false);
     table->horizontalHeader()->setStretchLastSection(true);
+}
+
+// A click on a column's header sorts the rows by it, and a second click the other way. The view's own sorting
+// isn't used, as it sorts the rows when it is turned on, so a table filled anew keeps the order of its source
+static void sortOnHeaderClick(QTableWidget* table)
+{
+    QHeaderView* header = table->horizontalHeader();
+    header->setSectionsClickable(true);
+    header->setSortIndicatorShown(true);
+    header->setSortIndicator(-1, Qt::AscendingOrder);
+    QObject::connect(header, &QHeaderView::sortIndicatorChanged, table, [table](int column, Qt::SortOrder order) {
+        if (column >= 0)
+            table->sortItems(column, order);
+    });
 }
 
 UEFITool::UEFITool(QWidget* parent)
@@ -93,6 +126,8 @@ UEFITool::UEFITool(QWidget* parent)
     goToBaseDialog = new GoToBaseDialog(this);
     findsDelegate = new BruteForceFindsDelegate(this);
     ui->structureTreeView->setItemDelegate(findsDelegate);
+    sortOnHeaderClick(ui->fitTableWidget);
+    sortOnHeaderClick(ui->bruteForceTableWidget);
     model = NULL;
     ffsParser = NULL;
     ffsFinder = NULL;
@@ -222,6 +257,8 @@ void UEFITool::init()
     ui->fitTableWidget->clear();
     ui->fitTableWidget->setRowCount(0);
     ui->fitTableWidget->setColumnCount(0);
+    ui->fitTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
+    ui->bruteForceTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     ui->infoEdit->clear();
     ui->securityEdit->clear();
     contextEventWidget = nullptr;
@@ -1491,13 +1528,13 @@ void UEFITool::showBruteForceFinds()
         const QStringList columns = QStringList()
             << foundIn
             << (hasBase ? usprintf("%08Xh", model->base(index)) : tr("decompressed"))
-            << usprintf("%Xh", model->fullSize(index))
+            << usprintf("%08Xh", model->fullSize(index))
             << itemTypeToUString(model->type(index))
             << itemSubtypeToUString(model->type(index), model->subtype(index))
             << model->name(index)
             << model->text(index);
         for (int j = 0; j < columns.size(); j++) {
-            QTableWidgetItem* item = new QTableWidgetItem(columns[j]);
+            QTableWidgetItem* item = new SortedTableItem(columns[j]);
             item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
             ui->bruteForceTableWidget->setItem((int)i, j, item);
         }
@@ -1769,7 +1806,8 @@ void UEFITool::showFitTable()
     // Add all data to the table widget
     for (size_t i = 0; i < fitTable.size(); i++) {
         for (UINT8 j = 0; j < 6; j++) {
-            QTableWidgetItem* item = new QTableWidgetItem(fitTable[i].first[j]);
+            QTableWidgetItem* item = new SortedTableItem(fitTable[i].first[j]);
+            item->setData(SortedTableItem::StaysFirstRole, i == 0);
             item->setData(
                 Qt::UserRole,
                 QByteArray(reinterpret_cast<const char*>(&fitTable[i].second), sizeof(fitTable[i].second)));
