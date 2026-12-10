@@ -689,8 +689,8 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     }
 }
 
-// The raw-area parser takes a volume cut short only when the cut is in its free space. In data searched by
-// brute force, where any structure can end at the end of the leaf, the volume is parsed as far as it goes
+// The raw-area parser takes a volume cut short only when the cut is in its free space. In data the brute-force
+// search goes through, where any structure can end at the end of the leaf, the volume is parsed as far as it goes
 void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find)
 {
     UModelIndex volumeIndex;

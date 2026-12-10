@@ -277,7 +277,7 @@ void UEFITool::init()
     ui->bruteForceTableWidget->clear();
     ui->bruteForceTableWidget->setRowCount(0);
     ui->bruteForceTableWidget->setColumnCount(0);
-    ui->bruteForceDock->setWindowTitle(tr("Brute force"));
+    ui->bruteForceDock->setWindowTitle(tr("Brute-force"));
     findsDelegate->finds.clear();
     ui->fitTableWidget->clear();
     ui->fitTableWidget->setRowCount(0);
@@ -1338,7 +1338,7 @@ void UEFITool::copyMessage()
         clipboard->setText(ui->finderMessagesListWidget->currentItem()->text());
     else if (contextEventWidget == ui->builderMessagesListWidget) // Builder tab
         clipboard->setText(ui->builderMessagesListWidget->currentItem()->text());
-    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) // FIT and Brute force tabs
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) // FIT and Brute-force tabs
         clipboard->setText(tableRowText(table, table->currentRow()));
 }
 
@@ -1362,7 +1362,7 @@ void UEFITool::copyAllMessages()
             text.append(ui->builderMessagesListWidget->item(i)->text()).append("\n");
         clipboard->setText(text);
     }
-    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) { // FIT and Brute force tabs
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) { // FIT and Brute-force tabs
         text.append(tableRowText(table, -1)).append("\n");
         for (int row = 0; row < table->rowCount(); row++)
             text.append(tableRowText(table, row)).append("\n");
@@ -1519,7 +1519,7 @@ void UEFITool::showBruteForceFinds()
     // of the shown table
     const std::vector<QModelIndex> finds = ffsParser->getBruteForceFinds();
     enableDock(ui->bruteForceDock, true);
-    ui->bruteForceDock->setWindowTitle(tr("Brute force (%1)").arg(finds.size()));
+    ui->bruteForceDock->setWindowTitle(tr("Brute-force (%1)").arg(finds.size()));
     ui->bruteForceTableWidget->clear();
     ui->bruteForceTableWidget->setRowCount((int)finds.size());
     ui->bruteForceTableWidget->setColumnCount(7);
@@ -1723,7 +1723,7 @@ void UEFITool::readWindowSettings()
     restoreGeometry(settings.value("mainWindow/geometry").toByteArray());
     if (false
         == restoreState(settings.value("mainWindow/windowState").toByteArray(),
-                        2)) { // Version 2 added the Brute force tab, which an older layout lacks
+                        2)) { // Version 2 added the Brute-force tab, which an older layout lacks
         // We need to reset the UI for state version transition here to prevent a possible crash
         resetDocks();
     }
@@ -1778,7 +1778,7 @@ void UEFITool::writeSettings()
 {
     QSettings settings(this);
     settings.setValue("mainWindow/geometry", saveGeometry());
-    settings.setValue("mainWindow/windowState", saveState(2)); // Version 2 added the Brute force tab
+    settings.setValue("mainWindow/windowState", saveState(2)); // Version 2 added the Brute-force tab
     settings.setValue("tree/columnWidth0", ui->structureTreeView->columnWidth(0));
     settings.setValue("tree/columnWidth1", ui->structureTreeView->columnWidth(1));
     settings.setValue("tree/columnWidth2", ui->structureTreeView->columnWidth(2));

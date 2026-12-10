@@ -809,7 +809,8 @@ LZMA_GUID = 'EE4E5898-3914-4259-9D6E-DC7BD79403CF'
 def bf_volume_in_unknown_section():
     """Brute-force mode: volumes in sections of unknown type 30h, one of them inside an LZMA section, and a
     candidate volume whose FvLength FFFFFFF0h runs far past its section. The normal parse leaves the unknown
-    sections as data; brute force finds the two volumes, the one in decompressed data marked compressed."""
+    sections as data; the brute-force search finds the two volumes, the one in decompressed data marked
+    compressed."""
     def holder(tag):
         inner = volume([ffs_file('44444444-0000-0000-0000-0000000000%02X' % tag, 0x02,
                                  raw_section(b'inner volume %d' % tag))], size=0x1000)
@@ -832,7 +833,8 @@ def microcode_update(data_size, extended):
 
 
 def junk(size, seed=0x5EED):
-    """Pseudo-random bytes with no structure, the same for a seed: brute force searches all of them"""
+    """Pseudo-random bytes with no structure, the same for a seed: the brute-force search goes through all of
+    them"""
     return random.Random(seed).randbytes(size)
 
 
@@ -1175,8 +1177,8 @@ def bf_executables():
 def bf_images_at_section_start():
     """Brute-force mode: a PE32+ image at the start of a section of unknown type 30h, of a freeform subtype GUID
     section, and of a GUID-defined section of an unknown GUID, which the normal parse leaves as data, then the
-    same image as a PE32 section, a raw section and a raw file, which the normal parse shows as images. Brute
-    force finds the first three and none of the others."""
+    same image as a PE32 section, a raw section and a raw file, which the normal parse shows as images. The
+    brute-force search finds the first three and none of the others."""
     image = pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40)
     bodies = [section(0x30, image), section(0x18, guid_bytes(OTHER_GUID) + image),
               guided('33333333-0000-0000-0000-000000000001', 0x01, b'', image), section(0x10, image),
