@@ -34,6 +34,15 @@ def parse_args():
 def select_images(a):
     images_dir = os.path.join(a.corpus, 'images')
     names = sorted(n for n in os.listdir(images_dir) if not n.startswith('.'))
+    # A corpus with a manifest takes only the images it lists, so a stray file in the folder, such as a tool's
+    # output written there by mistake, is named and left out instead of checked as a new image
+    manifest = os.path.join(a.corpus, 'corpus.json')
+    if os.path.exists(manifest):
+        listed = set(c['name'] for c in json.load(open(manifest)))
+        stray = [n for n in names if n not in listed]
+        if stray:
+            print('not in corpus.json, left out: ' + ', '.join(stray), file=sys.stderr)
+        names = [n for n in names if n in listed]
     if a.classes:
         cls = {c['name']: c['class_'] for c in json.load(open(os.path.join(a.corpus, 'corpus.json')))}
         names = [n for n in names if cls.get(n) in a.classes]
