@@ -267,3 +267,25 @@ TEST_CASE("A parse without a callback is the same as one with it")
     CHECK(countItems(plainModel, Types::Volume) == countItems(reportedModel, Types::Volume));
     CHECK(countItems(plainModel, Types::File) == countItems(reportedModel, Types::File));
 }
+
+TEST_CASE("Brute force lists each find once, and only the item a search found")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel normalModel;
+    FfsParser normal(&normalModel);
+    REQUIRE(normal.parse(image) == U_SUCCESS);
+    CHECK(normal.getBruteForceFinds().empty());
+
+    // The volume is listed, and the file in it is not, as it opens from the volume
+    TreeModel bfModel;
+    FfsParser bf(&bfModel);
+    bf.setBruteForce(true);
+    REQUIRE(bf.parse(image) == U_SUCCESS);
+    const std::vector<UModelIndex> finds = bf.getBruteForceFinds();
+    REQUIRE(finds.size() == 1);
+    CHECK(bfModel.type(finds[0]) == Types::Volume);
+}

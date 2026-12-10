@@ -39,11 +39,14 @@ static UINT32 subtreeSize(const TreeModel* model, const UModelIndex & index)
     return size;
 }
 
-static void addFoundInfo(TreeModel* model, const UModelIndex & index)
+// A find is marked in its info and listed, and the items it brings are counted
+void FfsParser::bruteForceRecordFind(const UModelIndex & index)
 {
     model->addInfo(index,
                    model->info(index).isEmpty() ? UString("Found by brute-force search")
                                                 : UString("\nFound by brute-force search"));
+    bruteForceFinds.push_back(index);
+    bruteForceFound += subtreeSize(model, index);
 }
 
 USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
@@ -598,10 +601,9 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
             bruteForceGaps.insert(index.internalPointer());
             continue;
         }
-        addFoundInfo(model, index);
         for (size_t i = 0; i < markedProtectedRanges.size(); i++)
             markProtectedRangeRecursive(index, markedProtectedRanges[i]);
-        bruteForceFound += subtreeSize(model, index);
+        bruteForceRecordFind(index);
         found.push_back(index);
     }
 }
@@ -647,8 +649,7 @@ USTATUS FfsParser::tryImageParsersFirst(const UModelIndex & index)
         if (!imageIndex.isValid())
             return result;
 
-        addFoundInfo(model, imageIndex);
-        bruteForceFound += subtreeSize(model, imageIndex);
+        bruteForceRecordFind(imageIndex);
         return result;
     }
     return U_ITEM_NOT_FOUND;

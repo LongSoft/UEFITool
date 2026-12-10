@@ -171,6 +171,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     dxeCore = UModelIndex();
     markedProtectedRanges.clear();
     bruteForceFound = 0;
+    bruteForceFinds.clear();
     bruteForceGaps.clear();
     bruteForceImages.clear();
     bruteForceFileFacts.clear();
