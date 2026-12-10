@@ -806,7 +806,9 @@ bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offse
                                      BruteForceFind & find)
 {
     // Fill made of the signature's bytes holds it at every other byte, and a structure holds no signature in its
-    // first fields, so a signature with another one next to it starts none
+    // first fields, so a signature with another one next to it starts none. A structure that points to no
+    // directory header can't start a ROM, which is checked before the candidate is copied
+    const UINT32 size = std::min((UINT32)data.size() - offset, (UINT32)0x2000000);
     std::vector<UINT32> structures;
     for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); i++) {
         const UINT64 at = (UINT64)offset + amdEfsOffsets[i];
@@ -814,10 +816,10 @@ bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offse
             && !signatureAt(data, at + 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
             && !signatureAt(data, at + 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
             && !signatureAt(data, at - 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
-            && !signatureAt(data, at - 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE))
+            && !signatureAt(data, at - 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+            && amdEfsMayPointToDirectory(data, offset, size, amdEfsOffsets[i]))
             structures.push_back(amdEfsOffsets[i]);
     }
-    const UINT32 size = std::min((UINT32)data.size() - offset, (UINT32)0x2000000);
     if (structures.empty() || !bruteForceSpend(leafIndex, BfAmdImage, offset, size))
         return false;
 

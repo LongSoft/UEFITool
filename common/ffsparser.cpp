@@ -7793,6 +7793,13 @@ UINT32 FfsParser::pspDirectoryOffset(const UByteArray & amdImage, const UINT32 a
     return pspFileOffset(amdImage, 0, 0, AMD_ADDR_PHYSICAL, sizeof(UINT32), location);
 }
 
+// The rule for physical addresses below, apart, so the probe of an embedded firmware structure can map its
+// pointers before the ROM they point into is copied
+static UINT64 amdPhysicalOffset(const UINT32 address, const UINT32 romSize)
+{
+    return (address > 0xFF000000 && romSize > 0x1000000) ? (address & 0xFFFFFF) : (address & (romSize - 1));
+}
+
 // Resolves the location of a directory entry: the address mode of its
 // directory applies, unless it is relative to the directory or slot, then the mode of the entry does. Physical
 // addresses are masked to the ROM size, or to 16 MB when above FF000000h in a bigger ROM, mapped in 16 MB windows.
@@ -7814,10 +7821,7 @@ UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOff
 
     UINT64 addr;
     switch (mode) {
-        case AMD_ADDR_PHYSICAL:
-            addr = (address > 0xFF000000 && pspRomSize > 0x1000000) ? (address & 0xFFFFFF)
-                                                                    : (address & (pspRomSize - 1));
-            break;
+        case AMD_ADDR_PHYSICAL:  addr = amdPhysicalOffset(address, pspRomSize); break;
         case AMD_ADDR_REL_BIOS:  addr = address; break;
         case AMD_ADDR_REL_TABLE: addr = (UINT64)dirOffset + address; break;
         default:                 // relative to the slot
@@ -8473,6 +8477,43 @@ static UINT32 amdRomSize(const UINT32 size)
     return romSize;
 }
 
+// The probe of an embedded firmware structure at efsOffset of a ROM of span bytes at start succeeds only when one
+// of its PSP directory pointers leads to a directory header, which this checks in place. Copying the ROM to probe
+// each structure made data that repeats the structure's signature take time growing with the square of its size
+bool FfsParser::amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, const UINT32 span,
+                                          const UINT32 efsOffset)
+{
+    if (efsOffset >= span || (UINT64)start + span > (UINT64)image.size())
+        return false;
+    const ByteReader reader(image);
+    const UINT32 romSize = amdRomSize(span);
+    const UINT64 fetEnd = efsOffset
+        + (std::min((UINT64)sizeof(AMD_EMBEDDED_FIRMWARE), (UINT64)span - efsOffset)
+           & ~(UINT64)(sizeof(UINT32) - 1));
+    const UINT32 pointers[] = { offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+                                offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory),
+                                offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) };
+    for (size_t i = 0; i < sizeof(pointers) / sizeof(pointers[0]); i++) {
+        const UINT64 field = (UINT64)efsOffset + pointers[i];
+        UINT32 pointer = 0;
+        if (field >= fetEnd || !reader.read((UINT64)start + field, pointer))
+            continue;
+        const UINT64 directory = amdPhysicalOffset(pointer, romSize);
+        UINT32 cookie = 0;
+        if (directory % 16 || directory + sizeof(UINT32) > span || !reader.read((UINT64)start + directory, cookie))
+            continue;
+        switch (cookie) {
+            case AMD_PSP_DIRECTORY_HEADER_SIGNATURE:
+            case AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE:
+            case AMD_BIOS_HEADER_SIGNATURE:
+            case AMD_BHDL2_HEADER_SIGNATURE:
+            case AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE:
+            case AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE:  return true;
+        }
+    }
+    return false;
+}
+
 USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset,
                                        const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
@@ -8914,6 +8955,8 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
             if (holder && start != holder->start && (start - holder->start) % pageSize)
                 continue;
             const UINT32 span = std::min(imageSize - start, romSizeMax);
+            if (!amdEfsMayPointToDirectory(amdImage, start, span, amdEfsOffsets[i]))
+                continue;
             pspRomSize = amdRomSize(span);
             pspSlotBase = 0;
             pspMaxOffset = 0;
