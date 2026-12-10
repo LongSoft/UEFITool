@@ -1,0 +1,177 @@
+/* ffsparser_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Small FFS images built in the test, parsed with and without the brute-force mode.
+ */
+
+#include <string>
+#include <vector>
+
+#include "unit_tests.h"
+#include "../../common/ffs.h"
+#include "../../common/ffsparser.h"
+#include "../../common/parserinvariants.h"
+#include "../../common/treemodel.h"
+#include "../../common/types.h"
+
+static void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
+{
+    for (size_t i = 0; i < size; i++)
+        bytes[offset + i] = (char)((value >> (8 * i)) & 0xFF);
+}
+
+static UByteArray toBytes(const std::string & bytes)
+{
+    return UByteArray(bytes.data(), (int)bytes.size());
+}
+
+static std::string ffsSection(const UINT8 type, const std::string & body)
+{
+    std::string section(4, '\0');
+    put(section, 0, 4 + body.size(), 3);
+    section[3] = (char)type;
+    return section + body;
+}
+
+// A file with a GUID of 16 copies of one byte, a valid header checksum, no data checksum, and the state of a
+// valid file for erase polarity 1
+static std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body)
+{
+    std::string header(24, '\0');
+    for (size_t i = 0; i < 16; i++)
+        header[i] = (char)guidByte;
+    header[18] = (char)type;
+    put(header, 20, 24 + body.size(), 3);
+    UINT8 sum = 0;
+    for (size_t i = 0; i < header.size(); i++)
+        sum = (UINT8)(sum + (UINT8)header[i]);
+    header[16] = (char)(0x100 - sum);
+    header[17] = (char)0xAA;
+    header[23] = (char)0xF8;
+    return header + body;
+}
+
+// An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps
+static std::string ffsVolume(const std::vector<std::string> & files)
+{
+    std::string body;
+    for (size_t i = 0; i < files.size(); i++)
+        body += files[i] + std::string((8 - files[i].size() % 8) % 8, '\xFF');
+    const size_t size = (0x48 + body.size() + 0x40 + 0xFF) & ~(size_t)0xFF;
+
+    std::string header(0x48, '\0');
+    const UINT8 ffs2Guid[16] = { 0x78, 0xE5, 0x8C, 0x8C, 0x3D, 0x8A, 0x1C, 0x4F,
+                                 0x99, 0x35, 0x89, 0x61, 0x85, 0xC3, 0x2D, 0xD3 };
+    for (size_t i = 0; i < 16; i++)
+        header[0x10 + i] = (char)ffs2Guid[i];
+    put(header, 0x20, size, 8);
+    header.replace(0x28, 4, "_FVH");
+    put(header, 0x2C, 0x0004FEFF, 4);
+    put(header, 0x30, 0x48, 2);
+    header[0x37] = 2;
+    put(header, 0x38, 1, 4);
+    put(header, 0x3C, size, 4);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < header.size(); i += 2)
+        sum = (UINT16)(sum + (UINT8)header[i] + ((UINT8)header[i + 1] << 8));
+    put(header, 0x32, (UINT16)(0x10000 - sum), 2);
+    return header + body + std::string(size - 0x48 - body.size(), '\xFF');
+}
+
+static int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex())
+{
+    int count = index.isValid() && model.type(index) == type ? 1 : 0;
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += countItems(model, type, model.index(i, 0, index));
+    return count;
+}
+
+static bool hasMessage(const FfsParser & parser, const std::string & text)
+{
+    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        if (str(messages[i].first).find(text) != std::string::npos)
+            return true;
+    return false;
+}
+
+TEST_CASE("Brute force finds a volume inside an unknown section, and only with the mode on")
+{
+    // Section type 30h is unknown, so the section is a leaf the normal parse leaves alone
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel normalModel;
+    FfsParser normal(&normalModel);
+    REQUIRE(normal.parse(image) == U_SUCCESS);
+    CHECK(countItems(normalModel, Types::Volume) == 1);
+    CHECK_FALSE(hasMessage(normal, "brute-force search found"));
+
+    TreeModel bfModel;
+    FfsParser bf(&bfModel);
+    bf.setBruteForce(true);
+    REQUIRE(bf.parse(image) == U_SUCCESS);
+    CHECK(countItems(bfModel, Types::Volume) == 2);
+    CHECK(countItems(bfModel, Types::File) == 2);
+    CHECK(hasMessage(bf, "brute-force search found"));
+    CHECK(ParserInvariants(&bfModel).verify(image).empty());
+}
+
+// Brute force only adds items below leaves, so the items of the normal parse keep their rows
+static bool sameFixedFlags(const TreeModel & normalModel, const UModelIndex & normalIndex,
+                           const TreeModel & bfModel, const UModelIndex & bfIndex)
+{
+    if (normalIndex.isValid() && normalModel.fixed(normalIndex) != bfModel.fixed(bfIndex))
+        return false;
+    for (int i = 0; i < normalModel.rowCount(normalIndex); i++)
+        if (!sameFixedFlags(normalModel, normalModel.index(i, 0, normalIndex), bfModel,
+                            bfModel.index(i, 0, bfIndex)))
+            return false;
+    return true;
+}
+
+TEST_CASE("Brute force leaves the fixed flags of the normal items alone")
+{
+    // The padding before the find is fixed, which would fix the section and everything above it
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel normalModel;
+    FfsParser normal(&normalModel);
+    REQUIRE(normal.parse(image) == U_SUCCESS);
+    TreeModel bfModel;
+    FfsParser bf(&bfModel);
+    bf.setBruteForce(true);
+    REQUIRE(bf.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(bfModel, Types::Volume) == 2);
+    CHECK(sameFixedFlags(normalModel, UModelIndex(), bfModel, UModelIndex()));
+}
+
+TEST_CASE("Brute force skips a volume header whose checksum is wrong")
+{
+    // Drivers carry volume header templates they fill in at run time, with a checksum that doesn't match
+    std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    inner[0x32] = (char)(inner[0x32] ^ 0x01);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
+
+    TreeModel bfModel;
+    FfsParser bf(&bfModel);
+    bf.setBruteForce(true);
+    REQUIRE(bf.parse(image) == U_SUCCESS);
+    CHECK(countItems(bfModel, Types::Volume) == 1);
+    CHECK(hasMessage(bf, "brute-force search found 0 items"));
+}

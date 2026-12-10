@@ -35,6 +35,7 @@ SET(COMMON_SOURCES
  ${COMMON}/nvramparser.cpp
  ${COMMON}/meparser.cpp
  ${COMMON}/ffsparser.cpp
+ ${COMMON}/ffsbruteforce.cpp
  ${COMMON}/parserinvariants.cpp
  ${COMMON}/amd_microcode.cpp
  ${COMMON}/fitparser.cpp
@@ -218,7 +219,8 @@ ENDIF()
 # doctest unit tests for the shared low-level code, built and run on both backends
 ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp unit/ustring_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
-               unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/keydatabase_tests.cpp)
+               unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/keydatabase_tests.cpp
+               unit/ffsparser_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")
 IF(TARGET uefitool_modeltest)
@@ -287,6 +289,48 @@ IF(Python3_FOUND AND UEFITOOL_CORPUS)
               --backend treecheck-${UEFITOOL_BACKEND} --timeout 60
               --work ${CMAKE_CURRENT_BINARY_DIR}/fuzzregress-work)
     SET_TESTS_PROPERTIES(fuzzregress_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600)
+  ENDIF()
+  # Brute-force mode: no invariant violations or model failures on any set, and full trees of the crafted images
+  IF(UEFITOOL_BACKEND STREQUAL nonqt)
+    ADD_TEST(NAME bruteforce_treecheck_nonqt
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+              --tool $<TARGET_FILE:uefitool_treecheck> --tool-arg=--brute-force
+              --backend bruteforce-treecheck-nonqt --work ${CMAKE_CURRENT_BINARY_DIR}/bruteforce-treecheck-work)
+    SET_TESTS_PROPERTIES(bruteforce_treecheck_nonqt PROPERTIES TIMEOUT 3600
+      ENVIRONMENT "UEFITOOL_CORPUS=${UEFITOOL_CORPUS}")
+    IF(EXISTS ${CRAFTED}/images)
+      ADD_TEST(NAME bruteforce_crafted_nonqt
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+                --tool $<TARGET_FILE:uefitool_snapshot> --tool-arg=--brute-force --corpus ${CRAFTED}
+                --backend bruteforce-nonqt --timeout 300
+                --work ${CMAKE_CURRENT_BINARY_DIR}/bruteforce-crafted-work)
+      SET_TESTS_PROPERTIES(bruteforce_crafted_nonqt PROPERTIES TIMEOUT 3600)
+    ENDIF()
+    IF(EXISTS ${REGRESSIONS}/images)
+      ADD_TEST(NAME bruteforce_fuzzregress_nonqt
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+                --tool $<TARGET_FILE:uefitool_treecheck> --tool-arg=--brute-force --corpus ${REGRESSIONS}
+                --backend bruteforce-treecheck-nonqt --timeout 60
+                --work ${CMAKE_CURRENT_BINARY_DIR}/bruteforce-fuzzregress-work)
+      SET_TESTS_PROPERTIES(bruteforce_fuzzregress_nonqt PROPERTIES TIMEOUT 3600)
+    ENDIF()
+  ENDIF()
+  IF(TARGET uefitool_modeltest)
+    FOREACH(SET_NAME crafted fuzzregress)
+      IF(SET_NAME STREQUAL crafted)
+        SET(SET_DIR ${CRAFTED})
+      ELSE()
+        SET(SET_DIR ${REGRESSIONS})
+      ENDIF()
+      IF(EXISTS ${SET_DIR}/images)
+        ADD_TEST(NAME bruteforce_modeltest_${SET_NAME}
+          COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
+                  --tool $<TARGET_FILE:uefitool_modeltest> --tool-arg=--brute-force --corpus ${SET_DIR}
+                  --backend bruteforce-modeltest-qt --timeout 300
+                  --work ${CMAKE_CURRENT_BINARY_DIR}/bruteforce-modeltest-${SET_NAME}-work)
+        SET_TESTS_PROPERTIES(bruteforce_modeltest_${SET_NAME} PROPERTIES TIMEOUT 3600)
+      ENDIF()
+    ENDFOREACH()
   ENDIF()
 ELSE()
   MESSAGE(STATUS "UEFITool tests: UEFITOOL_CORPUS is not set, corpus snapshot test disabled")

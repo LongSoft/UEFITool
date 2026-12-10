@@ -117,6 +117,10 @@ typedef struct PSP_FILE_ITEM_ {
 #define PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA 0x08
 #define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
 
+// Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
+// are about 20 levels deep, so parsing stops well before the stack can run out
+#define FFS_PARSER_MAX_NESTING_LEVEL 64
+
 class FitParser;
 class NvramParser;
 class MeParser;
@@ -134,6 +138,10 @@ public:
 
     // Parse firmware image
     USTATUS parse(const UByteArray & buffer);
+
+    // In brute-force mode, parse() also searches the data no parser explained for more structures
+    void setBruteForce(const bool enabled) { bruteForce = enabled; }
+    bool getBruteForce() const { return bruteForce; }
 
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const;
@@ -186,6 +194,14 @@ private:
     std::vector<PROTECTED_RANGE> ibbDigests;
     UINT64 protectedRegionsBase;
     UModelIndex dxeCore;
+    // The ranges the second pass marked items in, so items brute force finds get the same marking
+    std::vector<PROTECTED_RANGE> markedProtectedRanges;
+
+    // Brute-force mode, and the search state parse() resets
+    bool bruteForce;
+    UINT32 bruteForceFound;
+    // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
+    std::set<const void*> bruteForceGaps;
 
     // First pass
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
@@ -322,6 +338,32 @@ private:
     void pspAddDeferredFiles(const UByteArray & amdImage, const UModelIndex & index);
     void pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
 
+    // Brute-force search, in ffsbruteforce.cpp
+    enum BruteForceDetector { BfRawAreaItem };
+    struct BruteForceFind {
+        UINT8 detector;
+        UINT32 offset;
+        UINT32 size;
+    };
+    // The next item the raw-area scanner finds in a leaf, which holds until the search gets past it
+    struct BruteForceRawHit {
+        bool valid;
+        UINT8 type;
+        UINT32 offset;
+        UINT32 size;
+        UINT32 altSize;
+    };
+    USTATUS performBruteForcePass(const UModelIndex & root);
+    void bruteForceSearch(const UModelIndex & root);
+    bool bruteForceSearchable(const UModelIndex & index) const;
+    void collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const;
+    void bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner, std::vector<UModelIndex> & found);
+    bool bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
+                            BruteForceRawHit & rawHit, BruteForceFind & find);
+    bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
+    void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
+                           std::vector<UModelIndex> & found);
+
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);
     void verifyParserInvariants(const UByteArray & buffer);
@@ -329,6 +371,7 @@ private:
     USTATUS checkTeImageBase(const UModelIndex & index);
 
     USTATUS checkProtectedRanges(const UModelIndex & index);
+    void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
     USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
 
     USTATUS parseResetVectorData();

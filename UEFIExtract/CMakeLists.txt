@@ -20,6 +20,7 @@ SET(PROJECT_SOURCES
  ../common/nvramparser.cpp
  ../common/meparser.cpp
  ../common/ffsparser.cpp
+ ../common/ffsbruteforce.cpp
  ../common/parserinvariants.cpp
  ../common/amd_microcode.cpp
  ../common/fitparser.cpp
