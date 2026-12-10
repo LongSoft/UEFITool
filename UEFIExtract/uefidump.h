@@ -33,6 +33,7 @@ public:
     ~UEFIDumper() { }
 
     USTATUS dump(const UByteArray & buffer, const UString & path);
+    void setBruteForce(const bool enabled) { ffsParser.setBruteForce(enabled); }
 
 private:
     USTATUS recursiveDump(const UModelIndex & root);

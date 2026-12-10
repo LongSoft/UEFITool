@@ -27,10 +27,13 @@ public:
     FfsReport(TreeModel* treeModel) : model(treeModel) { }
     ~FfsReport() { };
 
-    std::vector<UString> generate();
+    // The tree, then the items a brute-force search found, if any are given, with the item each was found in
+    std::vector<UString> generate(const std::vector<UModelIndex> & bruteForceFinds = std::vector<UModelIndex>());
 
 private:
     TreeModel* model;
+
+    UString itemColumns(const UModelIndex & index);
 
     USTATUS generateRecursive(std::vector<UString> & report, const UModelIndex & index, const UINT32 level = 0);
 };

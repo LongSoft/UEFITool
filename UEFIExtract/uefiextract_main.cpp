@@ -38,6 +38,8 @@ void print_usage()
         << "       UEFIExtract imagefile dump   - only generate dump, no report or GUID database needed." << std::endl
         << "       UEFIExtract imagefile report - only generate report, no dump or GUID database needed." << std::endl
         << "       UEFIExtract imagefile guids  - only generate GUID database, no dump or report needed." << std::endl
+        << "         --brute-force after imagefile also searches the data no parser explained," << std::endl
+        << "         in every mode, and the report lists the items it found." << std::endl
         << "         Dumping the tree also saves its Boot Guard public keys into the .dump folder as PEM files."
         << std::endl
         << "       UEFIExtract imagefile ITEM_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ] -"
@@ -90,6 +92,18 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    // The option can come anywhere after the image path, and is taken out before the other arguments are read
+    bool bruteForce = false;
+    std::vector<char*> args;
+    for (int i = 0; i < argc; i++) {
+        if (i >= 2 && !std::strcmp(argv[i], "--brute-force"))
+            bruteForce = true;
+        else
+            args.push_back(argv[i]);
+    }
+    argc = (int)args.size();
+    argv = args.data();
+
     // Help and version
     if (argc == 2) {
         UString arg = UString(argv[1]);
@@ -113,12 +127,14 @@ int main(int argc, char* argv[])
     // Hack to support legacy UEFIDump mode
     if (argc == 3 && !std::strcmp(argv[2], "unpack")) {
         UEFIDumper uefidumper;
+        uefidumper.setBruteForce(bruteForce);
         return (uefidumper.dump(buffer, UString(argv[1])) != U_SUCCESS);
     }
 
     // Create model and ffsParser
     TreeModel model;
     FfsParser ffsParser(&model);
+    ffsParser.setBruteForce(bruteForce);
     // Parse input buffer
     result = ffsParser.parse(buffer);
     if (result)
@@ -147,7 +163,7 @@ int main(int argc, char* argv[])
     // Generate report, no dump or GUID database
     else if (argc == 3 && !std::strcmp(argv[2], "report")) {
         FfsReport ffsReport(&model);
-        std::vector<UString> report = ffsReport.generate();
+        std::vector<UString> report = ffsReport.generate(ffsParser.getBruteForceFinds());
         if (report.size()) {
             if (writeReport(path, report))
                 return fail(U_FILE_WRITE, usprintf("cannot write \"%s.report.txt\"", path.toLocal8Bit()));
@@ -159,7 +175,7 @@ int main(int argc, char* argv[])
     else if (argc == 2 || (argc == 3 && !std::strcmp(argv[2], "all"))) {
         // Generate report
         FfsReport ffsReport(&model);
-        std::vector<UString> report = ffsReport.generate();
+        std::vector<UString> report = ffsReport.generate(ffsParser.getBruteForceFinds());
         if (report.size() && writeReport(path, report))
             return fail(U_FILE_WRITE, usprintf("cannot write \"%s.report.txt\"", path.toLocal8Bit()));
 

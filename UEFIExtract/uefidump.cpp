@@ -46,7 +46,7 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
 
         // Create ffsReport
         FfsReport ffsReport(&model);
-        std::vector<UString> report = ffsReport.generate();
+        std::vector<UString> report = ffsReport.generate(ffsParser.getBruteForceFinds());
         if (report.size()) {
             std::ofstream ofs;
             ofs.open(reportPath, std::ofstream::out);
