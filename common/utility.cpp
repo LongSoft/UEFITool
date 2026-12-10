@@ -204,7 +204,19 @@ UString errorCodeToUString(USTATUS errorCode)
         case U_STORES_NOT_FOUND:   return UString("Stores not found");
         case U_INVALID_STORE_SIZE: return UString("Invalid store size");
         case U_INVALID_STORE:      return UString("Invalid store");
-        default:                   return usprintf("Unknown error %02lX", errorCode);
+        case U_INVALID_IMAGE:      return UString("Invalid image");
+        case U_INVALID_RAW_AREA:   return UString("Invalid raw area");
+        case U_INVALID_FIT:        return UString("Invalid FIT");
+        case U_INVALID_MICROCODE:  return UString("Invalid microcode");
+        case U_INVALID_ACM:        return UString("Invalid ACM");
+        case U_INVALID_BOOT_GUARD_KEY_MANIFEST: return UString("Invalid Boot Guard key manifest");
+        case U_INVALID_BOOT_GUARD_BOOT_POLICY:  return UString("Invalid Boot Guard boot policy");
+        case U_ELEMENTS_NOT_FOUND:              return UString("Elements not found");
+        case U_GZIP_DECOMPRESSION_FAILED:       return UString("GZip decompression failed");
+        case U_ZLIB_DECOMPRESSION_FAILED:       return UString("Zlib decompression failed");
+        case U_BROTLI_DECOMPRESSION_FAILED:     return UString("Brotli decompression failed");
+        case U_INVALID_ME_PARTITION_TABLE:      return UString("Invalid ME partition table");
+        default:                                return usprintf("Unknown error %Xh", (UINT32)errorCode);
     }
 }
 
