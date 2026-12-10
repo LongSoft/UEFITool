@@ -1244,6 +1244,17 @@ void UEFITool::enableMessagesCopyActions(QListWidgetItem* item)
     ui->actionMessagesClear->setEnabled(item != NULL);
 }
 
+// A table row as text, with its cells separated by tabs, or the table's header for row -1
+static QString tableRowText(const QTableWidget* table, const int row)
+{
+    QStringList cells;
+    for (int column = 0; column < table->columnCount(); column++) {
+        const QTableWidgetItem* item = row < 0 ? table->horizontalHeaderItem(column) : table->item(row, column);
+        cells << (item ? item->text() : QString());
+    }
+    return cells.join("\t");
+}
+
 void UEFITool::copyMessage()
 {
     clipboard->clear();
@@ -1254,6 +1265,8 @@ void UEFITool::copyMessage()
         clipboard->setText(ui->finderMessagesListWidget->currentItem()->text());
     else if (contextEventWidget == ui->builderMessagesListWidget) // Builder tab
         clipboard->setText(ui->builderMessagesListWidget->currentItem()->text());
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) // FIT and Brute force tabs
+        clipboard->setText(tableRowText(table, table->currentRow()));
 }
 
 void UEFITool::copyAllMessages()
@@ -1274,6 +1287,12 @@ void UEFITool::copyAllMessages()
     else if (contextEventWidget == ui->builderMessagesListWidget) { // Builder tab
         for (INT32 i = 0; i < ui->builderMessagesListWidget->count(); i++)
             text.append(ui->builderMessagesListWidget->item(i)->text()).append("\n");
+        clipboard->setText(text);
+    }
+    else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) { // FIT and Brute force tabs
+        text.append(tableRowText(table, -1)).append("\n");
+        for (int row = 0; row < table->rowCount(); row++)
+            text.append(tableRowText(table, row)).append("\n");
         clipboard->setText(text);
     }
 }
@@ -1530,8 +1549,9 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
          { ui->parserMessagesListWidget, ui->finderMessagesListWidget, ui->builderMessagesListWidget }) {
         // The checks involving underMouse do not work well enough on macOS, and result in right-click sometimes
         // not showing any context menu at all. Most likely it is a bug in Qt, which does not affect other systems.
-        // For this reason we reimplement this manually.
-        if (list->rect().contains(list->mapFromGlobal(gp))) {
+        // For this reason we reimplement this manually. The docks of a tab group lie on top of each other, so
+        // only the list in front takes the click
+        if (list->isVisible() && list->rect().contains(list->mapFromGlobal(gp))) {
             contextEventWidget = list;
             QListWidgetItem* item = list->itemAt(list->mapFromGlobal(gp));
             if (item)
@@ -1539,6 +1559,23 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
             ui->menuMessageActions->exec(gp);
             contextEventWidget = nullptr;
             break;
+        }
+    }
+
+    // Tables copy their rows as text with the same menu. A right click makes its row the current one
+    for (QTableWidget* table : { ui->fitTableWidget, ui->bruteForceTableWidget }) {
+        if (table->isVisible() && table->rect().contains(table->mapFromGlobal(gp))) {
+            contextEventWidget = table;
+            QTableWidgetItem* item = table->itemAt(table->viewport()->mapFromGlobal(gp));
+            if (item)
+                table->setCurrentItem(item);
+            ui->menuMessageActions->setEnabled(true);
+            ui->actionMessagesCopy->setEnabled(item != NULL);
+            ui->actionMessagesCopyAll->setEnabled(table->rowCount() > 0);
+            ui->actionMessagesClear->setEnabled(false);
+            ui->menuMessageActions->exec(gp);
+            contextEventWidget = nullptr;
+            return;
         }
     }
 
