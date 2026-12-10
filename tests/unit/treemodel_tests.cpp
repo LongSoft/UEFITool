@@ -67,6 +67,20 @@ TEST_CASE("Size getters return 0 for an invalid index")
     CHECK(model.tailSize(UModelIndex()) == 0);
 }
 
+TEST_CASE("A line added to an info gets one line break before it, never two")
+{
+    TreeModel model;
+    const UModelIndex item = add(model, "item", UModelIndex());
+    model.addInfoLine(item, UString("First"));
+    CHECK(str(model.info(item)) == "First");
+    model.addInfoLine(item, UString("Second"));
+    CHECK(str(model.info(item)) == "First\nSecond");
+    // An info can end in a line break, as the reset vector lines of a volume top file do
+    model.addInfo(item, UString("\n"));
+    model.addInfoLine(item, UString("Third"));
+    CHECK(str(model.info(item)) == "First\nSecond\nThird");
+}
+
 #if defined(UNIT_TESTS_QTTEST)
 static std::vector<std::string> testerFailures;
 
