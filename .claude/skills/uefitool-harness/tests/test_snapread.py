@@ -117,6 +117,19 @@ class CoveringUnpacked(unittest.TestCase):
         self.assertEqual(paths(snapread.covering_unpacked(items, items[0], 0x3F)), [])
 
 
+class LineKind(unittest.TestCase):
+    def test_lines_reduce_to_their_kind(self):
+        self.assertEqual(snapread.line_kind('[0.1.2] Volume / FFSv2 | 8C8CE578-8A3D-4F1C-9935-896185C32DD3'),
+                         'item Volume/FFSv2')
+        self.assertEqual(snapread.line_kind('[0.1] parseFile: invalid data checksum 12h, should be 34h'),
+                         'message parseFile: invalid data checksum N, should be N')
+        self.assertEqual(snapread.line_kind('[-] performBruteForcePass: brute-force search found 3 items'),
+                         'message performBruteForcePass: brute-force search found N items')
+        self.assertEqual(snapread.line_kind('[0.0.3] Free space'), 'item Free space')
+        self.assertEqual(snapread.line_kind('  | Machine type: x86'), 'info Machine type')
+        self.assertEqual(snapread.line_kind('  pdata: volume ffsVersion=2'), 'pdata volume')
+
+
 class Messages(unittest.TestCase):
     def test_grouped_by_chain_and_by_field(self):
         d = tempfile.mkdtemp()

@@ -139,6 +139,26 @@ def info_field(items, item, name):
     return None
 
 
+def line_kind(line):
+    """What a snapshot line is, for counting the lines a change adds or removes: an item line by its type, a
+    message by its function and its text with numbers, hex values and GUIDs taken out, an info line by its key"""
+    # Messages are "function: text" and may have no item ([-]); an item's type and subtype hold no colon
+    m = re.match(r'^\[([0-9.]+|-)\] ?(.*)$', line)
+    if m and ':' not in m.group(2).split(' | ')[0]:
+        return 'item ' + m.group(2).split(' | ')[0].replace(' / ', '/').strip()
+    if m:
+        text = re.sub(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}', 'GUID', m.group(2))
+        return 'message ' + re.sub(r'\b[0-9A-F]+h\b|\b\d+\b', 'N', text)[:100]
+    stripped = line.strip()
+    if stripped.startswith('| '):
+        return 'info ' + stripped[2:].split(':', 1)[0][:60]
+    if stripped.startswith(('offset=', 'header=')):
+        return 'fields'
+    if stripped.startswith('pdata: '):
+        return 'pdata ' + stripped[7:].split(' ', 1)[0]
+    return 'other ' + stripped[:40]
+
+
 def item_key(item):
     """What an item is, apart from its path: an insertion renumbers the items after it"""
     return (kind(item), item['name'], item['base'], item['offset'], size(item))

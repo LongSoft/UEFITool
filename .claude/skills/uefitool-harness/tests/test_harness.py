@@ -126,6 +126,43 @@ class WorkDir(unittest.TestCase):
         args.removed = True
         self.assertIn('1Xh', run_quietly(harness.cmd_tally, args))
 
+    def test_changes_superset_lists_the_baseline_lines_a_snapshot_lacks(self):
+        args = argparse.Namespace(workdir=self.work, expect=[], superset=True, section=None, show=20)
+        out = run_quietly(harness.cmd_changes, args)
+        self.assertIn('x: 3 baseline lines missing', out)
+        self.assertIn('- [0.0.1] parseVolumeBody: file skipped', out)
+        self.assertIn('0 of 1 changed images keep every baseline line', out)
+
+    def test_changes_section_names_the_other_sections_that_changed(self):
+        args = argparse.Namespace(workdir=self.work, expect=[], superset=False, section='messages', show=20)
+        out = run_quietly(harness.cmd_changes, args)
+        self.assertIn('messages: 1 > 0 lines, other sections changed: tree', out)
+        self.assertIn('0 of 1 changed images leave the other sections unchanged', out)
+
+    def test_kinds_counts_added_and_removed_lines_by_kind(self):
+        out = run_quietly(harness.cmd_kinds, argparse.Namespace(workdir=self.work, show=20))
+        self.assertIn('5 lines added or removed, 5 kinds, over 1 images', out)
+        self.assertRegex(out, r'- +1  message parseVolumeBody: file skipped')
+        self.assertRegex(out, r'\+ +1  info Destination')
+        self.assertRegex(out, r'- +1  item File/DXE driver')
+
+    def test_parents_counts_new_items_by_their_parent(self):
+        with open(os.path.join(self.work, 'new', 'x.snap'), 'w') as f:
+            f.write(OLD.replace('## messages', '[0.0.2] File / Raw | 11111111-0000-0000-0000-000000000003\n'
+                                               '  offset=40h base=40h fixed=0 compressed=0 marking=0\n'
+                                               '## messages'))
+        args = argparse.Namespace(workdir=self.work, type=None, offsets=True, show=10)
+        out = run_quietly(harness.cmd_parents, args)
+        self.assertIn('1 items added, 1 kinds', out)
+        self.assertRegex(out, r'1  File/Raw +in Volume/FFSv2 +40h +e\.g\. x \[0\.0\.2\]')
+        args.type = 'Volume'
+        self.assertIn('0 items added', run_quietly(harness.cmd_parents, args))
+
+    def test_lost_items_are_named(self):
+        new = OLD.replace('[0.0.1] File / DXE driver | 11111111-0000-0000-0000-000000000002 | Second\n', '')
+        self.assertEqual(harness.lost_items(OLD, new),
+                         ['File/DXE driver 11111111-0000-0000-0000-000000000002 | Second'])
+
     def test_itemdiff_matches_items_by_content(self):
         out = run_quietly(harness.cmd_itemdiff, argparse.Namespace(workdir=self.work, show=10))
         self.assertRegex(out, r'x: \d+ removed, \d+ added, \d+ changed')

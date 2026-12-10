@@ -454,6 +454,8 @@ def cmd_changes(a):
     removed = [re.compile(x) for x in getattr(a, 'removed', [])]
     multiset = bool(added or removed)
     lost, unexpected, confirmed, unexplained = [], [], 0, []
+    if getattr(a, 'superset', False) or getattr(a, 'section', None):
+        return changes_kept(a, names, gold_dir, work)
     print('%-56s %-28s %-12s %-9s %-11s %s' % ('image', 'root (old > new)', 'items', 'volumes', 'files',
                                                  'skipped/overlaps/truncated messages'))
     for n in names:
@@ -477,6 +479,9 @@ def cmd_changes(a):
               '/'.join('%d>%d' % (old[k], new[k]) for k in ('skipped', 'overlaps', 'truncated'))))
         if new['volumes'] < old['volumes'] or new['files'] < old['files']:
             lost.append(n)
+            for item in lost_items(load_snapshot(os.path.join(gold_dir, n + '.snap')),
+                                   load_snapshot(os.path.join(work, 'new', n + '.snap')))[:a.show]:
+                print('      lost %s' % item)
     for n in new_images:
         print('%-56s new image, no baseline yet' % n[:56])
     print('%d changed, %d new; lost volumes or files: %s'
@@ -492,6 +497,81 @@ def cmd_changes(a):
         print('%d changed line pairs match the rules, %d do not' % (confirmed, len(unexpected)))
         for n, old, new in unexpected[:a.show]:
             print('  %s\n    - %s\n    + %s' % (n, (old or '(nothing)')[:200], (new or '(nothing)')[:200]))
+
+
+def lost_items(old_text, new_text):
+    """The volumes and files of the old snapshot that the new one lacks, by type and name, as a multiset"""
+    def keys(text):
+        return collections.Counter((snapread.kind(i), i['name']) for i in snapread.parse(text)
+                                   if i['type'] in ('Volume', 'File'))
+    return ['%s %s' % key for key in sorted((keys(old_text) - keys(new_text)).elements())]
+
+
+def changes_kept(a, names, gold_dir, work):
+    """--superset: each baseline line must still be in the new snapshot, for a change that only adds lines.
+    --section NAME: every section but NAME must be unchanged, for a change that adds or rewrites one section"""
+    bad, section = 0, getattr(a, 'section', None)
+    for n in names:
+        old = load_snapshot(os.path.join(gold_dir, n + '.snap'))
+        new = load_snapshot(os.path.join(work, 'new', n + '.snap'))
+        if section:
+            olds, news = snapread.sections(old), snapread.sections(new)
+            others = sorted(k for k in set(olds) | set(news) if k != section and olds.get(k) != news.get(k))
+            note = ', other sections changed: ' + ', '.join(others) if others else ''
+            print('%-56s %s: %d > %d lines%s' % (n[:56], section, len(olds.get(section, [])),
+                                                 len(news.get(section, [])), note))
+            bad += bool(others)
+            continue
+        missing = collections.Counter(old.split('\n')) - collections.Counter(new.split('\n'))
+        if missing:
+            bad += 1
+            print('%s: %d baseline lines missing' % (n, sum(missing.values())))
+            for line in list(missing.elements())[:5]:
+                print('    - %s' % line[:200])
+    print('%d of %d changed images %s' % (len(names) - bad, len(names), 'leave the other sections unchanged'
+                                           if section else 'keep every baseline line'))
+
+
+def cmd_kinds(a):
+    """Counts the lines a change adds and removes by kind (snapread.line_kind), with an image for each, so a
+    review can tell that a change made only the kinds of change it meant to"""
+    counts, examples = collections.Counter(), {}
+    _, names, _, diff_dir = compared(a.workdir, getattr(a, 'against', None))
+    for n in names:
+        for line in read_text(os.path.join(diff_dir, n + '.diff')).split('\n'):
+            if not line.startswith(('+', '-')) or line.startswith(('+++', '---')):
+                continue
+            key = (line[0], snapread.line_kind(line[1:]))
+            counts[key] += 1
+            examples.setdefault(key, n)
+    print('%d lines added or removed, %d kinds, over %d images' % (sum(counts.values()), len(counts), len(names)))
+    for (side, kind), count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:a.show]:
+        print('%s %8d  %-70s e.g. %s' % (side, count, kind[:70], examples[(side, kind)]))
+
+
+def cmd_parents(a):
+    """The items a change adds, counted by their type, their parent's type and their offset in the parent, with
+    an image for each: where the new items sit, such as finds of a new probe"""
+    rx = re.compile(a.type) if a.type else None
+    counts, examples = collections.Counter(), {}
+    work = a.workdir.rstrip('/')
+    _, names, gold_dir, _ = compared(work, getattr(a, 'against', None))
+    for n in names:
+        old = snapread.parse(load_snapshot(os.path.join(gold_dir, n + '.snap')))
+        new = snapread.parse(load_snapshot(os.path.join(work, 'new', n + '.snap')))
+        by_path = dict((i['path'], i) for i in new)
+        for item in snapread.item_diff(old, new)[1]:
+            if rx and not rx.search(snapread.kind(item)):
+                continue
+            parent = by_path.get(item['path'].rsplit('.', 1)[0]) if '.' in item['path'] else None
+            key = (snapread.kind(item), snapread.kind(parent) if parent else '-',
+                   '%Xh' % item['offset'] if a.offsets else '')
+            counts[key] += 1
+            examples.setdefault(key, '%s [%s]' % (n, item['path']))
+    print('%d items added, %d kinds' % (sum(counts.values()), len(counts)))
+    for (kind, parent, offset), count in counts.most_common(a.show):
+        print('%8d  %-32s in %-32s %-8s e.g. %s' % (count, kind[:32], parent[:32], offset, examples[(kind, parent,
+                                                                                                    offset)]))
 
 
 def cmd_tally(a):
@@ -1137,6 +1217,14 @@ def main():
     s.add_argument('--added', action='append', default=[], metavar='REGEX')
     s.add_argument('--removed', action='append', default=[], metavar='REGEX')
     s.add_argument('--show', type=int, default=20); s.add_argument('--against', choices=sorted(BACKENDS))
+    s.add_argument('--superset', action='store_true', help='list the baseline lines each new snapshot lacks')
+    s.add_argument('--section', help='list the snapshots whose other sections changed')
+    s = sub.add_parser('kinds'); s.add_argument('workdir'); s.add_argument('--show', type=int, default=60)
+    s.add_argument('--against', choices=sorted(BACKENDS))
+    s = sub.add_parser('parents'); s.add_argument('workdir')
+    s.add_argument('type', nargs='?', metavar='TYPE_REGEX')
+    s.add_argument('--offsets', action='store_true', help='count by the offset in the parent too')
+    s.add_argument('--show', type=int, default=60); s.add_argument('--against', choices=sorted(BACKENDS))
     s = sub.add_parser('tally'); s.add_argument('workdir'); s.add_argument('regex')
     s.add_argument('--removed', action='store_true'); s.add_argument('--show', type=int, default=60)
     s.add_argument('--against', choices=sorted(BACKENDS))
