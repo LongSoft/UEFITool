@@ -285,6 +285,8 @@ private:
     USTATUS parseUiSectionBody(const UModelIndex & index);
     USTATUS parseRawSectionBody(const UModelIndex & index);
     USTATUS parseAcpiTableBody(const UModelIndex & index);
+    USTATUS parseAcpiTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent,
+                           UModelIndex & index);
     USTATUS parsePeImageSectionBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseTeImageSectionBody(const UModelIndex & index, const bool probe = false);
     void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
@@ -353,6 +355,7 @@ private:
         BfFptStore,
         BfCpdStore,
         BfNvarStore,
+        BfAcpiTable,
         BfFfsFiles
     };
     // A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
@@ -398,6 +401,8 @@ private:
     bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
                              BruteForceFind & find);
     bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceFind & find);
+    static bool bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UINT8> & sums,
+                                      const UINT32 offset, BruteForceFind & find);
     bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);

@@ -18,6 +18,7 @@
 
 #include <tuple>
 
+#include "acpi.h"
 #include "bytereader.h"
 #include "descriptor.h"
 #include "ffs.h"
@@ -369,7 +370,9 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
     if (bruteForceRawAreaItemAt(scanner, data, offset, rawHit, find))
         return true;
 
-    // Files outside volumes, which no parser looks for, come last, as their headers have no signature
+    // ACPI tables and files outside volumes, which no parser looks for, come last, as they have no signature
+    if (bruteForceAcpiTableAt(data, leafIndex.sums, offset, find))
+        return true;
     std::vector<std::pair<UINT32, UINT32>> files;
     VOLUME_PARSING_DATA facts;
     if (!leafIndex.fileHeaders[offset] || !ffsRunAt(data, leafIndex.sums, offset, files, facts))
@@ -483,6 +486,11 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     }
     else if (find.detector == BfNvarStore) {
         (void)nvramParser->parseNvarStore(leaf, false, find.offset, find.size);
+    }
+    else if (find.detector == BfAcpiTable) {
+        UModelIndex tableIndex;
+        (void)parseAcpiTable(model->body(leaf).mid(find.offset, find.size), model->headerSize(leaf) + find.offset,
+                             leaf, tableIndex);
     }
     else if (find.detector == BfFfsFiles) {
         bruteForceAddFfsRun(leaf, find);
@@ -752,6 +760,48 @@ bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offs
     find.detector = BfNvarStore;
     find.offset = offset;
     find.size = end - offset;
+    find.cutSize = 0;
+    return true;
+}
+
+// The OEM and creator IDs of a table are text, padded with spaces or zeros
+static bool acpiIdValid(const CHAR8* id, const UINT32 size)
+{
+    bool padding = false;
+    for (UINT32 i = 0; i < size; i++) {
+        if (id[i] == 0)
+            padding = true;
+        else if (padding || id[i] < 0x20 || id[i] > 0x7E)
+            return false;
+    }
+    return id[0] != 0;
+}
+
+// Any offset whose first four bytes could make a signature is a candidate. Unlike in a raw section, where a table
+// fills the body, the checksum must be valid, which leaves out FACS, and the revision and IDs must look like a
+// table's: string lists in code make many candidates with a small length and a valid checksum, whose revision is
+// zero or a character. Tables whose checksum the installer fills in are missed
+bool FfsParser::bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UINT8> & sums,
+                                      const UINT32 offset, BruteForceFind & find)
+{
+    EFI_ACPI_DESCRIPTION_HEADER header;
+    if ((UINT64)offset + sizeof(header) > (UINT64)data.size()
+        || !acpiSignatureValid(data.constData() + offset)
+        || !ByteReader(data).read(offset, header)
+        || header.Length < sizeof(header)
+        || header.Length > (UINT64)data.size() - offset
+        || (UINT8)(sums[offset + header.Length] - sums[offset]) != 0
+        || header.Revision == 0
+        || header.Revision >= 0x20
+        || UByteArray(header.Signature, sizeof(header.Signature)) == UByteArray("FACS", 4)
+        || !acpiIdValid(header.OemId, sizeof(header.OemId))
+        || !acpiIdValid(header.OemTableId, sizeof(header.OemTableId))
+        || !acpiIdValid(header.CreatorId, sizeof(header.CreatorId)))
+        return false;
+
+    find.detector = BfAcpiTable;
+    find.offset = offset;
+    find.size = header.Length;
     find.cutSize = 0;
     return true;
 }

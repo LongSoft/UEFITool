@@ -4358,20 +4358,22 @@ static UString acpiString(const CHAR8* chars, const UINT32 size)
     return UString(str.c_str());
 }
 
-// Adds the ACPI table that fills a raw section as the section's child. Any four capital letters, digits or '!'
-// make a signature, not a list of known ones, because many tables in use are OEM tables the spec only reserves
-// a name for. Other structures that start with a 4CC and their length, such as "$BDR", stay raw data.
+// Adds the ACPI table that fills a raw section as the section's child
 USTATUS FfsParser::parseAcpiTableBody(const UModelIndex & index)
 {
-    const UByteArray body = model->body(index);
+    UModelIndex tableIndex;
+    return parseAcpiTable(model->body(index), (UINT32)model->header(index).size(), index, tableIndex);
+}
+
+// Adds the ACPI table that fills the given bytes as a child of parent, at localOffset in its data
+USTATUS FfsParser::parseAcpiTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent,
+                                  UModelIndex & index)
+{
     EFI_ACPI_DESCRIPTION_HEADER header;
-    if (!ByteReader(body).read(0, header) || header.Length != (UINT64)body.size())
+    if (!ByteReader(table).read(0, header)
+        || header.Length != (UINT64)table.size()
+        || !acpiSignatureValid(header.Signature))
         return U_INVALID_IMAGE;
-    for (UINT32 i = 0; i < sizeof(header.Signature); i++) {
-        const CHAR8 c = header.Signature[i];
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!'))
-            return U_INVALID_IMAGE;
-    }
 
     // FACS shares only the signature and length with the common header, so all of it is body
     const UString signature = acpiString(header.Signature, sizeof(header.Signature));
@@ -4393,7 +4395,7 @@ USTATUS FfsParser::parseAcpiTableBody(const UModelIndex & index)
 
         // Most tables built from C leave the checksum zero for the installer to fill in, so only a wrong
         // checksum that isn't zero is invalid
-        const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(body.constData()), header.Length);
+        const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(table.constData()), header.Length);
         info += usprintf("\nRevision: %02Xh\nChecksum: %02Xh", header.Revision, header.Checksum);
         if (sum)
             info += UString(header.Checksum ? ", invalid" : ", not set")
@@ -4407,8 +4409,8 @@ USTATUS FfsParser::parseAcpiTableBody(const UModelIndex & index)
         info += usprintf("\nCreator revision: %08Xh", header.CreatorRevision);
     }
 
-    model->addItem((UINT32)model->header(index).size(), Types::AcpiTable, subtype, UString("ACPI table"), text,
-                   info, body.left(headerSize), body.mid(headerSize), UByteArray(), Movable, index);
+    index = model->addItem(localOffset, Types::AcpiTable, subtype, UString("ACPI table"), text, info,
+                           table.left(headerSize), table.mid(headerSize), UByteArray(), Movable, parent);
     return U_SUCCESS;
 }
 
