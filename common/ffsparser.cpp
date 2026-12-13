@@ -4357,6 +4357,15 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         }
     }
 
+    // Apple stores firmware info in AppleRomInformation.
+    if (parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
+        const UByteArray body = model->body (index);
+        const UString text = UString ("\nApple ROM information:\n") + uFromLatin1 (body.constData(), (size_t)body.size());
+        model->addInfo (index, text);
+        model->addInfo (parentFile, text);
+        return U_SUCCESS;
+    }
+
     if (parentFileGuid == EFI_PEI_APRIORI_FILE_GUID) { // PEI apriori file
         // Set parent file text
         model->setText(parentFile, UString("PEI apriori file"));
