@@ -1961,6 +1961,38 @@ static std::string pspEntry(const UINT8 type, const UINT32 size, const UINT64 ad
     return entry;
 }
 
+TEST_CASE(
+    "An embedded firmware table with data in front needs a known offset and a directory with a valid checksum")
+{
+    const struct {
+        UINT32 tableOffset;
+        bool dataInFront;
+        bool validChecksum;
+        bool amd;
+    } cases[] = {
+        { 0x20000, false, true, true },  { 0x20000, false, false, true }, { 0x20000, true, true, true },
+        { 0x20000, true, false, false }, { 0x28000, true, true, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image(0x40000, '\xFF');
+        placeAmdDirectories(image, std::vector<std::string>());
+        if (!cases[i].validChecksum)
+            put(image, 0x21004, 0x12345678, 4);
+        if (cases[i].tableOffset != AMD_EMBEDDED_FIRMWARE_OFFSET) {
+            image.replace(cases[i].tableOffset, 0x50, image.substr(AMD_EMBEDDED_FIRMWARE_OFFSET, 0x50));
+            image.replace(AMD_EMBEDDED_FIRMWARE_OFFSET, 0x50, std::string(0x50, '\xFF'));
+        }
+        if (cases[i].dataInFront)
+            put(image, cases[i].tableOffset - 4, 0x12345678, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        // Without its firmware table the image holds nothing to parse
+        CHECK((parser.parse(toBytes(image)) == U_SUCCESS) == cases[i].amd);
+        CHECK(countItems(model, Types::DirectoryTable) == (cases[i].amd ? 3 : 0));
+    }
+}
+
 TEST_CASE("Unused pointers of the embedded firmware structure name no directory, and are not taken for one")
 {
     std::string image(0x40000, '\xFF');

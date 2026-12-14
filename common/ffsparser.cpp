@@ -18,6 +18,7 @@
 #include <set>
 #include <algorithm>
 #include <iostream>
+#include <iterator>
 
 #include "descriptor.h"
 #include "ffs.h"
@@ -10217,43 +10218,6 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     return result;
 }
 
-// The probe of an embedded firmware structure at efsOffset of a ROM of span bytes at start succeeds only when one
-// of its PSP directory pointers leads to a directory header, which this checks in place. Copying the ROM to probe
-// each structure made data that repeats the structure's signature take time growing with the square of its size
-bool FfsParser::amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, const UINT32 span,
-                                          const UINT32 efsOffset)
-{
-    if (efsOffset >= span || (UINT64)start + span > (UINT64)image.size())
-        return false;
-    const ByteReader reader(image);
-    const UINT32 romSize = amdRomSize(span);
-    const UINT64 fetEnd = efsOffset
-        + (std::min((UINT64)sizeof(AMD_EMBEDDED_FIRMWARE), (UINT64)span - efsOffset)
-           & ~(UINT64)(sizeof(UINT32) - 1));
-    const UINT32 pointers[] = { offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
-                                offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory),
-                                offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) };
-    for (size_t i = 0; i < sizeof(pointers) / sizeof(pointers[0]); i++) {
-        const UINT64 field = (UINT64)efsOffset + pointers[i];
-        UINT32 pointer = 0;
-        if (field >= fetEnd || !reader.read((UINT64)start + field, pointer))
-            continue;
-        const UINT64 directory = amdPhysicalOffset(pointer, romSize);
-        UINT32 cookie = 0;
-        if (directory % 16 || directory + sizeof(UINT32) > span || !reader.read((UINT64)start + directory, cookie))
-            continue;
-        switch (cookie) {
-            case AMD_PSP_DIRECTORY_HEADER_SIGNATURE:
-            case AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE:
-            case AMD_BIOS_HEADER_SIGNATURE:
-            case AMD_BHDL2_HEADER_SIGNATURE:
-            case AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE:
-            case AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE:  return true;
-        }
-    }
-    return false;
-}
-
 // A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names
 static bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 offset)
 {
@@ -10279,6 +10243,39 @@ static bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 
     const UINT64 tableSize = headerSize + (UINT64)header.NumEntries * entrySize;
     return reader.fits(offset, tableSize)
         && fletcher32(amdImage.mid(offset + checksumOffset, (int)(tableSize - checksumOffset))) == header.Checksum;
+}
+
+// The probe of an embedded firmware structure at efsOffset of a ROM of span bytes at start succeeds only when one
+// of its PSP directory pointers leads to a directory header, which this checks in place. Copying the ROM to probe
+// each structure made data that repeats the structure's signature take time growing with the square of its size.
+// With validChecksum, the directory's checksum must be valid too
+bool FfsParser::amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, const UINT32 span,
+                                          const UINT32 efsOffset, const bool validChecksum)
+{
+    if (efsOffset >= span || (UINT64)start + span > (UINT64)image.size())
+        return false;
+    const ByteReader reader(image);
+    const UINT32 romSize = amdRomSize(span);
+    const UINT64 fetEnd = efsOffset
+        + (std::min((UINT64)sizeof(AMD_EMBEDDED_FIRMWARE), (UINT64)span - efsOffset)
+           & ~(UINT64)(sizeof(UINT32) - 1));
+    const UINT32 pointers[] = { offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+                                offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory),
+                                offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) };
+    for (size_t i = 0; i < sizeof(pointers) / sizeof(pointers[0]); i++) {
+        const UINT64 field = (UINT64)efsOffset + pointers[i];
+        UINT32 pointer = 0;
+        if (field >= fetEnd || !reader.read((UINT64)start + field, pointer))
+            continue;
+        const UINT64 directory = amdPhysicalOffset(pointer, romSize);
+        UINT32 cookie = 0;
+        if (directory % 16 || directory + sizeof(UINT32) > span || !reader.read((UINT64)start + directory, cookie))
+            continue;
+        if (validChecksum ? pspDirectoryChecksumValid(image, (UINT32)(start + directory))
+                          : isAmdDirectoryCookie(cookie))
+            return true;
+    }
+    return false;
 }
 
 // The regions the HP ROM layout tables in an AMD image name, as offsets and sizes in it: the addresses are those
@@ -10771,11 +10768,12 @@ bool FfsParser::amdRomAt(const UByteArray & image, const UINT32 efsOffset)
 USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
                                  UModelIndex & index, const bool wholeBody)
 {
-    // An embedded firmware structure follows four empty bytes, at one of the offsets the PSP looks for it at
-    // from the start of its ROM. A ROM is at most 32 MB, or 64 MB when its directories name flash offsets past
-    // 32 MB, and one starting at a 16 MB page of another is another bank. Of the offsets a structure can be at,
-    // the one its directories resolve inside the ROM with is taken. All structures of a ROM are parsed, the early
-    // one at 1000h of an AM5 ROM after the main one.
+    // An embedded firmware structure is at one of the offsets the PSP looks for it at from the start of its ROM.
+    // It follows four empty bytes, or has a directory with a valid checksum when other data ends right before it.
+    // A ROM is at most 32 MB, or 64 MB when its directories name flash offsets past 32 MB, and one starting at a
+    // 16 MB page of another is another bank. Of the offsets a structure can be at, the one its directories
+    // resolve inside the ROM with is taken. All structures of a ROM are parsed, the early one at 1000h of an AM5
+    // ROM after the main one.
     static const UINT32 earlyEfsOffset = 0x1000;
     static const UINT32 pageSize = 0x1000000;
     const UINT32 romSizeMax = 2 * pageSize;
@@ -10789,7 +10787,15 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
          found = amdImage.indexOf(signature, found + 1)) {
         UINT32 before = 0;
         (void)reader.read((UINT32)found - sizeof(UINT32), before);
-        if (before == 0 || before == 0xFFFFFFFF)
+        bool taken = before == 0 || before == 0xFFFFFFFF;
+        const UINT32 pageOffset = (UINT32)found % pageSize;
+        const UINT32 pageStart = (UINT32)found - pageOffset;
+        if (!taken
+            && std::find(std::begin(amdEfsOffsets), std::end(amdEfsOffsets), pageOffset)
+                != std::end(amdEfsOffsets))
+            taken = amdEfsMayPointToDirectory(amdImage, pageStart, std::min(imageSize - pageStart, romSizeMax),
+                                              pageOffset, true);
+        if (taken)
             structures.push_back((UINT32)found);
     }
     if (wholeBody) {
