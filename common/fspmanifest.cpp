@@ -205,7 +205,7 @@ UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & c
                      valid ? IntegrityResults::Valid : IntegrityResults::Invalid, group, covered[i].first,
                      covered[i].second);
     if (!valid)
-        msgError(usprintf("%s: FSP-T has an invalid hash in the Intel FSP boot manifest", __FUNCTION__), item);
+        msgError(UString("FSP-T has an invalid hash in the Intel FSP boot manifest"), item);
     return label + UString(valid ? "valid" : "invalid");
 }
 
@@ -234,7 +234,7 @@ void FfsParser::checkFspManifests()
         addIntegrity(item, IntegrityMechanisms::FspManifestSignature, algorithm, result, ++integrityGroups,
                      model->base(item), keyOffset);
         if (result == IntegrityResults::Invalid)
-            msgError(usprintf("%s: Intel FSP boot manifest signature is invalid", __FUNCTION__), item);
+            msgError(UString("Intel FSP boot manifest signature is invalid"), item);
 
         securityInfo += usprintf("Intel FSP boot manifest found at base %Xh\n", model->base(item))
             + fspManifestInfo(header)

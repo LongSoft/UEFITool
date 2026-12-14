@@ -210,9 +210,9 @@ static void parsePfrManifest(ParserContext & context, const UModelIndex & index)
         // Blank bytes end the list. A definition has to be known to find the next one behind it
         if (!isUniformByte(rest, 0xFF))
             context.msgError(
-                usprintf("%s: definition of type %Xh in the Intel PFR manifest can't be read, the rest of "
+                usprintf("Definition of type %Xh in the Intel PFR manifest can't be read, the rest of "
                          "the manifest is left out. ",
-                         __FUNCTION__, (UINT8)rest.at(0))
+                         (UINT8)rest.at(0))
                     + UString(pfrReportRequest),
                 padding);
     }
@@ -457,12 +457,11 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
         model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
                        block.left(headerSize), block.mid(headerSize), UByteArray(), Fixed, parent);
     if (result256 == UString("not set") && result384 == UString("not set"))
-        context.msgError(usprintf("%s: Intel PFR block has no content hash", __FUNCTION__), index);
+        context.msgError(UString("Intel PFR block has no content hash"), index);
     if (result256 == UString("invalid") || result384 == UString("invalid"))
-        context.msgError(usprintf("%s: content hash of the Intel PFR block is invalid", __FUNCTION__), index);
+        context.msgError(UString("Content hash of the Intel PFR block is invalid"), index);
     if (subtype == Subtypes::AttestationManifestPfrBlock && attestationSize == 0)
-        context.msgError(usprintf("%s: Intel PFR attestation manifest can't be read. ", __FUNCTION__)
-                             + UString(pfrReportRequest),
+        context.msgError(UString("Intel PFR attestation manifest can't be read. ") + UString(pfrReportRequest),
                          index);
     if (model->inImage(index))
         context.verifyLater(index);
@@ -538,10 +537,9 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
         + usprintf("\nHeader signature: %s\n", headerValid ? "valid" : "invalid");
     model->addInfoLine(item, usprintf("Signature: %s\n", keyValid && headerValid ? "valid" : "invalid"));
     if (!keyValid)
-        context.msgError(
-            usprintf("%s: signature of the signing key in the Intel PFR block is invalid", __FUNCTION__), item);
+        context.msgError(UString("Signature of the signing key in the Intel PFR block is invalid"), item);
     if (!headerValid)
-        context.msgError(usprintf("%s: signature of the Intel PFR block header is invalid", __FUNCTION__), item);
+        context.msgError(UString("Signature of the Intel PFR block header is invalid"), item);
 }
 
 // A controller that verifies the blocks has the SHA-256 hash of the root key built into its firmware, at no fixed
@@ -686,8 +684,8 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
         model->addInfoLine(child, result);
         context.securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
         if (reason == NULL && !valid)
-            context.msgError(usprintf("%s: flash range %Xh-%Xh in the Intel PFR block has an invalid hash",
-                                      __FUNCTION__, definition.Start, definition.End),
+            context.msgError(usprintf("Flash range %Xh-%Xh in the Intel PFR block has an invalid hash",
+                                      definition.Start, definition.End),
                              child);
     }
 
@@ -743,7 +741,7 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
         context.securityInfo += UString("\n");
     }
     if (all.hashes != 0 && all.verified == 0)
-        context.msgWarning(usprintf("%s: flash ranges of the Intel PFR manifests are not verified, ", __FUNCTION__)
+        context.msgWarning(UString("Flash ranges of the Intel PFR manifests are not verified, ")
                                + pfrUnverifiedReason(all.flashStartKnown),
                            firstManifest);
 }
@@ -785,11 +783,9 @@ void verifyPfrRootKeys(ParserContext & context, const UModelIndex &)
                 + results[numbers]
                 + UString("\n");
             if (known && !valid)
-                context.msgError(
-                    usprintf("%s: the root key of the Intel PFR block doesn't match its hash in the Boot "
-                             "Guard key manifest",
-                             __FUNCTION__),
-                    blocks[i]);
+                context.msgError(UString("The root key of the Intel PFR block doesn't match its hash in the Boot "
+                                         "Guard key manifest"),
+                                 blocks[i]);
         }
         model->addInfoLine(blocks[i], results[numbers]);
     }

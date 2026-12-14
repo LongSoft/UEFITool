@@ -69,9 +69,9 @@ USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
              pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo, protectedRanges, ibbHashes,
              protectedRegionsBase, dxeCore) = saved;
 
-    msgInfo(usprintf("%s: brute-force search found %u items", __FUNCTION__, bruteForceFound));
+    msgInfo(usprintf("Brute-force search found %u items", bruteForceFound));
     if (bruteForceStopped)
-        msgWarning(usprintf("%s: brute-force search was stopped before it searched all data", __FUNCTION__));
+        msgWarning(UString("Brute-force search was stopped before it searched all data"));
     return U_SUCCESS;
 }
 
@@ -250,10 +250,10 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
             bruteForceWork[detector] = std::max(bruteForceWork[detector], (UINT32)(used * 100 / dataSize));
         if (leafIndex.workOutAt[detector] != UINT32_MAX)
             msgWarning(
-                usprintf("%s: brute-force search stopped looking for %s at offset %Xh, after parsing candidates "
+                usprintf("Brute-force search stopped looking for %s at offset %Xh, after parsing candidates "
                          "over %u times the size of the data",
-                         __FUNCTION__, bruteForceDetectorName(detector),
-                         headerSize + leafIndex.workOutAt[detector], BRUTE_FORCE_WORK_FACTOR),
+                         bruteForceDetectorName(detector), headerSize + leafIndex.workOutAt[detector],
+                         BRUTE_FORCE_WORK_FACTOR),
                 leaf);
     }
     if (anyFind)
@@ -901,10 +901,9 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
     if (parseVolumeHeader(volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
         return;
 
-    msgError(
-        usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
-                 __FUNCTION__, find.size + find.cutSize, find.cutSize),
-        volumeIndex);
+    msgError(usprintf("Volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
+                      find.size + find.cutSize, find.cutSize),
+             volumeIndex);
     VOLUME_CUT_RECORD cutRecord = { };
     cutRecord.cutSize = find.cutSize;
     model->addRecord(volumeIndex, cutRecord);
@@ -963,7 +962,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
             model->setAction(model->index(row, 0, index), Actions::Remove);
         restoreAncestorStates(ancestorStates);
         if (result != U_SUCCESS)
-            msgError(usprintf("%s: image parsing failed with error ", __FUNCTION__)
+            msgError(UString("Image parsing failed with error ")
                          + errorCodeToUString(result)
                          + UString(" after the image was added"),
                      imageIndex);
@@ -1462,8 +1461,7 @@ void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteFor
     const UModelIndex index = addExecutableImage(model->wholeBody(leaf).mid(find.offset, find.size),
                                                  model->headerSize(leaf) + find.offset, leaf);
     if (find.cutSize > 0)
-        msgError(usprintf("%s: image size %Xh is cut short by %Xh bytes ", __FUNCTION__, find.size + find.cutSize,
-                          find.cutSize)
+        msgError(usprintf("Image size %Xh is cut short by %Xh bytes ", find.size + find.cutSize, find.cutSize)
                      + UString(find.offset + find.size == (UINT32)model->wholeBody(leaf).size()
                                    ? "at the end of the data searched"
                                    : "where an image or file that runs past it starts"),

@@ -353,8 +353,7 @@ static UString verifyControllerRanges(ParserContext & context, const UModelIndex
                              places[i].second);
     context.securityInfo += UString("RSA signature:") + hexBytes(signature, true) + UString("\n");
     if (!valid)
-        context.msgError(
-            usprintf("%s: the signature of the flash ranges in the OPFN manifest is invalid", __FUNCTION__), item);
+        context.msgError(UString("The signature of the flash ranges in the OPFN manifest is invalid"), item);
     return UString(valid ? "valid" : "invalid");
 }
 

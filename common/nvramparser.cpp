@@ -163,8 +163,7 @@ void NvramParser::parsePhoenixFlashMapVariable(const UModelIndex & index)
             addPadding(model, headerSize + storeSize, data.mid(storeSize), index);
     }
     catch (...) {
-        msgError(usprintf("%s: Phoenix SCT flash map in variable data can't be parsed: %s", __FUNCTION__,
-                          exceptionReason().c_str()),
+        msgError(usprintf("Phoenix SCT flash map in variable data can't be parsed: %s", exceptionReason().c_str()),
                  index);
     }
 }
@@ -216,9 +215,9 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
                 // The GUIDs referenced by entries are at the very end, a broken store can reference more than fit
                 const UINT32 restSize = (UINT32)nvar.size() - entry->offset();
                 if (guidAreaSize > restSize) {
-                    msgError(usprintf("%s: GUID store with %u GUIDs doesn't fit into the rest of the NVAR store, "
+                    msgError(usprintf("GUID store with %u GUIDs doesn't fit into the rest of the NVAR store, "
                                       "ignored",
-                                      __FUNCTION__, guidsInStore),
+                                      guidsInStore),
                              index);
                     guidAreaSize = 0;
                 }
@@ -238,8 +237,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
                     // Nothing is parsed yet, but the file is not empty
                     if (entry->offset() == 0) {
                         if (!probe)
-                            msgError(usprintf("%s: file can't be parsed as NVAR variable store", __FUNCTION__),
-                                     index);
+                            msgError(UString("File can't be parsed as NVAR variable store"), index);
                         return U_INVALID_FILE;
                     }
 
@@ -456,8 +454,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     }
     catch (...) {
         if (!probe)
-            msgError(usprintf("%s: unable to parse AMI NVAR storage: %s", __FUNCTION__, exceptionReason().c_str()),
-                     index);
+            msgError(usprintf("Unable to parse AMI NVAR storage: %s", exceptionReason().c_str()), index);
         // Entries added before the failure stay, the rest of the store becomes padding
         if (parsedSize > 0 && parsedSize < (UINT32)nvar.size()) {
             UByteArray padding = nvar.mid(parsedSize);
@@ -593,8 +590,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 && !unsizedStore
                 && (storeHeader.Size <= sizeof(VSS_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
                 if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size))
-                    msgError(usprintf("%s: VSS store candidate at offset %Xh has invalid size %Xh, skipped",
-                                      __FUNCTION__, localOffset + storeOffset, storeHeader.Size),
+                    msgError(usprintf("VSS store candidate at offset %Xh has invalid size %Xh, skipped",
+                                      localOffset + storeOffset, storeHeader.Size),
                              index);
                 goto not_vss;
             }
@@ -782,8 +779,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: VSS store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
-                              localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("VSS store candidate at offset %Xh can't be parsed: %s", localOffset + storeOffset,
+                              exceptionReason().c_str()),
                      index);
         }
     not_vss:
@@ -820,8 +817,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             if (!fdcHeaderSizeOverrideRequired
                 && (storeHeader.Size <= sizeof(VSS2_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
                 if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size))
-                    msgError(usprintf("%s: VSS2 store candidate at offset %Xh has invalid size %Xh, skipped",
-                                      __FUNCTION__, localOffset + storeOffset, storeHeader.Size),
+                    msgError(usprintf("VSS2 store candidate at offset %Xh has invalid size %Xh, skipped",
+                                      localOffset + storeOffset, storeHeader.Size),
                              index);
                 goto not_vss2;
             }
@@ -973,8 +970,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: VSS2 store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
-                              localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("VSS2 store candidate at offset %Xh can't be parsed: %s", localOffset + storeOffset,
+                              exceptionReason().c_str()),
                      index);
         }
     not_vss2:
@@ -1015,7 +1012,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             }
             else {
                 // No need to parse further, unknown FTW store size
-                msgError(usprintf("%s: can not determine FTW store size for candidate at offset %Xh", __FUNCTION__,
+                msgError(usprintf("Can not determine FTW store size for candidate at offset %Xh",
                                   localOffset + storeOffset),
                          index);
                 goto not_ftw;
@@ -1037,11 +1034,10 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // A store can be larger than what its volume has left for it. Only the checksum tells its header from
             // a GUID that is there by chance
             if (cut && !validCrc && !writtenOver) {
-                msgError(
-                    usprintf("%s: FTW store candidate at offset %Xh can't be parsed: it runs past the end of the "
-                             "volume, and its header checksum is invalid",
-                             __FUNCTION__, localOffset + storeOffset),
-                    index);
+                msgError(usprintf("FTW store candidate at offset %Xh can't be parsed: it runs past the end of the "
+                                  "volume, and its header checksum is invalid",
+                                  localOffset + storeOffset),
+                         index);
                 goto not_ftw;
             }
 
@@ -1067,11 +1063,10 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 model->addItem(localOffset + storeOffset, Types::FtwStore, 0, name, UString(), info, header, body,
                                UByteArray(), Fixed, index);
             if (cut) {
-                msgError(
-                    usprintf("%s: FTW store at offset %Xh is cut at the end of the volume: its write queue is "
-                             "%" PRIX64 "h bytes, %Xh fit",
-                             __FUNCTION__, localOffset + storeOffset, queueSize, availableSize),
-                    storeIndex);
+                msgError(usprintf("FTW store at offset %Xh is cut at the end of the volume: its write queue is "
+                                  "%" PRIX64 "h bytes, %Xh fit",
+                                  localOffset + storeOffset, queueSize, availableSize),
+                         storeIndex);
             }
 
             storeOffset += storeSize - 1;
@@ -1079,8 +1074,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: FTW store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
-                              localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("FTW store candidate at offset %Xh can't be parsed: %s", localOffset + storeOffset,
+                              exceptionReason().c_str()),
                      index);
         }
     not_ftw:
@@ -1126,7 +1121,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: Insyde FDC store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+            msgError(usprintf("Insyde FDC store candidate at offset %Xh can't be parsed: %s",
                               localOffset + storeOffset, exceptionReason().c_str()),
                      index);
         }
@@ -1237,7 +1232,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: Apple SysF store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+            msgError(usprintf("Apple SysF store candidate at offset %Xh can't be parsed: %s",
                               localOffset + storeOffset, exceptionReason().c_str()),
                      index);
         }
@@ -1275,8 +1270,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: Phoenix SCT flash map candidate at offset %Xh can't be parsed: %s",
-                              __FUNCTION__, localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("Phoenix SCT flash map candidate at offset %Xh can't be parsed: %s",
+                              localOffset + storeOffset, exceptionReason().c_str()),
                      index);
         }
     not_flm:
@@ -1471,21 +1466,19 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         model->setSubtype(current, Subtypes::InvalidEvsaEntry);
                         model->setName(current, UString("Invalid"));
                         model->setText(current, UString());
-                        msgError(usprintf("%s: data variable with invalid GUID ID and invalid variable ID",
-                                          __FUNCTION__),
-                                 current);
+                        msgError(UString("Data variable with invalid GUID ID and invalid variable ID"), current);
                     }
                     else if (guid.isEmpty()) { // Guid not found
                         model->setSubtype(current, Subtypes::InvalidEvsaEntry);
                         model->setName(current, UString("Invalid"));
                         model->setText(current, UString());
-                        msgError(usprintf("%s: data variable with invalid GUID ID", __FUNCTION__), current);
+                        msgError(UString("Data variable with invalid GUID ID"), current);
                     }
                     else if (name.isEmpty()) { // Name not found
                         model->setSubtype(current, Subtypes::InvalidEvsaEntry);
                         model->setName(current, UString("Invalid"));
                         model->setText(current, UString());
-                        msgError(usprintf("%s: data variable with invalid variable ID", __FUNCTION__), current);
+                        msgError(UString("Data variable with invalid variable ID"), current);
                     }
                     else { // Variable is OK, rename it
                         if (dataHeader.Header.Type == NVRAM_EVSA_ENTRY_TYPE_DATA_INVALID) {
@@ -1509,7 +1502,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: Phoenix EVSA store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+            msgError(usprintf("Phoenix EVSA store candidate at offset %Xh can't be parsed: %s",
                               localOffset + storeOffset, exceptionReason().c_str()),
                      index);
         }
@@ -1529,10 +1522,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             UINT32 storeSize = NVRAM_PHOENIX_CMDB_SIZE;
             // TotalSize covers header and chunks, so it must fit into the fixed-size store
             if (storeHeader.TotalSize < sizeof(PHOENIX_CMDB_HEADER) || storeHeader.TotalSize > storeSize) {
-                msgError(
-                    usprintf("%s: Phoenix CMDB store candidate at offset %Xh has invalid TotalSize %Xh, skipped",
-                             __FUNCTION__, localOffset + storeOffset, storeHeader.TotalSize),
-                    index);
+                msgError(usprintf("Phoenix CMDB store candidate at offset %Xh has invalid TotalSize %Xh, skipped",
+                                  localOffset + storeOffset, storeHeader.TotalSize),
+                         index);
                 goto not_cmdb;
             }
 
@@ -1556,7 +1548,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: Phoenix CMDB store candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
+            msgError(usprintf("Phoenix CMDB store candidate at offset %Xh can't be parsed: %s",
                               localOffset + storeOffset, exceptionReason().c_str()),
                      index);
         }
@@ -1603,8 +1595,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: SLIC pubkey candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
-                              localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("SLIC pubkey candidate at offset %Xh can't be parsed: %s", localOffset + storeOffset,
+                              exceptionReason().c_str()),
                      index);
         }
     not_pubkey:
@@ -1659,8 +1651,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: SLIC marker candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
-                              localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("SLIC marker candidate at offset %Xh can't be parsed: %s", localOffset + storeOffset,
+                              exceptionReason().c_str()),
                      index);
         }
     not_marker:
@@ -1709,8 +1701,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: microcode candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
-                              localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("Microcode candidate at offset %Xh can't be parsed: %s", localOffset + storeOffset,
+                              exceptionReason().c_str()),
                      index);
         }
     not_ucode:
@@ -1743,9 +1735,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             }
             if (cutSize > 0) {
                 msgError(
-                    usprintf(
-                        "%s: volume size stored in header %Xh is cut short by %Xh bytes at the end of the data",
-                        __FUNCTION__, restSize + cutSize, cutSize),
+                    usprintf("Volume size stored in header %Xh is cut short by %Xh bytes at the end of the data",
+                             restSize + cutSize, cutSize),
                     volumeIndex);
                 VOLUME_CUT_RECORD cutRecord = { };
                 cutRecord.cutSize = cutSize;
@@ -1760,8 +1751,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             continue;
         }
         catch (...) {
-            msgError(usprintf("%s: volume candidate at offset %Xh can't be parsed: %s", __FUNCTION__,
-                              localOffset + storeOffset, exceptionReason().c_str()),
+            msgError(usprintf("Volume candidate at offset %Xh can't be parsed: %s", localOffset + storeOffset,
+                              exceptionReason().c_str()),
                      index);
         }
     not_ffs_volume:

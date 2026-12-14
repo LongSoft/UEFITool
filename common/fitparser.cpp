@@ -152,9 +152,8 @@ static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UIN
 // A FIT entry can point at the area a manifest or an ACM would take while the image holds none there, only FFh or
 // 00h, and then this says so. Other data can follow an area shorter than 1000h bytes. No more than that and no
 // byte past the item's end is read, so that many entries pointing at one large area cost little
-bool FitParser::isEmptyFitArea(const char* function, const char* kind, const UByteArray & item,
-                               const UINT32 localOffset, const UINT32 entrySize, const UModelIndex & parent,
-                               UString & info)
+bool FitParser::isEmptyFitArea(const char* kind, const UByteArray & item, const UINT32 localOffset,
+                               const UINT32 entrySize, const UModelIndex & parent, UString & info)
 {
     if (localOffset >= (UINT32)item.size())
         return false;
@@ -163,9 +162,9 @@ bool FitParser::isEmptyFitArea(const char* function, const char* kind, const UBy
     if (emptyByte != 0xFF && emptyByte != 0x00)
         return false;
     info = usprintf("Local offset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
-    msgWarning(usprintf("%s: %s area at base %Xh is empty (%02Xh)", function, kind,
-                        model->base(parent) + localOffset, emptyByte),
-               parent);
+    msgWarning(
+        usprintf("%s area at base %Xh is empty (%02Xh)", kind, model->base(parent) + localOffset, emptyByte),
+        parent);
     return true;
 }
 
@@ -234,13 +233,13 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     INTEL_FIT_ENTRY fitHeader;
     std::vector<INTEL_FIT_ENTRY> fitEntries;
     if (!reader.read(fitOffset, fitHeader) || !reader.readArray(fitOffset, fitHeader.Size, fitEntries)) {
-        msgError(usprintf("%s: not enough space to contain the whole FIT table", __FUNCTION__), fitIndex);
+        msgError(UString("Not enough space to contain the whole FIT table"), fitIndex);
         return U_INVALID_FIT;
     }
     UINT32 fitSize = fitHeader.Size * sizeof(INTEL_FIT_ENTRY);
 
     if (fitSize == 0) {
-        msgError(usprintf("%s: FIT header size is 0", __FUNCTION__));
+        msgError(UString("FIT header size is 0"));
         return U_INVALID_FIT;
     }
 
@@ -256,23 +255,22 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
             // say so, as such a table differs from a corrupted one
             tempFitHeader->ChecksumValid = 0;
             if (calculateChecksum8(reinterpret_cast<const UINT8*>(tempFitHeader), fitSize) == fitHeader.Checksum) {
-                msgError(
-                    usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
-                             "ChecksumValid bit clear",
-                             __FUNCTION__, fitHeader.Checksum, calculated),
-                    fitIndex);
-            }
-            else {
-                msgError(usprintf("%s: invalid FIT table checksum %02Xh, should be %02Xh", __FUNCTION__,
+                msgError(usprintf("Invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
+                                  "ChecksumValid bit clear",
                                   fitHeader.Checksum, calculated),
                          fitIndex);
+            }
+            else {
+                msgError(
+                    usprintf("Invalid FIT table checksum %02Xh, should be %02Xh", fitHeader.Checksum, calculated),
+                    fitIndex);
             }
         }
     }
 
     // Check fit header type
     if (fitHeader.Type != INTEL_FIT_TYPE_HEADER) {
-        msgError(usprintf("%s: invalid FIT header type", __FUNCTION__), fitIndex);
+        msgError(UString("Invalid FIT header type"), fitIndex);
         return U_INVALID_FIT;
     }
 
@@ -292,12 +290,12 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     const FitManifests bootPolicies =
         findManifests(model, index, fitEntries, INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY);
     if (keyManifests.count > 1)
-        msgError(usprintf("%s: the FIT lists %u Key Manifests where one is allowed%s", __FUNCTION__,
-                          keyManifests.count, keyManifests.differ ? ", and they differ, so none is checked" : ""),
+        msgError(usprintf("The FIT lists %u Key Manifests where one is allowed%s", keyManifests.count,
+                          keyManifests.differ ? ", and they differ, so none is checked" : ""),
                  fitIndex);
     if (bootPolicies.count > 1)
-        msgError(usprintf("%s: the FIT lists %u Boot Policies where one is allowed%s", __FUNCTION__,
-                          bootPolicies.count, bootPolicies.differ ? ", and they differ, so none is checked" : ""),
+        msgError(usprintf("The FIT lists %u Boot Policies where one is allowed%s", bootPolicies.count,
+                          bootPolicies.differ ? ", and they differ, so none is checked" : ""),
                  fitIndex);
 
     // Process all other entries
@@ -327,7 +325,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
 
         // Check sanity
         if (currentEntry.Type == INTEL_FIT_TYPE_HEADER) {
-            msgError(usprintf("%s: second FIT header found, the table is damaged", __FUNCTION__), fitIndex);
+            msgError(UString("Second FIT header found, the table is damaged"), fitIndex);
             return U_INVALID_FIT;
         }
 
@@ -444,12 +442,12 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                 }
             }
             else if (inImage) {
-                msgError(usprintf("%s: FIT entry #%u not found in the image", __FUNCTION__, i), fitIndex);
+                msgError(usprintf("FIT entry #%u not found in the image", i), fitIndex);
             }
             else if (currentEntry.Type != INTEL_FIT_TYPE_EMPTY) {
-                msgError(usprintf("%s: FIT entry #%u of type %02Xh points to %016" PRIX64
+                msgError(usprintf("FIT entry #%u of type %02Xh points to %016" PRIX64
                                   "h, outside of the opened image",
-                                  __FUNCTION__, i, (UINT32)currentEntry.Type, currentEntry.Address),
+                                  i, (UINT32)currentEntry.Type, currentEntry.Address),
                          fitIndex);
             }
         }
@@ -490,8 +488,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         }
         else {
             row.first[5] += UString(", key hash differs from the Key Manifest's key");
-            msgError(usprintf("%s: Platform Boot Policy key hash differs from the Key Manifest's public key hash",
-                              __FUNCTION__),
+            msgError(UString("Platform Boot Policy key hash differs from the Key Manifest's public key hash"),
                      row.second);
         }
     }
@@ -533,11 +530,10 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     // Perform validation of BootGuard components
     if (bgAcmFound) {
         if (!bgKeyManifestFound) {
-            msgInfo(usprintf("%s: startup ACM found, but KeyManifest is not", __FUNCTION__), acmIndex);
+            msgInfo(UString("Startup ACM found, but KeyManifest is not"), acmIndex);
         }
         else if (!bgBootPolicyFound) {
-            msgWarning(usprintf("%s: startup ACM and Key Manifest found, Boot Policy is not", __FUNCTION__),
-                       kmIndex);
+            msgWarning(UString("Startup ACM and Key Manifest found, Boot Policy is not"), kmIndex);
         }
     }
 
@@ -579,8 +575,7 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
         if (fitAddress == storedFitAddress) {
             // Valid FIT table must have at least two entries
             if ((UINT64)data.size() < (UINT64)offset + 2 * sizeof(INTEL_FIT_ENTRY)) {
-                msgInfo(usprintf("%s: FIT table candidate found, too small to contain real FIT", __FUNCTION__),
-                        index);
+                msgInfo(UString("FIT table candidate found, too small to contain real FIT"), index);
             }
             else {
                 // Real FIT found. Other data that looks like a FIT has no such line
@@ -591,8 +586,7 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
             }
         }
         else if (model->rowCount(index) == 0 || fitItem) { // Show messages only to leaf items and FITs
-            msgInfo(usprintf("%s: FIT table candidate found, but not referenced from the last VTF", __FUNCTION__),
-                    index);
+            msgInfo(UString("FIT table candidate found, but not referenced from the last VTF"), index);
         }
     }
 }
@@ -629,8 +623,8 @@ USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, co
     if (!reader.read(localOffset, header)
         || header.TotalSize < sizeof(header)
         || !reader.fits(localOffset, header.TotalSize)) {
-        if (!isEmptyFitArea(__FUNCTION__, "Platform Boot Policy", policy, localOffset, 0, parent, info))
-            msgError(usprintf("%s: Platform Boot Policy doesn't fit in its item", __FUNCTION__), parent);
+        if (!isEmptyFitArea("Platform Boot Policy", policy, localOffset, 0, parent, info))
+            msgError(UString("Platform Boot Policy doesn't fit in its item"), parent);
         return U_INVALID_PARAMETER;
     }
 
@@ -641,9 +635,7 @@ USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, co
     UINT32 offset = sizeof(header);
     while (header.TotalSize - offset >= sizeof(element) && reader.read((UINT64)localOffset + offset, element)) {
         if (element.Size > header.TotalSize - offset - sizeof(element)) {
-            msgError(
-                usprintf("%s: Platform Boot Policy element at %Xh runs past the policy", __FUNCTION__, offset),
-                parent);
+            msgError(usprintf("Platform Boot Policy element at %Xh runs past the policy", offset), parent);
             break;
         }
         INTEL_PLATFORM_BOOT_POLICY_BTGC btgc;
@@ -716,8 +708,7 @@ USTATUS FitParser::parseFitEntryFasrManifests(const UByteArray & item, const UIN
         if (header.SignatureOffset < sizeof(header)
             || !reader.read(start + header.SignatureOffset, signatureSize)
             || !reader.fits(start + header.SignatureOffset + sizeof(signatureSize), signatureSize)) {
-            msgError(usprintf("%s: FASR manifest at %Xh doesn't fit in its item", __FUNCTION__,
-                              model->base(parent) + (UINT32)start),
+            msgError(usprintf("FASR manifest at %Xh doesn't fit in its item", model->base(parent) + (UINT32)start),
                      parent);
             break;
         }
@@ -756,21 +747,18 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
             || !reader.read(offset + 4, eventType)
             || !reader.read(offset + 8, hashCount)
             || !reader.read(offset + 12, algorithm)) {
-            msgError(usprintf("%s: event %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
-                     parent);
+            msgError(usprintf("Event %u of the FASR manifest at %Xh doesn't fit in it", i, base), parent);
             return false;
         }
         if (hashCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
-            msgError(usprintf("%s: event %u of the FASR manifest at %Xh has hashes other than one SHA-256",
-                              __FUNCTION__, i, base),
+            msgError(usprintf("Event %u of the FASR manifest at %Xh has hashes other than one SHA-256", i, base),
                      parent);
             return false;
         }
         if (!reader.read(offset + 14, hash)
             || !reader.read(offset + 14 + sizeof(hash), eventSize)
             || !reader.fits(offset + 18 + sizeof(hash), eventSize)) {
-            msgError(usprintf("%s: event %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
-                     parent);
+            msgError(usprintf("Event %u of the FASR manifest at %Xh doesn't fit in it", i, base), parent);
             return false;
         }
         const UByteArray data = manifest.mid((UINT32)(offset + 18 + sizeof(hash)), eventSize);
@@ -808,15 +796,13 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
             || !reader.read(offset + 4, hashCount)
             || !reader.read(offset + 8, algorithm)
             || !reader.read(offset + 10, hash)) {
-            msgError(
-                usprintf("%s: PCR value %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
-                parent);
+            msgError(usprintf("PCR value %u of the FASR manifest at %Xh doesn't fit in it", i, base), parent);
             return false;
         }
         if (hashCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
-            msgError(usprintf("%s: PCR value %u of the FASR manifest at %Xh has hashes other than one SHA-256",
-                              __FUNCTION__, i, base),
-                     parent);
+            msgError(
+                usprintf("PCR value %u of the FASR manifest at %Xh has hashes other than one SHA-256", i, base),
+                parent);
             return false;
         }
         const UByteArray value(reinterpret_cast<const char*>(hash), sizeof(hash));
@@ -828,8 +814,8 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
         else {
             manifestInfo += UString(", its events give ");
             manifestInfo += hexBytes(std::string(replayed.constData(), replayed.size())) + UString("\n");
-            msgError(usprintf("%s: PCR%u of the FASR manifest at %Xh differs from the value its events give",
-                              __FUNCTION__, pcrIndex, base),
+            msgError(usprintf("PCR%u of the FASR manifest at %Xh differs from the value its events give", pcrIndex,
+                              base),
                      parent);
         }
         offset += 10 + sizeof(hash);
@@ -908,8 +894,7 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
             && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V3_0
             && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V4_0
             && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
-            msgWarning(usprintf("%s: Intel ACM with unknown header version %08Xh found", __FUNCTION__,
-                                header->header_version()),
+            msgWarning(usprintf("Intel ACM with unknown header version %08Xh found", header->header_version()),
                        parent);
         }
 
@@ -931,9 +916,7 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         }
         else {
             acmInfo = usprintf("Unknown ACM (%04Xh)", header->module_subtype());
-            msgWarning(
-                usprintf("%s: Intel ACM with unknown subtype %04Xh found", __FUNCTION__, header->module_subtype()),
-                parent);
+            msgWarning(usprintf("Intel ACM with unknown subtype %04Xh found", header->module_subtype()), parent);
         }
 
         acmInfo += usprintf(
@@ -986,8 +969,7 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
             bool listsFailed = false;
             acmInfo += acmInfoLists(table, listsFailed);
             if (listsFailed)
-                msgError(usprintf("%s: unable to parse the lists of the ACM information table", __FUNCTION__),
-                         parent);
+                msgError(UString("Unable to parse the lists of the ACM information table"), parent);
         }
 
         // Add RsaPublicKey
@@ -1014,8 +996,8 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         }
         else if (header->header_version() == intel_acm_t::KNOWN_HEADER_VERSION_V4_0
                  || header->header_version() == intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
-            msgError(usprintf("%s: Intel ACM header of version %08Xh is too small for its XMSS key and signature",
-                              __FUNCTION__, header->header_version()),
+            msgError(usprintf("Intel ACM header of version %08Xh is too small for its XMSS key and signature",
+                              header->header_version()),
                      parent);
         }
 
@@ -1024,8 +1006,8 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         return U_SUCCESS;
     }
     catch (...) {
-        if (!isEmptyFitArea(__FUNCTION__, "ACM", acm, localOffset, realSize, parent, info))
-            msgError(usprintf("%s: unable to parse ACM", __FUNCTION__), parent);
+        if (!isEmptyFitArea("ACM", acm, localOffset, realSize, parent, info))
+            msgError(UString("Unable to parse ACM"), parent);
         return U_INVALID_ACM;
     }
 }
@@ -1063,10 +1045,9 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 mec
     else if (check == RSA_SIGNATURE_INVALID) {
         result = IntegrityResults::Invalid;
         line += UString("invalid");
-        msgError(usprintf("%s: Boot Guard ", __FUNCTION__)
-                     + manifest
-                     + UString(" signature is invalid, opened image may refuse to boot"),
-                 index);
+        msgError(
+            UString("Boot Guard ") + manifest + UString(" signature is invalid, opened image may refuse to boot"),
+            index);
     }
     else {
         line += usprintf("not verified, it isn't supported\nUnsupported type: scheme %04Xh, ", scheme)
@@ -1114,11 +1095,9 @@ void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UM
     }
     else {
         line += UString("invalid");
-        msgError(
-            usprintf("%s: Boot Policy key hash stored in Key Manifest differs from the hash of the public key "
-                     "stored in Boot Policy",
-                     __FUNCTION__),
-            bootPolicy);
+        msgError(UString("Boot Policy key hash stored in Key Manifest differs from the hash of the public key "
+                         "stored in Boot Policy"),
+                 bootPolicy);
     }
     securityInfo += UString("Intel BootGuard chain of trust\n") + line + "\n\n";
     addComponentInfo(keyManifest, line);
@@ -1282,7 +1261,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         // Add KM hashes
         if (parsed.num_km_hashes() == 0) {
             kmInfo += UString("KM hashes: N/A\n");
-            msgError(usprintf("%s: Key Manifest without KM hashes", __FUNCTION__), parent);
+            msgError(UString("Key Manifest without KM hashes"), parent);
         }
         else {
             kmInfo += UString("KM hashes:\n");
@@ -1403,8 +1382,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         return U_SUCCESS;
     }
     catch (...) {
-        if (!isEmptyFitArea(__FUNCTION__, "Key Manifest", keyManifest, localOffset, realSize, parent, info))
-            msgError(usprintf("%s: unable to parse Key Manifest", __FUNCTION__), parent);
+        if (!isEmptyFitArea("Key Manifest", keyManifest, localOffset, realSize, parent, info))
+            msgError(UString("Unable to parse Key Manifest"), parent);
         return U_INVALID_BOOT_GUARD_KEY_MANIFEST;
     }
 }
@@ -1428,7 +1407,7 @@ void FitParser::addPublicKey(const UString & kind, const UByteArray & pem, const
         const UString line = componentLabel(kind) + UString(" public key is leaked: ") + leakedKey;
         info += line + "\n";
         addComponentInfo(index, line);
-        msgWarning(usprintf("%s: opened image uses a leaked Boot Guard ", __FUNCTION__)
+        msgWarning(UString("Opened image uses a leaked Boot Guard ")
                        + kind
                        + UString(" key (")
                        + leakedKey
@@ -1571,7 +1550,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 // Check for non-empty IbbSegments
                 if (ibbs_body->num_ibb_segments() == 0) {
                     bpInfo += UString("IBB segments: N/A\n");
-                    msgError(usprintf("%s: Boot Policy without IBB segments", __FUNCTION__), parent);
+                    msgError(UString("Boot Policy without IBB segments"), parent);
                 }
                 else {
                     bpInfo += UString("IBB segments:\n");
@@ -1876,7 +1855,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 // Check for non-empty IbbHashes
                 if (ibbs_body->num_ibb_digests() == 0) {
                     bpInfo += UString("IBB hashes: N/A\n");
-                    msgError(usprintf("%s: Boot Policy without IBB hashes", __FUNCTION__), parent);
+                    msgError(UString("Boot Policy without IBB hashes"), parent);
                 }
                 else {
                     bpInfo += UString("IBB hashes:\n");
@@ -1899,7 +1878,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 // Check for non-empty IbbSegments
                 if (ibbs_body->num_ibb_segments() == 0) {
                     bpInfo += UString("IBB segments: N/A\n");
-                    msgError(usprintf("%s: Boot Policy without IBB segments", __FUNCTION__), parent);
+                    msgError(UString("Boot Policy without IBB segments"), parent);
                 }
                 else {
                     bpInfo += UString("IBB segments:\n");
@@ -2095,8 +2074,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         return U_SUCCESS;
     }
     catch (...) {
-        if (!isEmptyFitArea(__FUNCTION__, "Boot Policy", bootPolicy, localOffset, realSize, parent, info))
-            msgError(usprintf("%s: unable to parse Boot Policy", __FUNCTION__), parent);
+        if (!isEmptyFitArea("Boot Policy", bootPolicy, localOffset, realSize, parent, info))
+            msgError(UString("Unable to parse Boot Policy"), parent);
         return U_INVALID_BOOT_GUARD_BOOT_POLICY;
     }
 }

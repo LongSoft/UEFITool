@@ -260,7 +260,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         UINT32 signature = 0;
         UINT32 bypassedSignature = 0;
         if (!reader.read(0, signature) || !reader.read(ME_ROM_BYPASS_VECTOR_SIZE, bypassedSignature)) {
-            msgError(usprintf("%s: ME region too small to fit ROM bypass vector", __FUNCTION__), index);
+            msgError(UString("ME region too small to fit ROM bypass vector"), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
@@ -277,7 +277,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         IFWI_16_LAYOUT_HEADER ifwi16Header;
         UINT32 signature = 0;
         if (!reader.read(0, ifwi16Header)) {
-            msgError(usprintf("%s: ME region too small to fit IFWI 1.6 layout header", __FUNCTION__), index);
+            msgError(UString("ME region too small to fit IFWI 1.6 layout header"), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
@@ -293,7 +293,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         IFWI_17_LAYOUT_HEADER ifwi17Header;
         UINT32 signature = 0;
         if (!reader.read(0, ifwi17Header)) {
-            msgError(usprintf("%s: ME region too small to fit IFWI 1.7 layout header", __FUNCTION__), index);
+            msgError(UString("ME region too small to fit IFWI 1.7 layout header"), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
@@ -306,7 +306,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
 
     // Something else entirely
     if (!parsing_done) {
-        msgWarning(usprintf("%s: unknown ME region format", __FUNCTION__), index);
+        msgWarning(UString("Unknown ME region format"), index);
     }
 
     // Add version info
@@ -526,13 +526,13 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         (reader.read(0, signature) && signature == FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE;
     FPT_HEADER ptHeader;
     if (!reader.read(romBypassVectorSize, ptHeader)) {
-        msgError(usprintf("%s: region too small to fit the FPT partition table header", __FUNCTION__), parent);
+        msgError(UString("Region too small to fit the FPT partition table header"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
     // Check numEntries to be sane
     if (ptHeader.NumEntries >= 0x100) {
-        msgError(usprintf("%s: too many FPT partition table entries", __FUNCTION__), parent);
+        msgError(UString("Too many FPT partition table entries"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -541,7 +541,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     UINT32 ptSize = romBypassVectorSize + sizeof(FPT_HEADER) + ptBodySize;
     std::vector<FPT_HEADER_ENTRY> entries;
     if (!reader.readArray(romBypassVectorSize + sizeof(FPT_HEADER), ptHeader.NumEntries, entries)) {
-        msgError(usprintf("%s: ME region too small to fit the FPT partition table", __FUNCTION__), parent);
+        msgError(UString("ME region too small to fit the FPT partition table"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -552,7 +552,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     std::vector<FPT_PARTITION_INFO> partitions;
     UINT32 offset = romBypassVectorSize + sizeof(FPT_HEADER);
     if ((UINT64)ptSize >= reader.size()) {
-        msgError(usprintf("%s: corrupted ME region, too many header entries", __FUNCTION__), parent);
+        msgError(UString("Corrupted ME region, too many header entries"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -602,21 +602,18 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
-            msgError(usprintf("%s: ME partition has intersection with ME partition table, skipped", __FUNCTION__),
-                     partition.index);
+            msgError(UString("ME partition has intersection with ME partition table, skipped"), partition.index);
             continue;
         }
 
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
-                msgError(
-                    usprintf("%s: FPT partition is located outside of the opened image, skipped", __FUNCTION__),
-                    partition.index);
+                msgError(UString("FPT partition is located outside of the opened image, skipped"),
+                         partition.index);
                 continue;
             }
-            msgError(usprintf("%s: FPT partition can't fit into the region, truncated", __FUNCTION__),
-                     partition.index);
+            msgError(UString("FPT partition can't fit into the region, truncated"), partition.index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
 
@@ -638,8 +635,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
                 && (partition.ptEntry.Offset != previous.ptEntry.Offset
                     || partition.ptEntry.Size != previous.ptEntry.Size)) {
                 if (partition.ptEntry.Offset + partition.ptEntry.Size > previousPartitionEnd) {
-                    msgError(usprintf("%s: FPT partition crosses the end of the one it starts in, truncated",
-                                      __FUNCTION__),
+                    msgError(UString("FPT partition crosses the end of the one it starts in, truncated"),
                              partition.index);
                     partition.ptEntry.Size = previousPartitionEnd - partition.ptEntry.Offset;
                 }
@@ -651,14 +647,12 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         if (partition.ptEntry.Offset < previousPartitionEnd) {
             // Check if the partition is located inside the previous one
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
-                msgInfo(
-                    usprintf("%s: FPT partition is located inside another FPT partition, skipped", __FUNCTION__),
-                    partition.index);
+                msgInfo(UString("FPT partition is located inside another FPT partition, skipped"),
+                        partition.index);
                 continue;
             }
             else {
-                msgError(usprintf("%s: FPT partition intersects with previous one, skipped", __FUNCTION__),
-                         partition.index);
+                msgError(UString("FPT partition intersects with previous one, skipped"), partition.index);
                 continue;
             }
         }
@@ -775,7 +769,7 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
 {
     IFWI_16_LAYOUT_HEADER ifwiHeader;
     if (!ByteReader(region).read(0, ifwiHeader)) {
-        msgError(usprintf("%s: ME region too small to fit IFWI 1.6 layout header", __FUNCTION__), parent);
+        msgError(UString("ME region too small to fit IFWI 1.6 layout header"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -831,21 +825,17 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
-            msgError(
-                usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__),
-                index);
+            msgError(UString("IFWI partition has intersection with IFWI layout header, skipped"), index);
             continue;
         }
 
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
-                msgError(
-                    usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__),
-                    index);
+                msgError(UString("IFWI partition is located outside of the opened image, skipped"), index);
                 continue;
             }
-            msgError(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
+            msgError(UString("IFWI partition can't fit into the region, truncated"), index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
 
@@ -855,14 +845,11 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         if (partition.ptEntry.Offset < previousPartitionEnd) {
             // Check if the partition is located inside the previous one
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
-                msgWarning(
-                    usprintf("%s: IFWI partition is located inside another IFWI partition, skipped", __FUNCTION__),
-                    index);
+                msgWarning(UString("IFWI partition is located inside another IFWI partition, skipped"), index);
                 continue;
             }
             else {
-                msgError(usprintf("%s: IFWI partition intersects with previous one, skipped", __FUNCTION__),
-                         index);
+                msgError(UString("IFWI partition intersects with previous one, skipped"), index);
                 continue;
             }
         }
@@ -943,7 +930,7 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     const ByteReader reader(region);
     IFWI_17_LAYOUT_HEADER ifwiHeader;
     if (!reader.read(0, ifwiHeader)) {
-        msgError(usprintf("%s: ME region too small to fit IFWI 1.7 layout header", __FUNCTION__), parent);
+        msgError(UString("ME region too small to fit IFWI 1.7 layout header"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -1028,21 +1015,17 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
-            msgError(
-                usprintf("%s: IFWI partition has intersection with IFWI layout header, skipped", __FUNCTION__),
-                index);
+            msgError(UString("IFWI partition has intersection with IFWI layout header, skipped"), index);
             continue;
         }
 
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
-                msgError(
-                    usprintf("%s: IFWI partition is located outside of the opened image, skipped", __FUNCTION__),
-                    index);
+                msgError(UString("IFWI partition is located outside of the opened image, skipped"), index);
                 continue;
             }
-            msgError(usprintf("%s: IFWI partition can't fit into the region, truncated", __FUNCTION__), index);
+            msgError(UString("IFWI partition can't fit into the region, truncated"), index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
 
@@ -1052,14 +1035,11 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         if (partition.ptEntry.Offset < previousPartitionEnd) {
             // Check if the partition is located inside the previous one
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
-                msgWarning(
-                    usprintf("%s: IFWI partition is located inside another IFWI partition, skipped", __FUNCTION__),
-                    index);
+                msgWarning(UString("IFWI partition is located inside another IFWI partition, skipped"), index);
                 continue;
             }
             else {
-                msgError(usprintf("%s: IFWI partition intersects with previous one, skipped", __FUNCTION__),
-                         index);
+                msgError(UString("IFWI partition intersects with previous one, skipped"), index);
                 continue;
             }
         }
@@ -1242,13 +1222,12 @@ void MeParser::parseMeCodePartition(const UByteArray & partition, const UModelIn
             : part.subtype == Subtypes::HuffmanDataMeModule               ? UString("Huffman data")
                                                                           : meModuleName(part.module);
         if (part.offset + part.size > (UINT64)partition.size()) {
-            msgError(usprintf("%s: ", __FUNCTION__) + name + UString(" doesn't fit into its partition, skipped"),
-                     index);
+            msgError(name + UString(" doesn't fit into its partition, skipped"), index);
             modulesValid = false;
             continue;
         }
         if (part.offset < end) {
-            msgError(usprintf("%s: ", __FUNCTION__) + name + UString(" starts in another module, skipped"), index);
+            msgError(name + UString(" starts in another module, skipped"), index);
             modulesValid = false;
             continue;
         }
@@ -1282,7 +1261,7 @@ void MeParser::parseMeCodePartition(const UByteArray & partition, const UModelIn
     // Only this hash covers the Huffman modules. Tools that clean an ME erase whole modules, so the hash says
     // nothing new about a partition with one of them, or with a module that has a message of its own
     if (!codeHashValid && modulesValid)
-        msgError(usprintf("%s: code hash of the partition is invalid", __FUNCTION__), index);
+        msgError(UString("Code hash of the partition is invalid"), index);
 }
 
 // Adds the extensions behind the module entries, with paddings for the unused bytes between them. Returns false
@@ -1364,7 +1343,7 @@ bool MeParser::addMeModule(const UByteArray & module, const UINT32 offset, const
         bool valid = true;
         model->addInfo(index, UString("\nImage hash: ") + meHashInfo(hash, module, valid));
         if (!valid)
-            msgError(usprintf("%s: module doesn't match its image hash", __FUNCTION__), index);
+            msgError(UString("Module doesn't match its image hash"), index);
         return valid;
     }
     if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_LZMA)
@@ -1379,12 +1358,11 @@ bool MeParser::addMeModule(const UByteArray & module, const UINT32 offset, const
         ? cseLzmaDecompress(module, dictionarySize, unpacked)
         : decompress(module, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked, efiUnpacked);
     if (result) {
-        msgError(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result),
-                 index);
+        msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return false;
     }
     if (unpacked.isEmpty()) {
-        msgError(usprintf("%s: decompressed data is empty", __FUNCTION__), index);
+        msgError(UString("Decompressed data is empty"), index);
         return false;
     }
     model->addInfo(index, usprintf("\nLZMA dictionary size: %Xh", dictionarySize));
@@ -1548,8 +1526,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
             model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName, UString(), info,
                            UByteArray(), body, UByteArray(), Fixed, index);
         if (!hashValid)
-            msgError(usprintf("%s: ", __FUNCTION__) + partitionName + UString(" partition hash is invalid"),
-                     partitionIndex);
+            msgError(partitionName + UString(" partition hash is invalid"), partitionIndex);
         if (partition.subtype == Subtypes::CodeFptPartition)
             parseMeCodePartition(body, partitionIndex);
         end = partition.offset + partition.size;

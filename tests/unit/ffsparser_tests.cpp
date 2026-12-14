@@ -288,7 +288,7 @@ TEST_CASE("A FIT with more entries than an item holds records for pins the FIT's
     REQUIRE(ByteReader(records.back().data).read(0, pinRecord));
     CHECK(pinRecord.reason == PinReasons::NotUnderstood);
     CHECK(pinRecord.detail == NotUnderstoodCauses::RecordsDropped);
-    CHECK(messageCount(parser, "too many records for one item") == 1);
+    CHECK(messageCount(parser, "Too many records for one item") == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -403,7 +403,7 @@ TEST_CASE("A hash file in decompressed data gets no integrity record and says so
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
     CHECK(countIntegrity(model, model.index(0, 0)) == 0);
-    CHECK(messageCount(parser, "the AMI v2 hash is held in decompressed data") == 1);
+    CHECK(messageCount(parser, "The AMI v2 hash is held in decompressed data") == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -615,7 +615,7 @@ TEST_CASE("A volume that holds nothing but its header is an empty volume")
     CHECK(model.header(volume).size() == 0x78);
     CHECK(model.hasEmptyBody(volume));
     CHECK(model.name(volume) == guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(&empty[0x60]))));
-    CHECK_FALSE(hasMessage(parser, "volume header parsing failed"));
+    CHECK_FALSE(hasMessage(parser, "Volume header parsing failed"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -790,8 +790,8 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
                                       "%Xh, as its own, which is %Xh",
                                       tableSize, tableSize + 0x18))
                              .c_str()));
-        CHECK_FALSE(hasMessage(parser, "file header parsing failed"));
-        CHECK_FALSE(hasMessage(parser, "unknown or corrupted Phoenix"));
+        CHECK_FALSE(hasMessage(parser, "File header parsing failed"));
+        CHECK_FALSE(hasMessage(parser, "Unknown or corrupted Phoenix"));
         REQUIRE(model.rowCount(volume) == 4);
         CHECK(model.type(model.index(3, 0, volume)) == Types::FreeSpace);
 
@@ -845,7 +845,7 @@ TEST_CASE("Phoenix hash file entries whose ranges fit no layout are checked in n
     TreeModel longModel;
     FfsParser longParser(&longModel);
     REQUIRE(longParser.parse(toBytes(topVolume(files))) == U_SUCCESS);
-    CHECK(hasMessage(longParser, "unknown or corrupted Phoenix protected ranges hash file"));
+    CHECK(hasMessage(longParser, "Unknown or corrupted Phoenix protected ranges hash file"));
 }
 
 TEST_CASE("Phoenix flash maps that disagree on the flash image size give no base")
@@ -1104,7 +1104,7 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
                                          INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
             == U_SUCCESS);
     CHECK(hasMessage(parser, "Key Manifest area at base 88h is empty (FFh)"));
-    CHECK_FALSE(hasMessage(parser, "unable to parse Key Manifest"));
+    CHECK_FALSE(hasMessage(parser, "Unable to parse Key Manifest"));
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 2);
     CHECK(table[1].first[5] == UString("Local offset: 00000018h, empty (FFh)"));
@@ -1114,7 +1114,7 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
     REQUIRE(policyParser.parse(bootPolicyImage(std::vector<std::string>(1, std::string(0x300, '\0')), listed))
             == U_SUCCESS);
     CHECK(hasMessage(policyParser, "Boot Policy area at base 88h is empty (00h)"));
-    CHECK_FALSE(hasMessage(policyParser, "unable to parse Boot Policy"));
+    CHECK_FALSE(hasMessage(policyParser, "Unable to parse Boot Policy"));
 
     // Other bytes are still a manifest that can't be parsed
     TreeModel otherModel;
@@ -1122,7 +1122,7 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
     REQUIRE(otherParser.parse(bootPolicyImage(std::vector<std::string>(1, std::string(0x300, 'x')), listed,
                                               INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
             == U_SUCCESS);
-    CHECK(hasMessage(otherParser, "unable to parse Key Manifest"));
+    CHECK(hasMessage(otherParser, "Unable to parse Key Manifest"));
     CHECK_FALSE(hasMessage(otherParser, "is empty"));
 }
 
@@ -1135,13 +1135,13 @@ TEST_CASE("An ACM or Platform Boot Policy entry of a FIT pointing at an empty ar
         const char* empty;
         const char* unparsed;
     } cases[] = {
-        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, '\xFF', "ACM area at base 88h is empty (FFh)", "unable to parse ACM" },
+        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, '\xFF', "ACM area at base 88h is empty (FFh)", "Unable to parse ACM" },
         { INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY, '\xFF', "Platform Boot Policy area at base 88h is empty (FFh)",
           "Platform Boot Policy doesn't fit in its item" },
-        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, '\x00', "ACM area at base 88h is empty (00h)", "unable to parse ACM" },
+        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, '\x00', "ACM area at base 88h is empty (00h)", "Unable to parse ACM" },
         { INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY, '\x00', "Platform Boot Policy area at base 88h is empty (00h)",
           "Platform Boot Policy doesn't fit in its item" },
-        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, 'z', NULL, "unable to parse ACM" },
+        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, 'z', NULL, "Unable to parse ACM" },
         { INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY, 'z', NULL, "Platform Boot Policy doesn't fit in its item" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -1177,7 +1177,7 @@ TEST_CASE("The area of a FIT entry shorter than 1000h bytes is empty whatever fo
         TreeModel longModel;
         FfsParser longParser(&longModel);
         REQUIRE(longParser.parse(bootPolicyImage(areas, listed, types[i], 0x201)) == U_SUCCESS);
-        CHECK(hasMessage(longParser, (std::string("unable to parse ") + names[i]).c_str()));
+        CHECK(hasMessage(longParser, (std::string("Unable to parse ") + names[i]).c_str()));
     }
 }
 
@@ -1196,7 +1196,7 @@ TEST_CASE("A FIT listing one Boot Policy twice is wrong, and the policy is check
     CHECK(integrity[0].offset == 0x60);
     CHECK(integrity[0].size == 0x10);
     CHECK(integrity[0].result == IntegrityResults::Valid);
-    CHECK(hasMessage(parser, "the FIT lists 2 Boot Policies where one is allowed"));
+    CHECK(hasMessage(parser, "The FIT lists 2 Boot Policies where one is allowed"));
     CHECK_FALSE(hasMessage(parser, "they differ"));
     CHECK_FALSE(hasMessage(parser, "hash mismatch"));
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1214,7 +1214,7 @@ TEST_CASE("Two copies of one Boot Policy the FIT lists are checked once")
     const UModelIndex volume = firstItem(model, Types::Volume);
     CHECK(integrityOf(model, model.index(1, 0, volume)).size() == 1);
     CHECK(integrityOf(model, model.index(2, 0, volume)).empty());
-    CHECK(hasMessage(parser, "the FIT lists 2 Boot Policies where one is allowed"));
+    CHECK(hasMessage(parser, "The FIT lists 2 Boot Policies where one is allowed"));
     CHECK_FALSE(hasMessage(parser, "they differ"));
     CHECK_FALSE(hasMessage(parser, "hash mismatch"));
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1237,7 +1237,7 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     CHECK(integrityOf(model, model.index(1, 0, volume)).empty());
     CHECK(integrityOf(model, model.index(2, 0, volume)).empty());
     CHECK(hasMessage(parser,
-                     "the FIT lists 2 Boot Policies where one is allowed, and they differ, so none is "
+                     "The FIT lists 2 Boot Policies where one is allowed, and they differ, so none is "
                      "checked"));
     CHECK_FALSE(hasMessage(parser, "hash mismatch"));
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1327,6 +1327,7 @@ TEST_CASE("A version 2 post-IBB hash of no data protects no range")
     CHECK(parser.getSecurityInfo().contains("Post-IBB hash (SHA384): 38B060A7"));
     CHECK(parser.getSecurityInfo().contains("the hash of no data, no post-IBB range"));
     CHECK_FALSE(hasMessage(parser, "post-IBB"));
+    CHECK_FALSE(hasMessage(parser, "Post-IBB"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     // Any other hash stands for a range, which this image has no DXE volume to check
@@ -1596,7 +1597,7 @@ TEST_CASE("The address of the reset vector in a padding file has a name, if noth
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(hasMessage(parser, "non-UEFI data found in padding file") == (i > 0));
+        CHECK(hasMessage(parser, "Non-UEFI data found in padding file") == (i > 0));
         const UModelIndex file = firstItem(model, Types::File);
         REQUIRE(file.isValid());
         CHECK(model.name(file)
@@ -1642,7 +1643,7 @@ TEST_CASE("Startup code for a swap of the top 64 KB blocks has a name")
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(hasMessage(parser, "non-UEFI data found in padding file") == !cases[i].known);
+        CHECK(hasMessage(parser, "Non-UEFI data found in padding file") == !cases[i].known);
         const UModelIndex file = firstItem(model, Types::File);
         REQUIRE(file.isValid());
         CHECK(model.name(file)
@@ -2174,7 +2175,7 @@ TEST_CASE("A FIT startup ACM that runs past the file it starts in is read from t
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK_FALSE(hasMessage(parser, "unable to parse ACM"));
+    CHECK_FALSE(hasMessage(parser, "Unable to parse ACM"));
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 2);
     CHECK(str(table[1].first[5]).find("Entry point") != std::string::npos);
@@ -2418,7 +2419,7 @@ TEST_CASE("A/B recovery entries and the backup pointer lead to image slot header
     CHECK(embeddedFirmwareInfo(model).find("BackupPSP directory pointer: FFFE4000h, offset 24000h\n")
           != std::string::npos);
     CHECK_FALSE(hasMessage(parser, "unsupported cookie"));
-    CHECK_FALSE(hasMessage(parser, "failed to parse PSP directory file"));
+    CHECK_FALSE(hasMessage(parser, "Failed to parse PSP directory file"));
     CHECK_FALSE(hasMessage(parser, "BackupPSP directory table is invalid"));
     CHECK(ParserInvariants(&model).verify(bytes).empty());
 }
@@ -2549,7 +2550,7 @@ TEST_CASE("Phoenix hash file ranges are checked without a volume top file, or wi
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(hasMessage(parser, "the last VTF appears inside compressed item") == (withVtf != 0));
+        CHECK(hasMessage(parser, "The last VTF appears inside compressed item") == (withVtf != 0));
         const std::vector<INTEGRITY_RECORD> integrity =
             integrityOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
         REQUIRE(integrity.size() == 1);
@@ -2574,7 +2575,7 @@ TEST_CASE(
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(hasMessage(parser, "protected ranges given by address (2) can't be verified") == (amd == 0));
+        CHECK(hasMessage(parser, "Protected ranges given by address (2) can't be verified") == (amd == 0));
         const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
         REQUIRE(integrity.size() == (amd ? 2 : 0));
@@ -2708,7 +2709,7 @@ TEST_CASE("A BIOS binary the processor starts in is shown only where it ends in 
     FfsParser wrongParser(&wrongModel);
     REQUIRE(wrongParser.parse(wrong) == U_SUCCESS);
     CHECK(countItems(wrongModel, Types::PspFile) == 0);
-    CHECK(messageCount(wrongParser, "no BIOS binary at offset 24000h, the 8000h bytes there don't end in a jump")
+    CHECK(messageCount(wrongParser, "No BIOS binary at offset 24000h, the 8000h bytes there don't end in a jump")
           == 1);
     const UModelIndex volume = firstItem(wrongModel, Types::Volume);
     REQUIRE(volume.isValid());
@@ -2728,7 +2729,7 @@ TEST_CASE("A BIOS binary the processor starts in is shown only where it ends in 
         REQUIRE(bios.isValid());
         CHECK(model.base(bios) == 0x24000);
         CHECK(model.fullSize(bios) == 0x8000);
-        CHECK(messageCount(parser, "no BIOS binary at") == 0);
+        CHECK(messageCount(parser, "No BIOS binary at") == 0);
     }
 }
 
@@ -2796,7 +2797,7 @@ TEST_CASE("An AMD location in flash offset mode at FF000000h or above is a physi
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
 
-    CHECK_FALSE(hasMessage(parser, "invalid location"));
+    CHECK_FALSE(hasMessage(parser, "Invalid location"));
     const UModelIndex file = firstItem(model, Types::PspFile);
     REQUIRE(file.isValid());
     CHECK(model.base(file) == 0x24000);
@@ -2916,7 +2917,7 @@ TEST_CASE("A copy of the embedded firmware structure is shown only where one is 
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(countItems(model, Types::PspFile) == (cases[i].shown ? 1 : 0));
-        CHECK(messageCount(parser, "no embedded firmware structure at offset 30000h, other data is there")
+        CHECK(messageCount(parser, "No embedded firmware structure at offset 30000h, other data is there")
               == (cases[i].shown ? 0 : 1));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
@@ -3475,10 +3476,10 @@ TEST_CASE("TE images of a volume all linked for one other place of it are counte
 {
     const TeVolume te(std::vector<TeImage>(3, teImage(0x18000)));
     CHECK(countMessages(te.parser,
-                        "all 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h",
+                        "All 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h",
                         te.volume)
           == 1);
-    CHECK(te.messages("checkImageBases") == 1);
+    CHECK(te.messages("TE image") == 1);
     CHECK(te.info(0).find("Image base check: linked to lie at FFFF8064h, not FFFE0064h") != std::string::npos);
     CHECK(te.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
     CHECK_FALSE(te.pinned(0));
@@ -3487,8 +3488,8 @@ TEST_CASE("TE images of a volume all linked for one other place of it are counte
 TEST_CASE("The only two TE images of a volume are both linked for another place of it")
 {
     const TeVolume te(std::vector<TeImage>(2, teImage(0x18000)));
-    CHECK(te.messages("both TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
-    CHECK(te.messages("checkImageBases") == 1);
+    CHECK(te.messages("Both TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
+    CHECK(te.messages("TE image") == 1);
 }
 
 TEST_CASE("TE images linked by their original image bases share a distance whatever their stripped sizes")
@@ -3499,8 +3500,8 @@ TEST_CASE("TE images linked by their original image bases share a distance whate
         images[i].strippedSize = (UINT16)(0x1C0 + 8 * i);
     }
     const TeVolume te(images);
-    CHECK(te.messages("all 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
-    CHECK(te.messages("checkImageBases") == 1);
+    CHECK(te.messages("All 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
+    CHECK(te.messages("TE image") == 1);
 }
 
 TEST_CASE("A TE image that differs from the rest of its volume is reported on its own")
@@ -3514,7 +3515,7 @@ TEST_CASE("A TE image that differs from the rest of its volume is reported on it
     CHECK(countMessages(mostMoved.parser, "TE image is linked where it lies, but others of its volume aren't",
                         mostMoved.image(1))
           == 1);
-    CHECK(mostMoved.messages("checkImageBases") == 2);
+    CHECK(mostMoved.messages("TE image") == 2);
     CHECK(mostMoved.info(1).find("Image base check: linked where it lies") != std::string::npos);
     CHECK(mostMoved.baseType(1) == EFI_IMAGE_TE_BASE_ADJUSTED);
     CHECK(mostMoved.pinned(1));
@@ -3526,7 +3527,7 @@ TEST_CASE("A TE image that differs from the rest of its volume is reported on it
     CHECK(countMessages(mostRight.parser, "TE image is linked to lie at FFFF80BCh, not FFFE00BCh",
                         mostRight.image(1))
           == 1);
-    CHECK(mostRight.messages("checkImageBases") == 1);
+    CHECK(mostRight.messages("TE image") == 1);
     CHECK(mostRight.pinned(0));
     CHECK_FALSE(mostRight.pinned(1));
 
@@ -3535,26 +3536,26 @@ TEST_CASE("A TE image that differs from the rest of its volume is reported on it
     different[1] = teImage(0x28000);
     const TeVolume none(different);
     CHECK(none.messages("TE image is linked to lie at") == 2);
-    CHECK(none.messages("checkImageBases") == 2);
+    CHECK(none.messages("TE image") == 2);
     const TeVolume alone(std::vector<TeImage>(1, teImage(0x18000)));
     CHECK(alone.messages("TE image is linked to lie at FFFF8064h, not FFFE0064h") == 1);
-    CHECK(alone.messages("checkImageBases") == 1);
+    CHECK(alone.messages("TE image") == 1);
 }
 
 TEST_CASE("A top swap moves all TE images of a volume by one bit, not some of them")
 {
     // Every address of the volume has this bit clear, so all its images are one bit away
     const TeVolume swapped(std::vector<TeImage>(4, teImage(0x10000)));
-    CHECK(swapped.messages("checkImageBases") == 0);
+    CHECK(swapped.messages("TE image") == 0);
     CHECK(swapped.info(0).find("Image base check: linked where it lies after a top swap") != std::string::npos);
     CHECK(swapped.baseType(0) == EFI_IMAGE_TE_BASE_ADJUSTED);
     CHECK(swapped.pinned(0));
 
     // The images at BCh and 114h have this bit clear and those at 64h and 16Ch have it set, which is no swap
     const TeVolume moved(std::vector<TeImage>(4, teImage(0x40)));
-    CHECK(moved.messages("all 4 TE images of the volume are linked for it to lie at FFFE0040h, not FFFE0000h")
+    CHECK(moved.messages("All 4 TE images of the volume are linked for it to lie at FFFE0040h, not FFFE0000h")
           == 1);
-    CHECK(moved.messages("checkImageBases") == 1);
+    CHECK(moved.messages("TE image") == 1);
     for (int i = 0; i < 4; i++) {
         CHECK(moved.baseType(i) == EFI_IMAGE_TE_BASE_OTHER);
         CHECK_FALSE(moved.pinned(i));
@@ -3565,7 +3566,7 @@ TEST_CASE("A top swap exchanges only the two topmost blocks, of 64 KB to 8 MB")
 {
     // The volume at FFFC0000h lies below the two topmost blocks of 64 KB
     const TeVolume below(std::vector<TeImage>(3, teImage(0x10000)), 0x20000);
-    CHECK(below.messages("all 3 TE images of the volume are linked for it to lie at FFFD0000h, not FFFC0000h")
+    CHECK(below.messages("All 3 TE images of the volume are linked for it to lie at FFFD0000h, not FFFC0000h")
           == 1);
     CHECK(below.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
     CHECK_FALSE(below.pinned(0));
@@ -3576,12 +3577,12 @@ TEST_CASE("A top swap exchanges only the two topmost blocks, of 64 KB to 8 MB")
     CHECK_FALSE(small.pinned(0));
 
     const TeVolume largest(std::vector<TeImage>(3, teImage(0U - 0x800000)));
-    CHECK(largest.messages("checkImageBases") == 0);
+    CHECK(largest.messages("TE image") == 0);
     CHECK(largest.pinned(0));
 
     // The other half of a 32 MB flash is 16 MB away
     const TeVolume half(std::vector<TeImage>(3, teImage(0U - 0x1000000)));
-    CHECK(half.messages("all 3 TE images of the volume are linked for it to lie at FEFE0000h, not FFFE0000h")
+    CHECK(half.messages("All 3 TE images of the volume are linked for it to lie at FEFE0000h, not FFFE0000h")
           == 1);
     CHECK(half.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
     CHECK_FALSE(half.pinned(0));
@@ -3596,7 +3597,7 @@ TEST_CASE("A TE image linked at 0 is reported only when it has relocations, and 
     CHECK(te.info(1).find("Image base check: linked at 0, no relocations") != std::string::npos);
     CHECK(te.info(2).find("Image base check: linked at 0, has relocations") != std::string::npos);
     CHECK(countMessages(te.parser, "TE image is linked at 0, but has relocations", te.image(2)) == 1);
-    CHECK(te.messages("checkImageBases") == 1);
+    CHECK(te.messages("TE image") == 1);
     TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
     CHECK_FALSE(te.model.record(te.image(1), baseTypeRecord));
     CHECK_FALSE(te.pinned(1));
@@ -3607,7 +3608,7 @@ TEST_CASE("A TE image linked at 0 is reported only when it has relocations, and 
     CHECK(withZero.messages(
               "2 of 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h (1 at 0)")
           == 1);
-    CHECK(withZero.messages("checkImageBases") == 1);
+    CHECK(withZero.messages("TE image") == 1);
 }
 
 TEST_CASE("A PE32 image that runs in place is pinned, one linked elsewhere isn't")
@@ -3676,7 +3677,7 @@ TEST_CASE("An ME region of no known layout is reported as one, though its IFWI o
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK_FALSE(hasMessage(parser, "ME region is empty"));
-    CHECK(hasMessage(parser, "unknown ME region format"));
+    CHECK(hasMessage(parser, "Unknown ME region format"));
     CHECK_FALSE(hasMessage(parser, "too small to fit IFWI"));
 }
 
@@ -3746,7 +3747,7 @@ TEST_CASE("An Intel image of which only a part is in the file shows the regions 
         CHECK(messageCount(parser, "region is located outside of" + hint) == cases[i].outside);
         CHECK(messageCount(parser, "region goes on behind the end of" + hint) == (cases[i].cut ? 1 : 0));
         if (cases[i].cut)
-            CHECK(hasMessage(parser, std::string(": ") + cases[i].cut + " region goes on behind the end of"));
+            CHECK(hasMessage(parser, std::string(cases[i].cut) + " region goes on behind the end of"));
     }
 }
 
@@ -3927,7 +3928,7 @@ TEST_CASE("Volumes that hold the same files are copies of each other, also when 
                 CHECK(info.find("Copy of the volume") == std::string::npos);
             }
         }
-        CHECK(messageCount(parser, "the image holds copies of 1 volume, 1000h bytes apart")
+        CHECK(messageCount(parser, "The image holds copies of 1 volume, 1000h bytes apart")
               == (cases[i].copy ? 1 : 0));
         CHECK(hasMessage(parser, "holds copies") == cases[i].copy);
         CHECK(ParserInvariants(&model).verify(image).empty());
@@ -4158,7 +4159,7 @@ TEST_CASE(
         FfsParser parser(&model);
         (void)regionInfo(bytes + bios, parser, model);
         CHECK(hasMessage(parser,
-                         "the top swap block size of 64 KB leads to an empty block, the copy of the startup "
+                         "The top swap block size of 64 KB leads to an empty block, the copy of the startup "
                          "code is 256 KB below the end of the BIOS region")
               == cases[i].reported);
         CHECK(hasMessage(parser, "top swap block size") == cases[i].reported);
@@ -4287,12 +4288,12 @@ TEST_CASE("Files that follow each other without alignment are found")
         const UByteArray image = toBytes(volume);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(hasMessage(parser, "files follow each other without alignment to 8 bytes") == (i == 0));
-        CHECK(hasMessage(parser, "invalid header checksum") == (i == 2));
+        CHECK(hasMessage(parser, "Files follow each other without alignment to 8 bytes") == (i == 0));
+        CHECK(hasMessage(parser, "Invalid file header checksum") == (i == 2));
         if (i == 2)
             continue;
         CHECK(countItems(model, Types::File) == (i == 0 ? 3 : 2));
-        CHECK(hasMessage(parser, "unexpected bytes found in file alignment area") == (i == 1));
+        CHECK(hasMessage(parser, "Unexpected bytes found in file alignment area") == (i == 1));
     }
 }
 
@@ -4308,7 +4309,7 @@ TEST_CASE("Data between volumes and odd alignment bytes are not understood")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(hasMessage(parser, "unexpected bytes found in file alignment area"));
+    CHECK(hasMessage(parser, "Unexpected bytes found in file alignment area"));
 
     const UModelIndex root = model.index(0, 0);
     REQUIRE(model.rowCount(root) == 2);
@@ -5054,7 +5055,7 @@ TEST_CASE("The files of Insyde's store are items, and the hash of the recovery c
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, Types::VendorData) == cases[i].files);
-        CHECK(hasMessage(parser, "hash of the ME recovery capsule is invalid") == (i == 1));
+        CHECK(hasMessage(parser, "Hash of the ME recovery capsule is invalid") == (i == 1));
         // The backup of the BIOS region is searched
         CHECK(countItems(model, Types::File) == 1);
         if (!cases[i].check)
@@ -5140,8 +5141,8 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
         const std::string info = str(model.info(item));
         CHECK((info.find("Marker: $FVBBSIG\nUnknown: 5050505h") != std::string::npos) == (i != 1));
         CHECK((info.find("Marker: HP BB BFR OK") != std::string::npos) == (i == 1));
-        CHECK(!hasMessage(parser, "unaligned file"));
-        CHECK(hasMessage(parser, "parseSections") == (i < 2));
+        CHECK(!hasMessage(parser, "Unaligned file"));
+        CHECK(hasMessage(parser, "Non-UEFI data found in sections area") == (i < 2));
         // What was packed lies right below the item that held it
         CHECK(countItems(model, Types::VendorData) == 1);
         if (i == 2 || i == 4) {
@@ -5364,7 +5365,7 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         CHECK(pageInfo.find(cases[i].page) != std::string::npos);
         CHECK(pageInfo.find("Signature 2: not verified, the signed data isn't known\n") != std::string::npos);
         const bool volumeValid = cases[i].page == volume;
-        CHECK(hasMessage(parser, "no volume has the hash that the HP $FVMNSIG page signs")
+        CHECK(hasMessage(parser, "No volume has the hash that the HP $FVMNSIG page signs")
               == (cases[i].page == noVolume));
         const std::vector<INTEGRITY_RECORD> pageIntegrity = integrityOf(model, page);
         REQUIRE(pageIntegrity.size() == (volumeValid ? 1 : 0));
@@ -5380,8 +5381,8 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
         const bool failed = std::string(cases[i].info) == "Signature: invalid\n";
         CHECK(hasMessage(parser,
-                         isBackup ? "signature of the HP boot block backup is invalid"
-                                  : "signature of the HP boot block is invalid")
+                         isBackup ? "Signature of the HP boot block backup is invalid"
+                                  : "Signature of the HP boot block is invalid")
               == failed);
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
         REQUIRE(integrity.size() == (cases[i].size != 0 ? 1 : 0));
@@ -6819,10 +6820,10 @@ TEST_CASE("Damaged modules of an ME code partition get a message, erased ones do
     const struct {
         std::string partition;
         std::vector<std::string> expected;
-    } cases[] = { { changed, { "module doesn't match its image hash" } },
-                  { broken, { "decompression failed" } },
-                  { empty, { "decompressed data is empty" } },
-                  { huffman, { "code hash of the partition is invalid" } },
+    } cases[] = { { changed, { "Module doesn't match its image hash" } },
+                  { broken, { "Decompression failed" } },
+                  { empty, { "Decompressed data is empty" } },
+                  { huffman, { "Code hash of the partition is invalid" } },
                   { outside, { "TDT doesn't fit into its partition, skipped" } },
                   { inside, { "TDT starts in another module, skipped" } } };
     for (size_t i = 0; i < 6; i++) {
@@ -6922,7 +6923,7 @@ TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn'
     REQUIRE(module.isValid());
     CHECK(otherModel.hasEmptyUncompressedData(module));
     REQUIRE(messages.size() == 1);
-    CHECK(messages[0].find("decompression failed") != std::string::npos);
+    CHECK(messages[0].find("Decompression failed") != std::string::npos);
 }
 
 TEST_CASE("Encrypted, erased and uncompressed modules of a CSE partition stay as they are")
@@ -7055,7 +7056,7 @@ TEST_CASE("A damaged Huffman module of a CSE partition gets a message, an encryp
         REQUIRE(item.isValid());
         CHECK(model.rowCount(item) == 0);
         REQUIRE(messages.size() == 1);
-        CHECK(messages[0].find("decompression failed") != std::string::npos);
+        CHECK(messages[0].find("Decompression failed") != std::string::npos);
     }
 
     const std::string unchanged[] = { cseHuffmanFile(module, true, 11, 8, true, 0x2000, 1),
@@ -7491,7 +7492,7 @@ TEST_CASE("$IMD properties that run past their record are reported, and the reco
     const UModelIndex bios = model.index(0, 0, directory);
     CHECK(str(model.name(bios)) == "bios");
     CHECK(str(model.info(bios)).find("CPU_ID") == std::string::npos);
-    CHECK(hasMessage(parser, "properties of $IMD record at 10h run past it"));
+    CHECK(hasMessage(parser, "Properties of $IMD record at 10h run past it"));
 }
 
 TEST_CASE("An AMD image's entry table and first-level directories are recovery paths")
@@ -8190,7 +8191,7 @@ TEST_CASE("The directories of an AMD structure are parsed in the copy HP's ROM l
     REQUIRE(biosCopy.isValid());
     CHECK(str(model.text(pspCopy)) == "Copy of FET PSP");
     CHECK(str(model.text(biosCopy)) == "Copy of FET BIOS1");
-    CHECK(hasMessage(parser, "copy of the PSP directory table at offset 21000h at offset 24000h"));
+    CHECK(hasMessage(parser, "Copy of the PSP directory table at offset 21000h at offset 24000h"));
     CHECK_FALSE(hasMessage(parser, "checksum is invalid"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -8654,7 +8655,7 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay
         meParser.setNvramMeFitParsing(enabled != 0);
         REQUIRE(meParser.parse(meImage) == U_SUCCESS);
         CHECK(ParserInvariants(&meModel).verify(meImage).empty());
-        CHECK(hasMessage(meParser, "unknown ME region format") == (enabled != 0));
+        CHECK(hasMessage(meParser, "Unknown ME region format") == (enabled != 0));
     }
 }
 
@@ -8692,7 +8693,7 @@ TEST_CASE("A volume running past the end of an NVRAM volume is parsed as far as 
     REQUIRE(model.record(inner, cutRecord));
     CHECK(cutRecord.cutSize == 0x2100);
     CHECK(hasMessage(parser,
-                     "volume size stored in header 4000h is cut short by 2100h bytes at the end of the data"));
+                     "Volume size stored in header 4000h is cut short by 2100h bytes at the end of the data"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -8783,7 +8784,7 @@ TEST_CASE("The brute-force search finds a volume inside an unknown section, and 
     FfsParser normal(&normalModel);
     REQUIRE(normal.parse(image) == U_SUCCESS);
     CHECK(countItems(normalModel, Types::Volume) == 1);
-    CHECK_FALSE(hasMessage(normal, "brute-force search found"));
+    CHECK_FALSE(hasMessage(normal, "Brute-force search found"));
 
     TreeModel bfModel;
     FfsParser bf(&bfModel);
@@ -8791,7 +8792,7 @@ TEST_CASE("The brute-force search finds a volume inside an unknown section, and 
     REQUIRE(bf.parse(image) == U_SUCCESS);
     CHECK(countItems(bfModel, Types::Volume) == 2);
     CHECK(countItems(bfModel, Types::File) == 2);
-    CHECK(hasMessage(bf, "brute-force search found"));
+    CHECK(hasMessage(bf, "Brute-force search found"));
     CHECK(ParserInvariants(&bfModel).verify(image).empty());
 
     // The volume found was parsed over once, in hundredths of the leaf's size, and no detector ran out
@@ -9751,7 +9752,7 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         const std::vector<Message> messages = parser.getMessages();
         for (size_t j = 0; j < messages.size(); j++) {
             for (int k = 1; k <= 2; k++) {
-                if (str(messages[j].text).find("signature " + std::to_string(k) + " of") != std::string::npos)
+                if (str(messages[j].text).find("Signature " + std::to_string(k) + " of") != std::string::npos)
                     CHECK((model.type(messages[j].index) == Types::DirectoryTableEntry
                            && messages[j].index.row() == 1 + k));
             }
@@ -9762,8 +9763,8 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         // Without a right signature of the table's own, nothing proves the key or the ranges
         CHECK((info.find("Signature 1: valid") != std::string::npos) == (cases[i].table && cases[i].first));
         CHECK((info.find("Signature 2: valid") != std::string::npos) == (cases[i].table && cases[i].second));
-        CHECK(hasMessage(parser, "signature 1 of the HP signed range table is invalid") != cases[i].first);
-        CHECK(hasMessage(parser, "signature 2 of the HP signed range table is invalid") != cases[i].second);
+        CHECK(hasMessage(parser, "Signature 1 of the HP signed range table is invalid") != cases[i].first);
+        CHECK(hasMessage(parser, "Signature 2 of the HP signed range table is invalid") != cases[i].second);
         if (cases[i].table) {
             const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
             REQUIRE(integrity.size() == 10);
@@ -9807,7 +9808,7 @@ TEST_CASE("HP's signed range table of version 1 finds its key in SMSC controller
         CHECK(info.find("Version: 1\n") != std::string::npos);
         CHECK(info.find("Signature 1: valid") != std::string::npos);
         CHECK(info.find(i == 0 ? "Signature 2: valid" : "Signature 2: invalid") != std::string::npos);
-        CHECK(hasMessage(parser, "signature 2 of the HP signed range table is invalid") == (i == 1));
+        CHECK(hasMessage(parser, "Signature 2 of the HP signed range table is invalid") == (i == 1));
     }
 }
 
@@ -9868,7 +9869,7 @@ TEST_CASE("HP's signed range table is not verified without a key, and only its r
         const std::string info = str(model.info(firstItem(model, Types::DirectoryTable)));
         CHECK(info.find("Signature 1: valid") != std::string::npos);
         CHECK(info.find("Signature 2: not verified, a range lies outside of the image") != std::string::npos);
-        CHECK_FALSE(hasMessage(parser, "signature 2 of the HP signed range table is invalid"));
+        CHECK_FALSE(hasMessage(parser, "Signature 2 of the HP signed range table is invalid"));
     }
 }
 
@@ -11909,9 +11910,9 @@ TEST_CASE("A message says how much it matters")
     FfsParser parser(&model);
     parser.setBruteForce(true);
     REQUIRE(parser.parse(toBytes(ffsVolume(files, 0x2000))) == U_SUCCESS);
-    CHECK(messageLevel(parser, "brute-force search found") == MessageLevels::Info);
-    CHECK(messageLevel(parser, "section with unknown type 30h") == MessageLevels::Warning);
-    CHECK(messageLevel(parser, "invalid header checksum") == MessageLevels::Error);
+    CHECK(messageLevel(parser, "Brute-force search found") == MessageLevels::Info);
+    CHECK(messageLevel(parser, "Section with unknown type 30h") == MessageLevels::Warning);
+    CHECK(messageLevel(parser, "Invalid file header checksum") == MessageLevels::Error);
     CHECK(str(messageLevelToUString(MessageLevels::Info)) == "info");
     CHECK(str(messageLevelToUString(MessageLevels::Warning)) == "warning");
     CHECK(str(messageLevelToUString(MessageLevels::Error)) == "error");
@@ -12455,7 +12456,7 @@ static UByteArray volumeEndingWith(const std::string & block, const UINT32 blank
 
 static bool unknownVolumeData(const FfsParser & parser)
 {
-    return hasMessage(parser, "non-UEFI data found in volume free space");
+    return hasMessage(parser, "Non-UEFI data found in volume free space");
 }
 
 TEST_CASE("Insyde's blocks at the end of a volume are items of the volume")
@@ -12777,7 +12778,7 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
               != std::string::npos);
         // Dell's key didn't make the signature of this table
         CHECK(info.find("Signature: invalid\n") != std::string::npos);
-        CHECK(hasMessage(parser, "signature of the Dell hash table is invalid"));
+        CHECK(hasMessage(parser, "Signature of the Dell hash table is invalid"));
         CHECK((info + "\n").find(std::string("BIOS ranges: ") + cases[i].result + "\n") != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
 
@@ -13038,8 +13039,8 @@ TEST_CASE("Dell's other tables are items of the volume they lie in")
             CHECK(countItems(model, Types::VendorData) == 0);
             continue;
         }
-        CHECK_FALSE(hasMessage(parser, "file header parsing failed"));
-        CHECK(hasMessage(parser, "signature of the Dell SIST block is invalid") == (cases[i].block == firstSist));
+        CHECK_FALSE(hasMessage(parser, "File header parsing failed"));
+        CHECK(hasMessage(parser, "Signature of the Dell SIST block is invalid") == (cases[i].block == firstSist));
         const UModelIndex index = firstItem(model, cases[i].type);
         REQUIRE(index.isValid());
         CHECK(model.subtype(index) == cases[i].subtype);

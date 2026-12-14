@@ -60,8 +60,7 @@ void ParserContext::dropRecord(const UModelIndex & index)
     if (model->recordCount(index) != MAX_ITEM_RECORDS - 1)
         return;
     addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::RecordsDropped);
-    msgWarning(usprintf("%s: too many records for one item, the rest are left out and the item stays where it is",
-                        __FUNCTION__),
+    msgWarning(UString("Too many records for one item, the rest are left out and the item stays where it is"),
                index);
 }
 
@@ -98,8 +97,7 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
         return;
     if (!model->inImage(source)) {
         if (integrityRefusedSources.insert(source.internalPointer()).second)
-            msgInfo(UString(__FUNCTION__)
-                        + UString(": the ")
+            msgInfo(UString("The ")
                         + integrityMechanismName(mechanism)
                         + UString(" hash is held in decompressed data, the bytes it covers are not recorded"),
                     source);

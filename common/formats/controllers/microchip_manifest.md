@@ -175,7 +175,7 @@ if the firmware in the image has this hash. The controller doesn't verify a list
 
 | Level | Message | Meaning |
 |-------|---------|---------|
-| error | the signature of the flash ranges in the OPFN manifest is invalid | a range or the signature was changed |
+| error | The signature of the flash ranges in the OPFN manifest is invalid | a range or the signature was changed |
 
 A signature that can't be verified says why in the info of its list, and has no message.
 

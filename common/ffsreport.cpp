@@ -21,14 +21,14 @@ std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteF
 
     // Check model pointer
     if (!model) {
-        report.push_back(usprintf("%s: invalid model pointer provided", __FUNCTION__));
+        report.push_back(UString("Invalid model pointer provided"));
         return report;
     }
 
     // Check root index to be valid
     UModelIndex root = model->index(0, 0);
     if (!root.isValid()) {
-        report.push_back(usprintf("%s: model root index is invalid", __FUNCTION__));
+        report.push_back(UString("Model root index is invalid"));
         return report;
     }
 
@@ -38,7 +38,7 @@ std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteF
     report.push_back(header);
     USTATUS result = generateRecursive(report, root);
     if (result) {
-        report.push_back(usprintf("%s: generateRecursive returned ", __FUNCTION__) + errorCodeToUString(result));
+        report.push_back(UString("The report is incomplete: ") + errorCodeToUString(result));
     }
 
     // Finds are listed apart with the item each was found in, as a find can be a copy of an item the tree has

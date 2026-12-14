@@ -316,7 +316,7 @@ TEST_CASE("Each content hash that a firmware resilience block has is verified")
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         REQUIRE(block.isValid());
         CHECK(str(model.info(block)).find(results[i]) != std::string::npos);
-        CHECK(hasMessage(parser, "content hash of the Intel PFR block is invalid") == (i == 2));
+        CHECK(hasMessage(parser, "Content hash of the Intel PFR block is invalid") == (i == 2));
         CHECK(hasMessage(parser, "Intel PFR block has no content hash") == (i == 3));
     }
 }
@@ -367,16 +367,16 @@ TEST_CASE("The places in the manifests tell where the flash starts in an image w
         { 0x4000, 2, 0x2000, 0, "Hash: not verified, the image doesn't hold the range",
           "Hash: not verified, the image doesn't hold the range",
           "Flash ranges: not verified, the image doesn't hold them",
-          "flash ranges of the Intel PFR manifests are not verified, the image doesn't hold them" },
+          "Flash ranges of the Intel PFR manifests are not verified, the image doesn't hold them" },
         // Manifests that tell different places, and none to compare with
         { 0x5000, 2, 0, 0, "Hash: not verified, the flash start isn't known",
           "Hash: not verified, the flash start isn't known",
           "Flash ranges: not verified, the flash start isn't known",
-          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
+          "Flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
         { 0x4000, 0, 0, 0, "Hash: not verified, the flash start isn't known",
           "Hash: not verified, the flash start isn't known",
           "Flash ranges: not verified, the flash start isn't known",
-          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
+          "Flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -403,7 +403,7 @@ TEST_CASE("The places in the manifests tell where the flash starts in an image w
               != std::string::npos);
         CHECK((str(model.info(model.index(1, 0, block))) + "\n").find(std::string(cases[i].second) + "\n")
               != std::string::npos);
-        CHECK(hasMessage(parser, "flash range") == (cases[i].warning != NULL));
+        CHECK(hasMessage(parser, "Flash range") == (cases[i].warning != NULL));
         CHECK((cases[i].warning == NULL || hasMessage(parser, cases[i].warning)));
     }
 }
@@ -426,10 +426,10 @@ TEST_CASE("A part of a firmware resilience manifest that can't be read is an err
         { 1, header + rule + std::string(0x40, '\xFF'), 1, NULL },
         { 1, header + rule, 1, NULL },
         { 1, header + rule + "\x07" + std::string(0x40, '\xFF'), 1,
-          "definition of type 7h in the Intel PFR manifest can't be read, the rest of the manifest is left out" },
-        { 1, header + rule + rule.substr(0, 0x10), 1, "definition of type 2h in the Intel PFR manifest" },
-        { 1, header + rule + "\xFF" + rule, 1, "definition of type FFh in the Intel PFR manifest" },
-        { 1, header + rules, 256, "definition of type 2h in the Intel PFR manifest" },
+          "Definition of type 7h in the Intel PFR manifest can't be read, the rest of the manifest is left out" },
+        { 1, header + rule + rule.substr(0, 0x10), 1, "Definition of type 2h in the Intel PFR manifest" },
+        { 1, header + rule + "\xFF" + rule, 1, "Definition of type FFh in the Intel PFR manifest" },
+        { 1, header + rules, 256, "Definition of type 2h in the Intel PFR manifest" },
         { 6, otherCurve, 0, "Intel PFR attestation manifest can't be read" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -577,29 +577,29 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         { 0, "Range count: 3\nSignature: valid\nFlash ranges: valid\n", NULL, { 1, 1 } },
         { 0x1010,
           "Signature: valid\nFlash ranges: invalid\n",
-          "flash range 1000h-2000h in the Intel PFR block has an invalid hash",
+          "Flash range 1000h-2000h in the Intel PFR block has an invalid hash",
           { 2, 1 } },
         { 0x2FFF,
           "Signature: valid\nFlash ranges: invalid\n",
-          "flash range 2000h-3000h in the Intel PFR block has an invalid hash",
+          "Flash range 2000h-3000h in the Intel PFR block has an invalid hash",
           { 1, 2 } },
         { 0x3062,
           "Signature: invalid\nFlash ranges: valid\n",
-          "signature of the Intel PFR block header is invalid",
+          "Signature of the Intel PFR block header is invalid",
           { 1, 1 } },
         { 0x311C,
           "Signature: invalid\nFlash ranges: valid\n",
-          "signature of the signing key in the Intel PFR block is invalid",
+          "Signature of the signing key in the Intel PFR block is invalid",
           { 1, 1 } },
         { 0x3094,
           "Signature: not verified, how the keys are stored isn't known\nFlash ranges: valid\n",
           NULL,
           { 1, 1 } },
-        { 0x357F, "Content SHA-384 hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
+        { 0x357F, "Content SHA-384 hash: invalid\n", "Content hash of the Intel PFR block is invalid", { 1, 1 } },
         // Without a descriptor, the start of the flash isn't known
         { 0x10,
           "Signature: valid\nFlash ranges: not verified, the flash start isn't known\n",
-          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known",
+          "Flash ranges of the Intel PFR manifests are not verified, the flash start isn't known",
           { 0, 0 } },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
