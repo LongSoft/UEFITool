@@ -9739,6 +9739,70 @@ static std::string jpegPicture()
                       18);
 }
 
+// An NVAR entry of the GUID with index 0, a name and data, which leads to the entry at the offset next from it
+static std::string nvarLink(const std::string & name, const UINT32 next, const UINT8 attributes)
+{
+    std::string entry("NVAR\0\0\0\0\0\0", 10);
+    if (!(attributes & NVRAM_NVAR_ENTRY_DATA_ONLY))
+        entry += std::string(1, '\0') + name + std::string(1, '\0');
+    entry += "data";
+    put(entry, 4, entry.size(), 2);
+    put(entry, 6, next, 3);
+    put(entry, 9, attributes, 1);
+    return entry;
+}
+
+TEST_CASE("The brute-force search finds files and NVAR stores around data the normal parse takes first")
+{
+    const std::string picture = jpegPicture();
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, picture));
+    std::string block(0x200, '\xFF');
+    block.replace(0, 22, std::string("\xAA\x55VPD\0RESERVEN24ET59W ", 22));
+    const UINT8 named = NVRAM_NVAR_ENTRY_ASCII_NAME | NVRAM_NVAR_ENTRY_VALID;
+    const std::string link = nvarLink("Link", 0x300, named) + nvarLink("Full", 0xFFFFFF, named);
+    const std::string store = link
+        + std::string(0x80 - link.size(), '\xFF')
+        + block
+        + std::string(0x80, '\xFF')
+        + nvarLink("", 0xFFFFFF, NVRAM_NVAR_ENTRY_DATA_ONLY | NVRAM_NVAR_ENTRY_VALID);
+    const struct {
+        std::string area;
+        UINT8 dataType;  // What the normal parse finds
+        UINT8 foundType; // What lies around it
+        int foundCount;
+    } cases[] = {
+        { "junk" + file + "junk", Types::Picture, Types::File, 1 },
+        // The entry the link leads to has no name, and one alone counts only with a name
+        { store + "junk", Types::VendorData, Types::NvarEntry, 2 },
+        // These end in front of the data, so the normal items stay as they are
+        { ffsFile(0x41, EFI_FV_FILETYPE_RAW, "body") + picture + "junk", Types::Picture, Types::File, 1 },
+        { nvarLink("Link", 0x14, named) + nvarLink("Full", 0xFFFFFF, named) + block, Types::VendorData,
+          Types::NvarEntry, 2 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(cases[i].area);
+        TreeModel normal;
+        FfsParser normalParser(&normal);
+        REQUIRE(normalParser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(normal, cases[i].dataType) == 1);
+        REQUIRE(countItems(normal, cases[i].foundType) == 0);
+
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(true);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, cases[i].foundType) == cases[i].foundCount);
+        const bool cut = i < 2;
+        const UModelIndex data = firstItem(model, cases[i].dataType);
+        CHECK(model.offset(data) == normal.offset(firstItem(normal, cases[i].dataType)));
+        CHECK((model.action(data) == Actions::Remove) == cut);
+        CHECK(countItems(model, cases[i].dataType) == (cut ? 2 : 1));
+        CHECK(countItems(model, Types::Volume) == 1);
+    }
+}
+
 TEST_CASE("A JPEG picture in a raw area is an item that ends with its last marker")
 {
     const std::string picture = jpegPicture();

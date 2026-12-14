@@ -85,6 +85,7 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
     // Each leaf is searched once, and the leaves of each find join the queue. Progress is in bytes of the leaves
     // searched out of those queued so far, as finds add leaves while the search goes on
     std::vector<UModelIndex> leaves;
+    bruteForceJoinCutAreas(root);
     collectBruteForceLeaves(root, leaves);
     for (size_t i = 0; i < leaves.size(); i++)
         bruteForceQueued += model->bodySize(leaves[i]);
@@ -93,8 +94,10 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
         bruteForceSearchLeaf(leaves[i], scanner, found);
         bruteForceParseImageBodies();
         const size_t queued = leaves.size();
-        for (size_t j = 0; j < found.size(); j++)
+        for (size_t j = 0; j < found.size(); j++) {
+            bruteForceJoinCutAreas(found[j]);
             collectBruteForceLeaves(found[j], leaves);
+        }
         for (size_t j = queued; j < leaves.size(); j++)
             bruteForceQueued += model->bodySize(leaves[j]);
         bruteForceSearched += model->bodySize(leaves[i]);
@@ -413,6 +416,77 @@ static bool signatureAt(const UByteArray & data, const UINT64 offset, const UINT
                         const UINT32 size = sizeof(UINT32))
 {
     return offset + size <= (UINT64)data.size() && std::memcmp(data.constData() + offset, &signature, size) == 0;
+}
+
+// Whether a file starts before one of the places, which are in offset order, and ends behind it, or the link of an
+// NVAR entry leads past it
+static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> & places)
+{
+    const ByteReader reader(data);
+    std::vector<UINT8> sums;
+    runningSums(data, sums);
+    UINT32 offset = 0;
+    for (size_t i = 0; i < places.size(); i++) {
+        for (; offset < places[i]; offset++) {
+            UINT32 size = 0;
+            bool large;
+            UINT8 emptyByte;
+            NVAR_ENTRY_HEADER entry;
+            if (signatureAt(data, offset, NVRAM_NVAR_ENTRY_SIGNATURE)) {
+                if (reader.read(offset, entry) && entry.Next != 0xFFFFFF && reader.fits(offset, entry.Next))
+                    size = entry.Next;
+            }
+            else if (!ffsFileAt(data, sums, offset, size, large, emptyByte)) {
+                continue;
+            }
+            if (size > places[i] - offset)
+                return true;
+        }
+    }
+    return false;
+}
+
+// The normal parse takes pictures, option ROMs and vendor data wherever they are in a raw area, with padding
+// around them. That cuts a file or an NVAR store which only the search finds, so where there is one, the normal
+// items stay, marked for removal, and one padding with all their data follows them for the search
+void FfsParser::bruteForceJoinCutAreas(const UModelIndex & index)
+{
+    if (model->action(index) == Actions::Remove)
+        return;
+    for (int row = 0; row < model->rowCount(index); row++)
+        bruteForceJoinCutAreas(model->index(row, 0, index));
+
+    int first = 0;
+    while (first < model->rowCount(index)) {
+        std::vector<UINT32> places;
+        const UINT32 start = model->offset(model->index(first, 0, index));
+        UINT32 end = start;
+        int row = first;
+        for (; row < model->rowCount(index); row++) {
+            const UModelIndex child = model->index(row, 0, index);
+            const UINT8 type = model->type(child);
+            const bool data = type == Types::Picture || type == Types::OptionRom || type == Types::VendorData;
+            if ((!data && type != Types::Padding) || model->action(child) == Actions::Remove)
+                break;
+            if (data)
+                places.push_back(model->offset(child) - start);
+            end = model->offset(child) + model->fullSize(child);
+        }
+        const UByteArray area = places.empty()
+            ? UByteArray()
+            : model->wholeBody(index).mid(start - model->headerSize(index), end - start);
+        if (!places.empty() && bruteForceCutAt(area, places)) {
+            const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
+            const UModelIndex last = model->index(row - 1, 0, index);
+            model->addItem(start, Types::Padding, getPaddingType(area), UString("Padding"), UString(), UString(),
+                           UByteArray(), area, UByteArray(), Fixed, last, CREATE_MODE_AFTER);
+            for (int i = first; i < row; i++)
+                model->setAction(model->index(i, 0, index), Actions::Remove);
+            restoreAncestorStates(ancestorStates);
+            row++;
+        }
+        first = std::max(row, first + 1);
+    }
 }
 
 // An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header length 30h) or when
