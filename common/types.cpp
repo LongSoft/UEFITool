@@ -428,6 +428,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::PfrBlockEntry:
             if (subtype == Subtypes::DefinitionPfrBlockEntry)
                 return UString("Definition");
+            if (subtype == Subtypes::MeasurementPfrBlockEntry)
+                return UString("Measurement");
             break;
         case Types::ExecutableImage:
             if (subtype == Subtypes::Pe32ExecutableImage)

@@ -10260,6 +10260,170 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
     }
 }
 
+// What the certificate of a device has to say about it: the extension of TCG's DICE with its vendor, model,
+// version, security version, layer and the SHA-384 hash of its firmware
+static const std::string deviceFirmwareHash(48, '\x5A');
+static std::string deviceCertificateInfo()
+{
+    return bytesOfHex("0606678105050401"
+                      "0101FF"
+                      "047D"
+                      "307B"
+                      "3079"
+                      "8004")
+        + "ACME"
+        + bytesOfHex("8107")
+        + "Model 1"
+        + bytesOfHex("8210")
+        + "0123456789ABCDEF"
+        + bytesOfHex("830103"
+                     "840101"
+                     "A63F"
+                     "303D"
+                     "0609608648016503040202"
+                     "0430")
+        + deviceFirmwareHash
+        + bytesOfHex("890F")
+        + "Firmware Digest";
+}
+
+static std::string pfrMeasurement(const UINT8 index, const UINT8 kind, const std::string & value,
+                                  const UINT8 possible = 1)
+{
+    std::string measurement(8, '\0');
+    put(measurement, 0, possible, 1);
+    put(measurement, 4, index, 1);
+    put(measurement, 5, kind, 1);
+    put(measurement, 6, value.size() / possible, 2);
+    return measurement + value;
+}
+
+// The manifest of a device with a 384-bit key: its fields, the data of its certificate and its measurements
+static std::string attestationManifest(const std::string & certificate,
+                                       const std::vector<std::string> & measurements)
+{
+    std::string manifest(0xBC, '\0');
+    put(manifest, 0x2E, 2, 1);          // Bus
+    put(manifest, 0x2F, 0x10, 1);       // Address
+    put(manifest, 0x30, 6, 1);          // I3C
+    put(manifest, 0x38, 0x08F07B47, 4); // Curve
+    put(manifest, 0xBA, certificate.size(), 2);
+    manifest += certificate;
+    std::string count(4, '\0');
+    put(count, 0, measurements.size(), 1);
+    manifest += count;
+    for (size_t i = 0; i < measurements.size(); i++)
+        manifest += measurements[i];
+    return manifest + std::string(0x40, '\xFF');
+}
+
+TEST_CASE("Each measurement in a firmware resilience attestation manifest is an item")
+{
+    const std::string digest(48, '\xA1');
+    const std::string raw(32, '\xB2');
+    std::vector<std::string> measurements;
+    measurements.push_back(pfrMeasurement(1, 0x01, digest));
+    measurements.push_back(pfrMeasurement(4, 0x83, raw));
+    measurements.push_back(pfrMeasurement(5, 0x00, digest + std::string(48, '\xC3'), 2));
+    measurements.push_back(pfrMeasurement(0xFF, 0x84, deviceCertificateInfo()));
+    measurements.push_back(pfrMeasurement(6, 0x7E, std::string(0x50, '\xD4')));
+    const struct {
+        const char* name;
+        std::string info;
+    } items[] = {
+        { "Mutable firmware",
+          "Index: 1h\nKind: 1h (hash)\nValue size: 30h (48)\nValue: " + str(hexBytes(digest)) },
+        { "Firmware configuration",
+          "Index: 4h\nKind: 83h (raw data)\nValue size: 20h (32)\nValue: " + str(hexBytes(raw)) },
+        { "Immutable ROM",
+          "Index: 5h\nKind: 0h (hash)\nValue size: 30h (48)\nValue: "
+              + str(hexBytes(digest))
+              + "\nValue: "
+              + str(hexBytes(std::string(48, '\xC3'))) },
+        { "Measurement manifest",
+          "Index: FFh\nKind: 84h (raw data)\nValue size: 8Ah (138)\nVendor: ACME\nModel: Model 1\n"
+          "Version: 0123456789ABCDEF\nFirmware SVN: 3\nFirmware SHA-384 hash: "
+              + str(hexBytes(deviceFirmwareHash)) },
+        // A value of a kind nobody has defined, too long to show
+        { "Unknown measurement", "Index: 6h\nKind: 7Eh (hash)\nValue size: 50h (80)" },
+    };
+    const std::string certificate = deviceCertificateInfo();
+    const std::string manifest = attestationManifest(certificate, measurements);
+    const UByteArray image = toBytes(std::string(0x40, '\xFF') + pfrBlock(6, manifest));
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(image);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex block = firstItem(model, Types::PfrBlock);
+    REQUIRE(block.isValid());
+    CHECK(model.headerSize(block) == 0x400 + 0xBC + certificate.size() + 4);
+    CHECK(str(model.info(block))
+              .find("Content: Attestation firmware manifest\nContent type: 6h\nContent hash: valid\nBus: 2\n"
+                    "Device address: 10h\nConnection: 6h (I3C)\nKey curve: P-384\nVendor: ACME\nModel: Model 1\n"
+                    "Version: 0123456789ABCDEF\nFirmware SVN: 3\nFirmware SHA-384 hash: "
+                    + str(hexBytes(deviceFirmwareHash))
+                    + "\nMeasurement count: 5")
+          != std::string::npos);
+    const int count = sizeof(items) / sizeof(items[0]);
+    REQUIRE(model.rowCount(block) == count + 1);
+    for (int i = 0; i < count; i++) {
+        CAPTURE(i);
+        const UModelIndex item = model.index(i, 0, block);
+        CHECK(str(itemTypeToUString(model.type(item))) == "PFR block entry");
+        CHECK(str(itemSubtypeToUString(model.type(item), model.subtype(item))) == "Measurement");
+        CHECK(str(model.name(item)) == items[i].name);
+        CHECK(str(model.text(item)) == "");
+        CHECK(model.headerSize(item) == 8);
+        CHECK(model.bodySize(item) == measurements[i].size() - 8);
+        CHECK(str(model.info(item)).find(items[i].info) != std::string::npos);
+    }
+    CHECK(model.type(model.index(count, 0, block)) == Types::Padding);
+}
+
+TEST_CASE("A firmware resilience attestation manifest whose fields don't fit isn't split")
+{
+    const std::vector<std::string> one(1, pfrMeasurement(1, 1, std::string(48, 'a')));
+    const std::string certificate = deviceCertificateInfo();
+    const std::string valid = attestationManifest(certificate, one);
+    const size_t measurement = 0xBC + certificate.size() + 4;
+    std::string cases[7];
+    for (int i = 0; i < 7; i++)
+        cases[i] = valid;
+    put(cases[0], 0x38, 0xC7B88C74, 4);        // A curve whose key has another size
+    put(cases[1], 0xBA, 0xFFFF, 2);            // Certificate data past the end
+    put(cases[2], measurement - 4, 2, 1);      // More measurements than there are
+    put(cases[3], measurement + 6, 0xFFFF, 2); // A value past the end
+    put(cases[4], measurement, 0, 1);          // No value
+    put(cases[5], measurement + 6, 0, 2);      // A value without bytes
+    cases[6] = valid.substr(0, 0xB0);          // The data ends in the fields
+    for (int i = 0; i < 7; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF') + pfrBlock(6, cases[i]));
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(model.headerSize(block) == 0x400);
+        CHECK_FALSE(firstItem(model, Types::PfrBlockEntry).isValid());
+        CHECK(str(model.info(block)).find("Vendor") == std::string::npos);
+    }
+
+    // Certificate data that isn't what TCG defines is left out, also when it is cut at any byte
+    for (size_t size = 0; size < certificate.size(); size++) {
+        CAPTURE(size);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF')
+                                         + pfrBlock(6, attestationManifest(certificate.substr(0, size), one)));
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        CHECK(countItems(model, Types::PfrBlockEntry) == 1);
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        CHECK(str(model.info(block)).find("Vendor") == std::string::npos);
+    }
+}
+
 TEST_CASE("The blank rest of the flash page a firmware resilience block ends in is its alignment")
 {
     const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);

@@ -335,6 +335,7 @@ enum PfrBlockSubtypes {
 
 enum PfrBlockEntrySubtypes {
     DefinitionPfrBlockEntry = 249,
+    MeasurementPfrBlockEntry,
 };
 
 enum MeModuleSubtypes {

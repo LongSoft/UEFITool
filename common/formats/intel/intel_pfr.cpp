@@ -195,6 +195,178 @@ static void parsePfrManifest(TreeModel* model, const UModelIndex & index)
     model->addInfoLine(index, usprintf("Range count: %u\n", rangeCount));
 }
 
+// Reads the tag and the size of an ASN.1 value, and moves the offset to its data
+static bool readAsn1Value(const ByteReader & reader, UINT32 & offset, UINT8 & tag, UINT32 & size)
+{
+    UINT8 sizeByte = 0;
+    if (!reader.read(offset, tag) || !reader.read((UINT64)offset + 1, sizeByte))
+        return false;
+    offset += 2;
+    size = sizeByte;
+    if (sizeByte & 0x80) {
+        // The data of a certificate is far smaller than 64 KB, so one or two bytes hold any size
+        const UINT32 count = sizeByte & 0x7F;
+        if (count == 0 || count > 2)
+            return false;
+        size = 0;
+        for (UINT32 i = 0; i < count; i++) {
+            UINT8 byte = 0;
+            if (!reader.read(offset++, byte))
+                return false;
+            size = size << 8 | byte;
+        }
+    }
+    return reader.fits(offset, size);
+}
+
+// What TCG's DICE certificates say about a device: its vendor, model and version, and the hash of its firmware.
+// Returns an empty text for data that is anything else
+static UString deviceCertificateInfo(const UByteArray & data)
+{
+    static const char extensionId[] = "\x06\x06\x67\x81\x05\x05\x04\x01";
+    static const char sha384Id[] = "\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x02";
+    const UINT32 extensionIdSize = sizeof(extensionId) - 1;
+    const UINT32 sha384IdSize = sizeof(sha384Id) - 1;
+    if (data.left(extensionIdSize) != UByteArray(extensionId, extensionIdSize))
+        return UString();
+
+    // The extension says whether it is critical, then come a string of bytes and two sequences around the fields
+    const ByteReader reader(data);
+    UINT32 offset = extensionIdSize;
+    UINT8 tag = 0;
+    UINT32 size = 0;
+    if (!readAsn1Value(reader, offset, tag, size))
+        return UString();
+    if (tag == 0x01) {
+        offset += size;
+        if (!readAsn1Value(reader, offset, tag, size))
+            return UString();
+    }
+    for (UINT32 i = 0; i < 2; i++) {
+        if (tag != (i == 0 ? 0x04 : 0x30) || !readAsn1Value(reader, offset, tag, size))
+            return UString();
+    }
+    if (tag != 0x30)
+        return UString();
+
+    UString info;
+    const UINT32 end = offset + size;
+    while (offset < end) {
+        if (!readAsn1Value(reader, offset, tag, size))
+            return UString();
+        const UByteArray value = data.mid(offset, size);
+        const std::string bytes(value.constData(), (size_t)value.size());
+        const UString text = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(bytes.data()), size);
+        if (tag == 0x80)
+            info += UString("Vendor: ") + text + UString("\n");
+        else if (tag == 0x81)
+            info += UString("Model: ") + text + UString("\n");
+        else if (tag == 0x82)
+            info += UString("Version: ") + text + UString("\n");
+        else if (tag == 0x83 && size == 1)
+            info += usprintf("Firmware SVN: %u\n", (UINT8)bytes[0]);
+        else if (tag == 0xA6
+                 && size == 2 + sha384IdSize + 2 + SHA384_HASH_SIZE
+                 && bytes.compare(2, sha384IdSize, sha384Id, sha384IdSize) == 0)
+            info += UString("Firmware SHA-384 hash: ")
+                + hexBytes(bytes.substr(bytes.size() - SHA384_HASH_SIZE))
+                + UString("\n");
+        offset += size;
+    }
+    return info;
+}
+
+// Returns the size of the measurement with all its values, or 0 when there is none
+static UINT32 readPfrMeasurement(const ByteReader & reader, const UINT32 offset, PFR_MEASUREMENT & measurement)
+{
+    if (!reader.read(offset, measurement) || measurement.ValueCount == 0 || measurement.ValueSize == 0)
+        return 0;
+    const UINT32 size = (UINT32)sizeof(measurement) + (UINT32)measurement.ValueCount * measurement.ValueSize;
+    return reader.fits(offset, size) ? size : 0;
+}
+
+// The size of everything in front of the measurements, or 0 for a manifest whose fields or measurements don't fit.
+// Only the size a 384-bit key takes is known
+static UINT32 pfrAttestationHeaderSize(const UByteArray & content)
+{
+    const ByteReader reader(content);
+    PFR_ATTESTATION_MANIFEST manifest;
+    UINT8 count = 0;
+    if (!reader.read(0, manifest) || manifest.Curve != PFR_CURVE_P384)
+        return 0;
+    const UINT32 countOffset = (UINT32)sizeof(manifest) + manifest.CertificateSize;
+    if (!reader.read(countOffset, count) || count == 0)
+        return 0;
+    const UINT32 headerSize = countOffset + (UINT32)sizeof(UINT32);
+    UINT32 offset = headerSize;
+    for (UINT32 i = 0; i < count; i++) {
+        PFR_MEASUREMENT measurement;
+        const UINT32 size = readPfrMeasurement(reader, offset, measurement);
+        if (size == 0)
+            return 0;
+        offset += size;
+    }
+    return headerSize;
+}
+
+static UString pfrAttestationInfo(const UByteArray & content, const UINT32 headerSize)
+{
+    static const char* const connections[] = { "SMBus", "PCIe", "USB", "KCS", "serial", "I3C" };
+    const ByteReader reader(content);
+    PFR_ATTESTATION_MANIFEST manifest = { };
+    UINT8 count = 0;
+    (void)reader.read(0, manifest);
+    (void)reader.read(headerSize - (UINT32)sizeof(UINT32), count);
+    const bool known =
+        manifest.Connection != 0 && manifest.Connection <= sizeof(connections) / sizeof(connections[0]);
+    return usprintf("Bus: %u\nDevice address: %Xh\nConnection: %Xh (%s)\nKey curve: P-384\n", manifest.Bus,
+                    manifest.DeviceAddress, manifest.Connection,
+                    known ? connections[manifest.Connection - 1] : "unknown")
+        + deviceCertificateInfo(content.mid(sizeof(manifest), manifest.CertificateSize))
+        + usprintf("Measurement count: %u", count);
+}
+
+// The measurements of an attestation manifest, each an item
+static void parsePfrMeasurements(TreeModel* model, const UModelIndex & index, const UINT32 count)
+{
+    static const char* const kinds[] = { "Immutable ROM",          "Mutable firmware",
+                                         "Hardware configuration", "Firmware configuration",
+                                         "Measurement manifest",   "Device mode",
+                                         "Firmware version",       "Firmware SVN" };
+    const UByteArray body = model->body(index);
+    const ByteReader reader(body);
+    const UINT32 headerSize = model->headerSize(index);
+    UINT32 offset = 0;
+    for (UINT32 i = 0; i < count; i++) {
+        PFR_MEASUREMENT measurement;
+        const UINT32 size = readPfrMeasurement(reader, offset, measurement);
+        if (size == 0)
+            break;
+        const UINT8 kind = measurement.Kind & ~PFR_MEASUREMENT_RAW_DATA;
+        const UINT32 valueSize = measurement.ValueSize;
+        UString info =
+            usprintf("Index: %Xh\nKind: %Xh (%s)\nValue size: %Xh (%u)\n", measurement.Index, measurement.Kind,
+                     measurement.Kind & PFR_MEASUREMENT_RAW_DATA ? "raw data" : "hash", valueSize, valueSize);
+        for (UINT32 j = 0; j < measurement.ValueCount; j++) {
+            const UByteArray value = body.mid(offset + sizeof(measurement) + j * valueSize, valueSize);
+            if (valueSize <= MAX_PFR_SHOWN_VALUE_SIZE)
+                info += UString("Value: ")
+                    + hexBytes(std::string(value.constData(), (size_t)value.size()))
+                    + UString("\n");
+            else
+                info += deviceCertificateInfo(value);
+        }
+        model->addItem(headerSize + offset, Types::PfrBlockEntry, Subtypes::MeasurementPfrBlockEntry,
+                       UString(kind < sizeof(kinds) / sizeof(kinds[0]) ? kinds[kind] : "Unknown measurement"),
+                       UString(), info, body.mid(offset, sizeof(measurement)),
+                       body.mid(offset + sizeof(measurement), size - sizeof(measurement)), UByteArray(), Fixed,
+                       index);
+        offset += size;
+    }
+    if (offset < (UINT32)body.size())
+        addPadding(model, headerSize + offset, body.mid(offset), index);
+}
+
 USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
                       const UModelIndex & parent)
 {
@@ -236,10 +408,14 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
             usprintf("\nSVN: %u\nRevision: %u.%u", manifest.Svn, manifest.MajorRevision, manifest.MinorRevision);
     if (volumeManifest)
         info += usprintf("\nVolume type: %Xh", manifest.VolumeType);
+    const UINT32 attestationSize =
+        subtype == Subtypes::AttestationManifestPfrBlock ? pfrAttestationHeaderSize(content) : 0;
+    if (attestationSize != 0)
+        info += UString("\n") + pfrAttestationInfo(content, attestationSize);
 
     // Add tree item
     const bool isManifest = platformManifest || volumeManifest;
-    const UINT32 headerSize = PFR_BLOCK_CONTENT_OFFSET + (isManifest ? (UINT32)sizeof(manifest) : 0);
+    const UINT32 headerSize = PFR_BLOCK_CONTENT_OFFSET + (isManifest ? (UINT32)sizeof(manifest) : attestationSize);
     const UModelIndex index =
         model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
                        block.left(headerSize), block.mid(headerSize), UByteArray(), Fixed, parent);
@@ -251,6 +427,8 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
     if (isManifest)
         parsePfrManifest(model, index);
+    else if (attestationSize != 0)
+        parsePfrMeasurements(model, index, (UINT8)content.at(attestationSize - sizeof(UINT32)));
     else if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
         (void)context.parseRawArea(index);
     return U_SUCCESS;

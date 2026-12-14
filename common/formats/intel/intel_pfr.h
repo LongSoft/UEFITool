@@ -154,6 +154,48 @@ typedef struct PFR_ATTESTATION_ADDRESS_ {
     UINT32 Address;
 } PFR_ATTESTATION_ADDRESS;
 
+// The manifest of a device the platform attests, with what the device has to answer. It goes on with data the
+// device's certificate has to hold, the number of measurements in 4 bytes, and the measurements
+#define PFR_CONNECTION_I3C 6
+
+typedef struct PFR_ATTESTATION_MANIFEST_ {
+    UINT8 DeviceUuid[16];
+    UINT32 DeviceId;
+    UINT8 DeviceModel[8];
+    UINT16 DeviceVersion;
+    UINT8 Reserved[16];
+    UINT8 Bus;
+    UINT8 DeviceAddress;
+    UINT8 Connection; // one of DMTF's bindings of MCTP, such as PFR_CONNECTION_I3C
+    UINT16 ConnectionVersion;
+    UINT8 Policy;
+    UINT8 Svn;
+    UINT8 Reserved2;
+    UINT16 Version;
+    UINT32 Curve;
+    UINT16 ManufacturerString;
+    UINT16 ManufacturerModel;
+    UINT8 Reserved3[18];
+    UINT16 KeySize; // 0 without a key, but a key of 384 bits has its place all the same
+    UINT8 Key[96];
+    UINT32 KeyExponent;
+    UINT16 Reserved4;
+    UINT16 CertificateSize;
+} PFR_ATTESTATION_MANIFEST;
+
+// The kinds of measurements are those of DMTF's SPDM, where bit 7 tells raw data from a hash
+#define PFR_MEASUREMENT_RAW_DATA 0x80
+
+typedef struct PFR_MEASUREMENT_ {
+    UINT8 ValueCount; // the device can answer with any of them
+    UINT8 Reserved[3];
+    UINT8 Index;
+    UINT8 Kind;
+    UINT16 ValueSize;
+} PFR_MEASUREMENT;
+
+#define MAX_PFR_SHOWN_VALUE_SIZE 64 // Longer values are too long for the info
+
 // What is read of a manifest and verified in an image at most. Real manifests have up to 28 definitions, and real
 // images up to 12 blocks, whose ranges don't overlap
 #define MAX_PFR_DEFINITIONS        256
