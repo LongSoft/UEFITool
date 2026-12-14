@@ -1500,6 +1500,61 @@ TEST_CASE("A reserved region is not understood")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// The descriptor region's info of an Intel image whose descriptor dword at the given offset is changed
+static std::string descriptorInfo(const size_t offset, const UINT32 value, FfsParser & parser, TreeModel & model,
+                                  const std::string & entry = std::string())
+{
+    std::string bytes = intelImage(false);
+    put(bytes, offset, value, 4);
+    bytes.replace(0xFF0, entry.size(), entry);
+    const UByteArray image = toBytes(bytes);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex descriptor = model.index(0, 0, model.index(0, 0));
+    REQUIRE(model.subtype(descriptor) == Subtypes::DescriptorRegion);
+    return str(model.info(descriptor));
+}
+
+TEST_CASE("An erased upper map holds no VSCC table")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = descriptorInfo(0xEFC, 0xFFFFFFFF, parser, model);
+    CHECK(info.find("Flash chips in VSCC table: none") != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "unknown JEDEC ID"));
+}
+
+TEST_CASE("A VSCC table that runs past the descriptor lists no chips and says so")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    // At FF0h, eight dwords long
+    const std::string info = descriptorInfo(0xEFC, 0x000008FF, parser, model);
+    CHECK(info.find("Flash chips in VSCC table: none") != std::string::npos);
+    CHECK(hasMessage(parser, "VSCC table at FF0h, 20h bytes, runs past the descriptor"));
+    CHECK_FALSE(hasMessage(parser, "unknown JEDEC ID"));
+}
+
+TEST_CASE("A VSCC table that ends with the descriptor is read")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    // At FF0h, four dwords long: two entries, the first one used
+    std::string entry(16, '\0');
+    put(entry, 0, 0x1840EF, 3);
+    const std::string info = descriptorInfo(0xEFC, 0x000004FF, parser, model, entry);
+    CHECK(info.find("Flash chips in VSCC table:\nEF4018 (") != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "runs past the descriptor"));
+}
+
+TEST_CASE("An erased FLMAP2 holds no processor straps")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    descriptorInfo(0x1C, 0xFFFFFFFF, parser, model);
+    const std::string info = str(model.info(model.index(0, 0)));
+    CHECK(info.find("\nPROC straps: none") != std::string::npos);
+}
+
 TEST_CASE("Data between volumes and odd alignment bytes are not understood")
 {
     // A file of 1Bh bytes at 48h leaves five alignment bytes before the next file at 68h

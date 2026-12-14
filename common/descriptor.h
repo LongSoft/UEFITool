@@ -35,6 +35,9 @@ typedef struct FLASH_DESCRIPTOR_HEADER_ {
 // Maximum base value in descriptor map
 #define FLASH_DESCRIPTOR_MAX_BASE 0xE0
 
+// A map dword left erased, as descriptors leave the maps of tables they don't have
+#define FLASH_DESCRIPTOR_MAP_ERASED 0xFFFFFFFF
+
 // Descriptor version was reserved in older firmware
 #define FLASH_DESCRIPTOR_VERSION_INVALID 0xFFFFFFFF
 // The only known version found in Coffee Lake

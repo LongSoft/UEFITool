@@ -865,6 +865,11 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             ((UINT32)upperMap.MipTableBase << 4) + (flmap2 & FLASH_DESCRIPTOR_CPU_STRAPS_OFFSET_MASK);
         info += usprintf("\nCPU straps: %u at %Xh", cpuStraps, cpuStrapsOffset + localOffset);
     }
+    else if (flmap2 == FLASH_DESCRIPTOR_MAP_ERASED) {
+        // Descriptors without processor straps, such as some server ones, leave FLMAP2 erased, and its count
+        // would read as 255 straps
+        info += UString("\nPROC straps: none");
+    }
     else {
         info += usprintf("\nPROC straps: %u", descriptorMap.NumberOfProcStraps);
     }
@@ -1072,13 +1077,29 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // VSCC table
-    // Its base and size come from the descriptor, so the table can run past the data
+    // The table is part of the descriptor: one that runs past it would list bytes of the next region. Descriptors
+    // without a table, such as some server ones, leave the upper map erased
+    UINT32 upperMapDword = 0;
+    if (!reader.read(FLASH_DESCRIPTOR_UPPER_MAP_BASE, upperMapDword)) {
+        return U_INVALID_FLASH_DESCRIPTOR;
+    }
     const UINT32 vsccTableOffset = (UINT32)upperMap.VsccTableBase << 4;
+    const UINT32 vsccTableBytes = (UINT32)upperMap.VsccTableSize * sizeof(UINT32);
+    UINT32 vsccEntries = 0;
+    if (upperMapDword != FLASH_DESCRIPTOR_MAP_ERASED) {
+        if (vsccTableOffset + vsccTableBytes <= FLASH_DESCRIPTOR_SIZE) {
+            vsccEntries = vsccTableBytes / sizeof(VSCC_TABLE_ENTRY);
+        }
+        else {
+            msg(usprintf("%s: VSCC table at %Xh, %Xh bytes, runs past the descriptor", __FUNCTION__,
+                         vsccTableOffset, vsccTableBytes),
+                index);
+        }
+    }
     info += UString("\nFlash chips in VSCC table:");
-    UINT8 vsscTableSize = upperMap.VsccTableSize * sizeof(UINT32) / sizeof(VSCC_TABLE_ENTRY);
     VSCC_TABLE_ENTRY entry;
     UINT8 chipsListed = 0;
-    for (UINT8 i = 0; i < vsscTableSize; i++) {
+    for (UINT32 i = 0; i < vsccEntries; i++) {
         if (!reader.read(vsccTableOffset + i * sizeof(VSCC_TABLE_ENTRY), entry))
             break;
         // ICH9 tables leave their unused slots zero
