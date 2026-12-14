@@ -116,6 +116,7 @@ HEADERS += uefitool.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/msi/msi_data.h \
  ../common/formats/phoenix/phoenix_cmdb.h \
+ ../common/formats/phoenix/phoenix_cmos_map.h \
  ../common/formats/phoenix/phoenix_evsa.h \
  ../common/formats/phoenix/phoenix_flash_map.h \
  ../common/formats/phoenix/phoenix_hash_file.h \
@@ -257,6 +258,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/msi/msi_data.cpp \
  ../common/formats/phoenix/phoenix_cmdb.cpp \
+ ../common/formats/phoenix/phoenix_cmos_map.cpp \
  ../common/formats/phoenix/phoenix_evsa.cpp \
  ../common/formats/phoenix/phoenix_flash_map.cpp \
  ../common/formats/phoenix/phoenix_hash_file.cpp \

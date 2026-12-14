@@ -200,6 +200,10 @@ enum ItemTypes {
 
     // The update in a capsule for UEFI's firmware management protocol
     FmpPayload,
+
+    // Where the settings are that Phoenix firmware keeps in the CMOS memory
+    PhoenixCmosMap,
+    PhoenixCmosVariable,
 };
 }
 

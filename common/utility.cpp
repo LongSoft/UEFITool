@@ -199,6 +199,7 @@ UString uniqueItemName(const UModelIndex & index)
         case Types::InsydeFlashDeviceMapEntry:
         case Types::AcpiTable:
         case Types::PcdToken:
+        case Types::PhoenixCmosVariable:
         case Types::File:    name = itemText.isEmpty() ? itemName : itemName + '_' + itemText; break;
         case Types::Section: {
             // Get parent file name

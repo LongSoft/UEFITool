@@ -47,6 +47,7 @@
 #include "formats/intel/intel_pfr.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
+#include "formats/phoenix/phoenix_cmos_map.h"
 #include "formats/phoenix/phoenix_evsa.h"
 #include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/phoenix/phoenix_volume.h"
@@ -3313,6 +3314,9 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             // The data the hole is kept for can be a volume or other known items
             return parseRawArea(index);
         }
+        else if (fileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(*this, index) == U_SUCCESS) {
+            return U_SUCCESS;
+        }
         // Parse HP ROM layout table, a file of its GUID without the table's signature is parsed as other raw files
         else if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayoutFile(*this, index) == U_SUCCESS) {
             return U_SUCCESS;
@@ -4739,6 +4743,9 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     }
     else if (isAmiHashFile(parentFileGuid)) {
         return parseAmiHashFile(*this, parentFileGuid, index);
+    }
+    else if (parentFileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(*this, index) == U_SUCCESS) {
+        return U_SUCCESS;
     }
 
     // Brute-force mode tries the body as an image once the normal parse is done, which it keeps

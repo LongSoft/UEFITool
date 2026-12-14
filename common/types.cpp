@@ -141,6 +141,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PhoenixVariableStore:       return UString("Phoenix variable store");
         case Types::PhoenixVariableEntry:       return UString("Phoenix variable entry");
         case Types::PhoenixBlockDirectory:      return UString("Phoenix block directory");
+        case Types::PhoenixCmosMap:             return UString("Phoenix CMOS map");
+        case Types::PhoenixCmosVariable:        return UString("Phoenix CMOS variable");
         case Types::NsdbStore:                  return UString("NSDB store");
         case Types::NsdbEntry:                  return UString("NSDB entry");
         case Types::PcdDatabase:                return UString("PCD database");

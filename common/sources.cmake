@@ -93,6 +93,7 @@ SET(COMMON_SOURCES
  formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
  formats/phoenix/phoenix_cmdb.cpp
+ formats/phoenix/phoenix_cmos_map.cpp
  formats/phoenix/phoenix_evsa.cpp
  formats/phoenix/phoenix_flash_map.cpp
  formats/phoenix/phoenix_hash_file.cpp
