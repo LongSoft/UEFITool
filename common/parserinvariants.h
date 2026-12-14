@@ -30,6 +30,8 @@
 // R3 The children of a compressed item are marked compressed, and a compressed item with an uncompressed
 //    parent carries its uncompressed data. Only items physically present in the image have a valid base.
 // R4 A byte range of the image belongs to one item only, unless one of the items contains the other.
+// R5 An item holds at most one record of each kind, as records are never changed: a fact recorded twice
+//    means two parses disagree on it. The pad file GUIDs of a volume are the one list.
 struct InvariantViolation {
     UString rule;
     UModelIndex index; // invalid for R1-roots

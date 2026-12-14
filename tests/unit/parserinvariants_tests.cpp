@@ -16,6 +16,7 @@
 
 #include "unit_tests.h"
 #include "../../common/parserinvariants.h"
+#include "../../common/records.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
 
@@ -34,6 +35,16 @@ static UModelIndex add(TreeModel & model, UINT32 offset, const UByteArray & body
                          Fixed, parent);
 }
 
+// The rules the model breaks over the test image
+static std::vector<std::string> broken(TreeModel & model)
+{
+    std::vector<std::string> found;
+    const std::vector<InvariantViolation> violations = ParserInvariants(&model).verify(image());
+    for (size_t i = 0; i < violations.size(); i++)
+        found.push_back(str(violations[i].rule));
+    return found;
+}
+
 // A root over the whole image with two children, the second one at the given offset with the given body
 static std::vector<std::string> rules(UINT32 rootOffset, const UByteArray & rootBody, UINT32 offset2,
                                       const UByteArray & body2)
@@ -42,11 +53,7 @@ static std::vector<std::string> rules(UINT32 rootOffset, const UByteArray & root
     const UModelIndex root = add(model, rootOffset, rootBody, UModelIndex());
     add(model, 0, image().left(8), root);
     add(model, offset2, body2, root);
-    std::vector<std::string> found;
-    const std::vector<InvariantViolation> violations = ParserInvariants(&model).verify(image());
-    for (size_t i = 0; i < violations.size(); i++)
-        found.push_back(str(violations[i].rule));
-    return found;
+    return broken(model);
 }
 
 static std::vector<std::string> only(const char* rule)
@@ -73,4 +80,22 @@ TEST_CASE("Each defect is reported by its own rule")
     changed[15] = 'X';
     const std::vector<std::string> found = rules(0, changed, 8, changed.mid(8));
     CHECK(found == only("R1-data"));
+}
+
+TEST_CASE("An item with two records of one item fact breaks R5")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    const UModelIndex first = add(model, 0, image().left(8), root);
+    const UModelIndex second = add(model, 8, image().mid(8), root);
+    CHECK(model.addRecord(first, RecordKinds::Volume, ba("a")));
+    CHECK(model.addRecord(first, RecordKinds::VolumeCut, ba("b")));
+    // A volume keeps one record for each pad file GUID it holds
+    CHECK(model.addRecord(first, RecordKinds::PadFileGuid, ba("c")));
+    CHECK(model.addRecord(first, RecordKinds::PadFileGuid, ba("d")));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(second, RecordKinds::Volume, ba("e")));
+    CHECK(model.addRecord(second, RecordKinds::Volume, ba("f")));
+    CHECK(broken(model) == only("R5-facts"));
 }

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "records.h"
 #include "treeitem.h"
 
 static UString hex(UINT64 v)
@@ -123,6 +124,16 @@ void ParserInvariants::checkItem(const UModelIndex & index)
                            + itemPath(found->second)
                            + UString("]"));
         }
+    }
+
+    // R5: each kind of record once
+    const std::vector<ItemRecord> records = it->records();
+    std::map<UINT16, UINT32> kindCounts;
+    for (size_t i = 0; i < records.size(); i++)
+        kindCounts[records[i].kind]++;
+    for (std::map<UINT16, UINT32>::const_iterator kind = kindCounts.begin(); kind != kindCounts.end(); ++kind) {
+        if (kind->first != RecordKinds::PadFileGuid && kind->second > 1)
+            report("R5-facts", index, usprintf("%u records of kind %u, expected 1", kind->second, kind->first));
     }
 
     if (model->rowCount(index) > 0)
