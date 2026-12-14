@@ -144,6 +144,7 @@ typedef struct PSP_FILE_ITEM_ {
 #define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
 #define PROTECTED_RANGE_VENDOR_SIGNED_HP           0x0A
 #define PROTECTED_RANGE_VENDOR_HASH_DELL           0x0B
+#define PROTECTED_RANGE_INTEL_PFR                  0x0C
 
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
@@ -258,6 +259,7 @@ private:
     std::vector<UModelIndex> hpRangeTables;
     // Vendor data to check once the image is parsed, with the kind of the check
     std::vector<std::pair<UModelIndex, UINT8>> vendorChecks;
+    std::vector<UModelIndex> pfrBlocks; // To check once the image is parsed
     UINT32 unpackedBlocks; // Of vendor data. Bounds the work on crafted images, which can hold thousands of them
     // The boot manifests of Intel's FSP, checked once the addresses are known
     std::vector<UModelIndex> fspManifests;
@@ -431,6 +433,9 @@ private:
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
+    void checkPfrBlocks(const UModelIndex & index);
+    void checkPfrSignatures(const UModelIndex & item);
+    void checkPfrRanges(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
     void checkVendorData(const UModelIndex & index);
     void checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);

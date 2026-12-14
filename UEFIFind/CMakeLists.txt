@@ -25,6 +25,7 @@ SET(PROJECT_SOURCES
  ../common/phoenixvolume.cpp
  ../common/vendordata.cpp
  ../common/fspmanifest.cpp
+ ../common/intel_pfr.cpp
  ../common/hprangetable.cpp
  ../common/parserinvariants.cpp
  ../common/resolver.cpp

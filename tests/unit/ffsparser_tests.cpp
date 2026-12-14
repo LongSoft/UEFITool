@@ -10023,6 +10023,20 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
         CHECK(countItems(model, Types::Volume) == (i == 4 ? 1 : 0));
     }
 
+    // A manifest of nothing but ranges, of which the first ones are read
+    {
+        const std::string range = std::string("\x01\x03", 2) + std::string(0xE, '\0');
+        std::string content = platform.substr(0, 0x20);
+        for (int i = 0; i < 300; i++)
+            content += range;
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + pfrBlock(1, content)));
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(str(model.info(block)).find("Range count: 256\n") != std::string::npos);
+    }
+
     // Changed content fails the check, and a first tag alone, or a block running past the data, is no block
     std::string changed = cases[0].block;
     changed[0x4F0] = 'b';
@@ -10065,6 +10079,147 @@ static UByteArray imageWithControllerFirmware(const std::string & area)
     return toBytes(area
                    + std::string((0x1000 - area.size() % 0x1000) % 0x1000, '\xFF')
                    + ffsVolume(std::vector<std::string>(), 0x1000));
+}
+
+// The public key of EDK2's test key for ECDSA P-256, and signatures of the parts of the block below made with it.
+// All numbers are big-endian
+static const char pfrTestKey[] =
+    "11A40665B6796E72B6D8098492861109DEEAD00C60F18AFF7CDECEEC07BAA5B8D517E562332D88B19AE6F309430EA9F7"
+    "3CE920BABDB13C03891E2AFF6E08FF2E";
+static const char pfrTestKeySignature[] =
+    "4E4C528B60C1B3206A255491363733BBDAFD6054DF37128801589A8CF804C177FE019570B6B82A1EFEC39DAEA2909198"
+    "69DF2125AA1949B9CA8C52AD8CE061D2";
+static const char pfrTestHeaderSignature[] =
+    "8854B90D5241F03BB26B92982BDA20439D3869C33738D89D49978BD5950D27D43D1C754EADD5A7608E96B61F3BE9023D"
+    "0391D7F078D8A07381233FAFB5DAF6E2";
+
+// Two numbers of 32 bytes, each in a field of 48
+static std::string pfrNumbers(const char* hex)
+{
+    const std::string numbers = bytesOfHex(hex);
+    return numbers.substr(0, 32) + std::string(16, '\0') + numbers.substr(32) + std::string(16, '\0');
+}
+
+// A manifest of a platform with a SHA-384 hash of the ME region, a SHA-256 hash of the volume behind it and a
+// range without a hash, in a block whose root key and signing key are the same one
+static std::string signedPfrBlock(const std::string & image)
+{
+    std::string content = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0x18, '\xFF');
+    for (UINT32 i = 1; i <= 3; i++) {
+        std::string range(0x10, '\0');
+        range[0] = 1;
+        range[1] = i == 3 ? 0x03 : 0x1D;
+        range[2] = i == 1 ? 2 : i == 2 ? 1 : 0;
+        put(range, 0x8, i * 0x1000, 4);
+        put(range, 0xC, (i + 1) * 0x1000, 4);
+        UINT8 hash[SHA384_HASH_SIZE];
+        if (i == 1)
+            sha384(image.data() + 0x1000, 0x1000, hash);
+        else
+            sha256(image.data() + 0x2000, 0x1000, hash);
+        content += range;
+        if (i != 3)
+            content +=
+                std::string(reinterpret_cast<const char*>(hash), i == 1 ? SHA384_HASH_SIZE : SHA256_HASH_SIZE);
+    }
+    std::string volumeManifest(12, '\0');
+    volumeManifest[0] = 3;
+    put(volumeManifest, 8, 0x3000, 4);
+    content += volumeManifest;
+    content.resize(0x100, '\xFF');
+
+    std::string block = pfrBlock(1, content);
+    std::string key(0x10, '\0');
+    put(key, 0x0, 0xA757A046, 4);
+    put(key, 0x4, 0xC7B88C74, 4);
+    put(key, 0x8, 0x23, 4);
+    put(key, 0xC, 2, 4);
+    key += pfrNumbers(pfrTestKey) + std::string(20, '\0');
+    std::string type(4, '\0');
+    put(type, 0, 0xDE64437D, 4);
+    block.replace(0x90, key.size(), key);
+    put(key, 0x0, 0x14711C2F, 4);
+    block.replace(0x114, key.size(), key);
+    block.replace(0x198, 0x64, type + pfrNumbers(pfrTestKeySignature));
+    put(block, 0x1FC, 0x15364367, 4);
+    block.replace(0x200, 0x64, type + pfrNumbers(pfrTestHeaderSignature));
+    return block;
+}
+
+TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ranges in them are checked")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 3));
+    std::string valid = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + ffsVolume(std::vector<std::string>(), 0x1000)
+        + std::string(0x1000, '\xFF');
+    valid.replace(0x3000, 0x500, signedPfrBlock(valid));
+    const struct {
+        size_t changed; // Offset of a changed byte, or 0
+        const char* info;
+        const char* message; // Or NULL
+        int verdicts[2];     // Of the two hashes
+    } cases[] = {
+        { 0, "Range count: 3\nSignature check: passed\nRange check: passed\n", NULL, { 1, 1 } },
+        { 0x1010,
+          "Signature check: passed\nRange check: failed\n",
+          "flash range 1000h-2000h in the Intel PFR block has an invalid hash",
+          { 2, 1 } },
+        { 0x2FFF,
+          "Signature check: passed\nRange check: failed\n",
+          "flash range 2000h-3000h in the Intel PFR block has an invalid hash",
+          { 1, 2 } },
+        { 0x3062,
+          "Signature check: failed\nRange check: passed\n",
+          "signature of the Intel PFR block header is invalid",
+          { 1, 1 } },
+        { 0x311C,
+          "Signature check: failed\nRange check: passed\n",
+          "signature of the signing key in the Intel PFR block is invalid",
+          { 1, 1 } },
+        { 0x3094,
+          "Signature check: not checked, the keys are stored in an unknown way\nRange check: passed\n",
+          NULL,
+          { 1, 1 } },
+        { 0x34FF, "Content hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
+        // Without a descriptor, the start of the flash isn't known
+        { 0x10,
+          "Signature check: passed\nRange check: not checked, no range with a hash lies in the image\n",
+          NULL,
+          { 0, 0 } },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = valid;
+        if (cases[i].changed != 0)
+            bytes[cases[i].changed] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(bytes)).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(model.base(block) == 0x3000);
+        CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
+        CHECK(hasMessage(parser, "Intel PFR block") == (cases[i].message != NULL));
+        CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, block);
+        REQUIRE(coverage.size() == (cases[i].verdicts[0] != 0 ? 2 : 0));
+        for (size_t j = 0; j < coverage.size(); j++) {
+            CHECK(coverage[j].check == CoverageChecks::PfrRanges);
+            CHECK(coverage[j].offset == 0x1000 * (j + 1));
+            CHECK(coverage[j].size == 0x1000);
+            CHECK(coverage[j].verdict == cases[i].verdicts[j]);
+        }
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK(security.find("Intel PFR block found at base 3000h\nContent: Platform firmware manifest\n")
+              != std::string::npos);
+        CHECK(security.find("Flash range: 00003000h-00004000h Protection: 03h\n") != std::string::npos);
+        CHECK((security.find("ECDSA P-256 signing key 2h:\n11A40665") != std::string::npos) == (i != 5));
+    }
 }
 
 TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next firmware or the next volume")

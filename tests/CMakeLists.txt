@@ -41,6 +41,7 @@ SET(COMMON_SOURCES
  ${COMMON}/phoenixvolume.cpp
  ${COMMON}/vendordata.cpp
  ${COMMON}/fspmanifest.cpp
+ ${COMMON}/intel_pfr.cpp
  ${COMMON}/hprangetable.cpp
  ${COMMON}/parserinvariants.cpp
  ${COMMON}/resolver.cpp

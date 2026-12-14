@@ -184,6 +184,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     hpRangeTables.clear();
     vendorChecks.clear();
+    pfrBlocks.clear();
     unpackedBlocks = 0;
     fspManifests.clear();
     controllerKeys.clear();
@@ -212,6 +213,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
         checkVendorData(root);
+        checkPfrBlocks(root);
         if (lastVtf.isValid() || cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
@@ -1787,57 +1789,6 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
         return blockMapSize >= header.HeaderLength && blockMapSize <= nextOffset ? blockMapSize : nextOffset;
     }
     return size;
-}
-
-USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent)
-{
-    const ByteReader reader(block);
-    PFR_BLOCK_HEADER blockHeader;
-    if (!reader.read(0, blockHeader) || block.size() <= PFR_BLOCK_CONTENT_OFFSET)
-        return U_INVALID_PARAMETER;
-
-    // Other types hold other firmware
-    const UByteArray content = block.mid(PFR_BLOCK_CONTENT_OFFSET);
-    PFR_MANIFEST_HEADER manifest = { };
-    (void)ByteReader(content).read(0, manifest);
-    const bool chipsetManifest = blockHeader.ContentType == PFR_CONTENT_PCH_MANIFEST;
-    const bool platformManifest = chipsetManifest && manifest.Signature == PFR_PLATFORM_MANIFEST_SIGNATURE;
-    const bool volumeManifest = chipsetManifest && manifest.Signature == PFR_VOLUME_MANIFEST_SIGNATURE;
-    UINT8 subtype = Subtypes::UnknownPfrBlock;
-    if (platformManifest)
-        subtype = Subtypes::PlatformManifestPfrBlock;
-    else if (volumeManifest)
-        subtype = Subtypes::VolumeManifestPfrBlock;
-    else if (blockHeader.ContentType == PFR_CONTENT_PCH_UPDATE_CAPSULE)
-        subtype = Subtypes::UpdateCapsulePfrBlock;
-    else if (blockHeader.ContentType == PFR_CONTENT_ATTESTATION_MANIFEST)
-        subtype = Subtypes::AttestationManifestPfrBlock;
-
-    UINT8 digest[sizeof(blockHeader.Sha384)];
-    sha384(content.constData(), content.size(), digest);
-    const bool hashValid = memcmp(digest, blockHeader.Sha384, sizeof(blockHeader.Sha384)) == 0;
-
-    // Get info
-    UString info;
-    if (subtype != Subtypes::UnknownPfrBlock)
-        info += UString("Content: ") + itemSubtypeToUString(Types::PfrBlock, subtype) + UString("\n");
-    info +=
-        usprintf("Content type: %Xh\nContent hash: %s", blockHeader.ContentType, hashValid ? "valid" : "invalid");
-    if (platformManifest || volumeManifest)
-        info +=
-            usprintf("\nSVN: %u\nRevision: %u.%u", manifest.Svn, manifest.MajorRevision, manifest.MinorRevision);
-    if (volumeManifest)
-        info += usprintf("\nVolume type: %Xh", manifest.VolumeType);
-
-    // Add tree item
-    const UModelIndex index =
-        model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
-                       block.left(PFR_BLOCK_CONTENT_OFFSET), content, UByteArray(), Fixed, parent);
-
-    // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
-    if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
-        (void)parseRawArea(index);
-    return U_SUCCESS;
 }
 
 USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize)
@@ -7028,6 +6979,7 @@ static UString coverageCheckName(const UINT8 check)
         case CoverageChecks::FspManifestSignature: return UString("Intel FSP boot manifest signature");
         case CoverageChecks::FspHash:              return UString("Intel FSP hash");
         case CoverageChecks::HpSignature:          return UString("HP signature");
+        case CoverageChecks::PfrRanges:            return UString("Intel PFR flash ranges");
     }
     return usprintf("check %u", (UINT32)check);
 }
