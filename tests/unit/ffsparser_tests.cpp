@@ -1172,6 +1172,22 @@ static std::string amdDirectory(const UINT32 cookie, const std::vector<std::stri
     return table;
 }
 
+// Puts an empty PSP directory at 21000h and a BIOS directory of the entries at 22000h into a 256 KB image at
+// FFFC0000h, with the embedded firmware structure pointing at both
+static void placeAmdDirectories(std::string & image, const std::vector<std::string> & biosEntries,
+                                const UINT32 biosDirectoryInfo = 0)
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string biosDirectory = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, biosEntries, biosDirectoryInfo);
+    image.replace(0x21000, pspDirectory.size(), pspDirectory);
+    image.replace(0x22000, biosDirectory.size(), biosDirectory);
+    const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+    put(image, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + 0x21000, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
+}
+
 // A 256 KB AMD image whose BIOS directory names one BIOS image that the PSP decompresses to the destination:
 // the zlib data of a volume with a file of the fixed attribute, behind a header of 100h bytes. The data is a
 // file of its own, or the body of an AMD zlib GUIDed section in a volume of the image. Like a real BIOS image,
@@ -1220,15 +1236,7 @@ static std::string amdImageWithCompressedBios(const UINT64 destination, const bo
     put(entry, 4, bios.size(), 4);
     put(entry, 8, imageAddress + biosOffset, 8);
     put(entry, 16, destination, 8);
-    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
-    const std::string biosDirectory =
-        amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry), biosDirectoryInfo);
-    image.replace(0x21000, pspDirectory.size(), pspDirectory);
-    image.replace(0x22000, biosDirectory.size(), biosDirectory);
-    const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
-    put(image, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
-    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + 0x21000, 4);
-    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
+    placeAmdDirectories(image, std::vector<std::string>(1, entry), biosDirectoryInfo);
     return image;
 }
 
@@ -1957,6 +1965,45 @@ TEST_CASE("An AMD image's entry table and first-level directories are recovery p
     CHECK(recoveryPathCount(model, psp, RecoveryPathReasons::AmdDirectory) == 1);
     CHECK(recoveryPathCount(model, bios, RecoveryPathReasons::AmdDirectory) == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A BIOS directory entry of type 99h is named Video BIOS only for a display controller's ROM")
+{
+    // A PCI expansion ROM with its PCI data structure at 40h, of a display controller, and one of a network
+    // controller
+    std::string video(0x200, '\0');
+    put(video, 0, PCI_EXPANSION_ROM_SIGNATURE, 2);
+    put(video, PCI_EXPANSION_ROM_PCIR_OFFSET, 0x40, 2);
+    put(video, 0x40, PCI_DATA_STRUCTURE_SIGNATURE, 4);
+    video[0x40 + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET] = PCI_BASE_CLASS_DISPLAY;
+    std::string network = video;
+    network[0x40 + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET] = 0x02;
+    const UINT8 types[] = { AMD_BIOS_TYPE_99, AMD_BIOS_TYPE_99, AMD_BIOS_HW_IPCFG };
+    const std::string files[] = { video, network, std::string(0x100, 'h') };
+    std::string image(0x40000, '\xFF');
+    std::vector<std::string> entries;
+    for (size_t i = 0; i < 3; i++) {
+        const UINT32 offset = 0x23000 + 0x1000 * (UINT32)i;
+        image.replace(offset, files[i].size(), files[i]);
+        std::string entry(24, '\0');
+        entry[0] = (char)types[i];
+        put(entry, 4, files[i].size(), 4);
+        put(entry, 8, 0xFFFC0000 + offset, 8);
+        put(entry, 16, 0xFFFFFFFFFFFFFFFFULL, 8);
+        entries.push_back(entry);
+    }
+    placeAmdDirectories(image, entries);
+    const UByteArray bytes = toBytes(image);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(bytes) == U_SUCCESS);
+    const UModelIndex bios = firstOfSubtype(model, Types::DirectoryTable, Subtypes::BIOSDirectory);
+    REQUIRE(bios.isValid());
+    REQUIRE(model.rowCount(bios) == 3);
+    CHECK(model.name(model.index(0, 0, bios)) == UString("1 - Video BIOS"));
+    CHECK(model.name(model.index(1, 0, bios)) == UString("2 - unknown"));
+    CHECK(model.name(model.index(2, 0, bios)) == UString("3 - HW IP configuration"));
+    CHECK(ParserInvariants(&model).verify(bytes).empty());
 }
 
 TEST_CASE("A raw file holding a TE image keeps its file facts beside the TE facts")

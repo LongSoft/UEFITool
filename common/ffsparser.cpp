@@ -8420,6 +8420,7 @@ UString FfsParser::biosFileName(const UINT8 type)
         case AMD_BIOS_RTM_PUBKEY:     fileName = "BIOS RTM public key"; break;
         case AMD_BIOS_RTM_PUBKEY2:    fileName = "BIOS RTM public key 2"; break;
         case AMD_BIOS_SIG:            fileName = "BIOS signature"; break;
+        case AMD_BIOS_HW_IPCFG:       fileName = "HW IP configuration"; break;
         case AMD_BIOS_APCB:           fileName = "AMD Platform Configuration Block"; break;
         case AMD_BIOS_APOB:           fileName = "AMD Platform Override Block"; break;
         case AMD_BIOS_BIN:            fileName = "BIOS binary"; break;
@@ -8657,6 +8658,25 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray & amdImage, const UINT3
     return U_SUCCESS;
 }
 
+// Whether size bytes at offset hold a PCI expansion ROM image of a display controller, such as a video BIOS
+static bool isVideoRom(const UByteArray & data, const UINT32 offset, const UINT32 size)
+{
+    const ByteReader reader(data);
+    UINT16 romSignature = 0;
+    UINT16 pcirOffset = 0;
+    UINT32 pcirSignature = 0;
+    UINT8 baseClass = 0;
+    return size >= PCI_EXPANSION_ROM_PCIR_OFFSET + sizeof(pcirOffset)
+        && reader.read(offset, romSignature)
+        && romSignature == PCI_EXPANSION_ROM_SIGNATURE
+        && reader.read((UINT64)offset + PCI_EXPANSION_ROM_PCIR_OFFSET, pcirOffset)
+        && (UINT64)pcirOffset + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET < size
+        && reader.read((UINT64)offset + pcirOffset, pcirSignature)
+        && pcirSignature == PCI_DATA_STRUCTURE_SIGNATURE
+        && reader.read((UINT64)offset + pcirOffset + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET, baseClass)
+        && baseClass == PCI_BASE_CLASS_DISPLAY;
+}
+
 USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32 offset, const UINT32 headerSize,
                                        const UINT32 numEntries, const UModelIndex & parent, const bool probe)
 {
@@ -8675,8 +8695,11 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
         if (!reader.read(entryOffset, e))
             break;
 
-        const UString fileName = biosFileName(e.Type);
+        UString fileName = biosFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(amdImage, offset, pspSlotBase, dirMode, e.Size, e.AddressMode);
+        // Type 99h has no known name, so an entry of it is named after its file when that is a video BIOS
+        if (e.Type == AMD_BIOS_TYPE_99 && fileOffset != UINT32_MAX && isVideoRom(amdImage, fileOffset, e.Size))
+            fileName = "Video BIOS";
         // Add BIOS table entry image tree item
         UModelIndex childIndex;
         if (!probe) {

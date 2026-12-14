@@ -417,6 +417,8 @@ typedef enum AMD_BIOS_TYPE_ {
     AMD_BIOS_RTM_PUBKEY = 0x05,
     AMD_BIOS_RTM_PUBKEY2 = 0x06,
     AMD_BIOS_SIG = 0x07,
+    // The PSP directory's HW IP configuration, kept in the BIOS directory by some platforms
+    AMD_BIOS_HW_IPCFG = 0x20,
     AMD_BIOS_APCB = 0x60,
     AMD_BIOS_APOB = 0x61,
     AMD_BIOS_BIN = 0x62,
@@ -436,7 +438,17 @@ typedef enum AMD_BIOS_TYPE_ {
     AMD_BIOS_DDRPHY_PCU = 0x77,
     AMD_BIOS_MP_RAS_TA = 0x7b,
     AMD_BIOS_OC_PROFILE = 0x7c,
+    // No name is known for this type; an entry holding a video BIOS is named after it
+    AMD_BIOS_TYPE_99 = 0x99,
 } AMD_BIOS_TYPE;
+
+// A PCI expansion ROM image starts with 55 AA and keeps the offset of its PCI data structure at 18h. That one
+// starts with "PCIR" and keeps the device's base class at 0Fh, 03h for a display controller
+#define PCI_EXPANSION_ROM_SIGNATURE          0xAA55
+#define PCI_EXPANSION_ROM_PCIR_OFFSET        0x18
+#define PCI_DATA_STRUCTURE_SIGNATURE         0x52494350 // "PCIR"
+#define PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET 0x0F
+#define PCI_BASE_CLASS_DISPLAY               0x03
 
 // Embedded firmware descriptor
 typedef struct AMD_EMBEDDED_FIRMWARE_ {
