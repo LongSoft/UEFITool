@@ -135,3 +135,9 @@ TEST_CASE("ECC keys as Intel stores them give the PEM texts OpenSSL writes for P
     CHECK(eccPublicKeyPem(std::string(32, '\x01'), std::string(48, '\x01'), false).isEmpty());
     CHECK(eccPublicKeyPem(std::string(48, '\x01'), std::string(48, '\x01'), true).isEmpty());
 }
+
+TEST_CASE("a big-endian number has its highest byte first")
+{
+    const UINT8 bytes[] = { 0x81, 0x02, 0x03, 0x04 };
+    CHECK(bigEndian32(bytes) == 0x81020304UL);
+}

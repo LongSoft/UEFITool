@@ -78,6 +78,14 @@ UString hexBytes(const std::string & bytes, const bool lines, const size_t lengt
     return result;
 }
 
+UINT32 bigEndian32(const UINT8* bytes)
+{
+    UINT32 value = 0;
+    for (size_t i = 0; i < sizeof(value); i++)
+        value = value << 8 | bytes[i];
+    return value;
+}
+
 // Returns unique name string based for tree item
 UString uniqueItemName(const UModelIndex & index)
 {

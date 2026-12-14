@@ -21,14 +21,10 @@
 
 #include "../../crypto/rsa.h"
 #include "../../intel_fit.h"
+#include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
-
-static UINT32 fromBigEndian(const UINT32 value)
-{
-    return (value >> 24) | ((value >> 8) & 0xFF00) | ((value << 8) & 0xFF0000) | (value << 24);
-}
 
 UINT32 controllerDirectorySize(const ByteReader & reader, const UINT32 offset)
 {
@@ -37,13 +33,13 @@ UINT32 controllerDirectorySize(const ByteReader & reader, const UINT32 offset)
     CONTROLLER_DIRECTORY_HEADER header;
     if (!reader.read(offset, header)
         || header.Signature != CONTROLLER_DIRECTORY_SIGNATURE
-        || fromBigEndian(header.Version) != CONTROLLER_DIRECTORY_VERSION)
+        || bigEndian32(header.Version) != CONTROLLER_DIRECTORY_VERSION)
         return 0;
     for (UINT32 i = 0; i < CONTROLLER_DIRECTORY_ENTRIES; i++) {
         CONTROLLER_DIRECTORY_ENTRY entry;
         if (!reader.read((UINT64)offset + sizeof(header) + i * sizeof(entry), entry)
-            || fromBigEndian(entry.Offset) < size
-            || entry.Size == 0)
+            || bigEndian32(entry.Offset) < size
+            || bigEndian32(entry.Size) == 0)
             return 0;
     }
     return size;
@@ -58,13 +54,16 @@ USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & dat
     if (!reader.read(0, header))
         return U_INVALID_PARAMETER;
 
-    const UString info =
-        usprintf("Entries: %u\nFirmware version: %X.%X\n", CONTROLLER_DIRECTORY_ENTRIES,
-                 fromBigEndian(header.FirmwareMajorVersion), fromBigEndian(header.FirmwareMinorVersion));
-    const UModelIndex index = model->addItem(
-        localOffset, Types::ControllerDirectory, Subtypes::MicrochipControllerTable, UString("NFHM directory"),
-        UString(), info, data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), Fixed, parent);
-    // The place of an entry tells what it leads to
+    ItemInfo info;
+    info.number("Entries", CONTROLLER_DIRECTORY_ENTRIES);
+    info.text(
+        "Firmware version",
+        usprintf("%X.%X", bigEndian32(header.FirmwareMajorVersion), bigEndian32(header.FirmwareMinorVersion)));
+    const UModelIndex index =
+        model->addItem(localOffset, Types::ControllerDirectory, Subtypes::MicrochipControllerTable,
+                       UString("NFHM directory"), UString(), info.toString(), data.left(sizeof(header)),
+                       data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+    // The location of an entry tells what it leads to
     static const char* const names[CONTROLLER_DIRECTORY_ENTRIES] = { "Main firmware", "Backup firmware",
                                                                      "Manifest" };
     for (UINT32 i = 0; i < CONTROLLER_DIRECTORY_ENTRIES; i++) {
@@ -72,14 +71,14 @@ USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & dat
         CONTROLLER_DIRECTORY_ENTRY entry;
         if (!reader.read(offset, entry))
             break;
-        const UINT32 size = fromBigEndian(entry.Size);
-        const UINT32 headerSize = fromBigEndian(entry.PfrHeaderSize);
-        const UString entryInfo = usprintf(
-            "Data offset: %Xh\nData size: %Xh (%u)\nPFR header offset: %Xh\nPFR header size: %Xh (%u)\n",
-            fromBigEndian(entry.Offset), size, size, fromBigEndian(entry.PfrHeaderOffset), headerSize, headerSize);
+        ItemInfo entryInfo;
+        entryInfo.hex("Data offset", bigEndian32(entry.Offset));
+        entryInfo.size("Data size", bigEndian32(entry.Size));
+        entryInfo.hex("PFR header offset", bigEndian32(entry.PfrHeaderOffset));
+        entryInfo.size("PFR header size", bigEndian32(entry.PfrHeaderSize));
         model->addItem(offset, Types::ControllerDirectoryEntry, Subtypes::MicrochipControllerTable,
-                       UString(names[i]), UString(), entryInfo, data.mid(offset, sizeof(entry)), UByteArray(),
-                       UByteArray(), Fixed, index);
+                       UString(names[i]), UString(), entryInfo.toString(), data.mid(offset, sizeof(entry)),
+                       UByteArray(), UByteArray(), Fixed, index);
     }
     return U_SUCCESS;
 }
@@ -118,13 +117,12 @@ static bool readControllerRangeList(const ByteReader & reader, const UINT32 mani
 
 UINT32 controllerManifestSize(const ByteReader & reader, const UINT32 offset)
 {
-    // The ends of the lists have 16 bits, so a manifest can't be larger than they allow
     CONTROLLER_MANIFEST_HEADER header;
-    if (!reader.read(offset, header)
-        || header.Signature != CONTROLLER_MANIFEST_SIGNATURE
-        || header.Size <= sizeof(header)
-        || header.Size > CONTROLLER_RANGE_LIST_END_OFFSET + 0xFFFFUL
-        || !reader.fits(offset, header.Size))
+    if (!reader.read(offset, header) || header.Signature != CONTROLLER_MANIFEST_SIGNATURE)
+        return 0;
+    if (header.Size <= sizeof(header) || header.Size > CONTROLLER_MANIFEST_MAX_SIZE)
+        return 0;
+    if (!reader.fits(offset, header.Size))
         return 0;
     ControllerRangeList list;
     UINT32 end = sizeof(header);
@@ -139,12 +137,13 @@ UINT32 controllerManifestSize(const ByteReader & reader, const UINT32 offset)
 // How the signature of a list is made
 static UString controllerSignatureMethod(const UINT8 method)
 {
-    const UINT8 kind = method & 0x0F;
+    const UINT8 kind = method & CONTROLLER_SIGNATURE_KIND;
     if (kind == CONTROLLER_SIGNATURE_NONE)
         return UString("none");
-    return UString(kind == CONTROLLER_SIGNATURE_RSA ? "RSA" : "unknown")
-        + UString((method & 0x70) == 0 ? ", SHA-256" : ", unknown hash")
-        + UString((method & 0x80) == 0 ? ", PKCS#1" : ", unknown padding");
+    UString text = kind == CONTROLLER_SIGNATURE_RSA ? "RSA" : "unknown";
+    text += (method & CONTROLLER_SIGNATURE_HASH) == 0 ? ", SHA-256" : ", unknown hash";
+    text += (method & CONTROLLER_SIGNATURE_PADDING) == 0 ? ", PKCS#1" : ", unknown padding";
+    return text;
 }
 
 USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -164,23 +163,26 @@ USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data
         lists.push_back(list);
     }
 
+    ItemInfo info;
+    info.hex("Revision", header.Revision);
+    info.number("Range lists", lists.size());
     const UModelIndex index = model->addItem(
         localOffset, Types::ControllerManifest, Subtypes::MicrochipControllerTable, UString("OPFN manifest"),
-        UString(), usprintf("Revision: %Xh\nRange lists: %u\n", header.Revision, (UINT32)lists.size()),
-        data.left(headerSize), data.mid(headerSize), UByteArray(), Fixed, parent);
+        UString(), info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), Fixed, parent);
     UINT32 offset = headerSize;
     for (size_t i = 0; i < lists.size(); i++) {
         const ControllerRangeList & list = lists[i];
-        UString info = usprintf("Ranges: %u\n", (UINT32)list.ranges.size());
-        for (size_t j = 0; j < list.ranges.size(); j++)
-            info +=
-                usprintf("Range %u: %08Xh-%08Xh\n", (UINT32)j + 1, list.ranges[j].first, list.ranges[j].second);
-        info += usprintf("Signature method: %02Xh (", list.header.SignatureMethod)
-            + controllerSignatureMethod(list.header.SignatureMethod)
-            + usprintf(")\nSignature location: %08Xh-%08Xh\n", list.header.SignatureStart,
-                       list.header.SignatureEnd);
+        ItemInfo listInfo;
+        listInfo.number("Ranges", list.ranges.size());
+        for (size_t j = 0; j < list.ranges.size(); j++) {
+            const std::string label = "Range " + std::to_string(j + 1);
+            listInfo.range(label.c_str(), list.ranges[j].first, list.ranges[j].second);
+        }
+        listInfo.named("Signature method", list.header.SignatureMethod,
+                       controllerSignatureMethod(list.header.SignatureMethod), 2);
+        listInfo.range("Signature location", list.header.SignatureStart, list.header.SignatureEnd);
         model->addItem(offset, Types::ControllerRangeList, Subtypes::MicrochipControllerTable,
-                       UString("Flash ranges"), UString(), info, data.mid(offset, list.headerSize),
+                       UString("Flash ranges"), UString(), listInfo.toString(), data.mid(offset, list.headerSize),
                        data.mid(offset + list.headerSize, list.size - list.headerSize), UByteArray(), Fixed,
                        index);
         offset += list.size;
@@ -203,7 +205,7 @@ UINT32 controllerBiosVersionSize(const ByteReader & reader, const UINT32 offset)
         || !reader.fits(offset, CONTROLLER_BIOS_VERSION_PAGE_SIZE))
         return 0;
     size_t length = 0;
-    while (length < sizeof(header.Version) && header.Version[length] > ' ' && header.Version[length] < 0x7F)
+    while (length < sizeof(header.Version) && header.Version[length] > ' ' && header.Version[length] <= '~')
         length++;
     if (length == 0 || length == sizeof(header.Version) || header.Version[length] != 0)
         return 0;
@@ -224,17 +226,17 @@ USTATUS parseControllerBiosVersion(ParserContext & context, const UByteArray & d
         return U_INVALID_PARAMETER;
 
     const UString version(header.Version);
-    UString info = UString("BIOS version: ") + version + UString("\n");
+    ItemInfo info;
+    info.text("BIOS version", version);
     const char* rollback = header.Version + CONTROLLER_ROLLBACK_VERSION_DOT;
-    if (version.length() == sizeof(header.Version) - 1
-        && rollback[0] == '.'
-        && isDigit(rollback[1])
-        && isDigit(rollback[2]))
-        info += usprintf("Rollback version: %u\n", (rollback[1] - '0') * 10 + (rollback[2] - '0'));
-    const char* time = header.BuildTime;
-    info += usprintf("Build time: %c%c:%c%c:%c%c\n", time[0], time[1], time[2], time[3], time[4], time[5]);
+    const bool hasRollback = version.length() == sizeof(header.Version) - 1 && rollback[0] == '.';
+    if (hasRollback && isDigit(rollback[1]) && isDigit(rollback[2]))
+        info.number("Rollback version", (UINT32)std::stoul(std::string(rollback + 1, 2)));
+    const std::string time(header.BuildTime);
+    const std::string shownTime = time.substr(0, 2) + ":" + time.substr(2, 2) + ":" + time.substr(4, 2);
+    info.text("Build time", UString(shownTime.c_str()));
     context.model->addItem(localOffset, Types::ControllerBiosVersion, Subtypes::MicrochipControllerTable,
-                           UString("SGVI BIOS version"), version, info, data.left(sizeof(header)),
+                           UString("SGVI BIOS version"), version, info.toString(), data.left(sizeof(header)),
                            data.mid(sizeof(header)), UByteArray(), Fixed, parent);
     return U_SUCCESS;
 }
@@ -247,11 +249,12 @@ static std::string rsaModulus(const UByteArray & key)
     const std::string bytes(key.constData(), key.size());
     const size_t startSize = sizeof(start) - 1;
     const size_t endSize = sizeof(end) - 1;
-    if (bytes.size() != startSize + 0x100 + endSize
+    const size_t modulusSize = 0x100;
+    if (bytes.size() != startSize + modulusSize + endSize
         || bytes.compare(0, startSize, start, startSize) != 0
-        || bytes.compare(startSize + 0x100, endSize, end, endSize) != 0)
+        || bytes.compare(startSize + modulusSize, endSize, end, endSize) != 0)
         return std::string();
-    return bytes.substr(startSize, 0x100);
+    return bytes.substr(startSize, modulusSize);
 }
 
 // Where the flash starts in the opened image, which the ranges count from
@@ -298,64 +301,66 @@ static bool findInImage(const ParserContext & context, const ControllerFlash & f
     return true;
 }
 
-// The signature covers the bytes of all ranges in the order of the list
-static UString verifyControllerRanges(ParserContext & context, const UModelIndex & item,
-                                      const ControllerRangeList & list, const ControllerFlash & flash,
-                                      UINT64 & sizeLeft)
+// The signature covers the bytes of all ranges in the order of the list. Returns why it can't be verified, or
+// NULL with the result in valid
+static const char* verifyControllerRanges(ParserContext & context, const UModelIndex & item,
+                                          const ControllerRangeList & list, const ControllerFlash & flash,
+                                          UINT64 & sizeLeft, bool & valid)
 {
     const UByteArray key = context.model->body(item);
     if (key.isEmpty())
-        return UString("not verified, the list has no key");
+        return "the list has no key";
     const std::string modulus = rsaModulus(key);
     if (modulus.empty())
-        return UString("not verified, the key can't be read");
+        return "the key can't be read";
     context.securityInfo += UString("RSA public key:") + hexBytes(modulus, true) + UString("\n");
 
     UINT64 total = 0;
     for (size_t i = 0; i < list.ranges.size(); i++) {
         if (list.ranges[i].first > list.ranges[i].second)
-            return UString("not verified, a range is empty");
+            return "a range is empty";
         total += (UINT64)list.ranges[i].second - list.ranges[i].first + 1;
     }
     if (flash.unknown != NULL)
-        return UString("not verified, ") + UString(flash.unknown);
+        return flash.unknown;
     if (total > sizeLeft)
-        return UString("not verified, there is too much to hash");
-    std::vector<std::pair<UINT32, UINT32>> places;
+        return "there is too much to hash";
+
+    std::vector<std::pair<UINT32, UINT32>> places; // The offset and the size of each range in the image
     for (size_t i = 0; i < list.ranges.size(); i++) {
         std::pair<UINT32, UINT32> place;
         if (!findInImage(context, flash, list.ranges[i].first, list.ranges[i].second, place.first, place.second))
-            return UString("not verified, the image doesn't hold a range");
+            return "the image doesn't hold a range";
         places.push_back(place);
     }
     UINT32 signatureOffset = 0;
     UINT32 signatureSize = 0;
     if (!findInImage(context, flash, list.header.SignatureStart, list.header.SignatureEnd, signatureOffset,
                      signatureSize))
-        return UString("not verified, the image doesn't hold it");
+        return "the image doesn't hold it";
     if (signatureSize != modulus.size())
-        return UString("not verified, its size doesn't fit the key");
+        return "its size doesn't fit the key";
 
     sizeLeft -= total;
     UByteArray data;
     for (size_t i = 0; i < places.size(); i++)
         data += context.openedImage.mid(places[i].first, places[i].second);
     const std::string signature(context.openedImage.constData() + signatureOffset, signatureSize);
-    const bool valid = rsa_check_signature(reinterpret_cast<const UINT8*>(modulus.data()), (UINT32)modulus.size(),
-                                           65537, reinterpret_cast<const UINT8*>(signature.data()), signatureSize,
-                                           TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256,
-                                           reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size())
-        == RSA_SIGNATURE_VALID;
-    const UINT32 group = ++context.integrityGroups;
+    const auto result = rsa_check_signature(
+        reinterpret_cast<const UINT8*>(modulus.data()), (UINT32)modulus.size(), CONTROLLER_RSA_EXPONENT,
+        reinterpret_cast<const UINT8*>(signature.data()), signatureSize, TCG_SIGNATURE_SCHEME_ID_RSASSA,
+        TCG_HASH_ALGORITHM_ID_SHA256, reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
+    valid = result == RSA_SIGNATURE_VALID;
+    const UINT8 integrity = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    context.integrityGroups++;
     for (size_t i = 0; i < places.size(); i++)
-        context.addIntegrity(item, IntegrityMechanisms::ControllerRanges, TCG_HASH_ALGORITHM_ID_SHA256,
-                             valid ? IntegrityResults::Valid : IntegrityResults::Invalid, group, places[i].first,
-                             places[i].second);
+        context.addIntegrity(item, IntegrityMechanisms::ControllerRanges, TCG_HASH_ALGORITHM_ID_SHA256, integrity,
+                             context.integrityGroups, places[i].first, places[i].second);
     context.securityInfo += UString("RSA signature:") + hexBytes(signature, true) + UString("\n");
     if (!valid)
         context.msgError(MicrochipMessages::RangeSignatureInvalid,
                          UString("The signature of the flash ranges in the OPFN manifest is invalid"), item);
-    return UString(valid ? "valid" : "invalid");
+    return NULL;
 }
 
 void verifyControllerManifests(ParserContext & context, const UModelIndex &)
@@ -378,20 +383,29 @@ void verifyControllerManifests(ParserContext & context, const UModelIndex &)
         context.securityInfo += usprintf("OPFN manifest found at base %Xh\n", model->base(manifest));
         for (size_t j = 0; j < lists.size(); j++) {
             const UModelIndex item = model->index((int)j, 0, manifest);
+            ItemInfo ranges;
             for (size_t k = 0; k < lists[j].ranges.size(); k++)
-                context.securityInfo +=
-                    usprintf("Flash range: %08Xh-%08Xh\n", lists[j].ranges[k].first, lists[j].ranges[k].second);
-            const UString result = UString("Signature: ")
-                + verifyControllerRanges(context, item, lists[j], flash, sizeLeft)
-                + UString("\n");
-            const bool readable = !rsaModulus(model->body(item)).empty();
-            model->addInfo(item,
-                           UString("Key: ")
-                               + UString(readable                        ? "RSA, 2048 bits\n"
-                                             : model->hasEmptyBody(item) ? "none\n"
-                                                                         : "unknown\n")
-                               + result);
-            context.securityInfo += result;
+                ranges.range("Flash range", lists[j].ranges[k].first, lists[j].ranges[k].second);
+            context.securityInfo += ranges.toString();
+
+            bool valid = false;
+            const char* reason = verifyControllerRanges(context, item, lists[j], flash, sizeLeft, valid);
+            ItemInfo signature;
+            if (reason != NULL)
+                signature.notVerified("Signature", reason);
+            else
+                signature.result("Signature", valid);
+            context.securityInfo += signature.toString();
+
+            ItemInfo info;
+            if (!rsaModulus(model->body(item)).empty())
+                info.text("Key", UString("RSA, 2048 bits"));
+            else if (model->hasEmptyBody(item))
+                info.text("Key", UString("none"));
+            else
+                info.text("Key", UString("unknown"));
+            info.add(signature);
+            model->addInfo(item, info.toString());
         }
         context.securityInfo += UString("\n");
     }

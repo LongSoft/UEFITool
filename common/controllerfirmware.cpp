@@ -1565,11 +1565,6 @@ static UINT64 huaweiFirmwareSize(const ByteReader & reader, const UINT32 offset)
     return (UINT64)offsetof(HUAWEI_FIRMWARE_HEADER, FirmwareCheck) + header.Size;
 }
 
-static UINT32 bigEndian32(const UINT8* bytes)
-{
-    return ((UINT32)bytes[0] << 24) | ((UINT32)bytes[1] << 16) | ((UINT32)bytes[2] << 8) | bytes[3];
-}
-
 static void describeHuaweiFirmware(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
 {
     HUAWEI_FIRMWARE_HEADER header;

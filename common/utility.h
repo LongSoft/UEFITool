@@ -36,6 +36,9 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length);
 // byte fields by value, so pass the field once. A hash can state more bytes than it has.
 UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX);
 
+// A big-endian number of 4 bytes
+UINT32 bigEndian32(const UINT8* bytes);
+
 // Returns unique name for tree item
 UString uniqueItemName(const UModelIndex & index);
 

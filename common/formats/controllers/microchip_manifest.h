@@ -32,23 +32,24 @@ enum MicrochipMessage {
 #pragma pack(push, 1)
 
 // The directory leads to the copies of the controller's firmware and to its manifest. A copy of the directory can
-// stand in front of the manifest, with the same offsets. All numbers are big-endian
+// stand in front of the manifest, with the same offsets. All numbers are big-endian ones
+// of 4 bytes
 #define CONTROLLER_DIRECTORY_SIGNATURE 0x4D48464EUL // NFHM
 #define CONTROLLER_DIRECTORY_VERSION   1
 #define CONTROLLER_DIRECTORY_ENTRIES   3
 
 typedef struct CONTROLLER_DIRECTORY_HEADER_ {
     UINT32 Signature;
-    UINT32 Version;
-    UINT32 FirmwareMajorVersion; // The firmware shows both parts of its version as hexadecimal numbers
-    UINT32 FirmwareMinorVersion;
+    UINT8 Version[4];
+    UINT8 FirmwareMajorVersion[4]; // The firmware shows both parts of its version as hexadecimal numbers
+    UINT8 FirmwareMinorVersion[4];
 } CONTROLLER_DIRECTORY_HEADER;
 
 typedef struct CONTROLLER_DIRECTORY_ENTRY_ {
-    UINT32 Offset; // From the start of the first directory
-    UINT32 Size;
-    UINT32 PfrHeaderOffset; // Of the Intel PFR block the data lies in, or 0
-    UINT32 PfrHeaderSize;
+    UINT8 Offset[4]; // From the start of the first directory
+    UINT8 Size[4];
+    UINT8 PfrHeaderOffset[4]; // Of the Intel PFR block the data lies in, or 0
+    UINT8 PfrHeaderSize[4];
 } CONTROLLER_DIRECTORY_ENTRY;
 
 // The manifest has lists of flash ranges for the controller to verify. All numbers are little-endian
@@ -66,10 +67,13 @@ typedef struct CONTROLLER_MANIFEST_HEADER_ {
 #define CONTROLLER_RANGE_LIST_MARKER     0xF701
 #define CONTROLLER_RANGE_LIST_END_OFFSET 0x22 // Where the ends of all lists count from in the manifest
 
+// The ends of the lists have 16 bits, so a manifest can't be larger than they allow
+#define CONTROLLER_MANIFEST_MAX_SIZE (CONTROLLER_RANGE_LIST_END_OFFSET + 0xFFFFUL)
+
 typedef struct CONTROLLER_RANGE_LIST_HEADER_ {
     UINT16 Marker;
     UINT16 End;
-    UINT8 SignatureMethod; // Bits 0 to 3 are the kind, 4 to 6 the hash, and 7 the padding
+    UINT8 SignatureMethod; // CONTROLLER_SIGNATURE_...
     UINT8 Unknown1[2];
     UINT8 RangeCount;
     UINT32 Unknown2;
@@ -77,9 +81,17 @@ typedef struct CONTROLLER_RANGE_LIST_HEADER_ {
     UINT32 SignatureEnd;
 } CONTROLLER_RANGE_LIST_HEADER;
 
-// The controller takes SHA-256 and PKCS#1 for every other hash and padding
+// The bits of a signature method. The hash and the padding are 0 for SHA-256 and PKCS#1, which the controller
+// takes for every other value too
+#define CONTROLLER_SIGNATURE_KIND    0x0F
+#define CONTROLLER_SIGNATURE_HASH    0x70
+#define CONTROLLER_SIGNATURE_PADDING 0x80
+
+// The kinds
 #define CONTROLLER_SIGNATURE_NONE 0
 #define CONTROLLER_SIGNATURE_RSA  2
+
+#define CONTROLLER_RSA_EXPONENT 0x10001
 
 // A page with the version of the BIOS, for the controller to compare with the one it keeps. Zeros fill the rest of
 // the page
