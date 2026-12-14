@@ -29,6 +29,7 @@ HEADERS += uefitool.h \
  ../common/basetypes.h \
  ../common/bounds_safety.h \
  ../common/bytereader.h \
+ ../common/littleendian.h \
  ../common/descriptor.h \
  ../common/gbe.h \
  ../common/acpi.h \

@@ -44,7 +44,7 @@ public:
         static_assert(std::is_trivially_copyable<T>::value, "only plain values can be copied from the data");
         if (!fits(offset, sizeof(T)))
             return false;
-        memcpy(&value, data.constData() + (size_t)offset, sizeof(T));
+        copy(data.constData() + (size_t)offset, value, IsWideInteger<T>());
         return true;
     }
 
@@ -57,11 +57,42 @@ public:
             return false;
         values.resize((size_t)count);
         if (count > 0)
-            memcpy(&values[0], data.constData() + (size_t)offset, (size_t)count * sizeof(T));
+            copyArray(data.constData() + (size_t)offset, &values[0], (size_t)count, IsWideInteger<T>());
         return true;
     }
 
 private:
+    // An integer of two bytes or more is little-endian in an image, and the host gets its value, also for each
+    // integer of an array. A structure is made of such integers, which the LE_ types of its fields say, so its
+    // bytes are copied as they are, like single bytes.
+    template <typename T>
+    struct IsWideInteger
+        : std::integral_constant<bool, (std::is_integral<T>::value || std::is_enum<T>::value) && sizeof(T) != 1> {
+    };
+    template <typename T> static void copy(const char* bytes, T & value, const std::true_type &)
+    {
+        value = littleEndianValue<T>(reinterpret_cast<const UINT8*>(bytes));
+    }
+    template <typename T> static void copy(const char* bytes, T & value, const std::false_type &)
+    {
+        memcpy(&value, bytes, sizeof(T));
+    }
+    template <typename T, size_t N> static void copy(const char* bytes, T (&values)[N], const std::false_type &)
+    {
+        copyArray(bytes, values, N, IsWideInteger<T>());
+    }
+    template <typename T>
+    static void copyArray(const char* bytes, T* values, const size_t count, const std::true_type &)
+    {
+        for (size_t i = 0; i < count; i++)
+            values[i] = littleEndianValue<T>(reinterpret_cast<const UINT8*>(bytes + i * sizeof(T)));
+    }
+    template <typename T>
+    static void copyArray(const char* bytes, T* values, const size_t count, const std::false_type &)
+    {
+        memcpy(values, bytes, count * sizeof(T));
+    }
+
     const UByteArray & data;
 };
 

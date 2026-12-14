@@ -18,6 +18,11 @@
 #include <string>
 #include <vector>
 
+#ifdef U_LITTLE_ENDIAN_IS_CLASS
+// usprintf is a template then, which calls the function defined here
+#define usprintf usprintfOfValues
+#endif
+
 #if defined(QT_CORE_LIB)
 UString usprintf(const char* fmt, ...)
 {

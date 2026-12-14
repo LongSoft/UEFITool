@@ -83,6 +83,9 @@ typedef uint16_t CHAR16;
 typedef size_t UINTN;
 typedef ptrdiff_t INTN;
 
+// The integers of structures read from images
+#include "littleendian.h"
+
 #define CONST  const
 #define VOID   void
 #define STATIC static
