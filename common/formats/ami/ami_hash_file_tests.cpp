@@ -20,6 +20,7 @@
 #include "../../crypto/sha2.h"
 #include "../../ffs.h"
 #include "../../ffsparser.h"
+#include "../../messagenumbers.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
@@ -221,6 +222,23 @@ TEST_CASE("Two AMI v3 hash files are checked apart")
     }
     CHECK_FALSE(hasMessage(parser, "AMI v3 protected ranges hash mismatch"));
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A wrong hash of version 3 is a message about its hash file")
+{
+    std::string hashFile = std::string(SHA256_HASH_SIZE, '\x5A') + std::string(32, '\0') + std::string(16, '\xFF');
+    put(hashFile, 32, topAddress(0x10000, 0x60), 4);
+    put(hashFile, 44, 0x10, 4);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    files.push_back(amiHashFile(hashFile, false));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(topVolume(files))) == U_SUCCESS);
+    const int position = messagePosition(parser, ProtectedRangeMessages::AmiV3HashInvalid);
+    REQUIRE(position >= 0);
+    const UModelIndex hashFileItem = model.index(1, 0, firstItem(model, Types::Volume));
+    CHECK((parser.getMessages()[(size_t)position].index == model.index(0, 0, hashFileItem)));
 }
 
 TEST_CASE(

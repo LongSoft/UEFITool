@@ -242,7 +242,8 @@ static void verifyV3(ParserContext & context, const UModelIndex & root, std::vec
     }
     if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::AmiV3HashInvalid,
-                         UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"));
+                         UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"),
+                         ranges[0].Source);
 
     context.integrityGroups++;
     for (size_t i = 0; i < inImage.size(); i++)
