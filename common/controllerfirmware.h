@@ -495,6 +495,40 @@ typedef struct ASUS_CONTROLLER_TRAILER_ {
     UINT8 SignatureBytes[0x100];
 } ASUS_CONTROLLER_TRAILER;
 
+// Huawei laptops have a table and one or two copies of the firmware behind it, each with a header
+#define HUAWEI_AREA_SIGNATURE    0x726100E1UL                       // The first bytes of the one below
+#define HUAWEI_AREA_SIGNATURE2   "\xE1\x00\x61\x72\x65\x61\x20\x01" // area
+#define HUAWEI_AREA_SIZE         0x1000
+#define HUAWEI_IMAGE_SIGNATURE   0x6D6900E1UL
+#define HUAWEI_IMAGE_SIGNATURE2  "\xE1\x00\x69\x6D\x61\x67\x65\x01" // image
+#define HUAWEI_SIGNATURE_SIZE    8
+#define HUAWEI_FIRMWARE_MIN_SIZE 0x10000
+#define HUAWEI_FIRMWARE_MAX_SIZE 0x100000
+
+typedef struct HUAWEI_AREA_TABLE_ {
+    char Signature[HUAWEI_SIGNATURE_SIZE];
+    UINT8 Reserved[0x20];
+    UINT32 Unknown[2];
+    UINT32 CopyDistance; // Between the starts of the two copies
+    UINT32 Unknown2[4];
+    UINT8 Hash[SHA256_HASH_SIZE]; // Covers the table up to here
+} HUAWEI_AREA_TABLE;
+
+// Both checks are RSASSA-PSS signatures when the header has an exponent for them, and SHA256 hashes otherwise. The
+// second one covers what is between its key and the end of the header, so also the key of the first one
+typedef struct HUAWEI_FIRMWARE_HEADER_ {
+    char Signature[HUAWEI_SIGNATURE_SIZE];
+    UINT8 Reserved[0x20];
+    UINT32 Size;                // Of everything behind this field
+    UINT8 FirmwareCheck[0x200]; // Covers everything behind this field
+    UINT8 HeaderCheck[0x280];
+    UINT8 HeaderKey[0x180];
+    UINT8 HeaderExponent[4]; // Both keys and exponents are big-endian
+    UINT8 Unknown[0x88];
+    UINT8 FirmwareKey[0x180];
+    UINT8 FirmwareExponent[4];
+} HUAWEI_FIRMWARE_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -560,7 +594,9 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case NUVOTON_SIGNATURE:
         case ASUS_CONTROLLER_SIGNED:
         case ASUS_CONTROLLER_CHECKSUM:
-        case ASUS_CONTROLLER_HASHED:         return true;
+        case ASUS_CONTROLLER_HASHED:
+        case HUAWEI_AREA_SIGNATURE:
+        case HUAWEI_IMAGE_SIGNATURE:         return true;
         default:
             return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2
                 || (value & 0x00FFFFFF) == CYPRESS_ROW_START;

@@ -15,6 +15,7 @@
 #include "controllerfirmware.h"
 
 #include <algorithm>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -1419,6 +1420,17 @@ static UINT32 asusControllerTailSize(const UINT32 signature)
                                                 : SHA256_HASH_SIZE;
 }
 
+// Checks an RSASSA-PSS signature with a SHA256 hash, everything big-endian
+static bool pssSignatureValid(const std::string & modulus, const UINT32 exponent, const std::string & signature,
+                              const UByteArray & data)
+{
+    return rsa_check_signature(reinterpret_cast<const UINT8*>(modulus.data()), (UINT32)modulus.size(), exponent,
+                               reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(),
+                               TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA256,
+                               reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size())
+        == RSA_SIGNATURE_VALID;
+}
+
 static UINT64 asusControllerSize(const ByteReader & reader, const UINT32 offset)
 {
     ASUS_CONTROLLER_HEADER header;
@@ -1487,22 +1499,108 @@ static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMW
     (void)reader.read(dataEnd, trailer);
     const UINT32 exponent =
         ((UINT32)trailer.Exponent[0] << 16) | ((UINT32)trailer.Exponent[1] << 8) | trailer.Exponent[2];
-    const bool valid =
-        rsa_check_signature(trailer.Modulus, sizeof(trailer.Modulus), exponent, trailer.SignatureBytes,
-                            sizeof(trailer.SignatureBytes), TCG_SIGNATURE_SCHEME_ID_RSAPSS,
-                            TCG_HASH_ALGORITHM_ID_SHA256, reinterpret_cast<const UINT8*>(signedData.constData()),
-                            (UINT32)signedData.size())
-        == RSA_SIGNATURE_VALID;
+    const std::string modulus(reinterpret_cast<const char*>(trailer.Modulus), sizeof(trailer.Modulus));
+    const std::string signature(reinterpret_cast<const char*>(trailer.SignatureBytes),
+                                sizeof(trailer.SignatureBytes));
+    const bool valid = pssSignatureValid(modulus, exponent, signature, signedData);
     item.keys = UString("RSA public key:")
-        + hexBytes(std::string(reinterpret_cast<const char*>(trailer.Modulus), sizeof(trailer.Modulus)), false)
+        + hexBytes(modulus)
         + UString("\nRSA signature:")
-        + hexBytes(std::string(reinterpret_cast<const char*>(trailer.SignatureBytes),
-                               sizeof(trailer.SignatureBytes)),
-                   false)
+        + hexBytes(signature)
         + UString("\n");
     item.checks += usprintf("Signature check: %s\n", valid ? "passed" : "failed");
     if (!valid)
         item.errors.push_back(UString("signature is invalid"));
+}
+
+static UINT64 huaweiAreaSize(const ByteReader & reader, const UINT32 offset)
+{
+    HUAWEI_AREA_TABLE table;
+    return reader.read(offset, table)
+            && memcmp(table.Signature, HUAWEI_AREA_SIGNATURE2, sizeof(table.Signature)) == 0
+        ? HUAWEI_AREA_SIZE
+        : 0;
+}
+
+static void describeHuaweiArea(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    HUAWEI_AREA_TABLE table;
+    (void)ByteReader(firmware).read(0, table);
+    const std::string hash(reinterpret_cast<const char*>(table.Hash), sizeof(table.Hash));
+    const bool valid =
+        hash == sha2Hash(byteString(firmware.left(offsetof(HUAWEI_AREA_TABLE, Hash))), SHA256_HASH_SIZE);
+    item.subtype = Subtypes::HuaweiControllerFirmware;
+    item.name = UString("Huawei controller area table");
+    item.headerSize = sizeof(table);
+    item.info =
+        usprintf("Distance between copies: %Xh\nHash: %s\n", table.CopyDistance, valid ? "valid" : "invalid");
+    if (!valid)
+        item.errors.push_back(UString("hash is invalid"));
+}
+
+static UINT64 huaweiFirmwareSize(const ByteReader & reader, const UINT32 offset)
+{
+    HUAWEI_FIRMWARE_HEADER header;
+    if (!reader.read(offset, header)
+        || memcmp(header.Signature, HUAWEI_IMAGE_SIGNATURE2, sizeof(header.Signature)) != 0
+        || header.Size < HUAWEI_FIRMWARE_MIN_SIZE
+        || header.Size > HUAWEI_FIRMWARE_MAX_SIZE)
+        return 0;
+    return (UINT64)offsetof(HUAWEI_FIRMWARE_HEADER, FirmwareCheck) + header.Size;
+}
+
+static UINT32 bigEndian32(const UINT8* bytes)
+{
+    return ((UINT32)bytes[0] << 24) | ((UINT32)bytes[1] << 16) | ((UINT32)bytes[2] << 8) | bytes[3];
+}
+
+static void describeHuaweiFirmware(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    HUAWEI_FIRMWARE_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    item.subtype = Subtypes::HuaweiControllerFirmware;
+    item.name = UString("Huawei controller firmware");
+    item.headerSize = sizeof(header);
+    const UINT32 codeSize = (UINT32)firmware.size() - (UINT32)sizeof(header);
+    describeControllerCode(firmware.mid(sizeof(header)), item);
+    item.info += usprintf("Firmware size: %Xh (%u)\n", codeSize, codeSize);
+
+    const UINT32 headerOffset = offsetof(HUAWEI_FIRMWARE_HEADER, Unknown);
+    const struct {
+        const char* name;
+        const char* keyName;
+        const UINT8* check;
+        const UINT8* key;
+        UINT32 exponent;
+        UByteArray data;
+    } checks[] = {
+        { "Firmware", "firmware", header.FirmwareCheck, header.FirmwareKey, bigEndian32(header.FirmwareExponent),
+          firmware.mid(offsetof(HUAWEI_FIRMWARE_HEADER, HeaderCheck)) },
+        { "Header", "header", header.HeaderCheck, header.HeaderKey, bigEndian32(header.HeaderExponent),
+          firmware.mid(headerOffset, sizeof(header) - headerOffset) },
+    };
+    for (size_t i = 0; i < 2; i++) {
+        bool valid = false;
+        const bool hasKey = checks[i].exponent != 0;
+        const std::string check(reinterpret_cast<const char*>(checks[i].check),
+                                hasKey ? sizeof(header.FirmwareKey) : SHA256_HASH_SIZE);
+        if (hasKey) {
+            const std::string key(reinterpret_cast<const char*>(checks[i].key), sizeof(header.FirmwareKey));
+            valid = pssSignatureValid(key, checks[i].exponent, check, checks[i].data);
+            item.keys += usprintf("RSA public key of the %s:", checks[i].keyName)
+                + hexBytes(key)
+                + usprintf("\nRSA signature of the %s:", checks[i].keyName)
+                + hexBytes(check)
+                + UString("\n");
+            item.checks += usprintf("%s signature check: %s\n", checks[i].name, valid ? "passed" : "failed");
+        }
+        else {
+            valid = check == sha2Hash(byteString(checks[i].data), SHA256_HASH_SIZE);
+            item.checks += usprintf("%s hash: %s\n", checks[i].name, valid ? "valid" : "invalid");
+        }
+        if (!valid)
+            item.errors.push_back(UString(hasKey ? "signature is invalid" : "hash is invalid"));
+    }
 }
 
 // A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
@@ -1550,6 +1648,8 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { ASUS_CONTROLLER_SIGNED,         0xFFFFFFFF, 0,                  asusControllerSize, describeAsusController },
     { ASUS_CONTROLLER_CHECKSUM,       0xFFFFFFFF, 0,                  asusControllerSize, describeAsusController },
     { ASUS_CONTROLLER_HASHED,         0xFFFFFFFF, 0,                  asusControllerSize, describeAsusController },
+    { HUAWEI_AREA_SIGNATURE,          0xFFFFFFFF, 0,                  huaweiAreaSize,     describeHuaweiArea },
+    { HUAWEI_IMAGE_SIGNATURE,         0xFFFFFFFF, 0,                  huaweiFirmwareSize, describeHuaweiFirmware },
 };
 // clang-format on
 

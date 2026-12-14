@@ -310,6 +310,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Nuvoton");
             else if (subtype == Subtypes::AsusControllerFirmware)
                 return UString("ASUS");
+            else if (subtype == Subtypes::HuaweiControllerFirmware)
+                return UString("Huawei");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

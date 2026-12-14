@@ -331,6 +331,7 @@ enum ControllerFirmwareSubtypes {
     AmdControllerFirmware,
     NuvotonControllerFirmware,
     AsusControllerFirmware,
+    HuaweiControllerFirmware,
 };
 
 enum StartupApDataEntrySubtypes {
