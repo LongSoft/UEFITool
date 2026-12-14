@@ -1323,7 +1323,7 @@ USTATUS FfsParser::parseOsseRegion(const UByteArray & osse, const UINT32 localOf
 }
 
 // The properties that fill an $IMD record from offset to end: a key and a value, each a length byte and that many
-// bytes. Nothing tells the values' types, so they are shown as bytes
+// bytes, as a line each. Nothing tells the values' types, so they are shown as bytes
 static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 end, UString & text)
 {
     const ByteReader reader(imd);
@@ -1335,7 +1335,7 @@ static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 en
             || !reader.read(offset + 1 + keyLength, valueLength)
             || (UINT64)offset + 2 + keyLength + valueLength > end)
             return false;
-        text += UString(", ") + paddedString(imd.constData() + offset + 1, keyLength) + UString(":");
+        text += UString("\n") + paddedString(imd.constData() + offset + 1, keyLength) + UString(":");
         for (UINT32 i = 0; i < valueLength; i++)
             text += usprintf(" %02X", (UINT8)imd.at(offset + 2 + keyLength + i));
         offset += 2 + keyLength + valueLength;
@@ -1343,6 +1343,8 @@ static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 en
     return true;
 }
 
+// The $IMD directory is a table in the region with the records as its entries, though no record names an offset
+// or a size in the image. A record that doesn't fit ends the table, and the rest of the directory is padding
 USTATUS FfsParser::parseImdRegion(const UByteArray & imd, const UINT32 localOffset, const UModelIndex & parent,
                                   UModelIndex & index)
 {
@@ -1352,37 +1354,54 @@ USTATUS FfsParser::parseImdRegion(const UByteArray & imd, const UINT32 localOffs
     if (!reader.read(0, header))
         return U_INVALID_REGION;
 
-    // The records name no offsets or sizes, so they stay in the region's info. One that doesn't fit ends the list
-    UString records;
-    UINT32 count = 0;
-    std::vector<UString> errors;
+    // The records are found first, so the directory's info can count them
+    std::vector<UINT32> offsets;
     UINT32 offset = sizeof(IMD_HEADER);
     while (offset < header.Size) {
         IMD_RECORD record;
         if (header.Size - offset < sizeof(IMD_RECORD)
             || !reader.read(offset, record)
             || record.Length < sizeof(IMD_RECORD)
-            || record.Length > header.Size - offset) {
-            errors.push_back(
-                usprintf("%s: $IMD record at %Xh doesn't fit in the directory", __FUNCTION__, offset));
+            || record.Length > header.Size - offset)
             break;
-        }
-        records += UString("\n") + paddedString(record.Name, sizeof(record.Name));
-        records +=
-            usprintf(": type %u, version %u.%u.%u.%u, value %Xh, unknown %Xh", record.Type, record.Version[0],
-                     record.Version[1], record.Version[2], record.Version[3], record.Value, record.Unknown);
-        if (!imdProperties(imd, offset + sizeof(IMD_RECORD), offset + record.Length, records))
-            errors.push_back(usprintf("%s: properties of $IMD record at %Xh run past it", __FUNCTION__, offset));
+        offsets.push_back(offset);
         offset += record.Length;
-        count++;
     }
 
-    UString info = usprintf("Directory size: %Xh\nUnknown: %Xh\nCRC32: %08Xh, valid\nRecords: %u", header.Size,
-                            header.Unknown, header.Crc32, count);
     index = model->addItem(localOffset, Types::Region, Subtypes::ImdRegion, UString("IMD region"), UString(),
-                           info + records, UByteArray(), imd, UByteArray(), Fixed, parent);
-    for (size_t i = 0; i < errors.size(); i++)
-        msg(errors[i], index);
+                           UString(), UByteArray(), imd, UByteArray(), Fixed, parent);
+    const UByteArray directory = imd.left(header.Size);
+    const UString info = usprintf("Unknown: %Xh\nCRC32: %08Xh, valid\nRecords: %u", header.Unknown, header.Crc32,
+                                  (UINT32)offsets.size());
+    const UModelIndex directoryIndex = model->addItem(
+        0, Types::DirectoryTable, Subtypes::ImdDirectory, UString("$IMD directory"), UString(), info,
+        directory.left(sizeof(IMD_HEADER)), directory.mid(sizeof(IMD_HEADER)), UByteArray(), Fixed, index);
+    for (size_t i = 0; i < offsets.size(); i++) {
+        IMD_RECORD record;
+        (void)reader.read(offsets[i], record);
+        UString name = paddedString(record.Name, sizeof(record.Name));
+        if (name.isEmpty())
+            name = UString("$IMD record");
+        UString recordInfo =
+            usprintf("Type: %u\nVersion: %u.%u.%u.%u\nValue: %Xh\nUnknown: %Xh", record.Type, record.Version[0],
+                     record.Version[1], record.Version[2], record.Version[3], record.Value, record.Unknown);
+        const bool propertiesFit =
+            imdProperties(imd, offsets[i] + sizeof(IMD_RECORD), offsets[i] + record.Length, recordInfo);
+        const UModelIndex recordIndex =
+            model->addItem(offsets[i], Types::DirectoryTableEntry, Subtypes::ImdDirectory, name, UString(),
+                           recordInfo, directory.mid(offsets[i], sizeof(IMD_RECORD)),
+                           directory.mid(offsets[i] + sizeof(IMD_RECORD), record.Length - sizeof(IMD_RECORD)),
+                           UByteArray(), Fixed, directoryIndex);
+        if (!propertiesFit)
+            msg(usprintf("%s: properties of $IMD record at %Xh run past it", __FUNCTION__, offsets[i]),
+                recordIndex);
+    }
+    if (offset < header.Size) {
+        msg(usprintf("%s: $IMD record at %Xh doesn't fit in the directory", __FUNCTION__, offset), directoryIndex);
+        addPadding(model, offset, directory.mid(offset), directoryIndex);
+    }
+    if (header.Size < (UINT32)imd.size())
+        addPadding(model, header.Size, imd.mid(header.Size), index);
     return U_SUCCESS;
 }
 
