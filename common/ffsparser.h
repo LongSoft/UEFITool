@@ -436,6 +436,12 @@ private:
     void checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     void checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft);
     void checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft);
+    UByteArray openHpSignature(const std::string & signature, UString & keyPlace) const;
+    void checkHpSignaturePage(const UModelIndex & index, const UModelIndex & item,
+                              std::vector<std::pair<UModelIndex, UByteArray>> & volumes);
+    void checkHpBootBlock(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
+    void addHpSignedRange(const UModelIndex & index, const UModelIndex & item, const UINT32 offset,
+                          const UINT32 size, const bool valid);
     void parseInsydeDmiStore(const UByteArray & data, const UModelIndex & index);
     void parseFujitsuPacked(const UByteArray & data, const UModelIndex & index);
     void parseHpBootBlock(const UByteArray & data, const UModelIndex & index);

@@ -18,6 +18,7 @@
 #include "unit_tests.h"
 #include "../../common/basetypes.h"
 #include "../../common/crypto/rsa.h"
+#include "../../common/digest/sha2.h"
 
 // A 1024-bit key with exponent 65537, and its signatures of "UEFITool RSA test", made for these tests and checked
 // with Go's crypto/rsa. Boot Guard keys are larger, but the check works the same for any size
@@ -56,6 +57,35 @@ static rsa_signature_check checkRsa(const UByteArray & modulus, const UINT32 exp
                                exponent, reinterpret_cast<const UINT8*>(signature.constData()),
                                (UINT32)signature.size(), scheme, hashAlgorithm,
                                reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
+}
+
+TEST_CASE("The hash that an RSA signature holds can be read with the key it was made with")
+{
+    const UByteArray n = fromHex(rsaModulus);
+    const UByteArray data("UEFITool RSA test", 17);
+    UINT8 expected[SHA256_HASH_SIZE];
+    sha256(data.constData(), (size_t)data.size(), expected);
+    const struct {
+        const char* signature;
+        int changed; // Offset of a changed byte of the signature, or -1
+        rsa_signature_check result;
+    } cases[] = {
+        { rsaPkcs1Sha256, -1, RSA_SIGNATURE_VALID },
+        { rsaPkcs1Sha256, 5, RSA_SIGNATURE_INVALID },
+        { rsaPssSha256NoSalt, -1, RSA_SIGNATURE_INVALID },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        UByteArray signature = fromHex(cases[i].signature);
+        if (cases[i].changed >= 0)
+            signature[cases[i].changed] = (char)(signature.at(cases[i].changed) ^ 1);
+        UINT8 hash[SHA256_HASH_SIZE] = { };
+        CHECK(rsa_signed_sha256(reinterpret_cast<const UINT8*>(n.constData()), (UINT32)n.size(), 65537,
+                                reinterpret_cast<const UINT8*>(signature.constData()), (UINT32)signature.size(),
+                                hash)
+              == cases[i].result);
+        CHECK((memcmp(hash, expected, sizeof(hash)) == 0) == (cases[i].result == RSA_SIGNATURE_VALID));
+    }
 }
 
 TEST_CASE("RSA signatures of both Boot Guard schemes verify, and a change to the data or the signature fails them")

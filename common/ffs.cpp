@@ -249,6 +249,10 @@ extern const UByteArray HP_ROM_LAYOUT_FILE_GUID // A2C45DA7-D068-48F7-8916-8D057
 extern const UByteArray HP_BOOT_BLOCK_BIOS_FILE_GUID // 6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB
     ("\xBF\x25\x26\x6C\xEF\xFC\x5E\x4F\xA3\xA0\x7A\xB2\x00\x86\xC4\xFB", 16);
 
+// File with the RSA-2048 public key of HP's signatures
+extern const UByteArray HP_PUBLIC_KEY_FILE_GUID // D1500A61-B121-4468-819C-FA54D7513E51
+    ("\x61\x0A\x50\xD1\x21\xB1\x68\x44\x81\x9C\xFA\x54\xD7\x51\x3E\x51", 16);
+
 // Dell's volume of hash tables
 extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID // 41218296-CE80-41FC-BDF3-001CBD0395C7
     ("\x96\x82\x21\x41\x80\xCE\xFC\x41\xBD\xF3\x00\x1C\xBD\x03\x95\xC7", 16);

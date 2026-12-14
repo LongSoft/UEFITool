@@ -19,6 +19,7 @@
 #include <string>
 
 #include "bytereader.h"
+#include "crypto/rsa.h"
 #include "digest/sha2.h"
 #include "ffsparser.h"
 #include "intel_fit.h"
@@ -649,12 +650,15 @@ static void describeHpBootBlock(const UByteArray & data, VENDOR_DATA_INFO & item
     (void)ByteReader(data).read(0, header);
     item.type = Types::VendorData;
     item.subtype = Subtypes::HpVendorData;
-    item.name = UString("HP boot block backup");
+    item.name = isBlank(ByteReader(data), sizeof(header), (UINT32)(data.size() - sizeof(header)))
+        ? UString("HP boot block signature")
+        : UString("HP boot block backup");
     item.headerSize = sizeof(header);
     item.info = hasMarker(header.Marker, HP_BOOT_BLOCK_MARKER)
         ? usprintf("Marker: %s\nUnknown: %Xh\n", HP_BOOT_BLOCK_MARKER, header.Unknown)
         : usprintf("Marker: %s\n", HP_BOOT_BLOCK_MARKER2);
     item.contents = HpBootBlockContents;
+    item.check = HpBootBlockCheck;
 }
 
 static bool hasSecondHpSignature(const ByteReader & reader, const UINT64 offset)
@@ -683,6 +687,7 @@ static void describeHpSignaturePage(const UByteArray & data, VENDOR_DATA_INFO & 
     item.name = UString("HP $FVMNSIG page");
     item.info = usprintf("Signatures: %u\n",
                          hasSecondHpSignature(ByteReader(data), sizeof(HP_SIGNATURE_PAGE_HEADER)) ? 2 : 1);
+    item.check = HpSignaturePageCheck;
 }
 
 // Reads the record of a flash log at the offset. Returns false if none is there
@@ -1674,14 +1679,183 @@ void FfsParser::checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft)
     model->addInfoLine(item, UString("Capsule hash: can't be checked, the file wasn't found"));
 }
 
+// The hash that one of HP's signatures holds, or nothing if no key of the image opens it. A signature is
+// little-endian and a key big-endian, and crafted images can repeat the GUID of the key's file everywhere
+UByteArray FfsParser::openHpSignature(const std::string & signature, UString & keyPlace) const
+{
+    const std::string value(signature.rbegin(), signature.rend());
+    int file = openedImage.indexOf(HP_PUBLIC_KEY_FILE_GUID);
+    for (size_t i = 0; file >= 0 && i < MAX_HP_KEY_FILES; i++) {
+        const UByteArray key = openedImage.mid(file + sizeof(EFI_FFS_FILE_HEADER), (int)signature.size());
+        UINT8 hash[SHA256_HASH_SIZE];
+        if (rsa_signed_sha256(reinterpret_cast<const UINT8*>(key.constData()), (UINT32)key.size(),
+                              HP_SIGNATURE_EXPONENT, reinterpret_cast<const UINT8*>(value.data()),
+                              (UINT32)value.size(), hash)
+            == RSA_SIGNATURE_VALID) {
+            keyPlace = usprintf("Public key: in the file at base %Xh\n", file);
+            return UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));
+        }
+        file = openedImage.indexOf(HP_PUBLIC_KEY_FILE_GUID, file + 1);
+    }
+    return UByteArray();
+}
+
+// The volumes of the flash with their hashes, without the ones inside of volumes or unpacked data
+static void hashFlashVolumes(const TreeModel* model, const UByteArray & image, const UModelIndex & index,
+                             std::vector<std::pair<UModelIndex, UByteArray>> & volumes)
+{
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        if (!model->inImage(child))
+            continue;
+        if (model->type(child) != Types::Volume) {
+            hashFlashVolumes(model, image, child, volumes);
+            continue;
+        }
+        const UByteArray data = image.mid(model->base(child), model->fullSize(child));
+        UINT8 hash[SHA256_HASH_SIZE];
+        sha256(data.constData(), (size_t)data.size(), hash);
+        volumes.push_back(std::make_pair(child, UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash))));
+    }
+}
+
+void FfsParser::addHpSignedRange(const UModelIndex & index, const UModelIndex & item, const UINT32 offset,
+                                 const UINT32 size, const bool valid)
+{
+    PROTECTED_RANGE range = { };
+    range.Offset = offset;
+    range.Size = size;
+    range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
+    range.Type = PROTECTED_RANGE_VENDOR_SIGNED_HP;
+    range.Source = item;
+    addCoverage(item, CoverageChecks::HpSignature, range.AlgorithmId,
+                valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, ++coverageGroups, offset, size);
+    markProtectedRange(index, range);
+}
+
+// Looks for the volume that the first signature is the one of, as the page doesn't tell. All volumes are hashed
+// once for all pages. What the second signature covers isn't known
+void FfsParser::checkHpSignaturePage(const UModelIndex & index, const UModelIndex & item,
+                                     std::vector<std::pair<UModelIndex, UByteArray>> & volumes)
+{
+    const UByteArray bytes = model->body(item);
+    HP_SIGNATURE_PAGE_HEADER header;
+    HP_SIGNATURE_PAGE_SECOND second;
+    if (!ByteReader(bytes).read(0, header))
+        return;
+    const bool hasSecond = hasSecondHpSignature(ByteReader(bytes), sizeof(header));
+    const std::string signature(reinterpret_cast<const char*>(header.Signature), sizeof(header.Signature));
+    UString keyPlace;
+    const UByteArray hash = openHpSignature(signature, keyPlace);
+    securityInfo += usprintf("HP $FVMNSIG page found at base %Xh\n", model->base(item));
+    UString result;
+    if (hash.isEmpty()) {
+        result = UString("Signature 1 check: not checked, the image doesn't hold the key\n");
+    }
+    else {
+        securityInfo += keyPlace;
+        if (volumes.empty())
+            hashFlashVolumes(model, openedImage, index, volumes);
+        size_t i = 0;
+        while (i < volumes.size() && volumes[i].second != hash)
+            i++;
+        if (i < volumes.size()) {
+            const UINT32 offset = model->base(volumes[i].first);
+            const UINT32 size = model->fullSize(volumes[i].first);
+            result = usprintf("Signature 1 check: passed\nSigned volume: base %Xh, size %Xh (%u)\n", offset, size,
+                              size);
+            addHpSignedRange(index, item, offset, size, true);
+        }
+        else {
+            result = UString("Signature 1 check: failed, no volume has the signed hash\n");
+            msgError(usprintf("%s: no volume has the hash that the HP $FVMNSIG page signs", __FUNCTION__), item);
+        }
+    }
+    securityInfo += UString("RSA signature 1:") + hexBytes(signature, true) + UString("\n");
+    if (hasSecond && ByteReader(bytes).read(sizeof(header), second)) {
+        result += UString("Signature 2 check: not checked, the signed data isn't known\n");
+        securityInfo += UString("RSA signature 2:")
+            + hexBytes(std::string(reinterpret_cast<const char*>(second.Signature), sizeof(second.Signature)),
+                       true)
+            + UString("\n");
+    }
+    model->addInfoLine(item, result);
+    securityInfo += result + UString("\n");
+}
+
+// The signature covers the files of the backup. A block without them has the signature of the boot block itself,
+// from the end of the volume that the page in front signs to the end of the flash
+void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
+{
+    const UByteArray header = model->header(item);
+    const std::string signature(header.constData() + offsetof(HP_BOOT_BLOCK_HEADER, Signature),
+                                sizeof(HP_BOOT_BLOCK_HEADER::Signature));
+    if (isZero(reinterpret_cast<const UINT8*>(signature.data()), signature.size())) {
+        model->addInfoLine(item, UString("Signature: none\n"));
+        return;
+    }
+
+    const UModelIndex parent = model->parent(item);
+    const UByteArray body = model->body(item);
+    UINT32 offset = model->base(item) + model->headerSize(item);
+    UINT32 end = offset;
+    for (int i = 0; i < model->rowCount(item); i++) {
+        const UModelIndex file = model->index(i, 0, item);
+        if (model->type(file) == Types::File)
+            end = model->base(file) + model->fullSize(file);
+    }
+    COVERAGE_RECORD page;
+    const bool isBackup = !isBlank(ByteReader(body), 0, (UINT32)body.size());
+    if (!isBackup
+        && item.row() > 0
+        && model->record(model->index(item.row() - 1, 0, parent), page)
+        && page.check == CoverageChecks::HpSignature) {
+        offset = page.offset + page.size;
+        end = std::max(offset, model->base(parent) + model->fullSize(parent));
+    }
+
+    UString keyPlace;
+    const UByteArray signedHash = openHpSignature(signature, keyPlace);
+    securityInfo += model->name(item) + usprintf(" found at base %Xh\n", model->base(item));
+    UString result;
+    if (signedHash.isEmpty()) {
+        result = UString("Signature check: not checked, the image doesn't hold the key\n");
+    }
+    else if (offset == end || end - offset > sizeLeft) {
+        result = UString("Signature check: not checked, the signed data wasn't found\n");
+    }
+    else {
+        securityInfo += keyPlace;
+        const UByteArray data = openedImage.mid(offset, end - offset);
+        sizeLeft -= (UINT64)data.size();
+        UINT8 hash[SHA256_HASH_SIZE];
+        sha256(data.constData(), (size_t)data.size(), hash);
+        const bool valid = memcmp(hash, signedHash.constData(), sizeof(hash)) == 0;
+        result = usprintf("Signature check: %s\nSigned data: base %Xh, size %Xh (%u)\n",
+                          valid ? "passed" : "failed", offset, (UINT32)data.size(), (UINT32)data.size());
+        addHpSignedRange(index, item, offset, (UINT32)data.size(), valid);
+        if (!valid)
+            msgError(usprintf("%s: signature of the HP boot block%s is invalid", __FUNCTION__,
+                              isBackup ? " backup" : ""),
+                     item);
+    }
+    model->addInfoLine(item, result);
+    securityInfo += UString("RSA signature:") + hexBytes(signature, true) + UString("\n") + result + UString("\n");
+}
+
 void FfsParser::checkVendorData(const UModelIndex & index)
 {
     UINT64 sizeLeft = (UINT64)openedImage.size() * MAX_VENDOR_CHECK_IMAGE_SIZES;
+    std::vector<std::pair<UModelIndex, UByteArray>> volumes; // With their hashes, for HP's signature pages
     for (size_t i = 0; i < vendorChecks.size(); i++) {
         if (vendorChecks[i].second == DellHashCheck)
             checkDellHashTable(index, vendorChecks[i].first, sizeLeft);
         else if (vendorChecks[i].second == InsydeFileHashCheck)
             checkInsydeFileHash(vendorChecks[i].first, sizeLeft);
+        else if (vendorChecks[i].second == HpSignaturePageCheck)
+            checkHpSignaturePage(index, vendorChecks[i].first, volumes);
+        else if (vendorChecks[i].second == HpBootBlockCheck)
+            checkHpBootBlock(index, vendorChecks[i].first, sizeLeft);
         else
             checkHpCopies(vendorChecks[i].first, sizeLeft);
     }

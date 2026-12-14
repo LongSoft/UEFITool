@@ -98,7 +98,8 @@ enum : UINT8 {
     HpRanges = 12,
     DellRanges = 13,
     FspManifestSignature = 14,
-    FspHash = 15
+    FspHash = 15,
+    HpSignature = 16
 };
 }
 

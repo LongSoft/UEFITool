@@ -292,6 +292,10 @@ typedef struct HP_BOOT_BLOCK_HEADER_ {
     UINT8 Signature[0x100];
 } HP_BOOT_BLOCK_HEADER;
 
+// HP's signatures are RSA-2048 ones, and real images hold the file with the key once or twice
+#define HP_SIGNATURE_EXPONENT 0x10001
+#define MAX_HP_KEY_FILES      16
+
 // The page with one or two signatures in front of it, blank behind them
 #define HP_SIGNATURE_PAGE_VALUE   0x4D564624UL // $FVM, the start of the marker
 #define HP_SIGNATURE_PAGE_MARKER  "$FVMNSIG"
@@ -414,6 +418,8 @@ enum VendorDataChecks {
     DellHashCheck,
     HpCopyCheck,
     InsydeFileHashCheck,
+    HpSignaturePageCheck,
+    HpBootBlockCheck,
 };
 
 // What the body of vendor data is parsed as, once its item is there

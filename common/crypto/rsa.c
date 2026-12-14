@@ -226,25 +226,16 @@ static enum rsa_signature_check rsa_check_pss(const uint8_t* U_COUNTED_BY(size) 
     return memcmp(expected, em + db_size, hash_size) == 0 ? RSA_SIGNATURE_VALID : RSA_SIGNATURE_INVALID;
 }
 
-enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
-                                             uint32_t modulus_size, uint32_t exponent,
-                                             const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
-                                             uint32_t signature_size, uint16_t scheme, uint16_t hash_algorithm,
-                                             const uint8_t* U_COUNTED_BY(data_size) U_NONNULL data,
-                                             uint32_t data_size)
+// Opens a signature with its public key, which gives the encoded message, as long as the modulus
+static enum rsa_signature_check rsa_open(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                         uint32_t modulus_size, uint32_t exponent,
+                                         const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                         uint32_t signature_size, uint8_t* U_COUNTED_BY(RSA_MAX_SIZE) U_NONNULL em)
 {
     struct rsa_number n;
     struct rsa_number s;
     struct rsa_number m;
-    uint8_t em[RSA_MAX_SIZE];
-    uint8_t hash[RSA_MAX_HASH_SIZE];
-    uint32_t words, hash_size, i;
-
-    if (scheme != TCG_SIGNATURE_SCHEME_ID_RSASSA && scheme != TCG_SIGNATURE_SCHEME_ID_RSAPSS)
-        return RSA_SIGNATURE_NOT_SUPPORTED;
-    hash_size = rsa_hash(hash_algorithm, data, data_size, hash);
-    if (hash_size == 0)
-        return RSA_SIGNATURE_NOT_SUPPORTED;
+    uint32_t words, i;
 
     // An RSA modulus is odd, and one with its top bit set keeps the PSS encoding as long as the modulus
     if (modulus_size == 0 || modulus_size % 4 != 0 || modulus_size > RSA_MAX_SIZE)
@@ -260,8 +251,53 @@ enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus
     rsa_power_modulo(&m, &s, exponent, &n, words);
     for (i = 0; i < modulus_size; i++)
         em[i] = (uint8_t)(m.word[(modulus_size - 1 - i) / 4] >> (8 * ((modulus_size - 1 - i) % 4)));
+    return RSA_SIGNATURE_VALID;
+}
 
+enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                             uint32_t modulus_size, uint32_t exponent,
+                                             const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                             uint32_t signature_size, uint16_t scheme, uint16_t hash_algorithm,
+                                             const uint8_t* U_COUNTED_BY(data_size) U_NONNULL data,
+                                             uint32_t data_size)
+{
+    uint8_t em[RSA_MAX_SIZE];
+    uint8_t hash[RSA_MAX_HASH_SIZE];
+    enum rsa_signature_check opened;
+    uint32_t hash_size;
+
+    if (scheme != TCG_SIGNATURE_SCHEME_ID_RSASSA && scheme != TCG_SIGNATURE_SCHEME_ID_RSAPSS)
+        return RSA_SIGNATURE_NOT_SUPPORTED;
+    hash_size = rsa_hash(hash_algorithm, data, data_size, hash);
+    if (hash_size == 0)
+        return RSA_SIGNATURE_NOT_SUPPORTED;
+
+    opened = rsa_open(modulus, modulus_size, exponent, signature, signature_size, em);
+    if (opened != RSA_SIGNATURE_VALID)
+        return opened;
     if (scheme == TCG_SIGNATURE_SCHEME_ID_RSASSA)
         return rsa_check_pkcs1(em, modulus_size, hash, hash_size, hash_algorithm);
     return rsa_check_pss(em, modulus_size, hash, hash_size, hash_algorithm);
+}
+
+enum rsa_signature_check rsa_signed_sha256(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                           uint32_t modulus_size, uint32_t exponent,
+                                           const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                           uint32_t signature_size,
+                                           uint8_t* U_COUNTED_BY(SHA256_HASH_SIZE) U_NONNULL hash)
+{
+    uint8_t em[RSA_MAX_SIZE];
+    uint8_t signed_hash[SHA256_HASH_SIZE];
+    enum rsa_signature_check result = rsa_open(modulus, modulus_size, exponent, signature, signature_size, em);
+    if (result != RSA_SIGNATURE_VALID)
+        return result;
+    if (modulus_size < SHA256_HASH_SIZE)
+        return RSA_SIGNATURE_INVALID;
+
+    // The hash is the last part of the message, so comparing it with itself leaves the check of all in front of it
+    memcpy(signed_hash, em + (modulus_size - SHA256_HASH_SIZE), SHA256_HASH_SIZE);
+    result = rsa_check_pkcs1(em, modulus_size, signed_hash, SHA256_HASH_SIZE, TCG_HASH_ALGORITHM_ID_SHA256);
+    if (result == RSA_SIGNATURE_VALID)
+        memcpy(hash, signed_hash, SHA256_HASH_SIZE);
+    return result;
 }

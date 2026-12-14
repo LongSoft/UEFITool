@@ -7027,6 +7027,7 @@ static UString coverageCheckName(const UINT8 check)
         case CoverageChecks::DellRanges:           return UString("Dell hashed ranges");
         case CoverageChecks::FspManifestSignature: return UString("Intel FSP boot manifest signature");
         case CoverageChecks::FspHash:              return UString("Intel FSP hash");
+        case CoverageChecks::HpSignature:          return UString("HP signature");
     }
     return usprintf("check %u", (UINT32)check);
 }
