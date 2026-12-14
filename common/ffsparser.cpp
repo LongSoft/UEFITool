@@ -4021,7 +4021,8 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
         // Rename the file
         model->setName(index, UString("Non-empty padding file"));
 
-        // Do not parse contents
+        // Parse contents as raw area, some vendors keep microcode updates and other items in padding files
+        (void)parseRawArea(dataIndex);
         return U_SUCCESS;
     }
 

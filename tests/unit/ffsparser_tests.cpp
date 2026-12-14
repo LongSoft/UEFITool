@@ -786,6 +786,37 @@ TEST_CASE("A volume that holds nothing but its header is an empty volume")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The data of a pad file is searched for items like any other raw area")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const std::string data = std::string(8, '\x5A') + update + std::string(8, '\x3C');
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_PAD, std::string(0x20, '\xFF') + data));
+    files.push_back(ffsFile(0x33, EFI_FV_FILETYPE_PAD, std::string(0x40, '\x5A')));
+    const UByteArray image = toBytes(ffsVolume(files, 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    // Free space, then the data with the update between two paddings
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex padFile = model.index(0, 0, volume);
+    REQUIRE(model.rowCount(padFile) == 2);
+    const UModelIndex dataItem = model.index(1, 0, padFile);
+    CHECK(model.name(dataItem) == UString("Non-UEFI data"));
+    CHECK(model.body(dataItem) == toBytes(data));
+    REQUIRE(model.rowCount(dataItem) == 3);
+    CHECK(model.type(model.index(0, 0, dataItem)) == Types::Padding);
+    CHECK(model.type(model.index(1, 0, dataItem)) == Types::IntelMicrocode);
+    CHECK(model.type(model.index(2, 0, dataItem)) == Types::Padding);
+
+    // Data with no known item in it stays one item
+    const UModelIndex otherFile = model.index(1, 0, volume);
+    REQUIRE(model.rowCount(otherFile) == 1);
+    CHECK(model.rowCount(model.index(0, 0, otherFile)) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("An Intel microcode update's total size is a multiple of 400h")
 {
     TreeModel model;
