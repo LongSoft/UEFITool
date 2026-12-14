@@ -8708,6 +8708,30 @@ TEST_CASE("The start of Microchip controller firmware stays padding when the res
     }
 }
 
+TEST_CASE("The items in an AMI ROM hole file are shown")
+{
+    const std::string firmware = microchipFirmware(microchipCases[2]);
+    const std::string hole = ffsVolume(std::vector<std::string>(), 0x1000) + std::string(0x20, '\xFF') + firmware;
+    const std::vector<std::string> files(
+        1, ffsFileWithGuid(std::string(AMI_ROM_HOLE_FILE_GUID_11.constData(), 16), EFI_FV_FILETYPE_RAW, hole));
+    const UByteArray image = toBytes(ffsVolume(files, 0x4000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = firstItem(model, Types::File);
+    REQUIRE(file.isValid());
+    CHECK(model.text(file) == UString("AMI ROM hole"));
+    REQUIRE(model.rowCount(file) == 3);
+    const UModelIndex volume = model.index(0, 0, file);
+    CHECK(model.type(volume) == Types::Volume);
+    CHECK(model.type(model.index(1, 0, file)) == Types::Padding);
+    CHECK(model.subtype(model.index(2, 0, file)) == Subtypes::MicrochipControllerFirmware);
+    const std::vector<PIN_RECORD> pins = pinsOf(model, file);
+    REQUIRE(pins.size() == 1);
+    CHECK(pins[0].reason == PinReasons::RomHole);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("Controller firmware is found in the EC region too")
 {
     std::vector<std::vector<UINT16>> regions;

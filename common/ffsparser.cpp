@@ -4394,8 +4394,8 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             // Mark ROM hole file as Fixed in the image
             model->setFixed(index, Fixed);
             addPin(index, PinReasons::RomHole);
-            // No need to parse further
-            return U_SUCCESS;
+            // The data the hole is kept for can be a volume or other known items
+            return parseRawArea(index);
         }
         // Parse HP ROM layout table, a file of its GUID without the table's signature is parsed as other raw files
         else if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayout(index) == U_SUCCESS) {
