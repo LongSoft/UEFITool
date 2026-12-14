@@ -36,7 +36,8 @@ public:
           ffsParser(parser),
           bgAcmFound(false),
           bgKeyManifestFound(false),
-          bgBootPolicyFound(false)
+          bgBootPolicyFound(false),
+          checkedManifest(false)
     { }
     ~FitParser() { }
 
@@ -66,6 +67,8 @@ private:
     bool bgAcmFound;
     bool bgKeyManifestFound;
     bool bgBootPolicyFound;
+    // Whether the manifest being parsed is the one the checks run on; the others add no ranges or digests
+    bool checkedManifest;
     UByteArray bgKmHash;
     UByteArray bgBpHashSha256;
     UByteArray bgBpHashSha384;

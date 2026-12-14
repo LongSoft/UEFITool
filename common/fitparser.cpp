@@ -49,6 +49,46 @@ static UString hexBytes(const std::string & bytes, const bool lines = false, con
     return result;
 }
 
+// The FIT entries of one manifest kind: how many there are, and the entry whose manifest the checks run on
+struct FitManifests {
+    UINT32 count;
+    UINT32 checked;
+    bool differ;
+};
+
+// A FIT lists one manifest of each kind. Which of several the ACM and CSME take is up to them, so the checks
+// run on the first found in the image when all found name the same bytes, and on none when they differ
+static FitManifests findManifests(const TreeModel* model, const UModelIndex & index,
+                                  const std::vector<INTEL_FIT_ENTRY> & entries, const UINT8 type)
+{
+    FitManifests manifests = { 0, 0, false };
+    ReferenceTarget first = { UModelIndex(), 0 };
+    UByteArray firstBytes;
+    for (UINT32 i = 1; i < (UINT32)entries.size() && entries[i].Type != INTEL_FIT_TYPE_HEADER; i++) {
+        if (entries[i].Type != type)
+            continue;
+        manifests.count++;
+        ReferenceTarget target;
+        if (entries[i].Address == 0xFFFFFFFFULL
+            || !resolvePhysicalAddress(model, index, entries[i].Address, target))
+            continue;
+        if (manifests.checked == 0) {
+            manifests.checked = i;
+            first = target;
+            firstBytes = model->full(target.item).mid((int)target.offset, (int)entries[i].Size);
+        }
+        else if ((target.item != first.item
+                  || target.offset != first.offset
+                  || entries[i].Size != entries[manifests.checked].Size)
+                 && model->full(target.item).mid((int)target.offset, (int)entries[i].Size) != firstBytes) {
+            manifests.differ = true;
+        }
+    }
+    if (manifests.differ)
+        manifests.checked = 0;
+    return manifests;
+}
+
 USTATUS FitParser::parseFit(const UModelIndex & index)
 {
     // Reset parser state
@@ -144,6 +184,20 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     currentStrings.push_back(UString()); // Empty info for FIT header
     fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, fitIndex));
 
+    // More than one manifest of a kind is a fault of the image
+    const FitManifests keyManifests =
+        findManifests(model, index, fitEntries, INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST);
+    const FitManifests bootPolicies =
+        findManifests(model, index, fitEntries, INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY);
+    if (keyManifests.count > 1)
+        msg(usprintf("%s: the FIT lists %u Key Manifests where one is allowed%s", __FUNCTION__, keyManifests.count,
+                     keyManifests.differ ? ", and they differ, so none is checked" : ""),
+            fitIndex);
+    if (bootPolicies.count > 1)
+        msg(usprintf("%s: the FIT lists %u Boot Policies where one is allowed%s", __FUNCTION__, bootPolicies.count,
+                     bootPolicies.differ ? ", and they differ, so none is checked" : ""),
+            fitIndex);
+
     // Process all other entries
     UModelIndex acmIndex;
     UModelIndex kmIndex;
@@ -206,12 +260,14 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                         break;
 
                     case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:
+                        checkedManifest = (i == keyManifests.checked);
                         (void)parseFitEntryBootGuardKeyManifest(item, localOffset, itemIndex, info,
                                                                 currentEntrySize);
                         kmIndex = itemIndex;
                         break;
 
                     case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:
+                        checkedManifest = (i == bootPolicies.checked);
                         (void)parseFitEntryBootGuardBootPolicy(item, localOffset, itemIndex, info,
                                                                currentEntrySize);
                         bpIndex = itemIndex;
@@ -259,6 +315,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         else {
             // Check key hashes
             if (!bgKmHash.isEmpty()
+                && bootPolicies.checked != 0
                 && !(bgKmHash == bgBpHashSha256 || bgKmHash == bgBpHashSha384 || bgKmHash == bgBpHashSm3)) {
                 msg(usprintf(
                         "%s: Boot Policy key hash stored in Key Manifest differs from the hash of the public key stored in Boot Policy",
@@ -509,8 +566,8 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
 }
 
 // The ACM trusts the hashes in a manifest once its signature verifies, so with Boot Guard enabled a manifest with
-// an invalid one stops the boot. Images have one manifest of each kind, while a crafted FIT can point thousands
-// of entries at it, so only the first one is checked. The modulus is little-endian, the signature big-endian
+// an invalid one stops the boot. It runs on one manifest of each kind only (findManifests says which), as a
+// crafted FIT can point thousands of entries at one. The modulus is little-endian, the signature big-endian
 void FitParser::checkManifestSignature(const UString & manifest, const UINT8 coverageCheck,
                                        const UINT32 localOffset, const UByteArray & signedData,
                                        const UINT16 scheme, const UINT16 hashAlgorithm,
@@ -639,7 +696,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         const std::string modulus = key_signature->public_key()->modulus();
         const std::string signature = key_signature->signature()->signature();
         const UINT64 signedEnd = (UINT64)ks.pos() - 17 - modulus.size() - signature.size();
-        if (!bgKeyManifestFound) {
+        if (checkedManifest) {
             const UByteArray signedData = keyManifest.mid(localOffset, (int)(signedEnd - localOffset));
             checkManifestSignature("Key Manifest", CoverageChecks::KeyManifestSignature, localOffset, signedData,
                                    key_signature->sig_scheme(), key_signature->signature()->hash_algorithm_id(),
@@ -697,7 +754,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                 kmInfo += hexBytes(current_km_hash->hash(), false, current_km_hash->len_hash());
                 kmInfo += "\n";
 
-                if (current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
+                if (checkedManifest
+                    && current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
                     bgKmHash = UByteArray(reinterpret_cast<const char*>(current_km_hash->hash().data()),
                                           current_km_hash->hash().size());
                 }
@@ -721,7 +779,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
             addEccKeySignature("Key Manifest", key->qx(), key->qy(), key_signature->sig_scheme(),
                                signature->hash_algorithm_id(), signature->r(), signature->s(), parent, kmInfo,
                                keyHashSha256, keyHashSha384, keyHashSm3);
-            if (!bgKeyManifestFound)
+            if (checkedManifest)
                 ffsParser->addCoverage(parent, CoverageChecks::KeyManifestSignature,
                                        signature->hash_algorithm_id(), CoverageVerdicts::NotChecked,
                                        ++ffsParser->coverageGroups, model->base(parent) + localOffset,
@@ -782,7 +840,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += hexBytes(key_signature->signature()->signature(), true);
         kmInfo += "\n";
 
-        if (!bgKeyManifestFound) {
+        if (checkedManifest) {
             const UByteArray signedData = keyManifest.mid(localOffset, parsed.key_signature_offset());
             checkManifestSignature("Key Manifest", CoverageChecks::KeyManifestSignature, localOffset, signedData,
                                    key_signature->sig_scheme(), key_signature->signature()->hash_algorithm_id(),
@@ -940,7 +998,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         range.Source = parent;
                         range.AlgorithmId = ibbs_body->post_ibb_hash()->hash_algorithm_id();
                         range.Hash = postIbbHash;
-                        ffsParser->protectedRanges.push_back(range);
+                        if (checkedManifest)
+                            ffsParser->protectedRanges.push_back(range);
                     }
 
                     // Add PostIbbHash
@@ -962,7 +1021,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 ibbDigest.AlgorithmId = ibbs_body->ibb_hash()->hash_algorithm_id();
                 const size_t ibbHashSize = std::min((size_t)ibbs_body->ibb_hash()->len_hash(), ibbHash.size());
                 ibbDigest.Hash = UByteArray(ibbHash.data(), (int)ibbHashSize);
-                ffsParser->ibbDigests.push_back(ibbDigest);
+                if (checkedManifest)
+                    ffsParser->ibbDigests.push_back(ibbDigest);
 
                 // Check for non-empty IbbSegments
                 if (ibbs_body->num_ibb_segments() == 0) {
@@ -987,7 +1047,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
                             range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB;
                             range.Source = parent;
-                            ffsParser->protectedRanges.push_back(range);
+                            if (checkedManifest)
+                                ffsParser->protectedRanges.push_back(range);
                         }
                     }
                 }
@@ -1032,7 +1093,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                 range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
                                 range.Hash = UByteArray(current_element->hash().data(),
                                                         (UINT32)current_element->hash().size());
-                                ffsParser->protectedRanges.push_back(range);
+                                if (checkedManifest)
+                                    ffsParser->protectedRanges.push_back(range);
                             }
                         }
                     }
@@ -1065,7 +1127,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                 range.Source = parent;
                                 range.AlgorithmId = current_element->hash()->hash_algorithm_id();
                                 range.Hash = UByteArray(hashBytes.data(), (int)hashSize);
-                                ffsParser->protectedRanges.push_back(range);
+                                if (checkedManifest)
+                                    ffsParser->protectedRanges.push_back(range);
                             }
                         }
                     }
@@ -1101,7 +1164,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     bpInfo += usprintf("%02X", hash[i]);
                 }
                 bpInfo += "\n";
-                bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
+                if (checkedManifest)
+                    bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
                 // SHA384
                 sha384(key_signature->public_key()->modulus().data(),
                        key_signature->public_key()->modulus().length(), hash);
@@ -1110,7 +1174,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     bpInfo += usprintf("%02X", hash[i]);
                 }
                 bpInfo += "\n";
-                bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
+                if (checkedManifest)
+                    bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
 
                 // Add Signature
                 bpInfo += UString("Boot Policy Signature:");
@@ -1121,7 +1186,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 const std::string modulus = key_signature->public_key()->modulus();
                 const std::string signature = key_signature->signature()->signature();
                 const UINT64 signedEnd = (UINT64)ks.pos() - 26 - modulus.size() - signature.size();
-                if (!bgBootPolicyFound) {
+                if (checkedManifest) {
                     const UByteArray signedData = bootPolicy.mid(localOffset, (int)(signedEnd - localOffset));
                     checkManifestSignature("Boot Policy", CoverageChecks::BootPolicySignature, localOffset,
                                            signedData, key_signature->sig_scheme(),
@@ -1218,7 +1283,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         range.Source = parent;
                         range.AlgorithmId = ibbs_body->post_ibb_digest()->hash_algorithm_id();
                         range.Hash = postIbbHash;
-                        ffsParser->protectedRanges.push_back(range);
+                        if (checkedManifest)
+                            ffsParser->protectedRanges.push_back(range);
                     }
 
                     // Add PostIbbDigest
@@ -1253,7 +1319,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         range.AlgorithmId = ibbs_body->obb_digest()->hash_algorithm_id();
                         range.Hash = obbHash;
                         range.Source = parent;
-                        ffsParser->protectedRanges.push_back(range);
+                        if (checkedManifest)
+                            ffsParser->protectedRanges.push_back(range);
 
                         // The policy names no OBB range, and a guessed one would free or block the wrong bytes
                         ffsParser->addCoverage(parent, CoverageChecks::BootGuardObb, range.AlgorithmId,
@@ -1278,7 +1345,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         ibbDigest.AlgorithmId = current_hash->hash_algorithm_id();
                         ibbDigest.IbbSet = ibbs_body->set_number();
                         ibbDigest.Hash = UByteArray(hash.data(), (int)hash.size());
-                        ffsParser->ibbDigests.push_back(ibbDigest);
+                        if (checkedManifest)
+                            ffsParser->ibbDigests.push_back(ibbDigest);
                     }
                 }
 
@@ -1306,7 +1374,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             range.Source = parent;
                             range.IbbSet = ibbs_body->set_number();
                             range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                            ffsParser->protectedRanges.push_back(range);
+                            if (checkedManifest)
+                                ffsParser->protectedRanges.push_back(range);
                         }
                     }
                 }
@@ -1351,7 +1420,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             range.Source = parent;
                             range.AlgorithmId = current_entry->hash()->hash_algorithm_id();
                             range.Hash = UByteArray(hashBytes.data(), (int)hashBytes.size());
-                            ffsParser->protectedRanges.push_back(range);
+                            if (checkedManifest)
+                                ffsParser->protectedRanges.push_back(range);
                         }
                     }
                 }
@@ -1387,7 +1457,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             range.AlgorithmId = current_entry->hash()->hash_algorithm_id();
                             range.Hash = UByteArray(current_entry->hash()->hash().data(),
                                                     current_entry->hash()->hash().size());
-                            ffsParser->protectedRanges.push_back(range);
+                            if (checkedManifest)
+                                ffsParser->protectedRanges.push_back(range);
                         }
                     }
                 }
@@ -1408,14 +1479,19 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         if (key_signature->is_ecc()) {
             const intel_acbp_v2_t::public_key_t* key = key_signature->public_key();
             const intel_acbp_v2_t::signature_t* signature = key_signature->signature();
+            UByteArray keyHashSha256, keyHashSha384, keyHashSm3;
             addEccKeySignature("Boot Policy", key->qx(), key->qy(), key_signature->sig_scheme(),
                                signature->hash_algorithm_id(), signature->r(), signature->s(), parent, bpInfo,
-                               bgBpHashSha256, bgBpHashSha384, bgBpHashSm3);
-            if (!bgBootPolicyFound)
+                               keyHashSha256, keyHashSha384, keyHashSm3);
+            if (checkedManifest) {
+                bgBpHashSha256 = keyHashSha256;
+                bgBpHashSha384 = keyHashSha384;
+                bgBpHashSm3 = keyHashSm3;
                 ffsParser->addCoverage(parent, CoverageChecks::BootPolicySignature, signature->hash_algorithm_id(),
                                        CoverageVerdicts::NotChecked, ++ffsParser->coverageGroups,
                                        model->base(parent) + localOffset,
                                        (UINT32)bootPolicy.mid(localOffset, parsed.key_signature_offset()).size());
+            }
             securityInfo += bpInfo + "\n";
             bgBootPolicyFound = true;
             return U_SUCCESS;
@@ -1441,7 +1517,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             bpInfo += usprintf("%02X", hash[i]);
         }
         bpInfo += "\n";
-        bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
+        if (checkedManifest)
+            bgBpHashSha256 = UByteArray(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
         // SHA384
         sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
                hash);
@@ -1450,13 +1527,14 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             bpInfo += usprintf("%02X", hash[i]);
         }
         bpInfo += "\n";
-        bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
+        if (checkedManifest)
+            bgBpHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
 
         // Add Signature
         bpInfo += UString("Boot Policy Signature:");
         bpInfo += hexBytes(key_signature->signature()->signature(), true);
         bpInfo += "\n";
-        if (!bgBootPolicyFound) {
+        if (checkedManifest) {
             const UByteArray signedData = bootPolicy.mid(localOffset, parsed.key_signature_offset());
             checkManifestSignature("Boot Policy", CoverageChecks::BootPolicySignature, localOffset, signedData,
                                    key_signature->sig_scheme(), key_signature->signature()->hash_algorithm_id(),

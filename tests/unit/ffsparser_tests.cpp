@@ -190,8 +190,8 @@ static UINT32 topAddress(const size_t size, const size_t offset)
     return (UINT32)(0x100000000ULL - size + offset);
 }
 
-// A FIT: the header entry, then an entry of size 1 for each (address, type)
-static std::string fitTable(const std::vector<std::pair<UINT64, UINT8>> & entries)
+// A FIT: the header entry, then an entry of the given size for each (address, type)
+static std::string fitTable(const std::vector<std::pair<UINT64, UINT8>> & entries, const UINT32 size = 1)
 {
     std::string fit(16 * (entries.size() + 1), '\0');
     fit.replace(0, 8, "_FIT_   ");
@@ -199,7 +199,7 @@ static std::string fitTable(const std::vector<std::pair<UINT64, UINT8>> & entrie
     put(fit, 12, 0x0100, 2);
     for (size_t i = 0; i < entries.size(); i++) {
         put(fit, 16 * (i + 1), entries[i].first, 8);
-        put(fit, 16 * (i + 1) + 8, 1, 3);
+        put(fit, 16 * (i + 1) + 8, size, 3);
         put(fit, 16 * (i + 1) + 12, 0x0100, 2);
         fit[16 * (i + 1) + 14] = (char)entries[i].second;
     }
@@ -517,6 +517,127 @@ TEST_CASE("A hash file in decompressed data records no coverage and says so")
     CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
     CHECK(countCoverage(model, model.index(0, 0)) == 0);
     CHECK(messageCount(parser, "the AMI v2 digest is held in decompressed data") == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// A Boot Guard v1 Boot Policy of one IBBS element: no post-IBB digest, the SHA-256 digest of the IBB, and the
+// IBB segments, each an address and a size
+static std::string bootPolicy(const std::string & ibbDigest,
+                              const std::vector<std::pair<UINT32, UINT32>> & segments)
+{
+    std::string policy = std::string("__ACBP__") + std::string(8, '\0');
+    policy[8] = 0x10;
+    put(policy, 14, 0x10, 2);
+    std::string ibbs = std::string("__IBBS__") + std::string(125 + 12 * segments.size(), '\0');
+    ibbs[8] = 1;
+    put(ibbs, 56, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(ibbs, 96, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(ibbs, 98, SHA256_HASH_SIZE, 2);
+    ibbs.replace(100, SHA256_HASH_SIZE, ibbDigest);
+    ibbs[132] = (char)segments.size();
+    for (size_t i = 0; i < segments.size(); i++) {
+        put(ibbs, 133 + 12 * i + 4, segments[i].first, 4);
+        put(ibbs, 133 + 12 * i + 8, segments[i].second, 4);
+    }
+    return policy + ibbs;
+}
+
+// A Boot Policy whose IBB lists the 16 body bytes of the data file at 48h the given number of times, with the
+// right digest of them or a wrong one
+static std::string ibbPolicy(const size_t listed, const bool right)
+{
+    std::string ibb;
+    for (size_t i = 0; i < listed; i++)
+        ibb += std::string(16, 'x');
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(ibb.data(), (unsigned long)ibb.size(), digest);
+    const std::string hash =
+        right ? std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE) : std::string(32, '\x5A');
+    return bootPolicy(
+        hash,
+        std::vector<std::pair<UINT32, UINT32>>(listed, std::make_pair(topAddress(0x10000, 0x60), (UINT32)0x10)));
+}
+
+// A volume ending at 4 GB: the data file at 48h, a file for each Boot Policy from 70h, then the FIT file, with
+// an entry for each policy number listed
+static UByteArray bootPolicyImage(const std::vector<std::string> & policies, const std::vector<size_t> & listed)
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    std::vector<size_t> bodies;
+    size_t offset = 0x70;
+    for (size_t i = 0; i < policies.size(); i++) {
+        files.push_back(ffsFile((UINT8)(0x42 + i), EFI_FV_FILETYPE_RAW, policies[i]));
+        bodies.push_back(offset + 0x18);
+        offset += (0x18 + policies[i].size() + 7) & ~(size_t)7;
+    }
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    for (size_t i = 0; i < listed.size(); i++)
+        entries.push_back(std::make_pair((UINT64)topAddress(0x10000, bodies[listed[i]]),
+                                         (UINT8)INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, (UINT32)policies[0].size())));
+    return toBytes(topVolume(files, topAddress(0x10000, offset + 0x18)));
+}
+
+TEST_CASE("A FIT listing one Boot Policy twice is wrong, and the policy is checked once")
+{
+    const UByteArray image =
+        bootPolicyImage(std::vector<std::string>(1, ibbPolicy(1, true)), std::vector<size_t>(2, 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<COVERAGE_RECORD> coverage =
+        coverageOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
+    CHECK(coverage.size() == 1);
+    REQUIRE(!coverage.empty());
+    CHECK(coverage[0].check == CoverageChecks::BootGuardIbb);
+    CHECK(coverage[0].offset == 0x60);
+    CHECK(coverage[0].size == 0x10);
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK(hasMessage(parser, "the FIT lists 2 Boot Policies where one is allowed"));
+    CHECK_FALSE(hasMessage(parser, "they differ"));
+    CHECK_FALSE(hasMessage(parser, "hash mismatch"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Two copies of one Boot Policy the FIT lists are checked once")
+{
+    std::vector<size_t> listed;
+    listed.push_back(0);
+    listed.push_back(1);
+    const UByteArray image = bootPolicyImage(std::vector<std::string>(2, ibbPolicy(1, true)), listed);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    CHECK(coverageOf(model, model.index(1, 0, volume)).size() == 1);
+    CHECK(coverageOf(model, model.index(2, 0, volume)).empty());
+    CHECK(hasMessage(parser, "the FIT lists 2 Boot Policies where one is allowed"));
+    CHECK_FALSE(hasMessage(parser, "they differ"));
+    CHECK_FALSE(hasMessage(parser, "hash mismatch"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
+{
+    // Which one the ACM and CSME take is theirs to decide, so neither the wrong digest nor the right one counts
+    std::vector<std::string> policies;
+    policies.push_back(ibbPolicy(1, false));
+    policies.push_back(ibbPolicy(1, true));
+    std::vector<size_t> listed;
+    listed.push_back(0);
+    listed.push_back(1);
+    const UByteArray image = bootPolicyImage(policies, listed);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    CHECK(coverageOf(model, model.index(1, 0, volume)).empty());
+    CHECK(coverageOf(model, model.index(2, 0, volume)).empty());
+    CHECK(hasMessage(parser,
+                     "the FIT lists 2 Boot Policies where one is allowed, and they differ, so none is "
+                     "checked"));
+    CHECK_FALSE(hasMessage(parser, "hash mismatch"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
