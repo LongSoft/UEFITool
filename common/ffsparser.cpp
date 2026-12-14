@@ -29,9 +29,11 @@
 #include "embeddeddata.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
+#include "formats/hp/hp_version_block.h"
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_bios_info.h"
 #include "formats/intel/intel_pfr.h"
+#include "formats/msi/msi_data.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -6286,9 +6288,10 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         UString text;
         UINT32 coveredSize = 0;
         EMBEDDED_DATA_INFO picture;
-        if (isMsiData(body, text, info)) {
+        ItemInfo msiInfo;
+        if (isMsiData(body, text, msiInfo)) {
             model->setText(index, text);
-            model->addInfo(index, UString("\n") + info);
+            model->addInfo(index, msiInfo.below());
             return U_SUCCESS;
         }
         if (embeddedDataSize(body, 0, coveredSize, picture) == (UINT32)body.size()) {

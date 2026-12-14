@@ -32,8 +32,12 @@ SET(COMMON_SOURCES
  ustring.cpp
  utility.cpp
  vendordata.cpp
+ formats/ami/ami_rom_layout.cpp
+ formats/asus/asus_backup_store.cpp
  formats/controllers/microchip_manifest.cpp
  formats/formats.cpp
+ formats/hp/hp_flash_log.cpp
+ formats/hp/hp_version_block.cpp
  formats/insyde/insyde_blocks.cpp
  formats/insyde/insyde_dmi_store.cpp
  formats/insyde/insyde_software_list.cpp
@@ -44,6 +48,8 @@ SET(COMMON_SOURCES
  formats/lenovo/lenovo_area_table.cpp
  formats/lenovo/lenovo_flash_map.cpp
  formats/lenovo/lenovo_vpd.cpp
+ formats/msi/msi_data.cpp
+ formats/sony/sony_picture.cpp
  brotli/common/constants.c
  brotli/common/context.c
  brotli/common/dictionary.c

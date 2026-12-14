@@ -152,7 +152,11 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/messages_tests.cpp
                unit/parsercontext_tests.cpp
                unit/iteminfo_tests.cpp
+               ${COMMON}/formats/ami/ami_rom_layout_tests.cpp
+               ${COMMON}/formats/asus/asus_backup_store_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
+               ${COMMON}/formats/hp/hp_flash_log_tests.cpp
+               ${COMMON}/formats/hp/hp_version_block_tests.cpp
                ${COMMON}/formats/insyde/insyde_blocks_tests.cpp
                ${COMMON}/formats/insyde/insyde_dmi_store_tests.cpp
                ${COMMON}/formats/insyde/insyde_software_list_tests.cpp
@@ -162,7 +166,9 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_area_table_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_flash_map_tests.cpp
-               ${COMMON}/formats/lenovo/lenovo_vpd_tests.cpp)
+               ${COMMON}/formats/lenovo/lenovo_vpd_tests.cpp
+               ${COMMON}/formats/msi/msi_data_tests.cpp
+               ${COMMON}/formats/sony/sony_picture_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(UEFITOOL_TESTS_USE_QT)
   # The searches of the GUI, which only Qt builds have

@@ -27,71 +27,6 @@
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
-// AMI's table of the areas of the image it was built with. An offset counts from the start of that image, which
-// can lie anywhere in a flash dump or an update file, and the address is where an area is used, which can be RAM
-#define AMI_ROM_LAYOUT_SIGNATURE 0x4C4D4F52UL // ROML
-#define AMI_ROM_LAYOUT_VERSION   1
-
-typedef struct AMI_ROM_LAYOUT_HEADER_ {
-    UINT32 Signature;
-    UINT32 Version;
-    UINT32 EntrySize;
-    UINT32 EntryCount;
-} AMI_ROM_LAYOUT_HEADER;
-
-typedef struct AMI_ROM_LAYOUT_ENTRY_ {
-    EFI_GUID Guid; // Zeros for an area without a name
-    UINT64 Address;
-    UINT32 Offset;
-    UINT32 Size;
-    UINT32 Type; // 0 for a volume, 1 for other data
-    UINT32 Attributes;
-} AMI_ROM_LAYOUT_ENTRY;
-
-// ASUS keeps serial numbers and network addresses of the board here, so nothing of it is ever shown. It doesn't
-// state its size, and takes one block of the flash
-#define ASUS_BACKUP_SIGNATURE  0x53555341UL // ASUS
-#define ASUS_BACKUP_SIGNATURE2 0x24504B42UL // BKP$
-#define ASUS_BACKUP_SIZE       0x1000
-
-// HP's version and board, which some volumes have a signature in front of
-#define HP_VERSION_SIGNATURE      0x47495324UL // $SIG
-#define HP_VERSION_SIGNATURE_SIZE 0x100
-
-typedef struct HP_VERSION_BLOCK_ {
-    UINT32 Signature;
-    char Version[5]; // Such as 0F.0A
-    char BoardId[7];
-    UINT8 Zeros[12];
-    UINT32 Unknown;
-} HP_VERSION_BLOCK;
-
-// Sony's picture data for the screen, an EFI 1.1 compressed stream. All its bytes sum up to 0
-#define SONY_PICTURE_SIGNATURE 0x30494124UL // $AI0
-
-typedef struct SONY_PICTURE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Size;
-    UINT8 Unknown[7];
-    UINT8 Checksum;
-    UINT32 CompressedSize; // The header of the stream, whose sizes don't count it
-    UINT32 UncompressedSize;
-} SONY_PICTURE_HEADER;
-
-// What MSI keeps in PE32 sections besides images. A pack of pictures counts them and has a number and a size in
-// front of each. The data of a board has its name behind seven bytes and a zero
-#define MSI_DATA_SIGNATURE        "$MsI$"
-#define MSI_DATA_SIGNATURE_SIZE   5
-#define MSI_BOARD_NAME_OFFSET     0x0D
-#define MSI_BOARD_NAME_SIZE       0x10
-#define MSI_BOARD_NAME_START      "ms"
-#define MSI_BOARD_NAME_START_SIZE 2
-
-typedef struct MSI_PICTURE_HEADER_ {
-    UINT16 Number; // From 1
-    UINT32 Size;
-} MSI_PICTURE_HEADER;
-
 // Dell signs its tables with ECDSA P-256. The signature stands in front of one and covers whole pages
 #define DELL_SIGNATURE_SIZE  0x40
 #define DELL_PAGE_SIZE       0x1000
@@ -206,40 +141,6 @@ typedef struct HP_SIGNATURE_PAGE_SECOND_ {
     char End[7];
 } HP_SIGNATURE_PAGE_SECOND;
 
-// HP's log of BIOS updates: this header and records without a gap, up to the first blank byte. A record is this
-// start with its own size, data and an end byte. The firmware and the flash tool write types of their own
-#define HP_FLASH_LOG_VALUE        0x534C4624UL // $FLS, the start of the marker
-#define HP_FLASH_LOG_MARKER       "$FLSHLOG"
-#define HP_FLASH_LOG_MAX_SIZE     0x2000
-#define HP_FLASH_LOG_RECORD_START 0xAA
-#define HP_FLASH_LOG_RECORD_END   0xEE
-#define HP_FLASH_LOG_UPDATE_END   0x1001 // With the time in BCD
-#define HP_FLASH_LOG_FILE         0x1084 // The name of the new BIOS
-#define HP_FLASH_LOG_BIOS         0x1085 // The old and the new version
-#define HP_FLASH_LOG_FIRMWARE     0x1180 // The same on boards that name no file
-
-typedef struct HP_FLASH_LOG_HEADER_ {
-    char Marker[8];
-    UINT32 Unknown;
-    UINT32 Blank;
-} HP_FLASH_LOG_HEADER;
-
-typedef struct HP_FLASH_LOG_RECORD_ {
-    UINT8 Start;
-    UINT8 Size; // Of the whole record
-    UINT16 Type;
-} HP_FLASH_LOG_RECORD;
-
-typedef struct HP_FLASH_LOG_TIME_ {
-    UINT8 Century;
-    UINT8 Year;
-    UINT8 Month;
-    UINT8 Day;
-    UINT8 Hour;
-    UINT8 Minute;
-    UINT8 Second;
-} HP_FLASH_LOG_TIME;
-
 // Data in the flash of Fujitsu's laptops, packed in pieces of 64 KB. This header is followed by the pieces, each a
 // header and a stream of Tiano compression. The number of pieces is all there is to find it by
 #define FUJITSU_PACKED_VALUE      1 // For any number of pieces
@@ -344,17 +245,12 @@ inline bool isHpCopyTableValue(const UINT32 value)
 inline bool isVendorDataValue(const UINT32 value)
 {
     switch (value) {
-        case AMI_ROM_LAYOUT_SIGNATURE:
-        case HP_VERSION_SIGNATURE:
         case HP_BOOT_BLOCK_VALUE:
         case HP_BOOT_BLOCK_VALUE2:
         case HP_SIGNATURE_PAGE_VALUE:
-        case HP_FLASH_LOG_VALUE:
-        case SONY_PICTURE_SIGNATURE:
         case DELL_HASH_TABLE_SIGNATURE:
         case DELL_SIST_SIGNATURE:
-        case DELL_RECORD_TABLE_GUID_VALUE:
-        case ASUS_BACKUP_SIGNATURE:          return true;
+        case DELL_RECORD_TABLE_GUID_VALUE: return true;
     }
     return false;
 }
@@ -370,8 +266,5 @@ UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset);
 // block that starts in front of the search start doesn't count
 UINT32 findVendorData(const UByteArray & data, const UINT32 searchStart, const UINT32 valueOffset,
                       UINT32 & blockOffset);
-
-// Whether the body of a PE32 section is MSI's data, with the section's text and info lines for it
-bool isMsiData(const UByteArray & body, UString & text, UString & info);
 
 #endif // VENDORDATA_H

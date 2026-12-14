@@ -689,13 +689,6 @@ enum SysfMessage {
 };
 }
 
-// Sony pictures
-namespace SonyMessages {
-enum SonyMessage {
-    PictureChecksumInvalid = MessageFormats::Sony + 1,
-};
-}
-
 // Fujitsu's packed data
 namespace FujitsuMessages {
 enum FujitsuMessage {

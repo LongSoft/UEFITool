@@ -15,7 +15,11 @@
 #include "formats.h"
 
 #include "../types.h"
+#include "ami/ami_rom_layout.h"
+#include "asus/asus_backup_store.h"
 #include "controllers/microchip_manifest.h"
+#include "hp/hp_flash_log.h"
+#include "hp/hp_version_block.h"
 #include "insyde/insyde_blocks.h"
 #include "insyde/insyde_dmi_store.h"
 #include "insyde/insyde_software_list.h"
@@ -25,12 +29,21 @@
 #include "lenovo/lenovo_area_table.h"
 #include "lenovo/lenovo_flash_map.h"
 #include "lenovo/lenovo_vpd.h"
+#include "sony/sony_picture.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
 
 // clang-format off
 static const RawAreaFormat formatTable[] = {
     // Value, its mask and offset, item type, alignment, size, parse
+    { AMI_ROM_LAYOUT_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      amiRomLayoutSize, parseAmiRomLayout },
+    { ASUS_BACKUP_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      asusBackupStoreSize, parseAsusBackupStore },
+    { HP_FLASH_LOG_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      hpFlashLogSize, parseHpFlashLog },
+    { HP_VERSION_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      hpVersionBlockSize, parseHpVersionBlock },
     { INSYDE_HS2_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       insydeBlockSize, parseInsydeBlock },
     { INSYDE_HCS_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
@@ -51,6 +64,8 @@ static const RawAreaFormat formatTable[] = {
       lenovoFlashMapSize, parseLenovoFlashMap },
     { LENOVO_VPD_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       lenovoVpdSize, parseLenovoVpd },
+    { SONY_PICTURE_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      sonyPictureSize, parseSonyPicture },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
       pfrBlockSize, parsePfrBlock },
     { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,

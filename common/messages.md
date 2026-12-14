@@ -76,7 +76,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | HP | HP tables, signatures and the backup of the boot block | below |
 | LENV | Lenovo LENV stores | below |
 | SYSF | Apple SysF stores | below |
-| SONY | Sony pictures | below |
+| SONY | Sony pictures | [sony_picture.md](formats/sony/sony_picture.md) |
 | FUJ | Fujitsu's packed data | below |
 | CTRL | Firmware of controllers | below |
 | MCHP | Manifests of Microchip controllers | [microchip_manifest.md](formats/controllers/microchip_manifest.md) |
@@ -702,12 +702,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | Number | Level | Message |
 |---|---|---|
 | SYSF-001 | error | Apple SysF store candidate at offset ... can't be parsed: ... |
-
-## SONY: Sony pictures
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| SONY-001 | error | ... checksum is invalid | picture |
 
 ## FUJ: Fujitsu's packed data
 

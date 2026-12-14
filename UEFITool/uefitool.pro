@@ -58,7 +58,11 @@ HEADERS += uefitool.h \
  ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
+ ../common/formats/ami/ami_rom_layout.h \
+ ../common/formats/asus/asus_backup_store.h \
  ../common/formats/controllers/microchip_manifest.h \
+ ../common/formats/hp/hp_flash_log.h \
+ ../common/formats/hp/hp_version_block.h \
  ../common/formats/insyde/insyde_blocks.h \
  ../common/formats/insyde/insyde_dmi_store.h \
  ../common/formats/insyde/insyde_software_list.h \
@@ -69,6 +73,8 @@ HEADERS += uefitool.h \
  ../common/formats/lenovo/lenovo_area_table.h \
  ../common/formats/lenovo/lenovo_flash_map.h \
  ../common/formats/lenovo/lenovo_vpd.h \
+ ../common/formats/msi/msi_data.h \
+ ../common/formats/sony/sony_picture.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
  ../common/LZMA/LzmaCompress.h \
@@ -156,7 +162,11 @@ SOURCES += uefitool_main.cpp \
  ../common/iteminfo.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
+ ../common/formats/ami/ami_rom_layout.cpp \
+ ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
+ ../common/formats/hp/hp_flash_log.cpp \
+ ../common/formats/hp/hp_version_block.cpp \
  ../common/formats/insyde/insyde_blocks.cpp \
  ../common/formats/insyde/insyde_dmi_store.cpp \
  ../common/formats/insyde/insyde_software_list.cpp \
@@ -167,6 +177,8 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_area_table.cpp \
  ../common/formats/lenovo/lenovo_flash_map.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
+ ../common/formats/msi/msi_data.cpp \
+ ../common/formats/sony/sony_picture.cpp \
  ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \

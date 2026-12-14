@@ -30,63 +30,6 @@
 #include "types.h"
 #include "utility.h"
 
-static UINT32 amiRomLayoutSize(const ByteReader & reader, const UINT32 offset)
-{
-    AMI_ROM_LAYOUT_HEADER header;
-    if (!reader.read(offset, header)
-        || header.Version != AMI_ROM_LAYOUT_VERSION
-        || header.EntrySize != sizeof(AMI_ROM_LAYOUT_ENTRY))
-        return 0;
-    const UINT64 size = sizeof(header) + (UINT64)header.EntryCount * sizeof(AMI_ROM_LAYOUT_ENTRY);
-    return reader.fits(offset, size) ? (UINT32)size : 0;
-}
-
-static void describeAmiRomLayout(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    const ByteReader reader(data);
-    AMI_ROM_LAYOUT_HEADER header;
-    std::vector<AMI_ROM_LAYOUT_ENTRY> areas;
-    (void)(reader.read(0, header) && reader.readArray(sizeof(header), header.EntryCount, areas));
-    item.type = Types::DirectoryTable;
-    item.subtype = Subtypes::AmiRomLayout;
-    item.name = UString("AMI ROM layout");
-    item.info = usprintf("Version: %u\nEntry size: %Xh (%u)\nEntry count: %u\n", header.Version, header.EntrySize,
-                         header.EntrySize, header.EntryCount);
-    item.headerSize = sizeof(header);
-    const EFI_GUID unnamed = { };
-    for (size_t i = 0; i < areas.size(); i++) {
-        const AMI_ROM_LAYOUT_ENTRY & area = areas[i];
-        const bool named = memcmp(&area.Guid, &unnamed, sizeof(unnamed)) != 0;
-        const char* type = area.Type == 0 ? " (volume)" : area.Type == 1 ? " (data)" : "";
-        VENDOR_DATA_ENTRY entry;
-        entry.offset = item.headerSize + (UINT32)(i * sizeof(AMI_ROM_LAYOUT_ENTRY));
-        entry.size = sizeof(AMI_ROM_LAYOUT_ENTRY);
-        entry.name = named ? guidToUString(area.Guid) : UString("Unnamed area");
-        entry.info = UString("GUID: ")
-            + guidToUString(area.Guid, false)
-            + usprintf("\nAddress: %" PRIX64 "h\nArea offset: %Xh\nArea size: %Xh (%u)\n", area.Address,
-                       area.Offset, area.Size, area.Size)
-            + usprintf("Type: %Xh%s\nAttributes: %08Xh\n", area.Type, type, area.Attributes);
-        entry.dataSubtype = 0;
-        item.entries.push_back(entry);
-    }
-}
-
-static UINT32 asusBackupSize(const ByteReader & reader, const UINT32 offset)
-{
-    UINT32 signature = 0;
-    return reader.read((UINT64)offset + sizeof(signature), signature) && signature == ASUS_BACKUP_SIGNATURE2
-        ? ASUS_BACKUP_SIZE
-        : 0;
-}
-
-static void describeAsusBackup(const UByteArray &, VENDOR_DATA_INFO & item)
-{
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::AsusVendorData;
-    item.name = UString("ASUS backup store");
-}
-
 static bool isZero(const UINT8* bytes, const size_t size)
 {
     for (size_t i = 0; i < size; i++) {
@@ -183,143 +126,6 @@ static void describeHpSignaturePage(const UByteArray & data, VENDOR_DATA_INFO & 
 }
 
 // Reads the record of a flash log at the offset. Returns false if none is there
-static bool hpFlashLogRecord(const ByteReader & reader, const UINT64 offset, HP_FLASH_LOG_RECORD & record,
-                             std::vector<char> & data)
-{
-    UINT8 end = 0;
-    return reader.read(offset, record)
-        && record.Start == HP_FLASH_LOG_RECORD_START
-        && record.Size > sizeof(record)
-        && reader.readArray(offset + sizeof(record), record.Size - sizeof(record) - sizeof(end), data)
-        && reader.read(offset + record.Size - sizeof(end), end)
-        && end == HP_FLASH_LOG_RECORD_END;
-}
-
-static UINT32 hpFlashLogSize(const ByteReader & reader, const UINT32 offset)
-{
-    HP_FLASH_LOG_HEADER header;
-    if (!reader.read(offset, header)
-        || !hasMarker(header.Marker, HP_FLASH_LOG_MARKER)
-        || header.Blank != UINT32_MAX)
-        return 0;
-    UINT32 size = sizeof(header);
-    HP_FLASH_LOG_RECORD record;
-    std::vector<char> data;
-    while (size < HP_FLASH_LOG_MAX_SIZE && hpFlashLogRecord(reader, (UINT64)offset + size, record, data))
-        size += record.Size;
-    return size == sizeof(header) ? 0 : size;
-}
-
-static UString hpFlashLogTime(const std::vector<char> & data)
-{
-    HP_FLASH_LOG_TIME time;
-    if (data.size() != sizeof(time))
-        return UString("invalid date");
-    memcpy(&time, data.data(), sizeof(time));
-    if (!isBcd(time.Century, 0x00, 0x99)
-        || !isBcd(time.Year, 0x00, 0x99)
-        || !isBcd(time.Month, 0x01, 0x12)
-        || !isBcd(time.Day, 0x01, 0x31)
-        || !isBcd(time.Hour, 0x00, 0x23)
-        || !isBcd(time.Minute, 0x00, 0x59)
-        || !isBcd(time.Second, 0x00, 0x59))
-        return UString("invalid date");
-    return usprintf("%02X.%02X.%02X%02X %02X:%02X:%02X", time.Day, time.Month, time.Century, time.Year, time.Hour,
-                    time.Minute, time.Second);
-}
-
-static void describeHpFlashLog(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::HpVendorData;
-    item.name = UString("HP flash log");
-    item.headerSize = sizeof(HP_FLASH_LOG_HEADER);
-
-    // The names and versions in front of the end of an update are those of the update. One that wasn't finished
-    // has no end, and is logged again when it is tried again
-    const ByteReader reader(data);
-    UINT32 records = 0;
-    UINT32 updates = 0;
-    UString lines;
-    UString file;
-    UString versions;
-    HP_FLASH_LOG_RECORD record;
-    std::vector<char> value;
-    for (UINT64 offset = sizeof(HP_FLASH_LOG_HEADER); hpFlashLogRecord(reader, offset, record, value);
-         offset += record.Size) {
-        records++;
-        if (record.Type == HP_FLASH_LOG_FILE)
-            file = UString(", ") + fieldText(value.data(), value.size());
-        else if (record.Type == HP_FLASH_LOG_BIOS || record.Type == HP_FLASH_LOG_FIRMWARE)
-            versions = UString(", ") + fieldText(value.data(), value.size());
-        else if (record.Type == HP_FLASH_LOG_UPDATE_END) {
-            updates++;
-            lines += UString("Update: ") + hpFlashLogTime(value) + file + versions + UString("\n");
-            file = UString();
-            versions = UString();
-        }
-    }
-    item.info = usprintf("Records: %u\nUpdates: %u\n", records, updates) + lines;
-}
-
-static UINT32 hpVersionBlockSize(const ByteReader & reader, const UINT32 offset)
-{
-    HP_VERSION_BLOCK block;
-    if (!reader.read(offset, block)
-        || block.Version[2] != '.'
-        || fieldText(block.Version, sizeof(block.Version)).length() != sizeof(block.Version)
-        || fieldText(block.BoardId, sizeof(block.BoardId)).isEmpty()
-        || !isZero(block.Zeros, sizeof(block.Zeros)))
-        return 0;
-    return sizeof(block);
-}
-
-static void describeHpVersionBlock(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    HP_VERSION_BLOCK block;
-    (void)ByteReader(data).read(0, block);
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::HpVendorData;
-    item.name = UString("HP version block");
-    item.text = fieldText(block.Version, sizeof(block.Version));
-    item.info = UString("Version: ")
-        + item.text
-        + UString("\nBoard ID: ")
-        + fieldText(block.BoardId, sizeof(block.BoardId))
-        + UString("\n");
-}
-
-static UINT32 sonyPictureSize(const ByteReader & reader, const UINT32 offset)
-{
-    SONY_PICTURE_HEADER header;
-    if (!reader.read(offset, header)
-        || header.Size < sizeof(header)
-        || header.Size - sizeof(header) != header.CompressedSize)
-        return 0;
-    return header.Size;
-}
-
-static void describeSonyPicture(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    SONY_PICTURE_HEADER header;
-    (void)ByteReader(data).read(0, header);
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::SonyVendorData;
-    item.name = UString("Sony picture data");
-    item.info = usprintf("Uncompressed size: %Xh (%u)\nChecksum: %02Xh", header.UncompressedSize,
-                         header.UncompressedSize, header.Checksum);
-    UINT8 sum = 0;
-    for (int i = 0; i < data.size(); i++)
-        sum = (UINT8)(sum + (UINT8)data.at(i));
-    if (sum == 0) {
-        item.info += UString(", valid\n");
-    }
-    else {
-        item.info += usprintf(", invalid, should be %02Xh\n", (UINT8)(header.Checksum - sum));
-        item.error = MessageText(SonyMessages::PictureChecksumInvalid, UString("checksum is invalid"));
-    }
-}
-
 // clang-format off
 const UINT8 dellPublicKey[DELL_PUBLIC_KEY_SIZE] = {
     0xC0, 0xFA, 0x73, 0xD1, 0x34, 0xD9, 0x5C, 0xE2, 0x97, 0x37, 0x6E, 0x4E, 0x4A, 0x45, 0x85, 0x0F,
@@ -808,14 +614,9 @@ struct VendorDataLayout {
 };
 
 static const VendorDataLayout vendorDataLayouts[] = {
-    { AMI_ROM_LAYOUT_SIGNATURE, 0, amiRomLayoutSize, describeAmiRomLayout },
-    { ASUS_BACKUP_SIGNATURE, 0, asusBackupSize, describeAsusBackup },
-    { HP_VERSION_SIGNATURE, 0, hpVersionBlockSize, describeHpVersionBlock },
     { HP_BOOT_BLOCK_VALUE, 0, hpBootBlockSize, describeHpBootBlock },
     { HP_BOOT_BLOCK_VALUE2, 0, hpBootBlockSize, describeHpBootBlock },
     { HP_SIGNATURE_PAGE_VALUE, 0, hpSignaturePageSize, describeHpSignaturePage },
-    { HP_FLASH_LOG_VALUE, 0, hpFlashLogSize, describeHpFlashLog },
-    { SONY_PICTURE_SIGNATURE, 0, sonyPictureSize, describeSonyPicture },
     { HP_COPY_TABLE_VALUE, 0, hpCopyTableSize, describeHpCopyTable },
     { DELL_HASH_TABLE_SIGNATURE, DELL_SIGNATURE_SIZE, dellHashTableSize, describeDellHashTable },
     { DELL_HASH_TABLE_SIGNATURE, 0, dellEmptyHashTableSize, describeDellEmptyHashTable },
@@ -874,43 +675,6 @@ UINT32 findVendorData(const UByteArray & data, const UINT32 searchStart, const U
 }
 
 // The number of pictures in a pack that ends with the last one, or 0 if it isn't one
-static UINT16 msiPictureCount(const ByteReader & reader)
-{
-    UINT16 count = 0;
-    UINT64 offset = MSI_DATA_SIGNATURE_SIZE;
-    if (!reader.read(offset, count))
-        return 0;
-    offset += sizeof(count);
-    for (UINT32 i = 1; i <= count; i++) {
-        MSI_PICTURE_HEADER header;
-        if (!reader.read(offset, header) || header.Number != i)
-            return 0;
-        offset += sizeof(header) + (UINT64)header.Size;
-    }
-    return offset == reader.size() ? count : 0;
-}
-
-bool isMsiData(const UByteArray & body, UString & text, UString & info)
-{
-    const ByteReader reader(body);
-    if (!reader.fits(0, MSI_DATA_SIGNATURE_SIZE)
-        || memcmp(body.constData(), MSI_DATA_SIGNATURE, MSI_DATA_SIGNATURE_SIZE) != 0)
-        return false;
-    const UINT16 count = msiPictureCount(reader);
-    if (count != 0) {
-        text = UString("MSI picture pack");
-        info = usprintf("Pictures: %u", count);
-        return true;
-    }
-    char name[MSI_BOARD_NAME_SIZE];
-    if (!reader.read(MSI_BOARD_NAME_OFFSET, name)
-        || memcmp(name, MSI_BOARD_NAME_START, MSI_BOARD_NAME_START_SIZE) != 0)
-        return false;
-    text = UString("MSI board data");
-    info = UString("Board: ") + fieldText(name, sizeof(name));
-    return true;
-}
-
 USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent)
 {
     UINT32 size = 0;
