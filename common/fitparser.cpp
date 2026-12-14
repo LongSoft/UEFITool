@@ -148,6 +148,16 @@ static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UIN
     return ranges;
 }
 
+// A FIT entry can point at the area a manifest would take while the image holds none there, only FFh or 00h.
+// At most 1000h bytes up to the item's end are read, so that many entries pointing at one large area cost little
+static bool emptyManifestArea(const UByteArray & item, const UINT32 offset, UINT32 & emptyByte)
+{
+    if (offset >= (UINT32)item.size())
+        return false;
+    emptyByte = uniformByte(item.mid(offset, 0x1000));
+    return emptyByte == 0xFF || emptyByte == 0x00;
+}
+
 // The bytes from an item's start to the end of the closest ancestor that holds size bytes at offset in the item.
 // A module can run past the end of the item it starts in, such as an ACM past the end of its volume. The search
 // stops at decompressed data, whose offsets don't count from its parent's bytes
@@ -1267,7 +1277,16 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         return U_SUCCESS;
     }
     catch (...) {
-        msg(usprintf("%s: unable to parse Key Manifest", __FUNCTION__), parent);
+        UINT32 emptyByte = 0;
+        if (emptyManifestArea(keyManifest, localOffset, emptyByte)) {
+            info = usprintf("LocalOffset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
+            msg(usprintf("%s: Key Manifest area at base %Xh is empty (%02Xh)", __FUNCTION__,
+                         model->base(parent) + localOffset, emptyByte),
+                parent);
+        }
+        else {
+            msg(usprintf("%s: unable to parse Key Manifest", __FUNCTION__), parent);
+        }
         return U_INVALID_BOOT_GUARD_KEY_MANIFEST;
     }
 }
@@ -1969,7 +1988,16 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         return U_SUCCESS;
     }
     catch (...) {
-        msg(usprintf("%s: unable to parse Boot Policy", __FUNCTION__), parent);
+        UINT32 emptyByte = 0;
+        if (emptyManifestArea(bootPolicy, localOffset, emptyByte)) {
+            info = usprintf("LocalOffset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
+            msg(usprintf("%s: Boot Policy area at base %Xh is empty (%02Xh)", __FUNCTION__,
+                         model->base(parent) + localOffset, emptyByte),
+                parent);
+        }
+        else {
+            msg(usprintf("%s: unable to parse Boot Policy", __FUNCTION__), parent);
+        }
         return U_INVALID_BOOT_GUARD_BOOT_POLICY;
     }
 }
