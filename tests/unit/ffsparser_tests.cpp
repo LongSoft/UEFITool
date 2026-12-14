@@ -26,11 +26,13 @@
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
 #include "../../common/intel_fit.h"
+#include "../../common/me.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/resolver.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
+#include "../../common/utility.h"
 #include "../../common/zlib/zlib.h"
 
 static void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
@@ -2361,6 +2363,66 @@ TEST_CASE("A volume of HP's file system GUID with a VSS2 store after its header 
     CHECK(firstOfSubtype(filesModel, Types::Volume, Subtypes::Ffs2Volume).isValid());
     CHECK(countItems(filesModel, Types::File) == 1);
     CHECK(countItems(filesModel, Types::Vss2Store) == 0);
+}
+
+// An ME region file of 2000h bytes: the ROM bypass vector given, then a partition table of one code partition,
+// FTPR at 1000h and 1000h long, with a header of the length given and a checksum making its bytes add up to 0
+static std::string meRegionFile(const std::string & vector, const UINT8 headerLength)
+{
+    std::string file(0x2000, '\xFF');
+    file.replace(0, 0x10, vector);
+    file.replace(0x10, 0x20, std::string(0x20, '\0'));
+    put(file, 0x10, FPT_HEADER_SIGNATURE, 4);
+    put(file, 0x14, 1, 4);
+    file[0x18] = 0x20;
+    file[0x19] = 0x10;
+    file[0x1A] = (char)headerLength;
+    file.replace(0x30, 0x20, std::string(0x20, '\0'));
+    file.replace(0x30, 4, "FTPR");
+    put(file, 0x38, 0x1000, 4);
+    put(file, 0x3C, 0x1000, 4);
+    const size_t start = 0x30 - headerLength;
+    file[0x1B] = (char)calculateChecksum8(reinterpret_cast<const UINT8*>(file.data() + start), headerLength);
+    return file;
+}
+
+static UINT8 rootSubtype(const std::string & file)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    const USTATUS result = parser.parse(toBytes(file));
+    const UModelIndex root = model.index(0, 0);
+    CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+    if (model.type(root) == Types::Region) {
+        CHECK(result == U_SUCCESS);
+        CHECK(countItems(model, Types::FptStore) == 1);
+        CHECK(countItems(model, Types::FptPartition) == 1);
+    }
+    return model.type(root) == Types::Region || model.type(root) == Types::Image ? model.subtype(root) : 0;
+}
+
+TEST_CASE("An ME region or update file is parsed as an ME region")
+{
+    // Update images keep their partition table after 16 FFh bytes or zeros, with any checksum, and region
+    // extracts and update images after ROM bypass code, with a header checksum that holds
+    CHECK(rootSubtype(meRegionFile(std::string(0x10, '\xFF'), 0x20)) == Subtypes::MeRegion);
+    CHECK(rootSubtype(meRegionFile(std::string(0x10, '\0'), 0x20)) == Subtypes::MeRegion);
+    std::string unsummed = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    unsummed[0x1B]++;
+    CHECK(rootSubtype(unsummed) == Subtypes::MeRegion);
+    const std::string code("\x20\x20\x80\x0F\x40\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00\x00", 0x10);
+    CHECK(rootSubtype(meRegionFile(code, 0x30)) == Subtypes::MeRegion);
+    CHECK(rootSubtype(meRegionFile(std::string("\xE9\xEB\x0F\x02", 4) + std::string(0xC, '\0'), 0x20))
+          == Subtypes::MeRegion);
+
+    // Other bytes before the table are no ROM bypass vector the file is known to have
+    std::string uncovered = meRegionFile(code, 0x30);
+    uncovered[0x1B]++;
+    CHECK(rootSubtype(uncovered) == Subtypes::UefiImage);
+    std::string unsummedHeader = meRegionFile(code, 0x20);
+    unsummedHeader[0x1B]++;
+    CHECK(rootSubtype(unsummedHeader) == Subtypes::UefiImage);
+    CHECK(rootSubtype(meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10)) == Subtypes::UefiImage);
 }
 
 TEST_CASE("The boot path of an Intel image is a recovery path")

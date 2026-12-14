@@ -302,14 +302,36 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
     return parseImage(buffer, 0, UModelIndex(), index);
 }
 
+// ME region extracts and the engine's update images keep their partition table after the ROM bypass vector:
+// 16 bytes of FFh or zeros, with any header checksum, or code before a header whose checksum holds. As in the
+// partition table parser, the checksum covers the header length's bytes up to the end of the header
+static bool isMeRegionFile(const UByteArray & data)
+{
+    FPT_HEADER header;
+    if (!ByteReader(data).read(ME_ROM_BYPASS_VECTOR_SIZE, header) || header.Signature != FPT_HEADER_SIGNATURE)
+        return false;
+    const UByteArray vector = data.left(ME_ROM_BYPASS_VECTOR_SIZE);
+    const UINT32 headerEnd = ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
+    return vector == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\xFF')
+        || vector == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00')
+        || (header.HeaderLength >= sizeof(FPT_HEADER)
+            && header.HeaderLength <= headerEnd
+            && calculateChecksum8(
+                   reinterpret_cast<const UINT8*>(data.constData()) + headerEnd - header.HeaderLength,
+                   header.HeaderLength)
+                == 0);
+}
+
 USTATUS FfsParser::parseImage(const UByteArray & buffer, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index)
 {
     // Try parsing as Intel image, once the image is in the tree its data can't be parsed as another image
     USTATUS result = parseIntelImage(buffer, localOffset, parent, index);
     if (U_SUCCESS != result && !index.isValid()) {
-        // Try parsing as AMD image, then as generic UEFI image or file
+        // Try parsing as AMD image, then as an ME region, then as generic UEFI image or file
         result = parseAMDImage(buffer, localOffset, parent, index);
+        if (U_SUCCESS != result && !index.isValid() && isMeRegionFile(buffer))
+            result = parseMeRegion(buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid())
             result = parseGenericImage(buffer, localOffset, parent, index);
     }
