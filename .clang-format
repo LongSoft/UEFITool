@@ -1,7 +1,6 @@
 # The style of the project's own C and C++ code. harness.py format applies it to changed lines only, so older
 # code keeps its layout until it is changed. Written against clang-format 23; other major versions break some
-# lines differently. Vendored and generated code (third-party, kaitai, generated,
-# third_party, QHexView) keeps its own style and is never formatted.
+# lines differently. Vendored code (third-party, third_party, QHexView) keeps its own style and is never formatted.
 BasedOnStyle: WebKit
 BreakBeforeBraces: Custom
 BraceWrapping:

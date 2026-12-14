@@ -16,18 +16,16 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - images, capsules, Intel descriptors, volumes, files, sections and raw areas;
   - BPDT, CPD and IFWI;
   - the AMD PSP parser (`pspParse*`, `parseAMDImage`).
-- **Format parsers:** `meparser.cpp` and `nvramparser.cpp` (NVAR, VSS, EVSA, FTW, Phoenix, Insyde, Apple stores).
-- **Small formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:
+- **Format parsers:** `meparser.cpp`, and `nvramparser.cpp`, which finds the stores in NVRAM volumes.
+- **Formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:
   - the parser (`.cpp`, `.h`), its tests (`_tests.cpp`) and a document of the format (`.md`);
   - a `README.md` in folders with several formats, which says how they belong together;
-  - the table in `common/formats/formats.cpp`, by which the search in raw areas finds them;
+  - the tables in `common/formats/formats.cpp`, by which the searches in raw areas and NVRAM volumes find them;
   - `ParserContext`, through which they use the rest of the parser.
 
   A format has item types of its own. A subtype only tells variants apart that the parser decides between.
 - **Compression:** `common/compression/` unpacks and packs EFI 1.1 and Tiano streams, with code of our own. The
   libraries in `common/third-party/` are copies: its `README.md` lists their versions and our changes to them.
-- **Kaitai:** `common/ksy/*.ksy` are the sources of the Kaitai parsers in `common/generated/`. Regenerate
-  with `python3 kaitai_regenerate.py` and never edit generated files by hand.
 - **Tree:** `treemodel.*` and `treeitem.*`.
   - An item's header, body and tail never change after it is created; there are deliberately no methods to
     update them.
@@ -79,7 +77,6 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   range, instead of casting pointers into the data. Structures read from images are packed, because image
   data has no alignment; `readUnaligned` is for plain integers.
 - **Casts:** write pointer casts as `reinterpret_cast` or `static_cast`, so a search finds them.
-- **Kaitai getters** return byte fields by value. Take a copy once instead of calling a getter per byte.
 - **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and explain why.
 - **Layout:** `.clang-format` holds the style. Format the lines you change with `git clang-format` (the
   harness's `format` command), and leave older lines as they are.
@@ -106,7 +103,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - A condition has at most 4 parts; a longer one gets a `bool` above it, whose name says what it asks.
   - A function has at most 8 parameters. `TreeModel::addItem` is the one exception.
   - A statement does one thing: no `++` inside a call, an index or a condition, no assignment inside a condition,
-    and one variable per declaration. There is no `goto`, and exceptions are only caught from Kaitai.
+    and one variable per declaration. There is no `goto`, and nothing is thrown or caught.
   - A commit that only moves code leaves its shape to the next one (`lint --no-shape`).
 - **Image parsers:** Intel and AMD image parsers run on whole images and capsule bodies, never on the contents
   of FFS files or sections. Treat both vendors alike. The brute-force mode is the exception: after the normal

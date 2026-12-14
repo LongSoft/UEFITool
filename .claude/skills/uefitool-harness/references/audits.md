@@ -34,11 +34,10 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   `info_audit.py`.
 - **Analyzer and spelling:** `harness.py build --only root` builds the GUI and tools from the repo root with
   Qt 6, exports `compile_commands.json`, and checks that the GUI still builds. Then `harness.py analyze` runs
-  clang's static analyzer on the project's own sources, and codespell when it is installed, with vendored and
-  generated code skipped and the project's names (TE, FPT, ABL...) ignored. Analyzer findings can be false
+  clang's static analyzer on the project's own sources, and codespell when it is installed, with vendored
+  code skipped and the project's names (TE, FPT, ABL...) ignored. Analyzer findings can be false
   positives on paths earlier checks rule out, so read the code before changing anything.
-- **Warnings:** fix a warning where it is, also in vendored code (keep the change small). Warnings in
-  `common/generated` are fixed in the `.ksy` source or in the `FIXES` of `kaitai_regenerate.py`.
+- **Warnings:** fix a warning where it is, also in vendored code (keep the change small).
 - **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIFind of the root and Meson builds where they
   must fail, on an empty volume it writes, and checks that each one says why on stderr. It also runs dumps by
   GUID, item name and section type, with and without `-t`, to a relative `-o`, checks the files they write

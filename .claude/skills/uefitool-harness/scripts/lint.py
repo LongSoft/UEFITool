@@ -40,8 +40,8 @@ import sourcelists
 
 LIMIT = 115
 DIRS = ('common', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'tests')
-# Vendored and generated code keeps its own style
-SKIP = re.compile(r'(^|/)(common/(third-party|kaitai|generated)/|'
+# Vendored code keeps its own style
+SKIP = re.compile(r'(^|/)(common/third-party/|'
                   r'tests/third_party/|QHexView/|autogen/)')
 C_CODE = re.compile(r'(\.c$|^common/crypto/|^common/bounds_safety\.h$)')
 # The major version .clang-format was written against; other versions break some lines differently

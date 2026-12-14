@@ -58,8 +58,8 @@ bool isFilledWith(const ByteReader & reader, const UINT64 offset, const UINT32 s
 // The hash of data with one of the TCG algorithms, empty for an unknown one
 UByteArray hashOf(const UINT16 algorithm, const UByteArray & data);
 
-// Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
-// byte fields by value, so pass the field once. A hash can state more bytes than it has.
+// Bytes as hex, at most length of them, with a line break before every 32 if lines is set. A hash can
+// state more bytes than it has.
 UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX);
 
 // A big-endian number of 4 bytes

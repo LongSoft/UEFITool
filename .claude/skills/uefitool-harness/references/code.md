@@ -21,16 +21,15 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     negative number, `((UINT8) -1)`, which clang-format takes for a subtraction.
   - A long `+` chain gets one operand per line: build a long info text with one `info +=` per line.
   - clang-format lays out an enum or a braced list as one block, so adding one entry can re-indent all of it.
-  - Vendored and generated code is never formatted; our C code is.
+  - Vendored code is never formatted; our C code is.
   - A reformat must change layout only: `harness.py same-code REF` compares every own source changed since REF
     with line splices and whitespace removed, and lists the ones that differ in more. `same-code REF --file
     PATH --as REPO_PATH` compares an in-between version kept outside the tree.
 - **Image bytes:** read structures from image data through `ByteReader` (`common/bytereader.h`), which checks
   the range and copies, instead of checking a size and casting a pointer.
   - Structures read from images are packed (`#pragma pack(push, 1)`), `EFI_GUID` and `EFI_TIME` included:
-    image data has no alignment, and UBSan doesn't report a misaligned copy of a whole structure. Apple
-    arm64 libc++ keeps short strings at offset 0, so the sanitizer build here never even sees a misaligned
-    Kaitai field; other platforms put it at offset 1. `readUnaligned` is for plain integers only.
+    image data has no alignment, and UBSan doesn't report a misaligned copy of a whole structure.
+    `readUnaligned` is for plain integers only.
   - A byte length read as 16- or 32-bit words must be a multiple of the word size, or the last bytes drop
     out of the sum without a message.
 - **Casts:** pointer casts are `reinterpret_cast`, or `static_cast` for void pointers, downcasts and conversion
@@ -44,8 +43,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     preconditions included; time it on the base branch too, to tell an old cost from a new one.
 - **Patterns:** `makePattern` only resizes its output vectors and ORs mask bits into them, so give it empty
   vectors for each pattern.
-- **Whitespace:** no trailing whitespace on new lines. The sources are clean of it, apart from vendored code,
-  `common/generated` and Markdown (where two trailing spaces break a line), so it only shows up as noise in
+- **Whitespace:** no trailing whitespace on new lines. The sources are clean of it, apart from vendored code
+  and Markdown (where two trailing spaces break a line), so it only shows up as noise in
   diffs. `stage` and `commit-plan` refuse staged lines that carry it, and `commit-plan` also refuses staged
   lines that clang-format would change: format the working tree before staging, because git-clang-format
   can't write the index while the working tree holds other changes.
@@ -84,25 +83,6 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     compressed data.
   - Name the unknown value ("CPD extension of unknown type 1Bh found"), so `harness.py tally` can count them.
   - No message for what every instance of a normal layout has: it is noise.
-
-## Kaitai parsers
-
-- **Kaitai:** edit `common/ksy/*.ksy`, then run `python3 kaitai_regenerate.py`. Check that only the generated
-  files you meant changed: the script regenerates all of them and applies the fixes its `FIXES` list holds.
-  - Run it on a clean tree first: no change shows that the installed compiler matches the one the generated
-    files came from. Otherwise every generated file changes, and the `.ksy` edit is hard to see.
-  - Prove a change to `FIXES` on a `git archive` export of HEAD: the script must reproduce HEAD's generated
-    files apart from what the change means to fix.
-  - Kaitai's exception texts can be quoted in messages, but a stream failure (`std::ios_base::failure`) gets a
-    fixed text: its `what()` differs between C++ libraries.
-  - A long `.ksy` expression can be split over lines inside single quotes. Confirm the generated C++ is
-    byte-identical to the one-line version.
-  - `_io.pos` counts from the start of the stream the item was parsed from, not from the structure (the FIT
-    parsers seek to the item's offset), so size a field from header fields, never from `_io.pos`.
-  - An `if:` on a parent's instance picks between layouts. The getter of a field whose `if:` is false returns
-    an unset value, so branch on the condition before calling it.
-- **Getters:** Kaitai getters return byte fields by value. Copy a field into a local once; never call the
-  getter inside a per-byte loop.
 
 ## Tests
 

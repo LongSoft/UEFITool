@@ -77,7 +77,6 @@
 
 #include "parserinvariants.h"
 #include "protectedranges.h"
-#include "umemstream.h"
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)

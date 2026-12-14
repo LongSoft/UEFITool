@@ -17,8 +17,6 @@ Needed for some tasks:
 - **Formatting:** clang-format and git-clang-format from LLVM. The style in `.clang-format` was written
   against clang-format 23; other major versions break some lines differently. `UEFITOOL_CLANG_FORMAT` names
   the binary when it isn't on PATH.
-- **Kaitai parsers:** the Kaitai Struct compiler (`kaitai-struct-compiler`), to regenerate
-  `common/generated/` from `common/ksy/` with `python3 kaitai_regenerate.py`.
 - **Qt 5 builds:** a Qt 5 qmake, to check that the GUI still builds the way the Windows release is built.
   The scripts take `UEFITOOL_QMAKE5`, `qmake-qt5` or `qmake` from PATH.
 - **Meson,** for the second build of the command-line tools.
@@ -29,12 +27,12 @@ Needed for some tasks:
 
 ### Installing them
 
-- **macOS with Homebrew:** `brew install cmake ninja qt python git llvm meson codespell
-  kaitai-struct-compiler`; add `qt@5` for Qt 5 builds, and `gh innoextract sevenzip unar` for samples. LLVM
-  and `qt@5` are keg-only, and the scripts find them through `brew --prefix`.
+- **macOS with Homebrew:** `brew install cmake ninja qt python git llvm meson codespell`; add `qt@5` for Qt 5
+  builds, and `gh innoextract sevenzip unar` for samples. LLVM and `qt@5` are keg-only, and the scripts find
+  them through `brew --prefix`.
 - **Debian and Ubuntu:** `sudo apt install build-essential cmake ninja-build qt6-base-dev python3 git clang
   clang-format meson codespell`; add `qtbase5-dev qt5-qmake` for Qt 5 builds, and `gh innoextract 7zip
-  unar` for samples. The Kaitai Struct compiler comes from its own releases.
+  unar` for samples.
 - **Windows:** Visual Studio with the C++ tools, CMake and Qt. Releases are built with MSVC v141_xp and Qt 5.6.3
   for 32-bit Windows, so the code must keep building there.
 

@@ -102,9 +102,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(lint.gui_keys(ui), ['menu menuFile: &o in actionOpen, actionOptions',
                                              'shortcut Ctrl+O: actionOpen, actionOptions'])
 
-    def test_vendored_and_generated_code_is_skipped(self):
-        for path in ('common/generated/x.cpp', 'common/third-party/LZMA/x.h',
-                     'tests/third_party/doctest/doctest.h'):
+    def test_vendored_code_is_skipped(self):
+        for path in ('common/third-party/LZMA/x.h', 'tests/third_party/doctest/doctest.h'):
             self.assertTrue(lint.SKIP.search(path), path)
         for path in ('common/ffsparser.cpp', 'common/crypto/rsa.c', 'common/crypto/sm3.h'):
             self.assertFalse(lint.SKIP.search(path), path)

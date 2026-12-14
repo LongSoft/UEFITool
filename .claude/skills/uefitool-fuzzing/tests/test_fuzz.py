@@ -85,13 +85,13 @@ class Signature(unittest.TestCase):
     #1 0x1002 in fuzzer::PrintStackTrace()+0x30 (fuzzer:arm64+0x10)
     #2 0x1003 in _sigtramp+0x38 (libsystem_platform.dylib:arm64+0x3)
     #3 0x1004 in std::__1::basic_streambuf<char>::setg(char*, char*, char*) streambuf:2
-    #4 0x1005 in umembuf::seekoff(long long, std::__1::ios_base::seekdir, unsigned int) umemstream.h:42
-    #5 0x1006 in kaitai::kstream::seek(unsigned long long) kaitaistream.cpp:90
+    #4 0x1005 in UByteArray::at(unsigned int) const ubytearray.h:76
+    #5 0x1006 in ByteReader::read(unsigned long long) bytereader.h:40
     #6 0x1007 in %s(unsigned int) ffsparser.cpp:100
     #7 0x1008 in LLVMFuzzerTestOneInput treecheck_fuzzer.cpp:20
 ''')
         a = fuzz.signature(trace % 'FfsParser::parseRawArea', 1, 60)
-        self.assertEqual(a, 'ERROR: libFuzzer: deadly in umembuf::seekoff <- kaitai::kstream::seek')
+        self.assertEqual(a, 'ERROR: libFuzzer: deadly in UByteArray::at <- ByteReader::read')
         self.assertEqual(fuzz.project_frames(trace % 'FfsParser::parseRawArea')[2], 'FfsParser::parseRawArea')
         self.assertEqual(fuzz.signature('==1== ERROR: libFuzzer: deadly signal', 1, 60),
                          'ERROR: libFuzzer: deadly')

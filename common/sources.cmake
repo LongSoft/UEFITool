@@ -126,7 +126,6 @@ SET(COMMON_SOURCES
  third-party/LZMA/SDK/C/CpuArch.c
  third-party/LZMA/SDK/C/LzmaDec.c
  compression/tiano.cpp
- kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c
  crypto/sha512.c

@@ -155,9 +155,9 @@ typedef ptrdiff_t INTN;
 #define SEARCH_MODE_ALL    3
 #define SEARCH_MODE_INFO   4
 
-// The UEFI spec defines a GUID as 16 bytes at byte offsets, and images store GUIDs and times at any offset,
-// as do Kaitai byte fields, which can start at odd addresses. Packed, both types can be read in place there,
-// without the 4-byte alignment their UINT32 fields would otherwise give them in C++
+// The UEFI spec defines a GUID as 16 bytes at byte offsets, and images store GUIDs and times at any offset.
+// Packed, both types can be read in place there, without the 4-byte alignment their UINT32 fields would otherwise
+// give them in C++
 #pragma pack(push, 1)
 
 // EFI GUID

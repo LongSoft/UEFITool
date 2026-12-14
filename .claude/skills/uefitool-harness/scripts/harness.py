@@ -1874,9 +1874,8 @@ def cmd_coverage(a):
 
 
 def distill_sources():
-    """The sources whose branches count: the parsers and the rest of common/, the Kaitai parsers included"""
-    folders = [f for f in ('common', 'common/generated') if os.path.isdir(os.path.join(REPO, f))]
-    out = [os.path.join(REPO, f, n) for f in folders for n in sorted(os.listdir(os.path.join(REPO, f)))]
+    """The sources whose branches count: the parsers and the rest of common/"""
+    out = [os.path.join(REPO, 'common', n) for n in sorted(os.listdir(os.path.join(REPO, 'common')))]
     return [p for p in out if p.endswith('.cpp')] + [os.path.join(REPO, s) for s in format_sources()]
 
 
@@ -1991,8 +1990,8 @@ def cmd_selftest(a):
     sys.exit(1 if failed else 0)
 
 
-# Vendored and generated code is left out, the analyzer looks at the project's own sources only
-VENDORED = re.compile(r'/common/(third-party|kaitai|generated)/|/QHexView/|/autogen/|'
+# Vendored code and what Qt generates are left out, the analyzer looks at the project's own sources only
+VENDORED = re.compile(r'/common/third-party/|/QHexView/|/autogen/|'
                       r'moc_|qrc_|ui_')
 
 
@@ -2004,7 +2003,7 @@ def analyze_one(job):
 
 # codespell over the project's own files. The ignored words are names, not typos: TE images, the FPT, SEH,
 # AMD's ABL, C's inout, and Qt's indexIn
-SPELL_SKIP = ('./.git,./common/third-party,./common/kaitai,./common/generated,./UEFITool/QHexView,'
+SPELL_SKIP = ('./.git,./common/third-party,./UEFITool/QHexView,'
               './tests/third_party,*.ui,*.csv,*.ts,*.qrc,*.icns,*.ico,*.png,*.bin')
 SPELL_IGNORE = 'te,fpt,seh,abl,inout,indexin'
 

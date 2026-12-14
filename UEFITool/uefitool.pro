@@ -138,7 +138,6 @@ HEADERS += uefitool.h \
  ../common/compression/tiano.h \
  ../common/ustring.h \
  ../common/ubytearray.h \
- ../common/umemstream.h \
  ../common/crypto/sha1.h \
  ../common/crypto/sha2.h \
  ../common/third-party/csehuffman/csehuffmantables.h \
@@ -146,9 +145,6 @@ HEADERS += uefitool.h \
  ../common/crypto/modular.h \
  ../common/crypto/rsa.h \
  ../common/crypto/ecdsa.h \
- ../common/kaitai/kaitaistream.h \
- ../common/kaitai/kaitaistruct.h \
- ../common/kaitai/exceptions.h \
  ../common/third-party/zlib/zlib.h \
  ../common/third-party/zlib/crc32.h \
  ../version.h \
@@ -311,7 +307,6 @@ SOURCES += uefitool_main.cpp \
  ../common/crypto/modular.c \
  ../common/crypto/rsa.c \
  ../common/crypto/ecdsa.c \
- ../common/kaitai/kaitaistream.cpp \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \
  ../common/third-party/zlib/crc32.c \

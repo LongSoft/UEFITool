@@ -943,7 +943,6 @@ void UEFITool::about()
            "Engine uses Brotli compression code made by <a href=https://github.com/google/brotli>Google</a>.<br>"
            "Engine uses LibTomCrypt hashing code made by <a href=https://github.com/libtom>LibTom developers</a>.<br>"
            "Engine uses SM3 hashing code made by <a href=https://github.com/Huawei>Huawei</a>.<br>"
-           "Engine uses KaitaiStruct runtime made by <a href=https://github.com/kaitai-io>Kaitai team</a>.<br>"
            "Engine uses Intel ME Huffman tables made by "
            "<a href=https://github.com/ptresearch>Positive Technologies</a> and "
            "<a href=https://github.com/platomav>Plato Mavropoulos</a>.<br>"

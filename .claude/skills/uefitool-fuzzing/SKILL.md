@@ -99,7 +99,7 @@ Patterns seen before:
 - **Stack overflow** in two functions calling each other: a reference cycle. A probe that adds nothing to the
   tree has nothing that stops it.
 - **Slow units** of about 30 s: usually a quadratic loop. Two kinds seen:
-  - a Kaitai getter called per byte (it copies the field every time);
+  - data copied again for every byte or entry;
   - a check repeated for every table entry over data the entries share, such as microcode extended
     signatures summing the whole update per entry (54 s for one 16 MB update), or FIT entries pointing at one
     manifest. Time the worst case the size limits allow, not only what the fuzzer found: build it with
@@ -112,9 +112,9 @@ Patterns seen before:
   extent. Seen when the adder parsed a run of files again from the first file, so steps aligned to the leaf's
   start fell elsewhere. A find whose children end before its size shows it; the adder must use the
   detector's origin, or take its result.
-- **Blind spots:** a misaligned copy of a whole structure isn't reported by UBSan, and on Apple arm64 short
-  Kaitai strings are aligned anyway, so campaigns here can't find misaligned reads. Structures read from images
-  are packed for that reason (see the harness skill's Code constraints).
+- **Blind spots:** a misaligned copy of a whole structure isn't reported by UBSan, so campaigns can't find
+  misaligned reads. Structures read from images are packed for that reason (see the harness skill's Code
+  constraints).
 - **OOM artifacts** that use little memory on their own: memory piling up across a fork job, not the input.
   Confirm with the peak memory triage reports. LeakSanitizer doesn't run on macOS arm64, so check for leaks
   with `leaks --atExit -- <plain tool> <image>`. ASan keeps freed memory in quarantine, so repeated large
