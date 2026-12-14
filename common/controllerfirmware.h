@@ -99,6 +99,24 @@ typedef struct SMSC_CONTROLLER_HEADER_ {
     UINT8 HeaderSignature[SMSC_CONTROLLER_KEY_SIZE];
 } SMSC_CONTROLLER_HEADER;
 
+// Microchip bought SMSC, and its firmware starts with the same fields. What follows them and the code depends on
+// the version and the place of the code: a checksum, or hashes of the header and the code, some with ECDSA
+// signatures. The hash of encrypted code also covers a public key behind it
+#define MICROCHIP_CONTROLLER_SIGNATURE 0x4D434850UL // PHCM
+#define MICROCHIP_FLAG_ENCRYPTED       0x80         // In the second byte of the flags
+#define MICROCHIP_FLAG_UNKNOWN_HASHES  0x40
+
+typedef struct MICROCHIP_CONTROLLER_HEADER_ {
+    UINT32 Signature;
+    UINT8 Version;
+    UINT8 Flags[3];
+    UINT32 LoadAddress;
+    UINT32 EntryPoint;
+    UINT16 CodeBlocks; // Of 64 bytes, or of 128 from version 2 on
+    UINT16 Unknown;
+    UINT32 CodeOffset;
+} MICROCHIP_CONTROLLER_HEADER;
+
 // ITE controller firmware has a marker behind the reset vector of its 8051 code, or behind the jump table of newer
 // firmware. Most of it has its name there too
 #define ITE_MARKER_SIGNATURE       0xA5A5A5A5UL
@@ -232,6 +250,7 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case HP_CONTROLLER_SIGNATURE:
         case HP_CONTROLLER_PARTS_SIGNATURE:
         case SMSC_CONTROLLER_SIGNATURE:
+        case MICROCHIP_CONTROLLER_SIGNATURE:
         case ITE_MARKER_SIGNATURE:
         case ENE_HEADER_SIGNATURE:
         case KEYBOARD_CONTROLLER_SIGNATURE:

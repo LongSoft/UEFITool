@@ -19,10 +19,12 @@
 
 #include "bytereader.h"
 #include "crypto/rsa.h"
+#include "digest/sha2.h"
 #include "ffsparser.h"
 #include "hprangetable.h"
 #include "intel_fit.h"
 #include "types.h"
+#include "zlib/zlib.h"
 #include "utility.h"
 
 // The size of firmware that doesn't state it
@@ -128,6 +130,104 @@ static UINT64 smscSize(const ByteReader & reader, const UINT32 offset)
     return sizeof(header)
         + (UINT64)header.PayloadBlocks * SMSC_CONTROLLER_PAYLOAD_BLOCK_SIZE
         + SMSC_CONTROLLER_KEY_SIZE;
+}
+
+// Where the parts of Microchip's firmware stand. Offsets into the tail count from its start
+struct MicrochipLayout {
+    UINT32 codeOffset;
+    UINT32 codeSize;
+    UINT32 tailSize;
+    UINT32 hashSize;         // 0 without hashes
+    UINT32 headerHashOffset; // The hash covers the header up to here
+    UINT32 codeHashOffset;   // In the tail, the hash covers the code and the tail up to here
+    UINT32 keyOffset;        // 0 without a key
+    UINT32 headerSignatureOffset;
+    UINT32 codeSignatureOffset;
+    UINT32 signatureSize; // 0 without signatures
+    bool encrypted;
+    bool unknownHashes;
+};
+
+static std::string byteString(const UByteArray & data)
+{
+    return std::string(data.constData(), data.size());
+}
+
+static std::string sha2Hash(const std::string & data, const UINT32 hashSize)
+{
+    UINT8 hash[SHA384_HASH_SIZE] = { 0 };
+    if (hashSize == SHA384_HASH_SIZE)
+        sha384(data.data(), (unsigned long)data.size(), hash);
+    else
+        sha256(data.data(), (unsigned long)data.size(), hash);
+    return std::string(reinterpret_cast<const char*>(hash), hashSize);
+}
+
+static bool microchipLayout(const ByteReader & reader, const UINT32 offset, MicrochipLayout & layout)
+{
+    MICROCHIP_CONTROLLER_HEADER header;
+    if (!reader.read(offset, header) || header.CodeBlocks == 0 || header.Version > 3)
+        return false;
+    layout = MicrochipLayout();
+    layout.codeOffset = header.CodeOffset;
+    layout.codeSize = (UINT32)header.CodeBlocks * (header.Version > 1 ? 128 : 64);
+    layout.encrypted = (header.Flags[1] & MICROCHIP_FLAG_ENCRYPTED) != 0;
+    if (header.Version == 0 && header.CodeOffset == 0x40) {
+        layout.tailSize = sizeof(UINT32);
+        return true;
+    }
+    if (header.Version > 1) {
+        if (header.CodeOffset != 0x140 && (header.Version != 3 || header.CodeOffset != 0x180))
+            return false;
+        layout.hashSize = SHA384_HASH_SIZE;
+        layout.headerHashOffset = 0xB0;
+        layout.codeHashOffset = header.CodeOffset == 0x140 ? 0xE0 : 0x160;
+        layout.tailSize = layout.codeHashOffset + SHA384_HASH_SIZE;
+        if (header.Version == 3) {
+            // Firmware that isn't signed keeps the place of the key and the signatures, with zeros in it
+            char key[2 * SHA384_HASH_SIZE];
+            if (!reader.read((UINT64)offset + 0x50, key))
+                return false;
+            layout.tailSize += sizeof(key);
+            if (std::string(key, sizeof(key)) != std::string(sizeof(key), '\0')) {
+                layout.keyOffset = 0x50;
+                layout.headerSignatureOffset = 0xE0;
+                layout.codeSignatureOffset = layout.codeHashOffset + SHA384_HASH_SIZE;
+                layout.signatureSize = 2 * SHA384_HASH_SIZE;
+            }
+        }
+        return true;
+    }
+    if (header.CodeOffset != (header.Version == 0 ? 0x80U : 0xC0U))
+        return false;
+    layout.hashSize = SHA256_HASH_SIZE;
+    layout.headerHashOffset = 0x40;
+    layout.codeHashOffset = layout.encrypted || header.Version == 1 ? 0x40 : 0;
+    layout.tailSize = layout.codeHashOffset + SHA256_HASH_SIZE;
+    layout.unknownHashes = (header.Flags[1] & MICROCHIP_FLAG_UNKNOWN_HASHES) != 0;
+
+    // Nothing but the header's hash tells encrypted firmware with signatures in place of the hashes from the other
+    char start[0x40];
+    char hash[SHA256_HASH_SIZE];
+    if (!reader.read(offset, start) || !reader.read((UINT64)offset + sizeof(start), hash))
+        return false;
+    if (header.Version == 0
+        && layout.encrypted
+        && std::string(hash, sizeof(hash)) != sha2Hash(std::string(start, sizeof(start)), SHA256_HASH_SIZE)) {
+        layout.hashSize = 0;
+        layout.headerSignatureOffset = layout.headerHashOffset;
+        layout.codeSignatureOffset = layout.codeHashOffset;
+        layout.signatureSize = 2 * SHA256_HASH_SIZE;
+        layout.tailSize = layout.codeHashOffset + layout.signatureSize;
+    }
+    return true;
+}
+
+static UINT64 microchipSize(const ByteReader & reader, const UINT32 offset)
+{
+    MicrochipLayout layout;
+    return microchipLayout(reader, offset, layout) ? (UINT64)layout.codeOffset + layout.codeSize + layout.tailSize
+                                                   : 0;
 }
 
 // The place of ITE's marker in the firmware, or 0 if there is none. Firmware for the 8051 starts with a jump or a
@@ -432,6 +532,84 @@ static void describeSmsc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO &
         item.errors.push_back(UString("signature is invalid"));
 }
 
+static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ByteReader reader(firmware);
+    MICROCHIP_CONTROLLER_HEADER header;
+    MicrochipLayout layout;
+    (void)reader.read(0, header);
+    (void)microchipLayout(reader, 0, layout);
+    const UByteArray code = firmware.mid(layout.codeOffset, layout.codeSize);
+    const UByteArray tail = firmware.mid(layout.codeOffset + layout.codeSize);
+    item.subtype = Subtypes::MicrochipControllerFirmware;
+    item.name = UString("Microchip controller firmware");
+    item.headerSize = layout.codeOffset;
+    item.tailSize = layout.tailSize;
+    item.info = usprintf("Header version: %u\nFlags: %02X%02X%02Xh\nEncrypted: %s\n", header.Version,
+                         header.Flags[2], header.Flags[1], header.Flags[0], layout.encrypted ? "yes" : "no");
+    if (layout.encrypted)
+        item.text = UString("Encrypted");
+    else
+        describeControllerCode(code, item);
+    item.info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nCode size: %Xh (%u)\n", header.LoadAddress,
+                          header.EntryPoint, layout.codeSize, layout.codeSize);
+
+    if (layout.hashSize == 0 && layout.signatureSize == 0) {
+        UINT32 stored = 0;
+        (void)ByteReader(tail).read(0, stored);
+        item.info += usprintf("Code checksum: %08Xh", stored);
+        const UINT32 checksum =
+            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(code.constData()), (uInt)code.size());
+        if (layout.encrypted)
+            item.info += UString("\n");
+        else if (checksum == stored)
+            item.info += UString(", valid\n");
+        else {
+            item.info += usprintf(", invalid, should be %08Xh\n", checksum);
+            item.errors.push_back(UString("code checksum is invalid"));
+        }
+        return;
+    }
+
+    if (layout.unknownHashes)
+        item.checks = UString("Hash check: not checked\n");
+    else if (layout.hashSize != 0) {
+        const std::string headerHash = byteString(firmware.mid(layout.headerHashOffset, layout.hashSize));
+        const std::string codeHash = byteString(tail.mid(layout.codeHashOffset, layout.hashSize));
+        const bool headerValid =
+            headerHash == sha2Hash(byteString(firmware.left(layout.headerHashOffset)), layout.hashSize);
+        const bool codeValid =
+            codeHash == sha2Hash(byteString(code + tail.left(layout.codeHashOffset)), layout.hashSize);
+        item.keys = UString("Header hash:")
+            + hexBytes(headerHash, true)
+            + UString("\nCode hash:")
+            + hexBytes(codeHash, true)
+            + UString("\n");
+        item.checks = UString("Header hash check: ")
+            + UString(headerValid ? "passed\n" : "failed\n")
+            + UString("Code hash check: ")
+            + UString(codeValid ? "passed\n" : "failed\n");
+        if (!headerValid)
+            item.errors.push_back(UString("header hash is invalid"));
+        if (!codeValid)
+            item.errors.push_back(UString("code hash is invalid"));
+    }
+    if (layout.signatureSize == 0)
+        return;
+    if (layout.keyOffset != 0)
+        item.keys += UString("ECDSA public key:")
+            + hexBytes(byteString(firmware.mid(layout.keyOffset, layout.signatureSize)), true)
+            + UString("\n");
+    item.keys += UString("ECDSA header signature:")
+        + hexBytes(byteString(firmware.mid(layout.headerSignatureOffset, layout.signatureSize)), true)
+        + UString("\nECDSA code signature:")
+        + hexBytes(byteString(tail.mid(layout.codeSignatureOffset, layout.signatureSize)), true)
+        + UString("\n");
+    item.checks += layout.keyOffset != 0
+        ? UString("Signature check: not checked\n")
+        : UString("Signature check: not checked, the firmware doesn't hold the key\n");
+}
+
 static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
 {
     const ByteReader reader(firmware);
@@ -566,6 +744,7 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { HP_CONTROLLER_SIGNATURE,        0xFFFFFFFF, 0,                       hpSize,             NULL },
     { HP_CONTROLLER_PARTS_SIGNATURE,  0xFFFFFFFF, 0,                       hpPartsSize,        NULL },
     { SMSC_CONTROLLER_SIGNATURE,      0xFFFFFFFF, 0,                       smscSize,           describeSmsc },
+    { MICROCHIP_CONTROLLER_SIGNATURE, 0xFFFFFFFF, 0,                       microchipSize,      describeMicrochip },
     { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET,       iteSize,            describeIte },
     { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET_TABLE, iteSize,            describeIte },
     { ENE_HEADER_SIGNATURE,           0xFFFFFFFF, ENE_HEADER_OFFSET,       eneSize,            describeEne },

@@ -8551,6 +8551,163 @@ TEST_CASE("The ID of keyboard controller firmware alone makes no item")
     }
 }
 
+struct MicrochipCase {
+    UINT8 version;
+    UINT32 payloadOffset;
+    UINT8 flags; // The second byte of three, 80h for encrypted code
+    bool isSigned;
+    UINT32 codeHashOffset; // From the end of the code
+    UINT32 tailSize;
+    const char* checks;
+};
+
+static const char microchipHashes[] = "Header hash check: passed\nCode hash check: passed";
+static const char microchipNoKey[] = "Signature check: not checked, the firmware doesn't hold the key";
+static const char microchipSigned[] = "Code hash check: passed\nSignature check: not checked";
+static const MicrochipCase microchipCases[] = {
+    { 0, 0x40, 0x00, false, 0, 4, "Code checksum: " },
+    { 0, 0x40, 0x80, false, 0, 4, NULL },
+    { 0, 0x80, 0x00, false, 0, 0x20, microchipHashes },
+    { 0, 0x80, 0x80, false, 0x40, 0x60, microchipHashes },
+    { 0, 0x80, 0x80, true, 0x40, 0x80, microchipNoKey },
+    { 1, 0xC0, 0x80, false, 0x40, 0x60, microchipHashes },
+    { 1, 0xC0, 0x40, false, 0x40, 0x60, "Hash check: not checked" },
+    { 2, 0x140, 0x00, false, 0xE0, 0x110, microchipHashes },
+    { 3, 0x140, 0x00, true, 0xE0, 0x170, microchipSigned },
+    { 3, 0x180, 0x80, true, 0x160, 0x1F0, microchipSigned },
+    { 3, 0x180, 0x80, false, 0x160, 0x1F0, microchipHashes },
+};
+
+static std::string sha2(const std::string & data, const bool large)
+{
+    UINT8 hash[SHA384_HASH_SIZE] = { 0 };
+    if (large)
+        sha384(data.data(), (unsigned long)data.size(), hash);
+    else
+        sha256(data.data(), (unsigned long)data.size(), hash);
+    return std::string(reinterpret_cast<const char*>(hash), large ? SHA384_HASH_SIZE : SHA256_HASH_SIZE);
+}
+
+// Microchip controller firmware: the fields of SMSC's, whose name the chips had before, and by version and payload
+// offset different hashes and signatures around the code
+static std::string microchipFirmware(const MicrochipCase & item)
+{
+    const bool large = item.version > 1;
+    const std::string code = "EC FW " + std::string(0x100 - 6, '\x3C');
+    std::string header(item.payloadOffset, '\0');
+    header.replace(0, 4, "PHCM");
+    header[4] = (char)item.version;
+    header[6] = (char)item.flags;
+    put(header, 8, 0x000C0000, 4);
+    put(header, 0xC, 0x000C0181, 4);
+    put(header, 0x10, code.size() / (large ? 128 : 64), 2);
+    put(header, 0x14, item.payloadOffset, 4);
+    std::string tail(item.tailSize, '\x77');
+    if (large && item.isSigned)
+        header.replace(0x50, 0x60, std::string(0x60, '\x12'));
+    if (item.payloadOffset == 0x40) {
+        put(tail, 0, crc32(0, reinterpret_cast<const UINT8*>(code.data()), (uInt)code.size()), 4);
+        return header + code + tail;
+    }
+    const size_t headerHash = large ? 0xB0 : 0x40;
+    if (!large && item.isSigned)
+        header.replace(0x40, 0x40, std::string(0x40, '\x55'));
+    else if (item.flags != 0x40)
+        header.replace(headerHash, large ? 48 : 32, sha2(header.substr(0, headerHash), large));
+    if (large || !item.isSigned)
+        tail.replace(item.codeHashOffset, large ? 48 : 32,
+                     sha2(code + tail.substr(0, item.codeHashOffset), large));
+    return header + code + tail;
+}
+
+TEST_CASE("Microchip controller firmware is an item whose hashes are checked")
+{
+    for (size_t i = 0; i < sizeof(microchipCases) / sizeof(microchipCases[0]); i++) {
+        CAPTURE(i);
+        const MicrochipCase & expected = microchipCases[i];
+        const std::string firmware = microchipFirmware(expected);
+        const UByteArray image = imageWithControllerFirmware(std::string(0x40, '\x11') + firmware + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        const bool encrypted = (expected.flags & 0x80) != 0;
+        CHECK(model.subtype(item) == Subtypes::MicrochipControllerFirmware);
+        CHECK(model.name(item) == UString("Microchip controller firmware"));
+        CHECK(model.text(item) == UString(encrypted ? "Encrypted" : "Embedded controller"));
+        CHECK(model.base(item) == 0x40);
+        CHECK(model.headerSize(item) == expected.payloadOffset);
+        CHECK(model.bodySize(item) == 0x100);
+        CHECK(model.tailSize(item) == expected.tailSize);
+        const std::string info = str(model.info(item));
+        CHECK(info.find(str(usprintf("Header version: %u\nFlags: 00%02X00h\nEncrypted: %s\n", expected.version,
+                                     expected.flags, encrypted ? "yes" : "no")))
+              != std::string::npos);
+        CHECK(info.find("Load address: 000C0000h\nEntry point: 000C0181h\nCode size: 100h (256)\n")
+              != std::string::npos);
+        if (expected.checks)
+            CHECK(info.find(expected.checks) != std::string::npos);
+        CHECK(info.find("invalid") == std::string::npos);
+        CHECK(info.find("failed") == std::string::npos);
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK((security.find("Microchip controller firmware found at base 40h\n") != std::string::npos)
+              == (expected.payloadOffset != 0x40 && expected.flags != 0x40));
+        CHECK((security.find("ECDSA public key:\n1212") != std::string::npos)
+              == (expected.version == 3 && expected.isSigned));
+        CHECK_FALSE(hasMessage(parser, "invalid"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A changed byte of Microchip controller firmware makes its hash or checksum invalid")
+{
+    const size_t indexes[] = { 0, 2, 3, 7, 8, 2, 7 };
+    for (size_t i = 0; i < sizeof(indexes) / sizeof(indexes[0]); i++) {
+        CAPTURE(i);
+        const MicrochipCase & changed = microchipCases[indexes[i]];
+        const bool inHeader = i > 4;
+        std::string firmware = microchipFirmware(changed);
+        firmware[inHeader ? 0x0B : changed.payloadOffset + 0x80] ^= 1;
+        const UByteArray image = imageWithControllerFirmware(firmware);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(item.isValid());
+        const std::string info = str(model.info(item));
+        CHECK(info.find(i == 0         ? ", invalid, should be "
+                            : inHeader ? "Header hash check: failed"
+                                       : "Code hash check: failed")
+              != std::string::npos);
+        CHECK(hasMessage(parser,
+                         i == 0         ? "Microchip controller firmware code checksum is invalid"
+                             : inHeader ? "Microchip controller firmware header hash is invalid"
+                                        : "Microchip controller firmware code hash is invalid"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The start of Microchip controller firmware stays padding when the rest is unknown or doesn't fit")
+{
+    std::string cases[4];
+    for (int i = 0; i < 4; i++)
+        cases[i] = microchipFirmware(microchipCases[7]);
+    cases[0][4] = '\x04';                 // Unknown version
+    put(cases[1], 0x14, 0x100, 4);        // Unknown place of the code
+    put(cases[2], 0x10, 0, 2);            // No code
+    cases[3] = cases[3].substr(0, 0x240); // Without the end
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + cases[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("Controller firmware is found in the EC region too")
 {
     std::vector<std::vector<UINT16>> regions;
