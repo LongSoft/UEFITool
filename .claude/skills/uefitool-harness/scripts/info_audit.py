@@ -9,9 +9,10 @@ dictionary. It writes to the output directory:
   labels.txt     every distinct "Label:" with count
   words.txt      words not in the system dictionary, with count and example
   anomalies.txt  lines that break a rule, grouped by rule, with examples
-A whole corpus takes seconds, because the baselines already hold every text.
+The baselines already hold every text, so a whole corpus takes a few minutes and parses no image.
 """
 import collections
+import functools
 import gzip
 import multiprocessing
 import os
@@ -143,6 +144,26 @@ def shape(line):
     return s
 
 
+@functools.lru_cache(maxsize=1 << 18)
+def line_facts(kind, line, raw):
+    """What the audit notes about a line: its shape, its labels, its words, and (rule, shape) for each rule it
+    breaks. Most lines of a snapshot are in many others too, so every line is looked at once per process"""
+    key = kind + '\t' + shape(line)
+    named = LABEL.findall(line) if kind == 'message' else []
+    found = []
+    for label in labels_of(raw):
+        named.append(label)
+        if label_fault(label):
+            found.append((LABELS, kind + '\t' + shape(label)))
+    spelled = [w.lower() for w in re.findall(r'\b[A-Za-z][a-z]{2,}\b', GUID.sub('', line))]
+    found += [(title, key) for title, rx in RULES if rx.search(line)]
+    if kind == 'info' and too_long(line):
+        found.append((LONG, kind + '\t' + line.split(':', 1)[0]))
+    if any(int(h, 16) != int(d) for h, d in HEX_DEC.findall(line)):
+        found.append(('hex and decimal disagree', key))
+    return key, named, spelled, found
+
+
 def scan(path):
     name = os.path.basename(path)[:-len('.snap.gz')]
     templates = collections.Counter()
@@ -175,29 +196,18 @@ def scan(path):
                 line, kind = raw, section
             else:
                 continue
-            key = kind + '\t' + shape(line)
+            key, named, spelled, found = line_facts(kind, line, raw)
             templates[key] += 1
             tmpl_ex.setdefault(key, (name, item, line))
-            if kind == 'message':
-                labels.update(LABEL.findall(line))
-            for label in labels_of(raw):
-                labels[label] += 1
-                if label_fault(label):
-                    hits[LABELS].setdefault(kind + '\t' + shape(label), (name, item, line))
-            for w in re.findall(r'\b[A-Za-z][a-z]{2,}\b', GUID.sub('', line)):
-                words[w.lower()] += 1
-                word_ex.setdefault(w.lower(), (name, line))
-            for title, rx in RULES:
-                if rx.search(line):
-                    hits[title].setdefault(kind + '\t' + shape(line), (name, item, line))
-            if kind == 'info' and too_long(line):
-                hits[LONG].setdefault(kind + '\t' + line.split(':', 1)[0], (name, item, line))
+            labels.update(named)
+            for w in spelled:
+                words[w] += 1
+                word_ex.setdefault(w, (name, line))
+            for title, found_shape in found:
+                hits[title].setdefault(found_shape, (name, item, line))
             if kind == 'info' and not line.strip():
                 hits['empty info line'].setdefault(kind + '\t' + item.split('] ', 1)[-1].split(' | ')[0],
                                                    (name, item, line))
-            for h, d in HEX_DEC.findall(line):
-                if int(h, 16) != int(d):
-                    hits['hex and decimal disagree'].setdefault(kind + '\t' + shape(line), (name, item, line))
     return templates, tmpl_ex, labels, words, word_ex, hits
 
 
