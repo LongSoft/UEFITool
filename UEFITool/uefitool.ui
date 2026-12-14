@@ -1035,6 +1035,9 @@
    <property name="text">
     <string>CRC32</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+Shift+1</string>
+   </property>
   </action>
   <action name="actionUncompressedHashSha256">
    <property name="enabled">
@@ -1042,6 +1045,9 @@
    </property>
    <property name="text">
     <string>SHA2-256</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+Shift+3</string>
    </property>
   </action>
   <action name="actionUncompressedHashSha384">
@@ -1051,6 +1057,9 @@
    <property name="text">
     <string>SHA2-384</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+Shift+4</string>
+   </property>
   </action>
   <action name="actionUncompressedHashSha512">
    <property name="enabled">
@@ -1058,6 +1067,9 @@
    </property>
    <property name="text">
     <string>SHA2-512</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+Shift+5</string>
    </property>
   </action>
   <action name="actionUncompressedHashSha1">
@@ -1067,6 +1079,9 @@
    <property name="text">
     <string>SHA1</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+Shift+2</string>
+   </property>
   </action>
   <action name="actionUncompressedHashSm3">
    <property name="enabled">
@@ -1074,6 +1089,9 @@
    </property>
    <property name="text">
     <string>SM3</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+Shift+6</string>
    </property>
   </action>
   <action name="actionBodyHashCrc32">
@@ -1083,6 +1101,9 @@
    <property name="text">
     <string>CRC32</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+1</string>
+   </property>
   </action>
   <action name="actionBodyHashSha256">
    <property name="enabled">
@@ -1090,6 +1111,9 @@
    </property>
    <property name="text">
     <string>SHA2-256</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+3</string>
    </property>
   </action>
   <action name="actionBodyHashSha384">
@@ -1099,6 +1123,9 @@
    <property name="text">
     <string>SHA2-384</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+4</string>
+   </property>
   </action>
   <action name="actionBodyHashSha512">
    <property name="enabled">
@@ -1106,6 +1133,9 @@
    </property>
    <property name="text">
     <string>SHA2-512</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+5</string>
    </property>
   </action>
   <action name="actionBodyHashSha1">
@@ -1115,6 +1145,9 @@
    <property name="text">
     <string>SHA1</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+2</string>
+   </property>
   </action>
   <action name="actionBodyHashSm3">
    <property name="enabled">
@@ -1122,6 +1155,9 @@
    </property>
    <property name="text">
     <string>SM3</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Alt+6</string>
    </property>
   </action>
   <action name="actionHashCrc32">
@@ -1131,6 +1167,9 @@
    <property name="text">
     <string>CRC32</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+1</string>
+   </property>
   </action>
   <action name="actionHashSha256">
    <property name="enabled">
@@ -1138,6 +1177,9 @@
    </property>
    <property name="text">
     <string>SHA2-256</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+3</string>
    </property>
   </action>
   <action name="actionHashSha384">
@@ -1147,6 +1189,9 @@
    <property name="text">
     <string>SHA2-384</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+4</string>
+   </property>
   </action>
   <action name="actionHashSha512">
    <property name="enabled">
@@ -1154,6 +1199,9 @@
    </property>
    <property name="text">
     <string>SHA2-512</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+5</string>
    </property>
   </action>
   <action name="actionHashSha1">
@@ -1163,6 +1211,9 @@
    <property name="text">
     <string>SHA1</string>
    </property>
+   <property name="shortcut">
+    <string>Ctrl+2</string>
+   </property>
   </action>
   <action name="actionHashSm3">
    <property name="enabled">
@@ -1170,6 +1221,9 @@
    </property>
    <property name="text">
     <string>SM3</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+6</string>
    </property>
   </action>
   <action name="actionResetDocks">
@@ -1186,6 +1240,9 @@
    </property>
    <property name="text">
     <string>&amp;Lock docks layout</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+L</string>
    </property>
   </action>
  </widget>
