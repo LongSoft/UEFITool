@@ -100,8 +100,8 @@ Read [AGENTS.md](AGENTS.md) first. In short:
 - write pointer casts as `reinterpret_cast` or `static_cast`;
 - new code stays within 115 columns, with short comments that say why;
 - format the lines you change with `git clang-format`, and leave older lines as they are;
-- parsers add new items instead of changing the bytes of items already in the tree, and keep what the future
-  image builder needs in the item's parsing data;
+- parsers add new items instead of changing the bytes of items already in the tree, and keep the facts the
+  future image builder needs as records of the item (`common/records.h`);
 - support for a new format, variant, compression or signature scheme waits for a real image that uses it;
   crafted images test what real ones don't reach, and support only they reach today stays until real samples
   are found for it or it is dropped.
