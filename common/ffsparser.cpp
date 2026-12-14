@@ -9532,8 +9532,8 @@ void FfsParser::addSplitItemRest(const UModelIndex & index, const UByteArray & w
 
     const UModelIndex restIndex = model->addItem(
         model->headerSize(secondPart), Types::CpdPartition, Subtypes::CodeCpdPartition, model->name(index),
-        UString("Second part"), info + usprintf("\nThe whole contents are shown at base %Xh", itemBase),
-        UByteArray(), whole.mid((int)firstSize), UByteArray(), Fixed, secondPart);
+        UString(), info + usprintf("\nThe whole contents are shown at base %Xh", itemBase), UByteArray(),
+        whole.mid((int)firstSize), UByteArray(), Fixed, secondPart);
     SPLIT_ITEM_REST_RECORD restRecord = { };
     restRecord.itemBase = itemBase;
     model->addRecord(restIndex, restRecord);
@@ -9605,6 +9605,8 @@ bool FfsParser::addUnpackedMeModule(const UModelIndex & index, const UByteArray 
                                     const UByteArray & hash)
 {
     bool valid = true;
+    model->addInfo(index,
+                   usprintf("\nUncompressed size: %Xh (%u)", (UINT32)unpacked.size(), (UINT32)unpacked.size()));
     if (hash.size() == SHA256_HASH_SIZE || hash.size() == SHA384_HASH_SIZE) {
         const UByteArray module = model->body(index);
         UByteArray packedHash(hash.size(), '\x00');
@@ -9640,8 +9642,6 @@ bool FfsParser::addUnpackedMeModule(const UModelIndex & index, const UByteArray 
 
     model->setUncompressedData(index, unpacked);
     model->setCompressed(index, true);
-    model->addItem(0, model->type(index), model->subtype(index), model->name(index), UString("Uncompressed"),
-                   UString(), UByteArray(), unpacked, UByteArray(), Fixed, index);
     return valid;
 }
 

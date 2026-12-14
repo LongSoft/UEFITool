@@ -6423,17 +6423,15 @@ TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
         CHECK(messages.empty());
         CHECK(model.body(module) == toBytes(packed));
         const std::string info = str(model.info(module));
-        CHECK(info.find("Compression algorithm: LZMA\nLZMA dictionary size: 10000h") != std::string::npos);
+        CHECK(info.find(str(usprintf("Compression algorithm: LZMA\nLZMA dictionary size: 10000h\n"
+                                     "Uncompressed size: %Xh (%u)",
+                                     (UINT32)unpacked.size(), (UINT32)unpacked.size())))
+              != std::string::npos);
         CHECK(info.find(cases[i].verdict) != std::string::npos);
 
-        REQUIRE(model.rowCount(module) == 1);
-        const UModelIndex data = model.index(0, 0, module);
-        CHECK(model.type(data) == Types::CpdPartition);
-        CHECK(model.subtype(data) == Subtypes::CodeCpdPartition);
-        CHECK(str(model.name(data)) == "kernel");
-        CHECK(str(model.text(data)) == "Uncompressed");
-        CHECK(model.compressed(data));
-        CHECK(model.body(data) == toBytes(unpacked));
+        CHECK(model.rowCount(module) == 0);
+        CHECK(model.compressed(module));
+        CHECK(model.uncompressedData(module) == toBytes(unpacked));
     }
 }
 
@@ -6607,12 +6605,8 @@ TEST_CASE("A code partition of ME 6 to 10 shows its manifest and modules")
     CHECK(model.subtype(children[4]) == Subtypes::CodeMeModule);
     CHECK(str(model.info(children[4])).find("Compression algorithm: LZMA") != std::string::npos);
     CHECK(str(model.info(children[4])).find(", valid for the uncompressed data") != std::string::npos);
-    REQUIRE(model.rowCount(children[4]) == 1);
-    const UModelIndex unpacked = model.index(0, 0, children[4]);
-    CHECK(model.type(unpacked) == Types::MeModule);
-    CHECK(str(model.name(unpacked)) == "HOSTCOMM");
-    CHECK(str(model.text(unpacked)) == "Uncompressed");
-    CHECK(model.body(unpacked) == toBytes(unpackedCseModule()));
+    CHECK(model.rowCount(children[4]) == 0);
+    CHECK(model.uncompressedData(children[4]) == toBytes(unpackedCseModule()));
     CHECK(str(model.info(children[6])).find("Compression algorithm: None\nImage hash: ") != std::string::npos);
     CHECK(str(model.info(children[6])).find(", valid") != std::string::npos);
 }
@@ -6638,8 +6632,8 @@ TEST_CASE("A code partition of TXE 1 and 2 shows its modules")
         CHECK(entries[i == 0 ? 2 : 1] == (i == 0 ? "Padding 390h 80h" : "Padding 310h 100h"));
         CHECK(entries[i == 0 ? 3 : 2] == "$MCP 410h 44h");
         CHECK(str(model.info(children[2])).find(", valid for the uncompressed data") != std::string::npos);
-        REQUIRE(model.rowCount(children[2]) == 1);
-        CHECK(model.body(model.index(0, 0, children[2])) == toBytes(unpackedCseModule()));
+        CHECK(model.rowCount(children[2]) == 0);
+        CHECK(model.uncompressedData(children[2]) == toBytes(unpackedCseModule()));
     }
 }
 
@@ -6752,7 +6746,7 @@ TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn'
         cseModuleFile(cseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, std::string(SHA256_HASH_SIZE, 'h')),
         model, messages);
     REQUIRE(module.isValid());
-    CHECK(model.rowCount(module) == 1);
+    CHECK_FALSE(model.hasEmptyUncompressedData(module));
     CHECK(str(model.info(module)).find(", invalid, should be ") != std::string::npos);
     REQUIRE(messages.size() == 1);
     CHECK(messages[0].find("image hash") != std::string::npos);
@@ -6766,7 +6760,7 @@ TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn'
         cseModuleFile(other, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, reversedDigest(other, SHA256_HASH_SIZE)),
         otherModel, messages);
     REQUIRE(module.isValid());
-    CHECK(otherModel.rowCount(module) == 0);
+    CHECK(otherModel.hasEmptyUncompressedData(module));
     REQUIRE(messages.size() == 1);
     CHECK(messages[0].find("decompression failed") != std::string::npos);
 }
@@ -6785,7 +6779,7 @@ TEST_CASE("Encrypted, erased and uncompressed modules of a CSE partition stay as
         const UModelIndex module = parseCseModule(files[i], model, messages);
         REQUIRE(module.isValid());
         CHECK(messages.empty());
-        CHECK(model.rowCount(module) == 0);
+        CHECK(model.hasEmptyUncompressedData(module));
         CHECK_FALSE(model.compressed(module));
     }
 }
@@ -6874,11 +6868,8 @@ TEST_CASE("A Huffman module of a CSE partition holds its unpacked data")
         CHECK(messages.empty());
         const std::string info = str(model.info(module));
         CHECK(info.find("Compression algorithm: Huffman") != std::string::npos);
-        REQUIRE(model.rowCount(module) == 1);
-        const UModelIndex data = model.index(0, 0, module);
-        CHECK(str(model.name(data)) == "kernel");
-        CHECK(str(model.text(data)) == "Uncompressed");
-        CHECK(model.body(data) == toBytes(unpackedHuffmanModule(me11)));
+        CHECK(model.rowCount(module) == 0);
+        CHECK(model.uncompressedData(module) == toBytes(unpackedHuffmanModule(me11)));
         CHECK((info.find(", valid for the uncompressed data") != std::string::npos) == metadata);
     }
 }
@@ -7089,7 +7080,8 @@ TEST_CASE("A partition split over two boot partitions is read as a whole, each i
     REQUIRE(model.rowCount(second) == 2);
     const UModelIndex rest = model.index(0, 0, second);
     CHECK(str(model.name(rest)) == "OBB");
-    CHECK(str(model.text(rest)) == "Second part");
+    CHECK(str(model.text(rest)) == "");
+    CHECK(str(model.info(rest)).find("The whole contents are shown at base ") != std::string::npos);
     CHECK(model.rowCount(rest) == 0);
     CHECK(model.body(rest) == toBytes(whole.substr(0x3000, 0x1800)));
     const UModelIndex storage = model.index(1, 0, second);
@@ -7135,7 +7127,7 @@ TEST_CASE("The brute-force search takes the cut entry of a split partition as a 
         const UModelIndex obb = model.index(model.rowCount(first) - 1, 0, first);
         REQUIRE(str(model.name(obb)) == "OBB");
         const UModelIndex rest = model.index(0, 0, second);
-        REQUIRE(str(model.text(rest)) == "Second part");
+        REQUIRE(str(model.name(rest)) == "OBB");
         CHECK(model.rowCount(rest) == 0);
         CHECK(countItems(model, Types::File, obb) == (i == 0 ? 3 : 2));
         CHECK(parser.getBruteForceFinds().size() == (i == 0 ? 0 : 2));
