@@ -10,7 +10,7 @@ Those that can change while the firmware runs are in two databases, one for PEI 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
 | `PcdDatabase` | | PCD database |
-| `PcdToken` | `ValuePcdToken` | the GUID of the token space, with the token number as text |
+| `PcdToken` | `ValuePcdToken` | its name, or the token space if EDK2 doesn't name it, with the token number as text |
 | `PcdToken` | `DataPcdToken` | same |
 | `PcdToken` | `VpdPcdToken` | same |
 | `PcdToken` | `VariablePcdToken` | same |
@@ -26,8 +26,9 @@ In a raw section of the PEI module and of the DXE driver that give the settings 
 ```
 Name                                   Type           Subtype    Text
 PCD database                           PCD database
-  EfiMdeModulePkgTokenSpaceGuid        PCD token      Value      10052h
-  EfiMdeModulePkgTokenSpaceGuid        PCD token      Data       30005h
+  PcdVpdBaseAddress64                  PCD token      Value      30006h
+  PcdNvStoreDefaultValueBuffer         PCD token      Data       30005h
+  3F1406F4-002B-487A-8B69-74291B3616F4 PCD token      Value      FCD00001h
 ```
 
 The info of a database:
@@ -95,6 +96,12 @@ with the number of tokens of the PEI database:
 - A database is the one for PEI in a PEI module, or in a file with the GUID of EDK2's PEI module, which can be a raw file
   with a copy.
 - Some DXE databases have numbers that fit only from 1 on, so they need no PEI database.
+
+## Names
+
+The parser knows the names of the tokens that EDK2's own packages declare. A name is only shown for a token of the declared
+data type, because a few numbers had another meaning in older versions. Packages of vendors use their numbers again for
+other tokens, so there is no list for them.
 
 ## How it is found
 

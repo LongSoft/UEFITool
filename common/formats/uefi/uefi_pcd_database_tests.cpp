@@ -247,6 +247,47 @@ TEST_CASE("A PCD database shows its public tokens with their values")
     }
 }
 
+TEST_CASE("A public token that EDK2 names shows the name, when its data type is the one EDK2 declares")
+{
+    const std::vector<TestToken> tokens = {
+        { 0x30006, 0x08000000, number(0xFF000000, 8) }, // PcdVpdBaseAddress64, a UINT64
+        { 0x30004, uint16Value, number(1, 2) },         // PcdSetNvStoreDefaultId, a UINT16
+        { 0x30005, dataToken, std::string("\x01", 1) }, // PcdNvStoreDefaultValueBuffer, any data
+        { 0x1006B, booleanValue, number(1, 1) },        // A number without a name
+        { 0x30006, uint32Value, number(1, 4) },         // Declared with another type
+    };
+    const char* names[] = { "PcdVpdBaseAddress64", "PcdSetNvStoreDefaultId", "PcdNvStoreDefaultValueBuffer", "",
+                            "" };
+    std::string database = pcdDatabase(7, 1, tokens);
+    // The token space is the second GUID of the table, with 16 times the same byte
+    const size_t space = database.find(std::string(16, '\x11'));
+    REQUIRE(space != std::string::npos);
+    const std::string otherSpace = database;
+    database.replace(space, 16, bytesOfHex("49F0AFA1EBFD2A44B32013AB4CB72BBC"));
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string & tested = i == 0 ? database : otherSpace;
+        REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, tested))) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::PcdDatabase);
+        REQUIRE(model.rowCount(item) == 5);
+        for (int row = 0; row < 5; row++) {
+            CAPTURE(row);
+            const std::string name = str(model.name(model.index(row, 0, item)));
+            const bool isNamed = i == 0 && names[row][0] != '\0';
+            CHECK(holds(infoOf(model, item, row), "\nToken name: ") == isNamed);
+            if (isNamed) {
+                CHECK(name == names[row]);
+                CHECK(holds(infoOf(model, item, row), std::string("\nToken name: ") + names[row] + "\n"));
+            }
+            else {
+                CHECK(name.size() == 36); // The GUID of the token space
+            }
+        }
+    }
+}
+
 static std::vector<TestToken> someValues(const size_t count, const size_t publicFrom)
 {
     std::vector<TestToken> tokens;
