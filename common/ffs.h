@@ -144,6 +144,12 @@ extern const UByteArray EFI_SONY_FILE_SYSTEM_GUID; // 4F494156-AED6-4D64-A537-B8
 
 extern const UByteArray EFI_HP_FILE_SYSTEM_GUID; // 372B56DF-CC9F-4817-AB97-0A10A92CEAA5
 
+// Lenovo volumes of IA32 and of x64 DXE drivers, which hold FFSv2 files. Their header checksums are computed with
+// the GUID 7A9354D9 in place of theirs, so they don't add up
+extern const UByteArray EFI_LENOVO_IA32_FILE_SYSTEM_GUID; // 16B45DA2-7D70-4AEA-A58D-760E9ECB841D
+
+extern const UByteArray EFI_LENOVO_X64_FILE_SYSTEM_GUID; // E360BDBA-C3CE-46BE-8F37-B231E5CB9F35
+
 // Vector of volume GUIDs with FFSv2-compatible files
 extern const std::vector<UByteArray> FFSv2Volumes;
 

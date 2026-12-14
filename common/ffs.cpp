@@ -70,6 +70,10 @@ extern const UByteArray EFI_SONY_FILE_SYSTEM_GUID // 4F494156-AED6-4D64-A537-B8A
     ("\x56\x41\x49\x4F\xD6\xAE\x64\x4D\xA5\x37\xB8\xA5\x55\x7B\xCE\xEC", 16);
 extern const UByteArray EFI_HP_FILE_SYSTEM_GUID // 372B56DF-CC9F-4817-AB97-0A10A92CEAA5
     ("\xDF\x56\x2B\x37\x9F\xCC\x17\x48\xAB\x97\x0A\x10\xA9\x2C\xEA\xA5", 16);
+extern const UByteArray EFI_LENOVO_IA32_FILE_SYSTEM_GUID // 16B45DA2-7D70-4AEA-A58D-760E9ECB841D
+    ("\xA2\x5D\xB4\x16\x70\x7D\xEA\x4A\xA5\x8D\x76\x0E\x9E\xCB\x84\x1D", 16);
+extern const UByteArray EFI_LENOVO_X64_FILE_SYSTEM_GUID // E360BDBA-C3CE-46BE-8F37-B231E5CB9F35
+    ("\xBA\xBD\x60\xE3\xCE\xC3\xBE\x46\x8F\x37\xB2\x31\xE5\xCB\x9F\x35", 16);
 // PEI apriori file
 extern const UByteArray EFI_PEI_APRIORI_FILE_GUID // 1B45CC0A-156A-428A-AF62-49864DA0E6E6
     ("\x0A\xCC\x45\x1B\x6A\x15\x8A\x42\xAF\x62\x49\x86\x4D\xA0\xE6\xE6", 16);
@@ -268,7 +272,8 @@ extern const UByteArray AMI_ROM_HOLE_FILE_GUID_15 // 05CA020B-0FC1-11DC-9011-001
 const std::vector<UByteArray> FFSv2Volumes({ EFI_FIRMWARE_FILE_SYSTEM_GUID, EFI_FIRMWARE_FILE_SYSTEM2_GUID,
                                              EFI_APPLE_AUTHENTICATION_FV_GUID, EFI_APPLE_IMMUTABLE_FV_GUID,
                                              EFI_INTEL_FILE_SYSTEM_GUID, EFI_INTEL_FILE_SYSTEM2_GUID,
-                                             EFI_SONY_FILE_SYSTEM_GUID, EFI_HP_FILE_SYSTEM_GUID });
+                                             EFI_SONY_FILE_SYSTEM_GUID, EFI_HP_FILE_SYSTEM_GUID,
+                                             EFI_LENOVO_IA32_FILE_SYSTEM_GUID, EFI_LENOVO_X64_FILE_SYSTEM_GUID });
 
 const std::vector<UByteArray> FFSv3Volumes({ EFI_FIRMWARE_FILE_SYSTEM3_GUID });
 
