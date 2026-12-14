@@ -9,12 +9,14 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Finds the ends of option ROMs and pictures, and tells what their items show.
+ Finds the ends of option ROMs, video BIOS tables and pictures, and tells what their items show.
  */
 
 #include "embeddeddata.h"
 
 #include <algorithm>
+#include <cstring>
+#include <string>
 
 #include "types.h"
 #include "utility.h"
@@ -37,6 +39,64 @@ UString optionRomDeviceInfo(const ByteReader & reader, const UINT32 offset)
                     "Class code: %02X%02X%02Xh",
                     pcirOffset, pcir.VendorId, pcir.DeviceId, pcir.ClassCode[2], pcir.ClassCode[1],
                     pcir.ClassCode[0]);
+}
+
+// The printable text at the start of the data, without spaces around it
+static UString textAtStart(const std::string & data)
+{
+    size_t size = 0;
+    while (size < data.size() && data[size] >= ' ' && data[size] <= '~')
+        size++;
+    const std::string text = data.substr(0, size);
+    const size_t first = text.find_first_not_of(' ');
+    if (first == std::string::npos)
+        return UString();
+    return UString(text.substr(first, text.find_last_not_of(' ') - first + 1).c_str());
+}
+
+static UINT32 videoBiosTableSize(const UByteArray & data, const UINT32 offset, EMBEDDED_DATA_INFO & item)
+{
+    const ByteReader reader(data);
+    VIDEO_BIOS_TABLE_BLOCK_HEADER blockHeader;
+    const bool block = reader.read(offset, blockHeader)
+        && blockHeader.Signature == VIDEO_BIOS_TABLE_BLOCK_SIGNATURE
+        && strncmp(blockHeader.Name, VIDEO_BIOS_TABLE_BLOCK_NAME, sizeof(blockHeader.Name)) == 0;
+    const UINT32 tableOffset = block ? (UINT32)sizeof(blockHeader) : 0;
+    const UINT64 start = (UINT64)offset + tableOffset;
+    VIDEO_BIOS_TABLE_HEADER header;
+    VIDEO_BIOS_TABLE_DATA tableData;
+    if (!reader.read(start, header)
+        || header.Signature != VIDEO_BIOS_TABLE_SIGNATURE
+        || header.DataOffset < sizeof(header)
+        || !reader.read(start + header.DataOffset, tableData)
+        || memcmp(tableData.Signature, VIDEO_BIOS_TABLE_DATA_SIGNATURE, sizeof(tableData.Signature)) != 0
+        || (UINT64)header.DataOffset + tableData.Size > header.TableSize)
+        return 0;
+    const UINT32 size = block ? VIDEO_BIOS_TABLE_BLOCK_SIZE : header.TableSize;
+    if (tableOffset + header.TableSize > size || !reader.fits(offset, size))
+        return 0;
+    const UString platform = textAtStart(std::string(header.Platform, sizeof(header.Platform)));
+    if (platform.isEmpty())
+        return 0;
+
+    item.type = Types::VideoBiosTable;
+    item.headerSize = tableOffset + header.DataOffset;
+    item.name = UString("Video BIOS table");
+    item.text = platform;
+    item.info = UString("Platform: ")
+        + platform
+        + usprintf("\nVersion: %u.%02u\nData version: %u\n", header.Version / 100, header.Version % 100,
+                   tableData.Version);
+    const std::string table(data.constData() + start, header.TableSize);
+    const std::string label = VIDEO_BIOS_TABLE_BUILD;
+    const size_t build = table.find(label);
+    if (build != std::string::npos && build + label.size() < table.size())
+        item.info += UString("Build: ") + textAtStart(table.substr(build + label.size() + 1)) + UString("\n");
+    const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(data.constData()) + offset, size);
+    item.info += usprintf("Checksum: %02Xh", header.Checksum)
+        + (sum == 0 ? UString(", valid\n")
+                    : usprintf(", invalid, should be %02Xh\n", (UINT8)(header.Checksum - sum)));
+    return size;
 }
 
 // The size stands in the ROM twice, and all its bytes sum up to 0
@@ -67,6 +127,17 @@ static UINT32 optionRomSize(const UByteArray & data, const UINT32 offset, UINT32
     item.name = UString(pcir.ClassCode[2] == PCI_BASE_CLASS_DISPLAY ? "Video BIOS" : "Option ROM");
     item.text = usprintf("%04X:%04X", pcir.VendorId, pcir.DeviceId);
     item.info = optionRomDeviceInfo(reader, offset) + UString("\n");
+
+    // The table in a video BIOS is a part of it, so it is no item of its own, and the info shows its place
+    const UByteArray rom = data.mid(offset, size);
+    const UByteArray signature("$VBT");
+    EMBEDDED_DATA_INFO table;
+    for (int found = rom.indexOf(signature); found >= 0; found = rom.indexOf(signature, found + 1)) {
+        if (videoBiosTableSize(rom, (UINT32)found, table) != 0) {
+            item.info += UString("Video BIOS table: ") + table.text + usprintf(", at offset %Xh\n", found);
+            break;
+        }
+    }
     return size;
 }
 
@@ -164,5 +235,7 @@ UINT32 embeddedDataSize(const UByteArray & data, const UINT32 offset, UINT32 & c
         return optionRomSize(data, offset, coveredSize, item);
     if ((value & 0xFFFFFF) == JPEG_SIGNATURE)
         return jpegSize(data, offset, coveredSize, item);
+    if (value == VIDEO_BIOS_TABLE_SIGNATURE || value == VIDEO_BIOS_TABLE_BLOCK_SIGNATURE)
+        return videoBiosTableSize(data, offset, item);
     return (value & 0xFFFF) == BMP_SIGNATURE ? bmpSize(data, offset, item) : 0;
 }

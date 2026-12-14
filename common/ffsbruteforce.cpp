@@ -449,9 +449,9 @@ static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> &
     return false;
 }
 
-// The normal parse takes pictures, option ROMs and vendor data wherever they are in a raw area, with padding
-// around them. That cuts a file or an NVAR store which only the search finds, so where there is one, the normal
-// items stay, marked for removal, and one padding with all their data follows them for the search
+// The normal parse takes pictures, option ROMs, video BIOS tables and vendor data wherever they are in a raw area,
+// with padding around them. That cuts a file or an NVAR store which only the search finds, so where there is one,
+// the normal items stay, marked for removal, and one padding with all their data follows them for the search
 void FfsParser::bruteForceJoinCutAreas(const UModelIndex & index)
 {
     if (model->action(index) == Actions::Remove)
@@ -468,7 +468,10 @@ void FfsParser::bruteForceJoinCutAreas(const UModelIndex & index)
         for (; row < model->rowCount(index); row++) {
             const UModelIndex child = model->index(row, 0, index);
             const UINT8 type = model->type(child);
-            const bool data = type == Types::Picture || type == Types::OptionRom || type == Types::VendorData;
+            const bool data = type == Types::Picture
+                || type == Types::OptionRom
+                || type == Types::VideoBiosTable
+                || type == Types::VendorData;
             if ((!data && type != Types::Padding) || model->action(child) == Actions::Remove)
                 break;
             if (data)

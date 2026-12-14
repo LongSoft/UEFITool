@@ -98,6 +98,8 @@ enum ItemTypes {
     VendorData,
     // A legacy option ROM of a PCI device, such as a video BIOS
     OptionRom,
+    // The settings of the board's displays for Intel's video BIOS and graphics drivers
+    VideoBiosTable,
     // A picture, such as a logo shown at boot
     Picture,
     // An element of a Boot Guard boot policy, the last of which is its key signature

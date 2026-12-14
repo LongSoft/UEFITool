@@ -2046,13 +2046,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, firmware, index);
         }
-        else if (itemType == Types::OptionRom || itemType == Types::Picture) {
+        else if (itemType == Types::OptionRom || itemType == Types::VideoBiosTable || itemType == Types::Picture) {
             const UByteArray block = data.mid(itemOffset, itemSize);
             UINT32 coveredSize = 0;
             EMBEDDED_DATA_INFO item;
             (void)embeddedDataSize(block, 0, coveredSize, item);
             model->addItem(headerSize + itemOffset, itemType, item.subtype, item.name, item.text, item.info,
-                           UByteArray(), block, UByteArray(), fixedStateInRawArea(model, index), index);
+                           block.left(item.headerSize), block.mid(item.headerSize), UByteArray(),
+                           fixedStateInRawArea(model, index), index);
         }
         else if (itemType == Types::VendorData) {
             const UByteArray block = data.mid(itemOffset, itemSize);

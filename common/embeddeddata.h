@@ -57,6 +57,43 @@ typedef struct PCI_DATA_STRUCTURE_ {
 #define JPEG_SCAN          0xDA
 #define JPEG_MAX_SIZE      0x400000
 
+// The table with the settings of the board's displays, which Intel's video BIOS and graphics drivers read. Its
+// data has a signature and a size of its own, and starts with a text on the build of the video BIOS
+#define VIDEO_BIOS_TABLE_SIGNATURE      0x54425624 // $VBT
+#define VIDEO_BIOS_TABLE_DATA_SIGNATURE "BIOS_DATA_BLOCK "
+#define VIDEO_BIOS_TABLE_BUILD          "Build Number" // With a colon and the build behind it
+
+// Older Phoenix firmware keeps the table in a block of 1000h bytes, behind a header with its name. The checksum
+// of the table makes the whole block add up to 0
+#define VIDEO_BIOS_TABLE_BLOCK_SIGNATURE 0x9750F6F0
+#define VIDEO_BIOS_TABLE_BLOCK_NAME      "VBT"
+#define VIDEO_BIOS_TABLE_BLOCK_SIZE      0x1000
+
+typedef struct VIDEO_BIOS_TABLE_BLOCK_HEADER_ {
+    UINT32 Signature;
+    UINT8 Unknown[12];
+    char Name[16]; // Filled up with zeros
+} VIDEO_BIOS_TABLE_BLOCK_HEADER;
+
+typedef struct VIDEO_BIOS_TABLE_HEADER_ {
+    UINT32 Signature;
+    char Platform[16];
+    UINT16 Version; // 100 stands for 1.00
+    UINT16 HeaderSize;
+    UINT16 TableSize;
+    UINT8 Checksum; // Makes the table add up to 0, but many tables were changed without updating it
+    UINT8 Reserved;
+    UINT32 DataOffset;
+    UINT32 Reserved1[4];
+} VIDEO_BIOS_TABLE_HEADER;
+
+typedef struct VIDEO_BIOS_TABLE_DATA_ {
+    char Signature[16];
+    UINT16 Version;
+    UINT16 HeaderSize;
+    UINT16 Size;
+} VIDEO_BIOS_TABLE_DATA;
+
 #define BMP_SIGNATURE 0x4D42 // BM
 
 typedef struct BMP_HEADER_ {
@@ -75,27 +112,30 @@ typedef struct BMP_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// Whether an option ROM or a picture can start with this value. The raw area search asks this at every offset, so
-// it has to be quick
+// Whether an option ROM, a video BIOS table or a picture can start with this value. The raw area search asks this
+// at every offset, so it has to be quick
 inline bool isEmbeddedDataValue(const UINT32 value)
 {
     return (value & 0xFFFF) == PCI_EXPANSION_ROM_SIGNATURE
         || (value & 0xFFFF) == BMP_SIGNATURE
-        || (value & 0xFFFFFF) == JPEG_SIGNATURE;
+        || (value & 0xFFFFFF) == JPEG_SIGNATURE
+        || value == VIDEO_BIOS_TABLE_SIGNATURE
+        || value == VIDEO_BIOS_TABLE_BLOCK_SIGNATURE;
 }
 
 // What an item of embedded data shows besides its bytes
 struct EMBEDDED_DATA_INFO {
     UINT8 type = 0;
     UINT8 subtype = 0;
+    UINT32 headerSize = 0;
     UString name;
     UString text;
     UString info;
 };
 
-// The size of the option ROM or picture at the offset, or 0 if there is none. A picture without an end, or a ROM
-// with a wrong sum, covers the data read to find that out: no other one starts in it, and looking for it would
-// read the same data again and again
+// The size of the option ROM, video BIOS table or picture at the offset, or 0 if there is none. A picture without
+// an end, or a ROM with a wrong sum, covers the data read to find that out: no other one starts in it, and looking
+// for it would read the same data again and again
 UINT32 embeddedDataSize(const UByteArray & data, const UINT32 offset, UINT32 & coveredSize,
                         EMBEDDED_DATA_INFO & item);
 

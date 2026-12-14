@@ -105,6 +105,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PfrBlock:                  return UString("PFR block");
         case Types::VendorData:                return UString("Vendor data");
         case Types::OptionRom:                 return UString("Option ROM");
+        case Types::VideoBiosTable:            return UString("Video BIOS table");
         case Types::Picture:                   return UString("Picture");
         case Types::BootPolicyElement:         return UString("Boot policy element");
         case Types::MeModule:                  return UString("ME module");
