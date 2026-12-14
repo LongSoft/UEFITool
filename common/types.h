@@ -183,6 +183,8 @@ enum DirectoryTableSubtypes {
     AmiRomLayout,
     // Dell's table of flash ranges with their hashes
     DellHashTable,
+    // Lenovo's table of areas of the image, each an entry with a block of data
+    LenovoAreaTable,
 };
 
 enum PaddingSubtypes {

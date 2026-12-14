@@ -254,9 +254,69 @@ static void describeLenovoFlashMap(const UByteArray & data, VENDOR_DATA_INFO & i
         const VENDOR_DATA_ENTRY entry = { item.headerSize + (UINT32)(i * sizeof(LENOVO_FLASH_RANGE)),
                                           (UINT32)sizeof(LENOVO_FLASH_RANGE), UString("Flash range"),
                                           usprintf("Range offset: %Xh\nRange size: %Xh (%u)\n", ranges[i].Offset,
-                                                   ranges[i].Size, ranges[i].Size) };
+                                                   ranges[i].Size, ranges[i].Size),
+                                          false };
         item.entries.push_back(entry);
     }
+}
+
+// Reads the areas of a table. Returns false if there is none, or if the data of an area isn't behind the one of
+// the area before
+static bool lenovoAreas(const ByteReader & reader, const UINT32 offset, std::vector<LENOVO_AREA> & areas)
+{
+    static const UINT8 blank[sizeof(LENOVO_AREA)] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                                      0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    UINT64 dataEnd = 0;
+    LENOVO_AREA area;
+    for (UINT32 i = 0; i <= LENOVO_AREA_MAX_COUNT; i++) {
+        if (!reader.read((UINT64)offset + i * sizeof(area), area))
+            return false;
+        if (memcmp(&area, blank, sizeof(area)) == 0)
+            break;
+        if ((i == 0 && area.Name != LENOVO_AREA_TABLE_SIGNATURE)
+            || (i == 1 && area.Name != LENOVO_AREA_TABLE_SIGNATURE2)
+            || area.Offset % LENOVO_AREA_PAGE_SIZE != 0
+            || area.DataOffset < dataEnd
+            || !reader.fits((UINT64)offset + area.DataOffset, LENOVO_AREA_DATA_SIZE))
+            return false;
+        dataEnd = (UINT64)area.DataOffset + LENOVO_AREA_DATA_SIZE;
+        areas.push_back(area);
+    }
+    return areas.size() >= 2
+        && areas.size() <= LENOVO_AREA_MAX_COUNT
+        && areas[0].DataOffset >= (areas.size() + 1) * sizeof(area);
+}
+
+static UINT32 lenovoAreaTableSize(const ByteReader & reader, const UINT32 offset)
+{
+    std::vector<LENOVO_AREA> areas;
+    return lenovoAreas(reader, offset, areas) ? areas.back().DataOffset + LENOVO_AREA_DATA_SIZE : 0;
+}
+
+static void describeLenovoAreaTable(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    std::vector<LENOVO_AREA> areas;
+    (void)lenovoAreas(ByteReader(data), 0, areas);
+    item.type = Types::DirectoryTable;
+    item.subtype = Subtypes::LenovoAreaTable;
+    item.name = UString("Lenovo area table");
+    item.info = usprintf("Entry count: %u\n", (UINT32)areas.size());
+    std::vector<VENDOR_DATA_ENTRY> blocks;
+    for (size_t i = 0; i < areas.size(); i++) {
+        const UINT32 size = areas[i].PageCount * LENOVO_AREA_PAGE_SIZE;
+        const UString name = fieldText(reinterpret_cast<const char*>(&areas[i].Name), sizeof(areas[i].Name));
+        const VENDOR_DATA_ENTRY entry = { (UINT32)(i * sizeof(LENOVO_AREA)), (UINT32)sizeof(LENOVO_AREA), name,
+                                          usprintf("Area offset: %Xh\nArea size: %Xh (%u)\nData offset: %Xh\n"
+                                                   "Unknown: %Xh\n",
+                                                   areas[i].Offset, size, size, areas[i].DataOffset,
+                                                   areas[i].Unknown),
+                                          false };
+        item.entries.push_back(entry);
+        const VENDOR_DATA_ENTRY block = { areas[i].DataOffset, LENOVO_AREA_DATA_SIZE, name + UString(" data"),
+                                          UString(), true };
+        blocks.push_back(block);
+    }
+    item.entries.insert(item.entries.end(), blocks.begin(), blocks.end());
 }
 
 static UINT32 amiRomLayoutSize(const ByteReader & reader, const UINT32 offset)
@@ -296,6 +356,7 @@ static void describeAmiRomLayout(const UByteArray & data, VENDOR_DATA_INFO & ite
             + usprintf("\nAddress: %" PRIX64 "h\nArea offset: %Xh\nArea size: %Xh (%u)\n", area.Address,
                        area.Offset, area.Size, area.Size)
             + usprintf("Type: %Xh%s\nAttributes: %08Xh\n", area.Type, type, area.Attributes);
+        entry.data = false;
         item.entries.push_back(entry);
     }
 }
@@ -704,6 +765,7 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { INSYDE_VERSION_TABLE_SIGNATURE, 0, insydeVersionTableSize, describeInsydeVersionTable },
     { LENOVO_VPD_SIGNATURE, 0, lenovoVpdSize, describeLenovoVpd },
     { LENOVO_FLASH_MAP_SIGNATURE, 0, lenovoFlashMapSize, describeLenovoFlashMap },
+    { LENOVO_AREA_TABLE_SIGNATURE, 0, lenovoAreaTableSize, describeLenovoAreaTable },
     { AMI_ROM_LAYOUT_SIGNATURE, 0, amiRomLayoutSize, describeAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, 0, asusBackupSize, describeAsusBackup },
     { INSYDE_SOFTWARE_LIST_SIGNATURE, 0, insydeSoftwareListSize, describeInsydeSoftwareList },
@@ -816,8 +878,15 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     UINT32 end = 0;
     for (size_t i = 0; i < item.entries.size(); i++) {
         const VENDOR_DATA_ENTRY & entry = item.entries[i];
-        model->addItem(entry.offset, Types::DirectoryTableEntry, item.subtype, entry.name, UString(), entry.info,
-                       data.mid(entry.offset, entry.size), UByteArray(), UByteArray(), fixed, index);
+        if (end != 0 && end < entry.offset)
+            addPadding(model, end, data.mid(end, entry.offset - end), index);
+        const UByteArray bytes = data.mid(entry.offset, entry.size);
+        if (entry.data)
+            model->addItem(entry.offset, Types::VendorData, Subtypes::LenovoVendorData, entry.name, UString(),
+                           entry.info, UByteArray(), bytes, UByteArray(), fixed, index);
+        else
+            model->addItem(entry.offset, Types::DirectoryTableEntry, item.subtype, entry.name, UString(),
+                           entry.info, bytes, UByteArray(), UByteArray(), fixed, index);
         end = entry.offset + entry.size;
     }
     if (end != 0 && end < (UINT32)data.size())

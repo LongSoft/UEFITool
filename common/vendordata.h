@@ -106,6 +106,22 @@ typedef struct LENOVO_FLASH_RANGE_ {
     UINT32 Size;
 } LENOVO_FLASH_RANGE;
 
+// Lenovo's table of areas of the flash in desktops with AMD processors: entries up to one of FFh bytes. Each area
+// has a block of data behind the table that looks like a signature, but what it signs isn't known
+#define LENOVO_AREA_TABLE_SIGNATURE  0x4242495FUL // _IBB, the name of the first area
+#define LENOVO_AREA_TABLE_SIGNATURE2 0x4558445FUL // _DXE, the name of the second
+#define LENOVO_AREA_MAX_COUNT        16
+#define LENOVO_AREA_PAGE_SIZE        0x1000
+#define LENOVO_AREA_DATA_SIZE        0x200
+
+typedef struct LENOVO_AREA_ {
+    UINT32 Name; // Four characters
+    UINT16 Unknown;
+    UINT16 PageCount;
+    UINT32 Offset;     // From the start of the flash
+    UINT32 DataOffset; // From the start of the table
+} LENOVO_AREA;
+
 // AMI's table of the areas of the image it was built with. An offset counts from the start of that image, which
 // can lie anywhere in a flash dump or an update file, and the address is where an area is used, which can be RAM
 #define AMI_ROM_LAYOUT_SIGNATURE 0x4C4D4F52UL // ROML
@@ -278,6 +294,7 @@ struct VENDOR_DATA_ENTRY {
     UINT32 size;
     UString name;
     UString info;
+    bool data; // Whether it is data an entry leads to instead
 };
 
 // What an item of vendor data shows besides its bytes
@@ -288,7 +305,7 @@ struct VENDOR_DATA_INFO {
     UString text;
     UString info; // Every line ends with a line break
     UINT32 headerSize = 0;
-    std::vector<VENDOR_DATA_ENTRY> entries; // In a row, from the end of the header
+    std::vector<VENDOR_DATA_ENTRY> entries; // In the order of their offsets, the first at the end of the header
     UByteArray unpacked;                    // What the body is when it is unpacked
     UString error;                          // A message for the item, behind its name
     UINT8 check;                            // One of VendorDataChecks
@@ -309,6 +326,7 @@ inline bool isVendorDataValue(const UINT32 value)
         case INSYDE_VERSION_TABLE_SIGNATURE:
         case LENOVO_VPD_SIGNATURE:
         case LENOVO_FLASH_MAP_SIGNATURE:
+        case LENOVO_AREA_TABLE_SIGNATURE:
         case AMI_ROM_LAYOUT_SIGNATURE:
         case INSYDE_SOFTWARE_LIST_SIGNATURE:
         case INSYDE_HS2_SIGNATURE:
