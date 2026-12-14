@@ -2474,8 +2474,8 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     // Check for AppleCRC32 and UsedSpace in ZeroVector
     bool hasAppleCrc32 = false;
     UINT32 volumeSize = (UINT32)volume.size();
-    UINT32 appleCrc32;
-    UINT32 usedSpace;
+    LE_UINT32 appleCrc32;
+    LE_UINT32 usedSpace;
     memcpy(&appleCrc32, volumeHeader.ZeroVector + 8, sizeof(appleCrc32));
     memcpy(&usedSpace, volumeHeader.ZeroVector + 12, sizeof(usedSpace));
     if (appleCrc32 != 0) {
@@ -2829,7 +2829,7 @@ void FfsParser::splitExecutableAtBiosInfo(const UModelIndex & index)
     if (tables.empty())
         return;
 
-    const UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
+    const LE_UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
     const UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
     for (int offset = (int)body.indexOf(fitSignature); offset >= 0;
          offset = (int)body.indexOf(fitSignature, offset + 1)) {
@@ -3060,7 +3060,7 @@ static UString bootPolicyElementName(const UINT64 signature)
 }
 
 // The main fields of an element. The lists of ranges and hashes, the key and the signature are in the Security tab
-static UString bootPolicyElementInfo(const UByteArray & data, const UINT64 signature, const bool version2)
+static UString bootPolicyElementInfo(const UByteArray & data, const LE_UINT64 signature, const bool version2)
 {
     const ByteReader reader(data);
     UINT8 version = 0;
@@ -7349,12 +7349,12 @@ USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const U
 UString FfsParser::getMeVersionFromPartition(const UByteArray & partition)
 {
     // Search for new signature
-    UINT32 mn2Sig = ME_VERSION_SIGNATURE2; // $MN2
+    LE_UINT32 mn2Sig = ME_VERSION_SIGNATURE2; // $MN2
     UByteArray sig2(reinterpret_cast<const char*>(&mn2Sig), sizeof(mn2Sig));
     INT32 vOff = (INT32)partition.indexOf(sig2);
     if (vOff < 0) { // No $MN2 in this partition
         // Search for old signature
-        UINT32 manSig = ME_VERSION_SIGNATURE; // $MAN
+        LE_UINT32 manSig = ME_VERSION_SIGNATURE; // $MAN
         UByteArray sig(reinterpret_cast<const char*>(&manSig), sizeof(manSig));
         vOff = (INT32)partition.indexOf(sig);
         if (vOff < 0) { // No $MAN in this partition
@@ -11103,7 +11103,7 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     const UINT32 romSizeMax = 2 * pageSize;
     const UINT32 largeRomSizeMax = 4 * pageSize;
     const UINT32 imageSize = (UINT32)amdImage.size();
-    const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
+    const LE_UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
     const UByteArray signature(reinterpret_cast<const char*>(&efsSignature), sizeof(efsSignature));
     std::vector<UINT32> structures;
     const ByteReader reader(amdImage);

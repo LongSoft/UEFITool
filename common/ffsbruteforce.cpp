@@ -409,7 +409,7 @@ static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, c
 }
 
 // Whether a signature, or its first bytes, is at an offset of data, for the structures that start at or near one
-static bool signatureAt(const UByteArray & data, const UINT64 offset, const UINT32 signature,
+static bool signatureAt(const UByteArray & data, const UINT64 offset, const LE_UINT32 signature,
                         const UINT32 size = sizeof(UINT32))
 {
     return offset + size <= (UINT64)data.size() && std::memcmp(data.constData() + offset, &signature, size) == 0;
@@ -693,7 +693,7 @@ void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex
             marks |= BfStartSections;
         starts[(size_t)at] |= marks;
 
-        UINT32 signature;
+        LE_UINT32 signature;
         if (at + sizeof(signature) > size || !(kinds[bytes[at]] & ByteSignature))
             continue;
         std::memcpy(&signature, bytes + at, sizeof(signature));

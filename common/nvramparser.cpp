@@ -349,7 +349,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
             }
             else if (!entry_body->_is_null_ucs2_name()) {
                 UByteArray temp;
-                for (const auto & ch : *entry_body->ucs2_name()->ucs2_chars()) {
+                for (const LE_UINT16 ch : *entry_body->ucs2_name()->ucs2_chars()) {
                     temp += UByteArray(reinterpret_cast<const char*>(&ch), sizeof(ch));
                 }
                 text = uFromUcs2(temp.constData(), temp.size());

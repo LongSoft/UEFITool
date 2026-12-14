@@ -490,7 +490,7 @@ UINT16 calculateChecksum16(const UINT16* buffer, UINT32 bufferSize)
     bufferSize /= sizeof(UINT16);
 
     for (; index < bufferSize; index++) {
-        counter = (UINT16)(counter + buffer[index]);
+        counter = (UINT16)(counter + readUnaligned(buffer + index));
     }
 
     return (UINT16)(0x10000 - counter);
@@ -508,7 +508,7 @@ UINT32 calculateChecksum32(const UINT32* buffer, UINT32 bufferSize)
     bufferSize /= sizeof(UINT32);
 
     for (; index < bufferSize; index++) {
-        counter = (UINT32)(counter + buffer[index]);
+        counter = (UINT32)(counter + readUnaligned(buffer + index));
     }
 
     return (UINT32)(0x100000000ULL - counter);
@@ -886,7 +886,7 @@ UINT32 fletcher32(const UByteArray & img)
         index = length >= 359 ? 359 : length;
         length -= index;
         do {
-            c0 += *(pptr++);
+            c0 += readUnaligned(pptr++);
             c1 += c0;
         } while (--index);
         c0 = (c0 & 0xFFFF) + (c0 >> 16);

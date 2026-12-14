@@ -553,7 +553,7 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
     }
 
     // Check for all FIT signatures in the item, the offsets of which count from its start
-    UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
+    LE_UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
     UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
 
     // The second pass found the FIT pointer, at the end of the last VTF or of the image
@@ -1247,7 +1247,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         UByteArray dataToHash;
         dataToHash += UByteArray(key_signature->public_key()->modulus().data(),
                                  (UINT32)key_signature->public_key()->modulus().length());
-        UINT32 exponent = key_signature->public_key()->exponent();
+        LE_UINT32 exponent = key_signature->public_key()->exponent();
         dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
         sha256(dataToHash.constData(), dataToHash.size(), hash);
         kmInfo += usprintf("Key manifest public key hash (modulus+exponent, SHA256): ");
@@ -1404,7 +1404,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         UByteArray dataToHash;
         dataToHash += UByteArray(key_signature->public_key()->modulus().data(),
                                  key_signature->public_key()->modulus().length());
-        UINT32 exponent = key_signature->public_key()->exponent();
+        LE_UINT32 exponent = key_signature->public_key()->exponent();
         dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
         sha256(dataToHash.constData(), dataToHash.size(), hash);
         kmInfo += usprintf("Key manifest public key hash (modulus+exponent, SHA256): ");
@@ -1537,7 +1537,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         for (const auto & element : *parsed.elements()) {
             const auto & element_header = element->header();
 
-            UINT64 structure_id = (UINT64)element_header->structure_id();
+            LE_UINT64 structure_id = (UINT64)element_header->structure_id();
             const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
 
             bpInfo += UString("Structure ID: '")
@@ -1815,7 +1815,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         for (const auto & element : *parsed.elements()) {
             const kaitai_intel_acbp_v2_t::header_t* element_header = element->header();
 
-            UINT64 structure_id = element_header->structure_id();
+            LE_UINT64 structure_id = element_header->structure_id();
             const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
 
             bpInfo += UString("Structure ID: '")
@@ -2017,7 +2017,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     for (UINT32 i = 0; i < pmda_body->num_entries(); i++) {
                         const auto & current_entry = pmda_body->entries_v3()->at(i);
 
-                        UINT64 entry_id = current_entry->entry_id();
+                        LE_UINT64 entry_id = current_entry->entry_id();
                         const char* entry_id_bytes = reinterpret_cast<const char*>(&entry_id);
 
                         // Add element

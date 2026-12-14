@@ -81,7 +81,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   data has no alignment; `readUnaligned` is for plain integers.
 - **Byte order:** images are little-endian, and the host may be big-endian. In a structure read from an
   image, a field of two bytes or more has an `LE_` type (`LE_UINT32`), and the bits of an integer are
-  `LittleEndianBits` in a union (`common/littleendian.h`).
+  `LittleEndianBits` in a union (`common/littleendian.h`). An integer whose bytes are searched for, hashed
+  or shown as text is an `LE_` variable too.
 - **Casts:** write pointer casts as `reinterpret_cast` or `static_cast`, so a search finds them.
 - **Kaitai getters** return byte fields by value. Take a copy once instead of calling a getter per byte.
 - **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and explain why.

@@ -2413,7 +2413,7 @@ TEST_CASE("A compressed BIOS binary no directory lists is unpacked when its stre
 {
     const std::string listed = amdImageWithCompressedBios(0, false);
     REQUIRE(listed.size() == 0x40000);
-    UINT32 streamSize = 0;
+    LE_UINT32 streamSize = 0;
     memcpy(&streamSize, listed.data() + 0x23000 + 0x14, 4);
     const std::string binary = listed.substr(0x23000, 0x100 + streamSize);
     const struct {
