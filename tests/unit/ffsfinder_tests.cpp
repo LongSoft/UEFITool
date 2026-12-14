@@ -74,3 +74,33 @@ TEST_CASE("The searches look into the unpacked data of an item without children"
     CHECK(found(finder)
           == "Hex pattern \"6c657061636b\" found as \"6C657061636B\" in module at header-offset 04h\n");
 }
+
+TEST_CASE("A Unicode text search takes the low byte of a character first, as images have it")
+{
+    // "Setup" in UCS-2 as an image has it, behind a byte that is not zero, then with the high bytes first
+    const UByteArray inImage("\001S\0e\0t\0u\0p\0\0\0", 13);
+    const UByteArray highFirst("\0S\0e\0t\0u\0p!", 11);
+    TreeModel model;
+    const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(),
+                                           UByteArray(), inImage + highFirst, UByteArray(), Fixed, UModelIndex());
+    model.addItem(0, Types::Padding, 0, UString("low first"), UString(), UString(), UByteArray(), inImage,
+                  UByteArray(), Fixed, root);
+    model.addItem(13, Types::Padding, 0, UString("high first"), UString(), UString(), UByteArray(), highFirst,
+                  UByteArray(), Fixed, root);
+
+    FfsFinder finder(&model);
+    CHECK(finder.findTextPattern(UString("Setup"), SEARCH_MODE_BODY, true, Qt::CaseSensitive) == U_SUCCESS);
+    CHECK(found(finder) == "Unicode text \"Setup\" found in low first at body-offset 01h\n");
+    CHECK(finder.findTextPattern(UString("SETUP"), SEARCH_MODE_ALL, true, Qt::CaseInsensitive) == U_SUCCESS);
+    CHECK(found(finder) == "Unicode text \"SETUP\" found in low first at header-offset 01h\n");
+    CHECK(finder.findTextPattern(UString("SETUP"), SEARCH_MODE_BODY, true, Qt::CaseSensitive) == U_ITEM_NOT_FOUND);
+    finder.clearMessages();
+
+    // A character whose high byte is not zero
+    const UByteArray greek("\xA9\x03\x00\x00", 4);
+    model.addItem(24, Types::Padding, 0, UString("omega"), UString(), UString(), UByteArray(), greek, UByteArray(),
+                  Fixed, root);
+    const UString omega = UString(QChar(0x03A9));
+    CHECK(finder.findTextPattern(omega, SEARCH_MODE_BODY, true, Qt::CaseSensitive) == U_SUCCESS);
+    CHECK(found(finder) == "Unicode text \"" + str(omega) + "\" found in omega at body-offset 00h\n");
+}

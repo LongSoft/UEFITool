@@ -67,6 +67,18 @@ bool FfsFinder::matchHexDigits(const UModelIndex & index, const UByteArray & dat
     return found;
 }
 
+// The bytes of a text as an image holds it in UCS-2, the low byte of each character first, as characters
+static UString ucs2Bytes(const UString & text)
+{
+    UString bytes;
+    for (int i = 0; i < (int)text.length(); i++) {
+        const UINT16 character = text.at(i).unicode();
+        bytes += QChar((UINT16)(character & 0xFF));
+        bytes += QChar((UINT16)(character >> 8));
+    }
+    return bytes;
+}
+
 // Reports every place in the data of an item that holds the text, given as the characters of its bytes
 bool FfsFinder::matchText(const UModelIndex & index, const UByteArray & data, const UString & bytes,
                           const UString & pattern, const bool unicode, const Qt::CaseSensitivity caseSensitive,
@@ -251,9 +263,7 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             ret = U_SUCCESS;
     }
 
-    const UString bytes = unicode
-        ? UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()), pattern.length() * 2)
-        : pattern;
+    const UString bytes = unicode ? ucs2Bytes(pattern) : pattern;
     if (mode == SEARCH_MODE_INFO || mode == SEARCH_MODE_ALL) {
         UString info = model->info(index);
         if (!info.isEmpty() && info.indexOf(bytes, 0, caseSensitive) >= 0) {
