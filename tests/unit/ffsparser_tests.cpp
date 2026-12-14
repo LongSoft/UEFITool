@@ -7422,4 +7422,3 @@ TEST_CASE("Data nobody knows in front of a vendor's block at the end of a volume
     CHECK(unknownVolumeData(parser));
     CHECK(countItems(model, Types::HpVersionBlock) == 1);
 }
-
