@@ -42,6 +42,7 @@ SET(COMMON_SOURCES
  ${COMMON}/vendordata.cpp
  ${COMMON}/fspmanifest.cpp
  ${COMMON}/messages.cpp
+ ${COMMON}/iteminfo.cpp
  ${COMMON}/parsercontext.cpp
  ${COMMON}/formats/formats.cpp
  ${COMMON}/formats/controllers/microchip_manifest.cpp
@@ -244,6 +245,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/keydatabase_tests.cpp
                unit/ffsparser_tests.cpp unit/resolver_tests.cpp unit/formats_tests.cpp
                unit/messages_tests.cpp
+               unit/iteminfo_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)

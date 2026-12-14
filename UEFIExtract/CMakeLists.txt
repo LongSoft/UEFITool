@@ -27,6 +27,7 @@ SET(PROJECT_SOURCES
  ../common/vendordata.cpp
  ../common/fspmanifest.cpp
  ../common/messages.cpp
+ ../common/iteminfo.cpp
  ../common/parsercontext.cpp
  ../common/formats/formats.cpp
  ../common/formats/controllers/microchip_manifest.cpp
