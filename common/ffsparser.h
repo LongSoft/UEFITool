@@ -123,6 +123,10 @@ typedef struct PSP_FILE_ITEM_ {
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64
 
+// The pad files of a volume share one GUID or a few, while the image decides how many there are, so a volume
+// keeps records for the first GUIDs only and leaves room for its other records
+#define MAX_PAD_FILE_GUID_RECORDS 256
+
 class FitParser;
 class NvramParser;
 class MeParser;

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "unit_tests.h"
+#include "../../common/bytereader.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
@@ -42,13 +43,12 @@ static std::string ffsSection(const UINT8 type, const std::string & body)
     return section + body;
 }
 
-// A file with a GUID of 16 copies of one byte, a valid header checksum, no data checksum, and the state of a
-// valid file for erase polarity 1
-static std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body)
+// A file with the given 16 GUID bytes, a valid header checksum, no data checksum, and the state of a valid
+// file for erase polarity 1
+static std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body)
 {
     std::string header(24, '\0');
-    for (size_t i = 0; i < 16; i++)
-        header[i] = (char)guidByte;
+    header.replace(0, 16, guid.substr(0, 16));
     header[18] = (char)type;
     put(header, 20, 24 + body.size(), 3);
     UINT8 sum = 0;
@@ -58,6 +58,12 @@ static std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::st
     header[17] = (char)0xAA;
     header[23] = (char)0xF8;
     return header + body;
+}
+
+// A file with a GUID of 16 copies of one byte
+static std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body)
+{
+    return ffsFileWithGuid(std::string(16, (char)guidByte), type, body);
 }
 
 // An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps
@@ -167,6 +173,55 @@ TEST_CASE("A volume cut short by the end of the image holds one cut record")
     VOLUME_CUT_RECORD cutRecord;
     REQUIRE(model.record(volumeIndex, cutRecord));
     CHECK(cutRecord.cutSize == 0x20);
+}
+
+TEST_CASE("A volume records the GUIDs its pad files use, with their counts")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_PAD, std::string()));
+    files.push_back(ffsFile(0x33, EFI_FV_FILETYPE_RAW, std::string(8, 'r')));
+    files.push_back(ffsFile(0x11, EFI_FV_FILETYPE_PAD, std::string()));
+    files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_PAD, std::string()));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+    const std::vector<ItemRecord> pads = model.records(firstItem(model, Types::Volume), RecordKinds::PadFileGuid);
+    REQUIRE(pads.size() == 2);
+    PAD_FILE_GUID_RECORD first, second;
+    REQUIRE(ByteReader(pads[0].data).read(0, first));
+    REQUIRE(ByteReader(pads[1].data).read(0, second));
+    CHECK(first.guid.Data1 == 0x22222222);
+    CHECK(first.count == 2);
+    CHECK(second.guid.Data1 == 0x11111111);
+    CHECK(second.count == 1);
+
+    TreeModel plainModel;
+    FfsParser plainParser(&plainModel);
+    const UByteArray plain = toBytes(ffsVolume(std::vector<std::string>(1, files[1])));
+    REQUIRE(plainParser.parse(plain) == U_SUCCESS);
+    CHECK(plainModel.records(firstItem(plainModel, Types::Volume), RecordKinds::PadFileGuid).empty());
+}
+
+TEST_CASE("A volume with more pad file GUIDs than it keeps records the first ones in order and says so")
+{
+    std::vector<std::string> files;
+    for (UINT32 i = 0; i < MAX_PAD_FILE_GUID_RECORDS + 10; i++) {
+        std::string guid(16, '\x5A');
+        put(guid, 0, i, 4);
+        files.push_back(ffsFileWithGuid(guid, EFI_FV_FILETYPE_PAD, std::string()));
+    }
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+    const std::vector<ItemRecord> kept = model.records(firstItem(model, Types::Volume), RecordKinds::PadFileGuid);
+    REQUIRE(kept.size() == MAX_PAD_FILE_GUID_RECORDS);
+    for (size_t i = 0; i < kept.size(); i++) {
+        PAD_FILE_GUID_RECORD padFileGuidRecord;
+        REQUIRE(ByteReader(kept[i].data).read(0, padFileGuidRecord));
+        CHECK(padFileGuidRecord.guid.Data1 == (UINT32)i);
+        CHECK(padFileGuidRecord.count == 1);
+    }
+    CHECK(hasMessage(parser, "pad file GUIDs"));
 }
 
 TEST_CASE("The brute-force search finds a volume inside an unknown section, and only with the mode on")

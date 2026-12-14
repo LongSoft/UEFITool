@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <set>
+#include <string>
 
 #include "records.h"
 #include "treeitem.h"
@@ -126,11 +128,18 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         }
     }
 
-    // R5: each kind of record once
+    // R5: each kind of record once, and each pad file GUID once
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
-    for (size_t i = 0; i < records.size(); i++)
+    std::set<std::string> padFileGuids;
+    for (size_t i = 0; i < records.size(); i++) {
         kindCounts[records[i].kind]++;
+        if (records[i].kind != RecordKinds::PadFileGuid)
+            continue;
+        const UByteArray guid = records[i].data.left((int)sizeof(EFI_GUID));
+        if (!padFileGuids.insert(std::string(guid.constData(), (size_t)guid.size())).second)
+            report("R5-facts", index, "two records of one pad file GUID");
+    }
     for (std::map<UINT16, UINT32>::const_iterator kind = kindCounts.begin(); kind != kindCounts.end(); ++kind) {
         if (kind->first != RecordKinds::PadFileGuid && kind->second > 1)
             report("R5-facts", index, usprintf("%u records of kind %u, expected 1", kind->second, kind->first));

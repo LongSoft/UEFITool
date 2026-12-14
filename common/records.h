@@ -125,6 +125,14 @@ typedef struct NVAR_ENTRY_RECORD_ {
     UINT32  next;
     enum { kind = RecordKinds::NvarEntry };
 } NVAR_ENTRY_RECORD;
+
+// One for each GUID the pad files of a volume use, in the order each first appears: a pad file written anew
+// must take the GUID its volume's pad files use, or some firmware refuses to boot
+typedef struct PAD_FILE_GUID_RECORD_ {
+    EFI_GUID guid;
+    UINT32   count;
+    enum { kind = RecordKinds::PadFileGuid };
+} PAD_FILE_GUID_RECORD;
 // clang-format on
 
 static_assert(sizeof(VOLUME_RECORD) == 32, "VOLUME_RECORD must not have padding");
@@ -140,5 +148,6 @@ static_assert(sizeof(COMPRESSED_SECTION_BODY_RECORD) == 8, "COMPRESSED_SECTION_B
 static_assert(sizeof(TE_IMAGE_SECTION_RECORD) == 8, "TE_IMAGE_SECTION_RECORD must not have padding");
 static_assert(sizeof(TE_IMAGE_BASE_TYPE_RECORD) == 4, "TE_IMAGE_BASE_TYPE_RECORD must not have padding");
 static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have padding");
+static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
 
 #endif // RECORDS_H

@@ -147,6 +147,7 @@ static std::string recordText(const ItemRecord & record)
     TE_IMAGE_SECTION_RECORD te;
     TE_IMAGE_BASE_TYPE_RECORD teBaseType;
     NVAR_ENTRY_RECORD nvar;
+    PAD_FILE_GUID_RECORD padFileGuid;
     if (decode(record, volume)) {
         o
             << "volume ffsVersion="
@@ -209,6 +210,8 @@ static std::string recordText(const ItemRecord & record)
             << (unsigned)nvar.isValid
             << " next="
             << hex(nvar.next);
+    else if (decode(record, padFileGuid))
+        o << "pad-file-guid guid=" << guid(padFileGuid.guid) << " count=" << padFileGuid.count;
     else
         o << "kind-" << record.kind << " " << part(record.data);
     return o.str();

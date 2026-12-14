@@ -12,6 +12,7 @@
  Hand-built trees with one known defect each, so every rule is shown to fire on its own.
  */
 
+#include <cstring>
 #include <vector>
 
 #include "unit_tests.h"
@@ -33,6 +34,15 @@ static UModelIndex add(TreeModel & model, UINT32 offset, const UByteArray & body
     const UINT8 type = parent.isValid() ? (UINT8)Types::Padding : (UINT8)Types::Image;
     return model.addItem(offset, type, 0, UString("item"), UString(), UString(), UByteArray(), body, UByteArray(),
                          Fixed, parent);
+}
+
+// A pad file GUID record of a GUID of 16 copies of one byte
+static UByteArray padRecord(const UINT8 guidByte)
+{
+    PAD_FILE_GUID_RECORD record;
+    memset(&record.guid, guidByte, sizeof(record.guid));
+    record.count = 1;
+    return UByteArray(reinterpret_cast<const char*>(&record), (int)sizeof(record));
 }
 
 // The rules the model breaks over the test image
@@ -91,11 +101,22 @@ TEST_CASE("An item with two records of one item fact breaks R5")
     CHECK(model.addRecord(first, RecordKinds::Volume, ba("a")));
     CHECK(model.addRecord(first, RecordKinds::VolumeCut, ba("b")));
     // A volume keeps one record for each pad file GUID it holds
-    CHECK(model.addRecord(first, RecordKinds::PadFileGuid, ba("c")));
-    CHECK(model.addRecord(first, RecordKinds::PadFileGuid, ba("d")));
+    CHECK(model.addRecord(first, RecordKinds::PadFileGuid, padRecord(0x11)));
+    CHECK(model.addRecord(first, RecordKinds::PadFileGuid, padRecord(0x22)));
     CHECK(broken(model).empty());
 
     CHECK(model.addRecord(second, RecordKinds::Volume, ba("e")));
     CHECK(model.addRecord(second, RecordKinds::Volume, ba("f")));
+    CHECK(broken(model) == only("R5-facts"));
+}
+
+TEST_CASE("A volume with two records of one pad file GUID breaks R5")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    add(model, 0, image().left(8), root);
+    const UModelIndex second = add(model, 8, image().mid(8), root);
+    CHECK(model.addRecord(second, RecordKinds::PadFileGuid, padRecord(0x11)));
+    CHECK(model.addRecord(second, RecordKinds::PadFileGuid, padRecord(0x11)));
     CHECK(broken(model) == only("R5-facts"));
 }

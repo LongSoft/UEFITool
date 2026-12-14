@@ -2726,6 +2726,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
     // The GUIDs seen so far are kept in a set, as comparing every pair of files is quadratic, and
     // a volume can hold thousands of small files
     std::set<EFI_GUID, OperatorLessForGuids> seenGuids;
+    std::map<EFI_GUID, UINT32, OperatorLessForGuids> padFileGuidCounts;
+    std::vector<EFI_GUID> padFileGuids; // in the order each first appears
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = index.model()->index(i, 0, index);
 
@@ -2745,6 +2747,20 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         // Pad files usually share one GUID, so they are checked against earlier files, but not remembered
         if (model->subtype(current) != EFI_FV_FILETYPE_PAD) {
             seenGuids.insert(guid);
+        }
+        else if (padFileGuidCounts[guid]++ == 0) {
+            padFileGuids.push_back(guid);
+        }
+    }
+
+    // Keep the GUIDs the pad files use, as a pad file written anew must take its volume's one
+    for (size_t i = 0; i < padFileGuids.size() && !probe; i++) {
+        PAD_FILE_GUID_RECORD padFileGuidRecord = { };
+        padFileGuidRecord.guid = padFileGuids[i];
+        padFileGuidRecord.count = padFileGuidCounts[padFileGuids[i]];
+        if (i == MAX_PAD_FILE_GUID_RECORDS || !model->addRecord(index, padFileGuidRecord)) {
+            msg(usprintf("%s: too many pad file GUIDs to keep, the rest are left out", __FUNCTION__), index);
+            break;
         }
     }
 
