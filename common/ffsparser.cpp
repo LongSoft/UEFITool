@@ -8542,8 +8542,9 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             (void)reader.read(offset, hdr);
             spiEraseBlockSize = 4096 << (hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize);
             additionalInfoValid = spiEraseBlockSize < (UINT32)amdImage.size() / 2;
-            headerSize = (hdr.Version && additionalInfoValid) ? (16 << hdr.v1.DirHeaderSize)
-                                                              : sizeof(AMD_PSPBIOS_COMMON_HEADER);
+            // A version 1 header is 16 bytes too: tables whose bits 23:20 hold 2, 3 or 15 have their entries and
+            // checksummed data right after those 16 bytes, so those bits don't give the header size
+            headerSize = sizeof(AMD_PSPBIOS_COMMON_HEADER);
             numEntries = hdr.NumEntries;
             tableSize64 = headerSize
                 + (UINT64)numEntries

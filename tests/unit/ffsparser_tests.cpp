@@ -562,12 +562,14 @@ static UINT32 fletcher32(const std::string & bytes)
     return (c1 << 16) | c0;
 }
 
-// An AMD directory table with its entries and their checksum
-static std::string amdDirectory(const UINT32 cookie, const std::vector<std::string> & entries)
+// An AMD directory table with its entries, additional info and checksum
+static std::string amdDirectory(const UINT32 cookie, const std::vector<std::string> & entries,
+                                const UINT32 additionalInfo = 0)
 {
     std::string table(16, '\0');
     put(table, 0, cookie, 4);
     put(table, 8, entries.size(), 4);
+    put(table, 12, additionalInfo, 4);
     for (size_t i = 0; i < entries.size(); i++)
         table += entries[i];
     put(table, 4, fletcher32(table.substr(8)), 4);
@@ -577,8 +579,9 @@ static std::string amdDirectory(const UINT32 cookie, const std::vector<std::stri
 // A 256 KB AMD image whose BIOS directory names one BIOS image that the PSP decompresses to the destination:
 // the zlib data of a volume with a file of the fixed attribute, behind a header of 100h bytes. The data is a
 // file of its own, or the body of an AMD zlib GUIDed section in a volume of the image. Like a real BIOS image,
-// the volume is larger than its compressed form.
-static std::string amdImageWithCompressedBios(const UINT64 destination, const bool inVolume)
+// the volume is larger than its compressed form. The BIOS directory's header holds the additional info given.
+static std::string amdImageWithCompressedBios(const UINT64 destination, const bool inVolume,
+                                              const UINT32 biosDirectoryInfo = 0)
 {
     const UINT32 imageAddress = 0xFFFC0000;
     const UINT32 volumeOffset = 0x30000;
@@ -622,7 +625,8 @@ static std::string amdImageWithCompressedBios(const UINT64 destination, const bo
     put(entry, 8, imageAddress + biosOffset, 8);
     put(entry, 16, destination, 8);
     const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
-    const std::string biosDirectory = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry));
+    const std::string biosDirectory =
+        amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry), biosDirectoryInfo);
     image.replace(0x21000, pspDirectory.size(), pspDirectory);
     image.replace(0x22000, biosDirectory.size(), biosDirectory);
     const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
@@ -660,6 +664,25 @@ TEST_CASE("A BIOS image the PSP decompresses keeps its destination, and a fixed 
         CHECK(pins[0].reason == PinReasons::FfsFixedAttribute);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
+}
+
+TEST_CASE("A version 1 AMD directory header is 16 bytes, whatever bits 23:20 of its additional info hold")
+{
+    // Version 1, a header size field of 2, 4 KB erase blocks, physical addresses and a directory of 4 KB
+    const std::string bytes = amdImageWithCompressedBios(0x9BFFFE0, false, 0x80200001);
+    REQUIRE(!bytes.empty());
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    // The checksum covers the 16-byte header and the entry right after it, and the entry names the BIOS image
+    CHECK(messageCount(parser, "checksum is invalid") == 0);
+    const UModelIndex bios = firstItem(model, Types::PspFile);
+    REQUIRE(bios.isValid());
+    PSP_DECOMPRESSION_RECORD pspRecord = { };
+    CHECK(model.record(bios, pspRecord));
+    CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
 TEST_CASE("A raw file holding a TE image keeps its file facts beside the TE facts")
