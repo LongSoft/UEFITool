@@ -49,6 +49,12 @@ static std::string number(const UINT64 value, const size_t size)
     return bytes;
 }
 
+// The token space of EDK2's MdeModulePkg, A1AFF049-FDEB-442A-B320-13AB4CB72BBC
+static const std::string mdeModuleSpace = bytesOfHex("49F0AFA1EBFD2A44B32013AB4CB72BBC");
+
+// Of the attributes that follow a variable since version 5
+static const size_t attributesSize = 8;
+
 static const size_t startSize = 0x18; // Signature, version and length
 
 // The offset of the sizes and offsets that all versions have, and the size of the whole header
@@ -137,7 +143,7 @@ static std::string pcdDatabase(const UINT32 version, const UINT32 firstToken,
     header.resize(headerSize(version), '\0');
     std::string skus = number(1, skuSize) + number(0, skuSize);
     skus.resize(16, '\0');
-    const std::string guids = std::string(16, '\x22') + std::string(16, '\x11');
+    const std::string guids = std::string(16, '\x22') + mdeModuleSpace;
     return header + skus + map + locals + guids + strings + sizes + values + differences;
 }
 
@@ -157,26 +163,22 @@ static UByteArray imageOf(const std::string & file, const std::string & file2 = 
     return toBytes(ffsVolume(files));
 }
 
+// The public ones have the numbers and data types of tokens that EDK2 names
 static std::vector<TestToken> oneOfEachKind()
 {
     const std::vector<TestToken> tokens = {
-        { 0x10001, booleanValue, number(1, 1) },
+        { 0x2E, booleanValue, number(1, 1) },
         { 0, uint16Value, number(0xAAAA, 2) },
-        { 0x10002, uint16Value, number(0x1234, 2) },
-        { 0x10003, dataToken, std::string("Lab\0", 4) },
-        { 0x10004, dataToken, std::string("L\0a\0b\0\0\0", 8) },
-        { 0x10005, dataToken, std::string("\x01\x02\xFE", 3) },
-        { 0x10006, vpdToken, number(0x345678, 4) },
-        { 0x10007, variableToken, number(5, 1) },
-        { 0x10008, variableDataToken, std::string("\x0A\x0B", 2) },
-        { 0x10009, uint32Value, std::string() },
+        { 0x10055, uint16Value, number(0x1234, 2) },
+        { 0x30001034, dataToken, std::string("Lab\0", 4) },
+        { 0x10050, dataToken, std::string("L\0a\0b\0\0\0", 8) },
+        { 0x2F, dataToken, std::string("\x01\x02\xFE", 3) },
+        { 0x10054, vpdToken, number(0x345678, 4) },
+        { 0x1006A, variableToken, number(5, 1) },
+        { 0x30005, variableDataToken, std::string("\x0A\x0B", 2) },
+        { 0x10051, uint32Value, std::string() },
     };
     return tokens;
-}
-
-static std::string infoOf(const TreeModel & model, const UModelIndex & database, const int row)
-{
-    return str(model.info(model.index(row, 0, database)));
 }
 
 static bool holds(const std::string & text, const std::string & part)
@@ -184,8 +186,34 @@ static bool holds(const std::string & text, const std::string & part)
     return text.find(part) != std::string::npos;
 }
 
-TEST_CASE("A PCD database shows its public tokens with their values")
+static bool endsWith(const std::string & text, const std::string & end)
 {
+    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+}
+
+// The info of the only database of an image, whose file is one for PEI
+static std::string infoOfDatabase(const std::string & database)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, database))) == U_SUCCESS);
+    return str(model.info(firstItem(model, Types::PcdDatabase)));
+}
+
+TEST_CASE("A PCD database shows the values of the tokens that EDK2 names")
+{
+    const std::string named = "\nTokens with a known name: 9"
+                              "\n  PcdCapsuleInRamSupport: 1h"
+                              "\n  PcdSmbiosVersion: 1234h"
+                              "\n  PcdAcpiDefaultOemId: Lab"
+                              "\n  PcdFirmwareVendor: Lab"
+                              "\n  PcdCodRelocationDevPath: 0102FE"
+                              "\n  PcdStatusCodeMemorySize: VPD offset 345678h"
+                              "\n  PcdSmbiosDocRev: 5h"
+                              "\n    Default of variable: Boot"
+                              "\n  PcdNvStoreDefaultValueBuffer: 0A0B"
+                              "\n    Default of variable: Boot"
+                              "\n  PcdFirmwareRevision: 0h (not stored)";
     const UINT32 versions[] = { 4, 5, 6, 7 };
     for (size_t i = 0; i < 4; i++) {
         CAPTURE(versions[i]);
@@ -200,54 +228,23 @@ TEST_CASE("A PCD database shows its public tokens with their values")
         CHECK(str(model.text(database)).empty());
         CHECK_FALSE(model.fixed(database));
         CHECK_FALSE(model.fixed(firstItem(model, Types::File)));
-        // The map of public tokens is the body, everything around it belongs to the header and the tail
-        CHECK(model.headerSize(database) == headerSize(versions[i]) + 16);
-        CHECK(model.bodySize(database) == 9 * 8);
-        CHECK(model.headerSize(database) + model.bodySize(database) + model.tailSize(database) == bytes.size());
+        CHECK(model.headerSize(database) == headerSize(versions[i]));
+        CHECK(model.headerSize(database) + model.bodySize(database) == bytes.size());
+        CHECK(model.rowCount(database) == 0);
         const std::string info = str(model.info(database));
         CHECK(holds(info, "\nVersion: " + std::to_string(versions[i]) + "\n"));
         CHECK(holds(info, "\nSKUs: 1\n"));
         CHECK(holds(info, "\nTokens: 10\n"));
         CHECK(holds(info, "\nPublic tokens: 9\n"));
         CHECK(holds(info, "\nValues not stored: 4h (4)"));
-        CHECK(holds(info, "\nFirst token: 1"));
-
-        REQUIRE(model.rowCount(database) == 9);
-        const UModelIndex boolean = model.index(0, 0, database);
-        CHECK(model.type(boolean) == Types::PcdToken);
-        CHECK(model.subtype(boolean) == Subtypes::ValuePcdToken);
-        CHECK(str(model.name(boolean)) == "11111111-1111-1111-1111-111111111111");
-        CHECK(str(model.text(boolean)) == "10001h");
-        CHECK(model.headerSize(boolean) == 8);
-        CHECK(holds(infoOf(model, database, 0), "\nToken space: 11111111-1111-1111-1111-111111111111\n"));
-        CHECK(holds(infoOf(model, database, 0), "\nToken number: 10001h\n"));
-        CHECK(holds(infoOf(model, database, 0), "\nLocal token: 1\nData type: BOOLEAN\nValue: 1h"));
-        CHECK(holds(infoOf(model, database, 1), "\nLocal token: 3\nData type: UINT16\nValue: 1234h"));
-
-        CHECK(model.subtype(model.index(2, 0, database)) == Subtypes::DataPcdToken);
-        CHECK(holds(infoOf(model, database, 2), "\nMax size: 8h (8)\nData size: 4h (4)\nText: Lab"));
-        CHECK(holds(infoOf(model, database, 3), "\nMax size: Ch (12)\nData size: 8h (8)\nText: Lab"));
-        CHECK(holds(infoOf(model, database, 4), "\nMax size: 7h (7)\nData size: 3h (3)\nData: 0102FE"));
-
-        CHECK(model.subtype(model.index(5, 0, database)) == Subtypes::VpdPcdToken);
-        CHECK(holds(infoOf(model, database, 5), "\nData type: UINT16\nVPD offset: 345678h"));
-
-        CHECK(model.subtype(model.index(6, 0, database)) == Subtypes::VariablePcdToken);
-        const std::string variable = infoOf(model, database, 6);
-        CHECK(holds(variable, "\nVariable name: Boot\nVariable GUID: 22222222-2222-2222-2222-222222222222\n"));
-        CHECK(holds(variable, "\nVariable offset: 8h\n"));
-        CHECK(holds(variable, "\nAttributes: ") == (versions[i] != 4));
-        CHECK(holds(variable, "\nDefault value: 5h"));
-        CHECK(holds(infoOf(model, database, 7), "\nDefault data: 0A0B"));
-
-        CHECK(model.subtype(model.index(8, 0, database)) == Subtypes::ValuePcdToken);
-        CHECK(holds(infoOf(model, database, 8), "\nData type: UINT32\nValue: 0h (not stored)"));
+        CHECK(holds(info, "\nFirst token: 1\n"));
+        CHECK(endsWith(info, named));
         CHECK_FALSE(hasMessage(parser, "PCD"));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 
-TEST_CASE("A public token that EDK2 names shows the name, when its data type is the one EDK2 declares")
+TEST_CASE("A PCD token has a name when its token space and its data type are the ones EDK2 declares")
 {
     const std::vector<TestToken> tokens = {
         { 0x30006, 0x08000000, number(0xFF000000, 8) }, // PcdVpdBaseAddress64, a UINT64
@@ -256,43 +253,29 @@ TEST_CASE("A public token that EDK2 names shows the name, when its data type is 
         { 0x1006B, booleanValue, number(1, 1) },        // A number without a name
         { 0x30006, uint32Value, number(1, 4) },         // Declared with another type
     };
-    const char* names[] = { "PcdVpdBaseAddress64", "PcdSetNvStoreDefaultId", "PcdNvStoreDefaultValueBuffer", "",
-                            "" };
     std::string database = pcdDatabase(7, 1, tokens);
-    // The token space is the second GUID of the table, with 16 times the same byte
-    const size_t space = database.find(std::string(16, '\x11'));
+    CHECK(endsWith(infoOfDatabase(database),
+                   "\nPublic tokens: 5"
+                   "\nValues not stored: 0h (0)"
+                   "\nFirst token: 1"
+                   "\nTokens with a known name: 3"
+                   "\n  PcdVpdBaseAddress64: FF000000h"
+                   "\n  PcdSetNvStoreDefaultId: 1h"
+                   "\n  PcdNvStoreDefaultValueBuffer: 01"));
+    const size_t space = database.find(mdeModuleSpace);
     REQUIRE(space != std::string::npos);
-    const std::string otherSpace = database;
-    database.replace(space, 16, bytesOfHex("49F0AFA1EBFD2A44B32013AB4CB72BBC"));
-    for (int i = 0; i < 2; i++) {
-        CAPTURE(i);
-        TreeModel model;
-        FfsParser parser(&model);
-        const std::string & tested = i == 0 ? database : otherSpace;
-        REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, tested))) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::PcdDatabase);
-        REQUIRE(model.rowCount(item) == 5);
-        for (int row = 0; row < 5; row++) {
-            CAPTURE(row);
-            const std::string name = str(model.name(model.index(row, 0, item)));
-            const bool isNamed = i == 0 && names[row][0] != '\0';
-            CHECK(holds(infoOf(model, item, row), "\nToken name: ") == isNamed);
-            if (isNamed) {
-                CHECK(name == names[row]);
-                CHECK(holds(infoOf(model, item, row), std::string("\nToken name: ") + names[row] + "\n"));
-            }
-            else {
-                CHECK(name.size() == 36); // The GUID of the token space
-            }
-        }
-    }
+    database.replace(space, mdeModuleSpace.size(), std::string(mdeModuleSpace.size(), '\x11'));
+    CHECK(endsWith(infoOfDatabase(database), "\nTokens with a known name: 0"));
 }
 
+// Numbers from 100h on, of which those from the given one on are public and have a name
 static std::vector<TestToken> someValues(const size_t count, const size_t publicFrom)
 {
+    const UINT32 named[] = { 0x6D, 0x10054, 0x10055, 0x1005B, 0x1005C };
+    REQUIRE(count <= publicFrom + sizeof(named) / sizeof(named[0]));
     std::vector<TestToken> tokens;
     for (size_t i = 0; i < count; i++) {
-        const UINT32 publicNumber = i < publicFrom ? 0 : 0x500 + (UINT32)i;
+        const UINT32 publicNumber = i < publicFrom ? 0 : named[i - publicFrom];
         const TestToken token = { publicNumber, uint16Value, number(0x100 + i, 2) };
         tokens.push_back(token);
     }
@@ -314,10 +297,11 @@ TEST_CASE("The tokens of the DXE database count on from those of the PEI databas
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex file = model.index((int)isPeiFirst, 0, firstItem(model, Types::Volume));
         const UModelIndex database = firstItem(model, Types::PcdDatabase, file);
-        REQUIRE(model.rowCount(database) == 2);
-        CHECK(holds(str(model.info(database)), "\nFirst token: 4"));
-        CHECK(holds(infoOf(model, database, 0), "\nLocal token: 8\nData type: UINT16\nValue: 104h"));
-        CHECK(holds(infoOf(model, database, 1), "\nLocal token: 9\nData type: UINT16\nValue: 105h"));
+        CHECK(endsWith(str(model.info(database)),
+                       "\nFirst token: 4"
+                       "\nTokens with a known name: 2"
+                       "\n  PcdSystemRebootAfterCapsuleProcessFlag: 104h"
+                       "\n  PcdStatusCodeMemorySize: 105h"));
         CHECK_FALSE(hasMessage(parser, "PCD"));
     }
 }
@@ -353,9 +337,12 @@ TEST_CASE("The tokens of a PEI database always count from 1, also when the first
         const std::string database = pcdDatabase(7, 1, someValues(5, 2));
         REQUIRE(parser.parse(imageOf(databaseFile(0x31, fileTypes[i], database))) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::PcdDatabase);
-        REQUIRE(model.rowCount(item) == 3);
-        CHECK(holds(str(model.info(item)), "\nFirst token: 1"));
-        CHECK(holds(infoOf(model, item, 0), "\nLocal token: 3\nData type: UINT16\nValue: 102h"));
+        CHECK(endsWith(str(model.info(item)),
+                       "\nFirst token: 1"
+                       "\nTokens with a known name: 3"
+                       "\n  PcdSystemRebootAfterCapsuleProcessFlag: 102h"
+                       "\n  PcdStatusCodeMemorySize: 103h"
+                       "\n  PcdSmbiosVersion: 104h"));
     }
 }
 
@@ -379,9 +366,8 @@ TEST_CASE("A DXE database whose numbers only fit from 1 on needs no PEI database
     FfsParser parser(&model);
     REQUIRE(parser.parse(imageOf(databaseFile(0x32, dxeFile, pcdDatabase(7, 1, someValues(3, 0))))) == U_SUCCESS);
     const UModelIndex database = firstItem(model, Types::PcdDatabase);
-    REQUIRE(model.rowCount(database) == 3);
-    CHECK(holds(str(model.info(database)), "\nFirst token: 1"));
-    CHECK(holds(infoOf(model, database, 2), "\nValue: 102h"));
+    CHECK(holds(str(model.info(database)), "\nFirst token: 1\nTokens with a known name: 3\n"));
+    CHECK(endsWith(str(model.info(database)), "\n  PcdSmbiosVersion: 102h"));
 }
 
 TEST_CASE("The values of a DXE database aren't guessed when the number of its first token isn't known")
@@ -412,13 +398,7 @@ TEST_CASE("The values of a DXE database aren't guessed when the number of its fi
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex database = firstItem(model, Types::PcdDatabase);
-    CHECK(holds(str(model.info(database)), expected));
-    REQUIRE(model.rowCount(database) == 2);
-    const UModelIndex token = model.index(0, 0, database);
-    CHECK(model.subtype(token) == Subtypes::UnknownPcdToken);
-    CHECK(str(model.text(token)) == "504h");
-    CHECK(holds(infoOf(model, database, 0), "\nLocal token: 8"));
-    CHECK_FALSE(holds(infoOf(model, database, 0), "Value"));
+    CHECK(endsWith(str(model.info(database)), expected));
     CHECK_FALSE(hasMessage(parser, "PCD"));
 }
 
@@ -432,30 +412,20 @@ static std::string skuDifferences(const UINT64 sku, const std::vector<std::pair<
     return entry;
 }
 
-TEST_CASE("A PCD database shows how many SKUs have differences, and for how many a VPD offset is another one")
+TEST_CASE("A PCD database shows how many SKUs have differences")
 {
-    const std::vector<TestToken> tokens = {
-        { 0x601, vpdToken, number(0x1000, 4) },
-        { 0x602, vpdToken, number(0x2000, 4) },
-        { 0x603, vpdToken, number(0x3000, 4) },
-    };
     // The length has to be a multiple of 8, as the entries of the SKUs start at such offsets
-    std::string plain = pcdDatabase(7, 1, tokens);
-    REQUIRE(plain.size() % 4 == 2);
-    std::vector<TestToken> aligned = tokens;
-    const size_t fillerSize = plain.size() % 8 == 2 ? 2 : 6;
-    const TestToken filler = { 0, uint16Value, std::string(fillerSize, '\0') };
-    aligned.push_back(filler);
-    plain = pcdDatabase(7, 1, aligned);
-    REQUIRE(plain.size() % 8 == 0);
-    const UINT32 first = (UINT32)plain.find(number(0x1000, 4) + number(0x2000, 4));
-    REQUIRE(first < plain.size());
+    std::vector<TestToken> tokens = someValues(2, 0);
+    const TestToken filler = { 0, dataToken, std::string(8 - pcdDatabase(7, 1, tokens).size() % 8, '\0') };
+    tokens.push_back(filler);
+    while (pcdDatabase(7, 1, tokens).size() % 8 != 0)
+        tokens.back().data += '\0';
+    const size_t length = pcdDatabase(7, 1, tokens).size();
 
-    // The changes don't have to be in the order of their places
-    std::string differences = skuDifferences(2, { { first + 4, 0x10 }, { first + 1, 0x11 }, { first, 0x10 } });
+    std::string differences = skuDifferences(2, { { 0x64, 0x10 }, { 0x61, 0x11 }, { 0x60, 0x10 } });
     differences += skuDifferences(5, std::vector<std::pair<UINT32, UINT8>>());
-    differences += skuDifferences(3, { { first + 3, 0x01 } });
-    std::string database = pcdDatabase(7, 1, aligned, differences);
+    differences += skuDifferences(3, { { 0x63, 0x01 } });
+    std::string database = pcdDatabase(7, 1, tokens, differences);
 
     TreeModel model;
     FfsParser parser(&model);
@@ -464,27 +434,25 @@ TEST_CASE("A PCD database shows how many SKUs have differences, and for how many
         REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, database))) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::PcdDatabase);
         CHECK(holds(str(model.info(item)), "\nOther SKUs: 3, 2 with differences"));
-        CHECK(holds(infoOf(model, item, 0), "\nVPD offset: 1000h\nSKUs with another offset: 2"));
-        CHECK(holds(infoOf(model, item, 1), "\nVPD offset: 2000h\nSKUs with another offset: 1"));
-        CHECK_FALSE(holds(infoOf(model, item, 2), "SKUs with another offset"));
         CHECK_FALSE(hasMessage(parser, "PCD"));
     }
     SUBCASE("An entry is longer than the database")
     {
-        put(database, plain.size() + 32 + 16, 0x1000, 4);
+        put(database, length + 32 + 16, 0x1000, 4);
         REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, database))) == U_SUCCESS);
         CHECK(messageLevel(parser, "SKU differences of the PCD database at") == MessageLevels::Error);
-        CHECK(model.rowCount(firstItem(model, Types::PcdDatabase)) == 3);
+        const UModelIndex item = firstItem(model, Types::PcdDatabase);
+        CHECK(holds(str(model.info(item)), "\nTokens with a known name: 2\n"));
     }
     SUBCASE("An entry is shorter than its header")
     {
-        put(database, plain.size() + 32 + 16, 8, 4);
+        put(database, length + 32 + 16, 8, 4);
         REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, database))) == U_SUCCESS);
         CHECK(messageLevel(parser, "SKU differences of the PCD database at") == MessageLevels::Error);
     }
 }
 
-TEST_CASE("A PCD database whose tables don't fit in it has no tokens")
+TEST_CASE("A PCD database whose tables don't fit in it shows no tokens")
 {
     // The tables in the order of the header, each as a UINT32 offset from 4 on
     const char* names[] = { "Token table",  "Map of public tokens", "GUID table",
@@ -499,7 +467,7 @@ TEST_CASE("A PCD database whose tables don't fit in it has no tokens")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::PcdDatabase);
         REQUIRE(item.isValid());
-        CHECK(model.rowCount(item) == 0);
+        CHECK_FALSE(holds(str(model.info(item)), "Tokens with a known name"));
         CHECK(messageLevel(parser, std::string(names[i]) + " of the PCD database doesn't fit in it")
               == MessageLevels::Error);
         CHECK(ParserInvariants(&model).verify(image).empty());
@@ -514,7 +482,7 @@ TEST_CASE("A map of public tokens inside of the header is none")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(model.rowCount(firstItem(model, Types::PcdDatabase)) == 0);
+    CHECK_FALSE(holds(str(model.info(firstItem(model, Types::PcdDatabase))), "Tokens with a known name"));
     CHECK(hasMessage(parser, "Map of public tokens of the PCD database doesn't fit in it"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -522,9 +490,9 @@ TEST_CASE("A map of public tokens inside of the header is none")
 TEST_CASE("Tokens that lead out of a PCD database are counted in one message")
 {
     const std::vector<TestToken> tokens = {
-        { 0x701, dataToken, std::string("Lab\0", 4) },
-        { 0x702, uint32Value, number(2, 4) },
-        { 0x703, variableDataToken, std::string("Lab\0", 4) },
+        { 0x30001034, dataToken, std::string("Lab\0", 4) },
+        { 0x10051, uint32Value, number(2, 4) },
+        { 0x30005, variableDataToken, std::string("Lab\0", 4) },
     };
     // The differences of a SKU behind the database belong to none of its tokens
     std::string database = pcdDatabase(7, 1, tokens);
@@ -537,7 +505,7 @@ TEST_CASE("Tokens that lead out of a PCD database are counted in one message")
     const size_t values = sizes + 2 * 4;
     const size_t variable = values + 4 + 4;
     REQUIRE(database.substr(sizes, 4) == std::string("\x08\0\x04\0", 4));
-    REQUIRE(length == variable + sizeof(PCD_VARIABLE) + sizeof(PCD_VARIABLE_ATTRIBUTES) + 4);
+    REQUIRE(length == variable + sizeof(PCD_VARIABLE) + attributesSize + 4);
     SUBCASE("The places are behind the database")
     {
         put(database, locals, dataToken | length, 4);
@@ -557,7 +525,7 @@ TEST_CASE("Tokens that lead out of a PCD database are counted in one message")
     SUBCASE("The data are behind it")
     {
         put(database, values, length - (sizes - 10 - 8 - 4), 4);
-        put(database, variable + sizeof(PCD_VARIABLE) + sizeof(PCD_VARIABLE_ATTRIBUTES), 0x1000, 4);
+        put(database, variable + sizeof(PCD_VARIABLE) + attributesSize, 0x1000, 4);
     }
     SUBCASE("The sizes are behind it")
     {
@@ -599,27 +567,27 @@ TEST_CASE("Tokens that lead out of a PCD database are counted in one message")
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex item = firstItem(model, Types::PcdDatabase);
-    REQUIRE(model.rowCount(item) == 3);
-    CHECK(holds(infoOf(model, item, 1), "\nValue: 2h"));
-    CHECK(messageLevel(parser, "Tokens that lead out of the PCD database: 2, the first is 701h")
+    CHECK(holds(str(model.info(item)), "\n  PcdFirmwareRevision: 2h"));
+    CHECK_FALSE(holds(str(model.info(item)), "Lab"));
+    CHECK(messageLevel(parser, "Tokens that lead out of the PCD database: 2, the first is 30001034h")
           == MessageLevels::Error);
     CHECK(messageCount(parser, "PCD database") == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A token that leads out of a PCD database shows nothing of what it leads to")
+TEST_CASE("A token with a name that leads out of a PCD database says so")
 {
-    const std::vector<TestToken> tokens = { { 0x701, variableToken, number(5, 1) } };
+    const std::vector<TestToken> tokens = { { 0x1006A, variableToken, number(5, 1) } };
     std::string database = pcdDatabase(7, 1, tokens);
-    put(database, database.size() - 1 - sizeof(PCD_VARIABLE_ATTRIBUTES) - 8, database.size(), 4);
+    put(database, database.size() - 1 - attributesSize - 8, database.size(), 4);
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, database))) == U_SUCCESS);
     const UModelIndex item = firstItem(model, Types::PcdDatabase);
-    REQUIRE(model.rowCount(item) == 1);
-    CHECK(model.subtype(model.index(0, 0, item)) == Subtypes::VariablePcdToken);
-    CHECK_FALSE(holds(infoOf(model, item, 0), "Variable"));
-    CHECK(hasMessage(parser, "Tokens that lead out of the PCD database: 1, the first is 701h"));
+    CHECK(endsWith(str(model.info(item)),
+                   "\nTokens with a known name: 1"
+                   "\n  PcdSmbiosDocRev: outside the database"));
+    CHECK(hasMessage(parser, "Tokens that lead out of the PCD database: 1, the first is 1006Ah"));
 }
 
 TEST_CASE("Tokens of an unknown kind are counted in one message")
@@ -627,9 +595,11 @@ TEST_CASE("Tokens of an unknown kind are counted in one message")
     std::string database = pcdDatabase(7, 1, someValues(3, 0));
     const size_t locals = headerSize(7) + 16 + 3 * 8;
     UINT32 entry = 0;
+    bool isNamed = false; // Only when the data type is still the one of the name
     SUBCASE("The kind")
     {
         entry = 0x32000000;
+        isNamed = true;
     }
     SUBCASE("The data type")
     {
@@ -642,6 +612,7 @@ TEST_CASE("Tokens of an unknown kind are counted in one message")
     SUBCASE("Data with the size of a number")
     {
         entry = 0x12000000;
+        isNamed = true;
     }
     SUBCASE("A variable whose default value has no size")
     {
@@ -652,15 +623,14 @@ TEST_CASE("Tokens of an unknown kind are counted in one message")
     FfsParser parser(&model);
     REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, database))) == U_SUCCESS);
     const UModelIndex item = firstItem(model, Types::PcdDatabase);
-    REQUIRE(model.rowCount(item) == 3);
-    CHECK(model.subtype(model.index(1, 0, item)) == Subtypes::UnknownPcdToken);
-    CHECK(holds(infoOf(model, item, 1), "\nToken entry: " + str(usprintf("%08Xh", entry | 0x60))));
-    CHECK_FALSE(holds(infoOf(model, item, 1), "Data type"));
-    CHECK(messageLevel(parser, "Tokens of an unknown kind in the PCD database: 1, the first is 501h")
+    const std::string line = "\n  PcdStatusCodeMemorySize: unknown entry " + str(usprintf("%08Xh", entry | 0x60));
+    CHECK(holds(str(model.info(item)), line) == isNamed);
+    CHECK(holds(str(model.info(item)), "\nTokens with a known name: 3\n") == isNamed);
+    CHECK(messageLevel(parser, "Tokens of an unknown kind in the PCD database: 1, the first is 10054h")
           == MessageLevels::Warning);
 }
 
-TEST_CASE("A PCD database without public tokens has only its own item")
+TEST_CASE("A PCD database without public tokens shows no first one")
 {
     const std::string bytes = pcdDatabase(6, 1, someValues(3, 3));
     const UByteArray image = imageOf(databaseFile(0x31, peiFile, bytes));
@@ -669,11 +639,10 @@ TEST_CASE("A PCD database without public tokens has only its own item")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex item = firstItem(model, Types::PcdDatabase);
     REQUIRE(item.isValid());
-    CHECK(model.rowCount(item) == 0);
     CHECK(model.headerSize(item) == headerSize(6));
-    CHECK(model.tailSize(item) == 0);
     CHECK(holds(str(model.info(item)), "\nPublic tokens: 0"));
     CHECK_FALSE(holds(str(model.info(item)), "First token"));
+    CHECK_FALSE(holds(str(model.info(item)), "Tokens with a known name"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -718,51 +687,41 @@ TEST_CASE("Other data with the GUID of a PCD database isn't one")
 
 TEST_CASE("The data of a PCD token are only a text when all of them are")
 {
-    const std::vector<TestToken> tokens = {
-        { 0x801, dataToken, std::string("Lab") },                // Without a zero at the end
-        { 0x802, dataToken, std::string("L\0a\0b\0\0", 7) },     // Half a character at the end
-        { 0x803, dataToken, std::string("L\0\x34\x12\0\0", 6) }, // Not a letter, but its first byte is
-        { 0x804, dataToken, std::string("L\0a\0b\0", 6) },       // UTF-16 without a zero at the end
-        { 0x805, dataToken, std::string("L\x07\0", 3) },         // Not printable
-        { 0x806, dataToken, std::string("\0\0\0\0", 4) },        // Nothing in front of the zero
-        { 0x807, dataToken, std::string("A\0", 2) },
-        { 0x808, dataToken, std::string() },
+    const struct {
+        std::string data;
+        const char* expected;
+    } cases[] = {
+        { std::string("Lab"), "4C6162" },                      // Without a zero at the end
+        { std::string("L\0a\0b\0\0", 7), "4C006100620000" },   // Half a character at the end
+        { std::string("L\0\x34\x12\0\0", 6), "4C0034120000" }, // Not a letter, but its first byte is
+        { std::string("L\0a\0b\0", 6), "4C0061006200" },       // UTF-16 without a zero at the end
+        { std::string("L\x07\0", 3), "4C0700" },               // Not printable
+        { std::string("\0\0\0\0", 4), "00000000" },            // Nothing in front of the zero
+        { std::string("A\0", 2), "A" },
+        { std::string(), "empty" },
+        { std::string(40, 'a') + '\0', "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        { std::string(41, 'a') + '\0', "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..." },
+        { std::string(16, '\x01'), "01010101010101010101010101010101" },
+        { std::string(17, '\x01'), "0101010101010101..." },
     };
-    const char* expected[] = { "Data: 4C6162",
-                               "Data: 4C006100620000",
-                               "Data: 4C0034120000",
-                               "Data: 4C0061006200",
-                               "Data: 4C0700",
-                               "Data: 00000000",
-                               "Text: A",
-                               "Data size: 0h (0)" };
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, pcdDatabase(7, 1, tokens)))) == U_SUCCESS);
-    const UModelIndex item = firstItem(model, Types::PcdDatabase);
-    REQUIRE(model.rowCount(item) == 8);
-    for (int i = 0; i < 8; i++) {
-        CAPTURE(expected[i]);
-        const std::string info = infoOf(model, item, i);
-        const std::string line = std::string("\n") + expected[i];
-        CHECK(info.compare(info.size() - line.size(), line.size(), line) == 0);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].expected);
+        const std::vector<TestToken> tokens = { { 0x10050, dataToken, cases[i].data } };
+        const std::string line = std::string("\n  PcdFirmwareVendor: ") + cases[i].expected;
+        CHECK(endsWith(infoOfDatabase(pcdDatabase(7, 1, tokens)), line));
     }
 }
 
-TEST_CASE("The text of a PCD token is cut when it is long, and binary data too")
+TEST_CASE("A PCD token that is a GUID by its name shows one, when it has the size of one")
 {
+    const std::string guid = bytesOfHex("B6E5018B194FE846AB931C53671B90CC");
     const std::vector<TestToken> tokens = {
-        { 0x801, dataToken, std::string(100, 'a') + std::string(1, '\0') },
-        { 0x802, dataToken, std::string(20, '\x01') },
+        { 0x1000002C, dataToken, guid },
+        { 0x1006E, dataToken, guid.substr(1) },
     };
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(imageOf(databaseFile(0x31, peiFile, pcdDatabase(7, 1, tokens)))) == U_SUCCESS);
-    const UModelIndex item = firstItem(model, Types::PcdDatabase);
-    REQUIRE(model.rowCount(item) == 2);
-    CHECK(holds(infoOf(model, item, 0), "\nText: " + std::string(40, 'a') + "..."));
-    CHECK_FALSE(holds(infoOf(model, item, 0), std::string(41, 'a')));
-    CHECK(holds(infoOf(model, item, 1), "\nData: 01010101010101010101010101010101..."));
+    const std::string info = infoOfDatabase(pcdDatabase(7, 1, tokens));
+    CHECK(holds(info, "\n  PcdLogoFileGuid: 8B01E5B6-4F19-46E8-AB93-1C53671B90CC\n"));
+    CHECK(holds(info, "\n  PcdFrontPageFormSetGuid: E5018B194FE846AB931C53671B90CC"));
 }
 
 TEST_CASE("A PCD database stays with its file outside a volume, which the brute-force search finds")

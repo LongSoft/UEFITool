@@ -149,7 +149,6 @@ UString itemTypeToUString(const UINT8 type)
         case Types::NsdbStore:                  return UString("NSDB store");
         case Types::NsdbEntry:                  return UString("NSDB entry");
         case Types::PcdDatabase:                return UString("PCD database");
-        case Types::PcdToken:                   return UString("PCD token");
         case Types::FspManifest:                return UString("FSP manifest");
         case Types::FspInfoHeader:              return UString("FSP info header");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
@@ -515,15 +514,6 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::UnknownAmiRomArea: return UString("Unknown");
                 case Subtypes::VolumeAmiRomArea:  return UString("Volume");
                 case Subtypes::DataAmiRomArea:    return UString("Data");
-            }
-            break;
-        case Types::PcdToken:
-            switch (subtype) {
-                case Subtypes::UnknownPcdToken:  return UString("Unknown");
-                case Subtypes::ValuePcdToken:    return UString("Value");
-                case Subtypes::DataPcdToken:     return UString("Data");
-                case Subtypes::VpdPcdToken:      return UString("VPD");
-                case Subtypes::VariablePcdToken: return UString("Variable");
             }
             break;
         case Types::ExecutableImage:

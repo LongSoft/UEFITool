@@ -96,19 +96,13 @@ typedef struct PCD_DATA_SIZE_ {
     UINT16 Size;
 } PCD_DATA_SIZE;
 
+// Since version 5, the attributes of the variable follow: a UINT32, a UINT16 of properties and 2 unused bytes
 typedef struct PCD_VARIABLE_ {
     UINT32 NameOffset;    // In the string table, as UTF-16
     UINT32 DefaultOffset; // Of the number, or of the offset of the data in the string table
     UINT16 GuidIndex;
     UINT16 Offset; // Of the setting in the variable
 } PCD_VARIABLE;
-
-// Follows PCD_VARIABLE, but not in version 4
-typedef struct PCD_VARIABLE_ATTRIBUTES_ {
-    UINT32 Attributes;
-    UINT16 Property;
-    UINT16 Reserved;
-} PCD_VARIABLE_ATTRIBUTES;
 
 // The differences of a SKU, each a UINT32: an offset in the database in bits 23:0, its new byte in 31:24. The next
 // SKU starts at a multiple of 8
@@ -128,12 +122,12 @@ extern const UByteArray PCD_PEI_MODULE_GUID; // 9B3ADA4F-AE56-4C24-8DEA-F03B7558
 // The size of the database at the offset with the differences of all SKUs, or 0 if there is none
 UINT32 pcdDatabaseSize(RawAreaSearch & search, const UINT32 offset);
 
-// Adds the item of the database. Its tokens get theirs from addPcdTokens
+// Adds the item of the database. listPcdTokens adds the tokens to its info
 USTATUS parsePcdDatabase(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                          const UModelIndex & parent);
 
-// Adds the items of the public tokens of all databases. The numbers in the DXE database go on behind those of the
-// PEI database, which can come later in the image, so this waits until the image is parsed
-void addPcdTokens(ParserContext & context);
+// Lists the public tokens with a known name in the info of their database. The numbers in the DXE database go on
+// behind those of the PEI database, which can come later in the image, so this waits until the image is parsed
+void listPcdTokens(ParserContext & context);
 
 #endif // UEFI_PCD_DATABASE_H

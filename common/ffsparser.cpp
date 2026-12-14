@@ -218,7 +218,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     }
 
     verifyEneFirmware(*this);
-    addPcdTokens(*this);
+    listPcdTokens(*this);
     nameBuiltModules();
 
     addDeferredReferences();

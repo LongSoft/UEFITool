@@ -5,16 +5,7 @@ Those that can change while the firmware runs are in two databases, one for PEI 
 
 - **Code:** `uefi_pcd_database.h` has the structures with all their fields, `uefi_pcd_database.cpp` the parser,
   `uefi_pcd_database_tests.cpp` the tests.
-- **Items:** one item for each database, and below it one for each of its public tokens.
-
-| Item type | Subtype | Shown as |
-|-----------|---------|----------|
-| `PcdDatabase` | | PCD database |
-| `PcdToken` | `ValuePcdToken` | its name, or the token space if EDK2 doesn't name it, with the token number as text |
-| `PcdToken` | `DataPcdToken` | same |
-| `PcdToken` | `VpdPcdToken` | same |
-| `PcdToken` | `VariablePcdToken` | same |
-| `PcdToken` | `UnknownPcdToken` | same |
+- **Items:** `PcdDatabase`, shown as "PCD database". Its header is the one of the database, its body all the rest.
 
 ## Where it is
 
@@ -24,47 +15,31 @@ In a raw section of the PEI module and of the DXE driver that give the settings 
 ## Example
 
 ```
-Name                                   Type           Subtype    Text
-PCD database                           PCD database
-  PcdVpdBaseAddress64                  PCD token      Value      30006h
-  PcdNvStoreDefaultValueBuffer         PCD token      Data       30005h
-  3F1406F4-002B-487A-8B69-74291B3616F4 PCD token      Value      FCD00001h
-```
-
-The info of a database:
-
-```
 Version: 7
 SKUs: 1
 Tokens: 299
 Public tokens: 184
 Values not stored: 233h (563)
 First token: 1
+Tokens with a known name: 7
+  PcdSmbiosVersion: 300h
+  PcdAcpiDefaultOemId: DEFAULT
+  PcdTpmInstanceGuid: 286BF25A-C2C3-408C-B3B4-25E6758B7317
+  PcdCpuFeaturesSetting: 0000000000000000
+  PcdFirmwareRevision: 0h (not stored)
+  PcdPlatformBootTimeOut: 5h
+    Default of variable: Timeout
+  PcdNvStoreDefaultValueBuffer: VPD offset 618h
 ```
 
-The info of a token whose value is in a variable, with its default:
+A database can have thousands of public tokens, and EDK2 names only a few of them. These are the ones in the info.
+Nothing in an image says what the others are for.
 
-```
-Token space: 914AEBE7-4635-459B-AA1C-11E219B03A10
-Token number: 2Ch
-Local token: 433
-Data type: UINT16
-Variable name: Timeout
-Variable GUID: 8BE4DF61-93CA-11D2-AA0D-00E098032B8C
-Variable offset: 0h
-Attributes: 00000007h (NonVolatile, BootService, Runtime)
-Default value: 0h
-```
-
-The last lines of other tokens:
-
-```
-Data type: BOOLEAN                Data type: bytes                Data type: bytes
-Value: 0h (not stored)            Max size: 10h (16)              Max size: 750h (1872)
-                                  Data size: 10h (16)             Data size: 750h (1872)
-                                  Text: DEFAULT                   VPD offset: 618h
-                                                                  SKUs with another offset: 23
-```
+What stands behind a name is the value of the token:
+- a number, or the offset in the VPD region (vital product data) where the value is;
+- data as a text, as a GUID when the name ends with "Guid", or as bytes, of which longer data show the first 8;
+- the default value, when the token is kept in a variable, whose name is in the next line;
+- "outside the database" or "unknown entry", for the tokens that the messages below are about.
 
 ## Layout
 
@@ -80,19 +55,17 @@ Value: 0h (not stored)            Max size: 10h (16)              Max size: 750h
 | `SkuOffset` | | number of SKUs, and each SKU |
 | `Length` | `PCD_SKU_DIFFERENCES`, for each SKU | what is different from the default one, only in version 7 |
 
-The item's header is all up to the map of public tokens, its body the map, and its tail the rest.
-
 Values that are zero aren't stored. Their offsets are behind `Length`, where the firmware has zeros when it runs.
 
 ## Local numbers
 
 A token has a local number in the build. Only public tokens also have a number that stays the same, together with the
-GUID of a token space. The others have no item, because nothing in an image names them.
+GUID of a token space.
 
 The local numbers of the DXE database go on behind the last one of the PEI database. So their entries are only found
 with the number of tokens of the PEI database:
 - The number has to leave all public tokens inside of the DXE database.
-- When two different numbers of PEI databases do, or none does, the info says so and the tokens have no values.
+- When two different numbers of PEI databases do, or none does, the info says so and lists no tokens.
 - A database is the one for PEI in a PEI module, or in a file with the GUID of EDK2's PEI module, which can be a raw file
   with a copy.
 - Some DXE databases have numbers that fit only from 1 on, so they need no PEI database.
@@ -112,14 +85,14 @@ tokens than tokens.
 
 | Number | Level | Message | Meaning |
 |--------|-------|---------|---------|
-| PCD-001 | error | ... of the PCD database doesn't fit in it | the table is damaged, so the database has no tokens |
+| PCD-001 | error | ... of the PCD database doesn't fit in it | the table is damaged, so the info lists no tokens |
 | PCD-002 | error | Tokens that lead out of the PCD database: ... | the value, the GUID or the number of these tokens isn't in the database |
 | PCD-003 | error | SKU differences of the PCD database at ... are invalid | an entry there has a size that doesn't fit |
-| PCD-004 | warning | Tokens of an unknown kind in the PCD database: ... | the info of these tokens shows their entry |
+| PCD-004 | warning | Tokens of an unknown kind in the PCD database: ... | the kind and the size of these tokens don't go together |
 
 ## Not done yet
 
-- VPD tokens show their offset in the VPD region, not what is there.
+- The values in the VPD region aren't shown, only their offsets.
 - The changes of other SKUs are only counted.
 
 ## For the image builder

@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -28,13 +27,13 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
-#include "uefi_vss.h"
 
 const UByteArray PCD_PEI_MODULE_GUID("\x4F\xDA\x3A\x9B\x56\xAE\x24\x4C\x8D\xEA\xF0\x3B\x75\x58\xAE\x50", 16);
 
 // How much of a token's data its info shows
 #define PCD_MAX_SHOWN_TEXT  40
 #define PCD_MAX_SHOWN_BYTES 16
+#define PCD_CUT_BYTES       8 // Shown of longer data
 
 // The header of any version
 struct PcdHeader {
@@ -110,33 +109,25 @@ static const char* tableOutside(const PcdHeader & header)
     return NULL;
 }
 
-// What the SKUs other than the default one change. Each place is an offset in the database and the SKU's position
+// What the SKUs other than the default one change
 struct PcdDifferences {
     UINT32 skus;
     UINT32 changedSkus;
     UINT32 end; // Of the last entry that is valid
-    std::vector<std::pair<UINT32, UINT32>> places;
 };
 
 static PcdDifferences readDifferences(const ByteReader & reader, const PcdHeader & header)
 {
-    PcdDifferences differences = { 0, 0, header.start.Length, std::vector<std::pair<UINT32, UINT32>>() };
+    PcdDifferences differences = { 0, 0, header.start.Length };
     PCD_SKU_DIFFERENCES sku;
     while (differences.end < header.fullLength && reader.read(differences.end, sku)) {
-        const UINT64 start = (UINT64)differences.end + sizeof(sku);
-        std::vector<UINT32> changes;
-        if (sku.Length < sizeof(sku)
-            || !reader.readArray(start, (sku.Length - sizeof(sku)) / sizeof(UINT32), changes))
+        if (sku.Length < sizeof(sku) || !reader.fits(differences.end, sku.Length))
             break;
-        for (size_t i = 0; i < changes.size(); i++)
-            differences.places.push_back(
-                std::make_pair(changes[i] & PCD_DIFFERENCE_OFFSET_MASK, differences.skus));
         differences.skus++;
-        if (!changes.empty())
+        if (sku.Length >= sizeof(sku) + sizeof(UINT32))
             differences.changedSkus++;
         differences.end = (UINT32)std::min(ALIGN8((UINT64)differences.end + sku.Length), reader.size());
     }
-    std::sort(differences.places.begin(), differences.places.end());
     return differences;
 }
 
@@ -163,7 +154,7 @@ USTATUS parsePcdDatabase(ParserContext & context, const UByteArray & data, const
     const char* outside = tableOutside(header);
     ItemInfo info;
     info.number("Version", header.start.Version);
-    PcdDifferences differences = { 0, 0, header.fullLength, std::vector<std::pair<UINT32, UINT32>>() };
+    PcdDifferences differences = { 0, 0, header.fullLength };
     if (outside == NULL) {
         info.number("SKUs", readSkuCount(reader, header));
         differences = readDifferences(reader, header);
@@ -175,17 +166,10 @@ USTATUS parsePcdDatabase(ParserContext & context, const UByteArray & data, const
     info.number("Public tokens", tables.PublicTokenCount);
     info.size("Values not stored", tables.NotStoredSize);
 
-    // The public tokens are the items, so their map is the body, and all around it the header and the tail
-    UINT32 headerSize = header.size;
-    UINT32 bodyEnd = (UINT32)data.size();
-    if (outside == NULL && tables.PublicTokenCount != 0) {
-        headerSize = tables.PublicTokenOffset;
-        bodyEnd = headerSize + tables.PublicTokenCount * (UINT32)sizeof(PCD_PUBLIC_TOKEN);
-    }
     const UModelIndex index =
         context.model->addItem(localOffset, Types::PcdDatabase, 0, UString("PCD database"), UString(),
-                               info.toString(), data.left(headerSize), data.mid(headerSize, bodyEnd - headerSize),
-                               data.mid(bodyEnd), fixedStateInRawArea(context.model, parent), parent);
+                               info.toString(), data.left(header.size), data.mid(header.size), UByteArray(),
+                               fixedStateInRawArea(context.model, parent), parent);
     if (outside != NULL) {
         context.msgError(PcdMessages::TableOutside,
                          UString(outside) + UString(" of the PCD database doesn't fit in it"), index);
@@ -199,7 +183,7 @@ USTATUS parsePcdDatabase(ParserContext & context, const UByteArray & data, const
     return U_SUCCESS;
 }
 
-// A database whose tokens get their items
+// A database whose tokens are looked at
 struct PcdDatabase {
     PcdDatabase(const UByteArray & databaseData) : reader(databaseData), data(databaseData) { }
 
@@ -209,9 +193,7 @@ struct PcdDatabase {
     std::vector<UINT32> localTokens;
     std::vector<UINT32> sizeOffsets; // Of the sizes of each local token, for those that have some
     std::vector<PCD_PUBLIC_TOKEN> publicTokens;
-    PcdDifferences differences;
-    std::map<UINT32, UINT32> skusWithOtherOffset; // By the place of the offset, counted once for all its tokens
-    UINT32 firstToken;                            // The number its tokens count from, or 0 if it isn't known
+    UINT32 firstToken; // The number its tokens count from, or 0 if it isn't known
 };
 
 static UINT32 tokenSize(const UINT32 entry)
@@ -232,20 +214,23 @@ static bool readDatabase(PcdDatabase & database)
         if (tokenSize(database.localTokens[i]) == 0)
             sizeOffset += sizeof(PCD_DATA_SIZE);
     }
-    database.differences = readDifferences(database.reader, database.header);
     return true;
 }
 
-static const char* dataTypeName(const UINT32 entry)
+// Whether the kind of a token and the size of its value go together
+static bool isKindKnown(const UINT32 entry)
 {
-    switch (tokenSize(entry)) {
-        case 0:              return "bytes";
-        case sizeof(UINT8):  return (entry & PCD_TOKEN_BOOLEAN) != 0 ? "BOOLEAN" : "UINT8";
-        case sizeof(UINT16): return "UINT16";
-        case sizeof(UINT32): return "UINT32";
-        case sizeof(UINT64): return "UINT64";
+    const UINT32 size = tokenSize(entry);
+    if (size > sizeof(UINT64) || (size & (size - 1)) != 0)
+        return false;
+    switch (entry >> PCD_TOKEN_KIND_SHIFT) {
+        case PCD_KIND_VPD:           return true;
+        case PCD_KIND_VALUE:
+        case PCD_KIND_VARIABLE:      return size != 0;
+        case PCD_KIND_DATA:
+        case PCD_KIND_VARIABLE_DATA: return size == 0;
     }
-    return NULL;
+    return false;
 }
 
 // The text that the data is, in ASCII or UTF-16 with a zero at its end, or an empty string for other data
@@ -270,20 +255,26 @@ static UString textOfData(const UByteArray & data)
     return UString(text.c_str());
 }
 
-static void addData(ItemInfo & info, const UByteArray & data, const char* textLabel, const char* dataLabel)
+static UString shownData(const UByteArray & data, const bool isGuid)
 {
-    const UString text = textOfData(data);
-    if (!text.isEmpty()) {
-        info.text(textLabel, text);
-        return;
-    }
     if (data.isEmpty())
-        return;
-    UString bytes = hexBytes(byteString(data.left(PCD_MAX_SHOWN_BYTES)));
-    if (data.size() > PCD_MAX_SHOWN_BYTES)
-        bytes += UString("...");
-    info.text(dataLabel, bytes);
+        return UString("empty");
+    if (isGuid && data.size() == (int)sizeof(EFI_GUID))
+        return guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(data.constData())), false);
+    const UString text = textOfData(data);
+    if (!text.isEmpty())
+        return text;
+    if (data.size() <= PCD_MAX_SHOWN_BYTES)
+        return hexBytes(byteString(data));
+    return hexBytes(byteString(data.left(PCD_CUT_BYTES))) + UString("...");
 }
+
+// What a token leads to: a number, for which there is a text already, or data
+struct PcdValue {
+    UString number;
+    UByteArray data;
+    UString variable; // The name of the variable that the token is kept in, if it is
+};
 
 // The tokens hold what the default SKU uses, so nothing of them is in the differences behind it
 static bool isInDatabase(const PcdDatabase & database, const UINT64 offset, const UINT64 size)
@@ -302,76 +293,58 @@ static bool readNumber(const PcdDatabase & database, const UINT64 offset, const 
     return true;
 }
 
-static bool addValue(const PcdDatabase & database, const UINT32 entry, ItemInfo & info)
+static bool readStoredNumber(const PcdDatabase & database, const UINT64 offset, const UINT32 size,
+                             PcdValue & value)
+{
+    UINT64 number = 0;
+    if (!readNumber(database, offset, size, number))
+        return false;
+    value.number = usprintf("%" PRIX64 "h", number);
+    return true;
+}
+
+static bool readValue(const PcdDatabase & database, const UINT32 entry, PcdValue & value)
 {
     const UINT32 offset = entry & PCD_TOKEN_OFFSET_MASK;
     const UINT32 size = tokenSize(entry);
     const UINT64 storedEnd = database.header.start.Length;
     if (offset >= storedEnd && (UINT64)offset + size <= storedEnd + database.header.tables.NotStoredSize) {
-        info.text("Value", UString("0h (not stored)"));
+        value.number = UString("0h (not stored)");
         return true;
     }
-    UINT64 value = 0;
-    if (!readNumber(database, offset, size, value))
-        return false;
-    info.hex("Value", value);
-    return true;
+    return readStoredNumber(database, offset, size, value);
 }
 
-static bool addSizes(const PcdDatabase & database, const UINT32 sizeOffset, ItemInfo & info, PCD_DATA_SIZE & size)
+static bool readSize(const PcdDatabase & database, const UINT32 sizeOffset, PCD_DATA_SIZE & size)
 {
-    if (!isInDatabase(database, sizeOffset, sizeof(size)) || !database.reader.read(sizeOffset, size))
-        return false;
-    info.size("Max size", size.MaxSize);
-    info.size("Data size", size.Size);
-    return true;
+    return isInDatabase(database, sizeOffset, sizeof(size)) && database.reader.read(sizeOffset, size);
 }
 
 // The data whose offset in the string table stands at the given one
-static bool addStoredData(const PcdDatabase & database, const UINT64 offset, const UINT32 sizeOffset,
-                          const char* textLabel, const char* dataLabel, ItemInfo & info)
+static bool readStoredData(const PcdDatabase & database, const UINT64 offset, const UINT32 sizeOffset,
+                           PcdValue & value)
 {
     UINT64 stringOffset = 0;
     PCD_DATA_SIZE size;
-    if (!readNumber(database, offset, sizeof(UINT32), stringOffset) || !addSizes(database, sizeOffset, info, size))
+    if (!readNumber(database, offset, sizeof(UINT32), stringOffset) || !readSize(database, sizeOffset, size))
         return false;
     const UINT64 start = database.header.tables.StringOffset + stringOffset;
     if (!isInDatabase(database, start, size.Size))
         return false;
-    addData(info, database.data.mid((int)start, size.Size), textLabel, dataLabel);
+    value.data = database.data.mid((int)start, size.Size);
     return true;
 }
 
-// The number of SKUs that change one of the bytes of the offset that stands at this place. Many tokens of a
-// damaged database can share a place, so its SKUs are counted once
-static UINT32 skusWithOtherOffset(PcdDatabase & database, const UINT32 place)
+static bool readVpdOffset(const PcdDatabase & database, const UINT32 entry, const UINT32 sizeOffset,
+                          PcdValue & value)
 {
-    const std::map<UINT32, UINT32>::const_iterator known = database.skusWithOtherOffset.find(place);
-    if (known != database.skusWithOtherOffset.end())
-        return known->second;
-    const std::vector<std::pair<UINT32, UINT32>> & places = database.differences.places;
-    std::set<UINT32> skus;
-    std::vector<std::pair<UINT32, UINT32>>::const_iterator change =
-        std::lower_bound(places.begin(), places.end(), std::make_pair(place, (UINT32)0));
-    for (; change != places.end() && change->first < place + sizeof(UINT32); ++change)
-        skus.insert(change->second);
-    database.skusWithOtherOffset[place] = (UINT32)skus.size();
-    return (UINT32)skus.size();
-}
-
-static bool addVpdOffset(PcdDatabase & database, const UINT32 entry, const UINT32 sizeOffset, ItemInfo & info)
-{
-    const UINT32 place = entry & PCD_TOKEN_OFFSET_MASK;
     UINT64 vpdOffset = 0;
     PCD_DATA_SIZE size;
-    if (!readNumber(database, place, sizeof(UINT32), vpdOffset))
+    if (!readNumber(database, entry & PCD_TOKEN_OFFSET_MASK, sizeof(UINT32), vpdOffset))
         return false;
-    if (tokenSize(entry) == 0 && !addSizes(database, sizeOffset, info, size))
+    if (tokenSize(entry) == 0 && !readSize(database, sizeOffset, size))
         return false;
-    info.hex("VPD offset", vpdOffset);
-    const UINT32 otherSkus = skusWithOtherOffset(database, place);
-    if (otherSkus != 0)
-        info.number("SKUs with another offset", otherSkus);
+    value.number = usprintf("VPD offset %" PRIX64 "h", vpdOffset);
     return true;
 }
 
@@ -381,53 +354,23 @@ static bool readGuid(const PcdDatabase & database, const UINT16 index, EFI_GUID 
     return index < database.header.tables.GuidCount && database.reader.read(offset, guid);
 }
 
-static bool addVariable(const PcdDatabase & database, const UINT32 entry, const UINT32 sizeOffset, ItemInfo & info)
+static bool readVariable(const PcdDatabase & database, const UINT32 entry, const UINT32 sizeOffset,
+                         PcdValue & value)
 {
-    const UINT32 offset = entry & PCD_TOKEN_OFFSET_MASK;
     PCD_VARIABLE variable;
     EFI_GUID guid;
-    if (!database.reader.read(offset, variable) || !readGuid(database, variable.GuidIndex, guid))
+    if (!database.reader.read(entry & PCD_TOKEN_OFFSET_MASK, variable)
+        || !readGuid(database, variable.GuidIndex, guid))
         return false;
     const UINT64 nameOffset = (UINT64)database.header.tables.StringOffset + variable.NameOffset;
     if (!isInDatabase(database, nameOffset, sizeof(CHAR16)))
         return false;
 
     const UByteArray name = database.data.mid((int)nameOffset, PCD_MAX_SHOWN_TEXT * sizeof(CHAR16));
-    info.text("Variable name", uFromUcs2(name.constData(), (size_t)name.size()));
-    info.text("Variable GUID", guidToUString(guid, false));
-    info.hex("Variable offset", variable.Offset);
-    PCD_VARIABLE_ATTRIBUTES attributes;
-    if (database.header.start.Version > PCD_DATABASE_VERSION_4) {
-        if (!database.reader.read((UINT64)offset + sizeof(variable), attributes))
-            return false;
-        info.add(vssAttributesInfo(attributes.Attributes));
-    }
-
+    value.variable = uFromUcs2(name.constData(), (size_t)name.size());
     if (tokenSize(entry) == 0)
-        return addStoredData(database, variable.DefaultOffset, sizeOffset, "Default text", "Default data", info);
-    UINT64 value = 0;
-    if (!readNumber(database, variable.DefaultOffset, tokenSize(entry), value))
-        return false;
-    info.hex("Default value", value);
-    return true;
-}
-
-static UINT8 subtypeOfToken(const UINT32 entry)
-{
-    const bool isData = tokenSize(entry) == 0;
-    if (dataTypeName(entry) == NULL)
-        return Subtypes::UnknownPcdToken;
-    const UINT32 kind = entry >> PCD_TOKEN_KIND_SHIFT;
-    if (kind == PCD_KIND_VPD)
-        return Subtypes::VpdPcdToken;
-    if (kind == PCD_KIND_VALUE && !isData)
-        return Subtypes::ValuePcdToken;
-    if (kind == PCD_KIND_DATA && isData)
-        return Subtypes::DataPcdToken;
-    const UINT32 variableKind = isData ? PCD_KIND_VARIABLE_DATA : PCD_KIND_VARIABLE;
-    if (kind == variableKind)
-        return Subtypes::VariablePcdToken;
-    return Subtypes::UnknownPcdToken;
+        return readStoredData(database, variable.DefaultOffset, sizeOffset, value);
+    return readStoredNumber(database, variable.DefaultOffset, tokenSize(entry), value);
 }
 
 // The data type of a token as its entry has it: the size in bits 7:4, and whether it is a BOOLEAN in bit 0
@@ -835,18 +778,16 @@ static const char* nameOfToken(const EFI_GUID & space, const UINT32 number, cons
 }
 
 // What a token leads to, or false if that isn't in the database
-static bool addTarget(PcdDatabase & database, const UINT32 local, const UINT8 subtype, ItemInfo & info)
+static bool readTokenValue(const PcdDatabase & database, const UINT32 local, PcdValue & value)
 {
     const UINT32 entry = database.localTokens[local];
-    const UINT32 offset = entry & PCD_TOKEN_OFFSET_MASK;
     const UINT32 sizeOffset = database.sizeOffsets[local];
-    switch (subtype) {
-        case Subtypes::ValuePcdToken:    return addValue(database, entry, info);
-        case Subtypes::DataPcdToken:     return addStoredData(database, offset, sizeOffset, "Text", "Data", info);
-        case Subtypes::VpdPcdToken:      return addVpdOffset(database, entry, sizeOffset, info);
-        case Subtypes::VariablePcdToken: return addVariable(database, entry, sizeOffset, info);
+    switch (entry >> PCD_TOKEN_KIND_SHIFT) {
+        case PCD_KIND_VALUE: return readValue(database, entry, value);
+        case PCD_KIND_DATA:  return readStoredData(database, entry & PCD_TOKEN_OFFSET_MASK, sizeOffset, value);
+        case PCD_KIND_VPD:   return readVpdOffset(database, entry, sizeOffset, value);
     }
-    return true;
+    return readVariable(database, entry, sizeOffset, value);
 }
 
 // The tokens of a database that something is wrong with, for one message about all of them
@@ -863,58 +804,55 @@ struct PcdTokenList {
     }
 };
 
-// Adds the item of a public token. Where its number in the database isn't known, neither is its value
-static void addToken(ParserContext & context, PcdDatabase & database, const UINT32 position,
-                     const UModelIndex & index, PcdTokenList & outside, PcdTokenList & unknown)
+// What the info and the messages of a database say about its public tokens
+struct PcdTokens {
+    UINT32 namedCount;
+    ItemInfo named;
+    PcdTokenList outside;
+    PcdTokenList unknown;
+
+    PcdTokens() : namedCount(0) { }
+};
+
+static void addNamedToken(const char* name, const PcdValue & value, PcdTokens & tokens)
 {
-    const PCD_PUBLIC_TOKEN token = database.publicTokens[position];
+    const std::string label = std::string("  ") + name;
+    const std::string guidEnd = "Guid";
+    const bool isGuid = label.compare(label.size() - guidEnd.size(), guidEnd.size(), guidEnd) == 0;
+    const UString text = value.number.isEmpty() ? shownData(value.data, isGuid) : value.number;
+    tokens.namedCount++;
+    tokens.named.text(label.c_str(), text);
+    if (!value.variable.isEmpty())
+        tokens.named.text("    Default of variable", value.variable);
+}
+
+// Where the number of the first token isn't known, neither is what the others lead to
+static void lookAtToken(const PcdDatabase & database, const PCD_PUBLIC_TOKEN & token, PcdTokens & tokens)
+{
+    EFI_GUID space;
     const UINT32 local = (UINT32)token.LocalToken - database.firstToken;
-    const bool isLocalKnown = database.firstToken != 0;
     const bool isLocalValid = token.LocalToken >= database.firstToken && local < database.localTokens.size();
-
-    ItemInfo info;
-    EFI_GUID guid;
-    UString name("PCD token");
-    bool isInside = readGuid(database, token.GuidIndex, guid);
-    if (isInside) {
-        name = guidToUString(guid);
-        info.text("Token space", guidToUString(guid, false));
+    if (!readGuid(database, token.GuidIndex, space) || (database.firstToken != 0 && !isLocalValid)) {
+        tokens.outside.add(token.Number);
+        return;
     }
-    info.hex("Token number", token.Number);
-    const char* knownName = NULL;
-    if (isInside && isLocalKnown && isLocalValid)
-        knownName = nameOfToken(guid, token.Number, database.localTokens[local]);
-    if (knownName) {
-        name = UString(knownName);
-        info.text("Token name", name);
-    }
-    info.number("Local token", token.LocalToken);
+    if (database.firstToken == 0)
+        return;
 
-    UINT8 subtype = Subtypes::UnknownPcdToken;
-    if (isLocalKnown && isLocalValid) {
-        const UINT32 entry = database.localTokens[local];
-        subtype = subtypeOfToken(entry);
-        ItemInfo target;
-        const bool isTargetInside = addTarget(database, local, subtype, target);
-        if (subtype == Subtypes::UnknownPcdToken) {
-            info.hex("Token entry", entry, 8);
-            unknown.add(token.Number);
-        }
-        else {
-            info.text("Data type", UString(dataTypeName(entry)));
-        }
-        if (isTargetInside)
-            info.add(target);
-        isInside = isInside && isTargetInside;
+    const UINT32 entry = database.localTokens[local];
+    PcdValue value;
+    if (!isKindKnown(entry)) {
+        tokens.unknown.add(token.Number);
+        value.number = usprintf("unknown entry %08Xh", entry);
     }
-    if (!isInside || (isLocalKnown && !isLocalValid))
-        outside.add(token.Number);
-
-    const UINT32 offset = position * (UINT32)sizeof(token);
-    context.model->addItem(context.model->headerSize(index) + offset, Types::PcdToken, subtype, name,
-                           usprintf("%Xh", token.Number), info.lines(),
-                           context.model->body(index).mid((int)offset, sizeof(token)), UByteArray(), UByteArray(),
-                           fixedStateInRawArea(context.model, context.model->parent(index)), index);
+    else if (!readTokenValue(database, local, value)) {
+        tokens.outside.add(token.Number);
+        value = PcdValue();
+        value.number = UString("outside the database");
+    }
+    const char* name = nameOfToken(space, token.Number, entry);
+    if (name != NULL)
+        addNamedToken(name, value, tokens);
 }
 
 static bool isPeiDatabase(const TreeModel* model, const UModelIndex & index)
@@ -956,7 +894,7 @@ static UINT32 findFirstToken(const PcdDatabase & database, const std::set<UINT32
     return firstToken;
 }
 
-void addPcdTokens(ParserContext & context)
+void listPcdTokens(ParserContext & context)
 {
     const TreeModel* model = context.model;
     const std::vector<UModelIndex> & items = context.itemsToVerify[ItemLists::PcdDatabases];
@@ -970,7 +908,7 @@ void addPcdTokens(ParserContext & context)
 
     for (size_t i = 0; i < items.size(); i++) {
         const UModelIndex index = items[i];
-        const UByteArray data = model->header(index) + model->body(index) + model->tail(index);
+        const UByteArray data = model->header(index) + model->body(index);
         PcdDatabase database(data);
         if (!readDatabase(database) || database.publicTokens.empty())
             continue;
@@ -978,26 +916,30 @@ void addPcdTokens(ParserContext & context)
         database.firstToken = 1;
         if (!isPeiDatabase(model, index))
             database.firstToken = findFirstToken(database, peiCounts, reason);
+        PcdTokens tokens;
+        for (size_t token = 0; token < database.publicTokens.size(); token++)
+            lookAtToken(database, database.publicTokens[token], tokens);
+
         ItemInfo info;
-        if (database.firstToken != 0)
+        if (database.firstToken != 0) {
             info.number("First token", database.firstToken);
-        else
+            info.number("Tokens with a known name", tokens.namedCount);
+            info.add(tokens.named);
+        }
+        else {
             info.phrases("First token", UString("not known, ") + UString(reason));
+        }
         context.model->addInfoLine(index, info.lines());
 
-        PcdTokenList outside;
-        PcdTokenList unknown;
-        for (UINT32 token = 0; token < database.publicTokens.size(); token++)
-            addToken(context, database, token, index, outside, unknown);
-        if (outside.count != 0)
+        if (tokens.outside.count != 0)
             context.msgError(PcdMessages::TokensOutside,
                              usprintf("Tokens that lead out of the PCD database: %u, the first is %Xh",
-                                      outside.count, outside.first),
+                                      tokens.outside.count, tokens.outside.first),
                              index);
-        if (unknown.count != 0)
+        if (tokens.unknown.count != 0)
             context.msgWarning(PcdMessages::TokensUnknown,
                                usprintf("Tokens of an unknown kind in the PCD database: %u, the first is %Xh",
-                                        unknown.count, unknown.first),
+                                        tokens.unknown.count, tokens.unknown.first),
                                index);
     }
 }

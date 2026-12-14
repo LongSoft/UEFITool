@@ -53,7 +53,7 @@ class Labels(unittest.TestCase):
                       'BIOS directory file at offset 1BA6000h', 'CPU_ID', 'Platform_ID', 'GbE region offset',
                       'DevExp1 region offset', "Volume's base", 'PSP L2 location', 'VT-d BAR',
                       'TempRamInit offset', 'Post-IBB hash (SHA384)', 'Boot policy public key hash (Qx+Qy, SM3)',
-                      'OS SINIT data version', 'uSWID version', 'xHCI firmware pointer'):
+                      'OS SINIT data version', 'uSWID version', 'xHCI firmware pointer', 'PcdTpm2HashMask'):
             self.assertIsNone(info_audit.label_fault(label), label)
 
     def test_other_labels_name_the_word_at_fault(self):
@@ -70,11 +70,14 @@ class LongLines(unittest.TestCase):
         self.assertFalse(info_audit.too_long('Entry: ' + 'x' * (limit - 7)))
         self.assertTrue(info_audit.too_long('Entry: ' + 'x' * (limit - 6)))
         self.assertTrue(info_audit.too_long('Image hash: ' + 'AB' * 32 + ', valid'))
+        self.assertTrue(info_audit.too_long('  Module: E58809F8-FBC1-48E2-883A-A30FDC4B441E, not valid at all'))
 
     def test_one_hash_a_dump_and_texts_of_the_image_are_not(self):
         for line in ('Image hash: ' + 'AB' * 32, '  Stored hash: ' + 'ab' * 48, ' '.join(['0F'] * 32),
                      'SPI settings: ' + ' '.join(['00'] * 16), 'Version string: ' + 'v1.2, ' * 20,
-                     '  Compiler:     ' + 'clang 3.0 ' * 8):
+                     '  Compiler:     ' + 'clang 3.0 ' * 8,
+                     '  PcdFrontPageFormSetGuid: E58809F8-FBC1-48E2-883A-A30FDC4B441E',
+                     '  PcdUefiVariableDefaultPlatformLangCodes: en-US;ja-JP;zh-Hans'):
             self.assertFalse(info_audit.too_long(line), line)
 
 

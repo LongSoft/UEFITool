@@ -189,9 +189,8 @@ enum ItemTypes {
     // What some entries of the FIT lead to, besides the parts of Boot Guard
     PlatformBootPolicy,
     FasrManifest,
-    // A database of platform settings, and one that other modules can ask for
+    // A database of platform settings
     PcdDatabase,
-    PcdToken,
     // The header of a component of Intel's firmware support package
     FspInfoHeader,
 
@@ -491,15 +490,6 @@ enum BiosInfoEntrySubtypes {
     ManifestBiosInfoEntry,
     PolicyBiosInfoEntry,
     UnusedBiosInfoEntry,
-};
-
-// VPD is vital product data, which lies in a region of its own
-enum PcdTokenSubtypes {
-    UnknownPcdToken = 54,
-    ValuePcdToken,
-    DataPcdToken,
-    VpdPcdToken,
-    VariablePcdToken,
 };
 
 // The components of an FSP set up temporary memory, memory and silicon, and O is the board manufacturer's part

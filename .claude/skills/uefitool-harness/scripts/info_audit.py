@@ -61,11 +61,11 @@ ACRONYMS = {'ACM', 'API', 'BIOS', 'BPM', 'CPU', 'CRC', 'CRC32', 'DMA', 'FFS', 'G
             'UEFI', 'UMA', 'VSCC', 'XMSS'}
 
 
-# Info lines are short enough for the GUI's info pane. A hash or key alone on its line, a hex dump and a text read
-# from the image, which the label names, can't be broken
+# Info lines are short enough for the GUI's info pane. A hash, key or GUID alone on its line, a hex dump and a text
+# read from the image, which the label names, can't be broken
 MAX_INFO_LINE = 60
 LONG = 'info line over %d characters' % MAX_INFO_LINE
-ONE_HASH = re.compile(r'^ *[A-Za-z][^:]*: [0-9A-Fa-f]{32,}$')
+ONE_HASH = re.compile(r'^ *[A-Za-z][^:]*: (?:[0-9A-Fa-f]{32,}|[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})$')
 DUMP_LINE = re.compile(r'^ *(?:[A-Za-z][^:]*: )?(?:[0-9A-F]{2} )+[0-9A-F]{2}$')
 IMAGE_TEXTS = {'Build', 'Build path', 'Compiler', 'Default text', 'Firmware name', 'Image ID name', 'Module name',
                'Package version name', 'Text', 'Value', 'Variable name', 'Version name', 'Version string',
@@ -79,15 +79,17 @@ def too_long(line):
     """Whether an info line is over the limit and could have been broken"""
     if len(line) <= MAX_INFO_LINE or ONE_HASH.match(line) or DUMP_LINE.match(line):
         return False
-    return line.split(':', 1)[0].strip() not in IMAGE_TEXTS
+    label = line.split(':', 1)[0].strip()
+    return label not in IMAGE_TEXTS and not re.fullmatch(r'Pcd[A-Za-z0-9]+', label)
 
 
 def label_fault(label):
     """The first word of a label that isn't written the way the others are, or None. Labels are words with one
     capital letter at the start, and acronyms in capitals: "Number of entries", "Region ID". Every part of a name
-    joined with underscores starts with a capital letter: "Platform_ID"."""
+    joined with underscores starts with a capital letter: "Platform_ID". The tokens of PCD databases have the names
+    that EDK2 gives them."""
     for i, word in enumerate(re.findall(r"[A-Za-z0-9_']+", label)):
-        if word in LABEL_NAMES or re.fullmatch(r'[0-9A-F]+h', word):
+        if word in LABEL_NAMES or re.fullmatch(r'[0-9A-F]+h|Pcd[A-Za-z0-9]+', word):
             continue
         for part in word.split('_'):
             part = re.sub(r"'s?$", '', part)
