@@ -2172,7 +2172,9 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         ffsVersion = 3;
     }
     // Check for VSS NVRAM volume
-    else if (guid == NVRAM_MAIN_STORE_VOLUME_GUID || guid == NVRAM_ADDITIONAL_STORE_VOLUME_GUID) {
+    else if (guid == NVRAM_MAIN_STORE_VOLUME_GUID
+             || guid == NVRAM_ADDITIONAL_STORE_VOLUME_GUID
+             || guid == NVRAM_SYSTEM_NV_DATA_VOLUME_GUID) {
         isUnknown = false;
         isNvramVolume = true;
     }
