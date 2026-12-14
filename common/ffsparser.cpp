@@ -2411,7 +2411,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 addPadding(model, headerSize + itemOffset, padding, index);
             }
         }
-        else if (itemType == Types::VssStore) {
+        else if (itemType == Types::VssStore || itemType == Types::Vss2Store) {
             // The NVRAM parser adds the store, or padding and a message when it can't be parsed after all
             (void)nvramParser->parseNvramVolumeBody(index, 0, areaOffset + itemOffset, itemSize);
         }
@@ -3918,6 +3918,27 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::VssStore;
             nextItemSize = vssHeader.Size;
             nextItemAlternativeSize = vssHeader.Size;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == NVRAM_VSS2_AUTH_STORE_VALUE || signature == NVRAM_FDC_STORE_VALUE) {
+            // Stores with default settings lie outside NVRAM volumes, often several behind each other
+            VSS2_VARIABLE_STORE_HEADER storeHeader;
+            UINT16 startId = 0;
+            const UByteArray guid = data.mid(offset, sizeof(EFI_GUID));
+            if ((guid != NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID && guid != NVRAM_FDC_STORE_GUID)
+                || !reader.read(offset, storeHeader)
+                || storeHeader.Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED
+                || storeHeader.Size <= sizeof(storeHeader)
+                || restSize < storeHeader.Size
+                || !reader.read(offset + sizeof(storeHeader), startId)
+                || startId != NVRAM_VSS_VARIABLE_START_ID) {
+                continue;
+            }
+
+            nextItemType = Types::Vss2Store;
+            nextItemSize = storeHeader.Size;
+            nextItemAlternativeSize = storeHeader.Size;
             nextItemOffset = offset;
             break;
         }

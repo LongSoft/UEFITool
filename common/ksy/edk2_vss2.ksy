@@ -136,14 +136,34 @@ types:
      value: _io.pos
     end_offset_auth:
      value: _io.pos
+# Variables of default stores stand without alignment, and the last one can end with the store
+    next_signature:
+     pos: end_offset
+     type: u2
+     if: end_offset + 2 <= _io.size.as<s4>
+    next_signature_auth:
+     pos: end_offset_auth
+     type: u2
+     if: end_offset_auth + 2 <= _io.size.as<s4>
+    len_aligned:
+     value: ((end_offset - offset) + 3) & ~3
+    len_aligned_auth:
+     value: ((end_offset_auth - offset) + 3) & ~3
     len_alignment_padding:
-     value: (((end_offset - offset)+3) & ~3) - (end_offset - offset)
+     value: >-
+       (end_offset + 2 <= _io.size.as<s4> and next_signature == 0x55AA) ? 0 :
+       (offset + len_aligned > _io.size.as<s4> ? _io.size.as<s4> - end_offset : offset + len_aligned - end_offset)
     len_alignment_padding_auth:
-     value: (((end_offset_auth - offset)+3) & ~3) - (end_offset_auth - offset)
+     value: >-
+       (end_offset_auth + 2 <= _io.size.as<s4> and next_signature_auth == 0x55AA) ? 0 :
+       (offset + len_aligned_auth > _io.size.as<s4> ? _io.size.as<s4> - end_offset_auth : offset + len_aligned_auth - end_offset_auth)
     is_valid:
       value: state == 0x7F or state == 0x3F
+# The sizes are the monotonic counter of an auth variable, which can also be zero or never written
     is_auth:
-     value: (attributes.auth_write or attributes.time_based_auth or attributes.append_write) or (len_name == 0 or len_data == 0)
+     value: >-
+       (attributes.auth_write or attributes.time_based_auth or attributes.append_write) or
+       (len_name == 0 or len_data == 0) or (len_name == 0xFFFFFFFF and len_data == 0xFFFFFFFF)
     len_auth_header:
       value: 60
     len_standard_header:

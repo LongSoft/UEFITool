@@ -5199,6 +5199,94 @@ static std::string vss2Store(const UByteArray & signature)
     return store;
 }
 
+// An authenticated variable of a VSS2 store, without alignment bytes behind it
+static std::string vss2Variable(const std::string & name, const std::string & data)
+{
+    std::string variable("\xAA\x55\x3F\0\7\0\0\0", 8);
+    variable += std::string(28, '\0') + std::string(8, '\0') + std::string(16, '\x21');
+    put(variable, 36, 2 * name.size() + 2, 4);
+    put(variable, 40, data.size(), 4);
+    for (size_t i = 0; i < name.size(); i++)
+        variable += std::string(1, name[i]) + '\0';
+    return variable + std::string(2, '\0') + data;
+}
+
+TEST_CASE("VSS2 stores with default settings are found outside NVRAM volumes")
+{
+    struct Case {
+        int first; // The bytes that change in the first store, and where
+        const char* bytes;
+        int stores;
+    };
+    const Case cases[] = {
+        { -1, "", 2 },
+        { 0x14, "\x5B", 1 }, // Not formatted
+        { 0x1C, "\xAB", 1 }, // No variable behind the header
+        { 0x12, "\x7F", 1 }, // Larger than the image
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        // The variables of both stores aren't aligned. The first store ends with a block its header has the size
+        // of, the second one right behind its last variable
+        const std::string guid(NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID.constData(), 16);
+        const std::string header = guid + std::string("\0\0\0\0\x5A\xFE\0\0", 8);
+        std::string first = header
+            + std::string("\x31\0\x0E\0", 4)
+            + vss2Variable("Setup", "abcde")
+            + vss2Variable("PchSetup", "abc")
+            + std::string("$EVS\x0E\0\x31\0\0\0\0\0\0\0", 14);
+        std::string second = header + std::string(4, '\0') + vss2Variable("Setup", "abcdef");
+        put(first, 16, first.size(), 4);
+        put(second, 16, second.size(), 4);
+        if (cases[i].first >= 0)
+            first.replace(cases[i].first, 1, cases[i].bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>())
+                                         + std::string(0x21, '\x11')
+                                         + first
+                                         + second
+                                         + std::string(0x40, '\xFF'));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Vss2Store) == cases[i].stores);
+        CHECK(!hasMessage(parser, "VSS2 store"));
+        if (i != 0)
+            continue;
+        CHECK(countItems(model, Types::VssEntry) == 3);
+        const UModelIndex store = firstItem(model, Types::Vss2Store);
+        REQUIRE(model.rowCount(store) == 2);
+        CHECK(str(model.text(model.index(1, 0, store))) == "PchSetup");
+        CHECK(model.tailSize(store) == 14);
+        CHECK(str(model.info(store)).find("\nTrailer: $EVS\nTrailer data: 3100000000000000") != std::string::npos);
+    }
+}
+
+TEST_CASE("Variables of a VSS2 store are aligned when nothing follows them directly")
+{
+    // The monotonic counter of the second variable was never written
+    const std::string second = vss2Variable("Boot", "abc").replace(8, 8, std::string(8, '\xFF'));
+    const std::string guid(NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID.constData(), 16);
+    std::string store = guid
+        + std::string("\0\0\0\0\x5A\xFE\0\0\0\0\0\0", 12)
+        + vss2Variable("Setup", "abcdef")
+        + std::string(2, '\xFF')
+        + second
+        + std::string(0x41, '\xFF');
+    put(store, 16, store.size(), 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    const UByteArray image = toBytes(hpVolume(store));
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::VssEntry) == 2);
+    const UModelIndex index = firstItem(model, Types::Vss2Store);
+    REQUIRE(model.rowCount(index) == 3);
+    CHECK(model.alignmentBytes(model.index(0, 0, index)).size() == 2);
+    CHECK(model.alignmentBytes(model.index(1, 0, index)).size() == 3);
+    CHECK(model.type(model.index(2, 0, index)) == Types::FreeSpace);
+}
+
 TEST_CASE("A volume of HP's file system GUID with a VSS2 store after its header is an NVRAM volume")
 {
     const UByteArray image = toBytes(hpVolume(vss2Store(NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID)));

@@ -95,6 +95,20 @@ public:
         bool is_valid();
 
     private:
+        bool f_len_aligned;
+        int32_t m_len_aligned;
+
+    public:
+        int32_t len_aligned();
+
+    private:
+        bool f_len_aligned_auth;
+        int32_t m_len_aligned_auth;
+
+    public:
+        int32_t len_aligned_auth();
+
+    private:
         bool f_len_alignment_padding;
         int32_t m_len_alignment_padding;
 
@@ -121,6 +135,32 @@ public:
 
     public:
         int8_t len_standard_header();
+
+    private:
+        bool f_next_signature;
+        uint16_t m_next_signature;
+        bool n_next_signature;
+
+    public:
+        bool _is_null_next_signature() { next_signature(); return n_next_signature; };
+
+    private:
+
+    public:
+        uint16_t next_signature();
+
+    private:
+        bool f_next_signature_auth;
+        uint16_t m_next_signature_auth;
+        bool n_next_signature_auth;
+
+    public:
+        bool _is_null_next_signature_auth() { next_signature_auth(); return n_next_signature_auth; };
+
+    private:
+
+    public:
+        uint16_t next_signature_auth();
 
     private:
         bool f_offset;

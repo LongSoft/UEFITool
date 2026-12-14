@@ -174,6 +174,9 @@ extern UString vssAttributesToUString(const UINT32 attributes);
 extern const UByteArray NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID; // AAF32C78-947B-439A-A180-2E144EC37792
 extern const UByteArray NVRAM_VSS2_STORE_GUID;                 // DDCF3617-3275-4164-98B6-FE85707FFE7D
 extern const UByteArray NVRAM_FDC_STORE_GUID;                  // DDCF3616-3275-4164-98B6-FE85707FFE7D
+// The first four bytes of the GUIDs that stores outside NVRAM volumes have
+#define NVRAM_VSS2_AUTH_STORE_VALUE 0xAAF32C78UL
+#define NVRAM_FDC_STORE_VALUE       0xDDCF3616UL
 
 // Variable store header
 typedef struct VSS2_VARIABLE_STORE_HEADER_ {
@@ -185,7 +188,15 @@ typedef struct VSS2_VARIABLE_STORE_HEADER_ {
     UINT32 Reserved1;
 } VSS2_VARIABLE_STORE_HEADER;
 
-// VSS2 entries are 4-bytes aligned in VSS2 stores
+// VSS2 entries are 4-bytes aligned in VSS2 stores, but stores with default settings can have them without
+// alignment and this block behind the last one. The upper half of Reserved1 is its size then
+#define NVRAM_VSS2_TRAILER_SIGNATURE 0x53564524 // $EVS
+
+typedef struct VSS2_STORE_TRAILER_ {
+    UINT32 Signature;
+    UINT16 Size;
+    UINT8 Data[8];
+} VSS2_STORE_TRAILER;
 
 //
 // Insyde Factory Data Copy store

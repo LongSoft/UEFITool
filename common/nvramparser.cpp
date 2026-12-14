@@ -116,6 +116,17 @@ static void addPhoenixFlashMap(TreeModel* model, const UByteArray & store, const
     }
 }
 
+// Whether a VSS2 store ends with a trailer
+static bool vss2StoreTrailer(const ByteReader & reader, const UINT32 offset,
+                             const VSS2_VARIABLE_STORE_HEADER & header, VSS2_STORE_TRAILER & trailer)
+{
+    return (header.Reserved1 >> 16) == sizeof(trailer)
+        && header.Size > sizeof(header) + sizeof(trailer)
+        && reader.read((UINT64)offset + header.Size - sizeof(trailer), trailer)
+        && trailer.Signature == NVRAM_VSS2_TRAILER_SIGNATURE
+        && trailer.Size == sizeof(trailer);
+}
+
 // The size of a VSS variable, header, name and data, as the VSS store parser adds it to the tree
 static UINT32 vssVariableSize(edk2_vss_t::vss_variable_t* variable)
 {
@@ -808,11 +819,16 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         index);
                 goto not_vss2;
             }
-            if (fdcHeaderSizeOverrideRequired) {
+            // The variables end where the trailer starts
+            VSS2_STORE_TRAILER trailer;
+            const bool hasTrailer =
+                !fdcHeaderSizeOverrideRequired && vss2StoreTrailer(reader, storeOffset, storeHeader, trailer);
+            const UINT32 variablesEnd = storeSize - (hasTrailer ? (UINT32)sizeof(trailer) : 0);
+            if (fdcHeaderSizeOverrideRequired || hasTrailer) {
                 VSS2_VARIABLE_STORE_HEADER* vss2Header =
                     reinterpret_cast<VSS2_VARIABLE_STORE_HEADER*>(vss2.data());
                 originalStoreSize = vss2Header->Size;
-                vss2Header->Size = storeSize;
+                vss2Header->Size = variablesEnd;
             }
 
             // Try parsing VSS store candidate
@@ -821,7 +837,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             edk2_vss2_t parsed(&ks);
 
             // Restore original store size, if needed
-            if (fdcHeaderSizeOverrideRequired) {
+            if (fdcHeaderSizeOverrideRequired || hasTrailer) {
                 VSS2_VARIABLE_STORE_HEADER* vss2Header =
                     reinterpret_cast<VSS2_VARIABLE_STORE_HEADER*>(vss2.data());
                 vss2Header->Size = originalStoreSize;
@@ -833,16 +849,22 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             // Construct header and body
             header = vss2.left(parsed.len_vss2_store_header());
-            body = vss2.mid(header.size(), storeSize - header.size());
+            body = vss2.mid(header.size(), variablesEnd - header.size());
 
             // Add info
             name = UString("VSS2 store");
             info = usprintf("Format: %02Xh\nState: %02Xh\nReserved: %02Xh\nReserved1: %04Xh", parsed.format(),
                             parsed.state(), parsed.reserved(), parsed.reserved1());
+            if (hasTrailer) {
+                info += UString("\nTrailer: $EVS\nTrailer data: ");
+                for (size_t i = 0; i < sizeof(trailer.Data); i++)
+                    info += usprintf("%02X", trailer.Data[i]);
+            }
 
             // Add header tree item
-            UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::Vss2Store, 0, name,
-                                                     UString(), info, header, body, UByteArray(), Fixed, index);
+            UModelIndex headerIndex =
+                model->addItem(localOffset + storeOffset, Types::Vss2Store, 0, name, UString(), info, header, body,
+                               vss2.mid(variablesEnd), Fixed, index);
 
             // Add variables
             UINT32 entryOffset = parsed.len_vss2_store_header();
@@ -852,8 +874,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // This is the terminating entry, needs special processing
                 if (variable->_is_null_signature_last()) {
                     // Add free space or padding after all variables, if needed
-                    if (entryOffset < storeSize) {
-                        UByteArray freeSpace = vss2.mid(entryOffset, storeSize - entryOffset);
+                    if (entryOffset < variablesEnd) {
+                        UByteArray freeSpace = vss2.mid(entryOffset, variablesEnd - entryOffset);
 
                         // Check that remaining unparsed bytes are actually empty
                         if (isUniformByte(freeSpace, NVRAM_ERASED_BYTE)) { // Free space

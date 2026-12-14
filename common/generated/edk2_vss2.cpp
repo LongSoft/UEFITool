@@ -72,10 +72,14 @@ edk2_vss2_t::vss2_variable_t::vss2_variable_t(kaitai::kstream* p__io, edk2_vss2_
     f_end_offset_auth = false;
     f_is_auth = false;
     f_is_valid = false;
+    f_len_aligned = false;
+    f_len_aligned_auth = false;
     f_len_alignment_padding = false;
     f_len_alignment_padding_auth = false;
     f_len_auth_header = false;
     f_len_standard_header = false;
+    f_next_signature = false;
+    f_next_signature_auth = false;
     f_offset = false;
     _read();
 }
@@ -235,6 +239,10 @@ void edk2_vss2_t::vss2_variable_t::_clean_up() {
     }
     if (!n_alignment_padding) {
     }
+    if (f_next_signature && !n_next_signature) {
+    }
+    if (f_next_signature_auth && !n_next_signature_auth) {
+    }
 }
 
 int32_t edk2_vss2_t::vss2_variable_t::end_offset() {
@@ -257,7 +265,7 @@ bool edk2_vss2_t::vss2_variable_t::is_auth() {
     if (f_is_auth)
         return m_is_auth;
     f_is_auth = true;
-    m_is_auth =  (( ((attributes()->auth_write()) || (attributes()->time_based_auth()) || (attributes()->append_write())) ) || ( ((len_name() == 0) || (len_data() == 0)) )) ;
+    m_is_auth =  (( ((attributes()->auth_write()) || (attributes()->time_based_auth()) || (attributes()->append_write())) ) || ( ((len_name() == 0) || (len_data() == 0)) ) || ( ((len_name() == 4294967295UL) && (len_data() == 4294967295UL)) )) ;
     return m_is_auth;
 }
 
@@ -269,11 +277,27 @@ bool edk2_vss2_t::vss2_variable_t::is_valid() {
     return m_is_valid;
 }
 
+int32_t edk2_vss2_t::vss2_variable_t::len_aligned() {
+    if (f_len_aligned)
+        return m_len_aligned;
+    f_len_aligned = true;
+    m_len_aligned = (end_offset() - offset()) + 3 & ~3;
+    return m_len_aligned;
+}
+
+int32_t edk2_vss2_t::vss2_variable_t::len_aligned_auth() {
+    if (f_len_aligned_auth)
+        return m_len_aligned_auth;
+    f_len_aligned_auth = true;
+    m_len_aligned_auth = (end_offset_auth() - offset()) + 3 & ~3;
+    return m_len_aligned_auth;
+}
+
 int32_t edk2_vss2_t::vss2_variable_t::len_alignment_padding() {
     if (f_len_alignment_padding)
         return m_len_alignment_padding;
     f_len_alignment_padding = true;
-    m_len_alignment_padding = ((end_offset() - offset()) + 3 & ~3) - (end_offset() - offset());
+    m_len_alignment_padding = (( ((end_offset() + 2 <= static_cast<int32_t>(_io()->size())) && (next_signature() == 21930)) ) ? (0) : (((offset() + len_aligned() > static_cast<int32_t>(_io()->size())) ? (static_cast<int32_t>(_io()->size()) - end_offset()) : ((offset() + len_aligned()) - end_offset()))));
     return m_len_alignment_padding;
 }
 
@@ -281,7 +305,7 @@ int32_t edk2_vss2_t::vss2_variable_t::len_alignment_padding_auth() {
     if (f_len_alignment_padding_auth)
         return m_len_alignment_padding_auth;
     f_len_alignment_padding_auth = true;
-    m_len_alignment_padding_auth = ((end_offset_auth() - offset()) + 3 & ~3) - (end_offset_auth() - offset());
+    m_len_alignment_padding_auth = (( ((end_offset_auth() + 2 <= static_cast<int32_t>(_io()->size())) && (next_signature_auth() == 21930)) ) ? (0) : (((offset() + len_aligned_auth() > static_cast<int32_t>(_io()->size())) ? (static_cast<int32_t>(_io()->size()) - end_offset_auth()) : ((offset() + len_aligned_auth()) - end_offset_auth()))));
     return m_len_alignment_padding_auth;
 }
 
@@ -299,6 +323,36 @@ int8_t edk2_vss2_t::vss2_variable_t::len_standard_header() {
     f_len_standard_header = true;
     m_len_standard_header = 32;
     return m_len_standard_header;
+}
+
+uint16_t edk2_vss2_t::vss2_variable_t::next_signature() {
+    if (f_next_signature)
+        return m_next_signature;
+    f_next_signature = true;
+    n_next_signature = true;
+    if (end_offset() + 2 <= static_cast<int32_t>(_io()->size())) {
+        n_next_signature = false;
+        std::streampos _pos = m__io->pos();
+        m__io->seek(end_offset());
+        m_next_signature = m__io->read_u2le();
+        m__io->seek(_pos);
+    }
+    return m_next_signature;
+}
+
+uint16_t edk2_vss2_t::vss2_variable_t::next_signature_auth() {
+    if (f_next_signature_auth)
+        return m_next_signature_auth;
+    f_next_signature_auth = true;
+    n_next_signature_auth = true;
+    if (end_offset_auth() + 2 <= static_cast<int32_t>(_io()->size())) {
+        n_next_signature_auth = false;
+        std::streampos _pos = m__io->pos();
+        m__io->seek(end_offset_auth());
+        m_next_signature_auth = m__io->read_u2le();
+        m__io->seek(_pos);
+    }
+    return m_next_signature_auth;
 }
 
 int32_t edk2_vss2_t::vss2_variable_t::offset() {
