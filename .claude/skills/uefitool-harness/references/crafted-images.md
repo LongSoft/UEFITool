@@ -1,0 +1,45 @@
+# Crafted images
+
+Read this before making an image for a rare branch, or a worst case.
+
+Code that no real image reaches gets a crafted image from `scripts/make_crafted.py`, and bugs hide there: the
+info texts and messages of rare branches were where most of them were. Crafted images test damaged input and
+rare branches of formats real images use; they never stand in for a real sample of a new format, variant,
+compression or signature scheme, whose support waits for one (AGENTS.md, real samples first).
+
+1. **Find the gaps:** `harness.py build --only cov`, then `harness.py coverage` lists the code no image of the
+   sets reaches, by function, with the lines that build texts counted apart (`gaps.txt` in its out dir).
+   `--brute-force` parses in brute-force mode and reports `ffsbruteforce.cpp` too. Over every set it takes
+   long; `--sets crafted --out DIR` confirms in a minute that new images reach the lines they were made for.
+2. **Build an image** for each gap worth reaching: a function in `make_crafted.py`, added to `main()`.
+   Images that change a corpus image are made only when that image is there.
+3. **Check and record:** `make_crafted.py --try NAME [--brute-force]` prints the snapshot of one image made in a
+   temporary folder, and `--only NAME OUT` writes it; then run `make_crafted.py`, look at the snapshot of the
+   new image, and record it by name on every crafted backend. `harness.py ctest` lists the images without a
+   baseline, with the record command for them.
+4. **After the commit:** add the image's row to `crafted/README.md` in the corpus, with the hash of the commit
+   whose behavior it pins down: the fix, or an earlier commit when the image pins behavior added before it.
+   The hash only exists once that commit is made, and a reword of the branch changes it.
+
+- Images made from a corpus image find it by SHA-256 through `corpus.json`, so no corpus file name is in the
+  repository.
+- Follow format rules read from a build tool's source, and write the image in `make_crafted.py`; don't build or
+  run third-party build tools for it. Name in a comment what each offset of a research table points at.
+- Narrowing a parser's entry can take a branch away from a crafted image: check the crafted coverage again.
+- Data meant to stay unexplained goes where no parser probes: a section or file of an unknown type, a PE body,
+  data that fails to decompress. Non-UEFI data in a volume's free space goes through the raw-area parser,
+  which finds images and stores in it before any brute-force search.
+- Helpers: `volume`, `ffs_file`, `section`, `large_ffs_file` (EFI_FFS_FILE_HEADER2, whose header is 32 bytes
+  with its 64-bit ExtendedSize), `fit_volume`. `make_crafted.py --help` lists the options; it refuses any other.
+
+`make_crafted.py --worst-case NAME OUT` writes an input at a parser's size limits, such as a microcode update
+with 699,000 extended signatures, to time a loop's worst case by hand. Those inputs are slow by design and
+never recorded.
+
+`harness.py coverage --only-in crafted` lists what only crafted images reach. A real sample of those formats is
+worth more than the crafted one; the `firmware-samples` skill adds them. Support on that list for a format
+no real image has shown stays until a sample is found or the support is dropped; that is the user's decision,
+so list such cases for them rather than removing code.
+
+- A worst case proves that it reaches the loop it is made for: look at its item counts, not only at its time.
+- Two fields never hold the same value, and a list has at least two items of a kind. A mix-up shows only then.

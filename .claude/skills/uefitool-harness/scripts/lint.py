@@ -1,0 +1,501 @@
+"""Checks of the project's own sources that a review would otherwise do by eye. harness.py calls these.
+
+- c-cast: a C-style pointer cast, which a search can't tell from any other cast. Write reinterpret_cast, or
+  static_cast for void pointers, downcasts and conversion operators.
+- aligned-read: a reinterpret_cast to a pointer of a multi-byte type that isn't packed, then dereferenced,
+  indexed or used with ->. Image data has no alignment, and UBSan doesn't report a misaligned copy of a whole
+  structure, so image bytes are read through ByteReader, a packed type, or readUnaligned for plain integers.
+- long-line: a line added since the base revision that is longer than 115 columns, unless its text was
+  already in a line that long at the base, as an old string a reformat can't split. It reads the sources, the
+  Python scripts, the CMake and Meson build files, and the texts for agents (tables and front matter left out).
+- spelling: an added line holding a term in a spelling the project doesn't use, such as brute-force without
+  its dash, matched across a line break and the comment or string marks around it.
+- message-number: a number of a message (common/messagenumbers.h and the headers of formats) that two messages
+  have, that the code doesn't use in exactly one place, or that the .md files of common/ don't list exactly once
+- source-list: the lists of sources of the build systems don't agree, a program builds tests, or a format lacks
+  its header, its .md file or its tests (sourcelists.py)
+- label: an added line of common/ with an info label that isn't written as words (info_audit.label_fault), such
+  as "NumBlocks" or "Region id", tests left out. Labels that come from the image show only in a check's
+  brute-force run.
+- shape: changed lines that break the rules for code that is easy to read (shape.py)
+- format: lines changed since the base revision, or new files, that clang-format would change with the
+  repository's .clang-format. Older lines keep their style; format_changed formats only what changed.
+- format-unstable: a changed file that clang-format lays out differently on a second pass, as it does with
+  some declarations followed by an overlong comment. No pass leaves it alone, so builds and diffs never show it.
+- gui-keys: two entries of one menu of UEFITool/uefitool.ui with the same access key (the letter after &), or
+  one shortcut held by two actions; Qt then picks one without a word.
+
+The cast rules skip C code (crypto, bounds_safety.h), which has no C++ casts.
+"""
+import collections
+import os
+import re
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+
+import info_audit
+import shape
+import sourcelists
+
+LIMIT = 115
+DIRS = ('common', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'tests')
+# Vendored and generated code keeps its own style
+SKIP = re.compile(r'(^|/)(common/(third-party|kaitai|generated)/|'
+                  r'tests/third_party/|QHexView/|autogen/)')
+C_CODE = re.compile(r'(\.c$|^common/crypto/|^common/bounds_safety\.h$)')
+# The major version .clang-format was written against; other versions break some lines differently
+CLANG_FORMAT_MAJOR = 23
+C_CAST = re.compile(r'\((?:const\s+)?[A-Za-z_][A-Za-z_0-9:]*(?:\s+const)?\s*\*+\s*\)\s*(?=[&*(A-Za-z_])')
+CXX_CAST = re.compile(r'(\*\s*)?reinterpret_cast<\s*(?:const\s+)?([A-Za-z_][A-Za-z_0-9:]*)\s*\*\s*>\s*\(')
+BYTE_TYPES = {'char', 'UINT8', 'INT8', 'CHAR8', 'BOOLEAN', 'uint8_t', 'int8_t', 'Bytef', 'void', 'VOID'}
+PACKED = re.compile(r'#pragma\s+pack\s*\(\s*push\s*,\s*1\s*\)(.*?)#pragma\s+pack\s*\(\s*pop\s*\)', re.S)
+
+
+def own_sources(repo):
+    """Repo-relative paths of the project's own C and C++ sources"""
+    out = []
+    for d in DIRS:
+        for root, _, files in os.walk(os.path.join(repo, d)):
+            for f in files:
+                path = os.path.relpath(os.path.join(root, f), repo)
+                if f.endswith(('.cpp', '.h', '.c')) and not SKIP.search(path):
+                    out.append(path)
+    return sorted(out)
+
+
+def packed_types(texts):
+    """Names of the structures declared between #pragma pack(push, 1) and #pragma pack(pop)"""
+    names = set()
+    for text in texts:
+        for region in PACKED.findall(text):
+            names.update(re.findall(r'\}\s*([A-Za-z_]\w*)\s*;', region))
+            names.update(re.findall(r'\bstruct\s+([A-Za-z_]\w*)\s*\{', region))
+    return names
+
+
+strip_code = shape.strip_code
+# Structures of image data have names in capitals; the parser's own helper types don't
+IMAGE_STRUCT = re.compile(r'\}\s*([A-Z][A-Z0-9]*_[A-Z0-9_]+)\s*;')
+
+
+def unpacked_structs(text):
+    """(line, name) of the structures a header with packed ones declares outside of its packing. They work as long
+    as their fields happen to be aligned, so no test notices before one isn't"""
+    if not PACKED.search(text):
+        return []
+    blank = PACKED.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), strip_code(text))
+    return [(line_of(blank, m.start(1)), m.group(1)) for m in IMAGE_STRUCT.finditer(blank)
+            if not re.search(r'\benum\b[^;{}]*\{[^{}]*$', blank[:m.start()])]
+
+
+def line_of(text, pos):
+    return text.count('\n', 0, pos) + 1
+
+
+def c_casts(text):
+    """(line, cast) of every C-style pointer cast"""
+    code = strip_code(text)
+    return [(line_of(code, m.start()), m.group().strip()) for m in C_CAST.finditer(code)]
+
+
+def aligned_reads(text, packed):
+    """(line, type, how) of every reinterpret_cast to an unpacked multi-byte type that is read through"""
+    code = strip_code(text)
+    found = []
+    for m in CXX_CAST.finditer(code):
+        name = m.group(2)
+        if name in BYTE_TYPES or name in packed:
+            continue
+        depth, i = 0, m.end() - 1
+        while i < len(code):
+            depth += code[i] == '('
+            depth -= code[i] == ')'
+            if depth == 0:
+                break
+            i += 1
+        after = code[i + 1:].lstrip()
+        how = ('dereferenced' if m.group(1) else 'indexed' if after.startswith('[')
+               else 'member access' if after.startswith('->') else None)
+        if how:
+            found.append((line_of(code, m.start()), name, how))
+    return found
+
+
+# Folders built with Qt in some build: a QByteArray from toLocal8Bit() can't go through usprintf's varargs
+QT_FOLDERS = ('common/', 'UEFITool/')
+
+
+def qt_varargs(text):
+    """Lines of usprintf calls that pass toLocal8Bit(). Non-Qt builds take its const char*, but in Qt builds
+    it is a QByteArray, which can't go through varargs (-Wnon-pod-varargs): concatenate UStrings instead."""
+    code, found = strip_code(text), []
+    for m in re.finditer(r'\busprintf\s*\(', code):
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {'(': 1, ')': -1}.get(code[i], 0)
+            i += 1
+        if '.toLocal8Bit()' in code[m.end():i]:
+            found.append(line_of(code, m.start()))
+    return found
+
+
+def git(repo, *args):
+    return subprocess.run(['git', '-C', repo] + list(args), capture_output=True, text=True, check=True,
+                          errors='surrogateescape').stdout
+
+
+def added_lines(repo, base, paths=()):
+    """(path, line number, text) of the lines added since base, in tracked changes and untracked files"""
+    path, number = None, 0
+    for line in git(repo, 'diff', '-U0', '--no-color', base, '--', *paths).split('\n'):
+        if line.startswith('+++ '):
+            path = line[6:] if line.startswith('+++ b/') else None
+        elif line.startswith('@@'):
+            number = int(re.match(r'@@ -\S+ \+(\d+)', line).group(1))
+        elif line.startswith('+') and path:
+            yield path, number, line[1:]
+            number += 1
+    for path in git(repo, 'ls-files', '--others', '--exclude-standard', '--', *paths).split('\n'):
+        full = os.path.join(repo, path)
+        if path and os.path.isfile(full) and os.path.getsize(full) < (1 << 20):
+            with open(full, errors='surrogateescape') as f:
+                for n, l in enumerate(f, 1):
+                    yield path, n, l.rstrip('\n')
+
+
+def squashed(text):
+    return re.sub(r'\s+', '', text)
+
+
+def long_lines(repo, base, paths):
+    """(path, line, length) of lines added since base over LIMIT, leaving out a line whose text was already in
+    a line over LIMIT at the base: a reformat re-indents old long strings and comments it can't split"""
+    found, old = [], {}
+    for path, number, text in added_lines(repo, base, paths):
+        if len(text) <= LIMIT or (path.endswith('.md') and text.startswith(('|', 'description:'))):
+            continue
+        if path not in old:
+            r = subprocess.run(['git', '-C', repo, 'show', '%s:%s' % (base, path)], capture_output=True,
+                               text=True, errors='surrogateescape')
+            old[path] = [squashed(l) for l in r.stdout.split('\n') if len(l) > LIMIT] if not r.returncode else []
+        if not any(squashed(text) in l for l in old[path]):
+            found.append((path, number, len(text)))
+    return found
+
+
+# Build files and scripts follow the line limit too; vendored trees have none of them
+OTHER_LINES = ('*.py', 'CMakeLists.txt', '*/CMakeLists.txt', '*.cmake', 'meson.build', '*/meson.build')
+AGENT_TEXTS = ('AGENTS.md', '.claude/skills/*.md')
+
+# One spelling per term: the pattern of the spelling the project doesn't use, and the one it does. The gap
+# between the words takes a line break with the comment or string marks of the next line, and the snapshot
+# section header '## brute force' keeps its old spelling
+SPELLINGS = [
+    (re.compile(r'(?<!## )\bbrute(?:[ \t]+|[ \t]*\n[\s#/*"\'|]*)force\b', re.I), 'brute-force'),
+]
+
+
+def misspelled(repo, base):
+    """(path, line, preferred term) for each term spelled the way SPELLINGS rules out that starts or ends on a
+    line added since base"""
+    added = {}
+    for path, number, _ in added_lines(repo, base):
+        added.setdefault(path, set()).add(number)
+    found = []
+    for path, numbers in sorted(added.items()):
+        full = os.path.join(repo, path)
+        if SKIP.search(path) or not os.path.isfile(full):
+            continue
+        with open(full, errors='surrogateescape') as f:
+            text = f.read()
+        for rx, preferred in SPELLINGS:
+            for m in rx.finditer(text):
+                first, last = line_of(text, m.start()), line_of(text, m.end())
+                if first in numbers or last in numbers:
+                    found.append((path, first, preferred))
+    return found
+
+
+STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+# A label starts a string or a line of it. One that starts in lower case goes on with the line of another string
+STRING_LABEL = re.compile(r'(?:^|\\n|, )([A-Z](?:[^:"\\%,(]|\([^)"\\%]*\)){0,80})(?::(?=$| |\\n|%)| \($)')
+
+MESSAGE_CALL = re.compile(r'\bmsg(?:Info|Warning|Error)\(')
+
+
+def in_message(lines, number):
+    """Whether the line is part of a call that adds a message, whose text is a sentence and has no labels"""
+    statement = '\n'.join(lines[max(0, number - 8):number])
+    call = list(MESSAGE_CALL.finditer(statement))
+    return bool(call) and ';' not in statement[call[-1].end():statement.rfind('\n') + 1]
+
+
+def wrong_labels(repo, base):
+    """(path, line, label, word at fault) of the info labels on lines added since base not written as words"""
+    found, sources = [], {}
+    for path, number, text in added_lines(repo, base, ('common/*.cpp', 'common/*.h')):
+        # The texts of a test are mostly bytes of an image it makes, such as what real firmware prints
+        if SKIP.search(path) or path.endswith('_tests.cpp') or text.lstrip().startswith('//'):
+            continue
+        if path not in sources:
+            with open(os.path.join(repo, path), encoding='utf-8', errors='replace') as f:
+                sources[path] = f.read().split('\n')
+        if in_message(sources[path], number):
+            continue
+        for string in STRING.findall(text):
+            for label in STRING_LABEL.findall(string):
+                word = info_audit.label_fault(label)
+                if word:
+                    found.append((path, number, label, word))
+    return sorted(found)
+
+
+MESSAGE_FORMAT = re.compile(r'^\s*(\w+) = \d+ \* MESSAGES_PER_FORMAT,', re.M)
+MESSAGE_LETTERS = re.compile(r'\{ MessageFormats::(\w+), "(\w+)" \}')
+MESSAGE_NAMES = re.compile(r'^namespace (\w+Messages) \{(.*?)^\}', re.M | re.S)
+MESSAGE_NUMBER = re.compile(r'^\s*(\w+) = MessageFormats::(\w+) \+ (\d+),', re.M)
+MESSAGE_USE = re.compile(r'\b(\w+Messages::\w+)')
+MESSAGE_LISTED = re.compile(r'^\| ([A-Z0-9]+-\d{3}) \| \w+ \| (Not used any more: )?', re.M)
+
+
+def message_number_faults(repo):
+    """What is wrong with the numbers of messages. Programs act on them, so each stands for one place in the code
+    and is listed once, in common/messages.md or the document of its format"""
+    sources = {}
+    for folder, _, names in os.walk(os.path.join(repo, 'common')):
+        for name in names:
+            if name.endswith(('.h', '.cpp', '.md')) and not name.endswith('_tests.cpp'):
+                with open(os.path.join(folder, name), encoding='utf-8', errors='replace') as f:
+                    sources[os.path.relpath(os.path.join(folder, name), repo)] = f.read()
+    found = []
+    letters = {}
+    for name, text in MESSAGE_LETTERS.findall(sources.get('common/messages.cpp', '')):
+        twins = [n for n, t in letters.items() if t == text]
+        if twins:
+            found.append('the letters %s stand for %s and %s' % (text, twins[0], name))
+        letters[name] = text
+    for name in MESSAGE_FORMAT.findall(sources.get('common/messages.h', '')):
+        if name not in letters:
+            found.append('%s has no letters in messages.cpp' % name)
+
+    numbers = {}
+    for path in sorted(sources):
+        if not path.endswith('.h'):
+            continue
+        for space, body in MESSAGE_NAMES.findall(sources[path]):
+            for name, format_, number in MESSAGE_NUMBER.findall(body):
+                name = '%s::%s' % (space, name)
+                if space != format_ + 'Messages':
+                    found.append('%s has a number of %s' % (name, format_))
+                numbers.setdefault('%s-%03d' % (letters.get(format_, format_), int(number)), []).append(name)
+
+    used = collections.Counter(u for p, s in sources.items() if p.endswith('.cpp') for u in MESSAGE_USE.findall(s))
+    listed = collections.Counter()
+    removed = set()
+    for path, text in sources.items():
+        if path.endswith('.md'):
+            for number, gone in MESSAGE_LISTED.findall(text):
+                listed[number] += 1
+                if gone:
+                    removed.add(number)
+    for number, names in sorted(numbers.items()):
+        if len(names) > 1:
+            found.append('%s is both %s' % (number, ' and '.join(names)))
+            continue
+        if used[names[0]] != 1:
+            found.append('%s %s is used in %d places of the code, not in one'
+                         % (number, names[0], used[names[0]]))
+        if listed[number] != 1:
+            found.append('%s %s is listed %d times in the .md files, not once'
+                         % (number, names[0], listed[number]))
+    found += ['%s is listed, but no number in the code' % n for n in sorted(set(listed) - set(numbers) - removed)]
+    return found
+
+
+def clang_format_tools():
+    """(git-clang-format, clang-format), or None: UEFITOOL_CLANG_FORMAT names clang-format, otherwise PATH and
+    Homebrew's LLVM, which isn't on PATH; git-clang-format is taken from beside clang-format, then from PATH"""
+    named = os.environ.get('UEFITOOL_CLANG_FORMAT')
+    candidates = [named] if named else [shutil.which('clang-format'), '/opt/homebrew/opt/llvm/bin/clang-format',
+                                        '/usr/local/opt/llvm/bin/clang-format']
+    for binary in candidates:
+        if binary and os.access(binary, os.X_OK):
+            script = os.path.join(os.path.dirname(binary), 'git-clang-format')
+            script = script if os.access(script, os.X_OK) else shutil.which('git-clang-format')
+            return (script, binary) if script else None
+    return None
+
+
+def clang_format_major(binary):
+    found = re.search(r'version (\d+)', subprocess.run([binary, '--version'], capture_output=True,
+                                                        text=True).stdout)
+    return int(found.group(1)) if found else None
+
+
+def format_changed(repo, base='HEAD', staged=False, check=False):
+    """Formats the lines of the own sources changed since base, and untracked own sources whole; returns the
+    files changed, or with check the files that would change. With staged it checks the staged lines only:
+    git-clang-format won't write the index while the working tree holds other changes."""
+    tools = clang_format_tools()
+    if not tools:
+        raise RuntimeError('clang-format not found: install LLVM or set UEFITOOL_CLANG_FORMAT')
+    if staged and not check:
+        raise ValueError('staged lines can only be checked')
+    script, binary = tools
+    paths = own_sources(repo)
+    # --force writes files with unstaged changes: it formats the working tree's own version of them
+    args = [script, '--binary', binary] + (['--staged'] if staged else []) + (['--diff'] if check else ['--force'])
+    r = subprocess.run(args + [base, '--'] + paths, cwd=repo, capture_output=True, text=True,
+                       errors='surrogateescape')
+    if r.returncode not in (0, 1):
+        raise RuntimeError('git-clang-format failed: ' + (r.stderr or r.stdout).strip())
+    if check:
+        files = re.findall(r'^diff --git a/(\S+) ', r.stdout, re.M)
+    else:
+        files = [l.strip() for l in r.stdout.split('changed files:', 1)[-1].split('\n')
+                 if 'changed files:' in r.stdout and l.strip()]
+    if not staged:
+        for path in git(repo, 'ls-files', '--others', '--exclude-standard', '--', *paths).split('\n'):
+            if not path:
+                continue
+            full = os.path.join(repo, path)
+            with open(full, errors='surrogateescape') as f:
+                old = f.read()
+            new = subprocess.run([binary, '--style=file', '--assume-filename=' + full], input=old, cwd=repo,
+                                 capture_output=True, text=True, errors='surrogateescape', check=True).stdout
+            if new != old:
+                files.append(path)
+                if not check:
+                    with open(full, 'w', errors='surrogateescape') as f:
+                        f.write(new)
+    return sorted(files)
+
+
+def access_key(text):
+    """The letter after a single & in a menu text, lower case; && is a literal ampersand"""
+    m = re.search(r'(?<!&)&([^&\s])', text.replace('&&', ''))
+    return m.group(1).lower() if m else None
+
+
+def gui_keys(ui_text):
+    """Access keys shared by two entries of one menu, and shortcuts held by two actions, of a Qt .ui file"""
+    root = ET.fromstring(ui_text)
+
+    def prop(element, name):
+        found = element.find("property[@name='%s']/string" % name)
+        return found.text or '' if found is not None else ''
+
+    texts = {a.get('name'): prop(a, 'text') for a in root.iter('action')}
+    shortcuts = {}
+    for name in texts:
+        key = prop(root.find(".//action[@name='%s']" % name), 'shortcut')
+        if key:
+            shortcuts.setdefault(key, []).append(name)
+    menus = {m.get('name'): m for m in root.iter('widget') if m.get('class') in ('QMenu', 'QMenuBar')}
+    out = []
+    for menu_name, menu in sorted(menus.items()):
+        keys = {}
+        for entry in menu.findall('addaction'):
+            name = entry.get('name')
+            text = texts.get(name) if name in texts else prop(menus[name], 'title') if name in menus else ''
+            key = access_key(text or '')
+            if key:
+                keys.setdefault(key, []).append(name)
+        out += ['menu %s: &%s in %s' % (menu_name, k, ', '.join(v)) for k, v in sorted(keys.items()) if len(v) > 1]
+    out += ['shortcut %s: %s' % (k, ', '.join(v)) for k, v in sorted(shortcuts.items()) if len(v) > 1]
+    return out
+
+
+def unstable_layout(binary, repo, paths):
+    """Paths whose clang-format output clang-format changes again: some layouts flip on every pass"""
+    unstable = []
+    for path in paths:
+        full = os.path.join(repo, path)
+        with open(full, 'rb') as f:
+            text = f.read()
+        once = subprocess.run([binary, '--style=file', '--assume-filename=' + full], input=text, cwd=repo,
+                              capture_output=True, check=True).stdout
+        twice = subprocess.run([binary, '--style=file', '--assume-filename=' + full], input=once, cwd=repo,
+                               capture_output=True, check=True).stdout
+        if once != twice:
+            unstable.append(path)
+    return unstable
+
+
+def changed_sources(repo, base):
+    """Own sources that differ from base or are untracked"""
+    paths = own_sources(repo)
+    changed = set(git(repo, 'diff', '--name-only', base, '--', *paths).split())
+    changed |= set(git(repo, 'ls-files', '--others', '--exclude-standard', '--', *paths).split())
+    return sorted(p for p in changed if os.path.exists(os.path.join(repo, p)))
+
+
+def removed_test_lines(repo, base):
+    """How often each line went away from a file of tests since base"""
+    removed = collections.Counter()
+    path = ''
+    for line in git(repo, 'diff', '-U0', '--no-color', base, '--', '*_tests.cpp').split('\n'):
+        if line.startswith('--- '):
+            path = line
+        elif line.startswith('-') and path:
+            removed[line[1:].strip()] += 1
+    return removed
+
+
+def added_numbers(repo, base):
+    """The numbers of the lines added since base to each C++ source of ours. Lines of tests that only moved to
+    another file of tests keep the shape they have"""
+    added = collections.defaultdict(set)
+    removed = removed_test_lines(repo, base)
+    for path, number, text in added_lines(repo, base, own_sources(repo)):
+        if C_CODE.search(path):
+            continue
+        if path.endswith('_tests.cpp') and removed[text.strip()] > 0:
+            removed[text.strip()] -= 1
+            continue
+        added[path].add(number)
+    return dict(added)
+
+
+def lint(repo, base='HEAD', check_shape=True):
+    """Every finding, as 'rule path:line: detail' lines. A commit that only moves code leaves its shape for the
+    next one, with check_shape off"""
+    paths = own_sources(repo)
+    texts = {p: open(os.path.join(repo, p), errors='surrogateescape').read() for p in paths}
+    packed = packed_types(texts[p] for p in paths if p.endswith('.h'))
+    out = []
+    for p in paths:
+        if C_CODE.search(p):
+            continue
+        out += ['c-cast %s:%d: %s' % (p, n, cast) for n, cast in c_casts(texts[p])]
+        out += ['aligned-read %s:%d: %s %s' % (p, n, name, how)
+                for n, name, how in aligned_reads(texts[p], packed)]
+        if p.endswith('.h'):
+            out += ['unpacked %s:%d: %s is declared outside of #pragma pack(push, 1)' % (p, n, name)
+                    for n, name in unpacked_structs(texts[p])]
+        if p.startswith(QT_FOLDERS):
+            out += ['qt-varargs %s:%d: usprintf gets toLocal8Bit(), a QByteArray in Qt builds' % (p, n)
+                    for n in qt_varargs(texts[p])]
+    out += ['long-line %s:%d: %d columns' % f for f in long_lines(repo, base, paths)]
+    out += ['long-line %s:%d: %d columns' % f for f in long_lines(repo, base, OTHER_LINES + AGENT_TEXTS)]
+    out += ['spelling %s:%d: write "%s"' % f for f in misspelled(repo, base)]
+    out += ['label %s:%d: "%s" is not written as words: %s' % f for f in wrong_labels(repo, base)]
+    out += ['message-number ' + f for f in message_number_faults(repo)]
+    out += ['source-list ' + f for f in sourcelists.faults(repo)]
+    if check_shape:
+        out += shape.source_findings(texts, added_numbers(repo, base))
+    if os.path.exists(os.path.join(repo, '.clang-format')):
+        if clang_format_tools():
+            out += ['format %s: changed lines clang-format would change (harness.py format)' % p
+                    for p in format_changed(repo, base, check=True)]
+            out += ['format-unstable %s: clang-format lays it out differently on each pass; move an overlong '
+                    'trailing comment above its declaration' % p
+                    for p in unstable_layout(clang_format_tools()[1], repo, changed_sources(repo, base))]
+        else:
+            out.append('format: clang-format not found; install LLVM or set UEFITOOL_CLANG_FORMAT')
+    ui = os.path.join(repo, 'UEFITool', 'uefitool.ui')
+    if os.path.exists(ui):
+        with open(ui, encoding='utf-8') as f:
+            out += ['gui-keys UEFITool/uefitool.ui: ' + finding for finding in gui_keys(f.read())]
+    return out

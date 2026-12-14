@@ -1,0 +1,212 @@
+"""Tests of steps.py and buildstate.py on a small repository of their own. Run: harness.py selftest"""
+import contextlib
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import buildstate  # noqa: E402
+import steps  # noqa: E402
+
+IDENTITY = {'GIT_%s_%s' % (who, what): 't@t' for who in ('AUTHOR', 'COMMITTER') for what in ('NAME', 'EMAIL')}
+
+
+class Repository(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+        self.repo = os.path.join(self.folder, 'repo')
+        saved = {n: os.environ.get(n) for n in list(IDENTITY) + ['UEFITOOL_COMMIT_CMD']}
+        self.addCleanup(lambda: [os.environ.pop(n, None) if v is None else os.environ.update({n: v})
+                                 for n, v in saved.items()])
+        os.environ.update(IDENTITY)
+        os.environ.pop('UEFITOOL_COMMIT_CMD', None)
+        subprocess.run(['git', 'init', '-q', self.repo], check=True)
+        self.write('common/one.cpp', 'int one = 1;\n')
+        self.write('common/formats/two.cpp', 'int two = 2;\n')
+        self.write('common/one.md', 'A document\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'First')
+
+    def write(self, path, text):
+        target = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, 'w') as f:
+            f.write(text)
+
+    def read(self, path):
+        with open(os.path.join(self.repo, path)) as f:
+            return f.read()
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', self.repo] + list(args), stdout=subprocess.PIPE,
+                              check=True).stdout.decode()
+
+
+class BuildState(Repository):
+    def test_a_build_speaks_for_the_sources_it_was_made_from(self):
+        build = os.path.join(self.folder, 'plain')
+        os.makedirs(build)
+        self.assertIn('not known', buildstate.problem(build, buildstate.source_hash(self.repo)))
+        buildstate.write(build, buildstate.source_hash(self.repo), buildstate.head(self.repo))
+        self.assertIsNone(buildstate.problem(build, buildstate.source_hash(self.repo)))
+        self.write('common/formats/two.cpp', 'int two = 3;\n')
+        self.assertIn(buildstate.head(self.repo)[:8], buildstate.problem(build, buildstate.source_hash(self.repo)))
+        buildstate.forget(build)
+        self.assertIn('not known', buildstate.problem(build, buildstate.source_hash(self.repo)))
+
+    def test_new_and_renamed_sources_count_and_documents_do_not(self):
+        before = buildstate.source_hash(self.repo)
+        self.write('common/one.md', 'Another text\n')
+        self.assertEqual(buildstate.source_hash(self.repo), before)
+        self.write('common/three.cpp', '')
+        added = buildstate.source_hash(self.repo)
+        self.assertNotEqual(added, before)
+        os.rename(os.path.join(self.repo, 'common/three.cpp'), os.path.join(self.repo, 'common/four.cpp'))
+        self.assertNotIn(buildstate.source_hash(self.repo), (before, added))
+
+
+class Commit(Repository):
+    def setUp(self):
+        super().setUp()
+        self.calls, self.failing = [], None
+        saved = steps.harness_step
+        self.addCleanup(lambda: setattr(steps, 'harness_step', saved))
+        steps.harness_step = self.step
+        self.message = os.path.join(self.folder, 'message.txt')
+        with open(self.message, 'w') as f:
+            f.write('Change one\n\nIt was 1.\n')
+
+    def step(self, harness, *args):
+        self.calls.append(' '.join(args))
+        return (1, 'a finding') if args[0] == self.failing else (0, 'fine')
+
+    def commit(self, files=(), move=False):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steps.commit(self.repo, 'harness.py', self.message, files, move)
+        return out.getvalue()
+
+    def test_everything_changed_goes_in_after_the_steps(self):
+        self.write('common/one.cpp', 'int one = 2;\n')
+        self.write('common/new.cpp', 'int three = 3;\n')
+        os.remove(os.path.join(self.repo, 'common/one.md'))
+        self.git('mv', 'common/formats/two.cpp', 'common/formats/zwei.cpp')
+        self.commit()
+        self.assertEqual([c.split()[0] for c in self.calls], ['format', 'lint', 'build', 'unit'])
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        self.assertEqual(self.git('log', '-1', '--format=%s').strip(), 'Change one')
+        self.assertEqual(sorted(self.git('ls-files').split()),
+                         ['common/formats/zwei.cpp', 'common/new.cpp', 'common/one.cpp'])
+
+    def test_only_the_named_files_go_in_and_the_others_are_listed(self):
+        self.write('common/one.cpp', 'int one = 2;\n')
+        self.write('common/formats/two.cpp', 'int two = 3;\n')
+        self.assertIn('left out: common/formats/two.cpp', self.commit(['common/one.cpp']))
+        self.assertEqual(self.git('show', '--name-only', '--format=').split(), ['common/one.cpp'])
+
+    def test_a_file_staged_before_but_not_named_stops_the_commit(self):
+        self.write('common/one.cpp', 'int one = 2;\n')
+        self.write('common/formats/two.cpp', 'int two = 3;\n')
+        self.git('add', 'common/formats/two.cpp')
+        with self.assertRaises(steps.Stopped) as stopped:
+            self.commit(['common/one.cpp'])
+        self.assertIn('common/formats/two.cpp', str(stopped.exception))
+        self.assertEqual(self.git('log', '-1', '--format=%s').strip(), 'First')
+
+    def test_a_failing_step_stops_before_anything_is_staged(self):
+        self.write('common/one.cpp', 'int one = 2;\n')
+        self.failing = 'lint'
+        with self.assertRaises(steps.Stopped):
+            self.commit()
+        self.assertEqual([c.split()[0] for c in self.calls], ['format', 'lint'])
+        self.assertEqual(self.git('diff', '--cached', '--name-only'), '')
+        self.assertEqual(self.git('log', '-1', '--format=%s').strip(), 'First')
+
+    def test_a_bad_message_or_an_unchanged_file_stops_at_once(self):
+        with self.assertRaises(steps.Stopped):
+            self.commit(['common/one.cpp'])
+        self.write('common/one.cpp', 'int one = 2;\n')
+        with open(self.message, 'w') as f:
+            f.write('Title\nno empty line\n\n' + 'x' * 73)
+        with self.assertRaises(steps.Stopped) as stopped:
+            self.commit()
+        self.assertIn('line 4 has 73 characters', str(stopped.exception))
+        self.assertIn('no empty line below the title', str(stopped.exception))
+        self.assertEqual(self.calls, [])
+
+    def test_a_move_leaves_the_shape_rules_out(self):
+        self.write('common/one.cpp', 'int one = 2;\n')
+        self.commit(move=True)
+        self.assertIn('lint --no-shape', self.calls)
+
+
+class Land(Repository):
+    def land(self, failing=None):
+        calls = []
+
+        def step(harness, *args):
+            calls.append(args[0])
+            return (1, 'changed 3') if args[0] == failing else (0, 'fine')
+        saved, steps.harness_step = steps.harness_step, step
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                steps.land(self.repo, 'harness.py', 'HEAD', 'HEAD', os.path.join(self.folder, 'land.log'))
+        finally:
+            steps.harness_step = saved
+            self.calls, self.out = calls, out.getvalue()
+
+    def test_all_steps_run_and_the_sources_are_free_after_the_builds(self):
+        self.land()
+        self.assertIn('READY TO LAND', self.out)
+        self.assertEqual(self.calls, ['format', 'lint', 'selftest', 'build', 'unit', 'check', 'ctest', 'ctest',
+                                      'cli', 'audit', 'compare'])
+        self.assertLess(self.out.index('unit --only wasm'), self.out.index('BUILDS DONE'))
+
+    def test_a_changed_image_keeps_the_branch_from_landing_but_the_rest_still_runs(self):
+        with self.assertRaises(steps.Stopped):
+            self.land('check')
+        self.assertEqual(self.calls[-1], 'compare')
+        self.assertNotIn('READY', self.out)
+
+    def test_a_failed_build_or_a_changed_tree_ends_it(self):
+        with self.assertRaises(steps.Stopped):
+            self.land('build')
+        self.assertEqual(self.calls[-1], 'build')
+        self.write('common/one.cpp', 'int one = 2;\n')
+        with self.assertRaises(steps.Stopped):
+            self.land()
+        self.assertEqual(self.calls, [])
+
+
+class Mutate(Repository):
+    """The stand-in for the tests notices a variant of "one", and nothing else"""
+    def run_tool(self, cmd, **kw):
+        text = self.read('common/one.cpp')
+        failed = 'broken' in text if cmd[0] == 'cmake' else 'int one = 1;' not in text
+        return subprocess.CompletedProcess(cmd, int(failed), b'')
+
+    def mutate(self, *variants):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            missed = steps.mutate(self.repo, 'build', 'common/one.cpp', steps.parse_variants(variants), 'One*', 2,
+                                  self.run_tool)
+        return missed, out.getvalue()
+
+    def test_each_variant_is_tried_alone_and_the_file_comes_back(self):
+        self.write('common/one.cpp', 'int one = 1;\nint limit = 5;\n')
+        missed, out = self.mutate('one = 1=>one = 2', 'limit = 5=>limit = 6', 'limit = 5=>broken')
+        self.assertEqual(missed, ['limit = 5 => limit = 6', 'limit = 5 => broken'])
+        self.assertIn('noticed', out)
+        self.assertEqual(self.read('common/one.cpp'), 'int one = 1;\nint limit = 5;\n')
+
+    def test_a_place_must_be_there_once(self):
+        for variant in ('absent=>x', 'n=>m', 'no arrow'):
+            with self.assertRaises(steps.Stopped):
+                self.mutate(variant)
+
+
+if __name__ == '__main__':
+    unittest.main()

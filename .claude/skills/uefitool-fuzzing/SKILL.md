@@ -1,0 +1,140 @@
+---
+name: uefitool-fuzzing
+description: Run, watch, triage and stop libFuzzer campaigns for UEFITool's parsers, and turn their findings into regression images. Use it whenever the user mentions fuzzing, a campaign, crash/oom/timeout/slow-unit artifacts, fuzzer coverage, adding a fuzz target, or asks how a fuzzing run is going, even without saying "libFuzzer", and for AFL++ builds of the targets.
+---
+
+# UEFITool fuzzing
+
+Every step goes through `scripts/fuzz.py` (`python3 -I`, see `--help`). It starts targets in their own process
+groups and remembers their PIDs. Use it rather than shell loops, `nohup` and `pkill` patterns, which matched
+their own watchers and word-split paths.
+
+## Targets and builds
+
+- **Targets:** `tests/fuzz/`. Every target parses an image and aborts on the first invariant violation.
+  - `treecheck_fuzzer`: whole images, called "image" in fuzz.py. Built with `FUZZ_BRUTE_FORCE` it is the
+    `bruteforce` target, which parses them with the brute-force search on.
+  - `wrapped_fuzzer.cpp`: puts its input where one parser looks for data (`fuzz_common.h`):
+    - `nvram`: NVRAM volume or NVAR store body;
+    - `me`: the ME region of a descriptor image;
+    - `fit`: a FIT pointed to by the VTF;
+    - `amd`: 20000h of a 256 KB image.
+  - The dictionaries are `tests/fuzz/*.dict`.
+- **Fuzz data:** `~/UEFITool-fuzz` by default (`UEFITOOL_FUZZ`).
+  - `build/` is the campaign build: a clang with libFuzzer (Apple's has none), `UEFITOOL_TESTS_FUZZ=ON`,
+    sanitizers on. Homebrew's clang has no `-fbounds-safety`, so unlike the Apple clang test builds it
+    compiles the C decompressors and hashes without bounds checks; ASan still covers them.
+  - `corpus/` and `seeds/` belong to the image target; `<target>/{corpus,seeds}` to the others.
+  - Each campaign N writes `logs/runN-<target>.log` and `artifactsN` directories.
+- **The campaign build is in use:** never rebuild `~/UEFITool-fuzz/build` while a campaign runs, because every
+  fork job execs the binary again. Test fixes with `~/UEFITool-builds/fuzz` instead
+  (`harness.py build --only fuzz`).
+- **Seeds:**
+  - the `uefitool_seeds` tool of the tests project extracts items from corpus images;
+  - `scripts/make_amd_seeds.py <corpus> <out>` makes the AMD seeds;
+  - the `fuzzreplay` and `fuzzreplay_bruteforce` CTests of the fuzz build replay `fuzz-regressions` and
+    `crafted` through the image and brute-force targets.
+- **A new target** has to reach every step, or it passes the others and is silently left out of one:
+  1. `tests/CMakeLists.txt`: the executable, and for a target that takes whole images a replay test.
+  2. `TARGETS` in `fuzz.py`, with its folder, dictionary and options; the default split then gives it a share.
+  3. A target that parses in another mode (as `bruteforce` does) also needs it in `verify`, which must run
+     its images through that target with the mode on, and its own backends in `REGRESSION_BACKENDS`, or its
+     images verify as "ok on old" and get no baseline in that mode.
+
+  `harness.py selftest` checks the first two: every target is built, and every image target replayed.
+
+## A campaign
+
+1. **Start:** `fuzz.py start N --hours 8` runs a fork worker on every core but two, the same number for each
+   target and the rest on the image target. `--split image=2,nvram=2,me=1,fit=2,amd=5` sets the workers per
+   target: give a new or changed parser the largest share, and leave two cores free so builds stay fast
+   (`start` warns otherwise).
+2. **Watch:** `fuzz.py status N` shows coverage, corpus size, speed and artifacts by kind. In the background,
+   `fuzz.py wait N` prints the status when the campaign ends.
+3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
+   campaign doesn't spend hours re-finding the same bug.
+4. **Restart after fixes:**
+   1. `fuzz.py stop N`.
+   2. Move the artifacts dirs aside, for example `artifactsN-pre-<fix>`, so the next triage only sees new code.
+   3. Rebuild the campaign build.
+   4. Start again.
+
+## AFL++
+
+The same targets build with AFL++, a second engine with other mutations. `fuzz.py` drives libFuzzer only.
+- **Build:** `CC=afl-clang-fast CXX=afl-clang-fast++ cmake -S tests -B ~/UEFITool-builds/afl
+  -DUEFITOOL_TESTS_FUZZ=ON`, then `cmake --build`. Sanitizers are optional. The tests project leaves
+  libFuzzer's instrumentation out for AFL++'s compilers: AFL++'s driver lacks its callbacks, and with it every
+  target crashed in a sanitizer coverage constructor before reading any input.
+- **Smoke run:** `afl-fuzz -V 45 -i SEEDS -o OUT -- ~/UEFITool-builds/afl/uefitool_treecheck_fuzzer` runs for 45
+  seconds. On macOS it needs `AFL_SKIP_CPUFREQ=1 AFL_NO_AFFINITY=1`, `AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1`
+  instead of turning ReportCrash off, and `AFL_NO_UI=1` for a plain log.
+- **Findings:** replay an input from `OUT/default/crashes` with the libFuzzer build's binary of the same target,
+  then triage it as below.
+
+## Triage
+
+1. **Group:** `fuzz.py triage <artifact dirs> --build <fuzz build> --images <dir>`. It reproduces every
+   artifact with its own target's fuzzer, groups them by signature (invariant rule, ASan kind and location,
+   timeout; a "deadly signal", which every trap and abort is, by its first two project frames), and reports
+   the slowest time and peak memory. With `--images`, it saves the image each input
+   becomes (`UEFITOOL_FUZZ_IMAGE`).
+   - `--build ~/UEFITool-builds/fuzz` shows what still fails with your fix.
+   - Leave it out to reproduce the original failure on the campaign build.
+2. **Look at an image:** run `~/UEFITool-builds/plain/uefitool_snapshot <image>` and
+   `uefitool_treecheck <image>` on it.
+3. **Backtrace of a crash:** `lldb --batch -k 'bt 12' -k quit -o run -- <binary> <input>`. Commands given with
+   `-o` stop at the crash; `-k` ones run after it.
+
+Patterns seen before:
+- **Short reads past a slice's end:** UByteArray keeps its bytes in a `std::vector`, so ASan sees a read even
+  one byte past the end of a `mid()` slice. Keep it a vector: a string's spare capacity hides reads of up to 15
+  bytes (Apple's libc++ doesn't annotate strings for ASan), which is exactly a short header read on a small
+  item.
+- **Traps in libc++** (`setg`, `seekoff` among the first frames): libc++ hardening caught undefined behavior
+  in the code calling it, such as a seek past the end of a memory stream's buffer. The plain build traps on
+  it too (exit 133, "crashed (signal 5)" in the harness).
+- **Deep item paths** (`[0.0.0.0...]`) with R2 gaps: unbounded nesting. Parsers stop at 64 levels and leave
+  gaps; AMD items stop at 16.
+- **Stack overflow** in two functions calling each other: a reference cycle. A probe that adds nothing to the
+  tree has nothing that stops it.
+- **Slow units** of about 30 s: usually a quadratic loop. Two kinds seen:
+  - a Kaitai getter called per byte (it copies the field every time);
+  - a check repeated for every table entry over data the entries share, such as microcode extended
+    signatures summing the whole update per entry (54 s for one 16 MB update), or FIT entries pointing at one
+    manifest. Time the worst case the size limits allow, not only what the fuzzer found: build it with
+    `make_crafted.py --worst-case` (the harness skill), or by hand and then add it there.
+
+  A slow unit of the brute-force target is often a small input whose compressed section expands to
+  megabytes, which the search reads at about 27 MB/s. That is linear: time it against the size it
+  decompresses to (`harness.py body` writes the data) before calling it quadratic.
+- **An R2 gap right after a brute-force find:** the detector and the code that adds the find disagree on its
+  extent. Seen when the adder parsed a run of files again from the first file, so steps aligned to the leaf's
+  start fell elsewhere. A find whose children end before its size shows it; the adder must use the
+  detector's origin, or take its result.
+- **Blind spots:** a misaligned copy of a whole structure isn't reported by UBSan, and on Apple arm64 short
+  Kaitai strings are aligned anyway, so campaigns here can't find misaligned reads. Structures read from images
+  are packed for that reason (see the harness skill's Code constraints).
+- **OOM artifacts** that use little memory on their own: memory piling up across a fork job, not the input.
+  Confirm with the peak memory triage reports. LeakSanitizer doesn't run on macOS arm64, so check for leaks
+  with `leaks --atExit -- <plain tool> <image>`. ASan keeps freed memory in quarantine, so repeated large
+  copies look like a big peak.
+
+## Regression images
+
+1. **Verify before rebuilding:** while the campaign build still has the old code, run
+   `fuzz.py verify <images>`. Each image must fail on the old binary (violation, ASan report or a long run)
+   and pass on the plain build.
+2. **Add:** `fuzz.py regress-add <images>`. It copies them into `~/UEFITool-corpus/fuzz-regressions/images` and
+   records their treecheck and modeltest baselines through the harness. Every baseline must show 0 violations
+   and 0 failures.
+3. **Name and choose:** whole-image findings keep their artifact name; wrapped ones get the target as prefix
+   (`fit-crash-<sha>`, `amd-crash-<sha>`). One or two images per cause is enough.
+
+Then commit the fix through the `uefitool-harness` workflow. Findings and campaign notes don't go into the
+repository.
+
+## The scripts' tests
+
+`fuzz.py` and `make_amd_seeds.py` have unit tests in `tests/`; run them with the harness skill's
+`harness.py selftest` after changing either, and add a test for the change.

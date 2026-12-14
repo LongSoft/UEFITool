@@ -1,0 +1,81 @@
+# New formats, probes and item types
+
+Read this before teaching the parser to recognize anything new.
+
+## Probes
+
+A probe for a format no real image holds waits for one (AGENTS.md, real samples first): there is nothing to
+calibrate it on. A probe that recognizes data by a heuristic, such as a signature followed by a length, is
+calibrated on the corpus before it is final:
+1. Write it permissively and run `check`.
+2. `harness.py tally <work dir> 'REGEX'` counts what the first group of REGEX matches on the added lines
+   (signatures, checksum results, item types), with an image for each value. Read the rare values: false
+   positives hide there.
+3. Tighten the probe, and check that no line was removed except the ones it should change: a probe must not
+   take over data another parser found.
+
+- Require a positive marker of what follows a header, such as a variable's start, never only "not the empty
+  pattern": a minimized image has garbage there.
+- Code carries templates: drivers hold volume headers with zero or wrong checksums, and modules hold copies of
+  other structures. A probe that reads PE and TE bodies or other code requires the structure's own checksum.
+- A structure cut short by the end of the data needs content in the part that is there: a valid header alone
+  matches the header copies tools and drivers keep.
+- Tally a probe without a searchable signature (a few letters, a length and an 8-bit checksum) by signature and
+  by the fields it doesn't check. A value repeated across many images is one chance hit copied, not
+  independent evidence.
+- Look for claims that cover other finds: a size from an unchecked header field can swallow a real structure
+  after it, which shows only as lost volumes or files.
+- Look for false starts: a header found by chance before a real structure, whose size ends where that one
+  starts, borrows its validation. The prefix must validate on its own bytes, and must not hold the start of a
+  stronger structure running past it.
+- Tighten a probe on the crafted set first and read its diff: a stricter rule can undo a decision a crafted
+  image pins down, which the corpus may not show.
+- To find which images use a layout, or what a checksum covers, survey the image bytes, not the snapshots:
+  a layout the parser doesn't know yet doesn't show in them. For a checksum, compute it over each candidate
+  range in every image, then tally which range matches.
+
+## Item types and files
+
+- **A new item type** needs, besides `types.h` and `types.cpp`:
+  - the checks that group types (such as `isAmdContainer`);
+  - `uniqueItemName` in `common/utility.cpp`, which names extracted files (entry types add their text);
+  - the GUI in `UEFITool/uefitool.cpp`: menu enabling, context menu, and the extract save dialog;
+  - a line in the snapshot's record printer (`recordText` in `tests/snapshot/snapshot.cpp`) for each record
+    kind it adds.
+
+  The image parsers' info starts with a line break, as it is appended to the info of the section holding the
+  image: a new item made from it would start with an empty line.
+
+  Subtypes are `UINT8`: a value of 256 or more wraps without an error, only a `-Wconstant-conversion`
+  warning. Groups start at multiples of ten; look for a free range below 256. Only `harness.py build --only
+  root` compiles the GUI, so build it.
+- **A new file:** takes the copyright header of an existing file, with the file name and year changed.
+  - A source of `common/` goes into `common/sources.cmake`, which all CMake builds share, and into the lists of
+    `common/meson.build` and `UEFITool/uefitool.pro`. A header goes into the `HEADERS` of the latter, and a
+    `*_tests.cpp` only into `tests/CMakeLists.txt`.
+  - A format in `common/formats/` has its `.cpp`, `.h`, `.md` and `_tests.cpp` next to each other.
+  - Lint compares these lists with each other and with the files that are there.
+
+## More about probes
+
+- **Scan the signature first,** over all images and by alignment. A tag found in code counts only with its
+  container.
+- **What a find cuts:** look at the sizes of the items next to new ones, and at files and volumes in brute-force
+  mode. Both sides of a boundary you moved must still parse.
+- **A 4-byte tag is compared whole** in a switch. The search asks at every byte, so its first test has to be cheap.
+- **Recognize the format,** not the one file you know. A GUID on a list can mark another format in another image.
+- **Who owns the structure?** Find that out before it gets a name with a vendor in it.
+- **A rule of the hardware** is checked against the datasheet and against a second place in the image that says the
+  same.
+- **Never choose a layout by the hash that verifies,** and never take the first or the last of several that should
+  be one.
+- **A false find that goes away** becomes padding again: list those apart from what you meant to change.
+
+## Items
+
+- Types are those of the format, added at the end of `ItemTypes`. A subtype tells variants apart and never repeats
+  the type. The text is a name read from the item's own bytes, and is a labeled line of the info as well.
+- An entry with fields of its own gets an item. A header that only describes another item doesn't.
+- Signatures behind a table go into the tail of its item. Blank fill behind an item is its alignment.
+- What was unpacked has an item below it.
+- Bodies with code or data nobody parsed go through the brute-force search: `bruteForceSearchable` asks by type.

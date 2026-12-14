@@ -1,0 +1,79 @@
+# Audits, triage and timing
+
+Read this when lint or an audit reports something you don't know, when a tool crashes, and before timing a change.
+
+## Audits and static analysis
+
+- **Code:** `harness.py lint` lists C-style pointer casts in every own source, reads through a `reinterpret_cast`
+  to a multi-byte type that isn't packed, lines over 115 columns added since `--base` (default `HEAD`, leaving
+  out a line whose text was already that long there), changed lines that clang-format would change, changed files
+  that clang-format lays out differently on a second pass, menu access keys and shortcuts shared in
+  `UEFITool/uefitool.ui`, and lists of sources of the build systems that don't agree (`scripts/sourcelists.py`).
+  Run it before staging; it must report nothing. Our C code (`common/crypto`, `bounds_safety.h`) gets the line
+  and format checks only. The line rule also reads Python scripts and CMake and Meson files, and a spelling rule
+  finds a term written the way the project doesn't, across line breaks and comment marks: brute-force takes its
+  dash everywhere but in the snapshot section header.
+  - **Shape:** lint also checks changed C++ lines against the rules for readable code in `AGENTS.md`
+    (`scripts/shape.py`). Numbers, parameters and levels are checked by clang-tidy, which needs the `root` build.
+    A "hint" line, about code more than 4 levels deep, isn't a finding. Lines of tests that only moved to another
+    `*_tests.cpp` keep their shape; parser code that moves is checked.
+  - `lint --no-shape` is for a commit that only moves code, and for checking a whole branch with older commits.
+- **Info texts and messages:** `harness.py audit` reads every qt and brute-force baseline in seconds,
+  reduces lines to shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty
+  `()`, `0x` numbers, empty info lines and words not in the dictionary (`anomalies.txt` and `words.txt` in its
+  out dir). Many rules are noisy, so read the anomalies by rule.
+- **Labels of info lines** are words with one capital letter at the start, and acronyms in capitals: "Number of
+  entries", "Region ID", "Platform_ID". `audit` fails on any other label in the baselines, `check` on one that its
+  brute-force runs show for the first time, and `lint` on one in an added line of `common/`. A name with a
+  spelling of its own, such as GbE, goes into `LABEL_NAMES` of `info_audit.py`, a new acronym into `ACRONYMS`.
+  The FIT and Security tabs follow the same rule: "KM SVN", not the specification's KmSvn.
+- **Length of info lines:** at most 60 characters. `ItemInfo` breaks lists, flags, results and phrases by itself;
+  details go on lines of their own below, indented by two spaces. `audit` fails on a longer line in the baselines,
+  and `check` on one that its brute-force runs show for the first time. A hash or key alone on its line and hex
+  dumps may be longer, and so may a text read from the image, whose label goes into `IMAGE_TEXTS` of
+  `info_audit.py`.
+- **Analyzer and spelling:** `harness.py build --only root` builds the GUI and tools from the repo root with
+  Qt 6, exports `compile_commands.json`, and checks that the GUI still builds. Then `harness.py analyze` runs
+  clang's static analyzer on the project's own sources, and codespell when it is installed, with vendored and
+  generated code skipped and the project's names (TE, FPT, ABL...) ignored. Analyzer findings can be false
+  positives on paths earlier checks rule out, so read the code before changing anything.
+- **Warnings:** fix a warning where it is, also in vendored code (keep the change small). Warnings in
+  `common/generated` are fixed in the `.ksy` source or in the `FIXES` of `kaitai_regenerate.py`.
+- **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIFind of the root and Meson builds where they
+  must fail, on an empty volume it writes, and checks that each one says why on stderr. It also runs dumps by
+  GUID, item name and section type, with and without `-t`, to a relative `-o`, checks the files they write
+  and that no empty folders stay, and prints each tool's usage once. No other suite runs the tools, so run it
+  after changing either, and add a case for a dump or usage fix. Read the usage whenever a change touches
+  what a tool returns or accepts: nothing else checks it.
+  - A new option needs a success case that only the option's own path can pass (for UEFIExtract's `-p`, a
+    pattern the image's raw bytes don't hold, found in decompressed data), and a failure case for each refusal.
+    Dump cases take an optional pattern.
+  - UEFIFind searches an item's children rather than its uncompressed data, so it misses a match that crosses
+    two sections in decompressed data; UEFIExtract `-p` finds it. This difference is known.
+
+## Triage
+
+- **"crashed (signal 5)"** in `check` or a suite is a trap, not a signal from the parser: a failed libc++
+  hardening check or a `-fbounds-safety` check, at an optimized frame and without a message.
+  - Hardening: rebuild with `_LIBCPP_HARDENING_MODE_DEBUG` to get the failed assertion printed. The mode is part
+    of libc++'s ABI tag, so files built in different modes link fine.
+  - Bounds: build the C file with `-fbounds-safety -O0` and a driver without the flag; lldb then stops with
+    "Bounds check failed: ..." at the line.
+- Fuzzer findings become regression images through the `uefitool-fuzzing` skill.
+
+## Timing
+
+`harness.py time --set corpus --backend qt` runs one backend twice; the second run counts, the first warms
+the file cache. Time on a quiet machine: a fuzzing campaign or a build running next to it makes the numbers
+meaningless. `check` runs backends side by side, so its times can't show a slowdown of 10 to 20%.
+
+- **Against the commit before:** `harness.py time-compare REF [--largest N] [--brute-force]` builds REF's
+  snapshot tool, runs it and the plain build's one after the other image by image, and lists the images whose
+  time or peak memory grew the most. A new per-offset check needs this per-image view: a total hides it.
+  Without REF it times the plain build alone and lists the slowest images.
+- **Worst cases:** `harness.py worst-case [REGEX]` times each worst case of `make_crafted.py` with its peak
+  memory, and gives the ratios for cases made at two sizes, which must stay near the size ratio. Time is not
+  the only cost: an item costs about 4 KB in the tree, and nested sections copy their bytes up to the nesting
+  limit, so data that makes an item every few bytes takes gigabytes in linear time.
+- **Where the time goes:** `sample PID 5` on the slowest image's run, started from a Python script, not a shell
+  `&`. Measure a guessed fix before keeping it: one that seemed cheaper made a detector slower.

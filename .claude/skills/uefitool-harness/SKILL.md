@@ -1,0 +1,102 @@
+---
+name: uefitool-harness
+description: Build, check and commit UEFITool parser changes with the local regression harness (snapshot baselines over the firmware corpus, tree invariant checks, Qt model tests, sanitizer runs, coverage, info text audits, a code lint for casts, unaligned reads and long lines, clang-format on changed lines). Use it for any change to common/ (FfsParser, NVRAM, ME, FIT, AMD parsers, TreeModel, Kaitai .ksy files), for reviewing snapshot differences, for re-recording baselines, for crafted test images, for splitting a working tree into commits, for checking what an intermediate commit or an older parser makes of an image, for timing a change and its worst cases, for brute-force detectors and GUI changes, and before every UEFITool commit, even when the user only says "fix this parser bug" or "commit it".
+---
+
+# UEFITool regression harness
+
+The harness compares the parser's output on a local corpus of real firmware images with recorded baselines. A
+change is ready when every difference it makes is one you meant, and every suite passes. `AGENTS.md` has the
+rules for the code; this page has the way a change goes, and the references have the rest.
+
+**Read a reference when its moment comes, not before:**
+
+| Before you... | Read |
+|---|---|
+| write parser code | `references/code.md` |
+| teach the parser a new format, probe or item type | `references/new-formats.md` |
+| try to find out what unknown data is | `references/unknown-data.md` |
+| review differences or ask the baselines something | `references/reviewing.md` |
+| touch the brute-force search | `references/brute-force.md` |
+| change the GUI | `references/gui.md` |
+| make an image for a rare branch or a worst case | `references/crafted-images.md` |
+| split, rewrite or land commits, or change a script of a skill | `references/commits.md` |
+| time a change, or read a lint, audit or crash report you don't know | `references/audits.md` |
+| set up the corpus or the builds | `references/setup.md` |
+| touch `pspParse*`, `parseAMDImage` or the AMD fuzz target | `references/amd-psp.md` |
+| touch `meparser.cpp`, or the BPDT and CPD parsers | `references/intel-me.md` |
+| touch `fitparser.cpp` | `references/intel-boot-guard.md` |
+| touch `nvramparser.cpp` | `references/nvram.md` |
+
+The formats in `common/formats/` have a document of their own next to the code: read that one instead.
+
+## Ground rules
+
+- **One tool:** every step is a command of `scripts/harness.py`, run with `python3 -I`. `--help` lists them all.
+- **No shell loops:** write anything longer than one command as a Python script. zsh doesn't split `$LIST` into
+  words, and a glob without a match ends the whole line.
+- **The corpus is private:** `~/UEFITool-corpus` (`UEFITOOL_CORPUS`) holds vendor binaries. Nothing of it is
+  uploaded, committed or named in the repository. Never print serial numbers, MAC addresses or product keys
+  found in it.
+- **Nobody else has your corpus.** Without one, the crafted images still work (`make_crafted.py`), and the
+  `firmware-samples` skill adds your own.
+- **Builds** are in `~/UEFITool-builds` (`UEFITOOL_BUILDS`). Each one knows which sources it was made from, and the
+  steps that judge its output refuse one of other sources. Build again instead of passing `--as-built`.
+- **Long steps:** a whole check takes minutes. Start it through the agent's background mode and wait for its
+  notice. Don't change sources while a build reads them.
+- **Specifications:** uefi.org and several vendors refuse scripts. Ask the user for the PDF or the passage
+  instead of guessing from memory.
+
+## The tree contract
+
+The tree contract is checked at the end of every parse (`common/parserinvariants.cpp`), which reports each
+violation as a message, so a violation changes the snapshot. `uefitool_treecheck` prints only the parse status
+and the violations, for triage, the fuzz targets and the fuzzer findings. The contract:
+- an item's base, offset and size match its bytes in the image;
+- children lie in their parent's body, in offset order, and tile it without gaps (R2);
+- no two items cover the same range (R4);
+- an item whose data goes on at another place of the image (`SPLIT_ITEM_RECORD`) is the one exception: its
+  children lie in the whole of its data, and the rest is also an item of its own at its place. Its data must
+  match both places (R9).
+
+Any violation is a parser bug, never a baseline to record. Fix the parser.
+
+## The way of a change
+
+1. **Build:** `harness.py build`. A warning fails it, as an error does.
+2. **Write the test first,** and see it fail for the reason you mean. Then change the code, and run `harness.py
+   unit` (seconds; `unit -- -tc='NAME*'` picks tests). Expected values come from a known answer, never from the
+   function being tested.
+3. **Try it on real images:** `check --names IMAGE...` or `check --holds 'REGEX'` (by a line of their baselines)
+   for the images the change is about, `check --quick` for a small set that shows everything the corpus does. A
+   fix found on the way starts this step again.
+4. **Check everything:** `harness.py build && harness.py check`. It lists the changed images and the new ones
+   without a baseline. It ends with 0 also when images changed, unless you give `--strict`: read its lines.
+5. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`.
+   - An image that lost a volume or file is a regression, unless you can say why the old tree was wrong.
+   - Prove the rest with rules: `--expect 'REGEX=>REPLACEMENT'` for rewritten text, `--added` and `--removed`
+     for lines, `itemdiff` for items that only moved to another path.
+   - Compare the number of changes with the number you expected. Fewer is a bug too.
+   - "Invalid" on an undamaged vendor image puts the parser under suspicion first, not the image.
+6. **Record what you meant:** `harness.py record --from-check`, which takes every set and backend the last check
+   changed images in.
+7. **Run the suites:** `harness.py ctest`.
+8. **Lint:** `harness.py format`, then `harness.py lint`, which must report nothing.
+9. **Commit,** only when the user asks: `harness.py commit MESSAGE`. It checks format and lint, builds and runs
+   the unit tests first, and commits nothing when one of them fails.
+
+For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one print,
+in UEFIFind's mode too, which no baseline holds. Nothing may differ.
+
+## What the user decides
+
+- **More than one way to fix it:** try one at a time, measure each alone against the same base with `check` and
+  `changes`, and bring the numbers.
+- **Support that only crafted images reach:** list it (`coverage --only-in crafted`), don't remove it.
+- **Names and texts of the tree:** show them in the GUI before you finish (`harness.py gui IMAGE`). A name that
+  reads well in a diff can still mislead in the tree.
+- **Pushing and pull requests:** only when the user asks.
+
+When an issue is said to be fixed, run its own commands and their obvious variants on its sample. Before writing
+code for a TODO, check it against the format and the corpus: it may ask for what is settled already. Replace a
+settled one by a comment with the reason.

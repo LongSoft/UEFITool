@@ -1,0 +1,197 @@
+"""Steps that join several harness commands and stop at the first failure: committing a finished change, checking a
+branch before it lands, and proving that tests notice a broken variant of new code. harness.py runs them.
+
+Each was a chain of shell commands before. A chain that goes on after a failed lint, or reads a result through a
+pipe that drops the exit code, let mistakes into commits.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+import commits
+
+MESSAGE_WIDTH = 72
+TEST_BUILDS = 'plain,qt,qt5,san'
+LANDING_BUILDS = 'plain,qt,san,qt5,gui-qt5,root,meson'
+
+
+class Stopped(Exception):
+    """A step failed, and the ones after it must not run"""
+
+
+def harness_step(harness, *args):
+    """Runs one harness command; returns its exit code and its output"""
+    r = subprocess.run([sys.executable, '-I', harness] + list(args), stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT)
+    return r.returncode, r.stdout.decode('utf-8', 'replace')
+
+
+def report(name, code, output, seconds, lines=1):
+    last = [l.strip() for l in output.strip().splitlines()[-lines:]]
+    print('%-34s %s %4.0f s  %s' % (name, 'ok    ' if not code else 'FAILED', seconds, ' / '.join(last)[:200]),
+          flush=True)
+
+
+def run_steps(steps, log=None, keep_going=False):
+    """Runs (name, function) steps, each returning an exit code and its output. Stops at the first failure, or
+    with keep_going runs them all; returns whether all passed"""
+    good = True
+    for name, step in steps:
+        started = time.time()
+        code, output = step()
+        report(name, code, output, time.time() - started)
+        if log:
+            log.write('##### %s -> %d\n%s\n' % (name, code, output))
+            log.flush()
+        if not code:
+            continue
+        good = False
+        print('\n'.join('    ' + l for l in output.strip().splitlines()[-30:]), flush=True)
+        if not keep_going:
+            return False
+    return good
+
+
+def message_faults(text):
+    """What keeps a commit message from being used: lines too wide, no title, or no empty line below it"""
+    lines = text.rstrip('\n').split('\n')
+    faults = ['line %d has %d characters' % (n, len(l)) for n, l in enumerate(lines, 1) if len(l) > MESSAGE_WIDTH]
+    if not lines[0].strip():
+        faults.append('no title')
+    if len(lines) > 1 and lines[1].strip():
+        faults.append('no empty line below the title')
+    return faults
+
+
+def changed_files(repo):
+    """Every path the working tree changes, adds or removes, both names of a renamed file included"""
+    out = commits.git(repo, 'status', '--porcelain', '-z', '--untracked-files=all').decode('utf-8', 'replace')
+    entries, paths = out.split('\0'), []
+    while entries:
+        entry = entries.pop(0)
+        if not entry:
+            continue
+        paths.append(entry[3:])
+        # With -z, the old name of a renamed file is an entry of its own behind the new one
+        if entry[0] in 'RC' or entry[1] in 'RC':
+            paths.append(entries.pop(0))
+    return paths
+
+
+def names(output):
+    return [n for n in output.decode('utf-8', 'surrogateescape').split('\0') if n]
+
+
+def stage(repo, chosen):
+    """Stages these paths whole, and stops if anything else is staged: it would go into the commit unseen"""
+    # The old name of a file moved with git mv is gone from the index as well, and git add refuses such a path
+    tracked = set(names(commits.git(repo, 'ls-files', '-z')))
+    commits.git(repo, 'add', '-A', '--', *[f for f in chosen
+                                           if f in tracked or os.path.lexists(os.path.join(repo, f))])
+    others = set(names(commits.git(repo, 'diff', '--cached', '--name-only', '--no-renames', '-z'))) - set(chosen)
+    if others:
+        raise Stopped('staged before, but not named for this commit: ' + ', '.join(sorted(others)))
+
+
+def commit(repo, harness, message, files, move=False):
+    """One finished change as one commit: format, lint, the builds and their unit tests come first"""
+    faults = message_faults(commits.read_text(message))
+    if faults:
+        raise Stopped('the message: ' + ', '.join(faults))
+    everything = changed_files(repo)
+    chosen = list(files) or everything
+    unknown = [f for f in chosen if f not in everything]
+    if unknown or not chosen:
+        raise Stopped('nothing changed in ' + (', '.join(unknown) or 'the working tree'))
+    print('%d files: %s' % (len(chosen), ', '.join(chosen)))
+    for f in everything:
+        if f not in chosen:
+            print('left out: ' + f)
+    lint = ['lint'] + (['--no-shape'] if move else [])
+    steps = [(' '.join(args), lambda args=args: harness_step(harness, *args)) for args in (
+        ['format', '--check'], lint, ['build', '--only', TEST_BUILDS + ',root'],
+        ['unit', '--as-built', '--only', TEST_BUILDS])]
+    if not run_steps(steps):
+        raise Stopped('a step failed, nothing was committed')
+    stage(repo, chosen)
+    problems = commits.whitespace_errors(repo)
+    if problems:
+        raise Stopped('whitespace errors in staged lines:\n' + problems)
+    r = subprocess.run(commits.commit_command(message), cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode:
+        raise Stopped('commit failed: ' + r.stdout.decode('utf-8', 'replace').strip())
+    print(commits.git(repo, 'log', '-1', '--format=%h %s').decode().strip())
+
+
+def landing_steps(harness, base, ref):
+    """The steps before a branch lands, in two lists: those that read or build the sources, and those that only
+    run what is built, so that the sources may change again meanwhile"""
+    def step(*args):
+        return ' '.join(args), lambda: harness_step(harness, *args)
+    reading = [step('format', '--check', '--base', base), step('lint', '--no-shape', '--base', base),
+               step('selftest'), step('build', '--only', LANDING_BUILDS), step('unit', '--only', 'wasm')]
+    running = [step('check', '--strict', '--as-built'), step('ctest', '--no-build', '--only', 'plain,qt'),
+               step('ctest', '--no-build', '--full', '--only', 'qt5,san'), step('cli'), step('audit')]
+    if ref:
+        running.append(step('compare', ref, '--as-built', '--modes', 'find'))
+    return reading, running
+
+
+def land(repo, harness, base, ref, log_path, wasm=True):
+    """Everything a branch has to pass before it lands. It moves no branch"""
+    print(commits.git(repo, 'log', '-1', '--format=%h %s').decode().strip())
+    if commits.git(repo, 'status', '--porcelain').strip():
+        raise Stopped('the working tree has changes, so the result would not be about the commit')
+    reading, running = landing_steps(harness, base, ref)
+    if not wasm:
+        reading = [s for s in reading if 'wasm' not in s[0]]
+    with open(log_path, 'w') as log:
+        if not run_steps(reading, log):
+            raise Stopped('not built, so nothing was checked; the log is ' + log_path)
+        print('BUILDS DONE: the sources may change again', flush=True)
+        if not run_steps(running, log, keep_going=True):
+            raise Stopped('not ready to land; the log is ' + log_path)
+    print('READY TO LAND')
+
+
+def parse_variants(texts):
+    """'OLD=>NEW' arguments as pairs; an empty NEW takes OLD out"""
+    pairs = []
+    for text in texts:
+        old, arrow, new = text.partition('=>')
+        if not arrow or not old:
+            raise Stopped('not written as OLD=>NEW: ' + text)
+        pairs.append((old, new))
+    return pairs
+
+
+def mutate(repo, build, path, variants, tests, jobs, run=subprocess.run):
+    """Breaks the code in one place at a time and runs the unit tests: a variant no test notices is missed.
+    The file gets its own content back whatever happens"""
+    target = os.path.join(repo, path)
+    original, missed = commits.read_text(target), []
+    for old, _ in variants:
+        if original.count(old) != 1:
+            raise Stopped('%d places in %s read: %s' % (original.count(old), path, old))
+    try:
+        for old, new in variants:
+            with open(target, 'w') as f:
+                f.write(original.replace(old, new))
+            built = run(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(jobs)],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            label = re.sub(r'\s+', ' ', '%s => %s' % (old, new))[:110]
+            if built.returncode:
+                print('doesn\'t build  ' + label)
+                missed.append(label)
+                continue
+            tested = run([os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + tests] if tests else []),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            print('%-14s %s' % ('noticed' if tested.returncode else 'MISSED', label), flush=True)
+            if not tested.returncode:
+                missed.append(label)
+    finally:
+        with open(target, 'w') as f:
+            f.write(original)
+    return missed
