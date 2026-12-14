@@ -114,6 +114,7 @@ private:
                             const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
                             const std::string & s, const UModelIndex & index, UString & info,
                             UByteArray & keyHashSha256, UByteArray & keyHashSha384, UByteArray & keyHashSm3);
+    void addComponentInfo(const UModelIndex & index, const UString & line);
     void addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index, UString & info);
 };
 #else  // U_ENABLE_FIT_PARSING_SUPPORT

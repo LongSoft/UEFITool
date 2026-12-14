@@ -1799,7 +1799,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
     }
 
-    // Paddings fix the items above them in place, which an area with nothing but NSDB stores and FITs doesn't need
+    // Paddings fix the items above them in place, which an area of nothing but NSDB stores, FITs and components a
+    // FIT can list doesn't need. Those the FIT does list are fixed once it is parsed
     const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
 
     // First item is not at the beginning of this raw area
@@ -1815,14 +1816,15 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 itemSize = prevItemSize;
     UINT32 itemAltSize = prevItemAltSize;
     std::vector<SPLIT_PARTITION_INFO> splitPartitions;
-    bool onlyMovableTables = true;
+    bool onlyMovableItems = true;
 
     while (!result) {
         UINT32 itemSignature = 0;
         (void)ByteReader(data).read(itemOffset, itemSignature);
         const bool nsdbStore = itemType == Types::DirectoryTable && itemSignature == NSDB_STORE_SIGNATURE;
         const bool fit = itemType == Types::DirectoryTable && itemSignature == (UINT32)INTEL_FIT_SIGNATURE;
-        onlyMovableTables = onlyMovableTables && (nsdbStore || fit);
+        onlyMovableItems = onlyMovableItems
+            && (nsdbStore || fit || itemType == Types::IntelAcm || itemType == Types::BootGuardManifest);
 
         // Padding between items, the size of the first item isn't checked yet and its end can wrap 32 bits
         if ((UINT64)itemOffset > (UINT64)prevItemOffset + prevItemSize) {
@@ -1949,6 +1951,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         + errorCodeToUString(result),
                     index);
             }
+        }
+        else if (itemType == Types::IntelAcm || itemType == Types::BootGuardManifest) {
+            const UByteArray component = data.mid(itemOffset, itemSize);
+            result = itemType == Types::IntelAcm
+                ? parseIntelAcm(component, headerSize + itemOffset, index)
+                : parseBootGuardManifest(component, headerSize + itemOffset, index);
+            if (result)
+                addPadding(model, headerSize + itemOffset, component, index);
         }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
@@ -2332,7 +2342,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         addPadding(model, headerSize + itemOffset, padding, index);
     }
 
-    if (onlyMovableTables)
+    if (onlyMovableItems)
         restoreAncestorStates(ancestorStates);
     parseSplitPartitions(splitPartitions);
     return U_SUCCESS;
@@ -3095,6 +3105,235 @@ USTATUS FfsParser::parseFitTable(const UByteArray & table, const UINT32 localOff
     return U_SUCCESS;
 }
 
+// The size of the ACM at the given offset, or 0 if there is none. Its header has no signature, so its type, vendor
+// and version have to be known, and its sizes have to fit into each other
+static UINT32 intelAcmSize(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    INTEL_ACM_HEADER header;
+    if (!reader.read(offset, header)
+        || header.ModuleType != INTEL_ACM_MODULE_TYPE
+        || header.ModuleVendor != INTEL_ACM_VENDOR
+        || (header.ModuleSubtype != INTEL_ACM_SUBTYPE_TXT
+            && header.ModuleSubtype != INTEL_ACM_SUBTYPE_STARTUP
+            && header.ModuleSubtype != INTEL_ACM_SUBTYPE_BOOT_GUARD)
+        || (header.HeaderVersion != INTEL_ACM_HEADER_VERSION_0_0
+            && header.HeaderVersion != INTEL_ACM_HEADER_VERSION_3_0
+            && header.HeaderVersion != INTEL_ACM_HEADER_VERSION_4_0
+            && header.HeaderVersion != INTEL_ACM_HEADER_VERSION_5_4)) {
+        return 0;
+    }
+    const UINT64 headerSize = (UINT64)header.HeaderSize * sizeof(UINT32);
+    const UINT64 moduleSize = (UINT64)header.ModuleSize * sizeof(UINT32);
+    if (header.KeySize == 0
+        || headerSize < sizeof(INTEL_ACM_HEADER) + 2 * (UINT64)header.KeySize * sizeof(UINT32)
+        || moduleSize < headerSize + (UINT64)header.ScratchSpaceSize * sizeof(UINT32)
+        || !reader.fits(offset, moduleSize)) {
+        return 0;
+    }
+    return (UINT32)moduleSize;
+}
+
+// Where the key signature at the given offset ends, or 0 if there is none. The key and the signature made with it
+// have to be of the same size
+static UINT64 bootGuardKeySignatureEnd(const ByteReader & reader, const UINT64 offset)
+{
+    INTEL_BOOT_GUARD_KEY_HEADER key;
+    INTEL_BOOT_GUARD_SIGNATURE_HEADER signature;
+    if (!reader.read(offset, key)
+        || key.Version != INTEL_BOOT_GUARD_KEY_VERSION
+        || key.KeyVersion != INTEL_BOOT_GUARD_KEY_VERSION
+        || (key.KeyAlgorithm != INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA
+            && key.KeyAlgorithm != INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC)
+        || key.KeySize == 0
+        || key.KeySize % 8 != 0) {
+        return 0;
+    }
+    const bool ecc = key.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC;
+    const UINT32 numberSize = key.KeySize / 8;
+    const UINT64 signatureOffset =
+        offset + sizeof(key) + (ecc ? 2 * numberSize : (UINT32)sizeof(UINT32) + numberSize);
+    if (!reader.read(signatureOffset, signature)
+        || signature.Version != INTEL_BOOT_GUARD_KEY_VERSION
+        || signature.KeySize != key.KeySize) {
+        return 0;
+    }
+    const UINT64 end = signatureOffset + sizeof(signature) + (ecc ? 2 * numberSize : numberSize);
+    return reader.fits(offset, end - offset) ? end : 0;
+}
+
+// The offset of the key signature in a version 1.0 Boot Policy, or 0 if its elements don't lead to one
+static UINT64 bootPolicyV1KeySignature(const ByteReader & reader, const UINT64 start)
+{
+    UINT64 offset = start + sizeof(INTEL_BOOT_POLICY_V1_HEADER);
+    for (UINT32 i = 0; i < INTEL_BOOT_POLICY_V1_MAX_ELEMENTS; i++) {
+        UINT64 signature = 0;
+        if (!reader.read(offset, signature))
+            return 0;
+        if (signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE)
+            return offset + INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE - start;
+        if (signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE) {
+            UINT8 segments = 0;
+            if (!reader.read(offset + INTEL_BOOT_POLICY_V1_SEGMENT_COUNT, segments))
+                return 0;
+            offset += INTEL_BOOT_POLICY_V1_SEGMENT_COUNT
+                + sizeof(segments)
+                + (UINT64)segments * INTEL_BOOT_POLICY_V1_SEGMENT_SIZE;
+        }
+        else if (signature == INTEL_BOOT_POLICY_PMDA_SIGNATURE) {
+            UINT32 version = 0, entries = 0;
+            if (!reader.read(offset + INTEL_BOOT_POLICY_V1_PMDA_VERSION, version)
+                || !reader.read(offset + INTEL_BOOT_POLICY_V1_PMDA_COUNT, entries)) {
+                return 0;
+            }
+            offset += INTEL_BOOT_POLICY_V1_PMDA_ENTRIES
+                + (UINT64)entries
+                    * (version == 1 ? INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_1
+                                    : INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_2);
+        }
+        else {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+// The size of the Boot Guard manifest at the given offset, or 0 if there is none. Code that looks for manifests
+// holds their signatures too, so a manifest has to end with a key signature
+static UINT32 bootGuardManifestSize(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    INTEL_BOOT_GUARD_MANIFEST_HEADER header;
+    if (!reader.read(offset, header))
+        return 0;
+    const bool keyManifest = header.Signature == INTEL_KEY_MANIFEST_SIGNATURE;
+    if (!keyManifest && header.Signature != INTEL_BOOT_POLICY_SIGNATURE)
+        return 0;
+
+    UINT64 keySignature = 0;
+    if (header.Version >= INTEL_BOOT_GUARD_MANIFEST_VERSION_2) {
+        const UINT32 fixedSize = keyManifest ? (UINT32)sizeof(INTEL_KEY_MANIFEST_V2_HEADER)
+                                             : (UINT32)sizeof(INTEL_BOOT_POLICY_V2_HEADER);
+        if (header.TotalSize != (keyManifest ? 0 : fixedSize) || header.KeySignatureOffset < fixedSize)
+            return 0;
+        keySignature = header.KeySignatureOffset;
+    }
+    else if (keyManifest) {
+        INTEL_KEY_MANIFEST_V1_HEADER headerV1;
+        if (!reader.read(offset, headerV1))
+            return 0;
+        keySignature = sizeof(headerV1) + headerV1.HashSize;
+    }
+    else {
+        keySignature = bootPolicyV1KeySignature(reader, offset);
+    }
+    const UINT64 end = keySignature == 0 ? 0 : bootGuardKeySignatureEnd(reader, offset + keySignature);
+    return end == 0 ? 0 : (UINT32)(end - offset);
+}
+
+// Whether a manifest is the body of a raw file outside a volume. To the normal parse such files are data, and what
+// one holds stays with it: the brute-force search, which finds the files, would miss one cut into pieces
+static bool isBodyOfStrayFile(const UByteArray & data, const UINT32 offset, const UINT32 size)
+{
+    const ByteReader reader(data);
+    EFI_FFS_FILE_HEADER header;
+    if (offset < sizeof(header)
+        || !reader.read(offset - sizeof(header), header)
+        || header.Type != EFI_FV_FILETYPE_RAW) {
+        return false;
+    }
+    const UINT32 fileSize = uint24ToUint32(header.Size);
+    if (fileSize < sizeof(header) + (UINT64)size || !reader.fits(offset - sizeof(header), fileSize))
+        return false;
+    // The checksum leaves out the one of the body and the state
+    header.IntegrityCheck.Checksum.File = 0;
+    header.State = 0;
+    return calculateSum8(reinterpret_cast<const UINT8*>(&header), sizeof(header)) == 0;
+}
+
+// The items of the components show their main fields only, the Security tab tells the rest of those the FIT lists
+USTATUS FfsParser::parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent)
+{
+    INTEL_ACM_HEADER header;
+    if (!ByteReader(acm).read(0, header))
+        return U_INVALID_ACM;
+
+    const UINT8 subtype = header.ModuleSubtype == INTEL_ACM_SUBTYPE_TXT ? Subtypes::TxtAcm
+        : header.ModuleSubtype == INTEL_ACM_SUBTYPE_STARTUP             ? Subtypes::StartupAcm
+                                                                        : Subtypes::BootGuardAcm;
+    const UString info =
+        usprintf("Header version: %08Xh\nChipset ID: %04Xh\nFlags: %04Xh\nDate: %02X.%02X.%04X\n"
+                 "ACM SVN: %04Xh\nSE SVN: %04Xh\nEntry point: %08Xh",
+                 header.HeaderVersion, header.ChipsetId, header.Flags, header.DateDay, header.DateMonth,
+                 header.DateYear, header.AcmSvn, header.SeSvn, header.EntryPoint);
+    const UINT32 headerSize = header.HeaderSize * (UINT32)sizeof(UINT32);
+    model->addItem(localOffset, Types::IntelAcm, subtype, itemSubtypeToUString(Types::IntelAcm, subtype) + " ACM",
+                   UString(), info, acm.left(headerSize), acm.mid(headerSize), UByteArray(),
+                   fixedStateInRawArea(model, parent), parent);
+    return U_SUCCESS;
+}
+
+static UString keyManifestInfo(const UINT8 version, const UINT8 kmVersion, const UINT8 kmSvn, const UINT8 kmId)
+{
+    return usprintf("Version: %02Xh\nKM version: %02Xh\nKM SVN: %02Xh\nKM ID: %02Xh", version, kmVersion, kmSvn,
+                    kmId);
+}
+
+static UString bootPolicyInfo(const UINT8 version, const UINT8 revision, const UINT8 bpSvn, const UINT8 acmSvn,
+                              const UINT16 nemDataSize)
+{
+    return usprintf("Version: %02Xh\nBPM revision: %02Xh\nBP SVN: %02Xh\nACM SVN: %02Xh\nNEM data size: %04Xh",
+                    version, revision, bpSvn, acmSvn, nemDataSize);
+}
+
+USTATUS FfsParser::parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
+                                          const UModelIndex & parent)
+{
+    const ByteReader reader(manifest);
+    INTEL_BOOT_GUARD_MANIFEST_HEADER header;
+    INTEL_KEY_MANIFEST_V1_HEADER keyManifestV1;
+    INTEL_KEY_MANIFEST_V2_HEADER keyManifestV2;
+    INTEL_BOOT_POLICY_V1_HEADER bootPolicyV1;
+    INTEL_BOOT_POLICY_V2_HEADER bootPolicyV2;
+    // The smallest manifest is larger than each of these
+    if (!reader.read(0, header)
+        || !reader.read(0, keyManifestV1)
+        || !reader.read(0, keyManifestV2)
+        || !reader.read(0, bootPolicyV1)
+        || !reader.read(0, bootPolicyV2)) {
+        return U_INVALID_PARAMETER;
+    }
+
+    const bool keyManifest = header.Signature == INTEL_KEY_MANIFEST_SIGNATURE;
+    const bool version2 = header.Version >= INTEL_BOOT_GUARD_MANIFEST_VERSION_2;
+    UString info;
+    UINT32 headerSize = 0;
+    if (keyManifest && version2) {
+        headerSize = sizeof(keyManifestV2);
+        info = keyManifestInfo(header.Version, keyManifestV2.KmVersion, keyManifestV2.KmSvn, keyManifestV2.KmId);
+    }
+    else if (keyManifest) {
+        headerSize = sizeof(keyManifestV1);
+        info = keyManifestInfo(header.Version, keyManifestV1.KmVersion, keyManifestV1.KmSvn, keyManifestV1.KmId);
+    }
+    else if (version2) {
+        headerSize = sizeof(bootPolicyV2);
+        info = bootPolicyInfo(header.Version, bootPolicyV2.BpmRevision, bootPolicyV2.BpSvn, bootPolicyV2.AcmSvn,
+                              bootPolicyV2.NemDataSize);
+    }
+    else {
+        headerSize = sizeof(bootPolicyV1);
+        info = bootPolicyInfo(header.Version, bootPolicyV1.BpmRevision, bootPolicyV1.BpSvn, bootPolicyV1.AcmSvn,
+                              bootPolicyV1.NemDataSize);
+    }
+    model->addItem(localOffset, Types::BootGuardManifest,
+                   keyManifest ? Subtypes::KeyManifest : Subtypes::BootPolicy,
+                   UString(keyManifest ? "Boot Guard key manifest" : "Boot Guard boot policy"), UString(), info,
+                   manifest.left(headerSize), manifest.mid(headerSize), UByteArray(),
+                   fixedStateInRawArea(model, parent), parent);
+    return U_SUCCESS;
+}
+
 USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArray & data,
                                        const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset,
                                        UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize)
@@ -3241,6 +3480,30 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::DirectoryTable;
             nextItemSize = fitSize;
             nextItemAlternativeSize = fitSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == (UINT32)INTEL_KEY_MANIFEST_SIGNATURE
+                 || signature == (UINT32)INTEL_BOOT_POLICY_SIGNATURE) {
+            const UINT32 manifestSize = bootGuardManifestSize(data, offset);
+            if (manifestSize == 0 || isBodyOfStrayFile(data, offset, manifestSize))
+                continue;
+
+            nextItemType = Types::BootGuardManifest;
+            nextItemSize = manifestSize;
+            nextItemAlternativeSize = manifestSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if ((signature & 0xFFFF) == INTEL_ACM_MODULE_TYPE
+                 && (signature >> 16) <= INTEL_ACM_SUBTYPE_BOOT_GUARD) {
+            const UINT32 acmSize = intelAcmSize(data, offset);
+            if (acmSize == 0)
+                continue;
+
+            nextItemType = Types::IntelAcm;
+            nextItemSize = acmSize;
+            nextItemAlternativeSize = acmSize;
             nextItemOffset = offset;
             break;
         }
@@ -4084,14 +4347,15 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
     // https://github.com/tianocore/edk2/blob/stable/202011/BaseTools/Source/C/GenFv/GenFvInternalLib.c#L106
     if (padding.left(RECOVERY_STARTUP_AP_DATA_X86_SIZE) == RECOVERY_STARTUP_AP_DATA_X86_128K) {
         // Add tree item
-        (void)model->addItem(headerSize + nonEmptyByteOffset, Types::StartupApDataEntry,
-                             Subtypes::x86128kStartupApDataEntry, UString("Startup AP data"), UString(), UString(),
-                             UByteArray(), padding, UByteArray(), Fixed, index);
+        const UModelIndex dataIndex = model->addItem(
+            headerSize + nonEmptyByteOffset, Types::StartupApDataEntry, Subtypes::x86128kStartupApDataEntry,
+            UString("Startup AP data"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
 
         // Rename the file
         model->setName(index, UString("Startup AP data padding file"));
 
-        // Do not parse contents
+        // The FIT and the components it lists can follow the code
+        (void)parseRawArea(dataIndex);
         return U_SUCCESS;
     }
     else { // Not a data array

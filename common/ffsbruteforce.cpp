@@ -143,6 +143,7 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
         case Types::MePartition:
         case Types::BpdtPartition:
         case Types::PspFile:
+        case Types::IntelAcm:
         case Types::ExecutableImage: return true;
         case Types::Padding:         return subtype == Subtypes::DataPadding;
         case Types::Region:          return subtype != Subtypes::DescriptorRegion;

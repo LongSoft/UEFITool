@@ -117,6 +117,132 @@ typedef struct INTEL_FIT_ENTRY_ {
 // The offset of the module's size, in dwords, in its header
 #define INTEL_ACM_MODULE_SIZE_OFFSET 0x18
 
+#define INTEL_ACM_MODULE_TYPE        0x0002
+#define INTEL_ACM_SUBTYPE_TXT        0x0000
+#define INTEL_ACM_SUBTYPE_STARTUP    0x0001
+#define INTEL_ACM_SUBTYPE_BOOT_GUARD 0x0003
+#define INTEL_ACM_VENDOR             0x8086
+#define INTEL_ACM_HEADER_VERSION_0_0 0x00000000
+#define INTEL_ACM_HEADER_VERSION_3_0 0x00030000
+#define INTEL_ACM_HEADER_VERSION_4_0 0x00040000
+#define INTEL_ACM_HEADER_VERSION_5_4 0x00050004
+
+// The start of an ACM header, the RSA key and signature follow it, each of KeySize. All sizes count dwords
+typedef struct INTEL_ACM_HEADER_ {
+    UINT16 ModuleType;
+    UINT16 ModuleSubtype;
+    UINT32 HeaderSize;
+    UINT32 HeaderVersion;
+    UINT16 ChipsetId;
+    UINT16 Flags;
+    UINT32 ModuleVendor;
+    UINT8 DateDay;   // BCD
+    UINT8 DateMonth; // BCD
+    UINT16 DateYear; // BCD
+    UINT32 ModuleSize;
+    UINT16 AcmSvn;
+    UINT16 SeSvn;
+    UINT32 CodeControlFlags;
+    UINT32 ErrorEntryPoint;
+    UINT32 GdtMax;
+    UINT32 GdtBase;
+    UINT32 SegmentSel;
+    UINT32 EntryPoint;
+    UINT8 Reserved[64];
+    UINT32 KeySize;
+    UINT32 ScratchSpaceSize;
+} INTEL_ACM_HEADER;
+
+//
+// Boot Guard Key Manifest (0x0B) and Boot Policy (0x0C)
+//
+// Each is a header, its data and a key signature. Version 1.0 says nowhere where the key signature is
+#define INTEL_KEY_MANIFEST_SIGNATURE        0x5F5F4D59454B5F5FULL // "__KEYM__"
+#define INTEL_BOOT_POLICY_SIGNATURE         0x5F5F504243415F5FULL // "__ACBP__"
+#define INTEL_BOOT_POLICY_IBBS_SIGNATURE    0x5F5F534242495F5FULL // "__IBBS__"
+#define INTEL_BOOT_POLICY_PMDA_SIGNATURE    0x5F5F41444D505F5FULL // "__PMDA__"
+#define INTEL_BOOT_POLICY_PMSG_SIGNATURE    0x5F5F47534D505F5FULL // "__PMSG__"
+#define INTEL_BOOT_GUARD_MANIFEST_VERSION_2 0x20
+#define INTEL_BOOT_GUARD_KEY_VERSION        0x10
+#define INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA  0x0001
+#define INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC  0x0023
+
+typedef struct INTEL_BOOT_GUARD_MANIFEST_HEADER_ {
+    UINT64 Signature;
+    UINT8 Version;
+    UINT8 HeaderSpecific;
+    UINT16 TotalSize;          // 0 in a Key Manifest, the size of the header in a Boot Policy
+    UINT16 KeySignatureOffset; // From the start of the manifest
+} INTEL_BOOT_GUARD_MANIFEST_HEADER;
+
+typedef struct INTEL_KEY_MANIFEST_V1_HEADER_ {
+    UINT64 Signature;
+    UINT8 Version;
+    UINT8 KmVersion;
+    UINT8 KmSvn;
+    UINT8 KmId;
+    UINT16 HashAlgorithm;
+    UINT16 HashSize;
+} INTEL_KEY_MANIFEST_V1_HEADER;
+
+typedef struct INTEL_KEY_MANIFEST_V2_HEADER_ {
+    INTEL_BOOT_GUARD_MANIFEST_HEADER Header;
+    UINT8 Reserved[3];
+    UINT8 KmVersion;
+    UINT8 KmSvn;
+    UINT8 KmId;
+    UINT16 FpfHashAlgorithm;
+    UINT16 HashCount;
+} INTEL_KEY_MANIFEST_V2_HEADER;
+
+typedef struct INTEL_BOOT_POLICY_V1_HEADER_ {
+    UINT64 Signature;
+    UINT8 Version;
+    UINT8 Reserved0;
+    UINT8 BpmRevision;
+    UINT8 BpSvn;
+    UINT8 AcmSvn;
+    UINT8 Reserved1;
+    UINT16 NemDataSize;
+} INTEL_BOOT_POLICY_V1_HEADER;
+
+typedef struct INTEL_BOOT_POLICY_V2_HEADER_ {
+    INTEL_BOOT_GUARD_MANIFEST_HEADER Header;
+    UINT8 BpmRevision;
+    UINT8 BpSvn;
+    UINT8 AcmSvn;
+    UINT8 Reserved;
+    UINT16 NemDataSize;
+} INTEL_BOOT_POLICY_V2_HEADER;
+
+// The elements of a Boot Policy of version 1.0 start with a signature and a version. An IBBS element ends with its
+// number of segments and a segment of 12 bytes each, and a PMDA element holds a count of entries
+#define INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE 9
+#define INTEL_BOOT_POLICY_V1_MAX_ELEMENTS        8
+#define INTEL_BOOT_POLICY_V1_SEGMENT_COUNT       132
+#define INTEL_BOOT_POLICY_V1_SEGMENT_SIZE        12
+#define INTEL_BOOT_POLICY_V1_PMDA_VERSION        11
+#define INTEL_BOOT_POLICY_V1_PMDA_COUNT          15
+#define INTEL_BOOT_POLICY_V1_PMDA_ENTRIES        19
+#define INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_1   40
+#define INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_2   44
+
+// A key signature is this, the key, the header of the signature and the signature. An RSA key is an exponent of 4
+// bytes and a modulus of KeySize bits. An ECC key is two numbers of KeySize bits, and so is its signature
+typedef struct INTEL_BOOT_GUARD_KEY_HEADER_ {
+    UINT8 Version;
+    UINT16 KeyAlgorithm;
+    UINT8 KeyVersion;
+    UINT16 KeySize;
+} INTEL_BOOT_GUARD_KEY_HEADER;
+
+typedef struct INTEL_BOOT_GUARD_SIGNATURE_HEADER_ {
+    UINT16 Scheme;
+    UINT8 Version;
+    UINT16 KeySize;
+    UINT16 HashAlgorithm;
+} INTEL_BOOT_GUARD_SIGNATURE_HEADER;
+
 //
 // Platform Boot Policy (0x04)
 //

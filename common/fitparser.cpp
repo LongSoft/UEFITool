@@ -849,6 +849,13 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
     return true;
 }
 
+// What the checks found is shown on the component's own item as well, next to the few fields that item shows
+void FitParser::addComponentInfo(const UModelIndex & index, const UString & line)
+{
+    if (model->type(index) == Types::IntelAcm || model->type(index) == Types::BootGuardManifest)
+        model->addInfoLine(index, line);
+}
+
 // The chipset, processor and TPM lists of an ACM information table. Their offsets and counts come from the image,
 // so a list that doesn't fit ends the text and sets failed
 static UString acmInfoLists(intel_acm_t::info_table_t* table, bool & failed)
@@ -1054,27 +1061,28 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 cov
                                     (UINT32)signedData.size());
     }
     UINT8 verdict = CoverageVerdicts::NotChecked;
+    UString line = label + UString(" signature check: ");
     if (check == RSA_SIGNATURE_VALID) {
         verdict = CoverageVerdicts::Valid;
-        info += label + UString(" signature check: valid");
+        line += UString("valid");
         if (usedExponent != exponent)
-            info += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
-        info += "\n";
+            line += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
     }
     else if (check == RSA_SIGNATURE_INVALID) {
         verdict = CoverageVerdicts::Invalid;
-        info += label + UString(" signature check: invalid\n");
+        line += UString("invalid");
         msg(usprintf("%s: Boot Guard ", __FUNCTION__)
                 + manifest
                 + UString(" signature is invalid, opened image may refuse to boot"),
             index);
     }
     else {
-        info += label
-            + usprintf(" signature check: not supported for signature scheme %04Xh with ", scheme)
+        line += usprintf("not supported for signature scheme %04Xh with ", scheme)
             + hashTypeToUString(hashAlgorithm)
-            + usprintf(" and a %u-bit key\n", (UINT32)modulus.size() * 8);
+            + usprintf(" and a %u-bit key", (UINT32)modulus.size() * 8);
     }
+    info += line + "\n";
+    addComponentInfo(index, line);
     ffsParser->addCoverage(index, coverageCheck, hashAlgorithm, verdict, ++ffsParser->coverageGroups,
                            model->base(index) + localOffset, (UINT32)signedData.size());
 }
@@ -1355,7 +1363,9 @@ void FitParser::addPublicKey(const UString & kind, const UByteArray & pem, const
 
     const UString leakedKey = leakedKeyLookup(pem);
     if (!leakedKey.isEmpty()) {
-        info += componentLabel(kind) + UString(" public key is leaked: ") + leakedKey + "\n";
+        const UString line = componentLabel(kind) + UString(" public key is leaked: ") + leakedKey;
+        info += line + "\n";
+        addComponentInfo(index, line);
         msg(usprintf("%s: opened image uses a leaked Boot Guard ", __FUNCTION__)
                 + kind
                 + UString(" key (")

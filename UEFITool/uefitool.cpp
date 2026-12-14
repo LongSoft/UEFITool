@@ -505,6 +505,8 @@ void UEFITool::populateUi(const QModelIndex & current)
                                      || type == Types::CpdExtension
                                      || type == Types::CpdExtensionEntry
                                      || type == Types::StartupApDataEntry
+                                     || type == Types::IntelAcm
+                                     || type == Types::BootGuardManifest
                                      || type == Types::AmdMicrocode
                                      || type == Types::AcpiTable
                                      || type == Types::FlashDescriptor

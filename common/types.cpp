@@ -99,6 +99,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::FlashDescriptor:           return UString("Descriptor");
         case Types::ExecutableImage:           return UString("Executable image");
         case Types::MePartition:               return UString("ME partition");
+        case Types::IntelAcm:                  return UString("Intel ACM");
+        case Types::BootGuardManifest:         return UString("Boot Guard manifest");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -242,6 +244,20 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Key");
             else if (subtype == Subtypes::CodeCpdPartition)
                 return UString("Code");
+            break;
+        case Types::IntelAcm:
+            if (subtype == Subtypes::TxtAcm)
+                return UString("TXT");
+            else if (subtype == Subtypes::StartupAcm)
+                return UString("Startup");
+            else if (subtype == Subtypes::BootGuardAcm)
+                return UString("Boot Guard");
+            break;
+        case Types::BootGuardManifest:
+            if (subtype == Subtypes::KeyManifest)
+                return UString("Key manifest");
+            else if (subtype == Subtypes::BootPolicy)
+                return UString("Boot policy");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

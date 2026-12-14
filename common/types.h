@@ -88,6 +88,8 @@ enum ItemTypes {
     ExecutableImage,
     // A code partition no partition table describes: one of an ME 6 or 7 update image, or a file holding one
     MePartition,
+    IntelAcm,
+    BootGuardManifest,
 };
 }
 
@@ -260,6 +262,17 @@ enum CpdPartitionSubtypes {
     MetadataCpdPartition,
     KeyCpdPartition,
     CodeCpdPartition,
+};
+
+enum IntelAcmSubtypes {
+    TxtAcm = 50,
+    StartupAcm,
+    BootGuardAcm,
+};
+
+enum BootGuardManifestSubtypes {
+    KeyManifest = 60,
+    BootPolicy,
 };
 
 enum StartupApDataEntrySubtypes {

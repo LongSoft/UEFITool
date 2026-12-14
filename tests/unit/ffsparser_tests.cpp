@@ -1254,6 +1254,7 @@ static std::string keyManifestV1(const char* signatureHex)
     put(manifest, 14, SHA256_HASH_SIZE, 2);
     std::string key(10, '\0');
     key[0] = 0x10;
+    put(key, 1, INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA, 2);
     key[3] = 0x10;
     put(key, 4, modulus.size() * 8, 2);
     put(key, 6, 0x10001, 4);
@@ -1263,6 +1264,24 @@ static std::string keyManifestV1(const char* signatureHex)
     put(signature, 3, modulus.size() * 8, 2);
     put(signature, 5, TCG_HASH_ALGORITHM_ID_SHA256, 2);
     return manifest + key + std::string(modulus.rbegin(), modulus.rend()) + signature + bytesOfHex(signatureHex);
+}
+
+// A Boot Guard v2 Key Manifest with one hash and a 2048-bit key signature that doesn't verify
+static std::string keyManifestV2()
+{
+    std::string manifest =
+        std::string("__KEYM__") + std::string(16 + 12, '\0') + std::string(SHA256_HASH_SIZE, '\x5A');
+    manifest[8] = 0x21;
+    put(manifest, 12, manifest.size(), 2);
+    manifest[17] = 1;
+    manifest[18] = 3;
+    manifest[19] = 1;
+    put(manifest, 20, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, 22, 1, 2);
+    put(manifest, 24, 1, 8);
+    put(manifest, 32, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, 34, SHA256_HASH_SIZE, 2);
+    return manifest + keySignatureV2();
 }
 
 TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its key states 10001h")
@@ -1289,7 +1308,13 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         CHECK(str(parser.getSecurityInfo()).find(std::string("Key manifest signature check: ") + cases[i].check)
               != std::string::npos);
         CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.findByBase(0x88));
+        const UModelIndex manifest = parser.getFitTable()[1].second;
+        CHECK(model.type(manifest) == Types::BootGuardManifest);
+        CHECK(model.fixed(manifest));
+        CHECK((str(model.info(manifest)) + "\n")
+                  .find(std::string("\nKey manifest signature check: ") + cases[i].check)
+              != std::string::npos);
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, manifest);
         REQUIRE(coverage.size() == 1);
         CHECK(coverage[0].verdict == (cases[i].message ? CoverageVerdicts::Invalid : CoverageVerdicts::Valid));
     }
@@ -1477,11 +1502,10 @@ static UByteArray sm3PolicyImage(const std::string & sm3Digest)
     return bootPolicyImage(std::vector<std::string>(1, policy), std::vector<size_t>(1, 0));
 }
 
-// The verdicts of the IBB coverage records of the Boot Policy file
+// The verdicts of the IBB coverage records of the Boot Policy
 static std::vector<UINT8> ibbVerdicts(const TreeModel & model)
 {
-    const std::vector<COVERAGE_RECORD> coverage =
-        coverageOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
+    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, firstItem(model, Types::BootGuardManifest));
     std::vector<UINT8> verdicts;
     for (size_t i = 0; i < coverage.size(); i++) {
         if (coverage[i].check == CoverageChecks::BootGuardIbb)
@@ -1576,7 +1600,7 @@ TEST_CASE("An OEM FIT entry is named after the PMDA region at its address and si
     CHECK(table[2].first[4] == UString("PMDA region _DXE"));
     CHECK(table[2].first[5] == UString("Type: 4Eh, Local offset: 00000018h"));
     CHECK(table[3].first[4] == UString("Platform Manufacturer 4Fh"));
-    CHECK(table[3].first[5] == UString("Local offset: 00000018h"));
+    CHECK(table[3].first[5] == UString("Local offset: 00000000h"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -1740,6 +1764,26 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     REQUIRE(model.rowCount(otherFile) == 2);
     CHECK(model.subtype(model.index(0, 0, otherFile)) == Subtypes::FitTable);
     CHECK_FALSE(model.fixed(otherFile));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Startup AP data can hold Boot Guard manifests after the code")
+{
+    const std::string manifest = keyManifestV2();
+    const std::string code =
+        std::string(RECOVERY_STARTUP_AP_DATA_X86_128K.constData(), RECOVERY_STARTUP_AP_DATA_X86_SIZE);
+    const std::vector<std::string> files(
+        1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(0x20, '\xFF') + code + manifest));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex data = firstItem(model, Types::StartupApDataEntry);
+    REQUIRE(data.isValid());
+    CHECK(model.name(data.parent()) == UString("Startup AP data padding file"));
+    REQUIRE(model.rowCount(data) == 2);
+    CHECK(model.type(model.index(0, 0, data)) == Types::Padding);
+    CHECK(model.type(model.index(1, 0, data)) == Types::BootGuardManifest);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -1940,6 +1984,107 @@ static UByteArray startupAcmImage(const std::string & acm)
         1, std::make_pair(topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
     files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
     return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
+}
+
+// A raw file that holds 8 bytes of other data, the component, and 8 bytes more, in a volume without a FIT
+static UByteArray componentImage(const std::string & component)
+{
+    const std::string data(8, '\x3C');
+    return toBytes(
+        topVolume(std::vector<std::string>(1, ffsFile(0x47, EFI_FV_FILETYPE_RAW, data + component + data))));
+}
+
+TEST_CASE("Boot Guard manifests and ACMs in a raw area are items, whether or not a FIT lists them")
+{
+    const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;
+    const struct {
+        std::string component;
+        UINT8 type;
+        UINT8 subtype;
+        UINT32 headerSize;
+        const char* name;
+        const char* info;
+    } cases[] = {
+        { keyManifestV1(keyManifestSignature65537), Types::BootGuardManifest, Subtypes::KeyManifest, 0x10,
+          "Boot Guard key manifest", "\nVersion: 10h\nKM version: 01h\nKM SVN: 00h\nKM ID: 01h\n" },
+        { keyManifestV2(), Types::BootGuardManifest, Subtypes::KeyManifest, 0x18, "Boot Guard key manifest",
+          "\nVersion: 21h\nKM version: 01h\nKM SVN: 03h\nKM ID: 01h\n" },
+        { bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A')), Types::BootGuardManifest,
+          Subtypes::BootPolicy, 0x14, "Boot Guard boot policy",
+          "\nVersion: 23h\nBPM revision: 00h\nBP SVN: 00h\nACM SVN: 00h\nNEM data size: 0000h\n" },
+        { acmV3(moduleDwords, 4 * moduleDwords), Types::IntelAcm, Subtypes::StartupAcm, 4 * ACM_V3_HEADER_DWORDS,
+          "Startup ACM", "\nHeader version: 00030000h\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = componentImage(cases[i].component);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, cases[i].type) == 1);
+        const UModelIndex item = firstItem(model, cases[i].type);
+        CHECK(model.subtype(item) == cases[i].subtype);
+        CHECK(model.base(item) == 0x68);
+        CHECK(model.headerSize(item) == cases[i].headerSize);
+        CHECK(model.fullSize(item) == cases[i].component.size());
+        CHECK(str(model.name(item)) == cases[i].name);
+        // Keys, signatures and lists are for the Security tab
+        CHECK((str(model.info(item)) + "\n").find(cases[i].info) != std::string::npos);
+        CHECK(str(model.info(item)).find("public key") == std::string::npos);
+        CHECK_FALSE(model.fixed(item));
+        CHECK_FALSE(model.fixed(item.parent()));
+        // Nothing vouches for a component no FIT lists, so it is no part of what the Security tab tells
+        CHECK(parser.getSecurityInfo().isEmpty());
+        CHECK(parser.getPublicKeys().empty());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The signature of a Boot Guard manifest or the start of an ACM alone makes no item")
+{
+    std::vector<std::string> near;
+    // A key version, a signature size other than the key's, a key algorithm that isn't known
+    const size_t keys[] = { 0x30, keyManifestV2().size() - keySignatureV2().size() };
+    const std::string manifests[] = { keyManifestV1(keyManifestSignature65537), keyManifestV2() };
+    for (size_t i = 0; i < 2; i++) {
+        std::string changed = manifests[i];
+        changed[keys[i] + 3] = 0x20;
+        near.push_back(changed);
+        changed = manifests[i];
+        put(changed, keys[i] + 10 + 256 + 3, 3072, 2);
+        near.push_back(changed);
+        changed = manifests[i];
+        put(changed, keys[i] + 1, 2, 2);
+        near.push_back(changed);
+        near.push_back(manifests[i].substr(0, manifests[i].size() - 0x20));
+    }
+    std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
+    put(policy, 10, 0x15, 2);
+    near.push_back(policy);
+    near.push_back(std::string("__ACBP__") + std::string(0x40, '\x10'));
+    // An unknown header version, another vendor, a header too small for its key, and a module past the area
+    const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;
+    const std::string acm = acmV3(moduleDwords, 4 * moduleDwords);
+    const struct {
+        size_t offset;
+        UINT32 value;
+    } fields[] = { { 8, 0x20000 }, { 0x10, 0x8087 }, { 4, 0x20 }, { INTEL_ACM_MODULE_SIZE_OFFSET, 0x40000000 } };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        near.push_back(acm);
+        put(near.back(), fields[i].offset, fields[i].value, 4);
+    }
+    for (size_t i = 0; i < near.size(); i++) {
+        CAPTURE(i);
+        const UByteArray image = componentImage(near[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::BootGuardManifest) == 0);
+        CHECK(countItems(model, Types::IntelAcm) == 0);
+        CHECK_FALSE(hasMessage(parser, "Manifest"));
+        CHECK_FALSE(hasMessage(parser, "Policy"));
+        CHECK_FALSE(hasMessage(parser, "ACM"));
+    }
 }
 
 TEST_CASE("The FIT table shows a startup ACM's size in bytes")
@@ -6325,6 +6470,56 @@ TEST_CASE("The brute-force search finds a volume inside an unknown section, and 
     CHECK(work[0].second == 100 * inner.size() / (16 + inner.size()));
     for (size_t i = 0; i < work.size(); i++)
         CHECK(work[i].second < 6400);
+}
+
+TEST_CASE("The brute-force search looks inside an ACM, whose code can hold an image")
+{
+    const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x1000;
+    std::string acm = acmV3(moduleDwords, 4 * moduleDwords);
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    acm.replace(0x800, inner.size(), inner);
+    const UByteArray image = componentImage(acm);
+    for (int bruteForce = 0; bruteForce < 2; bruteForce++) {
+        CAPTURE(bruteForce);
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(bruteForce != 0);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::IntelAcm) == 1);
+        CHECK(countItems(model, Types::Volume) == 1 + bruteForce);
+        CHECK((model.rowCount(firstItem(model, Types::IntelAcm)) > 0) == (bruteForce != 0));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A Boot Guard manifest stays with its file outside a volume, which the brute-force search finds")
+{
+    const std::string manifest = keyManifestV2();
+    const std::string file = ffsFile(0x22, EFI_FV_FILETYPE_RAW, manifest);
+    // The data of a padding file is a raw area. A file header with a wrong checksum before the manifest is data
+    std::string broken = file;
+    broken[0] = (char)(broken[0] ^ 1);
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const bool bruteForce = (i & 1) != 0, valid = i < 2;
+        const std::string data = std::string(8, '\x3C') + (valid ? file : broken) + std::string(8, '\x3C');
+        const UByteArray image =
+            toBytes(topVolume(std::vector<std::string>(1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data))));
+        TreeModel normalModel, model;
+        FfsParser normal(&normalModel), parser(&model);
+        REQUIRE(normal.parse(image) == U_SUCCESS);
+        parser.setBruteForce(bruteForce);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::File) == countItems(normalModel, Types::File) + (valid && bruteForce));
+        REQUIRE(countItems(model, Types::BootGuardManifest) == (!valid || bruteForce));
+        if (valid && bruteForce) {
+            const UModelIndex found = firstItem(model, Types::BootGuardManifest).parent();
+            CHECK(model.type(found) == Types::File);
+            CHECK(model.subtype(found) == EFI_FV_FILETYPE_RAW);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 // The brute-force search only adds items below leaves, so the items of the normal parse keep their rows
