@@ -5487,76 +5487,187 @@ static UINT8 imageRelocations(const TreeModel* model, const UModelIndex & index)
     return model->record(index, relocationsRecord) ? relocationsRecord.relocations : (UINT8)ImageRelocations::None;
 }
 
-USTATUS FfsParser::checkImageBases(const UModelIndex & index)
+// A TE image and the address its data lies at
+struct TeImageBase {
+    UModelIndex index;
+    UINT32 address;
+    UINT32 original;
+    UINT32 adjusted;
+};
+
+// The images of a volume that are linked one distance away from where they lie, and those of them that a top swap
+// explains
+struct TeImagesAtDistance {
+    UINT32 images;
+    UINT32 swapped;
+};
+
+// Images are linked by their adjusted base or by their original one, and a volume is moved as a whole. Finds the
+// distance most images share by either base: of equals none at all, then a top swap, then one of adjusted bases
+static UINT32 commonTeDistance(const std::vector<TeImageBase> & images, TeImagesAtDistance & common)
 {
-    // Sanity check
-    if (!index.isValid()) {
-        return U_INVALID_PARAMETER;
+    std::map<UINT32, TeImagesAtDistance> distances;
+    for (size_t i = 0; i < images.size(); i++) {
+        const UINT32 bases[] = { images[i].adjusted, images[i].original };
+        for (size_t b = 0; b < (images[i].adjusted == images[i].original ? 1 : 2); b++) {
+            TeImagesAtDistance & at = distances[bases[b] - images[i].address];
+            at.images++;
+            if (oneBitApart(images[i].address, bases[b]))
+                at.swapped++;
+        }
     }
 
-    // Determine relocation type of uncompressed TE image sections
-    if (model->compressed(index) == false
-        && model->type(index) == Types::Section
-        && model->subtype(index) == EFI_SECTION_TE) {
-        // Obtain required values from the TE record
-        UINT32 originalImageBase = 0;
-        UINT32 adjustedImageBase = 0;
-        UINT8 imageBaseType = EFI_IMAGE_TE_BASE_OTHER;
-        TE_IMAGE_SECTION_RECORD teRecord;
-        if (model->record(index, teRecord)) {
-            originalImageBase = teRecord.originalImageBase;
-            adjustedImageBase = teRecord.adjustedImageBase;
+    UINT32 distance = 0;
+    common = distances[0];
+    for (size_t i = 0; i < 2 * images.size(); i++) {
+        const TeImageBase & image = images[i % images.size()];
+        const UINT32 candidate = (i < images.size() ? image.adjusted : image.original) - image.address;
+        const TeImagesAtDistance & at = distances[candidate];
+        if (at.images > common.images
+            || (at.images == common.images
+                && distance != 0
+                && at.swapped == at.images
+                && common.swapped != common.images)) {
+            distance = candidate;
+            common = at;
+        }
+    }
+    return distance;
+}
+
+USTATUS FfsParser::checkImageBases(const UModelIndex & index)
+{
+    if (!index.isValid())
+        return U_INVALID_PARAMETER;
+
+    // Take the images by volume, in tree order
+    std::vector<UModelIndex> teImages;
+    findImagesWithBases(index, teImages);
+    std::vector<std::pair<UModelIndex, std::vector<UModelIndex>>> volumes;
+    std::map<UModelIndex, size_t> volumeNumbers;
+    for (size_t i = 0; i < teImages.size(); i++) {
+        const UModelIndex volume = model->findParentOfType(teImages[i], Types::Volume);
+        const std::map<UModelIndex, size_t>::const_iterator known = volumeNumbers.find(volume);
+        if (volume.isValid() && known != volumeNumbers.end()) {
+            volumes[known->second].second.push_back(teImages[i]);
+            continue;
+        }
+        volumeNumbers[volume] = volumes.size();
+        volumes.push_back(std::make_pair(volume, std::vector<UModelIndex>(1, teImages[i])));
+    }
+
+    for (size_t v = 0; v < volumes.size(); v++) {
+        // An image linked at 0 without relocations has no address to correct, so its base says nothing about where
+        // it runs. One with relocations needs them applied first
+        std::vector<TeImageBase> linked;
+        for (size_t i = 0; i < volumes[v].second.size(); i++) {
+            const UModelIndex & image = volumes[v].second[i];
+            TE_IMAGE_SECTION_RECORD teRecord = { };
+            (void)model->record(image, teRecord);
+            if (teRecord.originalImageBase != 0) {
+                const TeImageBase base = { image,
+                                           (UINT32)(addressDiff + model->base(image) + model->headerSize(image)),
+                                           teRecord.originalImageBase, teRecord.adjustedImageBase };
+                linked.push_back(base);
+            }
+            else if (imageRelocations(model, image) == ImageRelocations::None) {
+                model->addInfoLine(image, UString("Image base check: linked at 0, no relocations"));
+            }
+            else {
+                model->addInfoLine(image, UString("Image base check: linked at 0, has relocations"));
+                msg(usprintf("%s: TE image is linked at 0, but has relocations", __FUNCTION__), image);
+            }
+        }
+        if (linked.empty())
+            continue;
+
+        // The images of a volume linked for one other place of it are reported once, on the volume
+        TeImagesAtDistance common = { };
+        const UINT32 commonDistance = commonTeDistance(linked, common);
+        const bool together = common.images > 1;
+        const bool commonSwap = common.swapped == common.images;
+        if (together && commonDistance != 0 && !commonSwap) {
+            const size_t total = volumes[v].second.size();
+            const UINT32 address = (UINT32)(addressDiff + model->base(volumes[v].first));
+            const UString images = common.images == total ? usprintf("all %u", common.images)
+                                                          : usprintf("%u of %u", common.images, (UINT32)total);
+            const UString atZero =
+                total > linked.size() ? usprintf(" (%u at 0)", (UINT32)(total - linked.size())) : UString();
+            msg(usprintf("%s: ", __FUNCTION__)
+                    + images
+                    + usprintf(" TE images of the volume are linked for it to lie at %Xh, not %Xh",
+                               address + commonDistance, address)
+                    + atZero,
+                volumes[v].first);
         }
 
-        // The adjusted base of an image linked at 0 is the stripped size less the TE header, never 0, so only the
-        // base in the header tells
-        if (originalImageBase != 0) {
-            // Check data memory address to be equal to either OriginalImageBase or AdjustedImageBase
-            UINT64 address = addressDiff + model->base(index);
-            UINT32 base = (UINT32)(address + model->headerSize(index));
+        for (size_t i = 0; i < linked.size(); i++) {
+            const TeImageBase & image = linked[i];
+            const UINT32 byOriginal = image.original - image.address;
+            const UINT32 byAdjusted = image.adjusted - image.address;
+            const bool sharesDistance = together && (byOriginal == commonDistance || byAdjusted == commonDistance);
+            UINT32 distance = sharesDistance ? commonDistance : byOriginal == 0 ? 0 : byAdjusted;
+            bool swap = sharesDistance && commonSwap;
+            // An image with no others to compare it with is judged by its own two bases
+            if (!together && distance != 0) {
+                swap = oneBitApart(image.address, image.original) || oneBitApart(image.address, image.adjusted);
+                if (oneBitApart(image.address, image.original))
+                    distance = byOriginal;
+            }
 
-            if (originalImageBase == base)
-                imageBaseType = EFI_IMAGE_TE_BASE_ORIGINAL;
-            else if (adjustedImageBase == base)
-                imageBaseType = EFI_IMAGE_TE_BASE_ADJUSTED;
-            else if (oneBitApart(base, originalImageBase))
-                imageBaseType = EFI_IMAGE_TE_BASE_ORIGINAL;
-            else if (oneBitApart(base, adjustedImageBase))
-                imageBaseType = EFI_IMAGE_TE_BASE_ADJUSTED;
-
-            // Show message if imageBaseType is still unknown
-            if (imageBaseType == EFI_IMAGE_TE_BASE_OTHER) {
-                msg(usprintf("%s: TE image base is neither zero, nor original, nor adjusted, nor top-swapped",
-                             __FUNCTION__),
-                    index);
+            TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
+            baseTypeRecord.imageBaseType = EFI_IMAGE_TE_BASE_OTHER;
+            if (distance == 0 || swap) {
+                baseTypeRecord.imageBaseType =
+                    byOriginal == distance ? EFI_IMAGE_TE_BASE_ORIGINAL : EFI_IMAGE_TE_BASE_ADJUSTED;
+                model->addInfoLine(image.index,
+                                   distance == 0
+                                       ? UString("Image base check: linked where it lies")
+                                       : UString("Image base check: linked where it lies after a top swap"));
+                if (together && !sharesDistance)
+                    msg(usprintf("%s: TE image is linked where it lies, but others of its volume aren't",
+                                 __FUNCTION__),
+                        image.index);
+            }
+            else {
+                model->addInfoLine(image.index,
+                                   usprintf("Image base check: linked to lie at %Xh, not %Xh",
+                                            image.address + distance, image.address));
+                if (!sharesDistance)
+                    msg(usprintf("%s: TE image is linked to lie at %Xh, not %Xh", __FUNCTION__,
+                                 image.address + distance, image.address),
+                        image.index);
             }
 
             // The base type needs the image's address, so it is learned here, after the image's own record
-            TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
-            baseTypeRecord.imageBaseType = imageBaseType;
-            model->addRecord(index, baseTypeRecord);
-            if (imageBaseType != EFI_IMAGE_TE_BASE_OTHER)
-                addPin(index, PinReasons::RunsInPlace, imageRelocations(model, index));
+            model->addRecord(image.index, baseTypeRecord);
+            if (baseTypeRecord.imageBaseType != EFI_IMAGE_TE_BASE_OTHER)
+                addPin(image.index, PinReasons::RunsInPlace, imageRelocations(model, image.index));
         }
     }
-    // A PE32 image whose base is where it lies runs in place, by the rule of the TE check
-    else if (model->compressed(index) == false
-             && model->type(index) == Types::Section
-             && model->subtype(index) == EFI_SECTION_PE32) {
-        PE32_IMAGE_SECTION_RECORD peRecord = { };
-        if (model->record(index, peRecord)) {
-            const UINT64 address = addressDiff + model->base(index) + model->headerSize(index);
-            if (peRecord.imageBase == address || oneBitApart(peRecord.imageBase, address))
-                addPin(index, PinReasons::RunsInPlace, imageRelocations(model, index));
-        }
-    }
-
-    // Process child items
-    for (int i = 0; i < model->rowCount(index); i++) {
-        checkImageBases(index.model()->index(i, 0, index));
-    }
-
     return U_SUCCESS;
+}
+
+// Finds the uncompressed TE images, and pins the uncompressed PE32 images that run in place
+void FfsParser::findImagesWithBases(const UModelIndex & index, std::vector<UModelIndex> & teImages)
+{
+    if (model->compressed(index) == false && model->type(index) == Types::Section) {
+        if (model->subtype(index) == EFI_SECTION_TE) {
+            teImages.push_back(index);
+        }
+        // A PE32 image linked for where it lies, now or after a top swap, runs in place
+        else if (model->subtype(index) == EFI_SECTION_PE32) {
+            PE32_IMAGE_SECTION_RECORD peRecord = { };
+            if (model->record(index, peRecord)) {
+                const UINT64 address = addressDiff + model->base(index) + model->headerSize(index);
+                if (peRecord.imageBase == address || oneBitApart(address, peRecord.imageBase))
+                    addPin(index, PinReasons::RunsInPlace, imageRelocations(model, index));
+            }
+        }
+    }
+
+    for (int i = 0; i < model->rowCount(index); i++)
+        findImagesWithBases(model->index(i, 0, index), teImages);
 }
 
 // Brute-force search finds Intel and AMD images in data of the image, which the image's own address mapping

@@ -510,6 +510,7 @@ private:
     USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false,
                              bool cpuAddressesAllowed = true);
     USTATUS checkImageBases(const UModelIndex & index);
+    void findImagesWithBases(const UModelIndex & index, std::vector<UModelIndex> & teImages);
 
     // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
     // addresses

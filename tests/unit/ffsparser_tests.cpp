@@ -1778,36 +1778,193 @@ TEST_CASE("A TE image that runs in place is pinned with its relocations")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A TE image linked at 0 isn't reported, whatever its stripped size, and one linked elsewhere is")
+static size_t countMessages(const FfsParser & parser, const std::string & text, const UModelIndex & index)
 {
-    std::vector<std::string> files;
-    files.push_back(ffsFile(0x65, EFI_FV_FILETYPE_FREEFORM, teSection(0, 0x1C0, 0x10)));
-    files.push_back(ffsFile(0x66, EFI_FV_FILETYPE_FREEFORM, teSection(0x10000000, 0x1C0, 0x10)));
-    const UByteArray image = toBytes(topVolume(files));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex volume = firstItem(model, Types::Volume);
-    const UModelIndex atZero = model.index(0, 0, model.index(0, 0, volume));
-    const UModelIndex elsewhere = model.index(0, 0, model.index(1, 0, volume));
-    REQUIRE(model.subtype(atZero) == EFI_SECTION_TE);
-    REQUIRE(model.subtype(elsewhere) == EFI_SECTION_TE);
-
-    TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
-    CHECK_FALSE(model.record(atZero, baseTypeRecord));
-    CHECK(pinsOfReason(model, atZero, PinReasons::RunsInPlace).empty());
-    REQUIRE(model.record(elsewhere, baseTypeRecord));
-    CHECK(baseTypeRecord.imageBaseType == EFI_IMAGE_TE_BASE_OTHER);
-    size_t reported = 0;
+    size_t count = 0;
     const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++) {
-        if (str(messages[i].first).find("TE image base is neither") != std::string::npos) {
-            reported++;
-            CHECK(messages[i].second == elsewhere);
+        if (str(messages[i].first).find(text) != std::string::npos
+            && (!index.isValid() || messages[i].second == index))
+            count++;
+    }
+    return count;
+}
+
+// A TE image of a volume: how far from where it lies it is linked, by its adjusted or its original image base, its
+// stripped size and the size of its relocations. One at 0 has an image base of 0 instead
+struct TeImage {
+    UINT32 distance;
+    bool byOriginal;
+    UINT16 strippedSize;
+    UINT32 relocationsSize;
+    bool atZero;
+};
+
+static TeImage teImage(const UINT32 distance)
+{
+    const TeImage image = { distance, false, 0x1C0, 0x10, false };
+    return image;
+}
+
+static TeImage teImageAtZero(const UINT32 relocationsSize)
+{
+    const TeImage image = { 0, false, 0x1C0, relocationsSize, true };
+    return image;
+}
+
+// A 128 KB image: a volume at FFFE0000h that holds the TE images, then a top volume at FFFF0000h
+static std::string volumeOfTeImages(const std::vector<TeImage> & images)
+{
+    std::vector<UINT32> bases(images.size(), 1);
+    for (int pass = 0; pass < 2; pass++) {
+        std::vector<std::string> files;
+        for (size_t i = 0; i < images.size(); i++)
+            files.push_back(ffsFile((UINT8)(0x70 + i), EFI_FV_FILETYPE_FREEFORM,
+                                    teSection(bases[i], images[i].strippedSize, images[i].relocationsSize)));
+        const std::string volume = ffsVolume(files, 0x10000);
+        if (pass == 1)
+            return volume + topVolume(std::vector<std::string>());
+        size_t found = 0;
+        for (size_t i = 0; i < images.size(); i++) {
+            found = volume.find(std::string("VZ\x4C\x01", 4), found + 1);
+            const UINT32 linkedAt = 0xFFFE0000 + (UINT32)found + images[i].distance;
+            bases[i] = images[i].atZero ? 0
+                : images[i].byOriginal  ? linkedAt
+                                        : linkedAt - (images[i].strippedSize - 0x28);
         }
     }
-    CHECK(reported == 1);
-    CHECK(ParserInvariants(&model).verify(image).empty());
+    return std::string();
+}
+
+// What the parser makes of a volume of TE images
+struct TeVolume {
+    TreeModel model;
+    FfsParser parser;
+    UModelIndex volume;
+    explicit TeVolume(const std::vector<TeImage> & images) : parser(&model)
+    {
+        const UByteArray image = toBytes(volumeOfTeImages(images));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        volume = firstItem(model, Types::Volume);
+        REQUIRE(model.base(volume) == 0);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+    UModelIndex image(const int row) const { return model.index(0, 0, model.index(row, 0, volume)); }
+    std::string info(const int row) const { return str(model.info(image(row))); }
+    UINT8 baseType(const int row) const
+    {
+        TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
+        REQUIRE(model.record(image(row), baseTypeRecord));
+        return baseTypeRecord.imageBaseType;
+    }
+    bool pinned(const int row) const { return !pinsOfReason(model, image(row), PinReasons::RunsInPlace).empty(); }
+    size_t messages(const std::string & text) const { return countMessages(parser, text, UModelIndex()); }
+};
+
+TEST_CASE("TE images of a volume all linked for one other place of it are counted in one message, on the volume")
+{
+    const TeVolume te(std::vector<TeImage>(3, teImage(0x18000)));
+    CHECK(countMessages(te.parser,
+                        "all 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h",
+                        te.volume)
+          == 1);
+    CHECK(te.messages("checkImageBases") == 1);
+    CHECK(te.info(0).find("Image base check: linked to lie at FFFF8064h, not FFFE0064h") != std::string::npos);
+    CHECK(te.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
+    CHECK_FALSE(te.pinned(0));
+}
+
+TEST_CASE("TE images linked by their original image bases share a distance whatever their stripped sizes")
+{
+    std::vector<TeImage> images(3, teImage(0x18000));
+    for (size_t i = 0; i < images.size(); i++) {
+        images[i].byOriginal = true;
+        images[i].strippedSize = (UINT16)(0x1C0 + 8 * i);
+    }
+    const TeVolume te(images);
+    CHECK(te.messages("all 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
+    CHECK(te.messages("checkImageBases") == 1);
+}
+
+TEST_CASE("A TE image that differs from the rest of its volume is reported on its own")
+{
+    // Two images linked for another place and one linked where it lies
+    std::vector<TeImage> moved(3, teImage(0x18000));
+    moved[1] = teImage(0);
+    const TeVolume mostMoved(moved);
+    CHECK(mostMoved.messages("2 of 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h")
+          == 1);
+    CHECK(countMessages(mostMoved.parser, "TE image is linked where it lies, but others of its volume aren't",
+                        mostMoved.image(1))
+          == 1);
+    CHECK(mostMoved.messages("checkImageBases") == 2);
+    CHECK(mostMoved.info(1).find("Image base check: linked where it lies") != std::string::npos);
+    CHECK(mostMoved.baseType(1) == EFI_IMAGE_TE_BASE_ADJUSTED);
+    CHECK(mostMoved.pinned(1));
+
+    // Two images linked where they lie and one linked elsewhere
+    std::vector<TeImage> right(3, teImage(0));
+    right[1] = teImage(0x18000);
+    const TeVolume mostRight(right);
+    CHECK(countMessages(mostRight.parser, "TE image is linked to lie at FFFF80BCh, not FFFE00BCh",
+                        mostRight.image(1))
+          == 1);
+    CHECK(mostRight.messages("checkImageBases") == 1);
+    CHECK(mostRight.pinned(0));
+    CHECK_FALSE(mostRight.pinned(1));
+
+    // Images that share no distance, or one image alone, have no volume message
+    std::vector<TeImage> different(2, teImage(0x18000));
+    different[1] = teImage(0x28000);
+    const TeVolume none(different);
+    CHECK(none.messages("TE image is linked to lie at") == 2);
+    CHECK(none.messages("checkImageBases") == 2);
+    const TeVolume alone(std::vector<TeImage>(1, teImage(0x18000)));
+    CHECK(alone.messages("TE image is linked to lie at FFFF8064h, not FFFE0064h") == 1);
+    CHECK(alone.messages("checkImageBases") == 1);
+}
+
+TEST_CASE("A top swap moves all TE images of a volume by one bit, not some of them")
+{
+    // Every address of the volume has this bit clear, so all its images are one bit away
+    const TeVolume swapped(std::vector<TeImage>(4, teImage(0x10000)));
+    CHECK(swapped.messages("checkImageBases") == 0);
+    CHECK(swapped.info(0).find("Image base check: linked where it lies after a top swap") != std::string::npos);
+    CHECK(swapped.baseType(0) == EFI_IMAGE_TE_BASE_ADJUSTED);
+    CHECK(swapped.pinned(0));
+
+    // The images at BCh and 114h have this bit clear and those at 64h and 16Ch have it set, which is no swap
+    const TeVolume moved(std::vector<TeImage>(4, teImage(0x40)));
+    CHECK(moved.messages("all 4 TE images of the volume are linked for it to lie at FFFE0040h, not FFFE0000h")
+          == 1);
+    CHECK(moved.messages("checkImageBases") == 1);
+    for (int i = 0; i < 4; i++) {
+        CHECK(moved.baseType(i) == EFI_IMAGE_TE_BASE_OTHER);
+        CHECK_FALSE(moved.pinned(i));
+    }
+}
+
+TEST_CASE("A TE image linked at 0 is reported only when it has relocations, and counted in its volume's message")
+{
+    std::vector<TeImage> images(3, teImage(0));
+    images[1] = teImageAtZero(0);
+    images[2] = teImageAtZero(0x10);
+    const TeVolume te(images);
+    CHECK(te.info(1).find("Image base check: linked at 0, no relocations") != std::string::npos);
+    CHECK(te.info(2).find("Image base check: linked at 0, has relocations") != std::string::npos);
+    CHECK(countMessages(te.parser, "TE image is linked at 0, but has relocations", te.image(2)) == 1);
+    CHECK(te.messages("checkImageBases") == 1);
+    TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
+    CHECK_FALSE(te.model.record(te.image(1), baseTypeRecord));
+    CHECK_FALSE(te.pinned(1));
+
+    std::vector<TeImage> moved(3, teImage(0x18000));
+    moved[1] = teImageAtZero(0);
+    const TeVolume withZero(moved);
+    CHECK(withZero.messages(
+              "2 of 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h (1 at 0)")
+          == 1);
+    CHECK(withZero.messages("checkImageBases") == 1);
 }
 
 TEST_CASE("A PE32 image that runs in place is pinned, one linked elsewhere isn't")
