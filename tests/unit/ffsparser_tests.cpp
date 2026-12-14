@@ -5002,8 +5002,10 @@ TEST_CASE("Region 2 holding an $IMD directory is an IMD region whose directory h
 {
     std::vector<std::string> records;
     records.push_back(imdRecord("layout", 0));
-    records.push_back(
-        imdRecord("bios", 0x1E, imdProperty("cpu_id", std::string(1, '\0')) + imdProperty("platform_id", "\x95")));
+    records.push_back(imdRecord("bios", 0x1E,
+                                imdProperty("cpu_id", std::string(1, '\0'))
+                                    + imdProperty("platform_id", "\x95")
+                                    + imdProperty("other_id", "\x07")));
     const UByteArray image = toBytes(imdImage(records));
     TreeModel model;
     FfsParser parser(&model);
@@ -5028,7 +5030,8 @@ TEST_CASE("Region 2 holding an $IMD directory is an IMD region whose directory h
     const UModelIndex bios = model.index(1, 0, directory);
     CHECK(str(model.name(bios)) == "bios");
     CHECK(model.headerSize(bios) == sizeof(IMD_RECORD));
-    CHECK(str(model.info(bios)).find("Value: 1Eh\nUnknown: 0h\ncpu_id: 00\nplatform_id: 95") != std::string::npos);
+    CHECK(str(model.info(bios)).find("Value: 1Eh\nUnknown: 0h\nCPU_ID: 00\nPlatform_ID: 95\nOther_ID: 07")
+          != std::string::npos);
 
     CHECK_FALSE(hasMessage(parser, "ME region"));
     CHECK(recoveryPathCount(model, region, RecoveryPathReasons::MeRegion) == 0);
@@ -5076,7 +5079,7 @@ TEST_CASE("$IMD properties that run past their record are reported, and the reco
     REQUIRE(model.rowCount(directory) == 1);
     const UModelIndex bios = model.index(0, 0, directory);
     CHECK(str(model.name(bios)) == "bios");
-    CHECK(str(model.info(bios)).find("cpu_id") == std::string::npos);
+    CHECK(str(model.info(bios)).find("CPU_ID") == std::string::npos);
     CHECK(hasMessage(parser, "properties of $IMD record at 10h run past it"));
 }
 

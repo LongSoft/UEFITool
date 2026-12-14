@@ -1501,6 +1501,24 @@ USTATUS FfsParser::parseOsseRegion(const UByteArray & osse, const UINT32 localOf
     return U_SUCCESS;
 }
 
+// The name of an $IMD property the way other fields are written, as images keep it in lower case: the words
+// between underscores start with a capital letter, and "cpu" and "id" are all capitals
+static UString imdPropertyName(std::string name)
+{
+    size_t start = 0;
+    while (start < name.size()) {
+        const size_t end = std::min(name.find('_', start), name.size());
+        const std::string word = name.substr(start, end - start);
+        const size_t capitals = (word == "cpu" || word == "id") ? word.size() : 1;
+        for (size_t i = start; i < std::min(start + capitals, end); i++) {
+            if (name[i] >= 'a' && name[i] <= 'z')
+                name[i] = (char)(name[i] - 'a' + 'A');
+        }
+        start = end + 1;
+    }
+    return paddedString(name.data(), (UINT32)name.size());
+}
+
 // The properties that fill an $IMD record from offset to end: a key and a value, each a length byte and that many
 // bytes, as a line each. Nothing tells the values' types, so they are shown as bytes
 static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 end, UString & text)
@@ -1514,7 +1532,8 @@ static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 en
             || !reader.read(offset + 1 + keyLength, valueLength)
             || (UINT64)offset + 2 + keyLength + valueLength > end)
             return false;
-        text += UString("\n") + paddedString(imd.constData() + offset + 1, keyLength) + UString(":");
+        text +=
+            UString("\n") + imdPropertyName(std::string(imd.constData() + offset + 1, keyLength)) + UString(":");
         for (UINT32 i = 0; i < valueLength; i++)
             text += usprintf(" %02X", (UINT8)imd.at(offset + 2 + keyLength + i));
         offset += 2 + keyLength + valueLength;
