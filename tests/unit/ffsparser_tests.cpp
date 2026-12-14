@@ -9916,6 +9916,22 @@ TEST_CASE("HP's signed range table is not checked without a key, and only its ra
         CHECK_FALSE(hasMessage(parser, "HP signed range table"));
         CHECK(coverageOf(model, item).empty());
     }
+    SUBCASE("No controller firmware, but the last block of one of the tables is the key")
+    {
+        std::string bytes = hpRangeImage(std::string(), hpRangeTableV2());
+        const std::string modulus = bytesOfHex(manifestKeyModulus);
+        bytes.replace(0x6578, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+        checkHpRangeItems(model, firstItem(model, Types::DirectoryTable), "Signature 1 check: passed",
+                          "Signature 2 check: passed");
+        CHECK(messageCount(parser, "HP signed range table") == 0);
+        CHECK(str(parser.getSecurityInfo())
+                  .find("HP signed range table found at base 2000h\nS95 01.25.00\n"
+                        "Public key: in the HP signed range table at base 6000h\n")
+              != std::string::npos);
+    }
     SUBCASE("Data behind the flash image shifts the addresses, but the table stands 1000h before its range")
     {
         TreeModel model;

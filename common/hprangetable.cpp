@@ -45,10 +45,11 @@ static const HpRangeTableLayout hpRangeTableLayouts[] = {
 };
 // clang-format on
 
-// Behind the header follow the signatures of the table's start and of the header, and one more that isn't known
+// Behind the header follow the signatures of the table's start and of the header, and then their public key. Some
+// tables have one more signature in place of the key, and what it covers isn't known
 #define HP_RANGE_TABLE_LAST_SIGNATURES 3
 
-// HP's public keys for the tables of version 1, as the controller firmware holds them, for images without it
+// HP's public keys for the tables of version 1, as the controller firmware holds them, for images without a key
 static const UINT8 hpRangeTableKeys[][0x100] = {
     {
         0x4B, 0xF9, 0x53, 0xF3, 0xF9, 0x81, 0x1C, 0x56, 0x0C, 0x23, 0x18, 0x01, 0xC6, 0xC9, 0x08, 0x2F, 0xC4, 0x26,
@@ -288,6 +289,17 @@ bool FfsParser::findHpRangeTableKey(const std::string & signature, const UByteAr
         if (controllerSignatureValid(controllerKeys[i].first, signature, data)) {
             key = controllerKeys[i].first;
             place = usprintf("in the controller firmware at base %Xh", model->base(controllerKeys[i].second));
+            return true;
+        }
+    }
+    for (size_t i = 0; i < hpRangeTables.size(); i++) {
+        const UByteArray tail = model->tail(hpRangeTables[i]);
+        if ((size_t)tail.size() < signature.size())
+            continue;
+        const std::string last(tail.constData() + tail.size() - signature.size(), signature.size());
+        if (controllerSignatureValid(last, signature, data)) {
+            key = last;
+            place = usprintf("in the HP signed range table at base %Xh", model->base(hpRangeTables[i]));
             return true;
         }
     }
