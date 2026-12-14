@@ -5966,6 +5966,77 @@ static std::vector<std::string> regionItems(const std::string & file, TreeModel 
     return items;
 }
 
+TEST_CASE("A FIT inside of an executable is a table between paddings with the rest of the executable")
+{
+    // The tables start at 100h of the volume, and lie in the executable of the file at 48h
+    const size_t volumeSize = 0x10000;
+    const size_t executableOffset = 0x48 + 0x18 + 4;
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair((UINT64)topAddress(volumeSize, 0x48), (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    entries.push_back(std::make_pair(0xFFFFFFFFULL, (UINT8)INTEL_FIT_TYPE_EMPTY));
+    const std::string fit = fitTable(entries);
+    const struct {
+        bool te;
+        size_t behind; // Bytes behind the table
+        char fill;     // Their value
+        UINT8 subtype; // Of the padding they are
+    } cases[] = {
+        { false, 0x40, 'x', Subtypes::DataPadding },
+        { true, 0x40, 'x', Subtypes::DataPadding },
+        { false, 0x40, '\0', Subtypes::ZeroPadding },
+        { true, 0, 'x', 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string section = cases[i].te ? teSection(0, 0x28, 0) : pe32Section(0, 0, 0);
+        std::string executable = section.substr(4);
+        executable.resize(0x200 - executableOffset, 'x');
+        executable += fit + std::string(cases[i].behind, cases[i].fill);
+        std::vector<std::string> files;
+        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_PEIM,
+                                ffsSection(cases[i].te ? EFI_SECTION_TE : EFI_SECTION_PE32, executable)));
+        // The second time around the pointer leads elsewhere, and the executable stays whole
+        for (int j = 0; j < 2; j++) {
+            CAPTURE(j);
+            const UByteArray image =
+                toBytes(topVolume(files, topAddress(volumeSize, j == 0 ? 0x200 : 0x210), volumeSize));
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            CHECK(ParserInvariants(&model).verify(image).empty());
+            const UModelIndex fitItem = firstItem(model, Types::DirectoryTable);
+            REQUIRE(fitItem.isValid() == (j == 0));
+            if (j == 1) {
+                const UModelIndex whole = model.findByBase(0x200);
+                CHECK(model.type(whole) == Types::Section);
+                CHECK(model.rowCount(whole) == 0);
+                continue;
+            }
+            const UModelIndex parent = model.parent(fitItem);
+            CHECK(model.type(parent) == Types::Section);
+            REQUIRE(model.rowCount(parent) == (cases[i].behind > 0 ? 3 : 2));
+            const UModelIndex first = model.index(0, 0, parent);
+            CHECK(model.type(first) == Types::Padding);
+            CHECK(model.subtype(first) == Subtypes::DataPadding);
+            CHECK(model.offset(first) == 4);
+            CHECK(model.fullSize(first) == 0x200 - executableOffset);
+            CHECK(fitItem.row() == 1);
+            CHECK(model.base(fitItem) == 0x200);
+            CHECK(model.fullSize(fitItem) == fit.size());
+            CHECK(str(model.info(fitItem)).find("FIT address: FFFF0200h") != std::string::npos);
+            REQUIRE(model.rowCount(fitItem) == 2);
+            CHECK(str(model.name(model.index(0, 0, fitItem))) == "Microcode");
+            if (cases[i].behind > 0) {
+                const UModelIndex last = model.index(2, 0, parent);
+                CHECK(model.type(last) == Types::Padding);
+                CHECK(model.subtype(last) == cases[i].subtype);
+                CHECK(model.fullSize(last) == cases[i].behind);
+            }
+            CHECK_FALSE(hasMessage(parser, "not found in the image"));
+        }
+    }
+}
+
 TEST_CASE("Code partitions behind the last one of an ME partition table are found by their manifests")
 {
     // Each is as long as its manifest says, in either of two extensions, and the next one starts at the next

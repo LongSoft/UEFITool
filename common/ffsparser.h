@@ -383,6 +383,7 @@ private:
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     USTATUS parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseNsdbStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
+    void splitExecutableAtFit();
     USTATUS parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,

@@ -3172,6 +3172,33 @@ USTATUS FfsParser::parseFitTable(const UByteArray & table, const UINT32 localOff
     return U_SUCCESS;
 }
 
+// Some vendors keep the FIT in the data of an executable, where no parser looks for tables. The FIT pointer leads
+// there, so that the table is an item, between paddings with the rest of the executable
+void FfsParser::splitExecutableAtFit()
+{
+    const UINT64 fitBase = (UINT64)fitPointer - addressDiff;
+    if (!nvramMeFitParsing || fitPointer < addressDiff || fitBase >= (UINT64)openedImage.size())
+        return;
+    const UModelIndex index = model->findByBase((UINT32)fitBase);
+    const bool executable = model->type(index) == Types::ExecutableImage
+        || (model->type(index) == Types::Section
+            && (model->subtype(index) == EFI_SECTION_PE32 || model->subtype(index) == EFI_SECTION_TE));
+    const UINT32 headerSize = model->headerSize(index);
+    if (!executable || model->rowCount(index) != 0 || fitBase < (UINT64)model->base(index) + headerSize)
+        return;
+
+    const UByteArray body = model->body(index);
+    const UINT32 offset = (UINT32)fitBase - model->base(index) - headerSize;
+    const UINT32 size = fitTableSize(body, offset);
+    if (size == 0)
+        return;
+    if (offset > 0)
+        addPadding(model, headerSize, body.left(offset), index);
+    (void)parseFitTable(body.mid(offset, size), headerSize + offset, index);
+    if (offset + size < (UINT32)body.size())
+        addPadding(model, headerSize + offset + size, body.mid(offset + size), index);
+}
+
 // The size of the ACM at the given offset, or 0 if there is none. Its header has no signature, so its type, vendor
 // and version have to be known, and its sizes have to fit into each other
 static UINT32 intelAcmSize(const UByteArray & data, const UINT32 offset)
@@ -6649,6 +6676,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     parseResetVectorData(lastVtf);
 
     // Find and parse FIT
+    splitExecutableAtFit();
     fitParser->parseFit(index);
 
     // Check protected ranges
