@@ -2847,6 +2847,48 @@ TEST_CASE("An HP ROM layout table without a zero entry ends with its last whole 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+static UModelIndex itemNamed(const TreeModel & model, const UString & name,
+                             const UModelIndex & index = UModelIndex())
+{
+    if (index.isValid() && model.name(index) == name)
+        return index;
+    for (int row = 0; row < model.rowCount(index); row++) {
+        const UModelIndex found = itemNamed(model, name, model.index(row, 0, index));
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
+TEST_CASE("A 16 MB AMD image with its only structure at 820000h is one ROM, not an 8 MB bank")
+{
+    // The directories lie in the second half, and an APCB entry names physical address FF100000h, in the first
+    std::string bytes(0x1000000, '\xFF');
+    bytes.replace(0x100000, 0x1000, std::string(0x1000, 'a'));
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_APCB;
+    put(entry, 4, 0x1000, 4);
+    put(entry, 8, 0xFF100000, 8);
+    put(entry, 16, 0xFFFFFFFFFFFFFFFFULL, 8);
+    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string biosDirectory = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry));
+    bytes.replace(0xC21000, pspDirectory.size(), pspDirectory);
+    bytes.replace(0xC22000, biosDirectory.size(), biosDirectory);
+    const UINT32 efs = 0x820000;
+    put(bytes, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFFC21000, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFFC22000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Image) == 1);
+    const UModelIndex apcb = itemNamed(model, UString("AMD Platform Configuration Block"));
+    REQUIRE(apcb.isValid());
+    CHECK(model.base(apcb) == 0x100000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads the flash at")
 {
     // A 256 KB AMD image at FFFC0000h with its PSP directory at 21000h, and a volume at 30000h holding the layout

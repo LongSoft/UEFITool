@@ -9991,7 +9991,21 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
         const UINT32 efs = structures[k];
         UINT32 bestStart = UINT32_MAX, bestOutOfRange = UINT32_MAX;
         bool joined = false;
-        for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]) && !joined; i++) {
+        // A structure at an offset a ROM keeps it at is tried first as that of a ROM starting with the image. A
+        // 16 MB image with its structure at 820000h is one ROM, and an 8 MB one at 800000h would mask addresses
+        // the PSP reads in the first half into the second
+        std::vector<size_t> order;
+        const size_t offsetCount = sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]);
+        for (size_t i = 0; i < offsetCount; i++) {
+            if (amdEfsOffsets[i] == efs)
+                order.push_back(i);
+        }
+        for (size_t i = 0; i < offsetCount; i++) {
+            if (amdEfsOffsets[i] != efs)
+                order.push_back(i);
+        }
+        for (size_t o = 0; o < order.size() && !joined; o++) {
+            const size_t i = order[o];
             if (efs < amdEfsOffsets[i])
                 continue;
             const UINT32 start = efs - amdEfsOffsets[i];
