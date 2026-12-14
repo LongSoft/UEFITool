@@ -56,11 +56,11 @@ static UString detailIndent(const char* label)
 void ItemInfo::text(const char* label, const UString & value)
 {
     UString lines = value;
-    lines.findreplace(UString("\r\n"), UString("\n"));
-    lines.findreplace(UString("\r"), UString("\n"));
+    lines.replace(UString("\r\n"), UString("\n"));
+    lines.replace(UString("\r"), UString("\n"));
     while (lines.endsWith("\n"))
         lines = lines.left(lines.length() - 1);
-    lines.findreplace(UString("\n"), UString("\n") + detailIndent(label));
+    lines.replace(UString("\n"), UString("\n") + detailIndent(label));
     info += UString(label) + UString(LABEL_END) + lines + UString("\n");
 }
 
@@ -158,7 +158,7 @@ void ItemInfo::phrases(const char* label, const UString & value)
 {
     UString lines = value;
     if (!fits(label, value))
-        lines.findreplace(UString(", "), UString("\n"));
+        lines.replace(UString(", "), UString("\n"));
     text(label, lines);
 }
 

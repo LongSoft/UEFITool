@@ -49,7 +49,7 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
         std::vector<UString> report = ffsReport.generate(ffsParser.getBruteForceFinds());
         if (report.size()) {
             std::ofstream ofs;
-            ofs.open(reportPath, std::ofstream::out);
+            ofs.open(reportPath.toLocal8Bit(), std::ofstream::out);
             for (size_t i = 0; i < report.size(); i++) {
                 ofs << report[i].toLocal8Bit() << std::endl;
             }

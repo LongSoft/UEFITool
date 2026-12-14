@@ -49,3 +49,107 @@ TEST_CASE("uFromLatin1 maps every byte to one character, up to a NUL or the fiel
     CHECK(str(uFromLatin1(name, 3)) == "ERT");
     CHECK(str(uFromLatin1(name, 0)) == "");
 }
+
+TEST_CASE("UString is empty when it is made from nothing")
+{
+    CHECK(UString().isEmpty());
+    CHECK(UString("").isEmpty());
+    CHECK(UString().length() == 0);
+    CHECK(str(UString()) == "");
+    CHECK(UString() == UString(""));
+    CHECK(UString() != UString("a"));
+}
+
+TEST_CASE("UString parts are the same on both backends at and past the ends")
+{
+    const UString s("abcdef");
+    CHECK(str(s.left(2)) == "ab");
+    CHECK(str(s.left(0)) == "");
+    CHECK(str(s.left(6)) == "abcdef");
+    CHECK(str(s.left(7)) == "abcdef");
+    CHECK(str(s.left(-1)) == "abcdef");
+
+    CHECK(str(s.mid(2)) == "cdef");
+    CHECK(str(s.mid(2, 3)) == "cde");
+    CHECK(str(s.mid(2, 9)) == "cdef");
+    CHECK(str(s.mid(2, 0)) == "");
+    CHECK(str(s.mid(6)) == "");
+    CHECK(str(s.mid(9, 2)) == "");
+    CHECK(str(s.mid(-2, 3)) == "a");
+    CHECK(str(s.mid(-2, 2)) == "");
+    CHECK(str(s.mid(-2)) == "abcdef");
+
+    UString t("abcdef");
+    t.chop(2);
+    CHECK(str(t) == "abcd");
+    t.chop(0);
+    CHECK(str(t) == "abcd");
+    t.chop(-3);
+    CHECK(str(t) == "abcd");
+    t.chop(9);
+    CHECK(str(t) == "");
+}
+
+TEST_CASE("UString finds its parts the same on both backends")
+{
+    const UString s("abcabc");
+    CHECK(s.startsWith(UString("ab")));
+    CHECK(s.startsWith(UString("")));
+    CHECK_FALSE(s.startsWith(UString("bc")));
+    CHECK_FALSE(s.startsWith(UString("abcabcd")));
+    CHECK(s.endsWith(UString("bc")));
+    CHECK(s.endsWith(UString("")));
+    CHECK_FALSE(s.endsWith(UString("ab")));
+    CHECK_FALSE(s.endsWith(UString("xabcabc")));
+    CHECK(s.contains(UString("ca")));
+    CHECK(s.contains(UString("")));
+    CHECK_FALSE(s.contains(UString("cc")));
+    CHECK_FALSE(UString().contains(UString("a")));
+}
+
+TEST_CASE("UString replaces every occurrence once, from the first to the last")
+{
+    CHECK(str(UString("a, b, c").replace(UString(", "), UString("\n"))) == "a\nb\nc");
+    CHECK(str(UString("aaa").replace(UString("aa"), UString("a"))) == "aa");
+    CHECK(str(UString("aaa").replace(UString("a"), UString("aa"))) == "aaaaaa");
+    CHECK(str(UString("abc").replace(UString("x"), UString("y"))) == "abc");
+    CHECK(str(UString("abc").replace(UString("abc"), UString(""))) == "");
+}
+
+TEST_CASE("UString grows, also by itself")
+{
+    UString s("ab");
+    s += UString("c");
+    s += "d";
+    s += UString();
+    CHECK(str(s) == "abcd");
+    s += s;
+    CHECK(str(s) == "abcdabcd");
+    CHECK(str(UString("a") + UString("b") + "c") == "abc");
+    CHECK(str(UString() + UString()) == "");
+    CHECK(str(UString("ab").leftJustified(4)) == "ab  ");
+    CHECK(str(UString("ab").leftJustified(1)) == "ab");
+    CHECK(str(UString().leftJustified(2)) == "  ");
+    s.clear();
+    CHECK(s.isEmpty());
+}
+
+TEST_CASE("usprintf has room for texts of every length")
+{
+    CHECK(str(usprintf("%Xh (%u)", 0x1Fu, 31u)) == "1Fh (31)");
+    CHECK(str(usprintf("%s", "")) == "");
+    const std::string text(5000, 'x');
+    CHECK(str(usprintf("%s!", text.c_str())) == text + "!");
+    CHECK(str(urepeated('-', 3)) == "---");
+    CHECK(str(urepeated('-', 0)) == "");
+}
+
+TEST_CASE("UStrings are ordered by their characters, a beginning before the whole")
+{
+    CHECK(UString("a") < UString("b"));
+    CHECK(UString("a") < UString("ab"));
+    CHECK(UString() < UString("a"));
+    CHECK_FALSE(UString("ab") < UString("a"));
+    CHECK_FALSE(UString("a") < UString("a"));
+    CHECK(UString("z") < uFromLatin1("\xE9", 1));
+}

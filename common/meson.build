@@ -24,13 +24,6 @@ lzma = static_library('lzma',
   ],
 )
 
-bstrlib = static_library('bstrlib',
-  sources: [
-    'bstrlib/bstrlib.c',
-    'bstrlib/bstrwrap.cpp',
-  ],
-)
-
 uefitoolcommon = static_library('uefitoolcommon',
   sources: [
     'guiddatabase.cpp',

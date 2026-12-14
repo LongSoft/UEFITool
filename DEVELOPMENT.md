@@ -49,8 +49,7 @@ source folders.
   build-uefiextract`, and the same for `UEFIFind`; or `meson setup build-meson && meson compile -C build-meson`.
 
 The parsing engine in `common/` builds with Qt types or with its own replacements, `ubytearray.h` and
-`ustring.h` on bstrlib. Every change must build both ways: the GUI uses the first, the command-line tools the
-second.
+`ustring.h`. Every change must build both ways: the GUI uses the first, the command-line tools the second.
 
 ## Testing
 
@@ -60,7 +59,7 @@ The tests are a CMake project of their own in `tests/`:
 cmake -S tests -B build-tests && cmake --build build-tests && ctest --test-dir build-tests
 ```
 
-- `-DUEFITOOL_TESTS_USE_QT=ON` builds the engine against Qt Core instead of bstrlib.
+- `-DUEFITOOL_TESTS_USE_QT=ON` builds the engine against Qt Core instead of these replacements.
 - `-DUEFITOOL_TESTS_SANITIZE=ON` builds with AddressSanitizer and UndefinedBehaviorSanitizer.
 - `-DUEFITOOL_TESTS_FUZZ=ON` builds the libFuzzer targets only, with a Clang that has libFuzzer. With AFL++'s
   `afl-clang-fast` and `afl-clang-fast++` as `CC` and `CXX`, the same targets run under `afl-fuzz`.

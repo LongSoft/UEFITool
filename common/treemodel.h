@@ -64,7 +64,7 @@ public:
     inline void* internalPointer() const { return reinterpret_cast<void*>(i); }
     inline UModelIndex parent() const;
     inline UModelIndex child(int row, int column) const;
-    inline CBString data(int role) const;
+    inline UString data(int role) const;
     inline const TreeModel* model() const { return m; }
     inline bool isValid() const { return (r >= 0) && (c >= 0) && (m != 0); }
     inline bool operator==(const UModelIndex & other) const

@@ -146,8 +146,6 @@ SET(COMMON_SOURCES
 # The replacements of the Qt types, for builds without Qt
 SET(COMMON_NONQT_SOURCES
  filesystem.cpp
- bstrlib/bstrlib.c
- bstrlib/bstrwrap.cpp
 )
 
 # What only the GUI builds: the image builder, which packs data too

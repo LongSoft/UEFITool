@@ -547,8 +547,7 @@ void TreeModel::addInfoLine(const UModelIndex & index, const UString & line)
         return;
 
     const UString current = info(index);
-    // bstrlib's endsWith isn't marked const, though it doesn't change the string
-    const bool endsInBreak = const_cast<UString &>(current).endsWith("\n");
+    const bool endsInBreak = current.endsWith("\n");
     addInfo(index, (current.isEmpty() || endsInBreak ? UString() : UString("\n")) + line);
 }
 

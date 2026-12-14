@@ -5,7 +5,7 @@ PROJECT(UEFITool_tests LANGUAGES C CXX)
 # Standalone test project: cmake -S tests -B <build> [options]
 # The common code is built once as a static library shared by all test executables.
 
-OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of bstrlib" OFF)
+OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of our own types" OFF)
 SET(UEFITOOL_TESTS_QT_MAJOR 6 CACHE STRING "Qt major version of the Qt build, 5 or 6")
 OPTION(UEFITOOL_TESTS_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 OPTION(UEFITOOL_TESTS_FUZZ "Build only the libFuzzer target (implies coverage instrumentation)" OFF)
