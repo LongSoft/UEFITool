@@ -8155,6 +8155,156 @@ TEST_CASE("Intel's signed firmware resilience blocks are items named by what the
     }
 }
 
+// ITE controller firmware for the 8051: the reset vector, the marker at 40h with the name behind it, and code
+static std::string iteFirmware(const std::string & name, const size_t size)
+{
+    std::string firmware(size, '\x5E');
+    put(firmware, 0, 0x200002, 3);
+    const std::string marker = bytesOfHex("A5A5A5A5A5A5A510") + bytesOfHex("85125A5AAA005555");
+    firmware.replace(0x40, 0x40, (marker + name + std::string(0x30, '\0')).substr(0, 0x40));
+    return firmware;
+}
+
+// The same for newer firmware, which starts with a table of jumps and has the marker at 80h
+static std::string iteFirmwareWithJumpTable(const std::string & name, const size_t size)
+{
+    std::string firmware = std::string(0x40, '\0') + iteFirmware(name, size - 0x40);
+    for (size_t i = 0; i < 26; i++)
+        put(firmware, i * 4, 0x1C0048, 4);
+    return firmware;
+}
+
+static UByteArray imageWithControllerFirmware(const std::string & area)
+{
+    return toBytes(area
+                   + std::string((0x1000 - area.size() % 0x1000) % 0x1000, '\xFF')
+                   + ffsVolume(std::vector<std::string>(), 0x1000));
+}
+
+TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next firmware or the next volume")
+{
+    const std::string plain = iteFirmware("ITE EC-V14.4", 0x10100);
+    const std::string other = iteFirmwareWithJumpTable("ITE8380-EC-V1.43", 0x9000);
+    SUBCASE("At the first bank of 32 KB that is blank, counted from its start")
+    {
+        const char blanks[] = { '\xFF', '\0' };
+        for (size_t i = 0; i < sizeof(blanks); i++) {
+            CAPTURE(i);
+            const std::string rest(0x18000 - plain.size() + 0x8000, blanks[i]);
+            const UByteArray image =
+                imageWithControllerFirmware(std::string(0x1000, '\xFF') + plain + rest + "data");
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
+            const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+            CHECK(model.subtype(item) == Subtypes::IteControllerFirmware);
+            CHECK(model.name(item) == UString("ITE controller firmware"));
+            CHECK(model.text(item) == UString("ITE EC-V14.4"));
+            CHECK(str(model.info(item)).find("Firmware name: ITE EC-V14.4\nSize: not stated in the firmware")
+                  != std::string::npos);
+            CHECK(model.base(item) == 0x1000);
+            CHECK(model.headerSize(item) == 0);
+            CHECK(model.bodySize(item) == 0x18000);
+            CHECK(ParserInvariants(&model).verify(image).empty());
+        }
+    }
+    SUBCASE("At the next firmware and at the volume")
+    {
+        std::string first = plain;
+        // Some firmware has its marker twice
+        first.replace(0x50, 0x10, first.substr(0x40, 0x10));
+        const UByteArray image = imageWithControllerFirmware(first + other);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.bodySize(item) == first.size());
+        CHECK(model.text(item).isEmpty());
+        const UModelIndex next = model.index(item.row() + 1, 0, item.parent());
+        CHECK(model.type(next) == Types::ControllerFirmware);
+        CHECK(model.text(next) == UString("ITE8380-EC-V1.43"));
+        CHECK(model.base(next) == first.size());
+        CHECK(model.bodySize(next) == 0x9F00);
+        CHECK(model.type(model.index(next.row() + 1, 0, next.parent())) == Types::Volume);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The blank rest of ITE controller firmware in front of a volume isn't part of it, however short it is")
+{
+    const std::string firmware = iteFirmware("ITE EC-V14.4", 0x10000);
+    const UByteArray image = imageWithControllerFirmware(firmware + std::string(0x3000, '\xFF'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(model.bodySize(item) == firmware.size());
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The header of newer ITE controller firmware gives its size, and the one of a loader its end")
+{
+    std::string loader = iteFirmware("ITELA1S-SB-V0.0720250312-NBD2", 0x2000);
+    put(loader, 0x70, 0x5AA5C33C, 4);
+    put(loader, 0x74, 0x21, 4);
+    put(loader, 0x78, 0x2000, 4);
+    put(loader, 0x7C, 0x3000, 4);
+    put(loader, 0x80, 0x5000, 4);
+    std::string code = iteFirmwareWithJumpTable("ITELA1S-EC-CODE V.001-20230423", 0x3000);
+    put(code, 0xB0, 0x5AA5C33C, 4);
+    put(code, 0xB4, 1, 4);
+    put(code, 0xB8, 0, 4);
+    put(code, 0xBC, 0x3000, 4);
+    put(code, 0xC0, 0x400, 4);
+    const UByteArray image = imageWithControllerFirmware(loader + code + std::string(0x400, '\x77'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
+    const UModelIndex first = firstItem(model, Types::ControllerFirmware);
+    CHECK(model.text(first) == UString("ITELA1S-SB-V0.0720250312-NBD2"));
+    CHECK(model.bodySize(first) == 0x2000);
+    CHECK(str(model.info(first))
+              .find("Kind: Loader\nCode offset: 2000h\nCode size: 3000h (12288)\nSignature offset: 5000h")
+          != std::string::npos);
+    const UModelIndex second = model.index(first.row() + 1, 0, first.parent());
+    CHECK(model.text(second) == UString("ITELA1S-EC-CODE V.001-20230423"));
+    CHECK(model.bodySize(second) == 0x3000);
+    CHECK(model.tailSize(second) == 0x400);
+    CHECK(str(model.info(second))
+              .find("Code size: 3000h (12288)\nSignature check: not checked, the firmware doesn't hold the key")
+          != std::string::npos);
+    const std::string security = str(parser.getSecurityInfo());
+    CHECK(security.find("ITE controller firmware found at base 2000h\n") != std::string::npos);
+    CHECK(security.find("RSA signature:\n7777") != std::string::npos);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE(
+    "ITE's marker without the start of firmware in front of it, or with a size that doesn't fit, stays padding")
+{
+    std::string cases[4];
+    for (int i = 0; i < 4; i++)
+        cases[i] = iteFirmware("ITE EC-V14.4", 0x2000);
+    cases[0][0] = '\x55';
+    cases[1][0x4C] = '\xAB';
+    put(cases[2], 0x70, 0x5AA5C33C, 4); // A code size far larger than the data
+    put(cases[2], 0x78, 0, 4);
+    cases[3] = cases[3].substr(0x20); // The data starts behind the start of the firmware
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(cases[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("Controller firmware is found in the EC region too")
 {
     std::vector<std::vector<UINT16>> regions;

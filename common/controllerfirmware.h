@@ -17,9 +17,11 @@
 #define CONTROLLERFIRMWARE_H
 
 #include <string>
+#include <vector>
 
 #include "basetypes.h"
 #include "ubytearray.h"
+#include "ustring.h"
 
 #define RSA_EXPONENT 0x10001
 
@@ -97,19 +99,88 @@ typedef struct SMSC_CONTROLLER_HEADER_ {
     UINT8 HeaderSignature[SMSC_CONTROLLER_KEY_SIZE];
 } SMSC_CONTROLLER_HEADER;
 
+// ITE controller firmware has a marker behind the reset vector of its 8051 code, or behind the jump table of newer
+// firmware. Most of it has its name there too
+#define ITE_MARKER_SIGNATURE       0xA5A5A5A5UL
+#define ITE_MARKER_OFFSET          0x40
+#define ITE_MARKER_OFFSET_TABLE    0x80
+#define ITE_NAME_SIZE              32
+#define ITE_JUMP_TABLE_ENTRY_START 0x48 // The first byte of every entry
+#define ITE_JUMP_TABLE_MIN_ENTRIES 8
+
+typedef struct ITE_MARKER_ {
+    UINT32 Signature;
+    UINT16 Signature2; // Two more of the same bytes
+    UINT16 Unknown;
+    UINT16 Signature3; // 1285h or 3087h
+    UINT16 Unknown2;
+    UINT8 Signature4; // AAh
+    UINT8 Unknown3;
+    UINT16 Signature5; // 5555h
+} ITE_MARKER;
+
+// The header of newer firmware behind the name. With a code offset of 0 a signature follows the code of this
+// firmware. The header of a loader has the offset of the code it loads instead, which is where the loader ends
+#define ITE_CODE_HEADER_SIGNATURE 0x5AA5C33CUL
+#define ITE_CODE_HEADER_OFFSET    (sizeof(ITE_MARKER) + ITE_NAME_SIZE) // From the start of the marker
+
+typedef struct ITE_CODE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Type; // 2 for an RSA-4096 signature, otherwise it is an RSA-2048 one
+    UINT32 CodeOffset;
+    UINT32 CodeSize;
+    UINT32 SignatureSize; // The offset of the signature in the header of a loader
+} ITE_CODE_HEADER;
+
+// Older firmware doesn't state its size. The controller maps its code in banks of this size
+#define ITE_BANK_SIZE 0x8000
+
 // Restore previous packing rules
 #pragma pack(pop)
 
-// Whether controller firmware may start with this value, which the raw area search checks at every offset
-inline bool isControllerFirmwareSignature(const UINT32 signature)
+// What an item of controller firmware shows besides its bytes
+struct CONTROLLER_FIRMWARE_INFO {
+    UINT8 subtype = 0;
+    UString name;
+    UString text;
+    UString info; // Every line ends with a line break, here and in the next two
+    UString keys; // Keys and signatures, which only the security information lists
+    UString checks;
+    UINT32 headerSize = 0;
+    UINT32 tailSize = 0;
+    std::string publicKey;       // An RSA key that other checks may need
+    std::vector<UString> errors; // Messages for the item, behind its name
+};
+
+// Firmware without a stated size is searched for the next item from here on, as its start can look like another
+#define CONTROLLER_FIRMWARE_MIN_SIZE 0x100
+
+// Where controller firmware was found, with a size of 0 for firmware that doesn't state it
+struct CONTROLLER_FIRMWARE_PLACE {
+    UINT32 offset;
+    UINT32 size;
+};
+
+// Whether controller firmware can be found by a value with this first byte. The raw area search asks this at every
+// offset, so it has to be quick
+inline bool startsControllerFirmwareValue(const UINT32 value)
 {
-    return signature == HP_CONTROLLER_SIGNATURE
-        || signature == HP_CONTROLLER_PARTS_SIGNATURE
-        || signature == SMSC_CONTROLLER_SIGNATURE;
+    switch (value & 0xFF) {
+        case HP_CONTROLLER_SIGNATURE & 0xFF:
+        case HP_CONTROLLER_PARTS_SIGNATURE & 0xFF:
+        case SMSC_CONTROLLER_SIGNATURE & 0xFF:
+        case ITE_MARKER_SIGNATURE & 0xFF:          return true;
+        default:                                   return false;
+    }
 }
 
-// The size of the controller firmware at the given offset, or 0 if there is none or it doesn't fit into the data
-UINT32 controllerFirmwareSize(const UByteArray & data, const UINT32 offset);
+// Whether the value at the given offset belongs to controller firmware that fits into the data behind the start of
+// the search
+bool findControllerFirmware(const UByteArray & data, const UINT32 searchStart, const UINT32 offset,
+                            const UINT32 value, CONTROLLER_FIRMWARE_PLACE & place);
+
+// The size of firmware that doesn't state it, up to the first blank bank or the given end
+UINT32 controllerFirmwareOpenSize(const UByteArray & data, const UINT32 offset, const UINT32 end);
 
 // Checks a little-endian RSA signature with the exponent 10001h. Those with a 2048-bit key are made with PKCS#1
 // v1.5 and SHA256, those with a 3072-bit one with PSS and SHA384

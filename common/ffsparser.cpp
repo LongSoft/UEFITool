@@ -3404,7 +3404,8 @@ USTATUS FfsParser::parseBootGuardManifest(const UByteArray & manifest, const UIN
 
 USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArray & data,
                                        const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset,
-                                       UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize)
+                                       UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize,
+                                       const bool placeOnly)
 {
     UINT32 dataSize = (UINT32)data.size();
 
@@ -3412,6 +3413,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
         return U_STORES_NOT_FOUND;
 
     const ByteReader reader(data);
+    CONTROLLER_FIRMWARE_PLACE firmware = { };
     UINT32 offset = localOffset;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         UINT32 signature = 0;
@@ -3515,9 +3517,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
 
             // Check size candidate
             if (sizeCandidate == 0 || sizeCandidate > restSize) {
-                msg(usprintf("%s: invalid BpdtStore size (sizeCandidate = %Xh, restSize = %Xh)", __FUNCTION__,
-                             sizeCandidate, restSize),
-                    index);
+                if (!placeOnly)
+                    msg(usprintf("%s: invalid BpdtStore size (sizeCandidate = %Xh, restSize = %Xh)", __FUNCTION__,
+                                 sizeCandidate, restSize),
+                        index);
                 continue;
             }
 
@@ -3575,15 +3578,25 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-        else if (isControllerFirmwareSignature(signature)) {
-            const UINT32 firmwareSize = controllerFirmwareSize(data, offset);
-            if (firmwareSize == 0)
-                continue;
+        else if (startsControllerFirmwareValue(signature)
+                 && findControllerFirmware(data, localOffset, offset, signature, firmware)) {
+            // Firmware that doesn't state its size ends at the next item. That can be more of such firmware, of
+            // which only the place counts, so this goes no deeper
+            if (firmware.size == 0) {
+                UINT32 end = dataSize;
+                if (!placeOnly
+                    && findNextRawAreaItem(index, data, offset + CONTROLLER_FIRMWARE_MIN_SIZE, nextItemType,
+                                           nextItemOffset, nextItemSize, nextItemAlternativeSize, true)
+                        == U_SUCCESS) {
+                    end = nextItemOffset;
+                }
+                firmware.size = controllerFirmwareOpenSize(data, firmware.offset, end);
+            }
 
             nextItemType = Types::ControllerFirmware;
-            nextItemSize = firmwareSize;
-            nextItemAlternativeSize = firmwareSize;
-            nextItemOffset = offset;
+            nextItemSize = firmware.size;
+            nextItemAlternativeSize = firmware.size;
+            nextItemOffset = firmware.offset;
             break;
         }
         else if (signature == PFR_BLOCK_SIGNATURE) {
@@ -3646,9 +3659,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
 
             if (fdmHeader.Revision > 4) {
-                msg(usprintf("%s: Insyde Flash Device Map candidate with unknown revision %u", __FUNCTION__,
-                             fdmHeader.Revision),
-                    index);
+                if (!placeOnly)
+                    msg(usprintf("%s: Insyde Flash Device Map candidate with unknown revision %u", __FUNCTION__,
+                                 fdmHeader.Revision),
+                        index);
                 continue;
             }
 

@@ -391,8 +391,8 @@ private:
     bool splitHpRange(std::vector<HP_RANGE> & ranges) const;
     bool findHpRangeTableKey(const std::string & signature, const UByteArray & data, const UINT32 version,
                              std::string & key, UString & place) const;
-    USTATUS parseSmscControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
-                                        const UModelIndex & parent);
+    USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
+                                      const UModelIndex & parent);
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
@@ -402,9 +402,11 @@ private:
     void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
                           const std::vector<std::pair<UINT32, UString>> & fetDirectories,
                           const UModelIndex & index);
+    // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
+    // the size it finds can be too large
     USTATUS findNextRawAreaItem(const UModelIndex & index, const UByteArray & data, const UINT32 localOffset,
                                 UINT8 & nextItemType, UINT32 & nextItemOffset, UINT32 & nextItemSize,
-                                UINT32 & nextItemAlternativeSize);
+                                UINT32 & nextItemAlternativeSize, const bool placeOnly = false);
     UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
                        const UINT8 revision);
     UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);

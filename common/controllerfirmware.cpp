@@ -14,6 +14,7 @@
 
 #include "controllerfirmware.h"
 
+#include <algorithm>
 #include <string>
 
 #include "bytereader.h"
@@ -23,6 +24,11 @@
 #include "intel_fit.h"
 #include "types.h"
 #include "utility.h"
+
+// The size of firmware that doesn't state it
+#define OPEN_END UINT64_MAX
+
+#define CONTROLLER_MIN_TEXT_SIZE 4
 
 // Where the parts of a signed block stand. The key and the signatures are little-endian, and the signed data ends
 // where the block does. The key's own signature isn't checked, as the key that made it isn't in the block
@@ -71,7 +77,7 @@ static UString hpControllerPartTag(const UINT32 tag)
 }
 
 // The parts follow each other without alignment, each directly behind its header
-static UINT32 hpControllerPartsSize(const ByteReader & reader, const UINT32 offset)
+static UINT64 hpPartsSize(const ByteReader & reader, const UINT32 offset)
 {
     HP_CONTROLLER_PARTS_HEADER header;
     if (!reader.read(offset, header) || header.Count == 0 || header.Count > HP_CONTROLLER_PARTS_MAX_COUNT)
@@ -88,11 +94,28 @@ static UINT32 hpControllerPartsSize(const ByteReader & reader, const UINT32 offs
         }
         size = (UINT64)part.Offset + part.Size;
     }
-    return (UINT32)size;
+    return size;
+}
+
+static UINT64 hpSize(const ByteReader & reader, const UINT32 offset)
+{
+    UINT32 type = 0;
+    if (!reader.read((UINT64)offset + sizeof(UINT32), type))
+        return 0;
+    if (type == HP_CONTROLLER_TYPE_LOADER) {
+        HP_CONTROLLER_LOADER_HEADER loader;
+        return reader.read(offset, loader) && loader.CodeSize != 0 ? sizeof(loader) + (UINT64)loader.CodeSize : 0;
+    }
+    // The controller's code holds the signature too, so an unknown type is no reason for a message
+    const HpControllerLayout* layout = hpControllerLayout(type);
+    HP_CONTROLLER_LOAD_TABLE table;
+    if (!layout || !reader.read((UINT64)offset + layout->tableOffset, table) || table.CodeSize == 0)
+        return 0;
+    return (UINT64)layout->codeOffset + table.CodeSize + table.SmallBlockSize + table.DataSize;
 }
 
 // The size of the block with its signature. Only the one layout with a key in the header is known
-static UINT64 smscControllerSize(const ByteReader & reader, const UINT32 offset)
+static UINT64 smscSize(const ByteReader & reader, const UINT32 offset)
 {
     SMSC_CONTROLLER_HEADER header;
     if (!reader.read(offset, header)
@@ -107,38 +130,58 @@ static UINT64 smscControllerSize(const ByteReader & reader, const UINT32 offset)
         + SMSC_CONTROLLER_KEY_SIZE;
 }
 
-UINT32 controllerFirmwareSize(const UByteArray & data, const UINT32 offset)
+// The place of ITE's marker in the firmware, or 0 if there is none. Firmware for the 8051 starts with a jump or a
+// few other instructions, newer firmware with a table of jumps
+static UINT32 iteMarkerOffset(const ByteReader & reader, const UINT32 offset)
 {
-    const ByteReader reader(data);
-    UINT32 signature = 0;
-    UINT32 type = 0;
-    if (!reader.read(offset, signature))
-        return 0;
-    if (signature == HP_CONTROLLER_PARTS_SIGNATURE)
-        return hpControllerPartsSize(reader, offset);
-    if (signature == SMSC_CONTROLLER_SIGNATURE) {
-        const UINT64 smscSize = smscControllerSize(reader, offset);
-        return reader.fits(offset, smscSize) ? (UINT32)smscSize : 0;
+    UINT32 markerOffset = ITE_MARKER_OFFSET_TABLE;
+    UINT8 start = 0;
+    for (UINT32 i = 0; i < ITE_JUMP_TABLE_MIN_ENTRIES; i++) {
+        if (!reader.read((UINT64)offset + i * sizeof(UINT32), start))
+            return 0;
+        if (start != ITE_JUMP_TABLE_ENTRY_START) {
+            if (i != 0 || (start != 0x01 && start != 0x02 && start != 0x21 && start != 0xC5))
+                return 0;
+            markerOffset = ITE_MARKER_OFFSET;
+            break;
+        }
     }
-    if (signature != HP_CONTROLLER_SIGNATURE || !reader.read((UINT64)offset + sizeof(signature), type))
-        return 0;
+    ITE_MARKER marker;
+    const bool valid = reader.read((UINT64)offset + markerOffset, marker)
+        && marker.Signature == ITE_MARKER_SIGNATURE
+        && marker.Signature2 == 0xA5A5
+        && (marker.Signature3 == 0x1285 || marker.Signature3 == 0x3087)
+        && marker.Signature4 == 0xAA
+        && marker.Signature5 == 0x5555;
+    return valid ? markerOffset : 0;
+}
 
-    UINT64 size = 0;
-    if (type == HP_CONTROLLER_TYPE_LOADER) {
-        HP_CONTROLLER_LOADER_HEADER loader;
-        if (!reader.read(offset, loader) || loader.CodeSize == 0)
-            return 0;
-        size = sizeof(loader) + (UINT64)loader.CodeSize;
+static bool readIteCodeHeader(const ByteReader & reader, const UINT64 offset, ITE_CODE_HEADER & header)
+{
+    return reader.read(offset + ITE_CODE_HEADER_OFFSET, header) && header.Signature == ITE_CODE_HEADER_SIGNATURE;
+}
+
+static bool isBlank(const UByteArray & data, const UINT64 offset, const UINT64 size)
+{
+    const char first = data.at((int)offset);
+    if (first != '\xFF' && first != '\0')
+        return false;
+    for (UINT64 i = offset + 1; i < offset + size; i++) {
+        if (data.at((int)i) != first)
+            return false;
     }
-    else {
-        // The controller's code holds the signature too, so an unknown type is no reason for a message
-        const HpControllerLayout* layout = hpControllerLayout(type);
-        HP_CONTROLLER_LOAD_TABLE table;
-        if (!layout || !reader.read((UINT64)offset + layout->tableOffset, table) || table.CodeSize == 0)
-            return 0;
-        size = (UINT64)layout->codeOffset + table.CodeSize + table.SmallBlockSize + table.DataSize;
-    }
-    return reader.fits(offset, size) ? (UINT32)size : 0;
+    return true;
+}
+
+static UINT64 iteSize(const ByteReader & reader, const UINT32 offset)
+{
+    const UINT32 markerOffset = iteMarkerOffset(reader, offset);
+    if (markerOffset == 0)
+        return 0;
+    ITE_CODE_HEADER header;
+    if (readIteCodeHeader(reader, (UINT64)offset + markerOffset, header))
+        return header.CodeOffset != 0 ? header.CodeOffset : (UINT64)header.CodeSize + header.SignatureSize;
+    return OPEN_END;
 }
 
 // The chips that controller firmware names in its texts. The last two run firmware of their own, which the code of
@@ -219,6 +262,23 @@ static UString hpControllerLoaderVersion(const UByteArray & data)
     return UString();
 }
 
+// The text at the offset up to the first byte that isn't printable, without spaces around it, or an empty string
+// if it is too short to tell anything
+static UString printableText(const UByteArray & data, const UINT32 offset, const UINT32 maxSize)
+{
+    std::string text;
+    for (UINT32 i = offset; i < (UINT32)data.size() && i < offset + maxSize; i++) {
+        if (data.at((int)i) < ' ' || data.at((int)i) > '~')
+            break;
+        text += data.at((int)i);
+    }
+    const size_t first = text.find_first_not_of(' ');
+    if (first == std::string::npos)
+        return UString();
+    text = text.substr(first, text.find_last_not_of(' ') - first + 1);
+    return UString(text.size() < CONTROLLER_MIN_TEXT_SIZE ? "" : text.c_str());
+}
+
 static UString controllerKindText(const ControllerKind & kind)
 {
     return UString(kind.superIo ? "Super I/O" : kind.embeddedController ? "Embedded controller" : "");
@@ -247,6 +307,140 @@ bool controllerSignatureValid(const std::string & key, const std::string & signa
         == RSA_SIGNATURE_VALID;
 }
 
+// The texts of the code tell the kind, the chip and the compile date, for firmware that isn't encrypted
+static void describeControllerCode(const UByteArray & code, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ControllerKind kind = controllerKind(code);
+    item.text = controllerKindText(kind);
+    item.info += controllerKindInfo(item.text, kind);
+    if (!kind.chip.isEmpty())
+        item.text += UString(item.text.isEmpty() ? "" : ", ") + kind.chip;
+    const UString compileDate = controllerCompileDate(code);
+    if (!compileDate.isEmpty())
+        item.info += UString("Compile date: ") + compileDate + UString("\n");
+}
+
+static void describeSmsc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    SMSC_CONTROLLER_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    const UINT32 payloadSize = (UINT32)header.PayloadBlocks * SMSC_CONTROLLER_PAYLOAD_BLOCK_SIZE;
+    const UByteArray payload = firmware.mid(sizeof(header), payloadSize);
+    item.subtype = Subtypes::SmscControllerFirmware;
+    item.name = UString("SMSC controller firmware");
+    item.headerSize = sizeof(header);
+    item.tailSize = SMSC_CONTROLLER_KEY_SIZE;
+    item.info = usprintf("Header version: %u\nFlags: %02X%02X%02Xh\n", header.Version, header.Flags[2],
+                         header.Flags[1], header.Flags[0]);
+    describeControllerCode(payload, item);
+    item.info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nCode size: %Xh (%u)\n", header.LoadAddress,
+                          header.EntryPoint, payloadSize, payloadSize);
+
+    // Genuine firmware can have a header signature made with another key, so only the payload's is checked
+    item.publicKey = std::string(reinterpret_cast<const char*>(header.Modulus), sizeof(header.Modulus));
+    const std::string stored(firmware.constData() + sizeof(header) + payloadSize, SMSC_CONTROLLER_KEY_SIZE);
+    const bool valid = controllerSignatureValid(item.publicKey, stored, payload);
+    item.keys = UString("RSA public key:")
+        + hexBytes(item.publicKey, true)
+        + UString("\nRSA signature:")
+        + hexBytes(stored, true)
+        + UString("\n");
+    item.checks = UString("Signature check: ") + UString(valid ? "passed\n" : "failed\n");
+    if (!valid)
+        item.errors.push_back(UString("signature is invalid"));
+}
+
+static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ByteReader reader(firmware);
+    const UINT32 markerOffset = iteMarkerOffset(reader, 0);
+    ITE_CODE_HEADER header;
+    const bool hasHeader = readIteCodeHeader(reader, markerOffset, header);
+    item.subtype = Subtypes::IteControllerFirmware;
+    item.name = UString("ITE controller firmware");
+    // Without the header behind it the name can be longer
+    item.text = printableText(firmware, markerOffset + (UINT32)sizeof(ITE_MARKER),
+                              hasHeader ? ITE_NAME_SIZE : 2 * ITE_NAME_SIZE);
+    if (!item.text.isEmpty())
+        item.info = UString("Firmware name: ") + item.text + UString("\n");
+    if (!hasHeader) {
+        item.info += UString("Size: not stated in the firmware\n");
+        return;
+    }
+    if (header.CodeOffset != 0) {
+        item.info += usprintf("Kind: Loader\nCode offset: %Xh\nCode size: %Xh (%u)\nSignature offset: %Xh\n",
+                              header.CodeOffset, header.CodeSize, header.CodeSize, header.SignatureSize);
+        return;
+    }
+    item.info += usprintf("Code size: %Xh (%u)\n", header.CodeSize, header.CodeSize);
+    item.tailSize = header.SignatureSize;
+    const UINT32 signatureSize = std::min(header.SignatureSize, header.Type == 2 ? 0x200U : 0x100U);
+    item.keys = UString("RSA signature:")
+        + hexBytes(std::string(firmware.constData() + header.CodeSize, signatureSize), true)
+        + UString("\n");
+    item.checks = UString("Signature check: not checked, the firmware doesn't hold the key\n");
+}
+
+// A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
+// stands, how the size is found, and what the item shows. HP's layouts have a parser of their own, which adds
+// items below them
+struct ControllerFirmwareLayout {
+    UINT32 value;
+    UINT32 mask;
+    UINT32 valueOffset;
+    UINT64 (*size)(const ByteReader & reader, const UINT32 offset);
+    void (*describe)(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item);
+};
+
+// clang-format off
+static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
+    { HP_CONTROLLER_SIGNATURE,       0xFFFFFFFF, 0,                       hpSize,      NULL },
+    { HP_CONTROLLER_PARTS_SIGNATURE, 0xFFFFFFFF, 0,                       hpPartsSize, NULL },
+    { SMSC_CONTROLLER_SIGNATURE,     0xFFFFFFFF, 0,                       smscSize,    describeSmsc },
+    { ITE_MARKER_SIGNATURE,          0xFFFFFFFF, ITE_MARKER_OFFSET,       iteSize,     describeIte },
+    { ITE_MARKER_SIGNATURE,          0xFFFFFFFF, ITE_MARKER_OFFSET_TABLE, iteSize,     describeIte },
+};
+// clang-format on
+
+// The layout of the firmware that starts at the offset and has the value in the place it is found by, or NULL
+static const ControllerFirmwareLayout* controllerFirmwareLayout(const ByteReader & reader,
+                                                                const UINT32 searchStart, const UINT32 valueOffset,
+                                                                const UINT32 value, UINT64 & size)
+{
+    for (size_t i = 0; i < sizeof(controllerFirmwareLayouts) / sizeof(controllerFirmwareLayouts[0]); i++) {
+        const ControllerFirmwareLayout & layout = controllerFirmwareLayouts[i];
+        if ((value & layout.mask) != layout.value || valueOffset < (UINT64)searchStart + layout.valueOffset)
+            continue;
+        size = layout.size(reader, valueOffset - layout.valueOffset);
+        if (size == OPEN_END || (size != 0 && reader.fits(valueOffset - layout.valueOffset, size)))
+            return &layout;
+    }
+    return NULL;
+}
+
+bool findControllerFirmware(const UByteArray & data, const UINT32 searchStart, const UINT32 offset,
+                            const UINT32 value, CONTROLLER_FIRMWARE_PLACE & place)
+{
+    UINT64 size = 0;
+    const ControllerFirmwareLayout* layout =
+        controllerFirmwareLayout(ByteReader(data), searchStart, offset, value, size);
+    if (!layout)
+        return false;
+    place.offset = offset - layout->valueOffset;
+    place.size = size == OPEN_END ? 0 : (UINT32)size;
+    return true;
+}
+
+UINT32 controllerFirmwareOpenSize(const UByteArray & data, const UINT32 offset, const UINT32 end)
+{
+    // The controller reads whole banks, so the firmware ends in front of the first blank one
+    for (UINT64 bank = offset; bank < end; bank += ITE_BANK_SIZE) {
+        if (isBlank(data, bank, std::min((UINT64)ITE_BANK_SIZE, end - bank)))
+            return (UINT32)(bank - offset);
+    }
+    return end - offset;
+}
+
 // Keeps a public key that the checks of signed ranges may need, once for all copies of the firmware
 void FfsParser::addControllerKey(const std::string & key, const UModelIndex & index)
 {
@@ -258,55 +452,47 @@ void FfsParser::addControllerKey(const std::string & key, const UModelIndex & in
         controllerKeys.push_back(std::make_pair(key, index));
 }
 
-USTATUS FfsParser::parseSmscControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
-                                               const UModelIndex & parent)
+USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
+                                           const UModelIndex & parent)
 {
-    SMSC_CONTROLLER_HEADER header;
-    if (!ByteReader(firmware).read(0, header))
+    // Found once already, but the search knows only the place and the size
+    const ByteReader reader(firmware);
+    const ControllerFirmwareLayout* layout = NULL;
+    for (size_t i = 0; !layout && i < sizeof(controllerFirmwareLayouts) / sizeof(controllerFirmwareLayouts[0]);
+         i++) {
+        UINT32 value = 0;
+        UINT64 size = 0;
+        if (reader.read(controllerFirmwareLayouts[i].valueOffset, value))
+            layout = controllerFirmwareLayout(reader, 0, controllerFirmwareLayouts[i].valueOffset, value, size);
+    }
+    if (!layout)
         return U_INVALID_PARAMETER;
-    const UINT32 payloadSize = (UINT32)header.PayloadBlocks * SMSC_CONTROLLER_PAYLOAD_BLOCK_SIZE;
-    const UByteArray payload = firmware.mid(sizeof(header), payloadSize);
-    const UByteArray tail = firmware.mid(sizeof(header) + payloadSize);
+    if (!layout->describe)
+        return parseHpControllerFirmware(firmware, localOffset, parent);
 
-    const ControllerKind kind = controllerKind(payload);
-    UString text = controllerKindText(kind);
-    UString info = usprintf("Header version: %u\nFlags: %02X%02X%02Xh\n", header.Version, header.Flags[2],
-                            header.Flags[1], header.Flags[0])
-        + controllerKindInfo(text, kind);
-    if (!kind.chip.isEmpty())
-        text += UString(text.isEmpty() ? "" : ", ") + kind.chip;
-    const UString compileDate = controllerCompileDate(payload);
-    if (!compileDate.isEmpty())
-        info += UString("Compile date: ") + compileDate + UString("\n");
-    info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nCode size: %Xh (%u)\n", header.LoadAddress,
-                     header.EntryPoint, payloadSize, payloadSize);
-
-    // Genuine firmware can have a header signature made with another key, so only the payload's is checked
-    const std::string key(reinterpret_cast<const char*>(header.Modulus), sizeof(header.Modulus));
-    const std::string stored(tail.constData(), tail.size());
-    const bool valid = controllerSignatureValid(key, stored, payload);
-    const UString check = UString("Signature check: ") + UString(valid ? "passed" : "failed");
-    const UModelIndex index =
-        model->addItem(localOffset, Types::ControllerFirmware, Subtypes::SmscControllerFirmware,
-                       UString("SMSC controller firmware"), text, info + check, firmware.left(sizeof(header)),
-                       payload, tail, fixedStateInRawArea(model, parent), parent);
-    addControllerKey(key, index);
-    securityInfo += usprintf("SMSC controller firmware found at base %Xh\n", model->base(index))
-        + info
-        + UString("RSA public key:")
-        + hexBytes(key, true)
-        + UString("\nRSA signature:")
-        + hexBytes(stored, true)
-        + UString("\n")
-        + check
-        + UString("\n\n");
-    if (!valid)
-        msg(usprintf("%s: SMSC controller firmware signature is invalid", __FUNCTION__), index);
+    CONTROLLER_FIRMWARE_INFO item;
+    layout->describe(firmware, item);
+    const UINT32 bodySize = (UINT32)firmware.size() - item.headerSize - item.tailSize;
+    const UModelIndex index = model->addItem(
+        localOffset, Types::ControllerFirmware, item.subtype, item.name, item.text, item.info + item.checks,
+        firmware.left(item.headerSize), firmware.mid(item.headerSize, bodySize),
+        firmware.mid(item.headerSize + bodySize), fixedStateInRawArea(model, parent), parent);
+    if (!item.publicKey.empty())
+        addControllerKey(item.publicKey, index);
+    if (!item.keys.isEmpty())
+        securityInfo += item.name
+            + usprintf(" found at base %Xh\n", model->base(index))
+            + item.info
+            + item.keys
+            + item.checks
+            + UString("\n");
+    for (size_t i = 0; i < item.errors.size(); i++)
+        msg(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.errors[i], index);
     return U_SUCCESS;
 }
 
-USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
-                                           const UModelIndex & parent)
+USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
+                                             const UModelIndex & parent)
 {
     const ByteReader reader(firmware);
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
@@ -314,9 +500,6 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
     UINT32 type = 0;
     if (!reader.read(0, signature) || !reader.read(sizeof(signature), type))
         return U_INVALID_PARAMETER;
-
-    if (signature == SMSC_CONTROLLER_SIGNATURE)
-        return parseSmscControllerFirmware(firmware, localOffset, parent);
 
     if (signature == HP_CONTROLLER_PARTS_SIGNATURE) {
         const UINT32 headerSize = sizeof(HP_CONTROLLER_PARTS_HEADER);
@@ -363,7 +546,7 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
     for (UINT32 offset = layout->codeOffset; partsSize == 0 && reader.read(offset, signature); offset++) {
         if (signature == HP_CONTROLLER_PARTS_SIGNATURE) {
             partsOffset = offset;
-            partsSize = hpControllerPartsSize(reader, offset);
+            partsSize = (UINT32)hpPartsSize(reader, offset);
         }
     }
 
@@ -432,7 +615,7 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
         if (partsOffset > layout->codeOffset)
             addPadding(model, layout->codeOffset,
                        firmware.mid(layout->codeOffset, partsOffset - layout->codeOffset), index);
-        (void)parseControllerFirmware(firmware.mid(partsOffset, partsSize), partsOffset, index);
+        (void)parseHpControllerFirmware(firmware.mid(partsOffset, partsSize), partsOffset, index);
         const UINT32 partsEnd = partsOffset + partsSize;
         if (partsEnd < (UINT32)firmware.size())
             addPadding(model, partsEnd, firmware.mid(partsEnd), index);
