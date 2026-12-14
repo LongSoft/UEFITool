@@ -2967,6 +2967,119 @@ TEST_CASE("A copy of the embedded firmware structure is shown only where one is 
     }
 }
 
+TEST_CASE("A signed PSP file no directory lists is an item")
+{
+    const std::string data(0x400, '\xA1');
+    const struct {
+        std::string file;
+        UINT32 offset;
+        bool withItemBehind;
+        UINT32 size; // 0 when it stays padding
+    } cases[] = { { pspFileWithHeader(data, true, true), 0x30000, false, 0x600 },
+                  { pspFileWithHeader(data, true, false), 0x30100, false, 0x600 },
+                  { pspFileWithHeader(data, true, true), 0x23E00, true, 0x200 }, // Cut off by the listed file
+                  { pspFileWithHeader(data, false, true), 0x30000, false, 0 },
+                  { pspFileWithHeader(data, true, true), 0x30080, false, 0 },
+                  { pspFileWithHeader(std::string(), true, true), 0x30000, false, 0 },
+                  { pspFileWithHeader(data, true, true).replace(0x6C, 4, "\0\x01\0\0", 4), 0x30000, false, 0 },
+                  { pspFileWithHeader(data, true, true).replace(0x6C, 4, "\0\x10\0\0", 4), 0x30000, false, 0 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = amdImageWithPspFile(pspFileWithHeader("listed", true, true), 0x1000);
+        bytes.replace(cases[i].offset, cases[i].withItemBehind ? cases[i].size : cases[i].file.size(),
+                      cases[i].file.substr(0, cases[i].withItemBehind ? cases[i].size : std::string::npos));
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == (cases[i].size != 0 ? 2 : 1));
+        const UModelIndex found = model.findByBase(cases[i].offset);
+        if (cases[i].size != 0) {
+            CHECK(model.type(found) == Types::PspFile);
+            CHECK(model.subtype(found) == Subtypes::UnlistedPspFile);
+            CHECK(model.name(found) == UString("Signed PSP file"));
+            CHECK(model.base(found) == cases[i].offset);
+            CHECK(model.fullSize(found) == cases[i].size);
+            CHECK(str(model.info(found)).find("Signed size: 400h (1024)\nCompressed: No\n") != std::string::npos);
+            CHECK((str(model.info(found)).find("Size in header: 600h (1536), cut off by the next item\n")
+                   != std::string::npos)
+                  == cases[i].withItemBehind);
+        }
+        else {
+            CHECK(model.type(found) == Types::Padding);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A signed PSP file in a volume of an AMD image stays in its file")
+{
+    std::string bytes = amdImageWithPspFile(pspFileWithHeader("listed", true, true), 0x1000);
+    const std::string volume = ffsVolume(std::vector<std::string>(
+        1,
+        ffsFile(0x53, EFI_FV_FILETYPE_RAW,
+                std::string(0xA0, 'x') + pspFileWithHeader(std::string(0x400, '\xA1'), true, true))));
+    bytes.replace(0x30000, volume.size(), volume);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::PspFile) == 1);
+    CHECK(countItems(model, Types::Volume) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A compressed BIOS binary no directory lists is unpacked when its stream ends at the stated size")
+{
+    const std::string listed = amdImageWithCompressedBios(0, false);
+    REQUIRE(listed.size() == 0x40000);
+    UINT32 streamSize = 0;
+    memcpy(&streamSize, listed.data() + 0x23000 + 0x14, 4);
+    const std::string binary = listed.substr(0x23000, 0x100 + streamSize);
+    const struct {
+        UINT32 offset;
+        UINT32 position; // Of a byte to change
+        char value;
+        bool found;
+    } cases[] = { { 0x2A000, 0, 0, true },
+                  { 0x2A100, 0, 0, false },
+                  { 0x2A000, 0x13, 1, false },
+                  { 0x2A000, 0x18, 1, false },
+                  { 0x2A000, 0x14, (char)(streamSize + 1), false },
+                  { 0x2A000, 0x110, (char)~binary[0x110], false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = listed;
+        bytes.replace(cases[i].offset, binary.size(), binary);
+        if (cases[i].position != 0)
+            bytes[cases[i].offset + cases[i].position] = cases[i].value;
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == (cases[i].found ? 2 : 1));
+        CHECK(countItems(model, Types::Volume) == (cases[i].found ? 2 : 1));
+        const UModelIndex found = model.findByBase(cases[i].offset);
+        if (cases[i].found) {
+            CHECK(model.type(found) == Types::PspFile);
+            CHECK(model.subtype(found) == Subtypes::UnlistedPspFile);
+            CHECK(model.name(found) == UString("BIOS binary"));
+            CHECK(model.fullSize(found) == binary.size());
+            CHECK(model.compressed(found));
+            CHECK(str(model.info(found)).find("Compression algorithm: Zlib\nDecompressed size: ")
+                  != std::string::npos);
+            REQUIRE(model.rowCount(found) == 1);
+            const UModelIndex listedFile = firstItem(model, Types::PspFile);
+            CHECK(model.name(found) == model.name(listedFile));
+            CHECK(model.type(model.index(0, 0, found)) == model.type(model.index(0, 0, listedFile)));
+        }
+        else {
+            CHECK(model.type(found) == Types::Padding);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The parts a PSP file lists in its signed data are its children")
 {
     for (int i = 0; i < 5; i++) {

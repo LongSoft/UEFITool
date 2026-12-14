@@ -477,6 +477,9 @@ private:
     void pspAddDeferredFiles(const UByteArray & amdImage, const UModelIndex & index);
     void pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
     void pspAddFileParts(const UByteArray & data, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
+    bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const UINT32 start,
+                             PSP_FILE_ITEM & file);
+    void addRawAreaPadding(const UINT32 offset, const UByteArray & data, const UModelIndex & index);
 
     // Brute-force search, in ffsbruteforce.cpp
     enum BruteForceDetector {

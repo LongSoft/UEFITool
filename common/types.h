@@ -200,6 +200,11 @@ enum SysFEntrySubtypes {
     NormalSysFEntry,
 };
 
+// Besides the directory that lists the file
+enum PspFileSubtypes {
+    UnlistedPspFile = 152,
+};
+
 enum DirectorySubtypes {
     PSPDirectory = 155,
     ComboDirectory,

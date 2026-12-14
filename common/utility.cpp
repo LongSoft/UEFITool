@@ -625,7 +625,8 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
     return ret == Z_STREAM_END ? U_SUCCESS : U_GZIP_DECOMPRESSION_FAILED;
 }
 
-USTATUS zlibDecompress(const UByteArray & input, UByteArray & output)
+// Data can follow the stream, whose size goes to streamSize
+USTATUS zlibDecompress(const UByteArray & input, UByteArray & output, UINT32* streamSize)
 {
     output.clear();
 
@@ -660,6 +661,8 @@ USTATUS zlibDecompress(const UByteArray & input, UByteArray & output)
     }
 
     inflateEnd(&stream);
+    if (streamSize)
+        *streamSize = (UINT32)(input.size() - stream.avail_in);
     return ret == Z_STREAM_END ? U_SUCCESS : U_ZLIB_DECOMPRESSION_FAILED;
 }
 

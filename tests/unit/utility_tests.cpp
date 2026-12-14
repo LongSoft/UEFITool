@@ -60,6 +60,12 @@ TEST_CASE("zlib data within the limit decompresses, data beyond it does not")
     CHECK(zlibDecompress(zlibZeroes(1), output) == U_SUCCESS);
     CHECK(output == UByteArray(1 << 20, '\0'));
 
+    // Data behind the stream isn't part of it
+    const UByteArray stream = zlibZeroes(1);
+    UINT32 streamSize = 0;
+    CHECK(zlibDecompress(stream + UByteArray(5, 'x'), output, &streamSize) == U_SUCCESS);
+    CHECK(streamSize == (UINT32)stream.size());
+
     // 256 MB of zeroes compresses to about 256 KB, so it may decompress to 128 MB only
     const UByteArray bomb = zlibZeroes(256);
     REQUIRE(maxDecompressedSize((UINT64)bomb.size()) < (256ULL << 20));

@@ -1862,7 +1862,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     if (prevItemOffset > 0) {
         UByteArray padding = data.left(prevItemOffset);
         // Add tree item
-        addPadding(model, headerSize, padding, index);
+        addRawAreaPadding(headerSize, padding, index);
     }
 
     // Search for and parse all items
@@ -1889,7 +1889,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             UByteArray padding = data.mid(paddingOffset, paddingSize);
 
             // Add tree item
-            addPadding(model, headerSize + paddingOffset, padding, index);
+            addRawAreaPadding(headerSize + paddingOffset, padding, index);
         }
 
         // A volume whose length runs into the next one must not swallow it
@@ -2417,7 +2417,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         UByteArray padding = data.mid(itemOffset);
 
         // Add tree item
-        addPadding(model, headerSize + itemOffset, padding, index);
+        addRawAreaPadding(headerSize + itemOffset, padding, index);
     }
 
     if (onlyMovableItems)
@@ -11364,6 +11364,15 @@ static UINT64 pspPartSize(const AMD_PSP_FILE_HEADER & header)
                                                                   : AMD_PSP_SIGNATURE_SIZE_RSA2048);
 }
 
+static UString pspFileHeaderInfo(const AMD_PSP_FILE_HEADER & header)
+{
+    UString info = usprintf("Signed size: %Xh (%u)\nCompressed: %s\n", header.SignedSize, header.SignedSize,
+                            header.Compressed != 0 ? "Yes" : "No");
+    if (header.Compressed != 0)
+        info += usprintf("Uncompressed size: %Xh (%u)\n", header.UncompressedSize, header.UncompressedSize);
+    return info;
+}
+
 // Reads the table of parts of a PSP file, the first of which follows the file with the table. Returns the end of
 // the last part, or 0 when the file has no such table
 static UINT32 pspFileParts(const ByteReader & reader, const UINT32 offset, const UINT32 size,
@@ -12150,7 +12159,10 @@ void FfsParser::parseAmdGap(const UModelIndex & index, const UINT32 areaOffset, 
     model->setInsertionPoint(before);
     if (!rawArea || U_STORES_NOT_FOUND == parseRawArea(index, areaOffset, areaSize)) {
         const UByteArray padding = model->body(index).mid(areaOffset, areaSize);
-        addPadding(model, model->headerSize(index) + areaOffset, padding, index);
+        if (rawArea)
+            addRawAreaPadding(model->headerSize(index) + areaOffset, padding, index);
+        else
+            addPadding(model, model->headerSize(index) + areaOffset, padding, index);
     }
     model->setInsertionPoint(UModelIndex());
 }
@@ -12263,11 +12275,7 @@ void FfsParser::pspAddFileParts(const UByteArray & data, const PSP_FILE_ITEM & f
         UINT32 partSize = 0;
         if (pspPartSize(header) >= AMD_PSP_FILE_HEADER_SIZE && pspPartSize(header) <= maxSize) {
             partSize = (UINT32)pspPartSize(header);
-            UString info = usprintf("Part number: %Xh\nSigned size: %Xh (%u)\nCompressed: %s\n", parts[i].Number,
-                                    header.SignedSize, header.SignedSize, header.Compressed != 0 ? "Yes" : "No");
-            if (header.Compressed != 0)
-                info +=
-                    usprintf("Uncompressed size: %Xh (%u)\n", header.UncompressedSize, header.UncompressedSize);
+            const UString info = usprintf("Part number: %Xh\n", parts[i].Number) + pspFileHeaderInfo(header);
             model->addItem(partOffset, Types::PspFile, file.subtype, file.name,
                            usprintf("Part %Xh", parts[i].Number), info, UByteArray(),
                            data.mid(partOffset, partSize), UByteArray(), Fixed, fileIndex);
@@ -12276,6 +12284,94 @@ void FfsParser::pspAddFileParts(const UByteArray & data, const PSP_FILE_ITEM & f
             addPadding(model, partOffset + partSize, data.mid(partOffset + partSize, maxSize - partSize),
                        fileIndex);
     }
+}
+
+// Finds the next PSP file in data of an AMD image that no directory lists: a compressed BIOS binary, whose stream
+// ends at the size in front of it, or a signed file, which the next item can cut off. A broken stream ends the
+// search for BIOS binaries, as trying one at every offset would take too long
+bool FfsParser::pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const UINT32 start,
+                                    PSP_FILE_ITEM & file)
+{
+    const ByteReader reader(data);
+    const UINT32 dataSize = (UINT32)data.size();
+    const UINT32 misaligned = ((UINT64)dataOffset + start) % AMD_PSP_FILE_HEADER_SIZE;
+    bool searchBinaries = true;
+    for (UINT64 i = (UINT64)start + (misaligned ? AMD_PSP_FILE_HEADER_SIZE - misaligned : 0);
+         reader.fits(i, AMD_PSP_FILE_HEADER_SIZE); i += AMD_PSP_FILE_HEADER_SIZE) {
+        const UINT32 offset = (UINT32)i;
+        const UINT32 maxSize = dataSize - offset;
+        AMD_PSP_FILE_HEADER header;
+        (void)reader.read(i, header);
+        if (header.Signature == AMD_PSP_FILE_HEADER_SIGNATURE) {
+            const UINT64 size = pspPartSize(header);
+            const UINT64 signedEnd = (UINT64)AMD_PSP_FILE_HEADER_SIZE + header.SignedSize;
+            if (header.SignedSize == 0 || size < signedEnd || size > signedEnd + AMD_PSP_SIGNATURE_SIZE_RSA4096)
+                continue;
+            UString info = pspFileHeaderInfo(header);
+            if (size > maxSize)
+                info +=
+                    usprintf("Size in header: %Xh (%u), cut off by the next item\n", (UINT32)size, (UINT32)size);
+            file = PSP_FILE_ITEM();
+            file.offset = offset;
+            file.size = (UINT32)std::min(size, (UINT64)maxSize);
+            file.subtype = Subtypes::UnlistedPspFile;
+            file.name = UString("Signed PSP file");
+            file.info = info;
+            return true;
+        }
+        if (!searchBinaries || (dataOffset + i) % AMD_DIRECTORY_ALIGNMENT != 0)
+            continue;
+        AMD_COMPRESSED_BIOS_HEADER binaryHeader, onlySize = AMD_COMPRESSED_BIOS_HEADER();
+        (void)reader.read(i, binaryHeader);
+        const UINT32 binarySize = binaryHeader.CompressedSize;
+        onlySize.CompressedSize = binarySize;
+        if (binarySize == 0
+            || binarySize > maxSize - AMD_PSP_FILE_HEADER_SIZE
+            || memcmp(&binaryHeader, &onlySize, sizeof(onlySize)) != 0)
+            continue;
+        UByteArray uncompressed;
+        UINT32 streamSize = 0;
+        const USTATUS result =
+            zlibDecompress(data.mid(offset + AMD_PSP_FILE_HEADER_SIZE, binarySize), uncompressed, &streamSize);
+        if (result != U_SUCCESS || streamSize != binarySize) {
+            searchBinaries = false;
+            continue;
+        }
+        file = PSP_FILE_ITEM();
+        file.offset = offset;
+        file.size = AMD_PSP_FILE_HEADER_SIZE + binarySize;
+        file.type = AMD_BIOS_BIN;
+        file.biosDirectory = true;
+        file.compressed = true;
+        file.uncompressed = uncompressed;
+        file.subtype = Subtypes::UnlistedPspFile;
+        file.name = UString("BIOS binary");
+        file.info = usprintf("Compression algorithm: Zlib\nDecompressed size: %Xh (%u)\n",
+                             (UINT32)uncompressed.size(), (UINT32)uncompressed.size());
+        return true;
+    }
+    return false;
+}
+
+// Adds the bytes of a raw area that are in no item as padding. Between the items of an AMD image or of one of its
+// directory regions they can hold PSP files no directory lists
+void FfsParser::addRawAreaPadding(const UINT32 offset, const UByteArray & data, const UModelIndex & index)
+{
+    UINT32 covered = 0;
+    if (isAmdContainer(index) && model->type(index) != Types::PspFile) {
+        PSP_FILE_ITEM file;
+        while (pspNextUnlistedFile(data, offset, covered, file)) {
+            if (file.offset > covered)
+                addPadding(model, offset + covered, data.mid(covered, file.offset - covered), index);
+            const UModelIndex fileIndex =
+                model->addItem(offset + file.offset, Types::PspFile, file.subtype, file.name, UString(), file.info,
+                               UByteArray(), data.mid(file.offset, file.size), UByteArray(), Fixed, index);
+            pspParseFile(data, file, fileIndex);
+            covered = file.offset + file.size;
+        }
+    }
+    if (covered < (UINT32)data.size())
+        addPadding(model, offset + covered, data.mid(covered), index);
 }
 
 // Adds the PSP files in volumes once the volumes are parsed: into the deepest item that holds each, padded

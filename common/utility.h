@@ -56,7 +56,7 @@ USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, U
 USTATUS gzipDecompress(const UByteArray & compressed, UByteArray & decompressed);
 
 // ZLIB decompression routine
-USTATUS zlibDecompress(const UByteArray & compressed, UByteArray & decompressed);
+USTATUS zlibDecompress(const UByteArray & compressed, UByteArray & decompressed, UINT32* streamSize = NULL);
 
 // Decompression routine for LZMA modules of CSE partitions, which have three zero bytes after the LZMA header
 USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize, UByteArray & decompressed);

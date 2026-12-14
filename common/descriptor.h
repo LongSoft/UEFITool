@@ -653,6 +653,13 @@ typedef struct AMD_PSP_FILE_HEADER_ {
     UINT32 SizeInFlash;
 } AMD_PSP_FILE_HEADER;
 
+// The header of a compressed BIOS binary, a zlib stream follows it. The rest of it is zeros
+typedef struct AMD_COMPRESSED_BIOS_HEADER_ {
+    UINT8 Reserved[20];
+    UINT32 CompressedSize;
+    UINT8 Reserved2[232];
+} AMD_COMPRESSED_BIOS_HEADER;
+
 // The signed data of some PSP files is a table of their parts, ended by a zero offset or the end of the data. Each
 // part is a signed file of its own, and the offsets count from the start of the first file
 #define AMD_PSP_FILE_MAX_PARTS 64 // Real tables have up to 24

@@ -327,6 +327,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::PSPDirectory)                 return UString("PSP directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
             if (subtype == Subtypes::AnyDirectory)                 return UString("PSP/BIOS directory");
+            if (subtype == Subtypes::UnlistedPspFile)              return UString("Not listed");
             // clang-format on
             break;
         case Types::AcpiTable:
