@@ -2358,8 +2358,8 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     if (volumeHeader.Checksum != calculated)
         msgInvalidChecksum = true;
 
-    // Get info
-    if (headerSize >= (UINT32)volume.size()) {
+    // Get info. A volume can hold nothing but its header, which names an area that has no files yet
+    if (headerSize > (UINT32)volume.size()) {
         return U_INVALID_VOLUME;
     }
     UByteArray header = volume.left(headerSize);

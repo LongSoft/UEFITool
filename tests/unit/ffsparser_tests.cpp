@@ -760,6 +760,32 @@ static UByteArray microcodeImage(const UINT32 dataSize, const UINT32 totalSize)
     return toBytes(update + std::string(0x1000 - update.size(), '\xFF') + ffsVolume(std::vector<std::string>()));
 }
 
+TEST_CASE("A volume that holds nothing but its header is an empty volume")
+{
+    // The extended header at 60h names the volume, and both headers fill its 78h bytes
+    std::string empty = ffsVolume(std::vector<std::string>(), 0x78);
+    put(empty, 0x34, 0x60, 2);
+    empty.replace(0x60, 16, std::string(16, 'V'));
+    put(empty, 0x70, 0x14, 4);
+    put(empty, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)empty[i] + ((UINT8)empty[i + 1] << 8));
+    put(empty, 0x32, (UINT16)(0x10000 - sum), 2);
+
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + empty);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = model.findByBase(0x1000);
+    CHECK(model.type(volume) == Types::Volume);
+    CHECK(model.header(volume).size() == 0x78);
+    CHECK(model.hasEmptyBody(volume));
+    CHECK(model.name(volume) == guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(&empty[0x60]))));
+    CHECK_FALSE(hasMessage(parser, "volume header parsing failed"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("An Intel microcode update's total size is a multiple of 400h")
 {
     TreeModel model;
