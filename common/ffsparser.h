@@ -346,6 +346,11 @@ private:
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     USTATUS parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);
+    // The regions HP's ROM layout table names in the bank parsed, as offsets and sizes in it
+    std::vector<std::pair<UINT32, UINT32>> hpBankRegions;
+    void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
+                          const std::vector<std::pair<UINT32, UString>> & fetDirectories,
+                          const UModelIndex & index);
     USTATUS findNextRawAreaItem(const UModelIndex & index, const UByteArray & data, const UINT32 localOffset,
                                 UINT8 & nextItemType, UINT32 & nextItemOffset, UINT32 & nextItemSize,
                                 UINT32 & nextItemAlternativeSize);

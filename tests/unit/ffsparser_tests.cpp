@@ -2833,6 +2833,77 @@ TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads th
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A 256 KB AMD image at FFFC0000h whose structure names a PSP directory at 21000h and a BIOS directory at 22000h,
+// with copies of both at 24000h and 25000h. A volume at 30000h holds HP's ROM layout file, naming the region at
+// 21000h and one at 24000h of the given size
+static std::string amdImageWithHpCopy(const UINT32 copySize)
+{
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>());
+    bytes.replace(0x24000, 0x1000, bytes.substr(0x21000, 0x1000));
+    bytes.replace(0x25000, 0x1000, bytes.substr(0x22000, 0x1000));
+    const std::string entries = hpLayoutEntry(0x05, 0xFFFE1000, 0x2000)
+        + hpLayoutEntry(0x12, 0xFFFE4000, copySize)
+        + std::string(16, '\0');
+    const std::string volume = ffsVolume(std::vector<std::string>(1, hpLayoutFile(entries)));
+    bytes.replace(0x30000, volume.size(), volume);
+    return bytes;
+}
+
+// The directory table item at the base, if there is one
+static UModelIndex directoryTableAt(const TreeModel & model, const UINT32 base)
+{
+    const UModelIndex found = model.findByBase(base);
+    if (found.isValid() && model.base(found) == base && model.type(found) == Types::DirectoryTable)
+        return found;
+    return UModelIndex();
+}
+
+TEST_CASE("The directories of an AMD structure are parsed in the copy HP's ROM layout names of their region")
+{
+    const UByteArray image = toBytes(amdImageWithHpCopy(0x2000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(directoryTableAt(model, 0x21000).isValid());
+    const UModelIndex pspCopy = directoryTableAt(model, 0x24000);
+    const UModelIndex biosCopy = directoryTableAt(model, 0x25000);
+    REQUIRE(pspCopy.isValid());
+    REQUIRE(biosCopy.isValid());
+    CHECK(str(model.text(pspCopy)) == "Copy of FET PSP");
+    CHECK(str(model.text(biosCopy)) == "Copy of FET BIOS1");
+    CHECK(hasMessage(parser, "copy of the PSP directory table at offset 21000h at offset 24000h"));
+    CHECK_FALSE(hasMessage(parser, "checksum is invalid"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A copy of an AMD directory is parsed only in a region of the same size, with a valid checksum")
+{
+    // A copy region of another size names no copy
+    {
+        const UByteArray image = toBytes(amdImageWithHpCopy(0x3000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK_FALSE(directoryTableAt(model, 0x24000).isValid());
+        CHECK_FALSE(directoryTableAt(model, 0x25000).isValid());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+    // A copy whose checksum is wrong isn't one
+    {
+        std::string bytes = amdImageWithHpCopy(0x2000);
+        bytes[0x25004] = (char)(bytes[0x25004] ^ 1);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(directoryTableAt(model, 0x24000).isValid());
+        CHECK_FALSE(directoryTableAt(model, 0x25000).isValid());
+        CHECK_FALSE(hasMessage(parser, "checksum is invalid"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A file of the HP ROM layout GUID without the table's signature is parsed as other raw files are")
 {
     std::vector<std::string> files;

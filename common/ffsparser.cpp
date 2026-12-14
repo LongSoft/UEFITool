@@ -9439,6 +9439,111 @@ bool FfsParser::amdEfsMayPointToDirectory(const UByteArray & image, const UINT32
     return false;
 }
 
+// A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names
+static bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 offset)
+{
+    const ByteReader reader(amdImage);
+    AMD_COMMON_HEADER header;
+    if (!reader.read(offset, header))
+        return false;
+    UINT32 headerSize = sizeof(AMD_PSPBIOS_COMMON_HEADER);
+    UINT32 entrySize;
+    switch (header.Cookie) {
+        case AMD_PSP_DIRECTORY_HEADER_SIGNATURE:
+        case AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE:     entrySize = sizeof(AMD_PSP_DIRECTORY_ENTRY); break;
+        case AMD_BIOS_HEADER_SIGNATURE:
+        case AMD_BHDL2_HEADER_SIGNATURE:               entrySize = sizeof(AMD_BIOS_DIRECTORY_ENTRY); break;
+        case AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE:
+        case AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE:
+            headerSize = sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER);
+            entrySize = sizeof(AMD_PSP_COMBO_ENTRY);
+            break;
+        default: return false;
+    }
+    const UINT32 checksumOffset = offsetof(AMD_COMMON_HEADER, Checksum) + sizeof(AMD_COMMON_HEADER::Checksum);
+    const UINT64 tableSize = headerSize + (UINT64)header.NumEntries * entrySize;
+    return reader.fits(offset, tableSize)
+        && fletcher32(amdImage.mid(offset + checksumOffset, (int)(tableSize - checksumOffset))) == header.Checksum;
+}
+
+// The regions the HP ROM layout tables in an AMD image name, as offsets and sizes in it: the addresses are those
+// the flash is read at. The table's signature is also text in code, so only a table at the start of a raw file
+// of its GUID counts
+static void hpRomLayoutRegions(const UByteArray & amdImage, std::vector<std::pair<UINT32, UINT32>> & regions)
+{
+    regions.clear();
+    const UByteArray signature(HP_ROM_LAYOUT_SIGNATURE, HP_ROM_LAYOUT_SIGNATURE_SIZE);
+    const ByteReader reader(amdImage);
+    for (int found = amdImage.indexOf(signature, sizeof(EFI_FFS_FILE_HEADER)); found >= 0;
+         found = amdImage.indexOf(signature, found + 1)) {
+        EFI_FFS_FILE_HEADER header;
+        if (!reader.read((UINT32)found - sizeof(EFI_FFS_FILE_HEADER), header)
+            || UByteArray(reinterpret_cast<const char*>(&header.Name), sizeof(EFI_GUID)) != HP_ROM_LAYOUT_FILE_GUID
+            || header.Type != EFI_FV_FILETYPE_RAW
+            || (header.Attributes & FFS_ATTRIB_LARGE_FILE))
+            continue;
+        const UINT32 fileSize = uint24ToUint32(header.Size);
+        std::vector<HP_ROM_LAYOUT_ENTRY> entries;
+        bool terminated = false;
+        if (fileSize < sizeof(EFI_FFS_FILE_HEADER)
+            || !hpRomLayoutEntries(amdImage, (UINT32)found, fileSize - sizeof(EFI_FFS_FILE_HEADER), entries,
+                                   terminated))
+            continue;
+        for (size_t i = 0; i < entries.size(); i++) {
+            const UINT64 offset = amdPhysicalOffset(entries[i].Address, amdRomSize((UINT32)amdImage.size()));
+            if (offset < (UINT64)amdImage.size() && entries[i].Size > 0)
+                regions.push_back(std::make_pair((UINT32)offset, entries[i].Size));
+        }
+    }
+}
+
+// HP keeps a copy of the region holding the directories of the structure, which no pointer of the structure
+// names, and its ROM layout table names both regions with the same size. A directory of the structure is looked
+// for at the same place in the other region, and parsed when it is there with its cookie and a valid checksum
+void FfsParser::pspParseHpCopies(const UByteArray & amdImage,
+                                 const std::vector<std::pair<UINT32, UINT32>> & regions,
+                                 const std::vector<std::pair<UINT32, UString>> & fetDirectories,
+                                 const UModelIndex & index)
+{
+    const ByteReader reader(amdImage);
+    for (size_t a = 0; a < regions.size(); a++) {
+        for (size_t b = 0; b < regions.size(); b++) {
+            if (regions[b].second != regions[a].second || regions[b].first == regions[a].first)
+                continue;
+            for (size_t d = 0; d < fetDirectories.size(); d++) {
+                const UINT32 directory = fetDirectories[d].first;
+                if (directory < regions[a].first || directory - regions[a].first >= regions[a].second)
+                    continue;
+                const UINT64 copy = (UINT64)regions[b].first + (directory - regions[a].first);
+                UINT32 cookie = 0, copyCookie = 0;
+                if (!reader.read(directory, cookie)
+                    || !reader.read(copy, copyCookie)
+                    || copyCookie != cookie
+                    || !pspDirectoryChecksumValid(amdImage, (UINT32)copy))
+                    continue;
+                // Both regions can hold copies of each other, the one parsed already stays
+                const UModelIndex found = model->findByBase(model->base(index) + (UINT32)copy, index);
+                if (found.isValid()
+                    && model->base(found) == model->base(index) + (UINT32)copy
+                    && (model->type(found) == Types::DirectoryTable
+                        || model->type(found) == Types::DirectoryRegion))
+                    continue;
+                UModelIndex copyIndex;
+                if (pspParseDirectory(amdImage, (UINT32)copy, Subtypes::AnyDirectory, index, copyIndex)
+                    != U_SUCCESS)
+                    continue;
+                msg(usprintf("%s: copy of the ", __FUNCTION__)
+                        + fetDirectories[d].second
+                        + usprintf(" directory table at offset %Xh at offset %Xh, in a region HP's ROM layout "
+                                   "names as large as the one at %Xh",
+                                   directory, (UINT32)copy, regions[a].first),
+                    copyIndex);
+                model->setText(copyIndex, UString("Copy of FET ") + fetDirectories[d].second);
+            }
+        }
+    }
+}
+
 USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset,
                                        const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
@@ -9520,6 +9625,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
     int foundDirs = 0;
     USTATUS overall = U_INVALID_STORE;
     UModelIndex childIndex;
+    std::vector<std::pair<UINT32, UString>> fetDirectories;
 
     // At least, one PSP directory is mandatory (but on very ancient platforms
     // FET can be without any PSP or BIOS dirs, only firmwares)
@@ -9544,6 +9650,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                     msg(usprintf("%s: %s directory table at offset %Xh", __FUNCTION__, dir.name, dirOffs),
                         childIndex);
                     model->setText(childIndex, usprintf("FET %s", dir.name));
+                    fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
                 }
                 foundDirs++;
             }
@@ -9583,6 +9690,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                     msg(usprintf("%s: %s directory table at offset %Xh", __FUNCTION__, dir.name, dirOffs),
                         childIndex);
                     model->setText(childIndex, usprintf("FET %s", dir.name));
+                    fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
                 }
                 foundDirs++;
             }
@@ -9594,6 +9702,10 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             }
         }
     }
+
+    // Only a structure of the ROM itself, a copy in an EFS backup file has offsets of its own
+    if (!probe && model->type(parent) == Types::Image)
+        pspParseHpCopies(amdImage, hpBankRegions, fetDirectories, index);
 
     if (!probe) {
         // Sort files by offset, then larger size, BIOS before PSP directory, parent's base and flags. The specs
@@ -9940,6 +10052,9 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     index = model->addItem(localOffset, Types::Image, Subtypes::AmdImage, "AMD image", UString(), UString(),
                            UByteArray(), amdImage, UByteArray(), Fixed, parent);
     UModelIndex amdIndex = index;
+    // HP's ROM layout table can lie outside the bank whose regions it names
+    std::vector<std::pair<UINT32, UINT32>> hpRegions;
+    hpRomLayoutRegions(amdImage, hpRegions);
 
     for (size_t i = 0; i < roms.size(); i++) {
         UModelIndex bankIndex = amdIndex;
@@ -9951,6 +10066,11 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
         }
         pspRomSize = amdRomSize((UINT32)bankImage.size());
         pspSlotBase = 0;
+        hpBankRegions.clear();
+        for (size_t r = 0; r < hpRegions.size(); r++) {
+            if (hpRegions[r].first >= roms[i].start && hpRegions[r].first < roms[i].end)
+                hpBankRegions.push_back(std::make_pair(hpRegions[r].first - roms[i].start, hpRegions[r].second));
+        }
         findAmdVolumes(bankImage, bankIndex);
         pspDeferredFiles.clear();
         for (size_t k = 0; k < roms[i].efs.size(); k++) {
@@ -9983,6 +10103,7 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     }
 
     pspFilesList.clear();
+    hpBankRegions.clear();
 
     return U_SUCCESS;
 }
