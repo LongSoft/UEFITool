@@ -5,20 +5,29 @@ read it from this policy instead, which the FIT has an entry for.
 
 - **Code:** `intel_platform_boot_policy.h` has the structures, `intel_platform_boot_policy.cpp` the parser,
   `intel_platform_boot_policy_tests.cpp` the tests.
-- **Items:** none of its own yet. The FIT entry that leads to the policy shows its size and the result for its hash, the
-  Security tab shows the rest.
+- **Items:** one item for each policy, without children. The FIT entry that leads to it shows its size and the result
+  for its hash, the Security tab shows the rest.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `PlatformBootPolicy` | | Platform boot policy |
 
 ## Where it is
 
-Mostly in a raw file of its own. Only the FIT says where, with an entry of type 04h.
+In a raw area: mostly in a raw file of its own, or between the volumes. The FIT has an entry of type 04h for it.
 
 ## Example
 
-The info of the FIT entry, behind the fields of the entry itself:
+```
+Name                   Type
+Platform boot policy   Platform boot policy
+```
+
+Its info, when the FIT leads to the policy and the image has a key manifest:
 
 ```
-Local offset: 00000000h
 Total size: 58h (88)
+Element: BTGC, data size 3Ch
 Key hash: valid
 ```
 
@@ -36,7 +45,11 @@ Key hash: valid
 
 ## How it is found
 
-Nothing in its bytes marks it, so the entry of the FIT alone leads to it. It has to fit in the item there.
+By the signature of its first element, `BTGC`. That alone proves little, so the header has to have only zeros behind its
+size, the element has to hold a key hash, and the elements have to fill the policy to its last byte.
+
+What an entry of the FIT leads to is read as a policy in any case. If it has no item of its own, it has to fit in the
+item there.
 
 ## Messages
 

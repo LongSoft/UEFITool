@@ -56,11 +56,13 @@
 #include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
 #include "intel/intel_pfr.h"
+#include "intel/intel_platform_boot_policy.h"
 #include "intel/intel_vbt.h"
 #include "lenovo/lenovo_area_table.h"
 #include "lenovo/lenovo_flash_map.h"
 #include "lenovo/lenovo_lenv.h"
 #include "lenovo/lenovo_vpd.h"
+#include "misc/fasr_manifest.h"
 #include "misc/pictures.h"
 #include "sony/sony_picture.h"
 #include "uefi/uefi_nsdb.h"
@@ -233,6 +235,11 @@ static const RawAreaFormat formatTable[] = {
       intelKeyManifestSize, parseIntelKeyManifest },
     { INTEL_BOOT_POLICY_VALUE, WHOLE_VALUE, 0, Types::BootGuardBootPolicy, 0,
       intelBootPolicySize, parseIntelBootPolicy },
+    { INTEL_PLATFORM_BOOT_POLICY_BTGC_SIGNATURE, WHOLE_VALUE, sizeof(INTEL_PLATFORM_BOOT_POLICY_HEADER),
+      Types::PlatformBootPolicy, 0,
+      intelPlatformBootPolicySize, parseIntelPlatformBootPolicy },
+    { (UINT32)FASR_MANIFEST_SIGNATURE, WHOLE_VALUE, 0, Types::FasrManifest, 0,
+      fasrManifestSize, parseFasrManifest },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));

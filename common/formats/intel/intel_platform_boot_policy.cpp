@@ -13,9 +13,12 @@
 #include "intel_platform_boot_policy.h"
 
 #include "../../bytereader.h"
+#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../types.h"
 #include "../../utility.h"
+#include "../formats.h"
 
 bool readIntelPlatformBootPolicy(const ByteReader & reader, const UINT64 offset, IntelPlatformBootPolicy & policy)
 {
@@ -65,19 +68,63 @@ static UString elementName(const UINT32 signature)
     return usprintf("%08Xh", signature);
 }
 
+static UString elementText(const IntelPlatformBootPolicyElement & element)
+{
+    return elementName(element.signature) + usprintf(", data size %Xh", (UINT32)element.data.size());
+}
+
 static void addElement(const IntelPlatformBootPolicyElement & element, ItemInfo & text, UByteArray & keyHash)
 {
-    const UINT32 size = (UINT32)element.data.size();
+    text.text("Element", elementText(element));
     INTEL_PLATFORM_BOOT_POLICY_BTGC btgc;
-    if (!readBtgc(element, btgc)) {
-        text.text("Element", elementName(element.signature) + usprintf(", data size %Xh", size));
+    if (!readBtgc(element, btgc))
         return;
-    }
     const std::string unknown(reinterpret_cast<const char*>(btgc.Unknown), sizeof(btgc.Unknown));
     keyHash = UByteArray(reinterpret_cast<const char*>(btgc.KeyHash), sizeof(btgc.KeyHash));
-    text.text("Element", usprintf("BTGC, data size %Xh", size));
     text.text("Unknown", hexBytes(unknown));
     text.text("Key hash (SHA384)", hexBytes(byteString(keyHash)));
+}
+
+// The signature of an element alone proves little. But the header has only zeros behind the size, the first
+// element has the key hash, and the elements fill the policy to its last byte
+UINT32 intelPlatformBootPolicySize(RawAreaSearch & search, const UINT32 offset)
+{
+    const UINT32 reservedOffset = offset + offsetof(INTEL_PLATFORM_BOOT_POLICY_HEADER, Reserved);
+    INTEL_PLATFORM_BOOT_POLICY_HEADER header;
+    if (!search.reader.read(offset, header)
+        || header.TotalSize > INTEL_PLATFORM_BOOT_POLICY_MAX_SIZE
+        || !isFilledWith(search.reader, reservedOffset, sizeof(header.Reserved), 0))
+        return 0;
+
+    IntelPlatformBootPolicy policy;
+    INTEL_PLATFORM_BOOT_POLICY_BTGC btgc;
+    if (!readIntelPlatformBootPolicy(search.reader, offset, policy)
+        || policy.elements.empty()
+        || !readBtgc(policy.elements[0], btgc))
+        return 0;
+    size_t size = sizeof(header);
+    for (size_t i = 0; i < policy.elements.size(); i++)
+        size += sizeof(INTEL_PLATFORM_BOOT_POLICY_ELEMENT) + policy.elements[i].data.size();
+    if (size != policy.size || isBodyOfRawFile(search.reader, offset, policy.size))
+        return 0;
+    return policy.size;
+}
+
+USTATUS parseIntelPlatformBootPolicy(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                                     const UModelIndex & parent)
+{
+    IntelPlatformBootPolicy policy;
+    if (!readIntelPlatformBootPolicy(ByteReader(data), 0, policy))
+        return U_INVALID_PARAMETER;
+    ItemInfo info;
+    info.size("Total size", policy.size);
+    for (size_t i = 0; i < policy.elements.size(); i++)
+        info.text("Element", elementText(policy.elements[i]));
+    const int headerSize = (int)sizeof(INTEL_PLATFORM_BOOT_POLICY_HEADER);
+    context.model->addItem(localOffset, Types::PlatformBootPolicy, 0, UString("Platform boot policy"), UString(),
+                           info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(),
+                           fixedStateInRawArea(context.model, parent), parent);
+    return U_SUCCESS;
 }
 
 USTATUS showIntelPlatformBootPolicy(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -109,7 +156,10 @@ void verifyPlatformBootPolicyKeyHash(ParserContext & context, const UByteArray &
     if (keyHash.isEmpty() || chain.manifestKeyHash.isEmpty())
         return;
     const bool valid = keyHash == chain.manifestKeyHash;
-    info.result("Key hash", valid);
+    ItemInfo line;
+    line.result("Key hash", valid);
+    info.add(line);
+    addBootGuardInfo(context, item, line.lines());
     if (!valid) {
         context.msgError(PlatformBootPolicyMessages::KeyHashDiffers,
                          UString("Platform Boot Policy key hash differs from the Key Manifest's public key hash"),

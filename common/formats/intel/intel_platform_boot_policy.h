@@ -26,6 +26,7 @@
 class ByteReader;
 class ItemInfo;
 struct ParserContext;
+struct RawAreaSearch;
 
 namespace PlatformBootPolicyMessages {
 enum PlatformBootPolicyMessage {
@@ -49,6 +50,7 @@ typedef struct INTEL_PLATFORM_BOOT_POLICY_ELEMENT_ {
     UINT32 Size; // Of the data behind this header
 } INTEL_PLATFORM_BOOT_POLICY_ELEMENT;
 #define INTEL_PLATFORM_BOOT_POLICY_MAX_ELEMENTS 64 // Real ones have one or two
+#define INTEL_PLATFORM_BOOT_POLICY_MAX_SIZE 0x1000 // Of one found without the FIT. Real ones have up to ECh bytes
 
 #define INTEL_PLATFORM_BOOT_POLICY_BTGC_SIGNATURE 0x43475442 // "BTGC"
 
@@ -75,6 +77,13 @@ struct IntelPlatformBootPolicy {
 
 // Reads the policy at the offset, or returns false if there is none
 bool readIntelPlatformBootPolicy(const ByteReader & reader, const UINT64 offset, IntelPlatformBootPolicy & policy);
+
+// The size of the policy at the offset, or 0 if there is none
+UINT32 intelPlatformBootPolicySize(RawAreaSearch & search, const UINT32 offset);
+
+// Adds the item of the policy
+USTATUS parseIntelPlatformBootPolicy(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                                     const UModelIndex & parent);
 
 // Adds the policy in the item's data to the Security tab. Returns the lines of the FIT entry that leads to it and
 // the key hash in it, or an error without a message if there is none

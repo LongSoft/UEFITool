@@ -103,6 +103,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::BootGuardBootPolicy:        return UString("Boot Guard boot policy");
         case Types::IntelFit:                   return UString("FIT");
         case Types::IntelFitEntry:              return UString("FIT entry");
+        case Types::PlatformBootPolicy:         return UString("Platform boot policy");
+        case Types::FasrManifest:               return UString("FASR manifest");
         case Types::ControllerFirmware:         return UString("Controller firmware");
         case Types::PfrBlock:                   return UString("PFR block");
         case Types::OptionRom:                  return UString("Option ROM");

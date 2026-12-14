@@ -186,6 +186,9 @@ enum ItemTypes {
     // Intel's firmware interface table, and an entry of it
     IntelFit,
     IntelFitEntry,
+    // What some entries of the FIT lead to, besides the parts of Boot Guard
+    PlatformBootPolicy,
+    FasrManifest,
 };
 }
 

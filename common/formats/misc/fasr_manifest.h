@@ -24,6 +24,7 @@
 
 class ItemInfo;
 struct ParserContext;
+struct RawAreaSearch;
 
 namespace FasrMessages {
 enum FasrMessage {
@@ -113,9 +114,16 @@ struct FasrManifest {
 // Reads the manifest at the offset, or returns false if there is none or it doesn't fit in the data
 bool readFasrManifest(const UByteArray & data, const UINT32 offset, FasrManifest & manifest);
 
-// Adds the manifests that follow each other in the item's data to the Security tab, and compares their PCR values
-// with those that their events give. Returns the lines of the FIT entry that leads to them, or an error without a
-// message if there are none
+// The size of the manifest at the offset, or 0 if there is none or it doesn't fit in the data
+UINT32 fasrManifestSize(RawAreaSearch & search, const UINT32 offset);
+
+// Adds the item of the manifest, compares its PCR values with those that its events give, and adds both to the
+// Security tab
+USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                          const UModelIndex & parent);
+
+// Returns the lines of the FIT entry that leads to the manifests, the first of which is the item or in its data,
+// or an error without a message if there are none
 USTATUS showFasrManifests(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & item, ItemInfo & info);
 

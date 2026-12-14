@@ -35,7 +35,8 @@ void addBootGuardInfo(ParserContext & context, const UModelIndex & index, const 
     switch (context.model->type(index)) {
         case Types::IntelAcm:
         case Types::BootGuardKeyManifest:
-        case Types::BootGuardBootPolicy:  context.model->addInfoLine(index, line); break;
+        case Types::BootGuardBootPolicy:
+        case Types::PlatformBootPolicy:   context.model->addInfoLine(index, line); break;
     }
 }
 

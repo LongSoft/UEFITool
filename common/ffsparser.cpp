@@ -1777,6 +1777,8 @@ static bool isMovableInRawArea(const UINT8 type)
         case Types::IntelAcm:
         case Types::BootGuardKeyManifest:
         case Types::BootGuardBootPolicy:
+        case Types::PlatformBootPolicy:
+        case Types::FasrManifest:
         case Types::FspManifest:
         case Types::NsdbStore:         return true;
         default:                       return false;

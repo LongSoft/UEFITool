@@ -19,8 +19,10 @@
 #include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../types.h"
 #include "../../utility.h"
 #include "../../crypto/sha2.h"
+#include "../formats.h"
 
 static_assert(sizeof(FASR_PCR_VALUE().Hash) == SHA256_HASH_SIZE, "the hashes of the manifests are of SHA-256");
 
@@ -76,9 +78,9 @@ static FasrListEnd readPcrValues(const ByteReader & reader, FasrManifest & manif
     return FASR_LIST_COMPLETE;
 }
 
-bool readFasrManifest(const UByteArray & data, const UINT32 offset, FasrManifest & manifest)
+// Reads the header and the size of the manifest, which ends with its signature
+static bool readSize(const ByteReader & reader, const UINT32 offset, FasrManifest & manifest)
 {
-    const ByteReader reader(data);
     if (!reader.read(offset, manifest.header) || manifest.header.Signature != FASR_MANIFEST_SIGNATURE)
         return false;
     const UINT64 signatureOffset = (UINT64)offset + manifest.header.SignatureOffset;
@@ -88,6 +90,13 @@ bool readFasrManifest(const UByteArray & data, const UINT32 offset, FasrManifest
         || !reader.fits(signatureStart, manifest.signatureSize))
         return false;
     manifest.size = (UINT32)(signatureStart + manifest.signatureSize - offset);
+    return true;
+}
+
+bool readFasrManifest(const UByteArray & data, const UINT32 offset, FasrManifest & manifest)
+{
+    if (!readSize(ByteReader(data), offset, manifest))
+        return false;
 
     // Everything else is in front of the signature
     const UByteArray contents = data.mid((int)offset, (int)manifest.header.SignatureOffset);
@@ -166,8 +175,13 @@ static std::map<UINT32, UByteArray> replayEvents(const std::vector<FasrEvent> & 
     return values;
 }
 
-// Whether all events and PCR values could be read. Those of a list that ends early are none to compare
-static bool reportDamage(ParserContext & context, const FasrManifest & manifest, const UINT32 base,
+// Those of a list that ends early are none to compare
+static bool isComplete(const FasrManifest & manifest)
+{
+    return manifest.eventsEnd == FASR_LIST_COMPLETE && manifest.pcrValuesEnd == FASR_LIST_COMPLETE;
+}
+
+static void reportDamage(ParserContext & context, const FasrManifest & manifest, const UINT32 base,
                          const UModelIndex & item)
 {
     const UINT32 event = (UINT32)manifest.events.size();
@@ -192,48 +206,107 @@ static bool reportDamage(ParserContext & context, const FasrManifest & manifest,
             usprintf("PCR value %u of the FASR manifest at %Xh has hashes other than one SHA-256", value, base),
             item);
     }
-    return manifest.eventsEnd == FASR_LIST_COMPLETE && manifest.pcrValuesEnd == FASR_LIST_COMPLETE;
 }
 
-static void addPcrValues(ParserContext & context, const FasrManifest & manifest, const UINT32 base,
-                         const UModelIndex & item, ItemInfo & text)
+// What the events give for each PCR value of the manifest, in the same order
+static std::vector<UByteArray> computePcrValues(const FasrManifest & manifest)
 {
     const std::map<UINT32, UByteArray> replayed = replayEvents(manifest.events);
+    std::vector<UByteArray> computed;
+    for (size_t i = 0; i < manifest.pcrValues.size(); i++) {
+        const std::map<UINT32, UByteArray>::const_iterator found = replayed.find(manifest.pcrValues[i].pcr);
+        if (found != replayed.end())
+            computed.push_back(found->second);
+        else
+            computed.push_back(UByteArray(SHA256_HASH_SIZE, '\x00'));
+    }
+    return computed;
+}
+
+static void addPcrValues(ParserContext & context, const FasrManifest & manifest,
+                         const std::vector<UByteArray> & computed, const UModelIndex & item, ItemInfo & text)
+{
     for (size_t i = 0; i < manifest.pcrValues.size(); i++) {
         const FasrPcrValue & stored = manifest.pcrValues[i];
-        const std::map<UINT32, UByteArray>::const_iterator found = replayed.find(stored.pcr);
-        UByteArray computed(SHA256_HASH_SIZE, '\x00');
-        if (found != replayed.end())
-            computed = found->second;
         UString line = hexBytes(byteString(stored.value));
-        if (computed == stored.value) {
+        if (computed[i] == stored.value) {
             line += UString(", matches its events");
         }
         else {
-            line += UString(", its events give ") + hexBytes(byteString(computed));
+            line += UString(", its events give ") + hexBytes(byteString(computed[i]));
             context.msgError(FasrMessages::PcrValueDiffers,
                              usprintf("PCR%u of the FASR manifest at %Xh differs from the value its events give",
-                                      stored.pcr, base),
+                                      stored.pcr, context.model->base(item)),
                              item);
         }
         text.text(("PCR" + std::to_string(stored.pcr) + " (SHA256)").c_str(), line);
     }
 }
 
-static UString manifestText(ParserContext & context, const FasrManifest & manifest, const UINT32 base,
-                            const UModelIndex & item)
+static UString buildTimeText(const FasrManifest & manifest)
 {
     const EFI_TIME time = manifest.header.BuildTime;
+    return usprintf("%04u-%02u-%02u %02u:%02u:%02u", time.Year, time.Month, time.Day, time.Hour, time.Minute,
+                    time.Second);
+}
+
+static UString manifestText(ParserContext & context, const FasrManifest & manifest,
+                            const std::vector<UByteArray> & computed, const UModelIndex & item)
+{
     ItemInfo text;
     text.hex("Version", manifest.header.Version);
-    text.text("Build time",
-              usprintf("%04u-%02u-%02u %02u:%02u:%02u", time.Year, time.Month, time.Day, time.Hour, time.Minute,
-                       time.Second));
-    addPcrValues(context, manifest, base, item, text);
+    text.text("Build time", buildTimeText(manifest));
+    addPcrValues(context, manifest, computed, item, text);
     for (size_t i = 0; i < manifest.events.size(); i++)
         text.text(("Event " + std::to_string(i)).c_str(), eventText(manifest.events[i]));
     text.hex("Signature size", manifest.signatureSize);
-    return usprintf("FASR manifest found at base %Xh\n", base) + text.toString() + UString("\n");
+    return usprintf("FASR manifest found at base %Xh\n", context.model->base(item))
+        + text.toString()
+        + UString("\n");
+}
+
+UINT32 fasrManifestSize(RawAreaSearch & search, const UINT32 offset)
+{
+    FasrManifest manifest;
+    if (!readSize(search.reader, offset, manifest) || isBodyOfRawFile(search.reader, offset, manifest.size))
+        return 0;
+    return manifest.size;
+}
+
+USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                          const UModelIndex & parent)
+{
+    FasrManifest manifest;
+    if (!readFasrManifest(data, 0, manifest))
+        return U_INVALID_PARAMETER;
+    const std::vector<UByteArray> computed = computePcrValues(manifest);
+
+    ItemInfo info;
+    info.hex("Version", manifest.header.Version);
+    info.text("Build time", buildTimeText(manifest));
+    info.number("Event count", manifest.header.EventCount);
+    info.number("PCR count", manifest.header.PcrCount);
+    if (!isComplete(manifest)) {
+        info.notVerified("PCR values", "the manifest is damaged");
+    }
+    else if (!computed.empty()) {
+        bool isValid = true;
+        for (size_t i = 0; i < computed.size(); i++)
+            isValid = isValid && computed[i] == manifest.pcrValues[i].value;
+        info.result("PCR values", isValid);
+    }
+    info.hex("Signature size", manifest.signatureSize);
+
+    const int headerSize = (int)sizeof(FASR_MANIFEST_HEADER);
+    const UModelIndex item =
+        context.model->addItem(localOffset, Types::FasrManifest, 0, UString("FASR manifest"), UString(),
+                               info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(),
+                               fixedStateInRawArea(context.model, parent), parent);
+    if (isComplete(manifest))
+        context.securityInfo += manifestText(context, manifest, computed, item);
+    else
+        reportDamage(context, manifest, context.model->base(item), item);
+    return U_SUCCESS;
 }
 
 static bool hasSignature(const ByteReader & reader, const UINT64 offset)
@@ -245,25 +318,24 @@ static bool hasSignature(const ByteReader & reader, const UINT64 offset)
 USTATUS showFasrManifests(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & item, ItemInfo & info)
 {
-    const ByteReader reader(data);
-    if (!hasSignature(reader, localOffset) || !reader.fits(localOffset, sizeof(FASR_MANIFEST_HEADER)))
+    if (!hasSignature(ByteReader(data), localOffset))
         return U_INVALID_PARAMETER;
 
-    UINT32 offset = localOffset;
+    // Each manifest is an item, and the one behind the last is only another if it is damaged
+    const TreeModel* model = context.model;
+    UModelIndex next = item;
+    UINT32 nextOffset = localOffset;
     UINT32 count = 0;
-    while (hasSignature(reader, offset)) {
-        const UINT32 base = context.model->base(item) + offset;
-        FasrManifest manifest;
-        if (!readFasrManifest(data, offset, manifest)) {
-            context.msgError(FasrMessages::ManifestTooBig,
-                             usprintf("FASR manifest at %Xh doesn't fit in its item", base), item);
-            break;
-        }
-        if (!reportDamage(context, manifest, base, item))
-            break;
-        context.securityInfo += manifestText(context, manifest, base, item);
+    while (next.isValid() && model->type(next) == Types::FasrManifest) {
         count++;
-        offset += manifest.size;
+        next = model->index(next.row() + 1, 0, item.parent());
+        nextOffset = 0;
+    }
+    const UByteArray behind = model->full(next);
+    if (hasSignature(ByteReader(behind), nextOffset)) {
+        context.msgError(FasrMessages::ManifestTooBig,
+                         usprintf("FASR manifest at %Xh doesn't fit in its item", model->base(next) + nextOffset),
+                         next);
     }
     info.hex("Local offset", localOffset, 8);
     info.number("Manifests", count);

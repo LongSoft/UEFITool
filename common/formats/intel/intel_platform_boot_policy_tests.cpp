@@ -49,8 +49,8 @@ static std::string btgcElement(const std::string & keyHash)
     return element("BTGC", std::string("\x01\x00\x01\xD9\x4F\xC0\x0B\x00\x00\x80\x44\x00", 12) + keyHash);
 }
 
-// A volume ending at 4 GB with the policy, a key manifest of version 2 that is signed with keySignatureV2's key,
-// and a FIT that lists both
+// A volume ending at 4 GB with the policy, which has blank room behind it in its file, a key manifest of version 2
+// that is signed with keySignatureV2's key, and a FIT that lists both
 static UByteArray policyImage(const std::string & policy)
 {
     std::string manifest = std::string("__KEYM__") + std::string(16, '\0');
@@ -61,10 +61,11 @@ static UByteArray policyImage(const std::string & policy)
     manifest += keySignatureV2();
 
     // The policy file's body is at 60h, the manifest file's follows it, then the FIT file's
+    const std::string policyFile = policy + std::string(0x10, '\xFF');
     std::vector<std::string> files;
-    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, policy));
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, policyFile));
     files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, manifest));
-    const size_t manifestOffset = 0x48 + ((0x18 + policy.size() + 7) & ~(size_t)7) + 0x18;
+    const size_t manifestOffset = 0x48 + ((0x18 + policyFile.size() + 7) & ~(size_t)7) + 0x18;
     const size_t fitOffset = manifestOffset + ((manifest.size() + 7) & ~(size_t)7) + 0x18;
     std::vector<std::pair<UINT64, UINT8>> entries;
     entries.push_back(
@@ -73,6 +74,49 @@ static UByteArray policyImage(const std::string & policy)
     entries.push_back(std::make_pair((UINT64)topAddress(0x10000, manifestOffset), manifestType));
     files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, 0)));
     return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
+}
+
+TEST_CASE("A Platform Boot Policy in a raw area is an item, whether or not a FIT lists it")
+{
+    const std::string btgc = btgcElement(std::string(SHA384_HASH_SIZE, 'Z'));
+    const std::string policy = platformBootPolicy(btgc + element("NACC", std::string(0x8C, '\x5A')));
+    const UByteArray image = componentImage(policy);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::PlatformBootPolicy) == 1);
+    const UModelIndex item = firstItem(model, Types::PlatformBootPolicy);
+    CHECK(model.name(item) == UString("Platform boot policy"));
+    CHECK(model.text(item).isEmpty());
+    CHECK(model.header(item).size() == (int)sizeof(INTEL_PLATFORM_BOOT_POLICY_HEADER));
+    CHECK(model.full(item) == toBytes(policy));
+    CHECK(str(model.info(item))
+              .find("\nTotal size: ECh (236)\nElement: BTGC, data size 3Ch\nElement: NACC, data size 8Ch")
+          != std::string::npos);
+    CHECK_FALSE(model.fixed(item.parent()));
+    CHECK(parser.getSecurityInfo().isEmpty());
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Data that only holds the signature of a Platform Boot Policy's element is no policy")
+{
+    const std::string btgc = btgcElement(std::string(SHA384_HASH_SIZE, 'Z'));
+    std::string notZero = platformBootPolicy(btgc);
+    notZero[sizeof(INTEL_PLATFORM_BOOT_POLICY_HEADER) - 1] = 1;
+    std::string tooLong = platformBootPolicy(btgc + std::string(4, '\x5A'));
+    std::string cut = platformBootPolicy(btgc + element("NACC", "1234"));
+    put(cut, 0, cut.size() - 1, 4);
+    const std::string shortHash = platformBootPolicy(element("BTGC", std::string(0x3B, 'Z')));
+    const std::string large =
+        platformBootPolicy(btgc + element("NACC", std::string(INTEL_PLATFORM_BOOT_POLICY_MAX_SIZE, 'Z')));
+    const std::string policies[] = { notZero, tooLong, cut, shortHash, large };
+    for (size_t i = 0; i < sizeof(policies) / sizeof(policies[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(componentImage(policies[i])) == U_SUCCESS);
+        CHECK(countItems(model, Types::PlatformBootPolicy) == 0);
+    }
 }
 
 TEST_CASE("The key hash of a Platform Boot Policy is compared with the key of the key manifest")
@@ -90,6 +134,11 @@ TEST_CASE("The key hash of a Platform Boot Policy is compared with the key of th
           != std::string::npos);
     CHECK(parser.getSecurityInfo().contains("Element: BTGC, data size 3Ch\nUnknown: 010001D94FC00B0000804400\n"));
     CHECK_FALSE(hasMessage(parser, "Platform Boot Policy"));
+    // The entry leads to the policy, and both say what came out
+    const UModelIndex policy = fitTarget(model, 1);
+    CHECK(model.type(policy) == Types::PlatformBootPolicy);
+    CHECK((str(model.info(policy)) + "\n").find("\nKey hash: valid\n") != std::string::npos);
+    CHECK(model.fixed(policy.parent()));
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     const UByteArray other = policyImage(platformBootPolicy(btgcElement(std::string(SHA384_HASH_SIZE, 'Z'))));
@@ -97,6 +146,8 @@ TEST_CASE("The key hash of a Platform Boot Policy is compared with the key of th
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(other) == U_SUCCESS);
     CHECK(fitEntryInfo(otherModel, 1).find("\nTotal size: 58h (88)\nKey hash: invalid\n") != std::string::npos);
+    CHECK((str(otherModel.info(fitTarget(otherModel, 1))) + "\n").find("\nKey hash: invalid\n")
+          != std::string::npos);
     CHECK(hasMessage(otherParser, "Platform Boot Policy key hash differs"));
 }
 
@@ -133,7 +184,7 @@ TEST_CASE("An element that runs past its Platform Boot Policy is an error, and t
 TEST_CASE("A Platform Boot Policy has to fit in its item and can't have countless elements")
 {
     std::string tooBig = platformBootPolicy(btgcElement(std::string(SHA384_HASH_SIZE, 'Z')));
-    put(tooBig, 0, tooBig.size() + 1, 4);
+    put(tooBig, 0, tooBig.size() + 0x11, 4); // One byte more than its file has
     std::string tooSmall = platformBootPolicy(std::string());
     put(tooSmall, 0, tooSmall.size() - 1, 4);
     std::string countless;

@@ -20,6 +20,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
+#include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -107,6 +108,27 @@ static UByteArray fasrImage(const std::string & data)
     return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
 }
 
+TEST_CASE("A FASR manifest in a raw area is an item, whether or not a FIT lists it")
+{
+    const std::string manifest = fasrManifest(false);
+    const UByteArray image = componentImage(manifest);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::FasrManifest) == 1);
+    const UModelIndex item = firstItem(model, Types::FasrManifest);
+    CHECK(model.name(item) == UString("FASR manifest"));
+    CHECK(model.text(item).isEmpty());
+    CHECK(model.header(item).size() == (int)sizeof(FASR_MANIFEST_HEADER));
+    CHECK(model.full(item) == toBytes(manifest));
+    CHECK(str(model.info(item))
+              .find("\nVersion: 100h\nBuild time: 2024-08-16 00:37:32\nEvent count: 4\nPCR count: 2\n"
+                    "PCR values: valid\nSignature size: 8h")
+          != std::string::npos);
+    CHECK_FALSE(model.fixed(item.parent()));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A FIT entry at FASR manifests is named after them, and their PCR values are compared")
 {
     TreeModel model;
@@ -114,7 +136,7 @@ TEST_CASE("A FIT entry at FASR manifests is named after them, and their PCR valu
     REQUIRE(parser.parse(fasrImage(fasrManifest(false) + fasrManifest(true))) == U_SUCCESS);
     CHECK(model.name(fitEntry(model, 1)) == UString("FASR manifest"));
     CHECK(fitEntryInfo(model, 1).find("\nType: 49h\n") != std::string::npos);
-    CHECK(fitEntryInfo(model, 1).find("\nLocal offset: 00000018h\nManifests: 2\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("\nLocal offset: 00000000h\nManifests: 2\n") != std::string::npos);
 
     const std::string info = str(parser.getSecurityInfo());
     CHECK(info.find("Version: 100h\nBuild time: 2024-08-16 00:37:32\n") != std::string::npos);
@@ -128,8 +150,17 @@ TEST_CASE("A FIT entry at FASR manifests is named after them, and their PCR valu
          at = info.find(", matches its events", at + 1))
         matches++;
     CHECK(matches == 3);
-    CHECK(hasMessage(parser, "PCR2 of the FASR manifest at"));
     CHECK_FALSE(hasMessage(parser, "PCR0 of the FASR manifest at"));
+    // Each manifest has its own result, and the message leads to the one it is about
+    const UModelIndex first = fitTarget(model, 1);
+    const UModelIndex second = model.index(first.row() + 1, 0, first.parent());
+    CHECK(model.type(first) == Types::FasrManifest);
+    CHECK(str(model.info(first)).find("\nPCR values: valid\n") != std::string::npos);
+    CHECK(model.type(second) == Types::FasrManifest);
+    CHECK(str(model.info(second)).find("\nPCR values: invalid\n") != std::string::npos);
+    const int position = messagePosition(parser, FasrMessages::PcrValueDiffers);
+    REQUIRE(position >= 0);
+    CHECK((parser.getMessages()[position].index == second));
 }
 
 TEST_CASE("A damaged FASR manifest is an error, and those in front of it are shown")
@@ -144,15 +175,16 @@ TEST_CASE("A damaged FASR manifest is an error, and those in front of it are sho
         size_t field;
         UINT32 value;
         const char* message;
+        int items; // A manifest whose size is known is one, whatever its lists hold
     } cases[] = {
-        { signatureOffset, 0x10, "FASR manifest at" },
-        { signatureOffset, 0xFFFFFFF0, "FASR manifest at" },
-        { eventCount, 5, "Event 4 of the FASR manifest at" },
-        { firstEvent + 8, 2, "Event 0 of the FASR manifest at" },
-        { firstEvent + sizeof(FASR_EVENT_HEADER) + SHA256_HASH_SIZE, 0xFFFFFFF0,
-          "Event 0 of the FASR manifest at" },
-        { pcrCount, 0x10000, "PCR value" },
-        { firstPcrValue + 4, 2, "PCR value 0 of the FASR manifest at" },
+        { signatureOffset, 0x10, "FASR manifest at", 1 },
+        { signatureOffset, 0xFFFFFFF0, "FASR manifest at", 1 },
+        { eventCount, 5, "Event 4 of the FASR manifest at", 2 },
+        { firstEvent + 8, 2, "Event 0 of the FASR manifest at", 2 },
+        { firstEvent + sizeof(FASR_EVENT_HEADER) + SHA256_HASH_SIZE, 0xFFFFFFF0, "Event 0 of the FASR manifest at",
+          2 },
+        { pcrCount, 0x10000, "PCR value", 2 },
+        { firstPcrValue + 4, 2, "PCR value 0 of the FASR manifest at", 2 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -162,7 +194,14 @@ TEST_CASE("A damaged FASR manifest is an error, and those in front of it are sho
         FfsParser parser(&model);
         REQUIRE(parser.parse(fasrImage(fasrManifest(false) + damaged)) == U_SUCCESS);
         CHECK(messageLevel(parser, cases[i].message) == MessageLevels::Error);
-        CHECK(fitEntryInfo(model, 1).find("\nManifests: 1\n") != std::string::npos);
+        const std::string manifests = "\nManifests: " + std::to_string(cases[i].items) + "\n";
+        CHECK(fitEntryInfo(model, 1).find(manifests) != std::string::npos);
+        REQUIRE(countItems(model, Types::FasrManifest) == cases[i].items);
+        if (cases[i].items == 2) {
+            const UModelIndex first = fitTarget(model, 1);
+            const std::string second = str(model.info(model.index(first.row() + 1, 0, first.parent())));
+            CHECK(second.find("\nPCR values: not verified, the manifest is damaged\n") != std::string::npos);
+        }
         const std::string info = str(parser.getSecurityInfo());
         CHECK(info.find("FASR manifest found at") == info.rfind("FASR manifest found at"));
     }
