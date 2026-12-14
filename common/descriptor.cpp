@@ -78,7 +78,7 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0xC22013: return UString("Macronix MX25L40");
         case 0xC22014: return UString("Macronix MX25L80");
         case 0xC22015: return UString("Macronix MX25L16");
-        case 0xC22016: return UString("Macronix MX25U16");
+        case 0xC22016: return UString("Macronix MX25L32");
         case 0xC22017: return UString("Macronix MX25L64");
         case 0xC22018: return UString("Macronix MX25L128");
         case 0xC22019: return UString("Macronix MX25L256");
@@ -111,12 +111,6 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0x204013: return UString("Micron M45PE40");
         case 0x204014: return UString("Micron M45PE80");
         case 0x204015: return UString("Micron M45PE16");
-        case 0x204017: return UString("Micron XM25QH64C");
-        case 0x204018: return UString("Micron XM25QH128C");
-        case 0x204019: return UString("Micron XM25QH256C");
-        case 0x204318: return UString("Micron XM25RH128C");
-        case 0x204319: return UString("Micron XM25RH256C");
-        case 0x204320: return UString("Micron XM25RH512C");
         case 0x207114: return UString("Micron M25PX80");
         case 0x207115: return UString("Micron M25PX16");
         case 0x207116: return UString("Micron M25PX32");
@@ -139,6 +133,19 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0x20BB18: return UString("Micron MT25Q128");
         case 0x20BB19: return UString("Micron MT25Q256");
         case 0x20BB20: return UString("Micron MT25Q512");
+
+        // XMC
+        case 0x203817: return UString("XMC XM25QU64A");
+        case 0x204017: return UString("XMC XM25QH64C");
+        case 0x204018: return UString("XMC XM25QH128C");
+        case 0x204019: return UString("XMC XM25QH256C");
+        case 0x204318: return UString("XMC XM25RH128C");
+        case 0x204319: return UString("XMC XM25RH256C");
+        case 0x204320: return UString("XMC XM25RH512C");
+        case 0x206019: return UString("XMC XM25QH256B");
+        case 0x207016: return UString("XMC XM25QH32A");
+        case 0x207017: return UString("XMC XM25QH64A");
+        case 0x207018: return UString("XMC XM25QH128A");
 
         // Intel
         case 0x898911: return UString("Intel 25F160S33B8");
@@ -197,6 +204,7 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0x1C7017: return UString("EON EN25QH64");
         case 0x1C7018: return UString("EON EN25QH128");
         case 0x1C7019: return UString("EON EN25QH256");
+        case 0x8C2117: return UString("ESMT F25L64PA");
 
         // GigaDevice
         case 0xC84014: return UString("GigaDevice GD25x80");
@@ -231,15 +239,15 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0x374017: return UString("AMIC A25LQ64");
 
         // PMC
-        case 0x9DF713: return UString("PMC Pm25LV080B");
-        case 0x9DF714: return UString("PMC Pm25LV016B");
-        case 0x9DF744: return UString("PMC Pm25LQ080C");
-        case 0x9DF745: return UString("PMC Pm25LQ016C");
-        case 0x9DF746: return UString("PMC Pm25LQ032C");
-        case 0x9DF77B: return UString("PMC Pm25LV512A");
-        case 0x9DF77C: return UString("PMC Pm25LV010A");
-        case 0x9DF77D: return UString("PMC Pm25LV020");
-        case 0x9DF77E: return UString("PMC Pm25LV040");
+        case 0x7F9D13: return UString("PMC Pm25LV080B");
+        case 0x7F9D14: return UString("PMC Pm25LV016B");
+        case 0x7F9D44: return UString("PMC Pm25LQ080C");
+        case 0x7F9D45: return UString("PMC Pm25LQ016C");
+        case 0x7F9D46: return UString("PMC Pm25LQ032C");
+        case 0x7F9D7B: return UString("PMC Pm25LV512A");
+        case 0x7F9D7C: return UString("PMC Pm25LV010A");
+        case 0x7F9D7D: return UString("PMC Pm25LV020");
+        case 0x7F9D7E: return UString("PMC Pm25LV040");
 
         // ISSI
         case 0x9D6014: return UString("ISSI Ix25LP080");
@@ -254,6 +262,15 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0x9D7017: return UString("ISSI Ix25WP064");
         case 0x9D7018: return UString("ISSI Ix25WP128");
         case 0x9D7019: return UString("ISSI Ix25WP256");
+
+        // XTX
+        case 0x0B4019: return UString("XTX XT25F256B");
+
+        // Fudan
+        case 0xA12818: return UString("Fudan FM25W128");
+
+        // Puya
+        case 0x852318: return UString("Puya PY25F128HA");
     }
 
     return usprintf("Unknown %08Xh", jedecId);
