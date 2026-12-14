@@ -1424,14 +1424,15 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                 break;
             case Subtypes::ZeroPadding:
             case Subtypes::OnePadding:
-            case Subtypes::DataPadding: {
-                // Add padding between regions
-                UByteArray padding = intelImage.mid(region.offset, region.length);
-
-                // Add tree item
-                regionIndex = addPadding(model, region.offset, padding, index);
+                regionIndex =
+                    addPadding(model, region.offset, intelImage.mid(region.offset, region.length), index);
                 result = U_SUCCESS;
-            } break;
+                break;
+            case Subtypes::DataPadding:
+                // Data outside of every region can hold volumes and firmware too, as a gap of an AMD image can
+                parseGap(index, region.offset, region.length, UModelIndex(), true);
+                result = U_SUCCESS;
+                break;
             default:
                 msgWarning(usprintf("%s: region of unknown type found", __FUNCTION__), index);
                 result = U_INVALID_FLASH_DESCRIPTOR;

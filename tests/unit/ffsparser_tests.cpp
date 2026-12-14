@@ -4139,7 +4139,8 @@ TEST_CASE("A descriptor with a BIOS region as long as the image is Gigabyte's on
     FfsParser halfParser(&halfModel);
     items = imageItems(intelDescriptor(regions) + contents, halfParser, halfModel);
     REQUIRE(items.size() == 3);
-    CHECK(items[2] == "Padding 2000h 2000h");
+    // So its volume is in no region
+    CHECK(items[2] == "8C8CE578-8A3D-4F1C-9935-896185C32DD3 2000h 2000h");
     CHECK(messageCount(halfParser, "BIOS region is located outside of the opened image") == 1);
 }
 
@@ -8845,6 +8846,38 @@ TEST_CASE("A region no parser is made for is searched for volumes like other raw
         CHECK(model.offset(found) == 0x800);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
+}
+
+TEST_CASE("Data outside of every region of an Intel image is searched for volumes like other raw data")
+{
+    // Block 2 is in no region, and so are the two blocks behind the BIOS region in block 3
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::EcRegion, 1, 1));
+    regions.push_back(region(Subtypes::BiosRegion, 3, 3));
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x800);
+    const std::string junk(0x800, '\x5A');
+    const UByteArray image = toBytes(intelDescriptor(regions)
+                                     + std::string(0x1000, '\x5A')
+                                     + junk
+                                     + volume
+                                     + ffsVolume(std::vector<std::string>(), 0x1000)
+                                     + volume
+                                     + junk
+                                     + std::string(0x1000, '\x5A'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.subtype(root) == Subtypes::IntelImage);
+    REQUIRE(countItems(model, Types::Volume) == 3);
+    std::vector<UINT32> bases;
+    for (int i = 0; i < model.rowCount(root); i++)
+        if (model.type(model.index(i, 0, root)) == Types::Volume)
+            bases.push_back(model.base(model.index(i, 0, root)));
+    REQUIRE(bases.size() == 2);
+    CHECK(bases[0] == 0x2800);
+    CHECK(bases[1] == 0x4000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
 // The PKCS#1 v1.5 signature with SHA-256 of the signed part of hpControllerFirmware, made with the published
