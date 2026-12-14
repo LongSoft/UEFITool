@@ -21,6 +21,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ustring.h"
 #include "ubytearray.h"
+#include "messages.h"
 #include "treemodel.h"
 #include "intel_microcode.h"
 #include "amd_microcode.h"
@@ -160,16 +161,14 @@ class FitParser;
 class NvramParser;
 class MeParser;
 
-class FfsParser {
+class FfsParser : public MessageSource {
 public:
     // Constructor and destructor
     FfsParser(TreeModel* treeModel);
     ~FfsParser();
 
-    // Obtain parser messages
-    std::vector<std::pair<UString, UModelIndex>> getMessages() const;
-    // Clear messages
-    void clearMessages() { messagesVector.clear(); }
+    // Obtain the messages of this parser and the parsers it calls
+    std::vector<Message> getMessages() const;
 
     // Parse firmware image
     USTATUS parse(const UByteArray & buffer);
@@ -214,11 +213,6 @@ public:
 
 private:
     TreeModel* model;
-    std::vector<std::pair<UString, UModelIndex>> messagesVector;
-    void msg(const UString & message, const UModelIndex & index = UModelIndex())
-    {
-        messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
-    };
 
     FitParser* fitParser;
     NvramParser* nvramParser;

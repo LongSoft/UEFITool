@@ -69,9 +69,9 @@ USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
              pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo, protectedRanges, ibbDigests,
              protectedRegionsBase, dxeCore) = saved;
 
-    msg(usprintf("%s: brute-force search found %u items", __FUNCTION__, bruteForceFound));
+    msgInfo(usprintf("%s: brute-force search found %u items", __FUNCTION__, bruteForceFound));
     if (bruteForceStopped)
-        msg(usprintf("%s: brute-force search was stopped before it searched all data", __FUNCTION__));
+        msgWarning(usprintf("%s: brute-force search was stopped before it searched all data", __FUNCTION__));
     return U_SUCCESS;
 }
 
@@ -249,7 +249,8 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         if (dataSize > 0)
             bruteForceWork[detector] = std::max(bruteForceWork[detector], (UINT32)(used * 100 / dataSize));
         if (leafIndex.workOutAt[detector] != UINT32_MAX)
-            msg(usprintf("%s: brute-force search stopped looking for %s at offset %Xh, after parsing candidates "
+            msgWarning(
+                usprintf("%s: brute-force search stopped looking for %s at offset %Xh, after parsing candidates "
                          "over %u times the size of the data",
                          __FUNCTION__, bruteForceDetectorName(detector),
                          headerSize + leafIndex.workOutAt[detector], BRUTE_FORCE_WORK_FACTOR),
@@ -896,7 +897,8 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
     if (parseVolumeHeader(volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
         return;
 
-    msg(usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
+    msgError(
+        usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
                  __FUNCTION__, find.size + find.cutSize, find.cutSize),
         volumeIndex);
     VOLUME_CUT_RECORD cutRecord = { };
@@ -956,10 +958,10 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
             model->setAction(model->index(row, 0, index), Actions::Remove);
         restoreAncestorStates(ancestorStates);
         if (result != U_SUCCESS)
-            msg(usprintf("%s: image parsing failed with error ", __FUNCTION__)
-                    + errorCodeToUString(result)
-                    + UString(" after the image was added"),
-                imageIndex);
+            msgError(usprintf("%s: image parsing failed with error ", __FUNCTION__)
+                         + errorCodeToUString(result)
+                         + UString(" after the image was added"),
+                     imageIndex);
         bruteForceRecordFind(imageIndex);
         return U_SUCCESS;
     }
@@ -1458,12 +1460,12 @@ void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteFor
                                              UString(te ? "TE image" : "PE32 image"), UString(), UString(),
                                              UByteArray(), image, UByteArray(), Movable, leaf);
     if (find.cutSize > 0)
-        msg(usprintf("%s: image size %Xh is cut short by %Xh bytes ", __FUNCTION__, find.size + find.cutSize,
-                     find.cutSize)
-                + UString(find.offset + find.size == (UINT32)model->wholeBody(leaf).size()
-                              ? "at the end of the data searched"
-                              : "where an image or file that runs past it starts"),
-            index);
+        msgError(usprintf("%s: image size %Xh is cut short by %Xh bytes ", __FUNCTION__, find.size + find.cutSize,
+                          find.cutSize)
+                     + UString(find.offset + find.size == (UINT32)model->wholeBody(leaf).size()
+                                   ? "at the end of the data searched"
+                                   : "where an image or file that runs past it starts"),
+                 index);
     if (te)
         (void)parseTeImageSectionBody(index, false);
     else

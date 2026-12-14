@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ustring.h"
 #include "ubytearray.h"
+#include "messages.h"
 #include "treemodel.h"
 #include "ffsparser.h"
 #include "me.h"
@@ -27,16 +28,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "digest/sha2.h"
 
 #ifdef U_ENABLE_ME_PARSING_SUPPORT
-class MeParser {
+class MeParser : public MessageSource {
 public:
     // Default constructor and destructor
     MeParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) { }
     ~MeParser() { }
-
-    // Returns messages
-    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
-    // Clears messages
-    void clearMessages() { messagesVector.clear(); }
 
     // ME parsing
     USTATUS parseMeRegionBody(const UModelIndex & index);
@@ -57,12 +53,6 @@ public:
 private:
     TreeModel* model;
     FfsParser* ffsParser;
-    std::vector<std::pair<UString, UModelIndex>> messagesVector;
-
-    void msg(const UString message, const UModelIndex index = UModelIndex())
-    {
-        messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
-    }
 
     USTATUS parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
                            UString & meVersion, const UINT32 localOffset = 0, bool* checksumValid = NULL,
@@ -86,7 +76,7 @@ private:
                               UString & meVersion);
 };
 #else
-class MeParser {
+class MeParser : public MessageSource {
 public:
     // Default constructor and destructor
     MeParser(TreeModel* treeModel, FfsParser* parser)
@@ -95,14 +85,6 @@ public:
         U_UNUSED_PARAMETER(parser);
     }
     ~MeParser() { }
-
-    // Returns messages
-    std::vector<std::pair<UString, UModelIndex>> getMessages() const
-    {
-        return std::vector<std::pair<UString, UModelIndex>>();
-    }
-    // Clears messages
-    void clearMessages() { }
 
     // ME parsing
     USTATUS parseMeRegionBody(const UModelIndex & index)

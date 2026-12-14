@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ustring.h"
 #include "ubytearray.h"
+#include "messages.h"
 #include "treemodel.h"
 #include "intel_fit.h"
 #include "intel_microcode.h"
@@ -28,7 +29,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 class FfsParser;
 
 #ifdef U_ENABLE_FIT_PARSING_SUPPORT
-class FitParser {
+class FitParser : public MessageSource {
 public:
     // Default constructor and destructor
     FitParser(TreeModel* treeModel, FfsParser* parser)
@@ -41,11 +42,6 @@ public:
           bgKmHashAlgorithm(0)
     { }
     ~FitParser() { }
-
-    // Returns messages
-    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
-    // Clears messages
-    void clearMessages() { messagesVector.clear(); }
 
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const { return fitTable; }
@@ -62,7 +58,6 @@ public:
 private:
     TreeModel* model;
     FfsParser* ffsParser;
-    std::vector<std::pair<UString, UModelIndex>> messagesVector;
 
     std::vector<std::pair<std::vector<UString>, UModelIndex>> fitTable;
     bool bgAcmFound;
@@ -86,11 +81,6 @@ private:
         UString tag;
     };
     std::vector<PmdaRegion> pmdaRegions;
-
-    void msg(const UString message, const UModelIndex index = UModelIndex())
-    {
-        messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
-    }
 
     void findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset);
     USTATUS parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset,
@@ -120,7 +110,7 @@ private:
     void addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index, UString & info);
 };
 #else  // U_ENABLE_FIT_PARSING_SUPPORT
-class FitParser {
+class FitParser : public MessageSource {
 public:
     // Default constructor and destructor
     FitParser(TreeModel* treeModel, FfsParser* parser)
@@ -129,14 +119,6 @@ public:
         U_UNUSED_PARAMETER(parser);
     }
     ~FitParser() { }
-
-    // Returns messages
-    std::vector<std::pair<UString, UModelIndex>> getMessages() const
-    {
-        return std::vector<std::pair<UString, UModelIndex>>();
-    }
-    // Clears messages
-    void clearMessages() { }
 
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const

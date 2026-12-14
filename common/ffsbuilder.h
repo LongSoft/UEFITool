@@ -19,25 +19,18 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ubytearray.h"
 #include "ustring.h"
+#include "messages.h"
 #include "treemodel.h"
 
-class FfsBuilder {
+class FfsBuilder : public MessageSource {
 public:
     FfsBuilder(const TreeModel* treeModel) : model(treeModel) { }
     ~FfsBuilder() { }
-
-    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
-    void clearMessages() { messagesVector.clear(); }
 
     USTATUS build(const UModelIndex & root, UByteArray & image);
 
 private:
     const TreeModel* model;
-    std::vector<std::pair<UString, UModelIndex>> messagesVector;
-    void msg(const UString & message, const UModelIndex & index = UModelIndex())
-    {
-        messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
-    }
 
     USTATUS buildCapsule(const UModelIndex & index, UByteArray & capsule);
     USTATUS buildIntelImage(const UModelIndex & index, UByteArray & intelImage);

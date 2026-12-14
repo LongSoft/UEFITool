@@ -48,6 +48,7 @@ HEADERS += uefitool.h \
  ../common/peimage.h \
  ../common/types.h \
  ../common/utility.h \
+ ../common/messages.h \
  ../common/records.h \
  ../common/ffsbuilder.h \
  ../common/ffsparser.h \

@@ -477,9 +477,16 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
         dumpItem(out, model, model.index(i, 0));
 
     out << "## messages\n";
-    std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    const std::vector<Message> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++)
-        out << '[' << path(messages[i].second) << "] " << esc(str(messages[i].first)) << '\n';
+        out
+            << '['
+            << path(messages[i].index)
+            << "] "
+            << str(messageLevelToUString(messages[i].level))
+            << ": "
+            << esc(str(messages[i].text))
+            << '\n';
 
     if (parser.getBruteForce()) {
         out << "## brute force\n";

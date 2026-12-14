@@ -333,7 +333,8 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
         model->addInfoLine(item, result);
         if (!tableValid) {
             securityInfo += result + UString("\n\n");
-            msg(usprintf("%s: HP signed range table has an invalid signature of its own", __FUNCTION__), item);
+            msgError(usprintf("%s: HP signed range table has an invalid signature of its own", __FUNCTION__),
+                     item);
             continue;
         }
         securityInfo += UString("Public key: ") + keyPlace + UString("\n");
@@ -424,8 +425,8 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
     // Which other volume is covered is told by its size alone, so a mismatch there proves nothing
     if (innerTable)
         return name + UString("failed, another table lies inside the signed range");
-    msg(usprintf("%s: signature %u of the HP signed range table is invalid, opened image may refuse to boot",
-                 __FUNCTION__, signature + 1),
-        item);
+    msgError(usprintf("%s: signature %u of the HP signed range table is invalid, opened image may refuse to boot",
+                      __FUNCTION__, signature + 1),
+             item);
     return name + UString("failed");
 }

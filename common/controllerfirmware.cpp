@@ -1739,7 +1739,8 @@ void FfsParser::checkEneSignatures()
         securityInfo +=
             UString("RSA signature:") + hexBytes(signature, true) + UString("\n") + check + UString("\n\n");
         if (!keys.empty() && !valid)
-            msg(usprintf("%s: ", __FUNCTION__) + model->name(index) + UString(" signature is invalid"), index);
+            msgError(usprintf("%s: ", __FUNCTION__) + model->name(index) + UString(" signature is invalid"),
+                     index);
     }
 }
 
@@ -1818,7 +1819,7 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
             + item.checks
             + UString("\n");
     for (size_t i = 0; i < item.errors.size(); i++)
-        msg(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.errors[i], index);
+        msgError(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.errors[i], index);
     return U_SUCCESS;
 }
 
@@ -1942,7 +1943,7 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
         + check
         + UString("\n\n");
     if (!valid)
-        msg(usprintf("%s: HP controller firmware signature is invalid", __FUNCTION__), index);
+        msgError(usprintf("%s: HP controller firmware signature is invalid", __FUNCTION__), index);
 
     if (partsSize != 0) {
         if (partsOffset > layout->codeOffset)

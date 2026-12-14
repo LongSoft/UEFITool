@@ -205,7 +205,7 @@ UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & c
                     valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, group, covered[i].first,
                     covered[i].second);
     if (!valid)
-        msg(usprintf("%s: FSP-T has an invalid hash in the Intel FSP boot manifest", __FUNCTION__), item);
+        msgError(usprintf("%s: FSP-T has an invalid hash in the Intel FSP boot manifest", __FUNCTION__), item);
     return label + UString(valid ? "passed" : "failed");
 }
 
@@ -234,7 +234,7 @@ void FfsParser::checkFspManifests()
         addCoverage(item, CoverageChecks::FspManifestSignature, algorithm, verdict, ++coverageGroups,
                     model->base(item), keyOffset);
         if (verdict == CoverageVerdicts::Invalid)
-            msg(usprintf("%s: Intel FSP boot manifest signature is invalid", __FUNCTION__), item);
+            msgError(usprintf("%s: Intel FSP boot manifest signature is invalid", __FUNCTION__), item);
 
         securityInfo += usprintf("Intel FSP boot manifest found at base %Xh\n", model->base(item))
             + fspManifestInfo(header)

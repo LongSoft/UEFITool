@@ -941,7 +941,8 @@ static UByteArray unpackFujitsuPieces(const UByteArray & data)
 bool FfsParser::canUnpackVendorData(const UModelIndex & index)
 {
     if (unpackedBlocks == MAX_UNPACKED_VENDOR_DATA)
-        msg(usprintf("%s: too many blocks of packed vendor data, the rest isn't searched", __FUNCTION__), index);
+        msgWarning(usprintf("%s: too many blocks of packed vendor data, the rest isn't searched", __FUNCTION__),
+                   index);
     return unpackedBlocks++ < MAX_UNPACKED_VENDOR_DATA;
 }
 
@@ -976,7 +977,7 @@ void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & 
         return;
     const UByteArray unpacked = unpackFujitsuPieces(data);
     if (unpacked.isEmpty()) {
-        msg(usprintf("%s: Fujitsu packed data can't be unpacked", __FUNCTION__), index);
+        msgError(usprintf("%s: Fujitsu packed data can't be unpacked", __FUNCTION__), index);
         return;
     }
     const UModelIndex dataIndex = addUnpackedVendorData(unpacked, index, Subtypes::FujitsuVendorData);
@@ -1009,7 +1010,7 @@ void FfsParser::parseHpBootBlock(const UByteArray & data, const UModelIndex & in
                        efiUnpacked)
                 != U_SUCCESS
             || unpacked.isEmpty()) {
-            msg(usprintf("%s: HP boot block backup can't be unpacked", __FUNCTION__), index);
+            msgError(usprintf("%s: HP boot block backup can't be unpacked", __FUNCTION__), index);
             return;
         }
         model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
@@ -1190,7 +1191,7 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     if (item.check != NoVendorDataCheck && model->inImage(index) && vendorChecks.size() < MAX_CHECKED_VENDOR_DATA)
         vendorChecks.push_back(std::make_pair(index, item.check));
     if (!item.error.isEmpty())
-        msg(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.error, index);
+        msgError(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.error, index);
     return U_SUCCESS;
 }
 
@@ -1308,9 +1309,9 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         markProtectedRange(index, range);
         if (verdicts[j] == CoverageVerdicts::Invalid) {
             failed = true;
-            msg(usprintf("%s: range at flash offset %Xh in the Dell hash table has an invalid hash", __FUNCTION__,
-                         record.FlashOffset),
-                item);
+            msgError(usprintf("%s: range at flash offset %Xh in the Dell hash table has an invalid hash",
+                              __FUNCTION__, record.FlashOffset),
+                     item);
         }
     }
     const UString result = UString("Range check: ")
@@ -1438,7 +1439,7 @@ void FfsParser::checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft)
         const bool valid = memcmp(hash, model->body(item).constData(), sizeof(hash)) == 0;
         model->addInfoLine(item, UString("Capsule hash: ") + UString(valid ? "valid" : "invalid"));
         if (!valid)
-            msg(usprintf("%s: hash of the ME recovery capsule is invalid", __FUNCTION__), item);
+            msgError(usprintf("%s: hash of the ME recovery capsule is invalid", __FUNCTION__), item);
         return;
     }
     model->addInfoLine(item, UString("Capsule hash: can't be checked, the file wasn't found"));

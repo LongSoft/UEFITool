@@ -142,21 +142,31 @@ static int countItems(const TreeModel & model, const UINT8 type, const UModelInd
 
 static bool hasMessage(const FfsParser & parser, const std::string & text)
 {
-    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    const std::vector<Message> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++)
-        if (str(messages[i].first).find(text) != std::string::npos)
+        if (str(messages[i].text).find(text) != std::string::npos)
             return true;
     return false;
 }
 
 static size_t messageCount(const FfsParser & parser, const std::string & text)
 {
-    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    const std::vector<Message> messages = parser.getMessages();
     size_t count = 0;
     for (size_t i = 0; i < messages.size(); i++)
-        if (str(messages[i].first).find(text) != std::string::npos)
+        if (str(messages[i].text).find(text) != std::string::npos)
             count++;
     return count;
+}
+
+// The level of the first message with the text, or -1 when there is none
+static int messageLevel(const FfsParser & parser, const std::string & text)
+{
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        if (str(messages[i].text).find(text) != std::string::npos)
+            return messages[i].level;
+    return -1;
 }
 
 // The first item of a type in tree order, or an invalid index
@@ -3613,10 +3623,10 @@ TEST_CASE("A TE image that runs in place is pinned with its relocations")
 static size_t countMessages(const FfsParser & parser, const std::string & text, const UModelIndex & index)
 {
     size_t count = 0;
-    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    const std::vector<Message> messages = parser.getMessages();
     for (size_t i = 0; i < messages.size(); i++) {
-        if (str(messages[i].first).find(text) != std::string::npos
-            && (!index.isValid() || messages[i].second == index))
+        if (str(messages[i].text).find(text) != std::string::npos
+            && (!index.isValid() || messages[i].index == index))
             count++;
     }
     return count;
@@ -6259,9 +6269,9 @@ static UModelIndex parseCseModule(const std::string & file, TreeModel & model, s
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(ParserInvariants(&model).verify(image).empty());
-    const std::vector<std::pair<UString, UModelIndex>> found = parser.getMessages();
+    const std::vector<Message> found = parser.getMessages();
     for (size_t i = 0; i < found.size(); i++)
-        messages.push_back(str(found[i].first));
+        messages.push_back(str(found[i].text));
     const UModelIndex root = model.index(0, 0);
     for (int row = 0; row < model.rowCount(root); row++) {
         const UModelIndex item = model.index(row, 0, root);
@@ -6392,9 +6402,9 @@ static UModelIndex parseMeCodePartition(const std::string & partition, TreeModel
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(ParserInvariants(&model).verify(image).empty());
-    const std::vector<std::pair<UString, UModelIndex>> found = parser.getMessages();
+    const std::vector<Message> found = parser.getMessages();
     for (size_t i = 0; i < found.size(); i++)
-        messages.push_back(str(found[i].first));
+        messages.push_back(str(found[i].text));
     const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
     for (size_t i = 0; i < items.size(); i++) {
         if (model.type(items[i]) == Types::FptPartition)
@@ -6937,10 +6947,10 @@ TEST_CASE("A partition split over two boot partitions is read as a whole, each i
     CHECK(countItems(model, Types::Volume, storage) == 1);
 
     // One message tells what happened, at the item that shows the whole
-    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    const std::vector<Message> messages = parser.getMessages();
     REQUIRE(messages.size() == 1);
-    CHECK(str(messages[0].first).find("split") != std::string::npos);
-    CHECK(messages[0].second == obb);
+    CHECK(str(messages[0].text).find("split") != std::string::npos);
+    CHECK(messages[0].index == obb);
 }
 
 TEST_CASE("The brute-force search takes the cut entry of a split partition as a whole")
@@ -7001,9 +7011,9 @@ TEST_CASE("Parts of a split partition that don't make a whole are read on their 
         // The volume of the first part that isn't cut, and the one in each second part
         CHECK(countItems(model, Types::Volume) >= (i == 0 ? 1 : 2));
         bool truncated = false;
-        const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+        const std::vector<Message> messages = parser.getMessages();
         for (size_t k = 0; k < messages.size(); k++) {
-            const std::string message = str(messages[k].first);
+            const std::string message = str(messages[k].text);
             CHECK(message.find("split") == std::string::npos);
             truncated = truncated || message.find("can't fit into its region, truncated") != std::string::npos;
         }
@@ -11307,6 +11317,24 @@ static std::string phoenixFlash(const std::string & ranges)
 
 static const std::string phoenixRanges =
     phoenixRange(phoenixDataGuid, 0xFFFE0000, 0x10000) + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0x10000);
+
+TEST_CASE("A message says how much it matters")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, "unknown")));
+    files.push_back(ffsFile(0x12, EFI_FV_FILETYPE_RAW, "data"));
+    files.back()[0x10] = (char)(files.back()[0x10] ^ 0x55); // The header checksum
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files, 0x2000))) == U_SUCCESS);
+    CHECK(messageLevel(parser, "brute-force search found") == MessageLevels::Info);
+    CHECK(messageLevel(parser, "section with unknown type 30h") == MessageLevels::Warning);
+    CHECK(messageLevel(parser, "invalid header checksum") == MessageLevels::Error);
+    CHECK(str(messageLevelToUString(MessageLevels::Info)) == "info");
+    CHECK(str(messageLevelToUString(MessageLevels::Warning)) == "warning");
+    CHECK(str(messageLevelToUString(MessageLevels::Error)) == "error");
+}
 
 TEST_CASE("Files of older Phoenix firmware are found by the directory of the flash")
 {

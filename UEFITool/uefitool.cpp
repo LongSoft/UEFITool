@@ -1512,11 +1512,11 @@ void UEFITool::showParserMessages()
     if (!ffsParser)
         return;
 
-    std::vector<std::pair<QString, QModelIndex>> messages = ffsParser->getMessages();
+    const std::vector<Message> messages = ffsParser->getMessages();
 
     for (const auto & msg : messages) {
-        QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
+        QListWidgetItem* item = new QListWidgetItem(msg.text, NULL, 0);
+        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.index), sizeof(msg.index)));
         ui->parserMessagesListWidget->addItem(item);
     }
 
@@ -1607,11 +1607,11 @@ void UEFITool::showBuilderMessages()
     if (!ffsBuilder)
         return;
 
-    std::vector<std::pair<QString, QModelIndex>> messages = ffsBuilder->getMessages();
+    const std::vector<Message> messages = ffsBuilder->getMessages();
 
     for (const auto & msg : messages) {
-        QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
+        QListWidgetItem* item = new QListWidgetItem(msg.text, NULL, 0);
+        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.index), sizeof(msg.index)));
         ui->builderMessagesListWidget->addItem(item);
     }
 
