@@ -9657,6 +9657,135 @@ TEST_CASE("A BMP picture in a raw area is an item when its size is that of its p
     }
 }
 
+// A volume with the block right behind its free space, and nothing but erased bytes behind the block
+static UByteArray volumeEndingWith(const std::string & block, const UINT32 blankSize)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x2000);
+    volume.replace(volume.size() - block.size() - blankSize, block.size(), block);
+    return toBytes(volume);
+}
+
+static bool unknownVolumeData(const FfsParser & parser)
+{
+    return hasMessage(parser, "non-UEFI data found in volume free space");
+}
+
+TEST_CASE("Insyde's blocks at the end of a volume are items of the volume")
+{
+    const std::string random = std::string(0x80, '\xA5') + std::string(0x80, '\x5A');
+    const std::string hs2 = std::string("$HS2")
+        + std::string(12, '\0')
+        + std::string("\xEE\x8C\xF1\x9E\xF2\xD6\x56\x41\xB6\xC6\xEE\x98\x92\x76\x83\xC8", 16)
+        + random;
+    const std::string hcs = std::string("$HCS\x35\xA2\x29\xB2", 8) + std::string(8, '\0');
+    const std::string hss = std::string("$HSS") + std::string(28, '\0') + random;
+    const UByteArray image = volumeEndingWith(hs2 + hcs + hss, 0);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(unknownVolumeData(parser));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::Padding) == 0);
+    REQUIRE(countItems(model, Types::VendorData) == 3);
+    const UModelIndex first = firstItem(model, Types::VendorData);
+    const UModelIndex volume = model.parent(first);
+    REQUIRE(model.type(volume) == Types::Volume);
+    const struct {
+        const char* name;
+        UINT32 size;
+    } expected[] = { { "Insyde $HS2 block", 0x120 },
+                     { "Insyde $HCS block", 0x10 },
+                     { "Insyde $HSS block", 0x120 } };
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UModelIndex index = model.index(model.rowCount(volume) - 3 + i, 0, volume);
+        CHECK(model.subtype(index) == Subtypes::InsydeVendorData);
+        CHECK(model.name(index) == UString(expected[i].name));
+        CHECK(model.fullSize(index) == expected[i].size);
+    }
+    CHECK(str(model.info(first)).find("GUID: 9EF18CEE-D6F2-4156-B6C6-EE98927683C8\n") != std::string::npos);
+}
+
+TEST_CASE("HP's block at the end of a volume shows the board and the version")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string block = std::string("$SIG0F.0A68PVI") + std::string(14, '\0') + std::string(4, '\xFF');
+        // Some volumes have a signature in front of it
+        const UByteArray image = volumeEndingWith(std::string(i == 0 ? 0 : 0x100, '\xA5') + block, 0);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK_FALSE(unknownVolumeData(parser));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Padding) == i);
+        REQUIRE(countItems(model, Types::VendorData) == 1);
+        const UModelIndex index = firstItem(model, Types::VendorData);
+        CHECK(model.type(model.parent(index)) == Types::Volume);
+        CHECK(model.subtype(index) == Subtypes::HpVendorData);
+        CHECK(model.name(index) == UString("HP version block"));
+        CHECK(model.text(index) == UString("0F.0A"));
+        CHECK(model.fullSize(index) == 0x20);
+        CHECK(str(model.info(index)).find("Version: 0F.0A\nBoard ID: 68PVI\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("Sony's picture data at the end of a volume has a checksum")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string block = std::string("$AI0\x40\0\0\0\x1A\0\x01\0\0\0\0\0", 16)
+            + std::string("\x28\0\0\0\xD8\x5C\x9B\0", 8)
+            + std::string(0x28, '\x77');
+        UINT8 sum = 0;
+        for (size_t k = 0; k < block.size(); k++)
+            sum = (UINT8)(sum + (UINT8)block[k]);
+        block[15] = (char)(0U - sum - (UINT8)i);
+        const UByteArray image = volumeEndingWith(block, 0x100);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK_FALSE(unknownVolumeData(parser));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::VendorData) == 1);
+        const UModelIndex index = firstItem(model, Types::VendorData);
+        CHECK(model.subtype(index) == Subtypes::SonyVendorData);
+        CHECK(model.name(index) == UString("Sony picture data"));
+        CHECK(model.fullSize(index) == 0x40);
+        const std::string info = str(model.info(index));
+        CHECK(info.find("Uncompressed size: 9B5CD8h (10181848)\n") != std::string::npos);
+        CHECK((info.find(", valid\n") != std::string::npos) == (i == 0));
+        CHECK(hasMessage(parser, "Sony picture data checksum is invalid") == (i == 1));
+    }
+}
+
+TEST_CASE("Every kind of vendor data and picture has a subtype name")
+{
+    const struct {
+        UINT8 type;
+        UINT8 subtype;
+        const char* name;
+    } cases[] = { { Types::VendorData, Subtypes::AsusVendorData, "ASUS" },
+                  { Types::VendorData, Subtypes::InsydeVendorData, "Insyde" },
+                  { Types::VendorData, Subtypes::LenovoVendorData, "Lenovo" },
+                  { Types::VendorData, Subtypes::HpVendorData, "HP" },
+                  { Types::VendorData, Subtypes::SonyVendorData, "Sony" },
+                  { Types::Picture, Subtypes::JpegPicture, "JPEG" },
+                  { Types::Picture, Subtypes::BmpPicture, "BMP" } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+        CHECK(itemSubtypeToUString(cases[i].type, cases[i].subtype) == UString(cases[i].name));
+}
+
+TEST_CASE("Data nobody knows in front of a vendor's block at the end of a volume keeps its message")
+{
+    const std::string block = std::string("$SIG0F.0A68PVI") + std::string(14, '\0') + std::string(4, '\xFF');
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(volumeEndingWith(std::string(0x200, '\xA5') + block, 0)) == U_SUCCESS);
+    CHECK(unknownVolumeData(parser));
+    CHECK(countItems(model, Types::VendorData) == 1);
+}
+
 TEST_CASE("The two blocks of SMSC keyboard controller firmware in HP laptops are items")
 {
     const std::string loader = smscKeyboardFirmware(bytesOfHex(smscKeyboardLoaderStart), 0x7FC);

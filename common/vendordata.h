@@ -105,6 +105,45 @@ typedef struct AMI_ROM_LAYOUT_ENTRY_ {
 #define ASUS_BACKUP_SIGNATURE2 0x24504B42UL // BKP$
 #define ASUS_BACKUP_SIZE       0x1000
 
+// Blocks that older firmware has at the very end of a volume. What Insyde's are for isn't known: $HS2 and $HSS
+// hold 100h bytes that look random behind their first 20h, and $HCS only a number
+#define INSYDE_HS2_SIGNATURE 0x32534824UL // $HS2
+#define INSYDE_HCS_SIGNATURE 0x53434824UL // $HCS
+#define INSYDE_HSS_SIGNATURE 0x53534824UL // $HSS
+#define INSYDE_HS2_SIZE      0x120
+#define INSYDE_HCS_SIZE      0x10
+#define INSYDE_HSS_SIZE      0x120
+
+typedef struct INSYDE_HS2_HEADER_ {
+    UINT32 Signature;
+    UINT8 Zeros[12];
+    EFI_GUID Guid;
+} INSYDE_HS2_HEADER;
+
+// HP's version and board, which some volumes have a signature in front of
+#define HP_VERSION_SIGNATURE      0x47495324UL // $SIG
+#define HP_VERSION_SIGNATURE_SIZE 0x100
+
+typedef struct HP_VERSION_BLOCK_ {
+    UINT32 Signature;
+    char Version[5]; // Such as 0F.0A
+    char BoardId[7];
+    UINT8 Zeros[12];
+    UINT32 Unknown;
+} HP_VERSION_BLOCK;
+
+// Sony's picture data for the screen, an EFI 1.1 compressed stream. All its bytes sum up to 0
+#define SONY_PICTURE_SIGNATURE 0x30494124UL // $AI0
+
+typedef struct SONY_PICTURE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Size;
+    UINT8 Unknown[7];
+    UINT8 Checksum;
+    UINT32 CompressedSize; // The header of the stream, whose sizes don't count it
+    UINT32 UncompressedSize;
+} SONY_PICTURE_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -125,6 +164,7 @@ struct VENDOR_DATA_INFO {
     UString info; // Every line ends with a line break
     UINT32 headerSize = 0;
     std::vector<VENDOR_DATA_ENTRY> entries; // In a row, from the end of the header
+    UString error;                          // A message for the item, behind its name
 };
 
 // Whether vendor data can start with this value. The raw area search asks this at every offset, so it has to be
@@ -136,6 +176,11 @@ inline bool isVendorDataValue(const UINT32 value)
         case LENOVO_VPD_SIGNATURE:
         case LENOVO_FLASH_MAP_SIGNATURE:
         case AMI_ROM_LAYOUT_SIGNATURE:
+        case INSYDE_HS2_SIGNATURE:
+        case INSYDE_HCS_SIGNATURE:
+        case INSYDE_HSS_SIGNATURE:
+        case HP_VERSION_SIGNATURE:
+        case SONY_PICTURE_SIGNATURE:
         case ASUS_BACKUP_SIGNATURE:          return true;
     }
     return false;

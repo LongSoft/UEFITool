@@ -237,6 +237,122 @@ static void describeAsusBackup(const UByteArray &, VENDOR_DATA_INFO & item)
     item.name = UString("ASUS backup store");
 }
 
+static bool isZero(const UINT8* bytes, const size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        if (bytes[i] != 0)
+            return false;
+    }
+    return true;
+}
+
+// Whether size bytes of zeros stand at the offset
+static bool hasZeros(const ByteReader & reader, const UINT64 offset, const UINT32 size)
+{
+    std::vector<UINT8> bytes;
+    return reader.readArray(offset, size, bytes) && isZero(bytes.data(), bytes.size());
+}
+
+static UINT32 insydeHs2Size(const ByteReader & reader, const UINT32 offset)
+{
+    return hasZeros(reader, (UINT64)offset + sizeof(UINT32), 12) ? INSYDE_HS2_SIZE : 0;
+}
+
+static UINT32 insydeHcsSize(const ByteReader & reader, const UINT32 offset)
+{
+    return hasZeros(reader, (UINT64)offset + 2 * sizeof(UINT32), 8) ? INSYDE_HCS_SIZE : 0;
+}
+
+static UINT32 insydeHssSize(const ByteReader & reader, const UINT32 offset)
+{
+    return hasZeros(reader, (UINT64)offset + sizeof(UINT32), 28) ? INSYDE_HSS_SIZE : 0;
+}
+
+static void describeInsydeHs2(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    INSYDE_HS2_HEADER header;
+    (void)ByteReader(data).read(0, header);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::InsydeVendorData;
+    item.name = UString("Insyde $HS2 block");
+    item.info = UString("GUID: ") + guidToUString(header.Guid, false) + UString("\n");
+}
+
+static void describeInsydeHcs(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    UINT32 number = 0;
+    (void)ByteReader(data).read(sizeof(UINT32), number);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::InsydeVendorData;
+    item.name = UString("Insyde $HCS block");
+    item.info = usprintf("Number: %08Xh\n", number);
+}
+
+static void describeInsydeHss(const UByteArray &, VENDOR_DATA_INFO & item)
+{
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::InsydeVendorData;
+    item.name = UString("Insyde $HSS block");
+}
+
+static UINT32 hpVersionBlockSize(const ByteReader & reader, const UINT32 offset)
+{
+    HP_VERSION_BLOCK block;
+    if (!reader.read(offset, block)
+        || block.Version[2] != '.'
+        || fieldText(block.Version, sizeof(block.Version)).length() != sizeof(block.Version)
+        || fieldText(block.BoardId, sizeof(block.BoardId)).isEmpty()
+        || !isZero(block.Zeros, sizeof(block.Zeros)))
+        return 0;
+    return sizeof(block);
+}
+
+static void describeHpVersionBlock(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    HP_VERSION_BLOCK block;
+    (void)ByteReader(data).read(0, block);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::HpVendorData;
+    item.name = UString("HP version block");
+    item.text = fieldText(block.Version, sizeof(block.Version));
+    item.info = UString("Version: ")
+        + item.text
+        + UString("\nBoard ID: ")
+        + fieldText(block.BoardId, sizeof(block.BoardId))
+        + UString("\n");
+}
+
+static UINT32 sonyPictureSize(const ByteReader & reader, const UINT32 offset)
+{
+    SONY_PICTURE_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Size < sizeof(header)
+        || header.Size - sizeof(header) != header.CompressedSize)
+        return 0;
+    return header.Size;
+}
+
+static void describeSonyPicture(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    SONY_PICTURE_HEADER header;
+    (void)ByteReader(data).read(0, header);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::SonyVendorData;
+    item.name = UString("Sony picture data");
+    item.info = usprintf("Uncompressed size: %Xh (%u)\nChecksum: %02Xh", header.UncompressedSize,
+                         header.UncompressedSize, header.Checksum);
+    UINT8 sum = 0;
+    for (int i = 0; i < data.size(); i++)
+        sum = (UINT8)(sum + (UINT8)data.at(i));
+    if (sum == 0) {
+        item.info += UString(", valid\n");
+    }
+    else {
+        item.info += usprintf(", invalid, should be %02Xh\n", (UINT8)(header.Checksum - sum));
+        item.error = UString("checksum is invalid");
+    }
+}
+
 // A kind of vendor data: the value it starts with, how its size is found, and what the item shows
 struct VendorDataLayout {
     UINT32 value;
@@ -250,6 +366,11 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { LENOVO_FLASH_MAP_SIGNATURE, lenovoFlashMapSize, describeLenovoFlashMap },
     { AMI_ROM_LAYOUT_SIGNATURE, amiRomLayoutSize, describeAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, asusBackupSize, describeAsusBackup },
+    { INSYDE_HS2_SIGNATURE, insydeHs2Size, describeInsydeHs2 },
+    { INSYDE_HCS_SIGNATURE, insydeHcsSize, describeInsydeHcs },
+    { INSYDE_HSS_SIGNATURE, insydeHssSize, describeInsydeHss },
+    { HP_VERSION_SIGNATURE, hpVersionBlockSize, describeHpVersionBlock },
+    { SONY_PICTURE_SIGNATURE, sonyPictureSize, describeSonyPicture },
 };
 
 // The layout of the vendor data at the offset, or NULL
@@ -295,5 +416,7 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     }
     if (end != 0 && end < (UINT32)data.size())
         addPadding(model, end, data.mid(end), index);
+    if (!item.error.isEmpty())
+        msg(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.error, index);
     return U_SUCCESS;
 }

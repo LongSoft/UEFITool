@@ -3805,6 +3805,16 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
+    // Blocks vendors put at the end of a volume are known data, and so is HP's signature in front of one
+    UINT8 type = 0;
+    UINT32 offset = 0;
+    UINT32 size = 0;
+    UINT32 alternativeSize = 0;
+    if (findNextRawAreaItem(index, data, 0, type, offset, size, alternativeSize, true) == U_SUCCESS
+        && type == Types::VendorData
+        && (offset == 0 || offset == HP_VERSION_SIGNATURE_SIZE))
+        return parseRawArea(index, localOffset - model->headerSize(index), (UINT32)data.size());
+
     // Add padding tree item
     UModelIndex paddingIndex =
         model->addItem(localOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(),

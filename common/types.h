@@ -254,6 +254,8 @@ enum VendorDataSubtypes {
     AsusVendorData = 192,
     InsydeVendorData,
     LenovoVendorData,
+    HpVendorData,
+    SonyVendorData,
 };
 
 enum PictureSubtypes {
