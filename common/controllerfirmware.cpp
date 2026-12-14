@@ -132,6 +132,53 @@ static UINT64 smscSize(const ByteReader & reader, const UINT32 offset)
         + SMSC_CONTROLLER_KEY_SIZE;
 }
 
+static bool smscKeyboardSumValid(const ByteReader & reader, const UINT32 offset,
+                                 const SMSC_KEYBOARD_HEADER & header)
+{
+    UINT16 sum = 0;
+    UINT8 value = 0;
+    for (UINT32 i = 0; i < header.CodeSize; i++) {
+        if (!reader.read((UINT64)offset + SMSC_KEYBOARD_CODE_OFFSET + i, value))
+            return false;
+        sum += value;
+    }
+    return sum == header.CodeChecksum;
+}
+
+// The first bytes of the loader and of Samsung's firmware are the same everywhere, the main firmware starts with
+// interrupt vectors. None of that is long, so the sum of the code has to be right too
+static UINT64 smscKeyboardSize(const ByteReader & reader, const UINT32 offset)
+{
+    static const UINT8 loader[16] = { 0x02, 0xFF, 0x10 };
+    static const UINT8 loader2[16] = { 0x12, 0x00, 0x0C, 0x7F, 0xFF, 0x7D, 0xFF, 0x7B,
+                                       0x04, 0x12, 0x00, 0x08, 0x7E, 0x00, 0x7F, 0x04 };
+    static const UINT8 samsung[16] = { 0x75, 0x81, 0x6F, 0x12, 0xF8, 0x19, 0xE4, 0xF8,
+                                       0x90, 0x7F, 0x1D, 0xE0, 0x30, 0xE2, 0x02, 0x80 };
+    SMSC_KEYBOARD_HEADER header;
+    if (!reader.read(offset, header))
+        return 0;
+    UINT64 size = (UINT64)SMSC_KEYBOARD_CODE_OFFSET + header.CodeSize;
+    if (memcmp(header.Code, samsung, sizeof(samsung)) == 0) {
+        if (header.CodeSize > SMSC_KEYBOARD_SAMSUNG_MAX_CODESIZE)
+            return 0;
+        size = SMSC_KEYBOARD_SAMSUNG_SIZE;
+    }
+    else if (header.CodeSize >= SMSC_KEYBOARD_MAIN_MIN_SIZE) {
+        static const UINT8 vectorEnd[5] = { 0 };
+        for (UINT32 i = 0; i < SMSC_KEYBOARD_MAIN_VECTORS; i++) {
+            const UINT8* vector = header.Code + 3 + i * 8;
+            if (vector[0] != 0x02 || memcmp(vector + 3, vectorEnd, sizeof(vectorEnd)) != 0)
+                return 0;
+        }
+    }
+    else if ((header.CodeSize != SMSC_KEYBOARD_LOADER_SIZE || memcmp(header.Code, loader, sizeof(loader)) != 0)
+             && (header.CodeSize != SMSC_KEYBOARD_LOADER2_SIZE
+                 || memcmp(header.Code, loader2, sizeof(loader2)) != 0)) {
+        return 0;
+    }
+    return smscKeyboardSumValid(reader, offset, header) ? size : 0;
+}
+
 // Where the parts of Microchip's firmware stand. Offsets into the tail count from its start
 struct MicrochipLayout {
     UINT32 codeOffset;
@@ -659,6 +706,47 @@ static void describeSmsc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO &
         item.errors.push_back(UString("signature is invalid"));
 }
 
+// HP's main firmware has a line such as "09/02/09 patek    Copyright 2003 - 2008 by Hewlett-Packard Company"
+static void describeHpKeyboardBuild(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const int maxLineSize = 32;
+    const int end = findText(firmware, "Copyright 2");
+    if (end < 0)
+        return;
+    const int start = std::max(0, end - maxLineSize);
+    const std::string line(firmware.constData() + start, end - start);
+    const size_t slash = line.rfind('/');
+    if (slash == std::string::npos || slash < 5 || slash + 4 > line.size() || line[slash - 3] != '/')
+        return;
+    const std::string date = line.substr(slash - 5, 2) + line.substr(slash - 2, 2) + line.substr(slash + 1, 2);
+    if (date.find_first_not_of("0123456789") != std::string::npos)
+        return;
+    item.text = printableText(firmware, start + (int)slash + 4, (UINT32)(line.size() - slash - 4));
+    if (!item.text.isEmpty())
+        item.info += UString("Project: ") + item.text + UString("\n");
+    item.info += UString("Build date: ")
+        + UString((date.substr(2, 2) + "." + date.substr(0, 2) + ".20" + date.substr(4, 2)).c_str())
+        + UString("\n");
+}
+
+static void describeSmscKeyboard(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    SMSC_KEYBOARD_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    const bool samsung = header.Code[0] == 0x75;
+    item.subtype = Subtypes::SmscControllerFirmware;
+    item.name = UString("SMSC keyboard controller firmware");
+    item.headerSize = SMSC_KEYBOARD_CODE_OFFSET;
+    if (findText(firmware, "MEC5004") >= 0) {
+        item.text = UString("MEC5004");
+        item.info = UString("Chip: SMSC MEC5004\n");
+    }
+    describeHpKeyboardBuild(firmware, item);
+    const char* const code = samsung ? "Start code" : "Code";
+    item.info += usprintf("%s size: %Xh (%u)\n%s checksum: %04Xh, valid\n", code, header.CodeSize, header.CodeSize,
+                          code, header.CodeChecksum);
+}
+
 static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
 {
     const ByteReader reader(firmware);
@@ -945,6 +1033,10 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { HP_CONTROLLER_SIGNATURE,        0xFFFFFFFF, 0,                  hpSize,             NULL },
     { HP_CONTROLLER_PARTS_SIGNATURE,  0xFFFFFFFF, 0,                  hpPartsSize,        NULL },
     { SMSC_CONTROLLER_SIGNATURE,      0xFFFFFFFF, 0,                  smscSize,           describeSmsc },
+    { SMSC_KEYBOARD_LOADER,           0xFFFFFFFF, 4,                  smscKeyboardSize,   describeSmscKeyboard },
+    { SMSC_KEYBOARD_LOADER2,          0xFFFFFFFF, 4,                  smscKeyboardSize,   describeSmscKeyboard },
+    { SMSC_KEYBOARD_MAIN,             0xFFFFFFFF, 4,                  smscKeyboardSize,   describeSmscKeyboard },
+    { SMSC_KEYBOARD_SAMSUNG,          0xFFFFFFFF, 4,                  smscKeyboardSize,   describeSmscKeyboard },
     { MICROCHIP_CONTROLLER_SIGNATURE, 0xFFFFFFFF, 0,                  microchipSize,      describeMicrochip },
     { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET,  iteSize,            describeIte },
     { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET2, iteSize,            describeIte },

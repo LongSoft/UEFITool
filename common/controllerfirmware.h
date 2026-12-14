@@ -99,6 +99,28 @@ typedef struct SMSC_CONTROLLER_HEADER_ {
     UINT8 HeaderSignature[SMSC_CONTROLLER_KEY_SIZE];
 } SMSC_CONTROLLER_HEADER;
 
+// SMSC keyboard controller firmware of older laptops has only the size and the byte sum of its code in front of
+// it, so it is found by the start of the code. HP's has a loader and the main firmware, each with a size and a
+// sum. Samsung's has them for its start code alone, and takes 64 KB
+#define SMSC_KEYBOARD_CODE_OFFSET 4
+#define SMSC_KEYBOARD_LOADER      0x0010FF02UL
+#define SMSC_KEYBOARD_LOADER2     0x7F0C0012UL
+#define SMSC_KEYBOARD_MAIN        0x025E0002UL
+#define SMSC_KEYBOARD_SAMSUNG     0x126F8175UL
+
+#define SMSC_KEYBOARD_LOADER_SIZE          0x7FC
+#define SMSC_KEYBOARD_LOADER2_SIZE         0x73
+#define SMSC_KEYBOARD_MAIN_MIN_SIZE        0xF000
+#define SMSC_KEYBOARD_MAIN_VECTORS         5 // Of 8 bytes, from the fourth byte of the code on
+#define SMSC_KEYBOARD_SAMSUNG_SIZE         0x10000
+#define SMSC_KEYBOARD_SAMSUNG_MAX_CODESIZE 0x800
+
+typedef struct SMSC_KEYBOARD_HEADER_ {
+    UINT16 CodeSize;
+    UINT16 CodeChecksum;
+    UINT8 Code[SMSC_KEYBOARD_MAIN_VECTORS * 8 + 3]; // Its start
+} SMSC_KEYBOARD_HEADER;
+
 // Microchip bought SMSC, and its firmware starts with the same fields. What follows them and the code depends on
 // the version and the place of the code: a checksum, or hashes of the header and the code, some with ECDSA
 // signatures. The hash of encrypted code also covers a public key behind it
@@ -285,9 +307,9 @@ struct CONTROLLER_FIRMWARE_INFO {
     UString checks;
     UINT32 headerSize = 0;
     UINT32 tailSize = 0;
-    std::string publicKey;       // An RSA key that other checks may need
-    bool checkedLater = false;   // The key stands elsewhere in the image, which isn't parsed yet
-    std::vector<UString> errors; // Messages for the item, behind its name
+    std::string publicKey;                       // An RSA key that other checks may need
+    bool checkedLater = false;                   // The key stands elsewhere in the image, which isn't parsed yet
+    std::vector<UString> errors;                 // Messages for the item, behind its name
     std::vector<CONTROLLER_FIRMWARE_PART> parts; // In the order of their offsets, with paddings added between them
 };
 
@@ -308,6 +330,10 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case HP_CONTROLLER_SIGNATURE:
         case HP_CONTROLLER_PARTS_SIGNATURE:
         case SMSC_CONTROLLER_SIGNATURE:
+        case SMSC_KEYBOARD_LOADER:
+        case SMSC_KEYBOARD_LOADER2:
+        case SMSC_KEYBOARD_MAIN:
+        case SMSC_KEYBOARD_SAMSUNG:
         case MICROCHIP_CONTROLLER_SIGNATURE:
         case ITE_MARKER_SIGNATURE:
         case ENE_HEADER_SIGNATURE:
