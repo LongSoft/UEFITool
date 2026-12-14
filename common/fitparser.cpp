@@ -581,11 +581,10 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
                         index);
             }
             else {
-                // Real FIT found
+                // Real FIT found. Other data that looks like a FIT has no such line
                 found = index;
                 fitOffset = offset;
-                msgInfo(usprintf("%s: real FIT table found at physical address %08Xh", __FUNCTION__, fitAddress),
-                        found);
+                model->addInfoLine(found, usprintf("FIT address: %08Xh", fitAddress));
                 break;
             }
         }

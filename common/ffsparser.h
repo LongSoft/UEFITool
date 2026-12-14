@@ -115,6 +115,7 @@ typedef struct AMD_EFS_ITEM_ {
     UINT32 endOffset;
     UINT64 maxPspOffset;
     UString strippedBy; // The directory table inside the structure that ends it, if there is one
+    UString pointers;   // Its firmware and directory pointers as info text, a line each
 } AMD_EFS_ITEM;
 
 // AMD PSP file to add to the tree, now or once the volume it is in is parsed

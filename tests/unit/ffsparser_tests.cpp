@@ -386,6 +386,8 @@ TEST_CASE("The FIT pointer and the FIT entries are references to their items")
     CHECK(model.subtype(fit) == Subtypes::FitTable);
     CHECK(target.item == fit);
     CHECK(target.offset == 0);
+    CHECK(str(model.info(fit)).find("FIT address: FFFF0088h") != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "FIT table"));
 
     const UModelIndex fitEntry = model.index(0, 0, fit);
     const std::vector<REFERENCE_RECORD> fitEntries = referencesOf(model, fitEntry);
@@ -2558,6 +2560,24 @@ static void placeAmdDirectories(std::string & image, const std::vector<std::stri
     put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
 }
 
+static UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT8 subtype,
+                                  const UModelIndex & index = UModelIndex())
+{
+    if (index.isValid() && model.type(index) == type && model.subtype(index) == subtype)
+        return index;
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex found = firstOfSubtype(model, type, subtype, model.index(i, 0, index));
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
+static std::string embeddedFirmwareInfo(const TreeModel & model)
+{
+    return str(model.info(firstOfSubtype(model, Types::DirectoryTable, Subtypes::FirmwareEntryTable)));
+}
+
 // An image slot header of a primary slot whose PSP L2 directory is at the address, with a right checksum
 static std::string amdSlotHeader(const UINT32 l2Address)
 {
@@ -2619,12 +2639,45 @@ TEST_CASE("Unused pointers of the embedded firmware structure name no directory,
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
-    CHECK(hasMessage(parser, "NewPSP directory table is not provided"));
-    CHECK(hasMessage(parser, "BIOS0 directory table is not provided"));
-    CHECK(hasMessage(parser, "BIOS1 directory table at offset 22000h"));
-    CHECK_FALSE(hasMessage(parser, "invalid offset specified"));
-    CHECK_FALSE(hasMessage(parser, "there is no directory table"));
-    CHECK_FALSE(hasMessage(parser, "invalid or not provided"));
+    const std::string info = embeddedFirmwareInfo(model);
+    CHECK(info.find("NewPSP directory pointer: FFFFFFFFh, not provided\n") != std::string::npos);
+    CHECK(info.find("BIOS0 directory pointer: 00000000h, not provided\n") != std::string::npos);
+    CHECK(info.find("BIOS1 directory pointer: FFFE2000h, offset 22000h\n") != std::string::npos);
+    CHECK(parser.getMessages().empty());
+}
+
+TEST_CASE("The embedded firmware structure shows its pointers and generation, and its tables who names them")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+    std::string image(0x40000, '\xFF');
+    placeAmdDirectories(image, std::vector<std::string>());
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, IMC_Firmware), 0, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, xHCI_Firmware), imageAddress + 0x30000, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory), imageAddress + 0x21000, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS2_Entry), imageAddress + 0x23000, 4);
+    put(image, 0x23000, 0x12345678, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, EFS_Generation), 0xBC0C0111, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const std::string info = embeddedFirmwareInfo(model);
+    CHECK(info.find("EFS generation: BC0C0111h\nIMC firmware pointer: 00000000h, not provided\n"
+                    "GEC firmware pointer: FFFFFFFFh, not provided\n"
+                    "xHCI firmware pointer: FFFF0000h, offset 30000h\n"
+                    "PSP directory pointer: FFFE1000h, offset 21000h\n"
+                    "NewPSP directory pointer: FFFE1000h, offset 21000h\n")
+          != std::string::npos);
+    // A pointer to anything but a table is an error, and one to nothing at all is only a fact
+    CHECK(info.find("BIOS2 directory pointer: FFFE3000h, no directory at offset 23000h\n") != std::string::npos);
+    CHECK(messageLevel(parser, "BIOS2 directory table is invalid (FFFE3000h)") == MessageLevels::Error);
+    CHECK_FALSE(hasMessage(parser, "firmware at offset"));
+    CHECK_FALSE(hasMessage(parser, "directory table at offset"));
+    CHECK_FALSE(hasMessage(parser, "generation"));
+
+    const UModelIndex psp = firstOfSubtype(model, Types::DirectoryTable, Subtypes::PSPDirectory);
+    CHECK(str(model.text(psp)) == "FET NewPSP");
+    CHECK(str(model.info(psp)).find("FET pointer: PSP\nFET pointer: NewPSP") != std::string::npos);
 }
 
 TEST_CASE("A/B recovery entries and the backup pointer lead to image slot headers, which have no cookie")
@@ -2650,7 +2703,8 @@ TEST_CASE("A/B recovery entries and the backup pointer lead to image slot header
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(bytes) == U_SUCCESS);
-    CHECK(hasMessage(parser, "BackupPSP directory table at offset 24000h"));
+    CHECK(embeddedFirmwareInfo(model).find("BackupPSP directory pointer: FFFE4000h, offset 24000h\n")
+          != std::string::npos);
     CHECK_FALSE(hasMessage(parser, "unsupported cookie"));
     CHECK_FALSE(hasMessage(parser, "failed to parse PSP directory file"));
     CHECK_FALSE(hasMessage(parser, "BackupPSP directory table is invalid"));
@@ -2678,8 +2732,10 @@ TEST_CASE("A backup pointer that leads to erased bytes of a volume is taken for 
         FfsParser parser(&model);
         REQUIRE(parser.parse(bytes) == U_SUCCESS);
         CHECK(firstItem(model, Types::Volume).isValid());
-        CHECK_FALSE(hasMessage(parser, "BackupPSP directory table at offset"));
-        CHECK(hasMessage(parser, "BackupPSP directory table is invalid or not provided"));
+        CHECK(embeddedFirmwareInfo(model).find(
+                  "BackupPSP directory pointer: FFFF1000h, no directory at offset 31000h\n")
+              != std::string::npos);
+        CHECK_FALSE(hasMessage(parser, "BackupPSP directory table is invalid"));
         CHECK(ParserInvariants(&model).verify(bytes).empty());
     }
 }
@@ -4868,19 +4924,6 @@ static size_t recoveryPathCount(const TreeModel & model, const UModelIndex & ind
             count++;
     }
     return count;
-}
-
-static UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT8 subtype,
-                                  const UModelIndex & index = UModelIndex())
-{
-    if (index.isValid() && model.type(index) == type && model.subtype(index) == subtype)
-        return index;
-    for (int i = 0; i < model.rowCount(index); i++) {
-        const UModelIndex found = firstOfSubtype(model, type, subtype, model.index(i, 0, index));
-        if (found.isValid())
-            return found;
-    }
-    return UModelIndex();
 }
 
 // A volume of the file system GUID given, its body all FFh but for the data given at 100h
@@ -7851,6 +7894,27 @@ static UModelIndex directoryTableAt(const TreeModel & model, const UINT32 base)
     if (found.isValid() && model.base(found) == base && model.type(found) == Types::DirectoryTable)
         return found;
     return UModelIndex();
+}
+
+TEST_CASE("A directory the firmware entry table and another table name has a line of its own for each")
+{
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>());
+    std::string combo(sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER) + sizeof(AMD_PSP_COMBO_ENTRY), '\0');
+    put(combo, 0, AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE, 4);
+    put(combo, offsetof(AMD_PSP_COMBO_DIRECTORY_HEADER, NumEntries), 1, 4);
+    put(combo, sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER) + offsetof(AMD_PSP_COMBO_ENTRY, L2Address), 0xFFFE1000, 4);
+    put(combo, 4, fletcher32(combo.substr(8)), 4);
+    bytes.replace(0x2A000, combo.size(), combo);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex directory = directoryTableAt(model, 0x21000);
+    REQUIRE(directory.isValid());
+    CHECK(str(model.info(directory))
+              .find("\nFET pointer: PSP\nParent: PSP Combo directory table (entry 1), base: 2A000h")
+          != std::string::npos);
 }
 
 TEST_CASE("The directories of an AMD structure are parsed in the copy HP's ROM layout names of their region")
