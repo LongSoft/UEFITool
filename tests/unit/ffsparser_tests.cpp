@@ -2732,15 +2732,23 @@ struct TeVolume {
     size_t messages(const std::string & text) const { return countMessages(parser, text, UModelIndex()); }
 };
 
+// The message about the images of a volume that are linked for it at another address
+static std::string linkedForVolumeAt(const std::string & images, const std::string & linked,
+                                     const std::string & actual)
+{
+    return images
+        + " TE images of the volume are linked for volume address "
+        + linked
+        + ", but the volume is at "
+        + actual;
+}
+
 TEST_CASE("TE images of a volume all linked for one other place of it are counted in one message, on the volume")
 {
     const TeVolume te(std::vector<TeImage>(3, teImage(0x18000)));
-    CHECK(countMessages(te.parser,
-                        "All 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h",
-                        te.volume)
-          == 1);
+    CHECK(countMessages(te.parser, linkedForVolumeAt("All 3", "FFFF8000h", "FFFE0000h"), te.volume) == 1);
     CHECK(te.messages("TE image") == 1);
-    CHECK(te.info(0).find("Image base check: linked to lie at FFFF8064h, not FFFE0064h") != std::string::npos);
+    CHECK(te.info(0).find("Link address: FFFF8064h, but the image is at FFFE0064h") != std::string::npos);
     CHECK(te.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
     CHECK_FALSE(te.pinned(0));
 }
@@ -2748,7 +2756,7 @@ TEST_CASE("TE images of a volume all linked for one other place of it are counte
 TEST_CASE("The only two TE images of a volume are both linked for another place of it")
 {
     const TeVolume te(std::vector<TeImage>(2, teImage(0x18000)));
-    CHECK(te.messages("Both TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
+    CHECK(te.messages(linkedForVolumeAt("Both", "FFFF8000h", "FFFE0000h")) == 1);
     CHECK(te.messages("TE image") == 1);
 }
 
@@ -2760,7 +2768,7 @@ TEST_CASE("TE images linked by their original image bases share a distance whate
         images[i].strippedSize = (UINT16)(0x1C0 + 8 * i);
     }
     const TeVolume te(images);
-    CHECK(te.messages("All 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
+    CHECK(te.messages(linkedForVolumeAt("All 3", "FFFF8000h", "FFFE0000h")) == 1);
     CHECK(te.messages("TE image") == 1);
 }
 
@@ -2770,13 +2778,13 @@ TEST_CASE("A TE image that differs from the rest of its volume is reported on it
     std::vector<TeImage> moved(3, teImage(0x18000));
     moved[1] = teImage(0);
     const TeVolume mostMoved(moved);
-    CHECK(mostMoved.messages("2 of 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h")
-          == 1);
-    CHECK(countMessages(mostMoved.parser, "TE image is linked where it lies, but others of its volume aren't",
+    CHECK(mostMoved.messages(linkedForVolumeAt("2 of 3", "FFFF8000h", "FFFE0000h")) == 1);
+    CHECK(countMessages(mostMoved.parser,
+                        "TE image is linked for its own address, but others of its volume aren't",
                         mostMoved.image(1))
           == 1);
     CHECK(mostMoved.messages("TE image") == 2);
-    CHECK(mostMoved.info(1).find("Image base check: linked where it lies") != std::string::npos);
+    CHECK(mostMoved.info(1).find("Link address: FFFE00BCh, valid") != std::string::npos);
     CHECK(mostMoved.baseType(1) == EFI_IMAGE_TE_BASE_ADJUSTED);
     CHECK(mostMoved.pinned(1));
 
@@ -2784,7 +2792,7 @@ TEST_CASE("A TE image that differs from the rest of its volume is reported on it
     std::vector<TeImage> right(3, teImage(0));
     right[1] = teImage(0x18000);
     const TeVolume mostRight(right);
-    CHECK(countMessages(mostRight.parser, "TE image is linked to lie at FFFF80BCh, not FFFE00BCh",
+    CHECK(countMessages(mostRight.parser, "TE image is linked for address FFFF80BCh, but is at FFFE00BCh",
                         mostRight.image(1))
           == 1);
     CHECK(mostRight.messages("TE image") == 1);
@@ -2795,10 +2803,10 @@ TEST_CASE("A TE image that differs from the rest of its volume is reported on it
     std::vector<TeImage> different(2, teImage(0x18000));
     different[1] = teImage(0x28000);
     const TeVolume none(different);
-    CHECK(none.messages("TE image is linked to lie at") == 2);
+    CHECK(none.messages("TE image is linked for address") == 2);
     CHECK(none.messages("TE image") == 2);
     const TeVolume alone(std::vector<TeImage>(1, teImage(0x18000)));
-    CHECK(alone.messages("TE image is linked to lie at FFFF8064h, not FFFE0064h") == 1);
+    CHECK(alone.messages("TE image is linked for address FFFF8064h, but is at FFFE0064h") == 1);
     CHECK(alone.messages("TE image") == 1);
 }
 
@@ -2807,14 +2815,13 @@ TEST_CASE("A top swap moves all TE images of a volume by one bit, not some of th
     // Every address of the volume has this bit clear, so all its images are one bit away
     const TeVolume swapped(std::vector<TeImage>(4, teImage(0x10000)));
     CHECK(swapped.messages("TE image") == 0);
-    CHECK(swapped.info(0).find("Image base check: linked where it lies after a top swap") != std::string::npos);
+    CHECK(swapped.info(0).find("Link address: FFFF0064h, valid after a top swap") != std::string::npos);
     CHECK(swapped.baseType(0) == EFI_IMAGE_TE_BASE_ADJUSTED);
     CHECK(swapped.pinned(0));
 
     // The images at BCh and 114h have this bit clear and those at 64h and 16Ch have it set, which is no swap
     const TeVolume moved(std::vector<TeImage>(4, teImage(0x40)));
-    CHECK(moved.messages("All 4 TE images of the volume are linked for it to lie at FFFE0040h, not FFFE0000h")
-          == 1);
+    CHECK(moved.messages(linkedForVolumeAt("All 4", "FFFE0040h", "FFFE0000h")) == 1);
     CHECK(moved.messages("TE image") == 1);
     for (int i = 0; i < 4; i++) {
         CHECK(moved.baseType(i) == EFI_IMAGE_TE_BASE_OTHER);
@@ -2826,13 +2833,12 @@ TEST_CASE("A top swap exchanges only the two topmost blocks, of 64 KB to 8 MB")
 {
     // The volume at FFFC0000h lies below the two topmost blocks of 64 KB
     const TeVolume below(std::vector<TeImage>(3, teImage(0x10000)), 0x20000);
-    CHECK(below.messages("All 3 TE images of the volume are linked for it to lie at FFFD0000h, not FFFC0000h")
-          == 1);
+    CHECK(below.messages(linkedForVolumeAt("All 3", "FFFD0000h", "FFFC0000h")) == 1);
     CHECK(below.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
     CHECK_FALSE(below.pinned(0));
 
     const TeVolume small(std::vector<TeImage>(1, teImage(0x2000)));
-    CHECK(small.messages("TE image is linked to lie at FFFE2064h, not FFFE0064h") == 1);
+    CHECK(small.messages("TE image is linked for address FFFE2064h, but is at FFFE0064h") == 1);
     CHECK(small.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
     CHECK_FALSE(small.pinned(0));
 
@@ -2842,8 +2848,7 @@ TEST_CASE("A top swap exchanges only the two topmost blocks, of 64 KB to 8 MB")
 
     // The other half of a 32 MB flash is 16 MB away
     const TeVolume half(std::vector<TeImage>(3, teImage(0U - 0x1000000)));
-    CHECK(half.messages("All 3 TE images of the volume are linked for it to lie at FEFE0000h, not FFFE0000h")
-          == 1);
+    CHECK(half.messages(linkedForVolumeAt("All 3", "FEFE0000h", "FFFE0000h")) == 1);
     CHECK(half.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
     CHECK_FALSE(half.pinned(0));
 }
@@ -2854,8 +2859,8 @@ TEST_CASE("A TE image linked at 0 is reported only when it has relocations, and 
     images[1] = teImageAtZero(0);
     images[2] = teImageAtZero(0x10);
     const TeVolume te(images);
-    CHECK(te.info(1).find("Image base check: linked at 0, no relocations") != std::string::npos);
-    CHECK(te.info(2).find("Image base check: linked at 0, has relocations") != std::string::npos);
+    CHECK(te.info(1).find("Link address: 0h, no relocations") != std::string::npos);
+    CHECK(te.info(2).find("Link address: 0h, has relocations") != std::string::npos);
     CHECK(countMessages(te.parser, "TE image is linked at 0, but has relocations", te.image(2)) == 1);
     CHECK(te.messages("TE image") == 1);
     TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
@@ -2865,9 +2870,7 @@ TEST_CASE("A TE image linked at 0 is reported only when it has relocations, and 
     std::vector<TeImage> moved(3, teImage(0x18000));
     moved[1] = teImageAtZero(0);
     const TeVolume withZero(moved);
-    CHECK(withZero.messages(
-              "2 of 3 TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h (1 at 0)")
-          == 1);
+    CHECK(withZero.messages(linkedForVolumeAt("2 of 3", "FFFF8000h", "FFFE0000h") + " (1 linked at 0)") == 1);
     CHECK(withZero.messages("TE image") == 1);
 }
 

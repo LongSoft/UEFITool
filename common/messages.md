@@ -171,9 +171,9 @@ The GUI shows the level and the number, and a double click leads to the item.
 | ADDR-002 | warning | The FIT pointer of the last VTF leads nowhere, but the one at the end of the image does, so the image ends at 4 GB |
 | ADDR-003 | info | The image holds copies of ... volumes, ... bytes apart |
 | ADDR-004 | warning | TE image is linked at 0, but has relocations |
-| ADDR-005 | warning | ... TE images of the volume are linked for it to lie at ..., not ... |
-| ADDR-006 | warning | TE image is linked where it lies, but others of its volume aren't |
-| ADDR-007 | warning | TE image is linked to lie at ..., not ... |
+| ADDR-005 | warning | ... TE images of the volume are linked for volume address ..., but the volume is at ... |
+| ADDR-006 | warning | TE image is linked for its own address, but others of its volume aren't |
+| ADDR-007 | warning | TE image is linked for address ..., but is at ... |
 
 ## CAP: UEFI, Toshiba and AMI capsules
 

@@ -6641,10 +6641,10 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
                 linked.push_back(base);
             }
             else if (imageRelocations(model, image) == ImageRelocations::None) {
-                model->addInfoLine(image, UString("Image base check: linked at 0, no relocations"));
+                model->addInfoLine(image, UString("Link address: 0h, no relocations"));
             }
             else {
-                model->addInfoLine(image, UString("Image base check: linked at 0, has relocations"));
+                model->addInfoLine(image, UString("Link address: 0h, has relocations"));
                 msgWarning(AddressMessages::TeLinkedAtZero,
                            UString("TE image is linked at 0, but has relocations"), image);
             }
@@ -6666,12 +6666,11 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
             else if (total == 2)
                 images = UString("Both");
             const UString atZero =
-                total > linked.size() ? usprintf(" (%u at 0)", (UINT32)(total - linked.size())) : UString();
-            msgWarning(AddressMessages::VolumeLinkedElsewhere,
-                       images
-                           + usprintf(" TE images of the volume are linked for it to lie at %Xh, not %Xh",
-                                      address + commonDistance, address)
-                           + atZero,
+                total > linked.size() ? usprintf(" (%u linked at 0)", (UINT32)(total - linked.size())) : UString();
+            const UString linkedElsewhere =
+                usprintf(" TE images of the volume are linked for volume address %Xh, but the volume is at %Xh",
+                         address + commonDistance, address);
+            msgWarning(AddressMessages::VolumeLinkedElsewhere, images + linkedElsewhere + atZero,
                        volumes[v].first);
         }
 
@@ -6694,23 +6693,23 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
             if (distance == 0 || swap) {
                 baseTypeRecord.imageBaseType =
                     byOriginal == distance ? EFI_IMAGE_TE_BASE_ORIGINAL : EFI_IMAGE_TE_BASE_ADJUSTED;
-                model->addInfoLine(image.index,
-                                   distance == 0
-                                       ? UString("Image base check: linked where it lies")
-                                       : UString("Image base check: linked where it lies after a top swap"));
+                UString linkAddress = usprintf("Link address: %Xh, valid", image.address + distance);
+                if (distance != 0)
+                    linkAddress += UString(" after a top swap");
+                model->addInfoLine(image.index, linkAddress);
                 if (together && !sharesDistance)
                     msgWarning(AddressMessages::TeLinkedUnlikeOthers,
-                               UString("TE image is linked where it lies, but others of its volume aren't"),
+                               UString("TE image is linked for its own address, but others of its volume aren't"),
                                image.index);
             }
             else {
                 model->addInfoLine(image.index,
-                                   usprintf("Image base check: linked to lie at %Xh, not %Xh",
-                                            image.address + distance, image.address));
+                                   usprintf("Link address: %Xh, but the image is at %Xh", image.address + distance,
+                                            image.address));
                 if (!sharesDistance)
                     msgWarning(AddressMessages::TeLinkedElsewhere,
-                               usprintf("TE image is linked to lie at %Xh, not %Xh", image.address + distance,
-                                        image.address),
+                               usprintf("TE image is linked for address %Xh, but is at %Xh",
+                                        image.address + distance, image.address),
                                image.index);
             }
 
