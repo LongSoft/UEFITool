@@ -133,6 +133,13 @@ typedef struct PAD_FILE_GUID_RECORD_ {
     UINT32   count;
     enum { kind = RecordKinds::PadFileGuid };
 } PAD_FILE_GUID_RECORD;
+
+// Added to a file or an encapsulation section whose last section is followed by alignment bytes: encapsulated
+// data often pads its last section that way, files seldom do, and both kinds share a volume
+typedef struct LAST_SECTION_PADDING_RECORD_ {
+    UINT32   alignment;
+    enum { kind = RecordKinds::LastSectionPadding };
+} LAST_SECTION_PADDING_RECORD;
 // clang-format on
 
 static_assert(sizeof(VOLUME_RECORD) == 32, "VOLUME_RECORD must not have padding");
@@ -149,5 +156,6 @@ static_assert(sizeof(TE_IMAGE_SECTION_RECORD) == 8, "TE_IMAGE_SECTION_RECORD mus
 static_assert(sizeof(TE_IMAGE_BASE_TYPE_RECORD) == 4, "TE_IMAGE_BASE_TYPE_RECORD must not have padding");
 static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have padding");
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
+static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
 
 #endif // RECORDS_H

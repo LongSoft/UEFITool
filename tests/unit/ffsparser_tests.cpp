@@ -224,6 +224,32 @@ TEST_CASE("A volume with more pad file GUIDs than it keeps records the first one
     CHECK(hasMessage(parser, "pad file GUIDs"));
 }
 
+TEST_CASE("A file whose last section is padded to 4 bytes says so")
+{
+    const std::string fiveBytes = ffsSection(EFI_SECTION_RAW, std::string(1, 'p'));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, fiveBytes + std::string(3, '\0')));
+    files.push_back(ffsFile(0x52, EFI_FV_FILETYPE_FREEFORM, fiveBytes));
+    files.push_back(ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(4, 'q'))));
+    files.push_back(ffsFile(0x54, EFI_FV_FILETYPE_FREEFORM, fiveBytes + std::string(2, '\0')));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 4);
+
+    const UModelIndex padded = model.index(0, 0, volume);
+    CHECK(model.records(padded, RecordKinds::LastSectionPadding).size() == 1);
+    LAST_SECTION_PADDING_RECORD padding = { };
+    REQUIRE(model.record(padded, padding));
+    CHECK(padding.alignment == 4);
+    // A last section that ends its file, or ends on a 4-byte boundary, shows nothing about padding
+    CHECK(model.records(model.index(1, 0, volume), RecordKinds::LastSectionPadding).empty());
+    CHECK(model.records(model.index(2, 0, volume), RecordKinds::LastSectionPadding).empty());
+    // Bytes after the last section that the end of the file cuts short of a 4-byte boundary aren't that padding
+    CHECK(model.records(model.index(3, 0, volume), RecordKinds::LastSectionPadding).empty());
+}
+
 TEST_CASE("The brute-force search finds a volume inside an unknown section, and only with the mode on")
 {
     // Section type 30h is unknown, so the section is a leaf the normal parse leaves alone

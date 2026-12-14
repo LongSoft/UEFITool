@@ -3343,8 +3343,17 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
     }
 
     // Bytes after the last section up to a 4-byte boundary are kept as its alignment bytes. Encapsulated data
-    // often pads its last section that way, while files seldom do, and both kinds share a volume, so the builder
-    // keeps the choice of each parent from its last section instead of following one rule per volume
+    // often pads its last section that way, while files seldom do, and both kinds share a volume, so a record
+    // keeps the choice of each parent for the builder instead of one rule per volume
+    // Only a padding that reaches a 4-byte boundary at the end of the container shows that choice
+    if (!probe && areaOffset == 0 && sectionOffset == fileBodySize && model->rowCount(index) > firstRow) {
+        const UModelIndex lastIndex = model->index(model->rowCount(index) - 1, 0, index);
+        if (model->type(lastIndex) == Types::Section && !model->hasEmptyAlignmentBytes(lastIndex)) {
+            LAST_SECTION_PADDING_RECORD paddingRecord = { };
+            paddingRecord.alignment = 4;
+            model->addRecord(index, paddingRecord);
+        }
+    }
 
     // Parse bodies, will be skipped if probing
     for (int i = firstRow; i < model->rowCount(index); i++) {
