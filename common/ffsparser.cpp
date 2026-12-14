@@ -1863,8 +1863,26 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             break;
         }
 
-        // Parse current volume header
-        if (itemType == Types::Volume) {
+        // Add the items of the data
+        if (const RawAreaFormat* format = found.format) {
+            const UByteArray block = data.mid(itemOffset, itemSize);
+            result = format->parse(*this, block, headerSize + itemOffset, index);
+            if (result) {
+                addPadding(model, headerSize + itemOffset, block, index);
+            }
+            else if (format->alignment != 0
+                     && (model->base(index) + headerSize + itemOffset - imageState.imageBase) % format->alignment
+                         == 0
+                     && itemSize % format->alignment != 0) {
+                const UINT32 restSize = format->alignment - itemSize % format->alignment;
+                const UByteArray rest = data.mid(itemOffset + itemSize, restSize);
+                if ((UINT32)rest.size() == restSize && isUniformByte(rest, ERASED_BYTE)) {
+                    model->setAlignmentBytes(model->index(model->rowCount(index) - 1, 0, index), rest);
+                    itemSize += restSize;
+                }
+            }
+        }
+        else if (itemType == Types::Volume) {
             UModelIndex volumeIndex;
             UByteArray volume = data.mid(itemOffset, itemSize);
             result = parseVolumeHeader(volume, headerSize + itemOffset, index, volumeIndex);
@@ -1976,24 +1994,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             result = parseVendorData(block, headerSize + itemOffset, index);
             if (result)
                 addPadding(model, headerSize + itemOffset, block, index);
-        }
-        else if (const RawAreaFormat* format = found.format) {
-            const UByteArray block = data.mid(itemOffset, itemSize);
-            result = format->parse(*this, block, headerSize + itemOffset, index);
-            if (result) {
-                addPadding(model, headerSize + itemOffset, block, index);
-            }
-            else if (format->alignment != 0
-                     && (model->base(index) + headerSize + itemOffset - imageState.imageBase) % format->alignment
-                         == 0
-                     && itemSize % format->alignment != 0) {
-                const UINT32 restSize = format->alignment - itemSize % format->alignment;
-                const UByteArray rest = data.mid(itemOffset + itemSize, restSize);
-                if ((UINT32)rest.size() == restSize && isUniformByte(rest, 0xFF)) {
-                    model->setAlignmentBytes(model->index(model->rowCount(index) - 1, 0, index), rest);
-                    itemSize += restSize;
-                }
-            }
         }
         else if (itemType == Types::StartupApDataEntry) {
             // The other processors start at its address in the flash, whatever item it lies in
@@ -3568,6 +3568,9 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
     CONTROLLER_FIRMWARE_PLACE firmware = { };
     UINT32 offset = start;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
+        // The formats with a folder of their own go in front of the ones below
+        if (rawAreaFormats.find(search, start, offset, item))
+            break;
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
         UINT32 restSize = dataSize - offset;
@@ -3808,9 +3811,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.size = blockSize;
             item.alternativeSize = blockSize;
             item.offset = offset;
-            break;
-        }
-        else if (rawAreaFormats.find(search, start, offset, item)) {
             break;
         }
         else if (signature == RECOVERY_STARTUP_AP_DATA_X86_SIGNATURE) {

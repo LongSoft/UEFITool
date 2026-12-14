@@ -30,20 +30,6 @@
 #include "types.h"
 #include "utility.h"
 
-// The text of a field up to the first byte that isn't printable
-static UString fieldText(const char* field, const size_t size)
-{
-    std::string text;
-    for (size_t i = 0; i < size && field[i] >= ' ' && field[i] <= '~'; i++)
-        text += field[i];
-    return UString(text.substr(0, text.find_last_not_of(' ') + 1).c_str());
-}
-
-static bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last)
-{
-    return (value & 0x0F) <= 9 && value >= first && value <= last;
-}
-
 // The bytes of an Insyde version table and of what can belong to it, or an empty string if none is there
 static std::string insydeVersionTableBytes(const ByteReader & reader, const UINT32 offset)
 {
@@ -516,26 +502,19 @@ static bool isZero(const UINT8* bytes, const size_t size)
     return true;
 }
 
-// Whether size bytes of zeros stand at the offset
-static bool hasZeros(const ByteReader & reader, const UINT64 offset, const UINT32 size)
-{
-    std::vector<UINT8> bytes;
-    return reader.readArray(offset, size, bytes) && isZero(bytes.data(), bytes.size());
-}
-
 static UINT32 insydeHs2Size(const ByteReader & reader, const UINT32 offset)
 {
-    return hasZeros(reader, (UINT64)offset + sizeof(UINT32), 12) ? INSYDE_HS2_SIZE : 0;
+    return isFilledWith(reader, (UINT64)offset + sizeof(UINT32), INSYDE_HS2_ZEROS, 0) ? INSYDE_HS2_SIZE : 0;
 }
 
 static UINT32 insydeHcsSize(const ByteReader & reader, const UINT32 offset)
 {
-    return hasZeros(reader, (UINT64)offset + 2 * sizeof(UINT32), 8) ? INSYDE_HCS_SIZE : 0;
+    return isFilledWith(reader, (UINT64)offset + 2 * sizeof(UINT32), INSYDE_HCS_ZEROS, 0) ? INSYDE_HCS_SIZE : 0;
 }
 
 static UINT32 insydeHssSize(const ByteReader & reader, const UINT32 offset)
 {
-    return hasZeros(reader, (UINT64)offset + sizeof(UINT32), 28) ? INSYDE_HSS_SIZE : 0;
+    return isFilledWith(reader, (UINT64)offset + sizeof(UINT32), INSYDE_HSS_ZEROS, 0) ? INSYDE_HSS_SIZE : 0;
 }
 
 static void describeInsydeHs2(const UByteArray & data, VENDOR_DATA_INFO & item)
@@ -622,14 +601,6 @@ static bool hasMarker(const char* bytes, const char* marker)
     return memcmp(bytes, marker, strlen(marker)) == 0;
 }
 
-// Whether size bytes of FFh stand at the offset
-static bool isBlank(const ByteReader & reader, const UINT64 offset, const UINT32 size)
-{
-    std::vector<UINT8> bytes;
-    return reader.readArray(offset, size, bytes)
-        && std::count(bytes.begin(), bytes.end(), (UINT8)0xFF) == (std::ptrdiff_t)bytes.size();
-}
-
 static UINT32 hpBootBlockSize(const ByteReader & reader, const UINT32 offset)
 {
     HP_BOOT_BLOCK_HEADER header;
@@ -643,7 +614,7 @@ static UINT32 hpBootBlockSize(const ByteReader & reader, const UINT32 offset)
     const bool hasFiles = readValidFileHeader(reader, contentOffset, fileHeader)
         && sizeof(header) + (UINT64)uint24ToUint32(fileHeader.Size) <= header.Size;
     const bool isEmpty = header.Size == HP_BOOT_BLOCK_MIN_SIZE
-        && isBlank(reader, contentOffset, HP_BOOT_BLOCK_MIN_SIZE - sizeof(header));
+        && isFilledWith(reader, contentOffset, HP_BOOT_BLOCK_MIN_SIZE - sizeof(header), ERASED_BYTE);
     return hasFiles || isEmpty || isHpBootBlockLzma(reader, contentOffset) ? header.Size : 0;
 }
 
@@ -653,9 +624,9 @@ static void describeHpBootBlock(const UByteArray & data, VENDOR_DATA_INFO & item
     (void)ByteReader(data).read(0, header);
     item.type = Types::VendorData;
     item.subtype = Subtypes::HpVendorData;
-    item.name = isBlank(ByteReader(data), sizeof(header), (UINT32)(data.size() - sizeof(header)))
-        ? UString("HP boot block signature")
-        : UString("HP boot block backup");
+    const bool signatureOnly =
+        isFilledWith(ByteReader(data), sizeof(header), (UINT32)(data.size() - sizeof(header)), ERASED_BYTE);
+    item.name = signatureOnly ? UString("HP boot block signature") : UString("HP boot block backup");
     item.headerSize = sizeof(header);
     item.info = hasMarker(header.Marker, HP_BOOT_BLOCK_MARKER)
         ? usprintf("Marker: %s\nUnknown: %Xh\n", HP_BOOT_BLOCK_MARKER, header.Unknown)
@@ -680,7 +651,9 @@ static UINT32 hpSignaturePageSize(const ByteReader & reader, const UINT32 offset
         return 0;
     const UINT32 size = sizeof(header)
         + (hasSecondHpSignature(reader, (UINT64)offset + sizeof(header)) ? sizeof(HP_SIGNATURE_PAGE_SECOND) : 0);
-    return isBlank(reader, (UINT64)offset + size, HP_SIGNATURE_PAGE_SIZE - size) ? HP_SIGNATURE_PAGE_SIZE : 0;
+    if (!isFilledWith(reader, (UINT64)offset + size, HP_SIGNATURE_PAGE_SIZE - size, ERASED_BYTE))
+        return 0;
+    return HP_SIGNATURE_PAGE_SIZE;
 }
 
 static void describeHpSignaturePage(const UByteArray & data, VENDOR_DATA_INFO & item)
@@ -978,7 +951,7 @@ static UINT32 dellSistSize(const ByteReader & reader, const UINT32 offset)
     if (!reader.read(start, header) || header.Size < sizeof(header))
         return 0;
     const UINT64 size = ((UINT64)header.Size + DELL_PAGE_SIZE - 1) / DELL_PAGE_SIZE * DELL_PAGE_SIZE;
-    if (!reader.fits(start, size) || !hasZeros(reader, start + header.Size, (UINT32)(size - header.Size)))
+    if (!reader.fits(start, size) || !isFilledWith(reader, start + header.Size, (UINT32)(size - header.Size), 0))
         return 0;
     return DELL_SIGNATURE_SIZE + (UINT32)size;
 }
@@ -1976,7 +1949,7 @@ void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & 
             end = model->base(file) + model->fullSize(file);
     }
     INTEGRITY_RECORD page;
-    const bool isBackup = !isBlank(ByteReader(body), 0, (UINT32)body.size());
+    const bool isBackup = !isFilledWith(ByteReader(body), 0, (UINT32)body.size(), ERASED_BYTE);
     if (!isBackup
         && item.row() > 0
         && model->record(model->index(item.row() - 1, 0, parent), page)

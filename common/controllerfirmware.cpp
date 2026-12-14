@@ -307,12 +307,6 @@ static bool readIteCodeHeader(const ByteReader & reader, const UINT64 offset, IT
     return reader.read(offset + ITE_CODE_HEADER_OFFSET, header) && header.Signature == ITE_CODE_HEADER_SIGNATURE;
 }
 
-static bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last)
-{
-    return (value & 0x0F) <= 9 && value >= first && value <= last;
-}
-
-// The date as text, or an empty string if it isn't one
 static UString eneDateText(const UINT8* date)
 {
     if (date[0] != 0x20
@@ -1296,7 +1290,7 @@ static void describeAmdPromontory(const UByteArray & firmware, CONTROLLER_FIRMWA
 }
 
 // A text in a field of fixed size, up to the zero byte that ends it
-static std::string fieldText(const char* field, const size_t size)
+static std::string untrimmedText(const char* field, const size_t size)
 {
     std::string text;
     for (size_t i = 0; i < size && field[i] >= ' ' && field[i] <= '~'; i++)
@@ -1321,7 +1315,7 @@ static void describeParade(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO
 {
     PARADE_TEXTS texts;
     (void)ByteReader(firmware).read(PARADE_TEXT_OFFSET, texts);
-    const std::string project = fieldText(texts.Project, sizeof(texts.Project));
+    const std::string project = untrimmedText(texts.Project, sizeof(texts.Project));
     const std::string chip = project.substr(0, project.find(' '));
     item.subtype = Subtypes::UsbcControllerFirmware;
     item.name = UString("Parade USB4 retimer firmware");
@@ -1329,9 +1323,9 @@ static void describeParade(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO
     item.info = UString(("Chip: "
                          + chip
                          + "\nCustomer: "
-                         + fieldText(texts.Customer, sizeof(texts.Customer))
+                         + untrimmedText(texts.Customer, sizeof(texts.Customer))
                          + "\nLoader: "
-                         + fieldText(texts.Loader, sizeof(texts.Loader))
+                         + untrimmedText(texts.Loader, sizeof(texts.Loader))
                          + "\nProject: "
                          + project
                          + "\n")
@@ -1403,7 +1397,7 @@ static void describeNuvoton(const UByteArray & firmware, CONTROLLER_FIRMWARE_INF
     if (reader.read(sizeof(header) + CHROME_EC_VERSION_OFFSET, version)
         && version.Signature == CHROME_EC_VERSION_SIGNATURE
         && version.Signature2 == CHROME_EC_VERSION_SIGNATURE2) {
-        const UString text(fieldText(version.Version, sizeof(version.Version)).c_str());
+        const UString text(untrimmedText(version.Version, sizeof(version.Version)).c_str());
         item.text += UString(item.text.isEmpty() ? "" : ", ") + text;
         item.info += UString("Version: ") + text + UString("\n");
     }
@@ -1471,7 +1465,7 @@ static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMW
     (void)reader.read(0, header);
     item.subtype = Subtypes::UnknownControllerFirmware;
     item.name = UString("ASUS controller firmware");
-    item.text = UString(fieldText(firmware.constData(), sizeof(header.Signature)).c_str());
+    item.text = UString(untrimmedText(firmware.constData(), sizeof(header.Signature)).c_str());
     item.headerSize = sizeof(header);
     item.tailSize = asusControllerTailSize(header.Signature);
     item.info = UString("Part: ")

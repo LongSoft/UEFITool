@@ -177,6 +177,9 @@ typedef struct AMI_ROM_LAYOUT_ENTRY_ {
 #define INSYDE_HS2_SIZE      0x120
 #define INSYDE_HCS_SIZE      0x10
 #define INSYDE_HSS_SIZE      0x120
+#define INSYDE_HS2_ZEROS     12 // Behind their signatures
+#define INSYDE_HCS_ZEROS     8
+#define INSYDE_HSS_ZEROS     28
 
 typedef struct INSYDE_HS2_HEADER_ {
     UINT32 Signature;

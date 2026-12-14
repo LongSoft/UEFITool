@@ -11,6 +11,7 @@
 
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <cctype>
 #include <cstring>
@@ -65,6 +66,27 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
     }
 
     return hexString;
+}
+
+bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last)
+{
+    const UINT8 lastDigit = 9;
+    return value % 0x10 <= lastDigit && value >= first && value <= last;
+}
+
+UString fieldText(const char* field, const size_t size)
+{
+    std::string text;
+    for (size_t i = 0; i < size && field[i] >= ' ' && field[i] <= '~'; i++)
+        text += field[i];
+    return UString(text.substr(0, text.find_last_not_of(' ') + 1).c_str());
+}
+
+bool isFilledWith(const ByteReader & reader, const UINT64 offset, const UINT32 size, const UINT8 value)
+{
+    std::vector<UINT8> bytes;
+    return reader.readArray(offset, size, bytes)
+        && std::count(bytes.begin(), bytes.end(), value) == (std::ptrdiff_t)bytes.size();
 }
 
 std::string byteString(const UByteArray & data)

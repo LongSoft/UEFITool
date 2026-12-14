@@ -22,6 +22,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/brotli/include/brotli/decode.h"
 
 #include "basetypes.h"
+#include "bytereader.h"
 #include "ustring.h"
 #include "treemodel.h"
 #include "records.h"
@@ -34,6 +35,18 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length);
 
 // The bytes of an array as a string, which the hash functions and item infos take
 std::string byteString(const UByteArray & data);
+
+// Whether a byte holds a number of two decimal digits between the first and the last one
+bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last);
+
+// The text in a field of fixed size, up to the first byte that isn't printable, and without spaces at its end
+UString fieldText(const char* field, const size_t size);
+
+// What the bytes of an erased flash read as
+#define ERASED_BYTE 0xFF
+
+// Whether that many bytes of the value stand at the offset
+bool isFilledWith(const ByteReader & reader, const UINT64 offset, const UINT32 size, const UINT8 value);
 
 // Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
 // byte fields by value, so pass the field once. A hash can state more bytes than it has.

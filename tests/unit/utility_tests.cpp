@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "unit_tests.h"
+#include "image_helpers.h"
 #include "../../common/utility.h"
 #include "../../common/zlib/zlib.h"
 
@@ -140,4 +141,32 @@ TEST_CASE("a big-endian number has its highest byte first")
 {
     const UINT8 bytes[] = { 0x81, 0x02, 0x03, 0x04 };
     CHECK(bigEndian32(bytes) == 0x81020304UL);
+}
+
+TEST_CASE("A byte is a decimal number between two others, or not")
+{
+    CHECK(isBcd(0x12, 0x01, 0x12));
+    CHECK(isBcd(0x00, 0x00, 0x99));
+    CHECK_FALSE(isBcd(0x13, 0x01, 0x12));
+    CHECK_FALSE(isBcd(0x00, 0x01, 0x12));
+    CHECK_FALSE(isBcd(0x0A, 0x01, 0x12));
+    CHECK_FALSE(isBcd(0xA0, 0x00, 0x99));
+}
+
+TEST_CASE("The text of a field ends at the first byte that isn't printable, and has no spaces at its end")
+{
+    CHECK(str(fieldText("ABCD", 4)) == "ABCD");
+    CHECK(str(fieldText(" A B  \0C", 8)) == " A B");
+    CHECK(str(fieldText("AB\xFF\xFF", 4)) == "AB");
+    CHECK(str(fieldText("    ", 4)) == "");
+}
+
+TEST_CASE("Bytes of one value are counted only as far as the data goes")
+{
+    const UByteArray data = toBytes(std::string("\x01\xFF\xFF\xFF", 4));
+    const ByteReader reader(data);
+    CHECK(isFilledWith(reader, 1, 3, ERASED_BYTE));
+    CHECK_FALSE(isFilledWith(reader, 0, 4, ERASED_BYTE));
+    CHECK_FALSE(isFilledWith(reader, 1, 3, 0));
+    CHECK_FALSE(isFilledWith(reader, 2, 3, ERASED_BYTE));
 }
