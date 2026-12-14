@@ -45,9 +45,6 @@ public:
     // Obtain parsed FIT table
     std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const { return fitTable; }
 
-    // Obtain security info
-    UString getSecurityInfo() const { return securityInfo; }
-
     // The Boot Guard public keys as PEM texts, each with its kind: ACM, Key Manifest or Boot Policy
     std::vector<std::pair<UString, UByteArray>> getPublicKeys() const { return publicKeys; }
 
@@ -71,7 +68,6 @@ private:
     UByteArray bgBpKey;
     // The SHA-384 hash of the checked Key Manifest's public key, modulus then exponent
     UByteArray bgKmKeyHashSha384;
-    UString securityInfo;
     std::vector<std::pair<UString, UByteArray>> publicKeys;
     // A region the checked Boot Policy's PMDA lists, whose tag names the OEM FIT entries that point at it
     struct PmdaRegion {

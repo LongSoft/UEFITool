@@ -193,7 +193,6 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
 
     // Reset parser state
     fitTable.clear();
-    securityInfo = "";
     bgAcmFound = false;
     bgKeyManifestFound = false;
     bgBootPolicyFound = false;
@@ -670,7 +669,7 @@ USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, co
         offset += sizeof(element) + element.Size;
     }
 
-    securityInfo += policyInfo + "\n";
+    ffsParser->securityInfo += policyInfo + "\n";
     return U_SUCCESS;
 }
 
@@ -731,7 +730,7 @@ USTATUS FitParser::parseFitEntryFasrManifests(const UByteArray & item, const UIN
         const UByteArray manifest = item.mid((UINT32)start, header.SignatureOffset);
         if (!parseFasrManifest(manifest, model->base(parent) + (UINT32)start, parent))
             break;
-        securityInfo += usprintf("Signature size: %Xh\n\n", signatureSize);
+        ffsParser->securityInfo += usprintf("Signature size: %Xh\n\n", signatureSize);
         manifests++;
         start += (UINT64)header.SignatureOffset + sizeof(signatureSize) + signatureSize;
     }
@@ -843,7 +842,7 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
         offset += 10 + sizeof(hash);
     }
 
-    securityInfo += manifestInfo + eventsInfo;
+    ffsParser->securityInfo += manifestInfo + eventsInfo;
     return true;
 }
 
@@ -1027,7 +1026,7 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
                      parent);
         }
 
-        securityInfo += acmInfo + "\n";
+        ffsParser->securityInfo += acmInfo + "\n";
         bgAcmFound = true;
         return U_SUCCESS;
     }
@@ -1127,7 +1126,7 @@ void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UM
                          "stored in Boot Policy"),
                  bootPolicy);
     }
-    securityInfo += UString("Intel BootGuard chain of trust\n") + line + "\n\n";
+    ffsParser->securityInfo += UString("Intel BootGuard chain of trust\n") + line + "\n\n";
     addComponentInfo(keyManifest, line);
     addComponentInfo(bootPolicy, line);
 }
@@ -1252,7 +1251,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                                    key_signature->public_key()->exponent(), signature, parent, kmInfo);
         }
 
-        securityInfo += kmInfo + "\n";
+        ffsParser->securityInfo += kmInfo + "\n";
         bgKeyManifestFound = true;
         return U_SUCCESS;
     }
@@ -1338,7 +1337,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                     parent, IntegrityMechanisms::KeyManifestSignature, signature->hash_algorithm_id(),
                     IntegrityResults::NotVerified, ++ffsParser->integrityGroups, model->base(parent) + localOffset,
                     (UINT32)keyManifest.mid(localOffset, parsed.key_signature_offset()).size());
-            securityInfo += kmInfo + "\n";
+            ffsParser->securityInfo += kmInfo + "\n";
             bgKeyManifestFound = true;
             return U_SUCCESS;
         }
@@ -1405,7 +1404,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                                    key_signature->signature()->signature(), parent, kmInfo);
         }
 
-        securityInfo += kmInfo + "\n";
+        ffsParser->securityInfo += kmInfo + "\n";
         bgKeyManifestFound = true;
         return U_SUCCESS;
     }
@@ -1748,7 +1747,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             }
         }
 
-        securityInfo += bpInfo + "\n";
+        ffsParser->securityInfo += bpInfo + "\n";
         bgBootPolicyFound = true;
         return U_SUCCESS;
     }
@@ -2051,7 +2050,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                         ++ffsParser->integrityGroups, model->base(parent) + localOffset,
                                         (UINT32)bootPolicy.mid(localOffset, parsed.key_signature_offset()).size());
             }
-            securityInfo += bpInfo + "\n";
+            ffsParser->securityInfo += bpInfo + "\n";
             bgBootPolicyFound = true;
             return U_SUCCESS;
         }
@@ -2101,7 +2100,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                    key_signature->signature()->signature(), parent, bpInfo);
         }
 
-        securityInfo += bpInfo + "\n";
+        ffsParser->securityInfo += bpInfo + "\n";
         bgBootPolicyFound = true;
         return U_SUCCESS;
     }

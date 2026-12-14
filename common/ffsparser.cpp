@@ -112,10 +112,10 @@ std::vector<std::pair<std::vector<UString>, UModelIndex>> FfsParser::getFitTable
     return fitParser->getFitTable();
 }
 
-// Obtain security info from FIT parser
+// Obtain security info
 UString FfsParser::getSecurityInfo() const
 {
-    return securityInfo + fitParser->getSecurityInfo();
+    return securityInfo;
 }
 
 std::vector<std::pair<UString, UByteArray>> FfsParser::getPublicKeys() const

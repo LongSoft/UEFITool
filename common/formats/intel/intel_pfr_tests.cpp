@@ -854,6 +854,9 @@ TEST_CASE("The root key of firmware resilience blocks is verified with its hash 
         CHECK((security.find("Intel PFR root key of the block at base 0h\n" + line) != std::string::npos)
               == (cases[i].result != NULL));
         CHECK(security.find("Intel PFR root key of the block at base 1000h\n") == std::string::npos);
+        // The text follows the order of the checks: the root key needs the key manifest, so it comes after it
+        if (cases[i].result != NULL)
+            CHECK((security.find("Intel BootGuard Key manifest found") < security.find("Intel PFR root key")));
         CHECK(security.find("Usage flags: 0000000000000001h (boot policy), SHA256: ") != std::string::npos);
         CHECK(security.find(i == 4 ? "Usage flags: 0000000000000008h (SDEV), SHA384: "
                                    : "Usage flags: 0000000000000010h (PFR root key), SHA")
