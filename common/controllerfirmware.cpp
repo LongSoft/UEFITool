@@ -20,6 +20,7 @@
 #include <string>
 
 #include "bytereader.h"
+#include "crypto/ecdsa.h"
 #include "crypto/rsa.h"
 #include "digest/sha2.h"
 #include "ffsparser.h"
@@ -823,6 +824,20 @@ static void describeSmscKeyboard(const UByteArray & firmware, CONTROLLER_FIRMWAR
                           code, header.CodeChecksum);
 }
 
+// Firmware that holds its key has signatures made with ECDSA on the curve P-384, over the bytes that the hash next
+// to the signature covers. All numbers are big-endian
+static bool microchipSignatureValid(const std::string & key, const std::string & signature,
+                                    const std::string & data)
+{
+    const std::string hash = sha2Hash(data, SHA384_HASH_SIZE);
+    return key.size() == 2 * ECDSA_P384_SIZE
+        && signature.size() == 2 * ECDSA_P384_SIZE
+        && ecdsa_check_signature(ECDSA_P384_SIZE, reinterpret_cast<const UINT8*>(key.data()),
+                                 reinterpret_cast<const UINT8*>(signature.data()),
+                                 reinterpret_cast<const UINT8*>(hash.data()), SHA384_HASH_SIZE)
+        == ECDSA_SIGNATURE_VALID;
+}
+
 static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
 {
     const ByteReader reader(firmware);
@@ -860,15 +875,15 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
         return;
     }
 
+    const std::string hashedHeader = byteString(firmware.left(layout.headerHashOffset));
+    const std::string hashedCode = byteString(code + tail.left(layout.codeHashOffset));
     if (layout.unknownHashes)
         item.checks = UString("Hashes: not verified, how they are made isn't known\n");
     else if (layout.hashSize != 0) {
         const std::string headerHash = byteString(firmware.mid(layout.headerHashOffset, layout.hashSize));
         const std::string codeHash = byteString(tail.mid(layout.codeHashOffset, layout.hashSize));
-        const bool headerValid =
-            headerHash == sha2Hash(byteString(firmware.left(layout.headerHashOffset)), layout.hashSize);
-        const bool codeValid =
-            codeHash == sha2Hash(byteString(code + tail.left(layout.codeHashOffset)), layout.hashSize);
+        const bool headerValid = headerHash == sha2Hash(hashedHeader, layout.hashSize);
+        const bool codeValid = codeHash == sha2Hash(hashedCode, layout.hashSize);
         item.keys = UString("Stored header hash:")
             + hexBytes(headerHash, true)
             + UString("\nStored code hash:")
@@ -885,17 +900,32 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
     }
     if (layout.signatureSize == 0)
         return;
-    if (layout.keyOffset != 0)
-        item.keys += UString("ECDSA public key:")
-            + hexBytes(byteString(firmware.mid(layout.keyOffset, layout.signatureSize)), true)
-            + UString("\n");
-    item.keys += UString("ECDSA header signature:")
-        + hexBytes(byteString(firmware.mid(layout.headerSignatureOffset, layout.signatureSize)), true)
+    const std::string headerSignature =
+        byteString(firmware.mid(layout.headerSignatureOffset, layout.signatureSize));
+    const std::string codeSignature = byteString(tail.mid(layout.codeSignatureOffset, layout.signatureSize));
+    const UString signatures = UString("ECDSA header signature:")
+        + hexBytes(headerSignature, true)
         + UString("\nECDSA code signature:")
-        + hexBytes(byteString(tail.mid(layout.codeSignatureOffset, layout.signatureSize)), true)
+        + hexBytes(codeSignature, true)
         + UString("\n");
-    item.checks += layout.keyOffset != 0 ? UString("Signature: not verified, ECDSA isn't supported yet\n")
-                                         : UString("Signature: not verified, the firmware doesn't hold the key\n");
+    if (layout.keyOffset == 0) {
+        item.keys += signatures;
+        item.checks += UString("Signature: not verified, the firmware doesn't hold the key\n");
+        return;
+    }
+
+    const std::string key = byteString(firmware.mid(layout.keyOffset, layout.signatureSize));
+    const bool headerValid = microchipSignatureValid(key, headerSignature, hashedHeader);
+    const bool codeValid = microchipSignatureValid(key, codeSignature, hashedCode);
+    item.keys += UString("ECDSA public key:") + hexBytes(key, true) + UString("\n") + signatures;
+    item.checks += UString("Header signature: ")
+        + UString(headerValid ? "valid\n" : "invalid\n")
+        + UString("Code signature: ")
+        + UString(codeValid ? "valid\n" : "invalid\n");
+    if (!headerValid)
+        item.errors.push_back(UString("header signature is invalid"));
+    if (!codeValid)
+        item.errors.push_back(UString("code signature is invalid"));
 }
 
 static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
