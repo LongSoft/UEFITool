@@ -6684,7 +6684,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             else
                 sm3(ibbParts.constData(), ibbParts.size(), digest);
             UByteArray computed(reinterpret_cast<const char*>(digest), sizes[a]);
-            computedDigests += UString("Computed IBB Hash")
+            computedDigests += UString("Computed IBB hash")
                 + set
                 + " ("
                 + hashTypeToUString(algorithms[a])
@@ -7287,7 +7287,7 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
                                          model->base(index), sha256Fits ? "SHA-256" : "SHA-384");
                 for (size_t i = 0; i < entries.size(); i++) {
                     securityInfo +=
-                        usprintf("RelativeOffset: %08Xh Size: %Xh\nHash: ", entries[i].base, entries[i].size);
+                        usprintf("Relative offset: %08Xh Size: %Xh\nHash: ", entries[i].base, entries[i].size);
                     for (int j = 0; j < entries[i].hash.size(); j++)
                         securityInfo += usprintf("%02X", (UINT8)entries[i].hash[j]);
                     securityInfo += "\n";
@@ -7385,14 +7385,14 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
             (void)ByteReader(padded).read(0, entry);
             securityInfo += usprintf("AMI v3 protected ranges hash file found at base %08Xh\nProtected ranges:",
                                      model->base(fileIndex));
-            securityInfo += usprintf("\nFvBaseSegment 0 Address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[0],
+            securityInfo += usprintf("\nFV base segment 0 address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[0],
                                      entry.FvMainSegmentSize[0]);
-            securityInfo += usprintf("\nFvBaseSegment 1 Address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[1],
+            securityInfo += usprintf("\nFV base segment 1 address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[1],
                                      entry.FvMainSegmentSize[1]);
-            securityInfo += usprintf("\nFvBaseSegment 2 Address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[2],
+            securityInfo += usprintf("\nFV base segment 2 address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[2],
                                      entry.FvMainSegmentSize[2]);
             securityInfo +=
-                usprintf("\nNestedFvBase Address: %08Xh, Size: %Xh", entry.NestedFvBase, entry.NestedFvSize);
+                usprintf("\nNested FV base address: %08Xh, Size: %Xh", entry.NestedFvBase, entry.NestedFvSize);
             securityInfo += usprintf("\nHash (SHA256): ");
             for (UINT8 j = 0; j < sizeof(entry.Hash); j++) {
                 securityInfo += usprintf("%02X", entry.Hash[j]);

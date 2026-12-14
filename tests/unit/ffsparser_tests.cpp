@@ -267,9 +267,9 @@ TEST_CASE("A version 4.0 ACM header holds an XMSS public key and signature")
     TreeModel model;
     FfsParser parser(&model);
     const std::string info = acmV4SecurityInfo(0x3A0, parser);
-    CHECK(info.find("ACM XMSS Public Key Root:\n" + std::string(64, '2') + "\n") != std::string::npos);
-    CHECK(info.find("ACM XMSS Public Key Seed:\n" + std::string(64, '3') + "\n") != std::string::npos);
-    CHECK(info.find("ACM XMSS Signature Index: 95\n") != std::string::npos);
+    CHECK(info.find("ACM XMSS public key root:\n" + std::string(64, '2') + "\n") != std::string::npos);
+    CHECK(info.find("ACM XMSS public key seed:\n" + std::string(64, '3') + "\n") != std::string::npos);
+    CHECK(info.find("ACM XMSS signature index: 95\n") != std::string::npos);
     CHECK_FALSE(hasMessage(parser, "unknown header version"));
 }
 
@@ -1286,7 +1286,7 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         REQUIRE(parser.parse(bootPolicyImage(std::vector<std::string>(1, cases[i].manifest), listed,
                                              INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
                 == U_SUCCESS);
-        CHECK(str(parser.getSecurityInfo()).find(std::string("Key Manifest Signature Check: ") + cases[i].check)
+        CHECK(str(parser.getSecurityInfo()).find(std::string("Key manifest signature check: ") + cases[i].check)
               != std::string::npos);
         CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
         const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.findByBase(0x88));
@@ -1307,7 +1307,7 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
     CHECK_FALSE(hasMessage(parser, "unable to parse Key Manifest"));
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 2);
-    CHECK(table[1].first[5] == UString("LocalOffset: 00000018h, empty (FFh)"));
+    CHECK(table[1].first[5] == UString("Local offset: 00000018h, empty (FFh)"));
 
     TreeModel policyModel;
     FfsParser policyParser(&policyModel);
@@ -1356,7 +1356,7 @@ TEST_CASE("An ACM or Platform Boot Policy entry of a FIT pointing at an empty ar
             CHECK(hasMessage(parser, cases[i].empty));
         const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
         REQUIRE(table.size() == 2);
-        CHECK((str(table[1].first[5]).find("LocalOffset: 00000018h, empty (") == 0) == (cases[i].empty != NULL));
+        CHECK((str(table[1].first[5]).find("Local offset: 00000018h, empty (") == 0) == (cases[i].empty != NULL));
     }
 }
 
@@ -1525,7 +1525,7 @@ TEST_CASE("A version 2 post-IBB digest of no data protects no range")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(parser.getSecurityInfo().contains("PostIBB Hash (SHA384): 38B060A7"));
+    CHECK(parser.getSecurityInfo().contains("Post-IBB hash (SHA384): 38B060A7"));
     CHECK(parser.getSecurityInfo().contains("the hash of no data, no post-IBB range"));
     CHECK_FALSE(hasMessage(parser, "post-IBB"));
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1574,9 +1574,9 @@ TEST_CASE("An OEM FIT entry is named after the PMDA region at its address and si
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 4);
     CHECK(table[2].first[4] == UString("PMDA region _DXE"));
-    CHECK(table[2].first[5] == UString("Type: 4Eh, LocalOffset: 00000018h"));
+    CHECK(table[2].first[5] == UString("Type: 4Eh, Local offset: 00000018h"));
     CHECK(table[3].first[4] == UString("Platform Manufacturer 4Fh"));
-    CHECK(table[3].first[5] == UString("LocalOffset: 00000018h"));
+    CHECK(table[3].first[5] == UString("Local offset: 00000018h"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -1663,7 +1663,7 @@ TEST_CASE("An OEM FIT entry at FASR manifests is named after them, and their PCR
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 2);
     CHECK(str(table[1].first[4]) == "FASR manifest");
-    CHECK(str(table[1].first[5]) == "Type: 49h, LocalOffset: 00000018h, Manifests: 2");
+    CHECK(str(table[1].first[5]) == "Type: 49h, Local offset: 00000018h, Manifests: 2");
 
     const std::string info = str(parser.getSecurityInfo());
     CHECK(info.find("Version: 100h\nBuild time: 2024-08-16 00:37:32\n") != std::string::npos);
@@ -1812,10 +1812,10 @@ TEST_CASE("An OEM FIT entry at a whole microcode update is read as one, and one 
     CHECK(table[1].first[1] == UString("00000400h"));
     CHECK(table[1].first[4] == UString("Microcode"));
     CHECK(table[1].first[5]
-          == UString("Type: 70h, CpuSignature: 000906A3h, Revision: 00000000h, Date: 15.06.2020"));
+          == UString("Type: 70h, CPU signature: 000906A3h, Revision: 00000000h, Date: 15.06.2020"));
     CHECK(table[2].first[1] == UString("00000000h"));
     CHECK(table[2].first[4] == UString("Platform Manufacturer 70h"));
-    CHECK(table[2].first[5] == UString("LocalOffset: 00000000h"));
+    CHECK(table[2].first[5] == UString("Local offset: 00000000h"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -1867,7 +1867,7 @@ TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 3);
     CHECK(table[1].first[5]
-          == UString("LocalOffset: 00000000h, Total size: 58h, key hash matches the Key Manifest's key"));
+          == UString("Local offset: 00000000h, Total size: 58h, key hash matches the Key Manifest's key"));
     CHECK(parser.getSecurityInfo().contains("Element: BTGC, data size 3Ch\nUnknown: 010001D94FC00B0000804400\n"));
     CHECK_FALSE(hasMessage(parser, "Platform Boot Policy"));
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1879,7 +1879,7 @@ TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> otherTable = otherParser.getFitTable();
     REQUIRE(otherTable.size() == 3);
     CHECK(otherTable[1].first[5]
-          == UString("LocalOffset: 00000000h, Total size: 58h, key hash differs from the Key Manifest's key"));
+          == UString("Local offset: 00000000h, Total size: 58h, key hash differs from the Key Manifest's key"));
     CHECK(hasMessage(otherParser, "Platform Boot Policy key hash differs"));
 }
 
@@ -1899,7 +1899,7 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
     REQUIRE(table.size() == 4);
     CHECK(table[2].first[4] == UString("PMDA region _FBM"));
     CHECK(table[2].first[5]
-          == UString("Type: 4Eh, LocalOffset: 00000018h, Ranges: FF000000h+3C000h, FF040000h+40000h"));
+          == UString("Type: 4Eh, Local offset: 00000018h, Ranges: FF000000h+3C000h, FF040000h+40000h"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     // A count of three pairs in a region of two
@@ -1911,7 +1911,7 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> tooManyTable = tooManyParser.getFitTable();
     REQUIRE(tooManyTable.size() == 4);
     CHECK(tooManyTable[2].first[5]
-          == UString("Type: 4Eh, LocalOffset: 00000018h, Ranges: 3, more than the region holds"));
+          == UString("Type: 4Eh, Local offset: 00000018h, Ranges: 3, more than the region holds"));
 }
 
 // A version 3.0 ACM header of E1h dwords, which a 3072-bit key fills, of the module size given in dwords, and
@@ -1951,7 +1951,7 @@ TEST_CASE("The FIT table shows a startup ACM's size in bytes")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 2);
-    CHECK(str(table[1].first[5]).find("EntryPoint") != std::string::npos);
+    CHECK(str(table[1].first[5]).find("Entry point") != std::string::npos);
     CHECK(table[1].first[1] == usprintf("%08Xh", 4 * moduleDwords));
 }
 
@@ -1966,7 +1966,7 @@ TEST_CASE("A startup ACM whose module size can't be real keeps the FIT entry's s
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 2);
-    CHECK(str(table[1].first[5]).find("EntryPoint") != std::string::npos);
+    CHECK(str(table[1].first[5]).find("Entry point") != std::string::npos);
     CHECK(table[1].first[1] == UString("00000001h"));
 }
 
@@ -1980,7 +1980,7 @@ TEST_CASE("A FIT startup ACM that runs past the file it starts in is read from t
     CHECK_FALSE(hasMessage(parser, "unable to parse ACM"));
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
     REQUIRE(table.size() == 2);
-    CHECK(str(table[1].first[5]).find("EntryPoint") != std::string::npos);
+    CHECK(str(table[1].first[5]).find("Entry point") != std::string::npos);
     CHECK(model.type(table[1].second) != Types::Volume);
 }
 
