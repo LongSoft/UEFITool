@@ -217,6 +217,10 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         }
     }
 
+    // The tree is whole here, brute-force finds included, so an item's place among its parents is final
+    if (root.isValid())
+        addPlacementRecords(root);
+
     addInfoRecursive(root);
 
     // Make sure all parsers upheld the invariants from parserinvariants.h, tell the user if they didn't
@@ -2713,6 +2717,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                     msg(usprintf("%s: unexpected bytes found in file alignment area, should all be %s",
                                  __FUNCTION__, emptyByte ? "FFh" : "00h"),
                         fileIndex);
+                    addPin(fileIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
 
                     // Add unexpected alignment bytes to tree item info
                     UString info;
@@ -3336,6 +3341,7 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                     msg(usprintf("%s: unexpected bytes found in section alignment area, should all be 00h",
                                  __FUNCTION__),
                         sectionIndex);
+                    addPin(sectionIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
 
                     // Add unexpected alignment bytes to tree item info
                     UString info;
@@ -4850,6 +4856,42 @@ void FfsParser::addPin(const UModelIndex & index, const UINT8 reason, const UINT
     pinRecord.reason = reason;
     pinRecord.detail = detail;
     model->addRecord(index, pinRecord);
+}
+
+// The firmware finds a volume outside files, and a region of an Intel image, at its address, so neither may move;
+// data between them that the parser can't explain stays where it is too. Nothing in a file or section is found
+// that way, and images there or found by brute-force search elsewhere are not the platform's layout
+void FfsParser::addPlacementRecords(const UModelIndex & index)
+{
+    if (!index.isValid() || bruteForceImages.count(index.internalPointer()) > 0)
+        return;
+    const UINT8 type = model->type(index);
+    if (type == Types::File || type == Types::Section)
+        return;
+
+    const UINT8 subtype = model->subtype(index);
+    const UModelIndex parent = model->parent(index);
+    const UINT8 parentType = parent.isValid() ? model->type(parent) : (UINT8)0;
+    const UINT8 parentSubtype = parent.isValid() ? model->subtype(parent) : (UINT8)0;
+    if (type == Types::Volume && model->inImage(index)) {
+        addPin(index, PinReasons::LocatedByAddress);
+    }
+    else if (type == Types::Region) {
+        if (parentType == Types::Image && parentSubtype == Subtypes::IntelImage)
+            addPin(index, PinReasons::LocatedByAddress);
+        // The descriptor names no purpose for the reserved regions
+        if (subtype == Subtypes::Reserved1Region || subtype == Subtypes::Reserved2Region)
+            addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::UnknownRegion);
+    }
+    else if (type == Types::Padding
+             && subtype == Subtypes::DataPadding
+             && (parentType == Types::Image
+                 || (parentType == Types::Region && parentSubtype == Subtypes::BiosRegion))) {
+        addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding);
+    }
+
+    for (int i = 0; i < model->rowCount(index); i++)
+        addPlacementRecords(model->index(i, 0, index));
 }
 
 // Called for a record that doesn't fit: the item's last place goes to a pin, as the builder can't update facts

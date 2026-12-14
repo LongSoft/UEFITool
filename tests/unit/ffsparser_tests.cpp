@@ -517,7 +517,9 @@ TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decom
     const UModelIndex innerFile = model.index(0, 0, innerVolume);
     REQUIRE(model.compressed(innerFile));
     CHECK(((UINT8)model.header(innerFile)[19] & FFS_ATTRIB_FIXED) != 0);
-    CHECK(countPins(model) == 1);
+    // The only other pin is the outer volume's, which the firmware finds by its address
+    CHECK(countPins(model) == 2);
+    CHECK(pinsOf(model, volume).size() == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -804,6 +806,180 @@ TEST_CASE("A PE32 image that runs in place is pinned, one linked elsewhere isn't
     REQUIRE(model.record(elsewhere, relocationsRecord));
     CHECK(relocationsRecord.relocations == ImageRelocations::Present);
     CHECK(pinsOfReason(model, elsewhere, PinReasons::RunsInPlace).empty());
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// A v2 Intel descriptor of 4 KB with the given regions, as region number and first and last 4 KB block; the other
+// regions are unused
+static std::string intelDescriptor(const std::vector<std::vector<UINT16>> & regions)
+{
+    std::string descriptor(0x1000, '\xFF');
+    put(descriptor, 0x10, FLASH_DESCRIPTOR_SIGNATURE, 4);
+    // The component section at 30h, the region section at 40h and the master section at 80h
+    put(descriptor, 0x14, 0x00040003, 4);
+    put(descriptor, 0x18, 0x80 >> 4, 4);
+    put(descriptor, 0x1C, 0, 4);
+    put(descriptor, 0x30, 0x00020000, 4);
+    for (size_t k = 0; k < 16; k++) {
+        put(descriptor, 0x40 + 4 * k, 0x7FFF, 2);
+        put(descriptor, 0x42 + 4 * k, 0, 2);
+    }
+    for (size_t i = 0; i < regions.size(); i++) {
+        put(descriptor, 0x40 + 4 * regions[i][0], regions[i][1], 2);
+        put(descriptor, 0x42 + 4 * regions[i][0], regions[i][2], 2);
+    }
+    for (size_t k = 0; k < 4; k++)
+        put(descriptor, 0x80 + 4 * k, 0xFFFF, 4);
+    return descriptor;
+}
+
+static std::vector<UINT16> region(const UINT16 number, const UINT16 first, const UINT16 last)
+{
+    std::vector<UINT16> entry;
+    entry.push_back(number);
+    entry.push_back(first);
+    entry.push_back(last);
+    return entry;
+}
+
+// An Intel image of the descriptor in block 0, the ME region in block 1, the BIOS region in blocks 2 and 3 with
+// an empty volume, and a Reserved1 region in block 4 when asked for
+static std::string intelImage(const bool reserved)
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 3));
+    if (reserved)
+        regions.push_back(region(13, 4, 4));
+    std::string image = intelDescriptor(regions);
+    image += std::string(0x1000, '\x5A');
+    image += ffsVolume(std::vector<std::string>(), 0x2000);
+    if (reserved)
+        image += std::string(0x1000, '\x5A');
+    return image;
+}
+
+static size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason,
+                       const UINT8 detail = 0)
+{
+    size_t count = 0;
+    const std::vector<PIN_RECORD> pins = pinsOf(model, index);
+    for (size_t i = 0; i < pins.size(); i++) {
+        if (pins[i].reason == reason && pins[i].detail == detail)
+            count++;
+    }
+    return count;
+}
+
+TEST_CASE("A volume in the image is pinned to its address, one inside a file isn't")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string file =
+        ffsFile(0x71, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x3000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex outer = firstItem(model, Types::Volume);
+    REQUIRE(outer.isValid());
+    const UModelIndex nested = firstItem(model, Types::Volume, model.index(0, 0, outer));
+    REQUIRE(nested.isValid());
+    CHECK(pinCount(model, outer, PinReasons::LocatedByAddress) == 1);
+    CHECK(pinCount(model, nested, PinReasons::LocatedByAddress) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The regions of an Intel image are pinned to their address")
+{
+    const UByteArray image = toBytes(intelImage(false));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.type(root) == Types::Image);
+    REQUIRE(model.subtype(root) == Subtypes::IntelImage);
+    REQUIRE(model.rowCount(root) == 3);
+    for (int i = 0; i < model.rowCount(root); i++) {
+        const UModelIndex regionIndex = model.index(i, 0, root);
+        CAPTURE(i);
+        REQUIRE(model.type(regionIndex) == Types::Region);
+        CHECK(pinCount(model, regionIndex, PinReasons::LocatedByAddress) == 1);
+        CHECK(pinsOf(model, regionIndex).size() == 1);
+    }
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A reserved region is not understood")
+{
+    const UByteArray image = toBytes(intelImage(true));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.rowCount(root) == 4);
+    const UModelIndex reserved = model.index(3, 0, root);
+    REQUIRE(model.subtype(reserved) == Subtypes::Reserved1Region);
+    CHECK(pinCount(model, reserved, PinReasons::LocatedByAddress) == 1);
+    CHECK(pinCount(model, reserved, PinReasons::NotUnderstood, NotUnderstoodCauses::UnknownRegion) == 1);
+    CHECK(pinCount(model, model.index(2, 0, root), PinReasons::NotUnderstood) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Data between volumes and odd alignment bytes are not understood")
+{
+    // A file of 1Bh bytes at 48h leaves five alignment bytes before the next file at 68h
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x72, EFI_FV_FILETYPE_RAW, "abc"));
+    files.push_back(ffsFile(0x73, EFI_FV_FILETYPE_RAW, "defgh"));
+    std::string volume = ffsVolume(files, 0x1000);
+    volume.replace(0x63, 5, std::string(5, '\x5A'));
+    const UByteArray image = toBytes(volume + std::string(0x100, '\x5A'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(parser, "unexpected bytes found in file alignment area"));
+
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.rowCount(root) == 2);
+    const UModelIndex padding = model.index(1, 0, root);
+    REQUIRE(model.type(padding) == Types::Padding);
+    REQUIRE(model.subtype(padding) == Subtypes::DataPadding);
+    CHECK(pinCount(model, padding, PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding) == 1);
+
+    const UModelIndex volumeIndex = model.index(0, 0, root);
+    const UModelIndex odd = model.index(0, 0, volumeIndex);
+    REQUIRE(model.type(odd) == Types::File);
+    CHECK(pinCount(model, odd, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes) == 1);
+    CHECK(pinCount(model, model.index(1, 0, volumeIndex), PinReasons::NotUnderstood) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// The records of one kind on the regions at or below index
+static size_t regionRecords(const TreeModel & model, const UModelIndex & index, const UINT16 kind)
+{
+    size_t count = 0;
+    if (index.isValid() && model.type(index) == Types::Region)
+        count += model.records(index, kind).size();
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += regionRecords(model, model.index(i, 0, index), kind);
+    return count;
+}
+
+TEST_CASE("An Intel image the brute-force search found in a file gets no placement pins")
+{
+    const std::string file = ffsFile(0x74, EFI_FV_FILETYPE_RAW, intelImage(false));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex found = firstItem(model, Types::Image, firstItem(model, Types::File));
+    REQUIRE(found.isValid());
+    REQUIRE(model.subtype(found) == Subtypes::IntelImage);
+    REQUIRE(model.rowCount(found) == 3);
+    CHECK(regionRecords(model, found, RecordKinds::Pin) == 0);
+    CHECK(pinCount(model, firstItem(model, Types::Volume), PinReasons::LocatedByAddress) == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

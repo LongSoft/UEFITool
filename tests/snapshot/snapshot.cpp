@@ -204,6 +204,20 @@ static std::string imageRelocationsName(const UINT8 relocations)
     return o.str();
 }
 
+// A cause the printer doesn't know prints as its number, so a new one shows in the snapshots
+static std::string notUnderstoodCauseName(const UINT8 cause)
+{
+    switch (cause) {
+        case NotUnderstoodCauses::AlignmentBytes: return "alignment-bytes";
+        case NotUnderstoodCauses::DataPadding:    return "data-padding";
+        case NotUnderstoodCauses::UnknownRegion:  return "unknown-region";
+        case NotUnderstoodCauses::RecordsDropped: return "records-dropped";
+    }
+    std::ostringstream o;
+    o << (unsigned)cause;
+    return o.str();
+}
+
 // A record of the item at index; a reference also shows where it leads, as the item's path and the offset there
 static std::string recordText(const TreeModel & model, const UModelIndex & index, const ItemRecord & record)
 {
@@ -342,6 +356,8 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
         o << "pin reason=" << pinReasonName(pin.reason);
         if (pin.reason == PinReasons::RunsInPlace)
             o << " relocations=" << imageRelocationsName(pin.detail);
+        else if (pin.reason == PinReasons::NotUnderstood)
+            o << " cause=" << notUnderstoodCauseName(pin.detail);
         else if (pin.detail != 0)
             o << " detail=" << (unsigned)pin.detail;
     }
