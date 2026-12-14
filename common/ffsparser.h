@@ -28,6 +28,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffs.h"
 #include "records.h"
 #include "fitparser.h"
+#include "fspmanifest.h"
 #include "hprangetable.h"
 
 // Region info
@@ -256,6 +257,8 @@ private:
     std::vector<UModelIndex> hpRangeTables;
     // Vendor data to check once the image is parsed, with the kind of the check
     std::vector<std::pair<UModelIndex, UINT8>> vendorChecks;
+    // The boot manifests of Intel's FSP, checked once the addresses are known
+    std::vector<UModelIndex> fspManifests;
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
     std::vector<UModelIndex> signedEneControllers;
     // IBB digests the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
@@ -411,6 +414,8 @@ private:
     void checkVendorData(const UModelIndex & index);
     void checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     void checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft);
+    void checkFspManifests();
+    UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);

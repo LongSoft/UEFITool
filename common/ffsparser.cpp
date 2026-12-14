@@ -183,6 +183,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     hpRangeTables.clear();
     vendorChecks.clear();
+    fspManifests.clear();
     controllerKeys.clear();
     signedEneControllers.clear();
     ibbDigests.clear();
@@ -222,6 +223,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         }
         if (!lastVtf.isValid() && cutFlashEnd == 0)
             checkUnmappedProtectedRanges(root);
+        checkFspManifests();
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the
@@ -3297,6 +3299,14 @@ static UINT32 bootGuardManifestSize(const UByteArray & data, const UINT32 offset
     INTEL_BOOT_GUARD_MANIFEST_HEADER header;
     if (!reader.read(offset, header))
         return 0;
+    if (header.Signature == INTEL_FSP_MANIFEST_SIGNATURE) {
+        INTEL_FSP_MANIFEST_HEADER fspHeader;
+        std::vector<FspComponent> components;
+        if (!readFspManifest(reader, offset, fspHeader, components))
+            return 0;
+        const UINT64 end = bootGuardKeySignatureEnd(reader, offset + header.KeySignatureOffset);
+        return end == 0 ? 0 : (UINT32)(end - offset);
+    }
     const bool keyManifest = header.Signature == INTEL_KEY_MANIFEST_SIGNATURE;
     if (!keyManifest && header.Signature != INTEL_BOOT_POLICY_SIGNATURE)
         return 0;
@@ -3393,6 +3403,19 @@ USTATUS FfsParser::parseBootGuardManifest(const UByteArray & manifest, const UIN
         || !reader.read(0, bootPolicyV1)
         || !reader.read(0, bootPolicyV2)) {
         return U_INVALID_PARAMETER;
+    }
+
+    if (header.Signature == INTEL_FSP_MANIFEST_SIGNATURE) {
+        INTEL_FSP_MANIFEST_HEADER fspHeader;
+        if (!reader.read(0, fspHeader))
+            return U_INVALID_PARAMETER;
+        const UModelIndex index = model->addItem(
+            localOffset, Types::BootGuardManifest, Subtypes::FspManifest, UString("Intel FSP boot manifest"),
+            UString(), fspManifestInfo(fspHeader), manifest.left(sizeof(fspHeader)),
+            manifest.mid(sizeof(fspHeader)), UByteArray(), fixedStateInRawArea(model, parent), parent);
+        if (model->inImage(index) && fspManifests.size() < MAX_FSP_MANIFESTS)
+            fspManifests.push_back(index);
+        return U_SUCCESS;
     }
 
     const bool keyManifest = header.Signature == INTEL_KEY_MANIFEST_SIGNATURE;
@@ -3581,7 +3604,8 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             break;
         }
         else if (signature == (UINT32)INTEL_KEY_MANIFEST_SIGNATURE
-                 || signature == (UINT32)INTEL_BOOT_POLICY_SIGNATURE) {
+                 || signature == (UINT32)INTEL_BOOT_POLICY_SIGNATURE
+                 || signature == (UINT32)INTEL_FSP_MANIFEST_SIGNATURE) {
             const UINT32 manifestSize = bootGuardManifestSize(data, offset);
             if (manifestSize == 0 || isBodyOfStrayFile(data, offset, manifestSize))
                 continue;
@@ -6685,6 +6709,8 @@ static UString coverageCheckName(const UINT8 check)
         case CoverageChecks::Insyde:               return UString("Insyde");
         case CoverageChecks::HpRanges:             return UString("HP signed ranges");
         case CoverageChecks::DellRanges:           return UString("Dell hashed ranges");
+        case CoverageChecks::FspManifestSignature: return UString("Intel FSP boot manifest signature");
+        case CoverageChecks::FspHash:              return UString("Intel FSP hash");
     }
     return usprintf("check %u", (UINT32)check);
 }

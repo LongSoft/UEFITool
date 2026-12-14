@@ -39,6 +39,7 @@ SET(COMMON_SOURCES
  ${COMMON}/controllerfirmware.cpp
  ${COMMON}/embeddeddata.cpp
  ${COMMON}/vendordata.cpp
+ ${COMMON}/fspmanifest.cpp
  ${COMMON}/hprangetable.cpp
  ${COMMON}/parserinvariants.cpp
  ${COMMON}/resolver.cpp

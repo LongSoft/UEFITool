@@ -184,6 +184,8 @@ static std::string coverageCheckName(const UINT8 check)
         case CoverageChecks::Insyde:               return "insyde";
         case CoverageChecks::HpRanges:             return "hp-ranges";
         case CoverageChecks::DellRanges:           return "dell-ranges";
+        case CoverageChecks::FspManifestSignature: return "fsp-manifest-signature";
+        case CoverageChecks::FspHash:              return "fsp-hash";
     }
     std::ostringstream o;
     o << (unsigned)check;

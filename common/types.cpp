@@ -263,6 +263,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Key manifest");
             else if (subtype == Subtypes::BootPolicy)
                 return UString("Boot policy");
+            else if (subtype == Subtypes::FspManifest)
+                return UString("FSP manifest");
             break;
         case Types::Picture:
             if (subtype == Subtypes::JpegPicture)

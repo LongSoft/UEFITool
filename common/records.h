@@ -96,7 +96,9 @@ enum : UINT8 {
     Phoenix = 10,
     Insyde = 11,
     HpRanges = 12,
-    DellRanges = 13
+    DellRanges = 13,
+    FspManifestSignature = 14,
+    FspHash = 15
 };
 }
 

@@ -22,6 +22,7 @@ SET(PROJECT_SOURCES
  ../common/controllerfirmware.cpp
  ../common/embeddeddata.cpp
  ../common/vendordata.cpp
+ ../common/fspmanifest.cpp
  ../common/hprangetable.cpp
  ../common/parserinvariants.cpp
  ../common/resolver.cpp

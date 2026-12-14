@@ -40,6 +40,7 @@ HEADERS += uefitool.h \
  ../common/controllerfirmware.h \
  ../common/embeddeddata.h \
  ../common/vendordata.h \
+ ../common/fspmanifest.h \
  ../common/hprangetable.h \
  ../common/me.h \
  ../common/ffs.h \
@@ -135,6 +136,7 @@ SOURCES += uefitool_main.cpp \
  ../common/controllerfirmware.cpp \
  ../common/embeddeddata.cpp \
  ../common/vendordata.cpp \
+ ../common/fspmanifest.cpp \
  ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \

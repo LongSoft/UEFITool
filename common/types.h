@@ -310,6 +310,7 @@ enum IntelAcmSubtypes {
 enum BootGuardManifestSubtypes {
     KeyManifest = 60,
     BootPolicy,
+    FspManifest,
 };
 
 enum ControllerFirmwareSubtypes {
