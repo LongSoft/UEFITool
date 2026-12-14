@@ -184,6 +184,12 @@ UINT32 intelMicrocodeSize(RawAreaSearch & search, const UINT32 offset)
     return readIntelMicrocodeHeader(search.reader, offset, header);
 }
 
+UINT32 intelMicrocodeSizeInVolume(RawAreaSearch & search, const UINT32 offset)
+{
+    const UINT32 size = intelMicrocodeSize(search, offset);
+    return search.reader.fits(offset, size) ? size : 0;
+}
+
 USTATUS parseIntelMicrocode(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                             const UModelIndex & parent)
 {

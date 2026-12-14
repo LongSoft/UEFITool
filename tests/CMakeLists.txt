@@ -149,7 +149,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
                unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/keydatabase_tests.cpp
                unit/ffsparser_tests.cpp unit/resolver_tests.cpp unit/formats_tests.cpp
-               unit/messages_tests.cpp
+               unit/messages_tests.cpp unit/nvramparser_tests.cpp
                unit/parsercontext_tests.cpp
                unit/iteminfo_tests.cpp
                ${COMMON}/compression/tiano_tests.cpp

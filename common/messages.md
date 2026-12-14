@@ -302,9 +302,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 
 | Number | Level | Message |
 |---|---|---|
-| NVRAM-001 | error | Microcode candidate at offset ... can't be parsed: ... |
 | NVRAM-002 | error | Volume size stored in header ... is cut short by ... bytes at the end of the data |
-| NVRAM-003 | error | Volume candidate at offset ... can't be parsed: ... |
 
 ## IFD: Intel images and their flash descriptor
 

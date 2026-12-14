@@ -12,215 +12,125 @@
 
  */
 
-#include <cstring>
-#include <exception>
-#include <ios>
-#include <map>
-#include <string>
-
 #include "nvramparser.h"
+
 #include "bytereader.h"
-#include "messagenumbers.h"
-#include "records.h"
-#include "ustring.h"
-#include "utility.h"
-#include "nvram.h"
 #include "ffs.h"
-#include "formats/intel/intel_microcode.h"
-#include "iteminfo.h"
-
-#include "umemstream.h"
-#include "kaitai/kaitaistream.h"
 #include "formats/formats.h"
+#include "messagenumbers.h"
+#include "nvram.h"
+#include "records.h"
+#include "types.h"
+#include "utility.h"
 
-#ifndef MIN
-#define MIN(x, y) (((x) < (y)) ? (x) : (y))
-#endif
-
-// Why a parser threw, for the message about a store that failed after its signature matched. Called in a catch
-// block, it rethrows the exception to read it. Kaitai reads past the end through a failing stream, whose text
-// differs between C++ libraries, so that reason gets a fixed text.
-static std::string exceptionReason()
+// Between the stores of a volume lies other data, such as a FIT with the components it lists, which a raw area is
+// searched for
+void NvramParser::addOtherData(const UModelIndex & index, const UByteArray & data, const UINT32 start,
+                               const UINT32 end)
 {
-    try {
-        throw;
+    if (start == end)
+        return;
+    const bool isVolume = model->type(index) == Types::Volume;
+    if (isVolume && ffsParser->parseRawArea(index, start, end - start) != U_STORES_NOT_FOUND)
+        return;
+    addPadding(model, (UINT32)model->headerSize(index) + start, data.mid(start, end - start), index);
+}
+
+// The volume takes the length its header gives, which must hold the header, as in raw areas. Some images start
+// their boot block volume inside the NVRAM volume, so one that runs past the end of the data is parsed as far as
+// it goes
+static UINT64 volumeLengthAt(const ByteReader & reader, const UINT32 offset)
+{
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Signature != EFI_FV_SIGNATURE
+        || header.FvLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
+        || header.FvLength >= UINT32_MAX)
+        return 0;
+    return header.FvLength;
+}
+
+UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & data, const UINT32 offset,
+                                const UINT64 length)
+{
+    const UINT32 restSize = (UINT32)data.size() - offset;
+    UINT32 cutSize = 0;
+    if (length > restSize)
+        cutSize = (UINT32)(length - restSize);
+    const UByteArray volume = data.mid(offset, (UINT32)length - cutSize);
+    UModelIndex volumeIndex;
+    const UINT32 localOffset = (UINT32)model->headerSize(index) + offset;
+    if (ffsParser->parseVolumeHeader(volume, localOffset, index, volumeIndex) != U_SUCCESS)
+        return 0;
+    if (cutSize > 0) {
+        ffsParser->msgError(
+            NvramMessages::VolumeCutShort,
+            usprintf("Volume size stored in header %Xh is cut short by %Xh bytes at the end of the data",
+                     restSize + cutSize, cutSize),
+            volumeIndex);
+        // The builder needs the size back
+        VOLUME_CUT_RECORD cutRecord = { };
+        cutRecord.cutSize = cutSize;
+        model->addRecord(volumeIndex, cutRecord);
     }
-    catch (const std::ios_base::failure &) {
-        return "unexpected end of data";
-    }
-    catch (const std::exception & e) {
-        return e.what();
-    }
-    catch (...) {
-        return "unknown error";
-    }
+    (void)ffsParser->parseVolumeBody(volumeIndex);
+    return (UINT32)(model->headerSize(volumeIndex) + model->bodySize(volumeIndex));
 }
 
 USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
 {
     if (!ffsParser->nvramMeFitParsing)
         return U_SUCCESS;
-
-    // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    const UINT32 localOffset = model->headerSize(index);
-    const UByteArray volumeBody = model->wholeBody(index);
-    const UINT32 volumeBodySize = (UINT32)volumeBody.size();
-    const ByteReader reader(volumeBody);
-
-    // Iterate over all bytes inside the volume body, trying to parse every next byte offset by one of the known parsers
-    UByteArray outerPadding;
-    UINT32 previousStoreEndOffset = 0;
-    // Between the stores of a volume lies other data, such as a FIT with the components it lists, which a raw area
-    // is searched for
-    const bool wholeVolume = model->type(index) == Types::Volume;
-    auto addOuterPadding = [&]() {
-        if (!wholeVolume
-            || ffsParser->parseRawArea(index, previousStoreEndOffset, (UINT32)outerPadding.size())
-                == U_STORES_NOT_FOUND) {
-            addPadding(model, localOffset + previousStoreEndOffset, outerPadding, index);
-        }
-    };
-    // Adds the bytes no parser claimed, and starts the next padding at the candidate's offset, so a candidate that
-    // fails to parse later can't produce overlapping padding items
-    auto flushOuterPadding = [&](const UINT32 candidateOffset) {
-        if (!outerPadding.isEmpty()) {
-            addOuterPadding();
-            outerPadding.clear();
-        }
-        previousStoreEndOffset = candidateOffset;
-    };
+    const UINT32 localOffset = (UINT32)model->headerSize(index);
+    const UByteArray body = model->wholeBody(index);
+    const UINT32 bodySize = (UINT32)body.size();
+    const ByteReader reader(body);
     const bool isInFdcStore = model->type(index) == Types::FdcStore;
-    RawAreaSearch search(*ffsParser, volumeBody, index);
+    RawAreaSearch search(*ffsParser, body, index);
     search.dataOffset = localOffset;
-    RawAreaItem found;
-    for (UINT32 storeOffset = 0; storeOffset < volumeBodySize; storeOffset++) {
+
+    // A store can start at any byte
+    UINT32 itemsEnd = 0;
+    UINT32 offset = 0;
+    while (offset < bodySize) {
+        UINT32 itemSize = 0;
+        RawAreaItem found;
         // An FDC store holds nothing but variable stores
-        if (variableStoreFormats.find(search, storeOffset, storeOffset, found)
-            || (!isInFdcStore && nvramFormats.find(search, storeOffset, storeOffset, found))) {
-            flushOuterPadding(storeOffset);
-            const UByteArray store = volumeBody.mid(storeOffset, found.size);
-            if (found.format->parse(*ffsParser, store, localOffset + storeOffset, index) == U_SUCCESS) {
-                storeOffset += found.size - 1;
-                previousStoreEndOffset = storeOffset + 1;
-                continue;
-            }
+        if (variableStoreFormats.find(search, offset, offset, found)
+            || (!isInFdcStore && nvramFormats.find(search, offset, offset, found))) {
+            addOtherData(index, body, itemsEnd, offset);
+            itemsEnd = offset;
+            if (found.format->parse(*ffsParser, body.mid(offset, found.size), localOffset + offset, index)
+                == U_SUCCESS)
+                itemSize = found.size;
         }
-        if (isInFdcStore) {
-            goto not_ffs_volume;
+        UINT64 volumeLength = 0;
+        if (itemSize == 0 && !isInFdcStore)
+            volumeLength = volumeLengthAt(reader, offset);
+        if (volumeLength != 0) {
+            addOtherData(index, body, itemsEnd, offset);
+            itemsEnd = offset;
+            itemSize = parseVolume(index, body, offset, volumeLength);
         }
 
-        // Intel uCode
-        try {
-            INTEL_MICROCODE_HEADER ucodeHeader;
-            const UINT32 storeSize = readIntelMicrocodeHeader(reader, storeOffset, ucodeHeader);
-            if (storeSize == 0) {
-                goto not_ucode;
-            }
-
-            // We still have enough data left to fit the whole update
-            if (!reader.fits(storeOffset, storeSize)) {
-                goto not_ucode;
-            }
-
-            // All checks passed, microcode found
-            // Check if we need to add a padding before it
-            flushOuterPadding(storeOffset);
-
-            // Parse microcode header
-            const UByteArray ucode = volumeBody.mid(storeOffset, storeSize);
-            if (addIntelMicrocode(*ffsParser, ucode, localOffset + storeOffset, index)) {
-                goto not_ucode;
-            }
-
-            storeOffset += storeSize - 1;
-            previousStoreEndOffset = storeOffset + 1;
+        if (itemSize == 0) {
+            offset++;
             continue;
         }
-        catch (...) {
-            ffsParser->msgError(NvramMessages::MicrocodeUnreadable,
-                                usprintf("Microcode candidate at offset %Xh can't be parsed: %s",
-                                         localOffset + storeOffset, exceptionReason().c_str()),
-                                index);
-        }
-    not_ucode:
-        // FFS volume
-        try {
-            // Check volume header candidate
-            EFI_FIRMWARE_VOLUME_HEADER volumeHeader;
-            if (!reader.read(storeOffset, volumeHeader) || volumeHeader.Signature != EFI_FV_SIGNATURE) {
-                goto not_ffs_volume;
-            }
-
-            // The volume takes the length its header gives, which must hold the header, as in raw areas. Some
-            // images start their boot block volume inside the NVRAM volume, so one running past the end of the
-            // data is parsed as far as it goes, with its cut recorded for the builder
-            if (volumeHeader.FvLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
-                || volumeHeader.FvLength >= 0xFFFFFFFFULL) {
-                goto not_ffs_volume;
-            }
-            const UINT32 restSize = volumeBodySize - storeOffset;
-            const UINT32 cutSize =
-                volumeHeader.FvLength > restSize ? (UINT32)(volumeHeader.FvLength - restSize) : 0;
-
-            // All checks passed, volume found
-            // Check if we need to add a padding before it
-            flushOuterPadding(storeOffset);
-            UByteArray volume = volumeBody.mid(storeOffset, (UINT32)volumeHeader.FvLength - cutSize);
-            UModelIndex volumeIndex;
-            if (U_SUCCESS != ffsParser->parseVolumeHeader(volume, localOffset + storeOffset, index, volumeIndex)) {
-                goto not_ffs_volume;
-            }
-            if (cutSize > 0) {
-                ffsParser->msgError(
-                    NvramMessages::VolumeCutShort,
-                    usprintf("Volume size stored in header %Xh is cut short by %Xh bytes at the end of the data",
-                             restSize + cutSize, cutSize),
-                    volumeIndex);
-                VOLUME_CUT_RECORD cutRecord = { };
-                cutRecord.cutSize = cutSize;
-                model->addRecord(volumeIndex, cutRecord);
-            }
-
-            (VOID) ffsParser->parseVolumeBody(volumeIndex);
-            UINT32 storeSize = (UINT32)(model->header(volumeIndex).size() + model->body(volumeIndex).size());
-
-            storeOffset += storeSize - 1;
-            previousStoreEndOffset = storeOffset + 1;
-            continue;
-        }
-        catch (...) {
-            ffsParser->msgError(NvramMessages::VolumeUnreadable,
-                                usprintf("Volume candidate at offset %Xh can't be parsed: %s",
-                                         localOffset + storeOffset, exceptionReason().c_str()),
-                                index);
-        }
-    not_ffs_volume:
-        // Padding
-        if (storeOffset < volumeBodySize) {
-            outerPadding += volumeBody.at(storeOffset);
-        }
+        offset += itemSize;
+        itemsEnd = offset;
     }
 
-    // An FDC store without any store inside stays a single item, otherwise its unparsed bytes are padding
-    if (isInFdcStore && model->rowCount(index) == 0) {
-        outerPadding.clear();
-    }
-
-    // Add padding at the very end
-    if (!outerPadding.isEmpty()) {
-        // Check that remaining unparsed bytes are actually empty
-        if (isUniformByte(outerPadding, NVRAM_ERASED_BYTE)) {
-            // Add tree item
-            model->addItem(localOffset + previousStoreEndOffset, Types::FreeSpace, 0, UString("Free space"),
-                           UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
-        }
-        else {
-            addOuterPadding();
-        }
-    }
-
+    // An FDC store without any store in it stays a single item
+    if (itemsEnd >= bodySize || (isInFdcStore && model->rowCount(index) == 0))
+        return U_SUCCESS;
+    const UByteArray rest = body.mid(itemsEnd);
+    if (isUniformByte(rest, NVRAM_ERASED_BYTE))
+        addStoreRest(model, localOffset + itemsEnd, rest, index);
+    else
+        addOtherData(index, body, itemsEnd, bodySize);
     return U_SUCCESS;
 }

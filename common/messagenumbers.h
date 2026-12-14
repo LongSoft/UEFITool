@@ -250,9 +250,7 @@ enum PeMessage {
 // NVRAM volumes
 namespace NvramMessages {
 enum NvramMessage {
-    MicrocodeUnreadable = MessageFormats::Nvram + 1,
     VolumeCutShort = MessageFormats::Nvram + 2,
-    VolumeUnreadable = MessageFormats::Nvram + 3,
 };
 }
 

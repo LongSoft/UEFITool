@@ -306,6 +306,8 @@ static const RawAreaFormat nvramFormatTable[] = {
       slicPubkeySize, parseSlicPubkey },
     { SLIC_MARKER_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
       slicMarkerSize, parseSlicMarker },
+    { INTEL_MICROCODE_HEADER_VERSION_1, WHOLE_VALUE, 0, Types::IntelMicrocode, 0,
+      intelMicrocodeSizeInVolume, parseIntelMicrocode },
 };
 // clang-format on
 const RawAreaFormats nvramFormats(nvramFormatTable, sizeof(nvramFormatTable) / sizeof(nvramFormatTable[0]));

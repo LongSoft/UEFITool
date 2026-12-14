@@ -15,8 +15,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef NVRAMPARSER_H
 #define NVRAMPARSER_H
 
-#include <vector>
-
 #include "basetypes.h"
 #include "ustring.h"
 #include "ubytearray.h"
@@ -26,14 +24,17 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 class NvramParser {
 public:
-    // Default constructor and destructor
     NvramParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) { }
-    ~NvramParser() { }
 
-    // NVRAM parsing
+    // Finds the stores in a volume or in a store that holds others
     USTATUS parseNvramVolumeBody(const UModelIndex & index);
 
 private:
+    void addOtherData(const UModelIndex & index, const UByteArray & data, const UINT32 start, const UINT32 end);
+    // Parses the volume at the offset and returns the size of its item, or 0 if its header is damaged
+    UINT32 parseVolume(const UModelIndex & index, const UByteArray & data, const UINT32 offset,
+                       const UINT64 length);
+
     TreeModel* model;
     FfsParser* ffsParser;
 };

@@ -101,6 +101,8 @@ UINT32 readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, 
 
 // The size of the update at the offset, or 0 if there is none
 UINT32 intelMicrocodeSize(RawAreaSearch & search, const UINT32 offset);
+// In an NVRAM volume, where one that doesn't fit is none
+UINT32 intelMicrocodeSizeInVolume(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseIntelMicrocode(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                             const UModelIndex & parent);
 // Adds the item of the update at the start of the data, or returns an error without a message if it is none
