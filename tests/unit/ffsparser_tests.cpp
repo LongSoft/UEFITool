@@ -9750,6 +9750,38 @@ static std::string hpRangeTableV2()
         { hpRangesV2Signature1, hpRangesV2Signature2, hpRangesV2TableSignature, hpRangesV2HeaderSignature });
 }
 
+// The ranges of the table above, which are items in it. The last two are those of its signatures, whose checks
+// are in their info
+static void checkHpRangeItems(const TreeModel & model, const UModelIndex & table, const std::string & firstCheck,
+                              const std::string & secondCheck)
+{
+    const struct {
+        const char* name;
+        const char* info;
+        std::string check;
+    } ranges[] = {
+        { "Flash range", "Range address: FFFF3000h\nRange size: 800h (2048)", "" },
+        { "Flash range", "Range address: FFFF0000h\nRange size: 800h (2048)", "" },
+        { "Signed flash range", "Range address: FFFF3000h\nRange size: 1000h (4096)", firstCheck },
+        { "Signed flash range", "Range address: FFFF0000h\nRange size: 1000h (4096)", secondCheck },
+    };
+    REQUIRE(model.rowCount(table) == 4);
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const UModelIndex range = model.index(i, 0, table);
+        CHECK(model.type(range) == Types::DirectoryTableEntry);
+        CHECK(str(itemSubtypeToUString(model.type(range), model.subtype(range))) == "HP flash range");
+        CHECK(str(model.name(range)) == ranges[i].name);
+        CHECK(str(model.text(range)) == "");
+        CHECK(model.offset(range) == 0x10 + (UINT32)i * 8);
+        CHECK(model.fullSize(range) == 8);
+        const std::string info = str(model.info(range));
+        CHECK(info.find(ranges[i].info) != std::string::npos);
+        CHECK(info.find(ranges[i].check) != std::string::npos);
+        CHECK((info.find("check: ") != std::string::npos) == (i >= 2));
+    }
+}
+
 TEST_CASE("HP's signed range table is an item, and its signatures are checked over every range they cover")
 {
     const struct {
@@ -9775,14 +9807,41 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         CHECK(model.subtype(item) == Subtypes::HpRangeTable);
         CHECK(model.name(item) == UString("HP signed range table"));
         CHECK(model.base(item) == 0x2000);
-        CHECK(model.headerSize(item) + model.bodySize(item) == 0x678);
+        CHECK(model.headerSize(item) == 0x10);
+        CHECK(model.bodySize(item) == 0x20);
+        CHECK(model.fullSize(item) == 0x678);
         const std::string info = str(model.info(item));
         if (cases[i].table) {
             CHECK(model.text(item) == UString("S95 01.25.00"));
-            CHECK(info.find("Version: 2\nPlatform: S95\nBIOS version: 01.25.00\nDate: 12.10.2026\n"
-                            "Signed range 1: address FFFF3000h, size 1000h\n"
-                            "Signed range 2: address FFFF0000h, size 1000h\n")
+            CHECK(info.find("Version: 2\nPlatform: S95\nBIOS version: 01.25.00\nDate: 12.10.2026\n")
                   != std::string::npos);
+        }
+        const std::string others = "Signature covers: address FFFF4000h, size 800h\n"
+                                   "Signature covers: address FFFF4A00h, size 100h\n"
+                                   "Signature covers: address FFFF4800h, size 100h\n"
+                                   "Signature covers: address FFFF4900h, size 100h\n";
+        const std::string checks[] = {
+            "Signature covers: address FFFF3000h, size 1000h\n"
+                + others
+                + "Signature 1 check: "
+                + (cases[i].first ? "passed" : "failed"),
+            "Signature covers: address FFFF0000h, size 1000h\n"
+                + others
+                + "Signature 2 check: "
+                + (cases[i].second ? "passed" : "failed"),
+        };
+        if (cases[i].changed != 0x2241 && cases[i].changed != 0x10)
+            checkHpRangeItems(model, item, checks[0], checks[1]);
+        else if (cases[i].changed == 0x2241)
+            checkHpRangeItems(model, item, "Signature 1 check: not checked, the signature of the table is invalid",
+                              "Signature 2 check: not checked, the signature of the table is invalid");
+        const std::vector<Message> messages = parser.getMessages();
+        for (size_t j = 0; j < messages.size(); j++) {
+            for (int k = 1; k <= 2; k++) {
+                if (str(messages[j].text).find("signature " + std::to_string(k) + " of") != std::string::npos)
+                    CHECK((model.type(messages[j].index) == Types::DirectoryTableEntry
+                           && messages[j].index.row() == 1 + k));
+            }
         }
         CHECK(info.find(cases[i].table ? "Table signature check: passed" : "Table signature check: failed")
               != std::string::npos);
@@ -9852,6 +9911,8 @@ TEST_CASE("HP's signed range table is not checked without a key, and only its ra
         REQUIRE(item.isValid());
         CHECK(str(model.info(item)).find("Signature check: not checked, the image doesn't hold the key")
               != std::string::npos);
+        checkHpRangeItems(model, item, "Signature 1 check: not checked, the image doesn't hold the key",
+                          "Signature 2 check: not checked, the image doesn't hold the key");
         CHECK_FALSE(hasMessage(parser, "HP signed range table"));
         CHECK(coverageOf(model, item).empty());
     }
@@ -9889,6 +9950,10 @@ TEST_CASE("A signed range without the table in front of it isn't in the image, b
         CAPTURE(i);
         std::string bytes = hpRangeImage(hpControllerFirmware(), hpRangeTableV2(), false);
         bytes[i == 0 ? 0x10 : 0x3010] ^= 1;
+        // A table with other ranges is no second copy
+        const std::string other = hpRangeTable(2, { { 0x7000, 0x800 }, { 0, 0 }, { 0x7000, 0x1000 }, { 0, 0 } },
+                                               { { 0x49, { 0xF000, 0x1000 } } }, { NULL, NULL, NULL, NULL });
+        bytes.replace(0x6000, other.size(), other);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
@@ -9926,10 +9991,23 @@ TEST_CASE("A signed range with another table inside covers two volumes, and a mi
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
-        const std::string info = str(model.info(firstItem(model, Types::DirectoryTable)));
+        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        const std::string info = str(model.info(item));
         CHECK(info.find(i == 0 ? "Signature 1 check: passed"
                                : "Signature 1 check: failed, another table lies inside the signed range")
               != std::string::npos);
+        // Two of its ranges aren't used, and the signature covers less than the range it is for
+        CHECK(str(model.name(model.index(1, 0, item))) == "Unused flash range");
+        CHECK(str(model.info(model.index(1, 0, item))).find("Range address: FFFFFFFFh\nRange size: 0h (0)")
+              != std::string::npos);
+        CHECK(str(model.info(model.index(2, 0, item))).find("Range address: FFFF3000h\nRange size: 1800h (6144)\n")
+              != std::string::npos);
+        CHECK(str(model.info(model.index(2, 0, item)))
+                  .find(i == 0 ? "Signature covers: address FFFF3000h, size 1000h\n"
+                                 "Signature covers: address FFFF7000h, size 800h\n"
+                               : "Signature covers: address FFFF3000h, size 1800h\n")
+              != std::string::npos);
+        CHECK(str(model.name(model.index(3, 0, item))) == "Unused flash range");
         CHECK(info.find("Signature 2") == std::string::npos);
         CHECK_FALSE(hasMessage(parser, "of the HP signed range table is invalid"));
     }

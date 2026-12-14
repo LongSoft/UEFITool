@@ -150,6 +150,8 @@ static bool hasSecondSignature(const HpRangeTable & table, const UByteArray & by
         && isRangeUsed(table.start.Ranges[3]);
 }
 
+// The ranges at the start of the table are items. The header behind the signatures holds more of them between
+// fields that aren't known, so those are only listed with the signature that covers them
 USTATUS FfsParser::parseHpRangeTable(const UByteArray & bytes, const UINT32 localOffset,
                                      const UModelIndex & parent)
 {
@@ -172,20 +174,32 @@ USTATUS FfsParser::parseHpRangeTable(const UByteArray & bytes, const UINT32 loca
     const UString version =
         (parts[0] != 0 ? usprintf("%02u.", parts[0]) : UString()) + usprintf("%02u.%02u", parts[1], parts[2]);
 
-    UString info = usprintf("Version: %u\n", table.start.Version)
+    const UString info = usprintf("Version: %u\n", table.start.Version)
         + UString("Platform: ")
         + UString(platform.c_str())
         + UString("\nBIOS version: ")
         + version
         + usprintf("\nDate: %02u.%02u.%04u", table.header.Day, table.header.Month, table.header.Year);
-    for (UINT32 i = 0; i < (hasSecondSignature(table, bytes) ? 2U : 1U); i++) {
-        const HP_RANGE & range = table.start.Ranges[2 + i];
-        info += usprintf("\nSigned range %u: address %08Xh, size %Xh", i + 1, range.Address, range.Size);
-    }
+    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
+    const UINT32 rangesOffset = offsetof(HP_RANGE_TABLE_START, Ranges);
     const UModelIndex index = model->addItem(
         localOffset, Types::DirectoryTable, Subtypes::HpRangeTable, UString("HP signed range table"),
-        UString(platform.c_str()) + UString(" ") + version, info, bytes.left(sizeof(table.start)),
-        bytes.mid(sizeof(table.start)), UByteArray(), fixedStateInRawArea(model, parent), parent);
+        UString(platform.c_str()) + UString(" ") + version, info, bytes.left(rangesOffset),
+        bytes.mid(rangesOffset, sizeof(table.start.Ranges)), bytes.mid(sizeof(table.start)), fixed, parent);
+    const UINT32 signatures = hasSecondSignature(table, bytes) ? 2 : 1;
+    for (UINT32 i = 0; i < 4; i++) {
+        const HP_RANGE & range = table.start.Ranges[i];
+        const UINT32 offset = rangesOffset + i * (UINT32)sizeof(range);
+        const bool isSigned = i >= 2 && i - 2 < signatures;
+        model->addItem(
+            offset, Types::DirectoryTableEntry, Subtypes::HpRangeTable,
+            UString(isSigned                 ? "Signed flash range"
+                        : isRangeUsed(range) ? "Flash range"
+                                             : "Unused flash range"),
+            UString(),
+            usprintf("Range address: %08Xh\nRange size: %Xh (%u)", range.Address, range.Size, range.Size),
+            bytes.mid(offset, sizeof(range)), UByteArray(), UByteArray(), fixed, index);
+    }
     if (model->inImage(index) && hpRangeTables.size() < MAX_HP_RANGE_TABLES)
         hpRangeTables.push_back(index);
     return U_SUCCESS;
@@ -294,7 +308,7 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
     const UINT64 imageDiff = addressDiff < 0x100000000ULL ? addressDiff : 0x100000000ULL - openedImage.size();
     for (size_t i = 0; i < hpRangeTables.size(); i++) {
         const UModelIndex & item = hpRangeTables[i];
-        const UByteArray bytes = model->header(item) + model->body(item);
+        const UByteArray bytes = model->header(item) + model->body(item) + model->tail(item);
         const ByteReader reader(bytes);
         HpRangeTable table;
         if (!readHpRangeTable(reader, 0, table))
@@ -317,6 +331,7 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
         const UINT32 headerEnd = headerStart + table.layout->headerSize;
         const std::string startSignature(bytes.constData() + headerEnd, signatureSize);
         const std::string headerSignature(bytes.constData() + headerEnd + signatureSize, signatureSize);
+        const UINT32 signatures = hasSecondSignature(table, bytes) ? 2 : 1;
         std::string key;
         UString keyPlace;
         UString result;
@@ -324,6 +339,10 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
                                  table.start.Version, key, keyPlace)) {
             result = UString("Signature check: not checked, the image doesn't hold the key");
             model->addInfoLine(item, result);
+            for (UINT32 j = 0; j < signatures; j++)
+                model->addInfoLine(
+                    model->index(2 + (int)j, 0, item),
+                    usprintf("Signature %u check: not checked, the image doesn't hold the key", j + 1));
             securityInfo += result + UString("\n\n");
             continue;
         }
@@ -332,6 +351,10 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
         result = UString("Table signature check: ") + UString(tableValid ? "passed" : "failed");
         model->addInfoLine(item, result);
         if (!tableValid) {
+            for (UINT32 j = 0; j < signatures; j++)
+                model->addInfoLine(
+                    model->index(2 + (int)j, 0, item),
+                    usprintf("Signature %u check: not checked, the signature of the table is invalid", j + 1));
             securityInfo += result + UString("\n\n");
             msgError(usprintf("%s: HP signed range table has an invalid signature of its own", __FUNCTION__),
                      item);
@@ -339,11 +362,11 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
         }
         securityInfo += UString("Public key: ") + keyPlace + UString("\n");
 
-        const UINT32 signatures = hasSecondSignature(table, bytes) ? 2 : 1;
         UString results = result + UString("\n");
         for (UINT32 j = 0; j < signatures; j++) {
             result = checkHpRangeSignature(index, item, table, bytes, j, key, imageDiff);
             model->addInfoLine(item, result);
+            model->addInfoLine(model->index(2 + (int)j, 0, item), result);
             results += result + UString("\n");
         }
         for (UINT32 j = 0; j < signatures; j++) {
@@ -400,7 +423,10 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
         && covered[0].Address != model->base(item) + HP_RANGE_DISTANCE) {
         bool twin = false;
         for (size_t i = 0; i < hpRangeTables.size(); i++)
-            twin = twin || (hpRangeTables[i] != item && model->header(hpRangeTables[i]) == model->header(item));
+            twin = twin
+                || (hpRangeTables[i] != item
+                    && model->header(hpRangeTables[i]) == model->header(item)
+                    && model->body(hpRangeTables[i]) == model->body(item));
         if (!twin)
             return name + UString("not checked, the image doesn't hold this copy");
     }
@@ -408,10 +434,13 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
     // The addresses as the table gives them, in the order they are hashed in
     const UINT32 group = ++coverageGroups;
     const UINT16 algorithm = signatureSize == 0x100 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
+    const UModelIndex rangeIndex = model->index(2 + (int)signature, 0, item);
     securityInfo += usprintf("Signature %u covers:\n", signature + 1);
     for (size_t i = 0; i < covered.size(); i++) {
-        securityInfo +=
-            usprintf("Address: %08Xh Size: %Xh\n", (UINT32)(covered[i].Address + coveredDiff), covered[i].Size);
+        const UINT32 address = (UINT32)(covered[i].Address + coveredDiff);
+        securityInfo += usprintf("Address: %08Xh Size: %Xh\n", address, covered[i].Size);
+        model->addInfoLine(rangeIndex,
+                           usprintf("Signature covers: address %08Xh, size %Xh", address, covered[i].Size));
         addCoverage(item, CoverageChecks::HpRanges, algorithm,
                     valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, group, covered[i].Address,
                     covered[i].Size);
@@ -430,6 +459,6 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
         return name + UString("failed, another table lies inside the signed range");
     msgError(usprintf("%s: signature %u of the HP signed range table is invalid, opened image may refuse to boot",
                       __FUNCTION__, signature + 1),
-             item);
+             rangeIndex);
     return name + UString("failed");
 }
