@@ -845,7 +845,11 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         intel_acm_t parsed(&ks);
         intel_acm_t::header_t* header = parsed.header();
 
-        realSize = header->module_size();
+        // ModuleSize counts dwords, and the FIT table shows sizes in bytes, as for microcode updates. A module
+        // size past the data the ACM is read from can't be real, and the entry's own size stays then
+        const UINT64 moduleSize = (UINT64)header->module_size() * sizeof(UINT32);
+        if ((UINT64)localOffset + moduleSize <= (UINT64)acm.size())
+            realSize = (UINT32)moduleSize;
 
         // Check header version to be of a known value
         if (header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V0_0
