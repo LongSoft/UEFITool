@@ -180,6 +180,13 @@ std::string zlibSection(const std::string & payload);
 
 // An entry of a vendor hash file: the SHA-256 hash, then the address and size of the bytes it covers
 std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 size);
+UINT32 sumOfBytes(const std::string & data, const size_t offset, const size_t size);
+// The data of a block with the configuration of Texas Instruments' USB-C controllers: a hash and what it covers
+std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId);
+
+std::string tiBlockHeader(const UINT16 number, const UINT16 size);
+// An image with a piece of controller firmware between other data, and its item when there is one
+UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std::string & firmware);
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 

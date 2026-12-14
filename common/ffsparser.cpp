@@ -3657,7 +3657,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 return U_STORES_NOT_FOUND;
             // A volume can hold a vendor's table in place of files
             RawAreaSearch search(*this, volumeBody, index);
-            if (!rawAreaFormats.startAt(search, fileOffset))
+            RawAreaItem item;
+            if (!rawAreaFormats.startAt(search, fileOffset, item))
                 msgError(FileMessages::SizeInvalid, UString("File header parsing failed with invalid size"),
                          index);
             parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);

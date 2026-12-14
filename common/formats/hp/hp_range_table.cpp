@@ -19,7 +19,6 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../controllerfirmware.h"
 #include "../../ffs.h"
 #include "../../intel_fit.h"
 #include "../../iteminfo.h"
@@ -28,6 +27,7 @@
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../controllers/controller_firmware.h"
 #include "../formats.h"
 
 #define HP_STORE_COUNT        3

@@ -17,10 +17,12 @@
 #include <cstdlib>
 
 #include "../../common/bytereader.h"
+#include "../../common/crypto/sha2.h"
 #include "../../common/descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/intel_fit.h"
 #include "../../common/nvram.h"
+#include "../../common/parserinvariants.h"
 #include "../../common/peimage.h"
 #include "../../common/types.h"
 #include "../../common/zlib/zlib.h"
@@ -595,6 +597,45 @@ std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 
     put(entry, hash.size(), base, 4);
     put(entry, hash.size() + 4, size, 4);
     return entry;
+}
+
+UINT32 sumOfBytes(const std::string & data, const size_t offset, const size_t size)
+{
+    UINT32 sum = 0;
+    for (size_t i = offset; i < offset + size; i++)
+        sum += (UINT8)data[i];
+    return sum;
+}
+
+std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId)
+{
+    std::string data(0x7DC, '\0');
+    put(data, 0, 0xACEA0003, 4);
+    put(data, 6, vendorId, 2);
+    put(data, 8, productId, 2);
+    put(data, 0x100, 0x12345678, 4);
+    std::string hash(SHA256_HASH_SIZE, '\0');
+    sha256(data.data(), (unsigned long)data.size(), &hash[0]);
+    return std::string(4, '\0') + hash + data;
+}
+
+std::string tiBlockHeader(const UINT16 number, const UINT16 size)
+{
+    std::string header(8, '\0');
+    put(header, 0, number, 2);
+    put(header, 2, size, 2);
+    put(header, 4, 100, 2);
+    put(header, 6, 0x77, 2);
+    return header;
+}
+
+UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std::string & firmware)
+{
+    const UByteArray image =
+        imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    return firstItem(model, Types::ControllerFirmware);
 }
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)

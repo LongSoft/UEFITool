@@ -57,7 +57,12 @@ HEADERS += uefitool.h \
  ../common/formats/ami/ami_hash_file.h \
  ../common/formats/ami/ami_rom_layout.h \
  ../common/formats/asus/asus_backup_store.h \
+ ../common/formats/controllers/controller_firmware.h \
+ ../common/formats/controllers/cypress_firmware.h \
+ ../common/formats/controllers/infineon_firmware.h \
  ../common/formats/controllers/microchip_manifest.h \
+ ../common/formats/controllers/parade_firmware.h \
+ ../common/formats/controllers/ti_firmware.h \
  ../common/formats/dell/dell_hash_table.h \
  ../common/formats/dell/dell_record_table.h \
  ../common/formats/dell/dell_signature.h \
@@ -180,7 +185,12 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/ami/ami_hash_file.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
+ ../common/formats/controllers/controller_firmware.cpp \
+ ../common/formats/controllers/cypress_firmware.cpp \
+ ../common/formats/controllers/infineon_firmware.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
+ ../common/formats/controllers/parade_firmware.cpp \
+ ../common/formats/controllers/ti_firmware.cpp \
  ../common/formats/dell/dell_hash_table.cpp \
  ../common/formats/dell/dell_record_table.cpp \
  ../common/formats/dell/dell_signature.cpp \

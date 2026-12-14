@@ -27,6 +27,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "controller_firmware.h"
 
 UINT32 controllerDirectorySize(RawAreaSearch & search, const UINT32 offset)
 {

@@ -17,7 +17,11 @@
 #include "../types.h"
 #include "ami/ami_rom_layout.h"
 #include "asus/asus_backup_store.h"
+#include "controllers/cypress_firmware.h"
+#include "controllers/infineon_firmware.h"
 #include "controllers/microchip_manifest.h"
+#include "controllers/parade_firmware.h"
+#include "controllers/ti_firmware.h"
 #include "dell/dell_hash_table.h"
 #include "dell/dell_record_table.h"
 #include "dell/dell_sist_block.h"
@@ -129,6 +133,22 @@ static const RawAreaFormat formatTable[] = {
       controllerManifestSize, parseControllerManifest },
     { CONTROLLER_BIOS_VERSION_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerBiosVersion, 0,
       controllerBiosVersionSize, parseControllerBiosVersion },
+    { CYPRESS_ROW_START, CYPRESS_ROW_START_MASK, sizeof(CYPRESS_FIRMWARE_HEADER), Types::ControllerFirmware, 0,
+      cypressFirmwareSize, parseCypressFirmware },
+    { INFINEON_FIRMWARE_SIGNATURE, WHOLE_VALUE, INFINEON_FLASH_FIRMWARE, Types::ControllerFirmware, 0,
+      infineonFlashSize, parseInfineonFlash },
+    { INFINEON_FIRMWARE_SIGNATURE, WHOLE_VALUE, INFINEON_FLASH_FIRMWARE_SMALL, Types::ControllerFirmware, 0,
+      infineonFlashSize, parseInfineonFlash },
+    { INFINEON_FIRMWARE_SIGNATURE, WHOLE_VALUE, sizeof(UINT32), Types::ControllerFirmware, 0,
+      infineonFirmwareSize, parseInfineonFirmware },
+    { TI_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      tiFirmwareSize, parseTiFirmware },
+    { TI_CHAIN_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      tiChainSize, parseTiChain },
+    { TI_CONFIGURATION_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      tiConfigurationSize, parseTiConfiguration },
+    { PARADE_TEXT_SIGNATURE, WHOLE_VALUE, PARADE_TEXT_OFFSET, Types::ControllerFirmware, 0,
+      paradeFirmwareSize, parseParadeFirmware },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));
@@ -144,6 +164,21 @@ RawAreaFormats::RawAreaFormats(const RawAreaFormat* formats, const size_t count)
     }
 }
 
+// Fills in the item if the data of the format starts at the offset
+static bool findFormat(RawAreaSearch & search, const RawAreaFormat & format, const UINT32 offset,
+                       RawAreaItem & item)
+{
+    const UINT32 size = format.size(search, offset);
+    if (size == 0)
+        return false;
+    item.type = format.itemType;
+    item.format = &format;
+    item.offset = offset;
+    item.size = size;
+    item.alternativeSize = size;
+    return true;
+}
+
 bool RawAreaFormats::find(RawAreaSearch & search, const UINT32 start, const UINT32 offset,
                           RawAreaItem & item) const
 {
@@ -155,28 +190,20 @@ bool RawAreaFormats::find(RawAreaSearch & search, const UINT32 start, const UINT
         const RawAreaFormat & format = *formats[i];
         if (((value ^ format.value) & format.mask) != 0 || offset < (UINT64)start + format.valueOffset)
             continue;
-        const UINT32 itemOffset = offset - format.valueOffset;
-        const UINT32 size = format.size(search, itemOffset);
-        if (size == 0)
-            continue;
-        item.type = format.itemType;
-        item.format = &format;
-        item.offset = itemOffset;
-        item.size = size;
-        item.alternativeSize = size;
-        return true;
+        if (findFormat(search, format, offset - format.valueOffset, item))
+            return true;
     }
     return false;
 }
 
-bool RawAreaFormats::startAt(RawAreaSearch & search, const UINT32 offset) const
+bool RawAreaFormats::startAt(RawAreaSearch & search, const UINT32 offset, RawAreaItem & item) const
 {
     for (size_t i = 0; i < all.size(); i++) {
         const RawAreaFormat & format = *all[i];
         UINT32 value = 0;
         if (search.reader.read((UINT64)offset + format.valueOffset, value)
             && ((value ^ format.value) & format.mask) == 0
-            && format.size(search, offset) != 0)
+            && findFormat(search, format, offset, item))
             return true;
     }
     return false;

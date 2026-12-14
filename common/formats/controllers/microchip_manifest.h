@@ -91,7 +91,6 @@ typedef struct CONTROLLER_RANGE_LIST_HEADER_ {
 #define CONTROLLER_SIGNATURE_NONE 0
 #define CONTROLLER_SIGNATURE_RSA  2
 
-#define CONTROLLER_RSA_EXPONENT 0x10001
 
 // A page with the version of the BIOS, for the controller to compare with the one it keeps. Zeros fill the rest of
 // the page

@@ -155,7 +155,12 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/ami/ami_hash_file_tests.cpp
                ${COMMON}/formats/ami/ami_rom_layout_tests.cpp
                ${COMMON}/formats/asus/asus_backup_store_tests.cpp
+               ${COMMON}/formats/controllers/controller_firmware_tests.cpp
+               ${COMMON}/formats/controllers/cypress_firmware_tests.cpp
+               ${COMMON}/formats/controllers/infineon_firmware_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
+               ${COMMON}/formats/controllers/parade_firmware_tests.cpp
+               ${COMMON}/formats/controllers/ti_firmware_tests.cpp
                ${COMMON}/formats/dell/dell_hash_table_tests.cpp
                ${COMMON}/formats/dell/dell_record_table_tests.cpp
                ${COMMON}/formats/dell/dell_signature_tests.cpp

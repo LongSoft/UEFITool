@@ -20,6 +20,9 @@
 #include "bytereader.h"
 #include "utility.h"
 #include "ffs.h"
+#include "crypto/sha1.h"
+#include "crypto/sha2.h"
+#include "crypto/sm3.h"
 #include "Tiano/EfiTianoCompress.h"
 #include "Tiano/EfiTianoDecompress.h"
 #include "LZMA/LzmaCompress.h"
@@ -91,6 +94,35 @@ UString fieldText(const char* field, const size_t size)
     for (size_t i = 0; i < size && field[i] >= ' ' && field[i] <= '~'; i++)
         text += field[i];
     return UString(text.substr(0, text.find_last_not_of(' ') + 1).c_str());
+}
+
+UByteArray hashOf(const UINT16 algorithm, const UByteArray & data)
+{
+    UINT8 hash[SHA512_HASH_SIZE] = { };
+    int size = 0;
+    switch (algorithm) {
+        case TCG_HASH_ALGORITHM_ID_SHA1:
+            sha1(data.constData(), data.size(), hash);
+            size = SHA1_HASH_SIZE;
+            break;
+        case TCG_HASH_ALGORITHM_ID_SHA256:
+            sha256(data.constData(), data.size(), hash);
+            size = SHA256_HASH_SIZE;
+            break;
+        case TCG_HASH_ALGORITHM_ID_SHA384:
+            sha384(data.constData(), data.size(), hash);
+            size = SHA384_HASH_SIZE;
+            break;
+        case TCG_HASH_ALGORITHM_ID_SHA512:
+            sha512(data.constData(), data.size(), hash);
+            size = SHA512_HASH_SIZE;
+            break;
+        case TCG_HASH_ALGORITHM_ID_SM3:
+            sm3(data.constData(), data.size(), hash);
+            size = SM3_HASH_SIZE;
+            break;
+    }
+    return UByteArray(reinterpret_cast<const char*>(hash), size);
 }
 
 bool isFilledWith(const ByteReader & reader, const UINT64 offset, const UINT32 size, const UINT8 value)

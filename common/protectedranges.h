@@ -41,8 +41,6 @@ void placeRange(const ParserContext & context, PROTECTED_RANGE & range);
 bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
                     const char* kind);
 
-// The hash of data, empty for an unknown algorithm
-UByteArray hashOf(const UINT16 algorithm, const UByteArray & data);
 // One of IntegrityResults: what the stored hash of a range in the image is, not verified for an unknown algorithm
 UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range);
 

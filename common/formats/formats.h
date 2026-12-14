@@ -85,8 +85,8 @@ public:
 
     // Finds an item with its value at the offset, which doesn't start in front of the start of the search
     bool find(RawAreaSearch & search, const UINT32 start, const UINT32 offset, RawAreaItem & item) const;
-    // Whether the data of one of them starts at the offset
-    bool startAt(RawAreaSearch & search, const UINT32 offset) const;
+    // Finds an item that starts at the offset itself
+    bool startAt(RawAreaSearch & search, const UINT32 offset, RawAreaItem & item) const;
 
 private:
     std::vector<const RawAreaFormat*> all;

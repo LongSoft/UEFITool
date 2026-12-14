@@ -207,6 +207,7 @@ typedef struct ENE_HEADER_ {
 // Keyboard controller firmware, most of it made by Insyde. The second ID comes with any value in its top byte
 #define KEYBOARD_CONTROLLER_SIGNATURE  0x00001678UL
 #define KEYBOARD_CONTROLLER_SIGNATURE2 0x00008761UL
+#define KEYBOARD_CONTROLLER_SIGNATURE2_MASK 0x00FFFFFFUL
 #define KEYBOARD_CONTROLLER_PROJECT    12 // "$ML0W.02.ML$"
 
 typedef struct KEYBOARD_CONTROLLER_HEADER_ {
@@ -237,107 +238,6 @@ typedef struct INSYDE_KEYBOARD_HEADER_ {
     UINT16 Unknown5;
     UINT16 Unknown6;
 } INSYDE_KEYBOARD_HEADER;
-
-// Cypress USB-C controller firmware: the ID of the chip, then the rows of its flash, each between line breaks
-#define CYPRESS_ROW_START     0x003A0A0DUL // A line break and a colon, the first array comes in the top byte
-#define CYPRESS_MAX_ROW_SIZE  0x200
-#define CYPRESS_MIN_ROW_COUNT 2
-
-typedef struct CYPRESS_FIRMWARE_HEADER_ {
-    UINT8 SiliconId[4];
-    UINT8 Zero[2];
-} CYPRESS_FIRMWARE_HEADER;
-
-typedef struct CYPRESS_ROW_HEADER_ {
-    UINT8 Start[3];
-    UINT8 Array; // The sum of the bytes from here to the checksum behind the data is zero
-    UINT8 Number[2];
-    UINT8 Size[2];
-} CYPRESS_ROW_HEADER;
-
-// Infineon bought Cypress. Its USB-C controller firmware has the address it starts at in front and a footer some
-// way behind it. In a flash image of the controller the footers of its two firmwares stand at the end
-#define INFINEON_FIRMWARE_SIGNATURE  0x00034946UL // FI
-#define INFINEON_FIRMWARE_SIGNATURE2 0x05000600UL
-#define INFINEON_FIRMWARE_MAX_SIZE   0x40000
-#define INFINEON_FOOTER_SIGNATURE    0x4946
-
-typedef struct INFINEON_FIRMWARE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
-    UINT32 Unknown[8];
-    UINT32 Signature3; // CSDP
-    UINT32 Unknown2[2];
-    char Vendor[20];
-} INFINEON_FIRMWARE_HEADER;
-
-typedef struct INFINEON_FIRMWARE_FOOTER_ {
-    UINT32 CodeStart;
-    UINT32 CodeSize;
-    UINT32 Unknown;
-    UINT32 Start;
-    UINT32 Size;
-    UINT32 Index;
-    UINT8 Unknown2[62];
-    UINT16 Signature;
-    UINT32 Unknown3;
-} INFINEON_FIRMWARE_FOOTER;
-
-#define INFINEON_FLASH_FIRST_FOOTER  0x80 // From the end of the flash
-#define INFINEON_FLASH_SECOND_FOOTER 0x180
-
-// Firmware of Texas Instruments' USB-C controllers is one block of code, or for newer controllers a chain of
-// blocks the last of which is the configuration. The configuration also comes alone, with a header of its own
-#define TI_FIRMWARE_SIGNATURE       0xACE00001UL
-#define TI_FIRMWARE_SIGNATURE2      0xFFFFFFFEUL
-#define TI_FIRMWARE_MIN_CODE_OFFSET 0x80
-#define TI_FIRMWARE_MAX_CODE_OFFSET 0x10000
-#define TI_FIRMWARE_MIN_CODE_SIZE   0x100
-#define TI_FIRMWARE_MAX_CODE_SIZE   0x100000
-#define TI_BLOCKS_SIGNATURE         0xACEF0003UL
-#define TI_MAX_BLOCKS               64 // Real firmware has 11 and the configuration
-#define TI_CONFIGURATION_SIGNATURE  0xACEA0003UL
-#define TI_CONFIGURATION_SIZE       0x800
-
-typedef struct TI_FIRMWARE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
-    UINT32 CodeOffset;
-    UINT32 CodeSize;
-    UINT32 Unknown[9];
-    UINT32 Version;
-} TI_FIRMWARE_HEADER;
-
-typedef struct TI_BLOCK_HEADER_ {
-    UINT16 Number;
-    UINT16 Size;
-    UINT16 Timeout;
-    UINT16 Address;
-} TI_BLOCK_HEADER;
-
-// The first block of a chain. Its number is how many blocks of data follow, and the hash covers the rest of it
-typedef struct TI_BLOCKS_HEADER_ {
-    UINT32 Signature;
-    TI_BLOCK_HEADER Block;
-    UINT8 Hash[SHA256_HASH_SIZE];
-} TI_BLOCKS_HEADER;
-
-// The start of the data of a configuration block. The hash covers the data from the signature on
-typedef struct TI_CONFIGURATION_ {
-    UINT32 Zero;
-    UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 Signature;
-    UINT16 Unknown;
-    UINT16 UsbVendorId;
-    UINT16 UsbProductId;
-} TI_CONFIGURATION;
-
-// A configuration alone, with a hash of the whole block behind it
-typedef struct TI_CONFIGURATION_HEADER_ {
-    UINT32 Signature;
-    TI_BLOCK_HEADER Block;
-    TI_CONFIGURATION Configuration;
-} TI_CONFIGURATION_HEADER;
 
 // The IMC is the controller in AMD's older chipsets. Its firmware has a marker, then a text with the chip,
 // the date and the revision, and the sum of all its bytes is zero
@@ -384,21 +284,6 @@ typedef struct AMD_PROMONTORY_HEADER_ {
     char Chip[5]; // "3306B_FW"
     char ChipSuffix[3];
 } AMD_PROMONTORY_HEADER;
-
-// Firmware of Parade's USB4 retimers. The code starts as the compiler starts every program of the controller, so
-// the texts behind it tell it apart
-#define PARADE_TEXT_SIGNATURE 0x1F01AA55UL
-#define PARADE_TEXT_OFFSET    0x7000
-#define PARADE_FIRMWARE_SIZE  0xE000
-#define PARADE_CODE_START     "\x78\xFF\xE4\xF6\xD8\xFD\x90\x08"
-
-typedef struct PARADE_TEXTS_ {
-    UINT32 Signature;
-    char Customer[0x14]; // The texts end with a zero byte
-    char Vendor[7];      // PAR
-    char Loader[0x1E];
-    char Project[0x43]; // Starts with the name of the chip
-} PARADE_TEXTS;
 
 // Nuvoton's controllers load their firmware by this header. The checksums are optional, and the first one is
 // needed to tell the first type apart
@@ -589,23 +474,16 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case ENE_HEADER_SIGNATURE:
         case KEYBOARD_CONTROLLER_SIGNATURE:
         case INSYDE_KEYBOARD_SIGNATURE:
-        case INFINEON_FIRMWARE_SIGNATURE:
-        case TI_FIRMWARE_SIGNATURE:
-        case TI_BLOCKS_SIGNATURE:
-        case TI_CONFIGURATION_SIGNATURE:
         case AMD_IMC_SIGNATURE:
         case AMD_XHCI_SIGNATURE:
         case AMD_PROMONTORY_SIGNATURE:
-        case PARADE_TEXT_SIGNATURE:
         case NUVOTON_SIGNATURE:
         case ASUS_CONTROLLER_SIGNED:
         case ASUS_CONTROLLER_CHECKSUM:
         case ASUS_CONTROLLER_HASHED:
         case HUAWEI_AREA_SIGNATURE:
         case HUAWEI_IMAGE_SIGNATURE:         return true;
-        default:
-            return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2
-                || (value & 0x00FFFFFF) == CYPRESS_ROW_START;
+        default: return (value & KEYBOARD_CONTROLLER_SIGNATURE2_MASK) == KEYBOARD_CONTROLLER_SIGNATURE2;
     }
 }
 
@@ -616,9 +494,5 @@ bool findControllerFirmware(const UByteArray & data, const UINT32 searchStart, c
 
 // The size of firmware that doesn't state it, up to the first blank bank or the given end
 UINT32 controllerFirmwareOpenSize(const UByteArray & data, const UINT32 offset, const UINT32 end);
-
-// Checks a little-endian RSA signature with the exponent 10001h. Those with a 2048-bit key are made with PKCS#1
-// v1.5 and SHA256, those with a 3072-bit one with PSS and SHA384
-bool controllerSignatureValid(const std::string & key, const std::string & signature, const UByteArray & data);
 
 #endif // CONTROLLERFIRMWARE_H

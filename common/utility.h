@@ -52,6 +52,9 @@ UString paddedString(const CHAR8* chars, const UINT32 size);
 // Whether that many bytes of the value stand at the offset
 bool isFilledWith(const ByteReader & reader, const UINT64 offset, const UINT32 size, const UINT8 value);
 
+// The hash of data with one of the TCG algorithms, empty for an unknown one
+UByteArray hashOf(const UINT16 algorithm, const UByteArray & data);
+
 // Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
 // byte fields by value, so pass the field once. A hash can state more bytes than it has.
 UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX);
