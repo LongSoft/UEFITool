@@ -136,6 +136,11 @@ class Tidy(unittest.TestCase):
         compiled = {'common/a.cpp', 'common/b.cpp'}
         self.assertEqual(shape.sources_to_check({'common/a.h': {1}}, compiled), ['common/a.cpp'])
 
+    def test_a_source_that_an_old_build_does_not_know_is_a_finding(self):
+        added = {path: {1} for path in ('common/a.cpp', 'common/new.cpp', 'common/new.h', 'common/new_tests.cpp',
+                                        'tests/unit/new_tests.cpp', 'tests/snapshot/new.cpp')}
+        self.assertEqual(shape.unknown_sources(added, {'common/a.cpp'}), ['common/new.cpp'])
+
 
 class ChangedLines(unittest.TestCase):
     def test_only_changed_lines_are_reported(self):

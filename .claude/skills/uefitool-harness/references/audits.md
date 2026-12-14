@@ -15,6 +15,7 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   dash everywhere but in the snapshot section header.
   - **Shape:** lint also checks changed C++ lines against the rules for readable code in `AGENTS.md`
     (`scripts/shape.py`). Numbers, parameters and levels are checked by clang-tidy, which needs the `root` build.
+    A source that this build doesn't know yet is a finding.
     A "hint" line, about code more than 4 levels deep, isn't a finding. Lines of tests that only moved to another
     `*_tests.cpp` keep their shape; parser code that moves is checked.
   - `lint --no-shape` is for a commit that only moves code, and for checking a whole branch with older commits.

@@ -248,6 +248,12 @@ def sources_to_check(added, compiled):
     return sorted(path for path in compiled if os.path.splitext(path)[0] in stems)
 
 
+def unknown_sources(added, compiled):
+    """The changed sources that the build doesn't compile, so nothing checks them. The tests are never in it"""
+    return sorted(path for path in added if path.endswith(('.c', '.cpp')) and path not in compiled
+                  and not path.startswith('tests/') and not path.endswith('_tests.cpp'))
+
+
 def tidy_findings(repo, build, added):
     """(findings, hints) of clang-tidy on the changed lines, as texts. build holds compile_commands.json"""
     tool, database = clang_tidy(), os.path.join(build, 'compile_commands.json')
@@ -272,5 +278,7 @@ def tidy_findings(repo, build, added):
             lines[path] = f.read().split('\n')
     found = [f for f in found if f[1] in added.get(f[0], ())
              and not is_field_size(f[0], lines[f[0]][f[1] - 1], f[2])]
-    return (['shape %s:%d: %s' % f for f in found],
+    unknown = ['shape %s:1: not in the root build, so its numbers, parameters and levels are not checked: run '
+               'harness.py build --only root' % path for path in unknown_sources(added, compiled)]
+    return (unknown + ['shape %s:%d: %s' % f for f in found],
             ['hint %s:%d: %s' % h for h in hints if h[1] in added.get(h[0], ())])
