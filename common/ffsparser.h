@@ -566,6 +566,9 @@ private:
     void addPspDecompression(const UModelIndex & index);
 
     USTATUS checkProtectedRanges(const UModelIndex & index);
+    void checkUnmappedProtectedRanges(const UModelIndex & index);
+    UINT64 protectedRangeAddressDiff(const PROTECTED_RANGE & range) const;
+    void placeProtectedRange(PROTECTED_RANGE & range) const;
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
     USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
 

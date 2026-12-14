@@ -696,11 +696,11 @@ static std::string phoenixFlashMap(const std::vector<std::pair<UINT32, UINT32>> 
     return map;
 }
 
-// FFh padding of 1000h, then a flash image of 10000h: a volume ending at 4 GB with the 16 body bytes of a data
-// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data, at 60h or the
-// offset given, of a SHA-256 or SHA-384 hash. The bytes given follow the flash image
-static UByteArray phoenixImage(const std::string & maps, const std::string & after = std::string(),
-                               const bool sha384Entry = false, const UINT32 dataOffset = 0x60)
+// The files of a volume that starts a flash image: a data file with 16 body bytes at 60h, a file holding the
+// flash maps, and a Phoenix hash file of one entry for the data, at 60h or the offset given, of a SHA-256 or
+// SHA-384 hash
+static std::vector<std::string> phoenixFiles(const std::string & maps, const bool sha384Entry = false,
+                                             const UINT32 dataOffset = 0x60)
 {
     const std::string data(16, 'x');
     UINT8 digest[SHA384_HASH_SIZE];
@@ -718,7 +718,15 @@ static UByteArray phoenixImage(const std::string & maps, const std::string & aft
     files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, maps));
     files.push_back(ffsFileWithGuid(std::string(PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX.constData(), 16),
                                     EFI_FV_FILETYPE_RAW, table));
-    return toBytes(std::string(0x1000, '\xFF') + topVolume(files) + after);
+    return files;
+}
+
+// FFh padding of 1000h, then a flash image of 10000h: a volume ending at 4 GB with the files above. The bytes
+// given follow the flash image
+static UByteArray phoenixImage(const std::string & maps, const std::string & after = std::string(),
+                               const bool sha384Entry = false, const UINT32 dataOffset = 0x60)
+{
+    return toBytes(std::string(0x1000, '\xFF') + topVolume(phoenixFiles(maps, sha384Entry, dataOffset)) + after);
 }
 
 // An Intel microcode update of the given data and total size with a right checksum
@@ -1973,6 +1981,59 @@ TEST_CASE("A BIOS image the PSP decompresses keeps its destination, and a fixed 
         const std::vector<PIN_RECORD> pins = pinsOf(model, file);
         REQUIRE(pins.size() == 1);
         CHECK(pins[0].reason == PinReasons::FfsFixedAttribute);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Phoenix hash file ranges are checked without a volume top file, or with one in compressed data only")
+{
+    const std::vector<std::pair<UINT32, UINT32>> areas(1, std::make_pair(0u, 0x10000u));
+    const std::string compressed =
+        zlibSection(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, topVolume(std::vector<std::string>())));
+    REQUIRE(!compressed.empty());
+    for (int withVtf = 0; withVtf < 2; withVtf++) {
+        CAPTURE(withVtf);
+        std::vector<std::string> files = phoenixFiles(phoenixFlashMap(areas));
+        if (withVtf)
+            files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_FREEFORM, compressed));
+        const UByteArray image = toBytes(std::string(0x1000, '\xFF') + ffsVolume(files, 0x10000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(hasMessage(parser, "the last VTF appears inside compressed item") == (withVtf != 0));
+        const std::vector<COVERAGE_RECORD> coverage =
+            coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+        REQUIRE(coverage.size() == 1);
+        CHECK(coverage[0].offset == 0x1060);
+        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE(
+    "Protected ranges given by address are checked without a volume top file only where an AMD bank maps them")
+{
+    // The volume with the hash file ends both images at 4 GB, but only the AMD one says so
+    const std::string volume = ffsVolume(amiV2HashedFiles(false), 0x10000);
+    for (int amd = 0; amd < 2; amd++) {
+        CAPTURE(amd);
+        std::string bytes(0x40000, '\xFF');
+        if (amd)
+            placeAmdDirectories(bytes, std::vector<std::string>());
+        bytes.replace(0x30000, volume.size(), volume);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(hasMessage(parser, "protected ranges given by address (2) can't be checked") == (amd == 0));
+        const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFile));
+        REQUIRE(coverage.size() == (amd ? 2 : 0));
+        if (amd) {
+            CHECK(coverage[0].offset == 0x30060);
+            CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+            CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
+        }
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

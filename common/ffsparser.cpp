@@ -205,6 +205,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         else if (x86SecCoreFound) {
             msg(usprintf("%s: not a single Volume Top File is found, the image may be corrupted", __FUNCTION__));
         }
+        if (!lastVtf.isValid())
+            checkUnmappedProtectedRanges(root);
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the
@@ -5352,6 +5354,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
             amdBios = isAmdContainer(parent);
         if (!amdBios)
             msg(usprintf("%s: the last VTF appears inside compressed item", __FUNCTION__), lastVtf);
+        checkUnmappedProtectedRanges(index);
         return U_SUCCESS;
     }
 
@@ -6317,7 +6320,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V2) {
             try {
-                protectedRanges[i].Offset -= (UINT32)addressDiff;
+                placeProtectedRange(protectedRanges[i]);
                 if (protectedRangeOutsideImage(protectedRanges[i], "AMI v2"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
@@ -6344,7 +6347,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
             try {
-                protectedRanges[i].Offset -= (UINT32)addressDiff;
+                placeProtectedRange(protectedRanges[i]);
                 bool partsOutside = protectedRangeOutsideImage(protectedRanges[i], "AMI v3");
                 std::vector<UINT32> parts(1, i);
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
@@ -6354,7 +6357,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (i + 1 < (UINT32)protectedRanges.size()
                     && protectedRanges[i + 1].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
                     && protectedRanges[i + 1].Source == protectedRanges[i].Source) {
-                    protectedRanges[i + 1].Offset -= (UINT32)addressDiff;
+                    placeProtectedRange(protectedRanges[i + 1]);
                     partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 1], "AMI v3");
                     protectedParts += openedImage.mid(protectedRanges[i + 1].Offset, protectedRanges[i + 1].Size);
                     markProtectedRange(index, protectedRanges[i + 1]);
@@ -6364,7 +6367,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     if (i + 2 < (UINT32)protectedRanges.size()
                         && protectedRanges[i + 2].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
                         && protectedRanges[i + 2].Source == protectedRanges[i].Source) {
-                        protectedRanges[i + 2].Offset -= (UINT32)addressDiff;
+                        placeProtectedRange(protectedRanges[i + 2]);
                         partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 2], "AMI v3");
                         protectedParts +=
                             openedImage.mid(protectedRanges[i + 2].Offset, protectedRanges[i + 2].Size);
@@ -6375,7 +6378,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         if (i + 3 < (UINT32)protectedRanges.size()
                             && protectedRanges[i + 3].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
                             && protectedRanges[i + 3].Source == protectedRanges[i].Source) {
-                            protectedRanges[i + 3].Offset -= (UINT32)addressDiff;
+                            placeProtectedRange(protectedRanges[i + 3]);
                             partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 3], "AMI v3");
                             protectedParts +=
                                 openedImage.mid(protectedRanges[i + 3].Offset, protectedRanges[i + 3].Size);
@@ -6457,7 +6460,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA) {
             try {
-                protectedRanges[i].Offset -= (UINT32)addressDiff;
+                placeProtectedRange(protectedRanges[i]);
                 if (protectedRangeOutsideImage(protectedRanges[i], "Microsoft PMDA"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
@@ -6515,7 +6518,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_INSYDE) {
             try {
-                protectedRanges[i].Offset -= (UINT32)addressDiff;
+                placeProtectedRange(protectedRanges[i]);
                 if (protectedRangeOutsideImage(protectedRanges[i], "Insyde"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
@@ -6543,6 +6546,44 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     }
 
     return U_SUCCESS;
+}
+
+// Where the addresses of a vendor's protected range count from: each bank of an AMD image has a mapping of its
+// own, and the hash file or flash map listing the range can lie in decompressed data
+UINT64 FfsParser::protectedRangeAddressDiff(const PROTECTED_RANGE & range) const
+{
+    UModelIndex source = range.Source;
+    while (source.isValid() && model->compressed(source))
+        source = model->parent(source);
+    return source.isValid() ? itemAddress(source) - model->base(source) : addressDiff;
+}
+
+// Turns the address of a vendor's protected range into its offset in the opened image
+void FfsParser::placeProtectedRange(PROTECTED_RANGE & range) const
+{
+    range.Offset -= (UINT32)protectedRangeAddressDiff(range);
+}
+
+// Without an uncompressed volume top file, only the banks of an AMD image are mapped, and ranges given by address
+// anywhere else can't be found. Those of Phoenix count from the start of their flash image, and the AMI v1 one is
+// the DXE volume, so they need no addresses
+void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
+{
+    std::vector<PROTECTED_RANGE> found;
+    for (size_t i = 0; i < protectedRanges.size(); i++) {
+        const UINT8 type = protectedRanges[i].Type;
+        if (type == PROTECTED_RANGE_VENDOR_HASH_PHOENIX
+            || type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1
+            || protectedRangeAddressDiff(protectedRanges[i]) < 0x100000000ULL)
+            found.push_back(protectedRanges[i]);
+    }
+    if (found.size() != protectedRanges.size())
+        msg(usprintf("%s: protected ranges given by address (%u) can't be checked, as no volume top file maps the "
+                     "image",
+                     __FUNCTION__, (UINT32)(protectedRanges.size() - found.size())),
+            index);
+    protectedRanges.swap(found);
+    checkProtectedRanges(index);
 }
 
 // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
