@@ -214,14 +214,15 @@ static void addEntry(ParserContext & context, const INSYDE_FLASH_DEVICE_MAP_HEAD
     info.text("Region type", guidToUString(guid, false));
     info.text("Region ID",
               hexBytes(std::string(reinterpret_cast<const char*>(entry.RegionId), sizeof(entry.RegionId))));
-    info.hex("Region address", (UINT32)(header.FdBaseAddress + entry.RegionOffset), 8);
+    const UINT32 address = (UINT32)(header.FdBaseAddress + entry.RegionOffset);
+    info.hex("Region address", address, 8);
     info.hex("Region size", (UINT32)entry.RegionSize, 8);
     info.names("Attributes", entry.Attributes, attributes, 8);
     info.text("SHA256", hexBytes(byteString(hash)));
     const UModelIndex index =
         context.model->addItem(offset, Types::InsydeFlashDeviceMapEntry, 0, regionName(guid), UString(),
                                info.lines(), data.mid(offset, sizeof(entry)), hash, UByteArray(), Fixed, parent);
-    if (isModifiable)
+    if (isModifiable || !isUsedRange(address, (UINT32)entry.RegionSize))
         return;
     if (!hasProtectedRanges) {
         context.securityInfo +=

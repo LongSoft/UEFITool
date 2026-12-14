@@ -157,6 +157,22 @@ TEST_CASE("The hash of an area is verified unless the entry says it can be modif
     CHECK(security.find("found at base") == security.rfind("found at base"));
 }
 
+TEST_CASE("An area without a size or an address has no hash to verify")
+{
+    std::string withoutSize = entryOf(BOOT_VOLUME, 0);
+    put(withoutSize, offsetof(INSYDE_FLASH_DEVICE_MAP_ENTRY, RegionSize), 0, 8);
+    const std::string map = mapOf(withoutSize + entryOf(BOOT_VOLUME, 0, UINT32_MAX));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(imageWith(map, true)) == U_SUCCESS);
+    const UModelIndex index = firstItem(model, Types::InsydeFlashDeviceMapStore);
+    REQUIRE(model.rowCount(index) == 2);
+    CHECK(integrityOf(model, model.index(0, 0, index)).empty());
+    CHECK(integrityOf(model, model.index(1, 0, index)).empty());
+    CHECK(messageCount(parser, "Insyde protected range") == 0);
+    CHECK(str(parser.getSecurityInfo()).find("Insyde Flash Device Map") == std::string::npos);
+}
+
 TEST_CASE("Unknown attributes of an entry are shown and have a message")
 {
     TreeModel model;

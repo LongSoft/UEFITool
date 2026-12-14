@@ -1,7 +1,7 @@
 # Insyde's flash device map
 
-A table with the areas of the flash that Insyde H2O firmware uses. Firmware verifies the hashes of some of them before it
-runs what is in them.
+A table with the areas of the flash that Insyde H2O firmware uses. Firmware verifies the hashes of some of them before
+it runs what is in them.
 
 - **Code:** `insyde_flash_device_map.h` has the structures, `insyde_flash_device_map.cpp` the parser,
   `insyde_flash_device_map_tests.cpp` the tests.
@@ -49,7 +49,8 @@ The GUID tells what an area holds. Those that are known are the name of the entr
 ## What is verified
 
 - The checksum of the header, with the result in the info.
-- The hash of every area whose entry isn't marked as modifiable. The areas are listed in the Security tab.
+- The hash of every area that has an address and a size and whose entry isn't marked as modifiable. The areas are listed
+  in the Security tab.
 
 ## Messages
 
