@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/acpi.h"
 #include "../../common/bytereader.h"
@@ -40,51 +41,6 @@
 #include "../../common/vendordata.h"
 #include "../../common/zlib/zlib.h"
 
-static void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
-{
-    for (size_t i = 0; i < size; i++)
-        bytes[offset + i] = (char)((value >> (8 * i)) & 0xFF);
-}
-
-static UByteArray toBytes(const std::string & bytes)
-{
-    return UByteArray(bytes.data(), (int)bytes.size());
-}
-
-static std::string ffsSection(const UINT8 type, const std::string & body)
-{
-    std::string section(4, '\0');
-    put(section, 0, 4 + body.size(), 3);
-    section[3] = (char)type;
-    return section + body;
-}
-
-// A file with the given 16 GUID bytes, a valid header checksum, no data checksum, and the state of a valid
-// file for erase polarity 1
-static std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body,
-                                   const UINT8 attributes = 0)
-{
-    std::string header(24, '\0');
-    header.replace(0, 16, guid.substr(0, 16));
-    header[18] = (char)type;
-    header[19] = (char)attributes;
-    put(header, 20, 24 + body.size(), 3);
-    UINT8 sum = 0;
-    for (size_t i = 0; i < header.size(); i++)
-        sum = (UINT8)(sum + (UINT8)header[i]);
-    header[16] = (char)(0x100 - sum);
-    header[17] = (char)0xAA;
-    header[23] = (char)0xF8;
-    return header + body;
-}
-
-// A file with a GUID of 16 copies of one byte
-static std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body,
-                           const UINT8 attributes = 0)
-{
-    return ffsFileWithGuid(std::string(16, (char)guidByte), type, body, attributes);
-}
-
 // A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
 static std::string lzmaSection(const std::string & compressed)
 {
@@ -104,148 +60,6 @@ static const char compressedFixedFile[] =
     "\x68\x1F\xDC\x2C\xFE\x20\x85\xDF\xD7\x08\xEC\x1B\x19\x4A\xE6\xC1\x0C\xE0\xAD\x9C\xF2\xC1\x9C\xCC"
     "\x45\x23\xA7\xCE\xA4\x58\x9D\x26\x37\x10\x01\x6A\x2F\x56\xC3\x24\xE9\xA0\x47\x8E\x44\xF1\x14\x2B"
     "\xBC\xAF\xD9\x27\x0D\xDE\xFF\xFB\x04\xE4\x00";
-
-// An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps, of the given size or
-// with some free space
-static std::string ffsVolume(const std::vector<std::string> & files, const size_t volumeSize = 0)
-{
-    std::string body;
-    for (size_t i = 0; i < files.size(); i++)
-        body += files[i] + std::string((8 - files[i].size() % 8) % 8, '\xFF');
-    const size_t size = volumeSize ? volumeSize : (0x48 + body.size() + 0x40 + 0xFF) & ~(size_t)0xFF;
-
-    std::string header(0x48, '\0');
-    const UINT8 ffs2Guid[16] = { 0x78, 0xE5, 0x8C, 0x8C, 0x3D, 0x8A, 0x1C, 0x4F,
-                                 0x99, 0x35, 0x89, 0x61, 0x85, 0xC3, 0x2D, 0xD3 };
-    for (size_t i = 0; i < 16; i++)
-        header[0x10 + i] = (char)ffs2Guid[i];
-    put(header, 0x20, size, 8);
-    header.replace(0x28, 4, "_FVH");
-    put(header, 0x2C, 0x0004FEFF, 4);
-    put(header, 0x30, 0x48, 2);
-    header[0x37] = 2;
-    put(header, 0x38, 1, 4);
-    put(header, 0x3C, size, 4);
-    UINT16 sum = 0;
-    for (size_t i = 0; i < header.size(); i += 2)
-        sum = (UINT16)(sum + (UINT8)header[i] + ((UINT8)header[i + 1] << 8));
-    put(header, 0x32, (UINT16)(0x10000 - sum), 2);
-    return header + body + std::string(size - 0x48 - body.size(), '\xFF');
-}
-
-static int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex())
-{
-    int count = index.isValid() && model.type(index) == type ? 1 : 0;
-    for (int i = 0; i < model.rowCount(index); i++)
-        count += countItems(model, type, model.index(i, 0, index));
-    return count;
-}
-
-static bool hasMessage(const FfsParser & parser, const std::string & text)
-{
-    const std::vector<Message> messages = parser.getMessages();
-    for (size_t i = 0; i < messages.size(); i++)
-        if (str(messages[i].text).find(text) != std::string::npos)
-            return true;
-    return false;
-}
-
-static size_t messageCount(const FfsParser & parser, const std::string & text)
-{
-    const std::vector<Message> messages = parser.getMessages();
-    size_t count = 0;
-    for (size_t i = 0; i < messages.size(); i++)
-        if (str(messages[i].text).find(text) != std::string::npos)
-            count++;
-    return count;
-}
-
-// The level of the first message with the text, or -1 when there is none
-static int messageLevel(const FfsParser & parser, const std::string & text)
-{
-    const std::vector<Message> messages = parser.getMessages();
-    for (size_t i = 0; i < messages.size(); i++)
-        if (str(messages[i].text).find(text) != std::string::npos)
-            return messages[i].level;
-    return -1;
-}
-
-// The first item of a type in tree order, or an invalid index
-static UModelIndex firstItem(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex())
-{
-    if (index.isValid() && model.type(index) == type)
-        return index;
-    for (int i = 0; i < model.rowCount(index); i++) {
-        const UModelIndex found = firstItem(model, type, model.index(i, 0, index));
-        if (found.isValid())
-            return found;
-    }
-    return UModelIndex();
-}
-
-static std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index)
-{
-    std::vector<PIN_RECORD> pins;
-    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Pin);
-    for (size_t i = 0; i < found.size(); i++) {
-        PIN_RECORD pinRecord = { };
-        if (ByteReader(found[i].data).read(0, pinRecord))
-            pins.push_back(pinRecord);
-    }
-    return pins;
-}
-
-static size_t countPins(const TreeModel & model, const UModelIndex & index = UModelIndex())
-{
-    size_t count = index.isValid() ? pinsOf(model, index).size() : 0;
-    for (int i = 0; i < model.rowCount(index); i++)
-        count += countPins(model, model.index(i, 0, index));
-    return count;
-}
-
-// The physical address of an offset in a volume of the given size that ends at 4 GB
-static UINT32 topAddress(const size_t size, const size_t offset)
-{
-    return (UINT32)(0x100000000ULL - size + offset);
-}
-
-// A FIT: the header entry, then an entry of the given size for each (address, type)
-static std::string fitTable(const std::vector<std::pair<UINT64, UINT8>> & entries, const UINT32 size = 1)
-{
-    std::string fit(16 * (entries.size() + 1), '\0');
-    fit.replace(0, 8, "_FIT_   ");
-    put(fit, 8, entries.size() + 1, 3);
-    put(fit, 12, 0x0100, 2);
-    for (size_t i = 0; i < entries.size(); i++) {
-        put(fit, 16 * (i + 1), entries[i].first, 8);
-        put(fit, 16 * (i + 1) + 8, size, 3);
-        put(fit, 16 * (i + 1) + 12, 0x0100, 2);
-        fit[16 * (i + 1) + 14] = (char)entries[i].second;
-    }
-    return fit;
-}
-
-// A volume of the given size meant to end at 4 GB: the files from 48h at 8-byte steps, a pad file filling the
-// rest, and a volume top file of E8h body bytes at the end, holding the FIT's address 40h before its end
-static std::string topVolume(const std::vector<std::string> & files, const UINT32 fitAddress = 0,
-                             const size_t size = 0x10000)
-{
-    std::string vtfBody(0xE8, '\0');
-    put(vtfBody, vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitAddress, 4);
-    const UINT8 vtfGuid[16] = { 0x2E, 0x06, 0xA0, 0x1B, 0x79, 0xC7, 0x82, 0x45,
-                                0x85, 0x66, 0x33, 0x6A, 0xE8, 0xF7, 0x8F, 0x09 };
-    const std::string vtf = ffsFileWithGuid(std::string(reinterpret_cast<const char*>(vtfGuid), 16),
-                                            EFI_FV_FILETYPE_SECURITY_CORE, vtfBody);
-    std::vector<std::string> all;
-    size_t used = 0x48;
-    for (size_t i = 0; i < files.size(); i++) {
-        all.push_back(files[i]);
-        used += (files[i].size() + 7) & ~(size_t)7;
-    }
-    all.push_back(ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(size - used - 0x18 - vtf.size(), '\xFF')));
-    all.push_back(vtf);
-    return ffsVolume(all, size);
-}
 
 // The security info of a volume whose FIT lists one startup ACM of header version 4.0, with a header of the given
 // size in dwords: 3A0h holds the XMSS key and signature, whose index is 95
@@ -342,18 +156,6 @@ TEST_CASE("FIT entries are looked up through the address mapping, the image's fi
     CHECK(fit[1].second == volume);
     CHECK(fit[2].second == model.index(0, 0, volume));
     CHECK_FALSE(hasMessage(parser, "not found in the image"));
-}
-
-static std::vector<REFERENCE_RECORD> referencesOf(const TreeModel & model, const UModelIndex & index)
-{
-    std::vector<REFERENCE_RECORD> references;
-    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Reference);
-    for (size_t i = 0; i < found.size(); i++) {
-        REFERENCE_RECORD referenceRecord = { };
-        if (ByteReader(found[i].data).read(0, referenceRecord))
-            references.push_back(referenceRecord);
-    }
-    return references;
 }
 
 TEST_CASE("The FIT pointer and the FIT entries are references to their items")
@@ -568,26 +370,6 @@ static std::vector<std::string> amiV2HashedFiles(const bool compressed)
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
     files.push_back(amiHashFile(entries, compressed));
     return files;
-}
-
-static std::vector<COVERAGE_RECORD> coverageOf(const TreeModel & model, const UModelIndex & index)
-{
-    std::vector<COVERAGE_RECORD> coverage;
-    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Coverage);
-    for (size_t i = 0; i < found.size(); i++) {
-        COVERAGE_RECORD coverageRecord = { };
-        if (ByteReader(found[i].data).read(0, coverageRecord))
-            coverage.push_back(coverageRecord);
-    }
-    return coverage;
-}
-
-static size_t countCoverage(const TreeModel & model, const UModelIndex & index)
-{
-    size_t count = model.records(index, RecordKinds::Coverage).size();
-    for (int i = 0; i < model.rowCount(index); i++)
-        count += countCoverage(model, model.index(i, 0, index));
-    return count;
 }
 
 TEST_CASE("An AMI v2 hash file records the bytes each of its hashes covers")
@@ -1259,15 +1041,8 @@ static UByteArray bootPolicyImage(const std::vector<std::string> & policies, con
     return toBytes(topVolume(files, topAddress(0x10000, offset + 0x18)));
 }
 
-// The public modulus of a published 2048-bit test key, and its PKCS#1 v1.5 signatures with SHA-256 of the signed
-// bytes of keyManifestV1, made with the exponents 17 and 65537. All are big-endian
-static const char* manifestKeyModulus =
-    "B9D12BAED86EB5608D750CBE5D60A22A0F3D07D04F6FD19A3AD1012F4B483860A4980637FDA4F5DCE0B14757F814819A"
-    "BCA4FEEDA0D90E7C322B783553F276AB80DD3C7CD246838E2B987D76A45A6EA12D960684D8E41E2EFB36D21280473404"
-    "1D28FD69A50A3DF37FB85EC360436CD4DDFC42A4A8FFF475159E23275B61E73FB8468204FCCDFEC9A4B11AF3A2FB4154"
-    "116E7BB2DA8B18C4D8F161597943A60AE44C18A0BEE68E7BFC7D8E25AF8D87DADC3BEF1E35CEFF991E5907795B933ABF"
-    "DD67FDC1971090265A200DAE29210CF3523FDD21AFBBC3FDFA37CF0C9D36EDD40E763A2933ED0203E21DE7E5CFA1414E"
-    "CB56962A733A29EABC056B2A0367FF6B";
+// PKCS#1 v1.5 signatures with SHA-256 of the signed bytes of keyManifestV1, made with the key of
+// manifestKeyModulus and the exponents 17 and 65537. Big-endian
 static const char* keyManifestSignature17 =
     "B4AC777D9A4C62658542D9297521C0793FC52CF20B25648AEC6CEF04FA641558DFA2E75AB69F34F83A2F17D46A52F075"
     "89BD81E0396F77FC3DA0DBEE7C5741F3CF4459665DD60932CBF6167F79C15B36BFD0F70517223B0E1247E0C5F23EDE14"
@@ -1282,16 +1057,6 @@ static const char* keyManifestSignature65537 =
     "EE32FD2C82CE40B81CD78DC1BECE47C93D281CCAE6E48558CE5FBA3DBF3FDC2C0586D7FCD3D596DED24622FBAC4FDA69"
     "0AA6B924C8AF5D086ED1555AF6C788B2F11E9DD50320E27DA140F53B6C0F0B1DD18DB8AB257E72E6AF5717BDD39ACB8C"
     "D5D36A305F45E864513A7C36EA13427E";
-
-static std::string bytesOfHex(const char* hex)
-{
-    std::string bytes;
-    for (size_t i = 0; hex[i] && hex[i + 1]; i += 2) {
-        const char pair[3] = { hex[i], hex[i + 1], '\0' };
-        bytes += (char)strtoul(pair, NULL, 16);
-    }
-    return bytes;
-}
 
 // A Boot Guard v1 Key Manifest whose key states the exponent 10001h, with the given signature
 static std::string keyManifestV1(const char* signatureHex)
@@ -2558,19 +2323,6 @@ static void placeAmdDirectories(std::string & image, const std::vector<std::stri
     put(image, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
     put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + 0x21000, 4);
     put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
-}
-
-static UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT8 subtype,
-                                  const UModelIndex & index = UModelIndex())
-{
-    if (index.isValid() && model.type(index) == type && model.subtype(index) == subtype)
-        return index;
-    for (int i = 0; i < model.rowCount(index); i++) {
-        const UModelIndex found = firstOfSubtype(model, type, subtype, model.index(i, 0, index));
-        if (found.isValid())
-            return found;
-    }
-    return UModelIndex();
 }
 
 static std::string embeddedFirmwareInfo(const TreeModel & model)
@@ -3951,57 +3703,6 @@ TEST_CASE("A PE32 image linked for its place after a top swap is pinned, one lin
         REQUIRE(model.subtype(pe32) == EFI_SECTION_PE32);
         CHECK(pinsOfReason(model, pe32, PinReasons::RunsInPlace).empty() != pinned[i]);
     }
-}
-
-// A v2 Intel descriptor of 4 KB with the given regions, as region number and first and last 4 KB block; the other
-// regions are unused
-static std::string intelDescriptor(const std::vector<std::vector<UINT16>> & regions)
-{
-    std::string descriptor(0x1000, '\xFF');
-    put(descriptor, 0x10, FLASH_DESCRIPTOR_SIGNATURE, 4);
-    // The component section at 30h, the region section at 40h and the master section at 80h
-    put(descriptor, 0x14, 0x00040003, 4);
-    put(descriptor, 0x18, 0x80 >> 4, 4);
-    put(descriptor, 0x1C, 0, 4);
-    put(descriptor, 0x30, 0x00020000, 4);
-    for (size_t k = 0; k < 16; k++) {
-        put(descriptor, 0x40 + 4 * k, 0x7FFF, 2);
-        put(descriptor, 0x42 + 4 * k, 0, 2);
-    }
-    for (size_t i = 0; i < regions.size(); i++) {
-        put(descriptor, 0x40 + 4 * regions[i][0], regions[i][1], 2);
-        put(descriptor, 0x42 + 4 * regions[i][0], regions[i][2], 2);
-    }
-    for (size_t k = 0; k < 4; k++)
-        put(descriptor, 0x80 + 4 * k, 0xFFFF, 4);
-    return descriptor;
-}
-
-static std::vector<UINT16> region(const UINT16 number, const UINT16 first, const UINT16 last)
-{
-    std::vector<UINT16> entry;
-    entry.push_back(number);
-    entry.push_back(first);
-    entry.push_back(last);
-    return entry;
-}
-
-// An Intel image of the descriptor in block 0, the ME region in block 1, the BIOS region in blocks 2 and 3 with
-// an empty volume, and a Reserved1 region in block 4 when asked for
-static std::string intelImage(const bool reserved)
-{
-    std::vector<std::vector<UINT16>> regions;
-    regions.push_back(region(0, 0, 0));
-    regions.push_back(region(2, 1, 1));
-    regions.push_back(region(1, 2, 3));
-    if (reserved)
-        regions.push_back(region(13, 4, 4));
-    std::string image = intelDescriptor(regions);
-    image += std::string(0x1000, '\x5A');
-    image += ffsVolume(std::vector<std::string>(), 0x2000);
-    if (reserved)
-        image += std::string(0x1000, '\x5A');
-    return image;
 }
 
 TEST_CASE("An ME region of no known layout is reported as one, though its IFWI offsets point past it")
@@ -6104,12 +5805,6 @@ static std::string mcpExtension(const UINT32 codeSize, const UINT32 manifestSize
     return extension;
 }
 
-static std::string padTo(std::string data, const size_t size, const char fill)
-{
-    data.resize(size, fill);
-    return data;
-}
-
 // An ME 6 update image: the update partition at 0, whose entries name FTPR at 1000h and NFTP at 2000h, and
 // with glue, an 800h-byte GLUT partition at 3000h
 static std::string me6UpdateImage(const bool glue = false)
@@ -6121,14 +5816,6 @@ static std::string me6UpdateImage(const bool glue = false)
                                             + udcEntry("NFTP", 0x2000 - 0x2D4, nftp)
                                             + (glue ? gltExtension(0x3000 - 0x318, 0x800) : gltExtension(0, 0)));
     return padTo(updp, 0x1000, '\0') + ftpr + nftp + (glue ? padTo("GLUT", 0x800, 'g') : std::string());
-}
-
-static std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex & index)
-{
-    std::vector<UModelIndex> children;
-    for (int i = 0; i < model.rowCount(index); i++)
-        children.push_back(model.index(i, 0, index));
-    return children;
 }
 
 TEST_CASE("An ME 6 update image holds the partitions its update partition names, with their hashes checked")
@@ -10643,18 +10330,7 @@ static std::string iteFirmwareWithJumpTable(const std::string & name, const size
     return firmware;
 }
 
-static UByteArray imageWithControllerFirmware(const std::string & area)
-{
-    return toBytes(area
-                   + std::string((0x1000 - area.size() % 0x1000) % 0x1000, '\xFF')
-                   + ffsVolume(std::vector<std::string>(), 0x1000));
-}
-
-// The public key of EDK2's test key for ECDSA P-256, and signatures of the parts of the block below made with it.
-// All numbers are big-endian
-static const char pfrTestKey[] =
-    "11A40665B6796E72B6D8098492861109DEEAD00C60F18AFF7CDECEEC07BAA5B8D517E562332D88B19AE6F309430EA9F7"
-    "3CE920BABDB13C03891E2AFF6E08FF2E";
+// Signatures of the parts of the block below, made with the key of ecdsaTestKey. Big-endian
 static const char pfrTestKeySignature[] =
     "4E4C528B60C1B3206A255491363733BBDAFD6054DF37128801589A8CF804C177FE019570B6B82A1EFEC39DAEA2909198"
     "69DF2125AA1949B9CA8C52AD8CE061D2";
@@ -10715,7 +10391,7 @@ static std::string signedPfrBlock(const std::string & image)
     put(key, 0x4, 0xC7B88C74, 4);
     put(key, 0x8, 0x23, 4);
     put(key, 0xC, 2, 4);
-    key += pfrNumbers(pfrTestKey) + std::string(20, '\0');
+    key += pfrNumbers(ecdsaTestKey) + std::string(20, '\0');
     std::string type(4, '\0');
     put(type, 0, 0xDE64437D, 4);
     block.replace(0x90, key.size(), key);
@@ -13608,11 +13284,10 @@ static std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> 
 
 TEST_CASE("The signature in front of Dell's tables covers the rest of them")
 {
-    // Made with the same test key as the ones of the PFR block
     const std::string signature = bytesOfHex(
         "8D4F576F5F4BBE836540EBD2B94C60F95BE8C231C026A4009BC832B120FF96CD8035D5CAF2F9CE39041B2938E4264D38"
         "6EFF67BBB768FD46F65ABC40ED709A6B");
-    const std::string key = bytesOfHex(pfrTestKey);
+    const std::string key = bytesOfHex(ecdsaTestKey);
     const UINT8* const testKey = reinterpret_cast<const UINT8*>(key.data());
     const std::string valid = signature + dellHashTable("").substr(DELL_SIGNATURE_SIZE);
     CHECK(isDellSignatureValid(toBytes(valid), testKey));

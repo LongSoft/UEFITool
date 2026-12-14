@@ -1,0 +1,331 @@
+/* image_helpers.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The pieces that test images are built from, and searches for what the parser makes of them.
+ */
+
+#include "image_helpers.h"
+
+#include <cstdlib>
+
+#include "../../common/bytereader.h"
+#include "../../common/descriptor.h"
+#include "../../common/ffs.h"
+#include "../../common/intel_fit.h"
+#include "../../common/types.h"
+
+void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
+{
+    for (size_t i = 0; i < size; i++)
+        bytes[offset + i] = (char)((value >> (8 * i)) & 0xFF);
+}
+
+UByteArray toBytes(const std::string & bytes)
+{
+    return UByteArray(bytes.data(), (int)bytes.size());
+}
+
+std::string ffsSection(const UINT8 type, const std::string & body)
+{
+    std::string section(4, '\0');
+    put(section, 0, 4 + body.size(), 3);
+    section[3] = (char)type;
+    return section + body;
+}
+
+std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body,
+                            const UINT8 attributes)
+{
+    std::string header(24, '\0');
+    header.replace(0, 16, guid.substr(0, 16));
+    header[18] = (char)type;
+    header[19] = (char)attributes;
+    put(header, 20, 24 + body.size(), 3);
+    UINT8 sum = 0;
+    for (size_t i = 0; i < header.size(); i++)
+        sum = (UINT8)(sum + (UINT8)header[i]);
+    header[16] = (char)(0x100 - sum);
+    header[17] = (char)0xAA;
+    header[23] = (char)0xF8;
+    return header + body;
+}
+
+std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body, const UINT8 attributes)
+{
+    return ffsFileWithGuid(std::string(16, (char)guidByte), type, body, attributes);
+}
+
+std::string ffsVolume(const std::vector<std::string> & files, const size_t volumeSize)
+{
+    std::string body;
+    for (size_t i = 0; i < files.size(); i++)
+        body += files[i] + std::string((8 - files[i].size() % 8) % 8, '\xFF');
+    const size_t size = volumeSize ? volumeSize : (0x48 + body.size() + 0x40 + 0xFF) & ~(size_t)0xFF;
+
+    std::string header(0x48, '\0');
+    const UINT8 ffs2Guid[16] = { 0x78, 0xE5, 0x8C, 0x8C, 0x3D, 0x8A, 0x1C, 0x4F,
+                                 0x99, 0x35, 0x89, 0x61, 0x85, 0xC3, 0x2D, 0xD3 };
+    for (size_t i = 0; i < 16; i++)
+        header[0x10 + i] = (char)ffs2Guid[i];
+    put(header, 0x20, size, 8);
+    header.replace(0x28, 4, "_FVH");
+    put(header, 0x2C, 0x0004FEFF, 4);
+    put(header, 0x30, 0x48, 2);
+    header[0x37] = 2;
+    put(header, 0x38, 1, 4);
+    put(header, 0x3C, size, 4);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < header.size(); i += 2)
+        sum = (UINT16)(sum + (UINT8)header[i] + ((UINT8)header[i + 1] << 8));
+    put(header, 0x32, (UINT16)(0x10000 - sum), 2);
+    return header + body + std::string(size - 0x48 - body.size(), '\xFF');
+}
+
+UINT32 topAddress(const size_t size, const size_t offset)
+{
+    return (UINT32)(0x100000000ULL - size + offset);
+}
+
+std::string fitTable(const std::vector<std::pair<UINT64, UINT8>> & entries, const UINT32 size)
+{
+    std::string fit(16 * (entries.size() + 1), '\0');
+    fit.replace(0, 8, "_FIT_   ");
+    put(fit, 8, entries.size() + 1, 3);
+    put(fit, 12, 0x0100, 2);
+    for (size_t i = 0; i < entries.size(); i++) {
+        put(fit, 16 * (i + 1), entries[i].first, 8);
+        put(fit, 16 * (i + 1) + 8, size, 3);
+        put(fit, 16 * (i + 1) + 12, 0x0100, 2);
+        fit[16 * (i + 1) + 14] = (char)entries[i].second;
+    }
+    return fit;
+}
+
+std::string topVolume(const std::vector<std::string> & files, const UINT32 fitAddress, const size_t size)
+{
+    std::string vtfBody(0xE8, '\0');
+    put(vtfBody, vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitAddress, 4);
+    const UINT8 vtfGuid[16] = { 0x2E, 0x06, 0xA0, 0x1B, 0x79, 0xC7, 0x82, 0x45,
+                                0x85, 0x66, 0x33, 0x6A, 0xE8, 0xF7, 0x8F, 0x09 };
+    const std::string vtf = ffsFileWithGuid(std::string(reinterpret_cast<const char*>(vtfGuid), 16),
+                                            EFI_FV_FILETYPE_SECURITY_CORE, vtfBody);
+    std::vector<std::string> all;
+    size_t used = 0x48;
+    for (size_t i = 0; i < files.size(); i++) {
+        all.push_back(files[i]);
+        used += (files[i].size() + 7) & ~(size_t)7;
+    }
+    all.push_back(ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(size - used - 0x18 - vtf.size(), '\xFF')));
+    all.push_back(vtf);
+    return ffsVolume(all, size);
+}
+
+std::vector<UINT16> region(const UINT16 number, const UINT16 first, const UINT16 last)
+{
+    std::vector<UINT16> entry;
+    entry.push_back(number);
+    entry.push_back(first);
+    entry.push_back(last);
+    return entry;
+}
+
+std::string intelDescriptor(const std::vector<std::vector<UINT16>> & regions)
+{
+    std::string descriptor(0x1000, '\xFF');
+    put(descriptor, 0x10, FLASH_DESCRIPTOR_SIGNATURE, 4);
+    // The component section at 30h, the region section at 40h and the master section at 80h
+    put(descriptor, 0x14, 0x00040003, 4);
+    put(descriptor, 0x18, 0x80 >> 4, 4);
+    put(descriptor, 0x1C, 0, 4);
+    put(descriptor, 0x30, 0x00020000, 4);
+    for (size_t k = 0; k < 16; k++) {
+        put(descriptor, 0x40 + 4 * k, 0x7FFF, 2);
+        put(descriptor, 0x42 + 4 * k, 0, 2);
+    }
+    for (size_t i = 0; i < regions.size(); i++) {
+        put(descriptor, 0x40 + 4 * regions[i][0], regions[i][1], 2);
+        put(descriptor, 0x42 + 4 * regions[i][0], regions[i][2], 2);
+    }
+    for (size_t k = 0; k < 4; k++)
+        put(descriptor, 0x80 + 4 * k, 0xFFFF, 4);
+    return descriptor;
+}
+
+std::string intelImage(const bool reserved)
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 3));
+    if (reserved)
+        regions.push_back(region(13, 4, 4));
+    std::string image = intelDescriptor(regions);
+    image += std::string(0x1000, '\x5A');
+    image += ffsVolume(std::vector<std::string>(), 0x2000);
+    if (reserved)
+        image += std::string(0x1000, '\x5A');
+    return image;
+}
+
+UByteArray imageWithControllerFirmware(const std::string & area)
+{
+    return toBytes(area
+                   + std::string((0x1000 - area.size() % 0x1000) % 0x1000, '\xFF')
+                   + ffsVolume(std::vector<std::string>(), 0x1000));
+}
+
+std::string padTo(std::string data, const size_t size, const char fill)
+{
+    data.resize(size, fill);
+    return data;
+}
+
+std::string bytesOfHex(const char* hex)
+{
+    std::string bytes;
+    for (size_t i = 0; hex[i] && hex[i + 1]; i += 2) {
+        const char pair[3] = { hex[i], hex[i + 1], '\0' };
+        bytes += (char)strtoul(pair, NULL, 16);
+    }
+    return bytes;
+}
+
+const char* manifestKeyModulus =
+    "B9D12BAED86EB5608D750CBE5D60A22A0F3D07D04F6FD19A3AD1012F4B483860A4980637FDA4F5DCE0B14757F814819A"
+    "BCA4FEEDA0D90E7C322B783553F276AB80DD3C7CD246838E2B987D76A45A6EA12D960684D8E41E2EFB36D21280473404"
+    "1D28FD69A50A3DF37FB85EC360436CD4DDFC42A4A8FFF475159E23275B61E73FB8468204FCCDFEC9A4B11AF3A2FB4154"
+    "116E7BB2DA8B18C4D8F161597943A60AE44C18A0BEE68E7BFC7D8E25AF8D87DADC3BEF1E35CEFF991E5907795B933ABF"
+    "DD67FDC1971090265A200DAE29210CF3523FDD21AFBBC3FDFA37CF0C9D36EDD40E763A2933ED0203E21DE7E5CFA1414E"
+    "CB56962A733A29EABC056B2A0367FF6B";
+
+const char* ecdsaTestKey = "11A40665B6796E72B6D8098492861109DEEAD00C60F18AFF7CDECEEC07BAA5B8"
+                           "D517E562332D88B19AE6F309430EA9F73CE920BABDB13C03891E2AFF6E08FF2E";
+
+int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)
+{
+    int count = index.isValid() && model.type(index) == type ? 1 : 0;
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += countItems(model, type, model.index(i, 0, index));
+    return count;
+}
+
+UModelIndex firstItem(const TreeModel & model, const UINT8 type, const UModelIndex & index)
+{
+    if (index.isValid() && model.type(index) == type)
+        return index;
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex found = firstItem(model, type, model.index(i, 0, index));
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
+UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT8 subtype,
+                           const UModelIndex & index)
+{
+    if (index.isValid() && model.type(index) == type && model.subtype(index) == subtype)
+        return index;
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex found = firstOfSubtype(model, type, subtype, model.index(i, 0, index));
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
+std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<UModelIndex> children;
+    for (int i = 0; i < model.rowCount(index); i++)
+        children.push_back(model.index(i, 0, index));
+    return children;
+}
+
+bool hasMessage(const FfsParser & parser, const std::string & text)
+{
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        if (str(messages[i].text).find(text) != std::string::npos)
+            return true;
+    return false;
+}
+
+size_t messageCount(const FfsParser & parser, const std::string & text)
+{
+    const std::vector<Message> messages = parser.getMessages();
+    size_t count = 0;
+    for (size_t i = 0; i < messages.size(); i++)
+        if (str(messages[i].text).find(text) != std::string::npos)
+            count++;
+    return count;
+}
+
+int messageLevel(const FfsParser & parser, const std::string & text)
+{
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        if (str(messages[i].text).find(text) != std::string::npos)
+            return messages[i].level;
+    return -1;
+}
+
+std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<PIN_RECORD> pins;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Pin);
+    for (size_t i = 0; i < found.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        if (ByteReader(found[i].data).read(0, pinRecord))
+            pins.push_back(pinRecord);
+    }
+    return pins;
+}
+
+size_t countPins(const TreeModel & model, const UModelIndex & index)
+{
+    size_t count = index.isValid() ? pinsOf(model, index).size() : 0;
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += countPins(model, model.index(i, 0, index));
+    return count;
+}
+
+std::vector<REFERENCE_RECORD> referencesOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<REFERENCE_RECORD> references;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Reference);
+    for (size_t i = 0; i < found.size(); i++) {
+        REFERENCE_RECORD referenceRecord = { };
+        if (ByteReader(found[i].data).read(0, referenceRecord))
+            references.push_back(referenceRecord);
+    }
+    return references;
+}
+
+std::vector<COVERAGE_RECORD> coverageOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<COVERAGE_RECORD> coverage;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Coverage);
+    for (size_t i = 0; i < found.size(); i++) {
+        COVERAGE_RECORD coverageRecord = { };
+        if (ByteReader(found[i].data).read(0, coverageRecord))
+            coverage.push_back(coverageRecord);
+    }
+    return coverage;
+}
+
+size_t countCoverage(const TreeModel & model, const UModelIndex & index)
+{
+    size_t count = model.records(index, RecordKinds::Coverage).size();
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += countCoverage(model, model.index(i, 0, index));
+    return count;
+}
