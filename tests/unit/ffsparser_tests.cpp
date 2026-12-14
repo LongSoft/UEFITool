@@ -3517,6 +3517,116 @@ TEST_CASE("A file holding one CSE partition is an ME partition named as its CPD"
     CHECK(rootSubtype(cpdFile(2, 0x1000)) == Subtypes::UefiImage);
 }
 
+// A code partition of the size given, as a CPD with the header version given and a manifest only, whose extension
+// of the type given holds partitionLength, after an extension of another type
+static std::string codePartition(const char* name, const UINT8 headerVersion, const UINT32 extensionType,
+                                 const UINT32 partitionLength, const size_t size)
+{
+    const size_t tableHeader = headerVersion == 2 ? 0x14 : 0x10;
+    const size_t manifest = 0x40;
+    const size_t extensions = manifest + sizeof(CPD_MANIFEST_HEADER);
+    const size_t manifestSize = sizeof(CPD_MANIFEST_HEADER) + 0x10 + sizeof(CPD_EXT_PARTITION_INFO);
+    std::string partition(size, 'c');
+    partition.replace(0, manifest + manifestSize, std::string(manifest + manifestSize, '\0'));
+    partition.replace(0, 4, "$CPD");
+    put(partition, 0x04, 1, 4);
+    put(partition, 0x08, headerVersion, 1);
+    put(partition, 0x09, 1, 1);
+    put(partition, 0x0A, tableHeader, 1);
+    partition.replace(0x0C, 4, name);
+    partition.replace(tableHeader, 8, std::string(name) + ".man");
+    put(partition, tableHeader + 12, manifest, 4);
+    put(partition, tableHeader + 16, manifestSize, 4);
+    put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderType), ME_MANIFEST_HEADER_TYPE, 4);
+    put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderLength), sizeof(CPD_MANIFEST_HEADER) / 4, 4);
+    put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, Vendor), ME_MANIFEST_VENDOR_INTEL, 4);
+    put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, Size), manifestSize / 4, 4);
+    put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderId), ME_MANIFEST_HEADER_ID, 4);
+    put(partition, extensions, CPD_EXT_TYPE_FEATURE_PERMISSIONS, 4);
+    put(partition, extensions + 4, 0x10, 4);
+    put(partition, extensions + 8, 1, 4);
+    put(partition, extensions + 0x10, extensionType, 4);
+    put(partition, extensions + 0x14, sizeof(CPD_EXT_PARTITION_INFO), 4);
+    partition.replace(extensions + 0x18, 4, name);
+    put(partition, extensions + 0x1C, partitionLength, 4);
+    return partition;
+}
+
+// An ME update file whose only listed partition ends at 1F40h, with the bytes given behind it
+static std::string meUpdateFileWith(const std::string & unlisted)
+{
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    put(file, 0x3C, 0xF40, 4);
+    return file.substr(0, 0x1F40) + unlisted;
+}
+
+// The name, offset and size of each item in an ME region file's root
+static std::vector<std::string> regionItems(const std::string & file, TreeModel & model)
+{
+    FfsParser parser(&model);
+    CHECK(parser.parse(toBytes(file)) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.type(root) == Types::Region);
+    std::vector<std::string> items;
+    for (int row = 0; row < model.rowCount(root); row++) {
+        const UModelIndex item = model.index(row, 0, root);
+        items.push_back(str(model.name(item) + usprintf(" %Xh %Xh", model.offset(item), model.fullSize(item))));
+    }
+    return items;
+}
+
+TEST_CASE("Code partitions behind the last one of an ME partition table are found by their manifests")
+{
+    // Each is as long as its manifest says, in either of two extensions, and the next one starts at the next
+    // 1000h boundary counted from the first
+    const std::string file = meUpdateFileWith(
+        padTo(codePartition("LOCL", 1, CPD_EXT_TYPE_PARTITION_INFO, 0x1234, 0x1234), 0x2000, '\xFF')
+        + codePartition("WCOD", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x1000, 0x1000)
+        + std::string(0x100, '\xFF'));
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 7);
+    CHECK(items[2] == "FTPR 1000h F40h");
+    CHECK(items[3] == "LOCL 1F40h 1234h");
+    CHECK(items[4] == "Padding 3174h DCCh");
+    CHECK(items[5] == "WCOD 3F40h 1000h");
+    CHECK(items[6] == "Padding 4F40h 100h");
+
+    // They are code partitions like the listed ones, and their info says that no entry leads to them
+    const UModelIndex root = model.index(0, 0);
+    const UModelIndex locl = model.index(3, 0, root);
+    CHECK(model.type(locl) == Types::FptPartition);
+    CHECK(model.subtype(locl) == Subtypes::CodeFptPartition);
+    CHECK(str(model.info(locl)).find("FPT entry: absent") != std::string::npos);
+    CHECK(str(model.info(model.index(2, 0, root))).find("FPT entry: absent") == std::string::npos);
+    REQUIRE(model.rowCount(locl) > 0);
+    CHECK(model.type(model.index(0, 0, locl)) == Types::CpdStore);
+    CHECK(countItems(model, Types::CpdPartition) == 2);
+}
+
+TEST_CASE("Bytes behind the last partition of an ME partition table without a size that fits stay padding")
+{
+    // A partition running past the end of the file, one whose manifest gives no size, and one shorter than its
+    // own manifest. What was found before such a partition stays
+    const std::string tooLong = codePartition("LOCL", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x1001, 0x1000);
+    const std::string unsized = codePartition("LOCL", 2, CPD_EXT_TYPE_USER_INFO, 0x1000, 0x1000);
+    const std::string tooShort = codePartition("LOCL", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x80, 0x1000);
+    const std::string found = codePartition("WCOD", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x1000, 0x1000);
+    const std::string unfit[] = { tooLong, unsized, tooShort };
+    for (size_t i = 0; i < 3; i++) {
+        TreeModel model;
+        const std::vector<std::string> items = regionItems(meUpdateFileWith(unfit[i]), model);
+        REQUIRE(items.size() == 4);
+        CHECK(items[3] == "Padding 1F40h 1000h");
+        TreeModel secondModel;
+        const std::vector<std::string> second = regionItems(meUpdateFileWith(found + unfit[i]), secondModel);
+        REQUIRE(second.size() == 5);
+        CHECK(second[3] == "WCOD 1F40h 1000h");
+        CHECK(second[4] == "Padding 2F40h 1000h");
+    }
+}
+
 // A boot partition of the named 4000h-byte code partitions from 1000h on, each a volume ending in a volume top
 // file, as a version 2 CPD
 static std::string bootPartition(const std::vector<std::string> & names)

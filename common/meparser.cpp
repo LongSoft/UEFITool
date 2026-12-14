@@ -29,6 +29,7 @@ struct FPT_PARTITION_INFO {
     UINT8 type;
     UModelIndex index;
     size_t container; // For a partition nested in another one, the index of that one in the partition map
+    bool unlisted;    // Found behind the last partition of the table, which has no entry for it
     // A partition goes before the ones it holds, which start where it does or later and are smaller
     friend bool operator<(const FPT_PARTITION_INFO & lhs, const FPT_PARTITION_INFO & rhs)
     {
@@ -45,6 +46,53 @@ static bool fptPartitionHasCpd(const UByteArray & region, const FPT_HEADER_ENTRY
         && entry.Size >= sizeof(UINT32)
         && ByteReader(region).read(entry.Offset, signature)
         && signature == CPD_SIGNATURE;
+}
+
+// The size of the code partition at the offset given, which the partition info in its manifest holds, in one
+// extension or a newer one. It is 0 without a manifest that gives one, or when the partition doesn't fit
+static UINT32 cpdPartitionSize(const UByteArray & region, const UINT64 offset)
+{
+    const ByteReader reader(region);
+    CPD_REV1_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Signature != CPD_SIGNATURE
+        || (header.HeaderVersion != 1 && header.HeaderVersion != 2))
+        return 0;
+
+    // The manifest is the first module
+    const UINT64 tableHeaderSize = header.HeaderVersion == 2 ? sizeof(CPD_REV2_HEADER) : sizeof(CPD_REV1_HEADER);
+    const UINT64 tableSize = tableHeaderSize + (UINT64)header.NumEntries * sizeof(CPD_ENTRY);
+    CPD_ENTRY entry;
+    if (header.NumEntries == 0
+        || !reader.read(offset + tableHeaderSize, entry)
+        || !uFromLatin1(reinterpret_cast<const char*>(entry.EntryName), sizeof(entry.EntryName)).endsWith(".man"))
+        return 0;
+    const UINT64 manifest = offset + entry.Offset.Offset;
+    const UINT64 manifestEnd = manifest + entry.Length;
+    CPD_MANIFEST_HEADER manifestHeader;
+    if (!reader.read(manifest, manifestHeader) || manifestHeader.HeaderId != ME_MANIFEST_HEADER_ID)
+        return 0;
+
+    UINT32 size = 0;
+    UINT64 position = manifest + (UINT64)manifestHeader.HeaderLength * sizeof(UINT32);
+    CPD_EXTENTION_HEADER extension;
+    while (size == 0 && position + sizeof(extension) <= manifestEnd && reader.read(position, extension)) {
+        CPD_EXT_PARTITION_INFO partitionInfo;
+        CPD_EXT_IFWI_PARTITION_MANIFEST partitionManifest;
+        if (extension.Type == CPD_EXT_TYPE_PARTITION_INFO && reader.read(position, partitionInfo))
+            size = partitionInfo.PartitionLength;
+        else if (extension.Type == CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST
+                 && reader.read(position, partitionManifest))
+            size = partitionManifest.CompletePartitionLength;
+        if (extension.Length < sizeof(extension))
+            break;
+        position += extension.Length;
+    }
+
+    // A partition holds its whole table and manifest
+    if (size < tableSize || offset + size < manifestEnd || offset + size > (UINT64)region.size())
+        return 0;
+    return size;
 }
 
 struct IFWI_PARTITION_INFO {
@@ -153,14 +201,14 @@ USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
 // Adds an FPT partition, with the CPD of a code partition parsed over its first cpdSize bytes
 UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry,
                                       const UINT32 cpdSize, const UINT32 offset, const UModelIndex & parent,
-                                      UString & meVersion)
+                                      UString & meVersion, const bool unlisted)
 {
     UByteArray partition = region.mid(entry.Offset, entry.Size);
     UString name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4);
     const UINT8 subtype = (UINT8)(Subtypes::CodeFptPartition + entry.Type);
-    UModelIndex index = model->addItem(offset, Types::FptPartition, subtype, name, UString(),
-                                       usprintf("Partition type: %02Xh", entry.Type), UByteArray(), partition,
-                                       UByteArray(), Fixed, parent);
+    const UString info = unlisted ? UString("FPT entry: absent") : usprintf("Partition type: %02Xh", entry.Type);
+    UModelIndex index = model->addItem(offset, Types::FptPartition, subtype, name, UString(), info, UByteArray(),
+                                       partition, UByteArray(), Fixed, parent);
 
     // Populate ME version from FTPR partition
     if (name == UString("FTPR")) {
@@ -396,6 +444,30 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
+    // Update images hold more code partitions behind the last one of the table, each as long as its manifest says.
+    // Each starts at a 1000h boundary counted from the first of them, with a padding before it when needed
+    const UINT64 firstUnlisted = (UINT64)partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
+    UINT64 unlistedOffset = firstUnlisted;
+    for (UINT32 size = cpdPartitionSize(region, unlistedOffset); size != 0;
+         size = cpdPartitionSize(region, unlistedOffset)) {
+        const UINT32 previousEnd = partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
+        if (unlistedOffset > previousEnd) {
+            padding.ptEntry.Offset = previousEnd;
+            padding.ptEntry.Size = (UINT32)unlistedOffset - previousEnd;
+            padding.type = Types::Padding;
+            partitions.push_back(padding);
+        }
+        CPD_REV1_HEADER cpdHeader;
+        (void)reader.read(unlistedOffset, cpdHeader);
+        FPT_PARTITION_INFO partition = { };
+        memcpy(partition.ptEntry.Name, cpdHeader.ShortName, sizeof(cpdHeader.ShortName));
+        partition.ptEntry.Offset = (UINT32)unlistedOffset;
+        partition.ptEntry.Size = size;
+        partition.type = Types::FptPartition;
+        partition.unlisted = true;
+        partitions.push_back(partition);
+        unlistedOffset = firstUnlisted + ((unlistedOffset + size - firstUnlisted + 0xFFF) & ~0xFFFULL);
+    }
     // Check for padding after the last partition
     if ((UINT32)partitions.back().ptEntry.Offset + (UINT32)partitions.back().ptEntry.Size
         < (UINT32)region.size()) {
@@ -418,7 +490,8 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             const UINT32 ownSize =
                 firstNested < nextNested ? nested[firstNested].ptEntry.Offset - start : partitions[i].ptEntry.Size;
             UModelIndex partitionIndex =
-                addFptPartition(region, partitions[i].ptEntry, ownSize, localOffset + start, parent, meVersion);
+                addFptPartition(region, partitions[i].ptEntry, ownSize, localOffset + start, parent, meVersion,
+                                partitions[i].unlisted);
             if (firstNested == nextNested) {
                 continue;
             }
