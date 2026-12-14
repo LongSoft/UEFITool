@@ -7422,3 +7422,30 @@ TEST_CASE("Data nobody knows in front of a vendor's block at the end of a volume
     CHECK(unknownVolumeData(parser));
     CHECK(countItems(model, Types::HpVersionBlock) == 1);
 }
+
+TEST_CASE("The ROM information of Apple firmware is shown unless there is only a line break")
+{
+    const std::string guid(EFI_APPLE_ROM_INFO_FILE_GUID.constData(), sizeof(EFI_GUID));
+    const struct {
+        std::string text;
+        bool isShown;
+    } cases[] = { { std::string("Apple ROM Version\n  Model:        MP61\n\0", 39), true },
+                  { std::string("\n\0", 2), false },
+                  { std::string("\0\0", 2), false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string section = ffsSection(EFI_SECTION_RAW, cases[i].text);
+        const std::string file = ffsFileWithGuid(guid, EFI_FV_FILETYPE_FREEFORM, section);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume(std::vector<std::string>(1, file)))) == U_SUCCESS);
+        const UINT8 types[] = { Types::File, Types::Section };
+        for (size_t k = 0; k < sizeof(types); k++) {
+            const std::string info = str(model.info(firstItem(model, types[k])));
+            const bool hasLabel = info.find("\nApple ROM information:\n") != std::string::npos;
+            const bool hasModel = info.find("\n  Model:        MP61\n") != std::string::npos;
+            CHECK(hasLabel == cases[i].isShown);
+            CHECK(hasModel == cases[i].isShown);
+        }
+    }
+}

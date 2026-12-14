@@ -5560,12 +5560,17 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         }
     }
 
-    // Apple stores firmware info in AppleRomInformation.
+    // Apple describes the firmware in a text of this file: its model, version and build date. In some firmware the
+    // text is only a line break, which says nothing
     if (parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
-        const UByteArray body = model->body (index);
-        const UString text = UString ("\nApple ROM information:\n") + uFromLatin1 (body.constData(), (size_t)body.size());
-        model->addInfo (index, text);
-        model->addInfo (parentFile, text);
+        const UByteArray body = model->body(index);
+        const UString romInformation = uFromLatin1(body.constData(), (size_t)body.size());
+        if (romInformation.isEmpty() || romInformation == UString("\n"))
+            return U_SUCCESS;
+
+        const UString text = UString("Apple ROM information:\n") + romInformation;
+        model->addInfoLine(index, text);
+        model->addInfoLine(parentFile, text);
         return U_SUCCESS;
     }
 
