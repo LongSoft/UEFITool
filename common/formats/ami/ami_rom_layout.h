@@ -38,17 +38,27 @@ typedef struct AMI_ROM_LAYOUT_HEADER_ {
 #define AMI_ROM_AREA_VOLUME 0
 #define AMI_ROM_AREA_DATA   1
 
-typedef struct AMI_ROM_LAYOUT_ENTRY_ {
-    EFI_GUID Guid;  // Zeros for an area without a name
+typedef struct AMI_ROM_AREA_ {
     UINT64 Address; // Where the area is used, which can be in RAM
     UINT32 Offset;  // From the start of the image, which can lie anywhere in a flash dump or an update file
     UINT32 Size;
     UINT32 Type; // One of AMI_ROM_AREA_*
     UINT32 Attributes;
+} AMI_ROM_AREA;
+
+typedef struct AMI_ROM_LAYOUT_ENTRY_ {
+    EFI_GUID Guid; // Zeros for an area without a name
+    AMI_ROM_AREA Area;
 } AMI_ROM_LAYOUT_ENTRY;
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// The section with the older layout: areas without a header or GUIDs, and one of zeros at the end
+extern const UByteArray AMI_ROM_LAYOUT_SECTION_GUID; // 88A15A4F-977D-4682-B17C-DA1F316C1F32
+
+// Parses the body of that section. Adds nothing to the tree and fails if it is no whole layout
+USTATUS parseAmiOlderRomLayout(ParserContext & context, const UModelIndex & index);
 
 // The size of the table at the offset, or 0 if there is none
 UINT32 amiRomLayoutSize(RawAreaSearch & search, const UINT32 offset);

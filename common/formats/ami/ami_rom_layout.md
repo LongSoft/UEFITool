@@ -10,20 +10,25 @@ and the addresses they are used at (tag `ROML`).
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
 | `AmiRomLayout` |  | AMI ROM layout |
-| `AmiRomLayoutEntry` |  | AMI ROM layout entry |
+| `AmiRomLayoutEntry` | `VolumeAmiRomArea` | AMI ROM layout entry, Volume |
+| `AmiRomLayoutEntry` | `DataAmiRomArea` | AMI ROM layout entry, Data |
+| `AmiRomLayoutEntry` | `UnknownAmiRomArea` | AMI ROM layout entry, Unknown |
 
 ## Where it is
 
 In a section of the subtype GUID kind in a freeform file. An image can hold several, one for each module that brings
 its own copy.
 
+Older images have a simpler layout, in the section 88A15A4F-977D-4682-B17C-DA1F316C1F32 of the file
+0DCA793A-EA96-42D8-BD7B-DC7F684E38C1.
+
 ## Example
 
 ```
-Name                                       Type
+Name                                       Type                   Subtype
 AMI ROM layout                             AMI ROM layout
-    B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1   AMI ROM layout entry
-    Unnamed area                           AMI ROM layout entry
+    B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1   AMI ROM layout entry   Volume
+    Unnamed area                           AMI ROM layout entry   Data
 ```
 
 The info of an area:
@@ -44,10 +49,16 @@ Attributes: 0000020Ah
 | 0 | `AMI_ROM_LAYOUT_HEADER` (10h bytes) | signature, version, size and number of the entries |
 | 10h | `AMI_ROM_LAYOUT_ENTRY` (28h bytes), for each area | GUID, address, offset, size, type, attributes |
 
+The older layout has no header. It is a list of `AMI_ROM_AREA` (18h bytes), which are the entries above without their
+GUID, and ends with one of zeros. That one is the tail of the table's item.
+
 ## How it is found
 
 By `AMI_ROM_LAYOUT_SIGNATURE` at any offset of a raw area. The version and the size of the entries have to be the
 known ones, and all entries have to fit.
+
+The older layout has no signature, so it is found by the GUID of its section. The types of all areas have to be known
+ones, and the entry of zeros has to be there.
 
 ## What is verified
 

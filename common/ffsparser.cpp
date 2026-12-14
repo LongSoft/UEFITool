@@ -30,6 +30,7 @@
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/ami/ami_hash_file.h"
+#include "formats/ami/ami_rom_layout.h"
 #include "formats/dell/dell_hash_table.h"
 #include "formats/dell/dell_sist_block.h"
 #include "formats/hp/hp_boot_block.h"
@@ -4216,7 +4217,7 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
         case EFI_SECTION_GUID_DEFINED: return parseGuidedSectionBody(index);
         case EFI_SECTION_DISPOSABLE:   return parseSections(model->body(index), index);
         // Leaf
-        case EFI_SECTION_FREEFORM_SUBTYPE_GUID: return parseRawArea(index);
+        case EFI_SECTION_FREEFORM_SUBTYPE_GUID: return parseFreeformGuidedSectionBody(index);
         case EFI_SECTION_VERSION:               return parseVersionSectionBody(index);
         case EFI_SECTION_DXE_DEPEX:
         case EFI_SECTION_PEI_DEPEX:
@@ -4234,6 +4235,15 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
         case INSYDE_SECTION_POSTCODE:
         default:                          return U_SUCCESS;
     }
+}
+
+USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
+{
+    // The GUID is the last field of the header, whose size depends on the size of the section
+    const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
+    if (subtypeGuid == AMI_ROM_LAYOUT_SECTION_GUID && parseAmiOlderRomLayout(*this, index) == U_SUCCESS)
+        return U_SUCCESS;
+    return parseRawArea(index);
 }
 
 // The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.

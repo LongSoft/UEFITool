@@ -508,6 +508,13 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::FspOInfoHeader:       return UString("FSP-O");
             }
             break;
+        case Types::AmiRomLayoutEntry:
+            switch (subtype) {
+                case Subtypes::UnknownAmiRomArea: return UString("Unknown");
+                case Subtypes::VolumeAmiRomArea:  return UString("Volume");
+                case Subtypes::DataAmiRomArea:    return UString("Data");
+            }
+            break;
         case Types::PcdToken:
             switch (subtype) {
                 case Subtypes::UnknownPcdToken:  return UString("Unknown");

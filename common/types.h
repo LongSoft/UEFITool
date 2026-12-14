@@ -505,6 +505,12 @@ enum FspInfoHeaderSubtypes {
     FspSInfoHeader,
     FspOInfoHeader,
 };
+
+enum AmiRomLayoutEntrySubtypes {
+    UnknownAmiRomArea = 65,
+    VolumeAmiRomArea,
+    DataAmiRomArea,
+};
 }
 
 // *ToUString conversion routines

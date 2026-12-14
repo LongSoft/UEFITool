@@ -65,6 +65,96 @@ TEST_CASE("AMI's ROM layout is a table with an item for every area of the image"
         const UModelIndex second = model.index(1, 0, index);
         CHECK(model.name(second) == UString("Unnamed area"));
         CHECK(str(model.info(second)).find("Type: 1h (data)\n") != std::string::npos);
+        CHECK(model.subtype(first) == Subtypes::VolumeAmiRomArea);
+        CHECK(model.subtype(second) == Subtypes::DataAmiRomArea);
+    }
+}
+
+static std::string olderArea(const UINT32 address, const UINT32 offset, const UINT32 size, const UINT32 type)
+{
+    std::string bytes(sizeof(AMI_ROM_AREA), '\0');
+    put(bytes, offsetof(AMI_ROM_AREA, Address), address, 8);
+    put(bytes, offsetof(AMI_ROM_AREA, Offset), offset, 4);
+    put(bytes, offsetof(AMI_ROM_AREA, Size), size, 4);
+    put(bytes, offsetof(AMI_ROM_AREA, Type), type, 4);
+    put(bytes, offsetof(AMI_ROM_AREA, Attributes), 0x660A, 4);
+    return bytes;
+}
+
+static std::string olderLayout()
+{
+    return olderArea(0xFFF00000, 0xF00000, 0x100000, AMI_ROM_AREA_VOLUME)
+        + olderArea(0xFFE00000, 0xE00000, 0x20000, AMI_ROM_AREA_DATA)
+        + std::string(sizeof(AMI_ROM_AREA), '\0');
+}
+
+// A volume with a section of the GUID that holds the data
+static UByteArray sectionImage(const UByteArray & guid, const std::string & data)
+{
+    const std::string subtype(guid.constData(), sizeof(EFI_GUID));
+    const std::string section = ffsSection(EFI_SECTION_FREEFORM_SUBTYPE_GUID, subtype + data);
+    return toBytes(ffsVolume({ ffsFile(0x31, EFI_FV_FILETYPE_FREEFORM, section) }, 0x1000));
+}
+
+TEST_CASE("The older ROM layout has areas without GUIDs, and ends with an empty one")
+{
+    const std::string layout = olderLayout();
+    const std::string rests[] = { std::string(), "more" };
+    for (size_t i = 0; i < sizeof(rests) / sizeof(rests[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = sectionImage(AMI_ROM_LAYOUT_SECTION_GUID, layout + rests[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(parser.getMessages().empty());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex index = firstItem(model, Types::AmiRomLayout);
+        REQUIRE(index.isValid());
+        CHECK(str(model.name(index)) == "AMI ROM layout");
+        CHECK(str(model.info(index)).find("\nEntry count: 2") != std::string::npos);
+        CHECK((model.body(index) == toBytes(layout.substr(0, 2 * sizeof(AMI_ROM_AREA)))));
+        CHECK((model.tail(index) == UByteArray(sizeof(AMI_ROM_AREA), '\0')));
+        CHECK(model.rowCount(model.parent(index)) == (int)i + 1);
+
+        REQUIRE(model.rowCount(index) == 2);
+        const UModelIndex first = model.index(0, 0, index);
+        CHECK(model.type(first) == Types::AmiRomLayoutEntry);
+        CHECK(model.subtype(first) == Subtypes::VolumeAmiRomArea);
+        CHECK(str(model.name(first)) == "Unnamed area");
+        CHECK(str(model.info(first))
+                  .find("\nAddress: FFF00000h\nArea offset: F00000h\nArea size: 100000h (1048576)"
+                        "\nType: 0h (volume)\nAttributes: 0000660Ah")
+              != std::string::npos);
+        CHECK(str(model.info(first)).find("GUID") == std::string::npos);
+        CHECK(model.subtype(model.index(1, 0, index)) == Subtypes::DataAmiRomArea);
+    }
+}
+
+TEST_CASE("Only a whole ROM layout in a section of its GUID is shown as one")
+{
+    const std::string layout = olderLayout();
+    const size_t typeOffset = offsetof(AMI_ROM_AREA, Type);
+    std::string unknownType = layout;
+    put(unknownType, typeOffset, 2, 4);
+    const struct {
+        UByteArray guid;
+        std::string data;
+        int layouts;
+    } cases[] = {
+        { AMI_ROM_LAYOUT_SECTION_GUID, layout, 1 },
+        { UByteArray(sizeof(EFI_GUID), '\x33'), layout, 0 },
+        { AMI_ROM_LAYOUT_SECTION_GUID, layout.substr(0, layout.size() - 1), 0 },
+        { AMI_ROM_LAYOUT_SECTION_GUID, layout.substr(2 * sizeof(AMI_ROM_AREA)), 0 },
+        { AMI_ROM_LAYOUT_SECTION_GUID, unknownType, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = sectionImage(cases[i].guid, cases[i].data);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::AmiRomLayout) == cases[i].layouts);
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 
