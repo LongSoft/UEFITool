@@ -9292,6 +9292,20 @@ static bool isVideoRom(const UByteArray & data, const UINT32 offset, const UINT3
         && baseClass == PCI_BASE_CLASS_DISPLAY;
 }
 
+// The processor starts at the last 16 bytes of the BIOS binary, which hold a jump, after NOPs or a cache flush
+static bool endsInStartupJump(const UByteArray & data, const UINT32 offset, const UINT32 size)
+{
+    UINT8 vector[16] = { };
+    if (size < sizeof(vector) || !ByteReader(data).read((UINT64)offset + size - sizeof(vector), vector))
+        return true; // a binary that isn't all there is reported when its file is added
+    UINT32 jump = 0;
+    if (vector[0] == 0x0F && vector[1] == 0x09)
+        jump = 2;
+    while (jump < 4 && vector[jump] == 0x90)
+        jump++;
+    return vector[jump] == 0xE9 || vector[jump] == 0xEA || vector[jump] == 0xEB;
+}
+
 USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32 offset, const UINT32 headerSize,
                                        const UINT32 numEntries, const UModelIndex & parent, const bool probe)
 {
@@ -9368,12 +9382,25 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
                 }
                 // BIOS directory regular file
                 default:
+                    result = U_SUCCESS;
+                    // Some images give a wrong address for the BIOS binary, and an item there would cut the volume
+                    // it ends in
+                    if (e.Type == AMD_BIOS_BIN
+                        && e.ResetImage
+                        && !e.Compressed
+                        && !endsInStartupJump(amdImage, fileOffset, e.Size)) {
+                        if (!probe)
+                            msg(usprintf(
+                                    "%s: no BIOS binary at offset %Xh, the %Xh bytes there don't end in a jump",
+                                    __FUNCTION__, fileOffset, e.Size),
+                                entryIndex);
+                        break;
+                    }
                     pspFilesList.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw,
                                              e.Type, (UINT8)e.SubProgram, (UINT8)e.Instance, (UINT8)e.RomId,
                                              (UINT8)e.Writable, 1, (UINT8)e.ResetImage, (UINT8)e.CopyImage,
                                              (UINT8)e.ReadOnly, (UINT8)e.Compressed, e.RegionType,
                                              e.Destination });
-                    result = U_SUCCESS;
                     break;
             }
             if (result != U_SUCCESS) {

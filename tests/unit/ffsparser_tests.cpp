@@ -1893,6 +1893,58 @@ TEST_CASE("An AMD image is mapped by its highest volume top file, whatever the o
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A 256 KB AMD image whose BIOS directory names 8000h bytes at 24000h as the uncompressed BIOS binary the
+// processor starts in. The binary ends with the bytes given, and there is a small volume in its middle
+static std::string amdImageWithBiosBinary(const std::string & end)
+{
+    std::string image(0x40000, '\xFF');
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, 0x8000, 4);
+    put(entry, 8, 0xFFFC0000 + 0x24000, 8);
+    put(entry, 16, 0x9D00000, 8);
+    placeAmdDirectories(image, std::vector<std::string>(1, entry));
+    const std::string volume = ffsVolume(
+        std::vector<std::string>(1, ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "data"))));
+    image.replace(0x28000, volume.size(), volume);
+    image.replace(0x2C000 - end.size(), end.size(), end);
+    return image;
+}
+
+TEST_CASE("A BIOS binary the processor starts in is shown only where it ends in a jump")
+{
+    // The directory's address is wrong when the data there ends in anything else, and what is there is parsed
+    // as if the entry didn't name it
+    const UByteArray wrong = toBytes(amdImageWithBiosBinary(std::string(16, '\x5A')));
+    TreeModel wrongModel;
+    FfsParser wrongParser(&wrongModel);
+    REQUIRE(wrongParser.parse(wrong) == U_SUCCESS);
+    CHECK(countItems(wrongModel, Types::PspFile) == 0);
+    CHECK(messageCount(wrongParser, "no BIOS binary at offset 24000h, the 8000h bytes there don't end in a jump")
+          == 1);
+    const UModelIndex volume = firstItem(wrongModel, Types::Volume);
+    REQUIRE(volume.isValid());
+    CHECK(wrongModel.base(volume) == 0x28000);
+    CHECK(wrongModel.subtype(wrongModel.parent(volume)) == Subtypes::AmdImage);
+    CHECK(ParserInvariants(&wrongModel).verify(wrong).empty());
+
+    const std::string jumps[] = { std::string("\x90\x90\xE9\x13\xFD", 5), std::string("\x0F\x09\xE9\x13\xFD", 5),
+                                  std::string("\xEA\xD0\xFF\x00\xF0", 5) };
+    for (size_t i = 0; i < sizeof(jumps) / sizeof(jumps[0]); i++) {
+        CAPTURE(i);
+        const UByteArray right = toBytes(amdImageWithBiosBinary(jumps[i] + std::string(11, '\0')));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(right) == U_SUCCESS);
+        const UModelIndex bios = firstItem(model, Types::PspFile);
+        REQUIRE(bios.isValid());
+        CHECK(model.base(bios) == 0x24000);
+        CHECK(model.fullSize(bios) == 0x8000);
+        CHECK(messageCount(parser, "no BIOS binary at") == 0);
+    }
+}
+
 TEST_CASE("A version 1 AMD directory header is 16 bytes, whatever bits 23:20 of its additional info hold")
 {
     // Version 1, a header size field of 2, 4 KB erase blocks, physical addresses and a directory of 4 KB
