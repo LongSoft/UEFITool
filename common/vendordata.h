@@ -56,6 +56,23 @@ typedef struct INSYDE_VERSION_TABLE_ESRT_FIELD_ {
     EFI_GUID Guid;
 } INSYDE_VERSION_TABLE_ESRT_FIELD;
 
+// Insyde's store of changes to the SMBIOS tables, such as serial numbers. A record names a field by the type of
+// its structure and the offset in it. A new value is a new record, and the old one is marked as replaced
+#define INSYDE_DMI_STORE_SIGNATURE 0x494D4424UL // $DMI
+#define INSYDE_DMI_STORE_SIZE      0x1000
+#define INSYDE_DMI_RECORD_VALID    0xFF
+#define INSYDE_DMI_RECORD_REPLACED 0x00
+#define INSYDE_DMI_SYSTEM          0x01 // The SMBIOS structure of the system, with its UUID at 08h
+#define INSYDE_DMI_SYSTEM_UUID     0x08
+#define INSYDE_DMI_OEM_STRINGS     0x0B
+
+typedef struct INSYDE_DMI_RECORD_ {
+    UINT8 StructureType; // FFh behind the last record
+    UINT8 FieldOffset;
+    UINT8 State;
+    UINT16 Size; // With this header
+} INSYDE_DMI_RECORD;
+
 // Insyde's list of the software parts in the firmware. Behind the header stand the vendor, the product and the
 // version, each a size byte and a text with a zero at its end, then a uSWID header, which ends this one. uSWID is
 // an open format for such lists, and its data are CBOR records
@@ -371,6 +388,7 @@ enum VendorDataContents {
     RawAreaContents,
     FujitsuPackedContents,
     HpBootBlockContents,
+    InsydeDmiContents,
 };
 
 // An entry of a table, which becomes an item in it
@@ -418,6 +436,7 @@ inline bool isVendorDataValue(const UINT32 value)
 {
     switch (value) {
         case INSYDE_VERSION_TABLE_SIGNATURE:
+        case INSYDE_DMI_STORE_SIGNATURE:
         case LENOVO_VPD_SIGNATURE:
         case LENOVO_FLASH_MAP_SIGNATURE:
         case LENOVO_AREA_TABLE_SIGNATURE:

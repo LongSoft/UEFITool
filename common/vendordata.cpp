@@ -125,6 +125,120 @@ static void describeInsydeVersionTable(const UByteArray & data, VENDOR_DATA_INFO
             + usprintf("\nESRT version: %Xh (%u)\n", field.Version, field.Version);
 }
 
+// The records of a DMI store, and where they end. Returns false if one isn't valid, or if the rest isn't blank
+static bool insydeDmiRecords(const ByteReader & reader, const UINT32 offset,
+                             std::vector<INSYDE_DMI_RECORD> & records, UINT32 & end)
+{
+    UINT32 signature = 0;
+    if (!reader.read(offset, signature)
+        || signature != INSYDE_DMI_STORE_SIGNATURE
+        || !reader.fits(offset, INSYDE_DMI_STORE_SIZE))
+        return false;
+    end = sizeof(signature);
+    INSYDE_DMI_RECORD record;
+    while (end + sizeof(record) <= INSYDE_DMI_STORE_SIZE
+           && reader.read((UINT64)offset + end, record)
+           && record.StructureType != 0xFF) {
+        if ((record.State != INSYDE_DMI_RECORD_VALID && record.State != INSYDE_DMI_RECORD_REPLACED)
+            || record.Size < sizeof(record)
+            || end + record.Size > INSYDE_DMI_STORE_SIZE)
+            return false;
+        records.push_back(record);
+        end += record.Size;
+    }
+    std::vector<char> rest;
+    return reader.readArray((UINT64)offset + end, INSYDE_DMI_STORE_SIZE - end, rest)
+        && (size_t)std::count(rest.begin(), rest.end(), '\xFF') == rest.size();
+}
+
+static UINT32 insydeDmiStoreSize(const ByteReader & reader, const UINT32 offset)
+{
+    std::vector<INSYDE_DMI_RECORD> records;
+    UINT32 end = 0;
+    return insydeDmiRecords(reader, offset, records, end) ? INSYDE_DMI_STORE_SIZE : 0;
+}
+
+static void describeInsydeDmiStore(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    std::vector<INSYDE_DMI_RECORD> records;
+    UINT32 end = 0;
+    (void)insydeDmiRecords(ByteReader(data), 0, records, end);
+    UINT32 replaced = 0;
+    for (size_t i = 0; i < records.size(); i++)
+        replaced += records[i].State == INSYDE_DMI_RECORD_REPLACED;
+    item.type = Types::DirectoryTable;
+    item.subtype = Subtypes::InsydeDmiStore;
+    item.name = UString("Insyde DMI store");
+    item.headerSize = sizeof(UINT32);
+    item.info = usprintf("Records: %u\nReplaced records: %u\n", (UINT32)records.size(), replaced);
+    item.contents = InsydeDmiContents;
+}
+
+static const char* dmiFieldName(const UINT8 type, const UINT8 field)
+{
+    static const struct {
+        UINT8 type;
+        UINT8 field;
+        const char* name;
+    } fields[] = {
+        { 0, 0x04, "BIOS vendor" },          { 0, 0x05, "BIOS version" },
+        { 1, 0x04, "System manufacturer" },  { 1, 0x05, "System product name" },
+        { 1, 0x06, "System version" },       { 1, 0x07, "System serial number" },
+        { 1, 0x08, "System UUID" },          { 1, 0x19, "System SKU number" },
+        { 1, 0x1A, "System family" },        { 2, 0x04, "Board manufacturer" },
+        { 2, 0x05, "Board product name" },   { 2, 0x06, "Board version" },
+        { 2, 0x07, "Board serial number" },  { 2, 0x08, "Board asset tag" },
+        { 3, 0x04, "Chassis manufacturer" }, { 3, 0x05, "Chassis type" },
+        { 3, 0x06, "Chassis version" },      { 3, 0x07, "Chassis serial number" },
+        { 3, 0x08, "Chassis asset tag" },    { 3, 0x15, "Chassis SKU number" },
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        if (fields[i].type == type && fields[i].field == field)
+            return fields[i].name;
+    }
+    return type == INSYDE_DMI_OEM_STRINGS ? "OEM string" : "DMI record";
+}
+
+// The value of a record as its field has it: a UUID, a text, or bytes if it is neither
+static UString dmiValueText(const INSYDE_DMI_RECORD & record, const UByteArray & value)
+{
+    EFI_GUID uuid;
+    if (record.StructureType == INSYDE_DMI_SYSTEM
+        && record.FieldOffset == INSYDE_DMI_SYSTEM_UUID
+        && (size_t)value.size() == sizeof(uuid)
+        && ByteReader(value).read(0, uuid))
+        return guidToUString(uuid, false);
+    const std::string text(value.constData(), (size_t)value.size());
+    for (size_t i = 0; i < text.size(); i++) {
+        if (text[i] < ' ' || text[i] > '~')
+            return UString(value.toHex().constData());
+    }
+    return UString(text.c_str());
+}
+
+void FfsParser::parseInsydeDmiStore(const UByteArray & data, const UModelIndex & index)
+{
+    std::vector<INSYDE_DMI_RECORD> records;
+    UINT32 end = 0;
+    (void)insydeDmiRecords(ByteReader(data), 0, records, end);
+    UINT32 offset = sizeof(UINT32);
+    for (size_t i = 0; i < records.size(); i++) {
+        const INSYDE_DMI_RECORD & record = records[i];
+        const UByteArray value = data.mid(offset + sizeof(record), record.Size - sizeof(record));
+        const UString info = usprintf("SMBIOS structure type: %u\nField offset: %Xh\nState: %02Xh (%s)\nValue: ",
+                                      record.StructureType, record.FieldOffset, record.State,
+                                      record.State == INSYDE_DMI_RECORD_REPLACED ? "replaced" : "valid")
+            + dmiValueText(record, value);
+        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::InsydeDmiStore,
+                       UString(dmiFieldName(record.StructureType, record.FieldOffset)), UString(), info,
+                       data.mid(offset, sizeof(record)), value, UByteArray(), fixedStateInRawArea(model, index),
+                       index);
+        offset += record.Size;
+    }
+    if (!records.empty() && end < (UINT32)data.size())
+        addPadding(model, end, data.mid(end), index);
+}
+
 // Reads the headers of a software list and the texts between them. Returns false if they don't fit together
 static bool insydeSoftwareListHeaders(const ByteReader & reader, const UINT32 offset,
                                       INSYDE_SOFTWARE_LIST_HEADER & header, UString (&texts)[3],
@@ -1065,6 +1179,7 @@ struct VendorDataLayout {
 
 static const VendorDataLayout vendorDataLayouts[] = {
     { INSYDE_VERSION_TABLE_SIGNATURE, 0, insydeVersionTableSize, describeInsydeVersionTable },
+    { INSYDE_DMI_STORE_SIGNATURE, 0, insydeDmiStoreSize, describeInsydeDmiStore },
     { LENOVO_VPD_SIGNATURE, 0, lenovoVpdSize, describeLenovoVpd },
     { LENOVO_FLASH_MAP_SIGNATURE, 0, lenovoFlashMapSize, describeLenovoFlashMap },
     { LENOVO_AREA_TABLE_SIGNATURE, 0, lenovoAreaTableSize, describeLenovoAreaTable },
@@ -1211,6 +1326,7 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
         case RawAreaContents:       parseRawArea(index); break;
         case FujitsuPackedContents: parseFujitsuPacked(data, index); break;
         case HpBootBlockContents:   parseHpBootBlock(data, index); break;
+        case InsydeDmiContents:     parseInsydeDmiStore(data, index); break;
     }
     if (item.check != NoVendorDataCheck && model->inImage(index) && vendorChecks.size() < MAX_CHECKED_VENDOR_DATA)
         vendorChecks.push_back(std::make_pair(index, item.check));

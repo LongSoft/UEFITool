@@ -197,6 +197,8 @@ enum DirectoryTableSubtypes {
     PhoenixFlashDirectory,
     PhoenixVariableStore,
     PhoenixBlockDirectory,
+    // Insyde's changes to the SMBIOS tables, each a record
+    InsydeDmiStore,
 };
 
 enum PaddingSubtypes {
