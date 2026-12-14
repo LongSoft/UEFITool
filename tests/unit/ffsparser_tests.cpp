@@ -9863,6 +9863,13 @@ TEST_CASE("HP's signed range table is not checked without a key, and only its ra
         const std::string info = str(model.info(firstItem(model, Types::DirectoryTable)));
         CHECK(info.find("Signature 1 check: passed") != std::string::npos);
         CHECK(info.find("Signature 2 check: passed") != std::string::npos);
+        // They are shown as the table gives them
+        std::string security = str(parser.getSecurityInfo());
+        security = security.substr(0, security.find("HP signed range table found at base 6000h"));
+        CHECK(security.find("Signature 1 covers:\nAddress: FFFF3000h Size: 1000h\nAddress: FFFF4000h Size: 800h\n")
+              != std::string::npos);
+        CHECK(security.find("Signature 2 covers:\nAddress: FFFF0000h Size: 1000h\nAddress: FFFF4000h Size: 800h\n")
+              != std::string::npos);
     }
     SUBCASE("The second range lies in front of the image")
     {

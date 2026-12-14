@@ -368,6 +368,7 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
     const UINT64 ownDiff = (UINT64)table.start.Ranges[2].Address - HP_RANGE_DISTANCE - model->base(item);
     const UINT64 diffs[] = { imageDiff, ownDiff };
     std::vector<HP_RANGE> covered;
+    UINT64 coveredDiff = imageDiff;
     bool valid = false;
     bool innerTable = false;
     for (size_t i = 0; !valid && i < (ownDiff != imageDiff ? 2U : 1U); i++) {
@@ -383,8 +384,10 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
             for (size_t j = 0; j < ranges.size(); j++)
                 data += openedImage.mid(ranges[j].Address, ranges[j].Size);
             valid = controllerSignatureValid(key, stored, data);
-            if (valid || (i == 0 && covered.empty()))
+            if (valid || (i == 0 && covered.empty())) {
                 covered = ranges;
+                coveredDiff = diffs[i];
+            }
         }
     }
     if (covered.empty())
@@ -408,7 +411,7 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
     securityInfo += usprintf("Signature %u covers:\n", signature + 1);
     for (size_t i = 0; i < covered.size(); i++) {
         securityInfo +=
-            usprintf("Address: %08Xh Size: %Xh\n", (UINT32)(covered[i].Address + imageDiff), covered[i].Size);
+            usprintf("Address: %08Xh Size: %Xh\n", (UINT32)(covered[i].Address + coveredDiff), covered[i].Size);
         addCoverage(item, CoverageChecks::HpRanges, algorithm,
                     valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, group, covered[i].Address,
                     covered[i].Size);
