@@ -571,6 +571,7 @@ typedef struct POSTCODE_SECTION_ {
 // X86 Startup AP Data
 //*****************************************************************************
 #define RECOVERY_STARTUP_AP_DATA_X86_SIZE 0x10
+#define RECOVERY_STARTUP_AP_DATA_X86_SIGNATURE 0x00FFD0EAUL // Its first 4 bytes, EA D0 FF 00
 extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_64K;
 extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_128K;
 

@@ -1767,23 +1767,66 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("Startup AP data can hold Boot Guard manifests after the code")
+static std::string startupApData()
+{
+    return std::string(RECOVERY_STARTUP_AP_DATA_X86_128K.constData(), RECOVERY_STARTUP_AP_DATA_X86_SIZE);
+}
+
+TEST_CASE("Startup AP data in a padding file is an item of its own, with the data behind it next to it")
 {
     const std::string manifest = keyManifestV2();
-    const std::string code =
-        std::string(RECOVERY_STARTUP_AP_DATA_X86_128K.constData(), RECOVERY_STARTUP_AP_DATA_X86_SIZE);
-    const std::vector<std::string> files(
-        1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(0x20, '\xFF') + code + manifest));
-    const UByteArray image = toBytes(topVolume(files));
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool withManifest = i != 0;
+        const std::string behind = std::string(0x30, '\xFF') + (withManifest ? manifest : std::string());
+        const std::vector<std::string> files(
+            1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(0x20, '\xFF') + startupApData() + behind));
+        const UByteArray image = toBytes(topVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex data = firstItem(model, Types::StartupApDataEntry);
+        REQUIRE(data.isValid());
+        CHECK(model.name(data) == UString("Startup AP data"));
+        CHECK(model.rowCount(data) == 0);
+        CHECK(model.bodySize(data) == RECOVERY_STARTUP_AP_DATA_X86_SIZE);
+        CHECK(str(model.info(data)).find("Jump target: F000:FFD0") != std::string::npos);
+        CHECK(model.fixed(data));
+        const UModelIndex file = data.parent();
+        CHECK(model.name(file) == UString("Startup AP data padding file"));
+        REQUIRE(model.rowCount(file) == 3 + withManifest);
+        CHECK(model.type(model.index(0, 0, file)) == Types::FreeSpace);
+        CHECK(model.index(1, 0, file) == data);
+        CHECK(model.subtype(model.index(2, 0, file)) == Subtypes::OnePadding);
+        if (withManifest) {
+            // Nothing finds a padding file by its GUID, so what it holds stays at its address
+            CHECK(model.type(model.index(3, 0, file)) == Types::BootGuardManifest);
+            CHECK(model.fixed(model.index(3, 0, file)));
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Startup AP data is found behind other data too, but not in the header of a volume")
+{
+    // The vector can also stand in the first 16 bytes of a volume, which its header keeps for it. The vector's
+    // words add up to zero, so the header's checksum stays right
+    std::string volume = ffsVolume(
+        std::vector<std::string>(1,
+                                 ffsFile(0xFF, EFI_FV_FILETYPE_PAD,
+                                         std::string(0x11, '\x3C') + startupApData() + std::string(8, '\xFF'))),
+        0x1000);
+    volume.replace(0, RECOVERY_STARTUP_AP_DATA_X86_SIZE, startupApData());
+    const UByteArray image = toBytes(std::string(0x1000, '\xFF') + volume);
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Volume) == 1);
+    REQUIRE(countItems(model, Types::StartupApDataEntry) == 1);
     const UModelIndex data = firstItem(model, Types::StartupApDataEntry);
-    REQUIRE(data.isValid());
-    CHECK(model.name(data.parent()) == UString("Startup AP data padding file"));
-    REQUIRE(model.rowCount(data) == 2);
-    CHECK(model.type(model.index(0, 0, data)) == Types::Padding);
-    CHECK(model.type(model.index(1, 0, data)) == Types::BootGuardManifest);
+    CHECK(model.type(data.parent()) == Types::Padding);
+    CHECK(model.offset(data) == 0x11);
+    CHECK(model.name(data.parent().parent()) == UString("Non-empty padding file"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -3358,6 +3401,21 @@ static size_t pinCount(const TreeModel & model, const UModelIndex & index, const
             count++;
     }
     return count;
+}
+
+TEST_CASE("Startup AP data is pinned to its address, not to the padding file it lies in")
+{
+    const std::vector<std::string> files(
+        1,
+        ffsFile(0xFF, EFI_FV_FILETYPE_PAD,
+                std::string(0x20, '\xFF') + startupApData() + std::string(0x30, '\xFF')));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(topVolume(files))) == U_SUCCESS);
+    const UModelIndex data = firstItem(model, Types::StartupApDataEntry);
+    REQUIRE(data.isValid());
+    CHECK(pinCount(model, data, PinReasons::LocatedByAddress) == 1);
+    CHECK(pinCount(model, data.parent(), PinReasons::LocatedByAddress) == 0);
 }
 
 TEST_CASE("A volume in the image is pinned to its address, one inside a file isn't")

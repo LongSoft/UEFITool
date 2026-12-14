@@ -1960,6 +1960,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, component, index);
         }
+        else if (itemType == Types::StartupApDataEntry) {
+            // The other processors start at its address in the flash, whatever item it lies in
+            const UModelIndex startupIndex = model->addItem(
+                headerSize + itemOffset, Types::StartupApDataEntry, Subtypes::x86128kStartupApDataEntry,
+                UString("Startup AP data"), UString(), UString("Jump target: F000:FFD0"), UByteArray(),
+                data.mid(itemOffset, itemSize), UByteArray(), Fixed, index);
+            addPin(startupIndex, PinReasons::LocatedByAddress);
+        }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
             result = fit    ? parseFitTable(store, headerSize + itemOffset, index)
@@ -2749,11 +2757,13 @@ static UString lenvRecordData(const UByteArray & data)
     return data.isEmpty() ? UString() : UString("\nText: ") + paddedString(data.constData(), (UINT32)data.size());
 }
 
-// Data in a file is found by the file's GUID and can move with it, data anywhere else in the image can't
+// Data in a file is found by the file's GUID and can move with it, data anywhere else in the image can't. Nothing
+// finds a padding file by its GUID, so its data can't move either
 static ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent)
 {
     const UINT8 parentType = model->type(parent);
-    return (parentType == Types::File || parentType == Types::Section) ? Movable : Fixed;
+    const bool paddingFile = parentType == Types::File && model->subtype(parent) == EFI_FV_FILETYPE_PAD;
+    return ((parentType == Types::File && !paddingFile) || parentType == Types::Section) ? Movable : Fixed;
 }
 
 // A copy of a Lenovo LENV store keeps its records XORed with the key in its header. The decoded records are the
@@ -3504,6 +3514,21 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::IntelAcm;
             nextItemSize = acmSize;
             nextItemAlternativeSize = acmSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == RECOVERY_STARTUP_AP_DATA_X86_SIGNATURE) {
+            // A volume can start with the same bytes, its header keeps the first 16 for them
+            UINT32 volumeSignature = 0;
+            if (data.mid(offset, RECOVERY_STARTUP_AP_DATA_X86_SIZE) != RECOVERY_STARTUP_AP_DATA_X86_128K
+                || (reader.read((UINT64)offset + EFI_FV_SIGNATURE_OFFSET, volumeSignature)
+                    && volumeSignature == EFI_FV_SIGNATURE)) {
+                continue;
+            }
+
+            nextItemType = Types::StartupApDataEntry;
+            nextItemSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
+            nextItemAlternativeSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
             nextItemOffset = offset;
             break;
         }
@@ -4346,17 +4371,11 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
     // Check for that data to be recovery startup AP data for x86
     // https://github.com/tianocore/edk2/blob/stable/202011/BaseTools/Source/C/GenFv/GenFvInternalLib.c#L106
     if (padding.left(RECOVERY_STARTUP_AP_DATA_X86_SIZE) == RECOVERY_STARTUP_AP_DATA_X86_128K) {
-        // Add tree item
-        const UModelIndex dataIndex = model->addItem(
-            headerSize + nonEmptyByteOffset, Types::StartupApDataEntry, Subtypes::x86128kStartupApDataEntry,
-            UString("Startup AP data"), UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
-
         // Rename the file
         model->setName(index, UString("Startup AP data padding file"));
 
-        // The FIT and the components it lists can follow the code
-        (void)parseRawArea(dataIndex);
-        return U_SUCCESS;
+        // The data is found as an item of the raw area, as are the FIT and the components it lists behind it
+        return parseRawArea(index, nonEmptyByteOffset);
     }
     else { // Not a data array
         // Add tree item
