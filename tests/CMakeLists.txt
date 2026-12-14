@@ -151,6 +151,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/ffsparser_tests.cpp unit/resolver_tests.cpp unit/formats_tests.cpp
                unit/messages_tests.cpp unit/nvramparser_tests.cpp
                unit/parsercontext_tests.cpp
+               unit/protectedranges_tests.cpp
                unit/iteminfo_tests.cpp
                ${COMMON}/compression/tiano_tests.cpp
                ${COMMON}/formats/amd/amd_chipset_firmware_tests.cpp

@@ -6043,13 +6043,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
         if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
             bgProtectedRangeFound = true;
-            if ((UINT64)protectedRanges[i].Offset >= imageState.addressDiff) {
-                protectedRanges[i].Offset -= (UINT32)imageState.addressDiff;
-            }
-            else {
-                msgWarning(ProtectedRangeMessages::OffsetSuspicious, UString("Suspicious protected range offset"),
-                           index);
-            }
+            placeRange(*this, protectedRanges[i]);
             if (!isRangeInImage(*this, index, protectedRanges[i], "IBB")) {
                 bgProtectedRangeFound = false;
                 break;

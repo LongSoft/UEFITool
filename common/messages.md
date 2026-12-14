@@ -144,8 +144,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 
 | Number | Level | Message | Where |
 |---|---|---|---|
-| RANGE-001 | warning | ... protected range [...:...] is outside of the opened image, its hash can't be verified |  |
-| RANGE-002 | warning | Suspicious protected range offset |  |
+| RANGE-001 | warning | ... protected range at addresses [...:...] is outside of the opened image, its hash can't be verified | only a part of the flash is open |
 | RANGE-003 | error | Boot Guard IBB ... hash mismatch, opened image may refuse to boot |  |
 | RANGE-004 | warning | Can't determine DXE volume offset, post-IBB protected range hash can't be verified | no DXE core in the image |
 | RANGE-005 | warning | Can't determine DXE volume offset, post-IBB protected range hash can't be verified | the DXE core is in no volume |

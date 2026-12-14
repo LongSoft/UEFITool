@@ -85,7 +85,6 @@ enum BuilderMessage {
 namespace ProtectedRangeMessages {
 enum ProtectedRangeMessage {
     OutsideImage = MessageFormats::ProtectedRange + 1,
-    OffsetSuspicious = MessageFormats::ProtectedRange + 2,
     IbbHashInvalid = MessageFormats::ProtectedRange + 3,
     PostIbbWithoutDxeCore = MessageFormats::ProtectedRange + 4,
     PostIbbWithoutDxeVolume = MessageFormats::ProtectedRange + 5,

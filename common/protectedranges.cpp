@@ -49,14 +49,26 @@ void placeRange(const ParserContext & context, PROTECTED_RANGE & range)
     range.Offset -= (UINT32)rangeAddressDiff(context, range);
 }
 
+// A range outside of the opened image can have an offset before its start, so its addresses are shown, if known
+static UString outsideRangeText(const ParserContext & context, const PROTECTED_RANGE & range, const char* kind)
+{
+    const UINT64 addressDiff = rangeAddressDiff(context, range);
+    if (addressDiff > UINT32_MAX)
+        return rangeText(kind, range);
+    const UINT32 address = range.Offset + (UINT32)addressDiff;
+    return usprintf("%s protected range at addresses [%Xh:%" PRIX64 "h]", kind, address,
+                    (UINT64)address + range.Size);
+}
+
 bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
                     const char* kind)
 {
     if ((UINT64)range.Offset + range.Size <= (UINT64)context.openedImage.size())
         return true;
-    context.msgWarning(
-        ProtectedRangeMessages::OutsideImage,
-        rangeText(kind, range) + UString(" is outside of the opened image, its hash can't be verified"), root);
+    context.msgWarning(ProtectedRangeMessages::OutsideImage,
+                       outsideRangeText(context, range, kind)
+                           + UString(" is outside of the opened image, its hash can't be verified"),
+                       root);
     return false;
 }
 
