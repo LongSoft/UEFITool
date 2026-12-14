@@ -24,6 +24,7 @@
 #include "ffs.h"
 #include "gbe.h"
 #include "acpi.h"
+#include "controllerfirmware.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -1963,6 +1964,12 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, component, index);
         }
+        else if (itemType == Types::ControllerFirmware) {
+            const UByteArray firmware = data.mid(itemOffset, itemSize);
+            result = parseControllerFirmware(firmware, headerSize + itemOffset, index);
+            if (result)
+                addPadding(model, headerSize + itemOffset, firmware, index);
+        }
         else if (itemType == Types::StartupApDataEntry) {
             // The other processors start at its address in the flash, whatever item it lies in
             const UModelIndex startupIndex = model->addItem(
@@ -2760,15 +2767,6 @@ static UString lenvRecordData(const UByteArray & data)
     return data.isEmpty() ? UString() : UString("\nText: ") + paddedString(data.constData(), (UINT32)data.size());
 }
 
-// Data in a file is found by the file's GUID and can move with it, data anywhere else in the image can't. Nothing
-// finds a padding file by its GUID, so its data can't move either
-static ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent)
-{
-    const UINT8 parentType = model->type(parent);
-    const bool paddingFile = parentType == Types::File && model->subtype(parent) == EFI_FV_FILETYPE_PAD;
-    return ((parentType == Types::File && !paddingFile) || parentType == Types::Section) ? Movable : Fixed;
-}
-
 // A copy of a Lenovo LENV store keeps its records XORed with the key in its header. The decoded records are the
 // copy's uncompressed data, so they are items of decoded bytes, as those of decompressed data are
 USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent)
@@ -3517,6 +3515,17 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::IntelAcm;
             nextItemSize = acmSize;
             nextItemAlternativeSize = acmSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (isControllerFirmwareSignature(signature)) {
+            const UINT32 firmwareSize = controllerFirmwareSize(data, offset);
+            if (firmwareSize == 0)
+                continue;
+
+            nextItemType = Types::ControllerFirmware;
+            nextItemSize = firmwareSize;
+            nextItemAlternativeSize = firmwareSize;
             nextItemOffset = offset;
             break;
         }

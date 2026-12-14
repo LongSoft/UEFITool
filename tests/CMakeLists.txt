@@ -36,6 +36,7 @@ SET(COMMON_SOURCES
  ${COMMON}/meparser.cpp
  ${COMMON}/ffsparser.cpp
  ${COMMON}/ffsbruteforce.cpp
+ ${COMMON}/controllerfirmware.cpp
  ${COMMON}/parserinvariants.cpp
  ${COMMON}/resolver.cpp
  ${COMMON}/amd_microcode.cpp

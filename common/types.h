@@ -90,6 +90,8 @@ enum ItemTypes {
     MePartition,
     IntelAcm,
     BootGuardManifest,
+    // Firmware of an embedded controller, which vendors keep next to the BIOS
+    ControllerFirmware,
 };
 }
 
@@ -273,6 +275,13 @@ enum IntelAcmSubtypes {
 enum BootGuardManifestSubtypes {
     KeyManifest = 60,
     BootPolicy,
+};
+
+enum ControllerFirmwareSubtypes {
+    HpControllerFirmware = 20,
+    HpControllerLoader,
+    HpControllerParts,
+    HpControllerPart,
 };
 
 enum StartupApDataEntrySubtypes {

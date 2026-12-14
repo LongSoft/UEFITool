@@ -370,6 +370,8 @@ private:
     USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
                                    const UModelIndex & parent);
+    USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
+                                    const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);
     // The regions HP's ROM layout table names in the bank parsed, as offsets and sizes in it
     std::vector<std::pair<UINT32, UINT32>> hpBankRegions;

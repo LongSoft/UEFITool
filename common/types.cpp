@@ -101,6 +101,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::MePartition:               return UString("ME partition");
         case Types::IntelAcm:                  return UString("Intel ACM");
         case Types::BootGuardManifest:         return UString("Boot Guard manifest");
+        case Types::ControllerFirmware:        return UString("Controller firmware");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -258,6 +259,16 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Key manifest");
             else if (subtype == Subtypes::BootPolicy)
                 return UString("Boot policy");
+            break;
+        case Types::ControllerFirmware:
+            if (subtype == Subtypes::HpControllerFirmware)
+                return UString("HP");
+            else if (subtype == Subtypes::HpControllerLoader)
+                return UString("HP loader");
+            else if (subtype == Subtypes::HpControllerParts)
+                return UString("HP parts");
+            else if (subtype == Subtypes::HpControllerPart)
+                return UString("HP part");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

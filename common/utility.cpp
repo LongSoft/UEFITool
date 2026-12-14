@@ -67,6 +67,17 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
     return hexString;
 }
 
+UString hexBytes(const std::string & bytes, const bool lines, const size_t length)
+{
+    UString result;
+    for (size_t i = 0; i < length && i < bytes.size(); i++) {
+        if (lines && i % 32 == 0)
+            result += UString("\n");
+        result += usprintf("%02X", (UINT8)bytes[i]);
+    }
+    return result;
+}
+
 // Returns unique name string based for tree item
 UString uniqueItemName(const UModelIndex & index)
 {
@@ -499,6 +510,13 @@ UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray &
 {
     return model->addItem(offset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(),
                           UString(), UByteArray(), padding, UByteArray(), Fixed, parent);
+}
+
+ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent)
+{
+    const UINT8 parentType = model->type(parent);
+    const bool paddingFile = parentType == Types::File && model->subtype(parent) == EFI_FV_FILETYPE_PAD;
+    return ((parentType == Types::File && !paddingFile) || parentType == Types::Section) ? Movable : Fixed;
 }
 
 static inline int char2hex(char c)

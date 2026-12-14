@@ -37,6 +37,7 @@ HEADERS += uefitool.h \
  ../common/descriptor.h \
  ../common/gbe.h \
  ../common/acpi.h \
+ ../common/controllerfirmware.h \
  ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
@@ -127,6 +128,7 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsbuilder.cpp \
  ../common/ffsparser.cpp \
  ../common/ffsbruteforce.cpp \
+ ../common/controllerfirmware.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \
  ../common/amd_microcode.cpp \

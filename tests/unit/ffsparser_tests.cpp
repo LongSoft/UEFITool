@@ -6978,3 +6978,291 @@ TEST_CASE("A region no parser is made for is searched for volumes like other raw
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
+
+// The PKCS#1 v1.5 signature with SHA-256 of the signed part of hpControllerFirmware, made with the published
+// 2048-bit test key of manifestKeyModulus and the exponent 65537. Big-endian
+static const char* hpControllerSignature =
+    "295C601A4F0F3259EB9618B69C74CF7B93F516CFE5E06D80D16EBFF4CEF4D65AE37A1D4882CACC6DA80BF28A8A469B6D"
+    "56CE515F6603606640691D21740E67E759FD5BCF2964DCBB85EB29D28F7906FDC495ED4D6821D050165BBA9F3DBCB348"
+    "946E9000E612B3AB62704DF1DA6089A9AA9EBA99036EA4F8964AFB3D9B0CEDA4015164E8724738026F414436B82E8396"
+    "ED15DBCE31D1F8CEE279866ECFF5F17C20B17F25DF75E9AF09C12F7454FE83B08F8A824AE27BD16545AD2D0E009C8D6C"
+    "46983CF7A9BCFA6773783DCF5CC66C873B878D2AD5BC8D66CD44F7D4CBF40D160C45B5CF0211497BE04D4AB51C87233D"
+    "836F39542B7F8AD7218437346BDB52A1";
+
+// HP controller firmware of the first layout: an RSA-2048 key, the key's signature, the signature of all from the
+// load table on, then the table, 100h bytes of code, a block of 1Ch bytes and 20h bytes of data
+static std::string hpControllerFirmware()
+{
+    const std::string modulus = bytesOfHex(manifestKeyModulus);
+    const std::string signature = bytesOfHex(hpControllerSignature);
+    std::string header(0x330, '\0');
+    put(header, 0, 0x16788761, 4);
+    put(header, 4, 0x01F14444, 4);
+    header.replace(0x8, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
+    header.replace(0x208, signature.size(), std::string(signature.rbegin(), signature.rend()));
+    put(header, 0x308, 0x00041329, 4);
+    put(header, 0x30C, 0x10040000, 4);
+    put(header, 0x310, 0x10040010, 4);
+    put(header, 0x314, 0x100, 4);
+    put(header, 0x318, 0x1C, 4);
+    put(header, 0x31C, 0x20, 4);
+    return header + std::string(0x100, '\x3C') + std::string(0x1C, '\x5A') + std::string(0x20, '\xC3');
+}
+
+// Parts that HP controller firmware loads later, with the given tags. Each has 10h bytes and one more per part
+// before it, as the parts follow each other without alignment
+static std::string hpControllerParts(const std::vector<UINT32> & tags)
+{
+    std::string parts(8, '\0');
+    put(parts, 0, 0x4C4F4144, 4);
+    put(parts, 4, tags.size(), 4);
+    for (size_t i = 0; i < tags.size(); i++) {
+        std::string header(12, '\0');
+        put(header, 0, tags[i], 4);
+        put(header, 4, parts.size() + 12, 4);
+        put(header, 8, 0x10 + i, 4);
+        parts += header + std::string(0x10 + i, '\x77');
+    }
+    return parts;
+}
+
+// HP controller firmware of the newest layout, with a 3072-bit key and no right signature: a loader, the signed
+// block it loads, and the parts behind that block
+static std::string hpControllerFirmwareWithLoader(const std::string & parts)
+{
+    std::string loader(0x40 + 0x200, '\x3C');
+    loader.replace(0, 0x40, std::string(0x40, '\0'));
+    put(loader, 0, 0x16788761, 4);
+    put(loader, 4, 0x0000CCCC, 4);
+    put(loader, 0x10, 0x100D2000, 4);
+    put(loader, 0x14, 0x100D2010, 4);
+    put(loader, 0x18, 0x200, 4);
+    const std::string names = std::string("HP EpSC 24 ROM v11.02") + '\0' + "HP EpSC 24 L1 FW v14.00.00.00" + '\0';
+    loader.replace(0x80, names.size(), names);
+    std::string block(0x2C60, '\0');
+    put(block, 0, 0x16788761, 4);
+    put(block, 4, 0xFFFFFF01, 4);
+    block.replace(0xC, 0x180, std::string(0x180, '\xC3'));
+    put(block, 0x2C20, 0x00090826, 4);
+    put(block, 0x2C24, 0x10080000, 4);
+    put(block, 0x2C28, 0x10080010, 4);
+    put(block, 0x2C2C, 0x300, 4);
+    put(block, 0x2C34, 0x40, 4);
+    if (!parts.empty()) {
+        put(block, 0x2C54, block.size() + 0x340, 4);
+        put(block, 0x2C58, parts.size(), 4);
+    }
+    return loader + block + std::string(0x340, '\x5A') + parts;
+}
+
+TEST_CASE("HP controller firmware in non-UEFI data is an item, and its signature is checked")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool changed = i != 0;
+        std::string firmware = hpControllerFirmware();
+        if (changed)
+            firmware[0x340] = '\x3D';
+        const std::string area = std::string(0x100, '\x11') + firmware + std::string(0x200, '\xFF');
+        const UByteArray image = toBytes(area + ffsVolume(std::vector<std::string>(), 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::HpControllerFirmware);
+        CHECK(model.name(item) == UString("HP controller firmware"));
+        CHECK(model.base(item) == 0x100);
+        CHECK(model.headerSize(item) == 0x330);
+        CHECK(model.bodySize(item) == 0x13C);
+        const std::string info = str(model.info(item));
+        CHECK(info.find("Type: 01F14444h\nVersion: 00041329h\nLoad address: 10040000h\nEntry point: 10040010h\n"
+                        "Code size: 100h (256)\n")
+              != std::string::npos);
+        CHECK(model.text(item).isEmpty());
+        const std::string check = std::string("Signature check: ") + (changed ? "failed" : "passed");
+        CHECK(info.find(check) != std::string::npos);
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK(security.find("HP controller firmware found at base 100h\n") != std::string::npos);
+        CHECK(security.find("RSA public key:\n6BFF67032A6B05BC") != std::string::npos);
+        CHECK(security.find(check) != std::string::npos);
+        CHECK(hasMessage(parser, "HP controller firmware signature is invalid") == changed);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The texts in HP controller firmware tell its kind, chip, version and compile date")
+{
+    const std::string date = std::string("Jul 14 2026") + '\0' + "\nCompile Date:%s";
+    const struct {
+        std::string code;
+        UINT32 version;
+        const char* text;
+        const char* info;
+    } cases[] = {
+        { "SIO FW version: %X.%X.%X", 0x00090826, "Super I/O 9.8.26",
+          "Kind: Super I/O\nVersion: 9.8.26 (00090826h)\nLoad address" },
+        { "ThreadX version\nFW version: NPCD324H", 0x00142700, "Super I/O 14.27.0, NPCD324H",
+          "Kind: Super I/O\nChip: Nuvoton NPCD324H\nVersion: 14.27.0 (00142700h)\nOperating system: ThreadX\n" },
+        { "EC Battery **** NPCX4MNX RESET ****" + date, 0x00161D00, "Embedded controller 16.1D.00, NPCX4MNX",
+          "Kind: Embedded controller\nChip: Nuvoton NPCX4MNX\nVersion: 16.1D.00 (00161D00h)\n"
+          "Compile date: Jul 14 2026\n" },
+        // The controller's code can hold the firmware of other chips, and the date of a library isn't its own
+        { "EC Battery FW version: LPC55S16 Jul 14 2026" + std::string(1, '\0') + "fblib Compile Date:%s", 0,
+          "Embedded controller", "Kind: Embedded controller\nVersion: 00000000h\nLoad address" },
+        { "devices/LPC55S16/drivers", 0, "LPC55S16", "Chip: NXP LPC55S16\nVersion: 00000000h\nLoad address" },
+        { "Jul 14 2O26" + std::string(1, '\0') + "\nCompile Date:%s", 0, "",
+          "Type: 01F14444h\nVersion: 00000000h\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string firmware = hpControllerFirmware();
+        put(firmware, 0x308, cases[i].version, 4);
+        firmware.replace(0x340, cases[i].code.size(), cases[i].code);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + firmware);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(item.isValid());
+        CHECK(str(model.text(item)) == cases[i].text);
+        CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
+    }
+}
+
+TEST_CASE("The loader and the parts of HP controller firmware are items next to it")
+{
+    std::vector<UINT32> tags;
+    tags.push_back(0x44494354); // "DICT"
+    tags.push_back(0xD4445054); // "TDPT" with its flag
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool withParts = i == 0;
+        const UByteArray image =
+            toBytes(hpControllerFirmwareWithLoader(withParts ? hpControllerParts(tags) : std::string())
+                    + std::string(0x40, '\xFF')
+                    + ffsVolume(std::vector<std::string>(), 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (withParts ? 5 : 2));
+        const UModelIndex loader = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(loader) == Subtypes::HpControllerLoader);
+        CHECK(model.headerSize(loader) == 0x40);
+        CHECK(model.bodySize(loader) == 0x200);
+        CHECK(model.text(loader) == UString("HP EpSC 24 L1 FW v14.00.00.00"));
+        CHECK(str(model.info(loader))
+                  .find("Type: 0000CCCCh\nVersion: HP EpSC 24 L1 FW v14.00.00.00\nLoad address: 100D2000h\n"
+                        "Entry point: 100D2010h\n")
+              != std::string::npos);
+        const UModelIndex block = model.index(1, 0, loader.parent());
+        CHECK(model.subtype(block) == Subtypes::HpControllerFirmware);
+        CHECK(model.headerSize(block) == 0x2C60);
+        CHECK(model.bodySize(block) == 0x340);
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK(security.find("HSS public key 4:\n") != std::string::npos);
+        CHECK(security.find("HSS signatures: not checked\n") != std::string::npos);
+        if (withParts) {
+            const UModelIndex parts = model.index(2, 0, loader.parent());
+            CHECK(model.subtype(parts) == Subtypes::HpControllerParts);
+            CHECK(str(model.info(parts)).find("Number of parts: 2") != std::string::npos);
+            REQUIRE(model.rowCount(parts) == 2);
+            CHECK(model.name(model.index(0, 0, parts)) == UString("DICT"));
+            CHECK(model.name(model.index(1, 0, parts)) == UString("TDPT"));
+            CHECK(model.bodySize(model.index(1, 0, parts)) == 0x11);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The parts inside the code area of HP controller firmware split it")
+{
+    const std::string parts = hpControllerParts(std::vector<UINT32>(2, 0x5247424B)); // "RGBK"
+    std::string firmware = hpControllerFirmware();
+    firmware.replace(0x330, 0x40, std::string(0x40, '\xFF'));
+    firmware.replace(0x330 + 0x40, parts.size(), parts);
+    const size_t behind = 0x13C - 0x40 - parts.size();
+    firmware.replace(0x330 + 0x40 + parts.size(), behind, std::string(behind, '\xFF'));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + firmware);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex block = firstItem(model, Types::ControllerFirmware);
+    REQUIRE(block.isValid());
+    CHECK(model.subtype(block) == Subtypes::HpControllerFirmware);
+    REQUIRE(model.rowCount(block) == 3);
+    CHECK(model.text(block) == UString("Parts only"));
+    CHECK(str(model.info(block)).find("Type: 01F14444h\nKind: Parts only\nVersion: ") != std::string::npos);
+    CHECK(model.type(model.index(0, 0, block)) == Types::Padding);
+    CHECK(model.subtype(model.index(0, 0, block)) == Subtypes::OnePadding);
+    CHECK(model.bodySize(model.index(0, 0, block)) == 0x40);
+    const UModelIndex list = model.index(1, 0, block);
+    CHECK(model.subtype(list) == Subtypes::HpControllerParts);
+    CHECK(model.offset(list) == 0x330 + 0x40);
+    REQUIRE(model.rowCount(list) == 2);
+    CHECK(model.name(model.index(0, 0, list)) == UString("RGBK"));
+    CHECK(model.subtype(model.index(2, 0, block)) == Subtypes::OnePadding);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The parts of HP controller firmware are found without the firmware, and only when all of them fit")
+{
+    const std::vector<UINT32> tags(2, 0xC9464353);
+    std::string cases[5];
+    for (int i = 0; i < 5; i++)
+        cases[i] = hpControllerParts(tags);
+    put(cases[1], 4, 3, 4);           // More parts than there are
+    put(cases[2], 8, 0x00464353, 4);  // A tag that isn't text
+    put(cases[3], 12, 0x15, 4);       // Data that doesn't follow its header
+    put(cases[4], 16, 0xFFFFFFF0, 4); // A part larger than the data
+    for (int i = 0; i < 5; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + cases[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::ControllerFirmware) == (i == 0 ? 3 : 0));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The start of HP controller firmware without a block that fits stays padding")
+{
+    std::string cases[5];
+    for (int i = 0; i < 5; i++)
+        cases[i] = hpControllerFirmware();
+    put(cases[0], 4, 0x12345678, 4);     // A type no controller uses
+    put(cases[1], 0x314, 0x8000, 4);     // Code larger than the data
+    put(cases[2], 0x314, 0, 4);          // No code
+    put(cases[3], 0x31C, 0xFFFFFFFF, 4); // Sizes whose sum doesn't fit 32 bits
+    cases[4].resize(0x318);              // The data ends in the load table
+    for (int i = 0; i < 5; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + cases[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Controller firmware is found in the EC region too")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::EcRegion, 1, 1));
+    regions.push_back(region(Subtypes::BiosRegion, 2, 3));
+    std::string image = intelDescriptor(regions);
+    image.resize(0x4000, '\xFF');
+    image.replace(0x1000, hpControllerFirmware().size(), hpControllerFirmware());
+    image.replace(0x2000, 0x1000, ffsVolume(std::vector<std::string>(), 0x1000));
+    const UByteArray bytes = toBytes(image);
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(bytes);
+    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(model.type(item.parent()) == Types::Region);
+    CHECK(model.subtype(item.parent()) == Subtypes::EcRegion);
+    CHECK(ParserInvariants(&model).verify(bytes).empty());
+}

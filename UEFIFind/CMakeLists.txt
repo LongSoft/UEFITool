@@ -19,6 +19,7 @@ SET(PROJECT_SOURCES
  ../common/nvramparser.cpp
  ../common/ffsparser.cpp
  ../common/ffsbruteforce.cpp
+ ../common/controllerfirmware.cpp
  ../common/parserinvariants.cpp
  ../common/resolver.cpp
  ../common/amd_microcode.cpp

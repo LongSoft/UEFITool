@@ -37,19 +37,6 @@
 #include <algorithm>
 #include <map>
 
-// Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
-// byte fields by value, so pass the field once. A hash can state more bytes than it has.
-static UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX)
-{
-    UString result;
-    for (size_t i = 0; i < length && i < bytes.size(); i++) {
-        if (lines && i % 32 == 0)
-            result += UString("\n");
-        result += usprintf("%02X", (UINT8)bytes[i]);
-    }
-    return result;
-}
-
 // Some v2 Boot Policies store the hash of no data as their post-IBB digest, which no range of the image can
 // match: they protect no post-IBB range
 static bool isHashOfNoData(const UINT16 algorithm, const UByteArray & digest)

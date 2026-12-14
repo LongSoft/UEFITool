@@ -32,6 +32,10 @@ UString fourCC(const UINT32 value);
 // Returns bytes as string when all bytes are ascii visible, hex representation otherwise
 UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length);
 
+// Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
+// byte fields by value, so pass the field once. A hash can state more bytes than it has.
+UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX);
+
 // Returns unique name for tree item
 UString uniqueItemName(const UModelIndex & index);
 
@@ -89,6 +93,10 @@ UINT8 getPaddingType(const UByteArray & padding);
 // Adds a padding item, with its subtype taken from its contents
 UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray & padding,
                        const UModelIndex & parent);
+
+// Data in a file is found by the file's GUID and can move with it, data anywhere else in the image can't. Nothing
+// finds a padding file by its GUID, so its data can't move either
+ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent);
 
 // Make pattern from a hexstring with an assumption of . being any char
 bool makePattern(const CHAR8* textPattern, std::vector<UINT8> & pattern, std::vector<UINT8> & patternMask);
