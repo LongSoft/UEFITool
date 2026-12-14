@@ -173,7 +173,10 @@ enum DirectoryTableSubtypes {
     FitTable,
     // HP's table of signed flash ranges
     HpRangeTable,
+    // Lenovo's list of flash ranges
     LenovoFlashMap,
+    // AMI's table of the areas of the image, each an entry
+    AmiRomLayout,
 };
 
 enum PaddingSubtypes {

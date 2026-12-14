@@ -309,6 +309,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::FitTable)                     return UString("FIT");
             if (subtype == Subtypes::HpRangeTable)                 return UString("HP ranges");
             if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash map");
+            if (subtype == Subtypes::AmiRomLayout)                 return UString("AMI ROM layout");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -322,6 +323,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::NsdbStore)                    return UString("NSDB record");
             if (subtype == Subtypes::FitTable)                     return UString("FIT entry");
             if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash range");
+            if (subtype == Subtypes::AmiRomLayout)                 return UString("AMI ROM area");
             // clang-format on
             break;
         case Types::DirectoryRegion:

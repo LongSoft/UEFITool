@@ -181,6 +181,47 @@ static void describeLenovoFlashMap(const UByteArray & data, VENDOR_DATA_INFO & i
     }
 }
 
+static UINT32 amiRomLayoutSize(const ByteReader & reader, const UINT32 offset)
+{
+    AMI_ROM_LAYOUT_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Version != AMI_ROM_LAYOUT_VERSION
+        || header.EntrySize != sizeof(AMI_ROM_LAYOUT_ENTRY))
+        return 0;
+    const UINT64 size = sizeof(header) + (UINT64)header.EntryCount * sizeof(AMI_ROM_LAYOUT_ENTRY);
+    return reader.fits(offset, size) ? (UINT32)size : 0;
+}
+
+static void describeAmiRomLayout(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    const ByteReader reader(data);
+    AMI_ROM_LAYOUT_HEADER header;
+    std::vector<AMI_ROM_LAYOUT_ENTRY> areas;
+    (void)(reader.read(0, header) && reader.readArray(sizeof(header), header.EntryCount, areas));
+    item.type = Types::DirectoryTable;
+    item.subtype = Subtypes::AmiRomLayout;
+    item.name = UString("AMI ROM layout");
+    item.info = usprintf("Version: %u\nEntry size: %Xh (%u)\nEntry count: %u\n", header.Version, header.EntrySize,
+                         header.EntrySize, header.EntryCount);
+    item.headerSize = sizeof(header);
+    const EFI_GUID unnamed = { };
+    for (size_t i = 0; i < areas.size(); i++) {
+        const AMI_ROM_LAYOUT_ENTRY & area = areas[i];
+        const bool named = memcmp(&area.Guid, &unnamed, sizeof(unnamed)) != 0;
+        const char* type = area.Type == 0 ? " (volume)" : area.Type == 1 ? " (data)" : "";
+        VENDOR_DATA_ENTRY entry;
+        entry.offset = item.headerSize + (UINT32)(i * sizeof(AMI_ROM_LAYOUT_ENTRY));
+        entry.size = sizeof(AMI_ROM_LAYOUT_ENTRY);
+        entry.name = named ? guidToUString(area.Guid) : UString("Unnamed area");
+        entry.info = UString("GUID: ")
+            + guidToUString(area.Guid, false)
+            + usprintf("\nAddress: %" PRIX64 "h\nArea offset: %Xh\nArea size: %Xh (%u)\n", area.Address,
+                       area.Offset, area.Size, area.Size)
+            + usprintf("Type: %Xh%s\nAttributes: %08Xh\n", area.Type, type, area.Attributes);
+        item.entries.push_back(entry);
+    }
+}
+
 static UINT32 asusBackupSize(const ByteReader & reader, const UINT32 offset)
 {
     UINT32 signature = 0;
@@ -207,6 +248,7 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { INSYDE_VERSION_TABLE_SIGNATURE, insydeVersionTableSize, describeInsydeVersionTable },
     { LENOVO_VPD_SIGNATURE, lenovoVpdSize, describeLenovoVpd },
     { LENOVO_FLASH_MAP_SIGNATURE, lenovoFlashMapSize, describeLenovoFlashMap },
+    { AMI_ROM_LAYOUT_SIGNATURE, amiRomLayoutSize, describeAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, asusBackupSize, describeAsusBackup },
 };
 

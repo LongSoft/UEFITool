@@ -78,6 +78,27 @@ typedef struct LENOVO_FLASH_RANGE_ {
     UINT32 Size;
 } LENOVO_FLASH_RANGE;
 
+// AMI's table of the areas of the image it was built with. An offset counts from the start of that image, which
+// can lie anywhere in a flash dump or an update file, and the address is where an area is used, which can be RAM
+#define AMI_ROM_LAYOUT_SIGNATURE 0x4C4D4F52UL // ROML
+#define AMI_ROM_LAYOUT_VERSION   1
+
+typedef struct AMI_ROM_LAYOUT_HEADER_ {
+    UINT32 Signature;
+    UINT32 Version;
+    UINT32 EntrySize;
+    UINT32 EntryCount;
+} AMI_ROM_LAYOUT_HEADER;
+
+typedef struct AMI_ROM_LAYOUT_ENTRY_ {
+    EFI_GUID Guid; // Zeros for an area without a name
+    UINT64 Address;
+    UINT32 Offset;
+    UINT32 Size;
+    UINT32 Type; // 0 for a volume, 1 for other data
+    UINT32 Attributes;
+} AMI_ROM_LAYOUT_ENTRY;
+
 // ASUS keeps serial numbers and network addresses of the board here, so nothing of it is ever shown. It doesn't
 // state its size, and takes one block of the flash
 #define ASUS_BACKUP_SIGNATURE  0x53555341UL // ASUS
@@ -114,6 +135,7 @@ inline bool isVendorDataValue(const UINT32 value)
         case INSYDE_VERSION_TABLE_SIGNATURE:
         case LENOVO_VPD_SIGNATURE:
         case LENOVO_FLASH_MAP_SIGNATURE:
+        case AMI_ROM_LAYOUT_SIGNATURE:
         case ASUS_BACKUP_SIGNATURE:          return true;
     }
     return false;
