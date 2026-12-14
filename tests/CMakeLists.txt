@@ -222,6 +222,9 @@ IF(UEFITOOL_TESTS_USE_QT)
   IF(Qt${UEFITOOL_TESTS_QT_MAJOR}Test_FOUND)
     ADD_EXECUTABLE(uefitool_modeltest modeltest/modeltest.cpp)
     TARGET_LINK_LIBRARIES(uefitool_modeltest PRIVATE uefitool_common Qt${UEFITOOL_TESTS_QT_MAJOR}::Test)
+    # The snapshot tool runs the same checks on the parse it dumps, so a corpus check parses each image once
+    TARGET_LINK_LIBRARIES(uefitool_snapshot PRIVATE Qt${UEFITOOL_TESTS_QT_MAJOR}::Test)
+    TARGET_COMPILE_DEFINITIONS(uefitool_snapshot PRIVATE UEFITOOL_SNAPSHOT_MODELTEST)
   ENDIF()
 ENDIF()
 
@@ -248,22 +251,25 @@ IF(Python3_FOUND)
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../version.py check)
 ENDIF()
 IF(Python3_FOUND AND UEFITOOL_CORPUS)
-  # Full corpus trees of the Qt builds. Every snapshot holds the parser's own tree contract check, and the
-  # plain builds' trees come from their brute-force run below, as a brute-force tree holds the normal one
+  # Full corpus trees of the Qt builds, with the model test of the same parse where Qt Test is found. Every
+  # snapshot holds the parser's own tree contract check, and the plain builds' trees come from their brute-force
+  # run below, as a brute-force tree holds the normal one
   IF(UEFITOOL_BACKEND STREQUAL qt)
+    SET(MODELTEST_WORK)
+    IF(TARGET uefitool_modeltest)
+      SET(MODELTEST_WORK --modeltest-work ${CMAKE_CURRENT_BINARY_DIR}/modeltest-corpus-work)
+    ENDIF()
     ADD_TEST(NAME snapshot_qt
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
               --tool $<TARGET_FILE:uefitool_snapshot> --backend qt
-              --work ${CMAKE_CURRENT_BINARY_DIR}/snapshot-work)
+              --work ${CMAKE_CURRENT_BINARY_DIR}/snapshot-work ${MODELTEST_WORK})
     SET_TESTS_PROPERTIES(snapshot_qt PROPERTIES TIMEOUT 3600
       ENVIRONMENT "UEFITOOL_CORPUS=${UEFITOOL_CORPUS}")
   ENDIF()
-  # Model consistency for views, on the corpus and on the former fuzzer findings
+  # Model consistency for views on the former fuzzer findings and the crafted images
   IF(TARGET uefitool_modeltest)
-    FOREACH(SET_NAME corpus fuzzregress crafted)
-      IF(SET_NAME STREQUAL corpus)
-        SET(SET_DIR ${UEFITOOL_CORPUS})
-      ELSEIF(SET_NAME STREQUAL fuzzregress)
+    FOREACH(SET_NAME fuzzregress crafted)
+      IF(SET_NAME STREQUAL fuzzregress)
         SET(SET_DIR ${UEFITOOL_CORPUS}/fuzz-regressions)
       ELSE()
         SET(SET_DIR ${UEFITOOL_CORPUS}/crafted)

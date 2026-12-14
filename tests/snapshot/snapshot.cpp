@@ -11,9 +11,10 @@
 
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
  Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv] [--keys leakedkeys.pem]
-                          [--unpacked DIR] [-o output.txt] image
+                          [--unpacked DIR] [--modeltest FILE] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
- leaf to stderr, in hundredths of the leaf's size.
+ leaf to stderr, in hundredths of the leaf's size. --modeltest, in Qt builds with Qt Test, also writes what
+ uefitool_modeltest would of the same parse, so a corpus check parses each image once.
  */
 
 #include <cstdio>
@@ -38,6 +39,12 @@
 #include "../../common/guiddatabase.h"
 #include "../../common/keydatabase.h"
 #include "../../common/utility.h"
+
+#ifdef UEFITOOL_SNAPSHOT_MODELTEST
+#include <memory>
+
+#include "../modeltest/modelchecks.h"
+#endif
 
 // Same conversion on both backends
 static std::string str(const UString & s)
@@ -504,7 +511,7 @@ static bool writeUnpacked(const TreeModel & model, const UModelIndex & index, co
 
 int main(int argc, char* argv[])
 {
-    std::string imagePath, outPath, guidsPath, unpackedPath;
+    std::string imagePath, outPath, guidsPath, unpackedPath, modelTestPath;
 #ifdef UEFITOOL_LEAKED_KEYS
     std::string keysPath = UEFITOOL_LEAKED_KEYS;
 #else
@@ -524,6 +531,10 @@ int main(int argc, char* argv[])
             keysPath = argv[++i];
         else if (!strcmp(argv[i], "--unpacked") && i + 1 < argc)
             unpackedPath = argv[++i];
+#ifdef UEFITOOL_SNAPSHOT_MODELTEST
+        else if (!strcmp(argv[i], "--modeltest") && i + 1 < argc)
+            modelTestPath = argv[++i];
+#endif
         else if (argv[i][0] != '-' && imagePath.empty())
             imagePath = argv[i];
         else {
@@ -534,7 +545,11 @@ int main(int argc, char* argv[])
     if (imagePath.empty()) {
         std::cerr
             << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv] [--keys leakedkeys.pem] "
-               "[--unpacked DIR] [-o output.txt] image"
+               "[--unpacked DIR] "
+#ifdef UEFITOOL_SNAPSHOT_MODELTEST
+               "[--modeltest FILE] "
+#endif
+               "[-o output.txt] image"
             << std::endl;
         return 2;
     }
@@ -559,6 +574,11 @@ int main(int argc, char* argv[])
     }
 
     TreeModel model;
+#ifdef UEFITOOL_SNAPSHOT_MODELTEST
+    std::unique_ptr<ModelChecks> modelChecks;
+    if (!modelTestPath.empty())
+        modelChecks.reset(new ModelChecks(model));
+#endif
     FfsParser parser(&model);
     parser.setBruteForce(bruteForce);
     USTATUS result = parser.parse(UByteArray(bytes.data(), (int32_t)bytes.size()));
@@ -573,6 +593,17 @@ int main(int argc, char* argv[])
         std::cerr << "Can't write the uncompressed data into " << unpackedPath << std::endl;
         return 2;
     }
+
+#ifdef UEFITOOL_SNAPSHOT_MODELTEST
+    if (modelChecks) {
+        std::ofstream modelOut(modelTestPath.c_str(), std::ios::binary | std::ios::trunc);
+        modelOut << modelChecks->result();
+        if (!modelOut) {
+            std::cerr << "Can't write " << modelTestPath << std::endl;
+            return 2;
+        }
+    }
+#endif
 
     std::ostringstream out;
     dump(out, model, parser, result, bytes.size());

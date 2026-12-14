@@ -18,6 +18,9 @@ def parse_args():
                    help='golden directory (default: $UEFITOOL_SNAPSHOTS or <corpus>/snapshots/<backend>)')
     p.add_argument('--backend', default='nonqt', help='nonqt or qt, picks the default golden directory')
     p.add_argument('--work', default='snapshot-work', help='scratch directory for new snapshots and diffs')
+    p.add_argument('--modeltest-work',
+                   help='also check the Qt model test of the same parse (the tool\'s --modeltest output) '
+                        'against the modeltest-qt baselines, with this scratch directory')
     p.add_argument('--class', dest='classes', action='append',
                    help='only this corpus.json class (firmware, unknown, crash-regression); repeatable')
     p.add_argument('--filter', help='only image names matching this regular expression')
@@ -29,6 +32,11 @@ def parse_args():
     if not (os.path.isfile(a.tool) and os.access(a.tool, os.X_OK)):
         p.error(f'tool not found or not executable: {a.tool}')
     a.golden = a.golden or os.path.join(a.corpus, 'snapshots', a.backend)
+    # Each output of a run: the tool option that writes it (none for the snapshot), its baselines and work dir
+    a.outputs = [(None, a.golden, a.work, a.backend)]
+    if a.modeltest_work:
+        a.outputs.append(('--modeltest', os.path.join(a.corpus, 'snapshots', 'modeltest-qt'), a.modeltest_work,
+                          'modeltest-qt'))
     return a
 
 def select_images(a):
@@ -55,10 +63,13 @@ def select_images(a):
         names = [n for n in names if n in set(a.names)]
     return images_dir, names
 
-def run_tool(a, image, out):
+def run_tool(a, image, outs):
     t = time.time()
+    options = ['-o', outs[0]]
+    for (option, _, _, _), out in zip(a.outputs[1:], outs[1:]):
+        options += [option, out]
     try:
-        p = subprocess.run([a.tool, '-o', out] + a.tool_args + [image], capture_output=True, timeout=a.timeout)
+        p = subprocess.run([a.tool] + options + a.tool_args + [image], capture_output=True, timeout=a.timeout)
         rc, err = p.returncode, p.stderr.decode('utf-8', 'replace').strip()
     except subprocess.TimeoutExpired:
         rc, err = 'timeout', ''
@@ -80,12 +91,18 @@ def diff_stats(diff_path):
                 minus += 1
     return f'+{plus} -{minus} lines'
 
-def process(a, images_dir, new_dir, diff_dir, name):
-    out = os.path.join(new_dir, name + '.snap')
-    rc, why, dt = run_tool(a, os.path.join(images_dir, name), out)
-    if rc != 0 or not os.path.exists(out):
-        return dict(name=name, status='failed', detail=why, seconds=dt)
-    golden = os.path.join(a.golden, name + '.snap.gz')
+def process(a, images_dir, name):
+    """One run of the tool on an image, and a result for each of its outputs"""
+    outs = [os.path.join(work, 'new', name + '.snap') for _, _, work, _ in a.outputs]
+    rc, why, dt = run_tool(a, os.path.join(images_dir, name), outs)
+    if rc != 0 or not all(os.path.exists(out) for out in outs):
+        return [dict(name=name, status='failed', detail=why, seconds=dt) for _ in outs]
+    return [compare(a, name, out, golden_dir, os.path.join(work, 'diffs'), dt)
+            for out, (_, golden_dir, work, _) in zip(outs, a.outputs)]
+
+def compare(a, name, out, golden_dir, diff_dir, dt):
+    new_dir = os.path.dirname(out)
+    golden = os.path.join(golden_dir, name + '.snap.gz')
     if a.command == 'record':
         with open(out, 'rb') as src, gzip.open(golden + '.tmp', 'wb', compresslevel=6) as dst:
             shutil.copyfileobj(src, dst)
@@ -110,22 +127,11 @@ def process(a, images_dir, new_dir, diff_dir, name):
     os.remove(old_path)
     return dict(name=name, status='changed', detail=diff_stats(diff_path), seconds=dt, diff=diff_path)
 
-def main():
-    a = parse_args()
-    images_dir, names = select_images(a)
-    new_dir, diff_dir = os.path.join(a.work, 'new'), os.path.join(a.work, 'diffs')
-    for d in (new_dir, diff_dir):
-        shutil.rmtree(d, ignore_errors=True)
-        os.makedirs(d)
-    if a.command == 'record':
-        os.makedirs(a.golden, exist_ok=True)
-
-    t0 = time.time()
-    with ThreadPoolExecutor(a.jobs) as ex:
-        results = list(ex.map(lambda n: process(a, images_dir, new_dir, diff_dir, n), names))
+def report(a, results, work, label, seconds):
+    """Prints the summary of one output and writes its results.json"""
     counts = collections.Counter(r['status'] for r in results)
     summary = ', '.join(f'{k} {v}' for k, v in sorted(counts.items()))
-    print(f'{a.command}: {len(results)} images in {time.time() - t0:.1f}s: {summary}')
+    print(f'{label}{a.command}: {len(results)} images in {seconds:.1f}s: {summary}')
     for status in ('failed', 'changed', 'new'):
         rows = [r for r in results if r['status'] == status]
         if rows:
@@ -135,10 +141,31 @@ def main():
             if len(rows) > 50:
                 print(f'  ... and {len(rows) - 50} more')
     if counts['changed']:
-        print(f'diffs: {os.path.abspath(diff_dir)}')
-    json.dump(results, open(os.path.join(a.work, 'results.json'), 'w'), indent=1)
+        print(f"diffs: {os.path.abspath(os.path.join(work, 'diffs'))}")
+    json.dump(results, open(os.path.join(work, 'results.json'), 'w'), indent=1)
+
+def main():
+    a = parse_args()
+    images_dir, names = select_images(a)
+    for _, golden_dir, work, _ in a.outputs:
+        for d in (os.path.join(work, 'new'), os.path.join(work, 'diffs')):
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d)
+        if a.command == 'record':
+            os.makedirs(golden_dir, exist_ok=True)
+
+    t0 = time.time()
+    with ThreadPoolExecutor(a.jobs) as ex:
+        per_image = list(ex.map(lambda n: process(a, images_dir, n), names))
+    seconds = time.time() - t0
     ok = 'recorded' if a.command == 'record' else 'same'
-    sys.exit(0 if all(r['status'] == ok for r in results) else 1)
+    passed = True
+    # The snapshot's summary comes last, so a caller reading the last summary line reads the snapshot's
+    for i in reversed(range(len(a.outputs))):
+        results = [rows[i] for rows in per_image]
+        report(a, results, a.outputs[i][2], (a.outputs[i][3] + ' ') if i else '', seconds)
+        passed = passed and all(r['status'] == ok for r in results)
+    sys.exit(0 if passed else 1)
 
 if __name__ == '__main__':
     main()
