@@ -86,26 +86,72 @@ typedef struct PFR_MANIFEST_HEADER_ {
     UINT8 MinorRevision;
     UINT16 Reserved2;
     UINT16 VolumeType; // in the manifest of a firmware volume only
+    UINT8 OemData[16];
+    UINT32 Size; // of the whole manifest
 } PFR_MANIFEST_HEADER;
 
-// Definitions follow the header of a manifest, the ones of flash ranges first. The hashes follow the definition
-#define PFR_MANIFEST_DEFINITIONS_OFFSET 0x20
-#define PFR_DEFINITION_RANGE            1
-#define PFR_RANGE_HASH_SHA256           1
-#define PFR_RANGE_HASH_SHA384           2
+// Definitions follow the header of a manifest, each starting with its type. FFh follows the last one
+#define PFR_DEFINITION_RANGE               1
+#define PFR_DEFINITION_SMBUS_RULE          2
+#define PFR_DEFINITION_VOLUME_ADDRESS      3
+#define PFR_DEFINITION_VOLUME_CAPABILITIES 4
+#define PFR_DEFINITION_ATTESTATION_ADDRESS 5
+
+// A range of the flash. The hashes follow the definition, the SHA-256 one first
+#define PFR_RANGE_HASH_SHA256 1
+#define PFR_RANGE_HASH_SHA384 2
 
 typedef struct PFR_RANGE_DEFINITION_ {
     UINT8 Type;
-    UINT8 Protection;
+    UINT8 Protection; // Bits: read, write, then recovery by the first, second and third attempt
     UINT16 HashTypes;
     UINT32 Reserved;
     UINT32 Start;
     UINT32 End;
 } PFR_RANGE_DEFINITION;
 
-// What is read of a manifest and checked in an image at most. Real manifests have up to 9 ranges, and real images
-// up to 12 blocks, whose ranges don't overlap
-#define MAX_PFR_RANGES            256
+// The commands that a device on a bus gets, a bit for each
+typedef struct PFR_SMBUS_RULE_ {
+    UINT8 Type;
+    UINT32 Reserved;
+    UINT8 Bus;
+    UINT8 Rule;
+    UINT8 DeviceAddress;
+    UINT8 Commands[32];
+} PFR_SMBUS_RULE;
+
+// Where the manifest of a firmware volume is in the flash
+typedef struct PFR_VOLUME_ADDRESS_ {
+    UINT8 Type;
+    UINT16 VolumeType;
+    UINT8 Reserved[5];
+    UINT32 Address;
+} PFR_VOLUME_ADDRESS;
+
+typedef struct PFR_VOLUME_CAPABILITIES_ {
+    UINT8 Type;
+    UINT16 Reserved;
+    UINT8 Revision;
+    UINT16 Size;
+    UINT32 PackageVersion;
+    UINT32 LayoutId;
+    UINT32 UpdateAction;
+    UINT8 Reserved2[26];
+    UINT8 Description[20];
+} PFR_VOLUME_CAPABILITIES;
+
+// Where the attestation manifest is in the flash, and the device it is for
+typedef struct PFR_ATTESTATION_ADDRESS_ {
+    UINT8 Type;
+    UINT8 DeviceAddress;
+    UINT8 Device[46];
+    UINT32 Size;
+    UINT32 Address;
+} PFR_ATTESTATION_ADDRESS;
+
+// What is read of a manifest and checked in an image at most. Real manifests have up to 28 definitions, and real
+// images up to 12 blocks, whose ranges don't overlap
+#define MAX_PFR_DEFINITIONS       256
 #define MAX_CHECKED_PFR_BLOCKS    32
 #define MAX_PFR_CHECK_IMAGE_SIZES 4 // How often the size of the image is hashed at most
 

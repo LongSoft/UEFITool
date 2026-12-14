@@ -433,6 +433,7 @@ private:
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
+    void parsePfrManifest(const UModelIndex & index);
     void checkPfrBlocks(const UModelIndex & index);
     void checkPfrSignatures(const UModelIndex & item);
     void checkPfrRanges(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);

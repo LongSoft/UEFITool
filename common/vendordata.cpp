@@ -384,7 +384,7 @@ static void describeLenovoFlashMap(const UByteArray & data, VENDOR_DATA_INFO & i
                                           (UINT32)sizeof(LENOVO_FLASH_RANGE), UString("Flash range"),
                                           usprintf("Range offset: %Xh\nRange size: %Xh (%u)\n", ranges[i].Offset,
                                                    ranges[i].Size, ranges[i].Size),
-                                          false };
+                                          0 };
         item.entries.push_back(entry);
     }
 }
@@ -439,10 +439,10 @@ static void describeLenovoAreaTable(const UByteArray & data, VENDOR_DATA_INFO & 
                                                    "Unknown: %Xh\n",
                                                    areas[i].Offset, size, size, areas[i].DataOffset,
                                                    areas[i].Unknown),
-                                          false };
+                                          0 };
         item.entries.push_back(entry);
         const VENDOR_DATA_ENTRY block = { areas[i].DataOffset, LENOVO_AREA_DATA_SIZE, name + UString(" data"),
-                                          UString(), true };
+                                          UString(), Subtypes::LenovoVendorData };
         blocks.push_back(block);
     }
     item.entries.insert(item.entries.end(), blocks.begin(), blocks.end());
@@ -485,7 +485,7 @@ static void describeAmiRomLayout(const UByteArray & data, VENDOR_DATA_INFO & ite
             + usprintf("\nAddress: %" PRIX64 "h\nArea offset: %Xh\nArea size: %Xh (%u)\n", area.Address,
                        area.Offset, area.Size, area.Size)
             + usprintf("Type: %Xh%s\nAttributes: %08Xh\n", area.Type, type, area.Attributes);
-        entry.data = false;
+        entry.dataSubtype = 0;
         item.entries.push_back(entry);
     }
 }
@@ -913,7 +913,30 @@ static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & it
     item.name = UString("Dell hash table");
     item.headerSize = DELL_SIGNATURE_SIZE + header.HeaderSize;
     item.check = DellHashCheck;
-    item.info = usprintf("Version: %u\nRange count: %u\n", header.Version, (UINT32)dellHashRecords(reader).size());
+    const std::vector<DELL_HASH_RECORD> records = dellHashRecords(reader);
+    item.info = usprintf("Version: %u\nRange count: %u\n", header.Version, (UINT32)records.size());
+    for (size_t i = 0; i < records.size(); i++) {
+        const DELL_HASH_RECORD & record = records[i];
+        const UINT32 size = record.PageCount * DELL_PAGE_SIZE;
+        VENDOR_DATA_ENTRY entry;
+        entry.offset = item.headerSize + (UINT32)(i * sizeof(record));
+        entry.size = sizeof(record);
+        entry.name = UString("Flash range");
+        entry.info = usprintf("Range offset: %Xh\nRange size: %Xh (%u)\n", record.FlashOffset, size, size);
+        if (!isDellBiosRange(record))
+            entry.info += usprintf("ME version: %u.%u.%u.%u\n", record.MeVersion[0], record.MeVersion[1],
+                                   record.MeVersion[2], record.MeVersion[3]);
+        entry.info += UString("Hash: ")
+            + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)))
+            + UString("\n");
+        entry.dataSubtype = 0;
+        item.entries.push_back(entry);
+    }
+    if (header.DataOffset < header.Size) {
+        const VENDOR_DATA_ENTRY rest = { DELL_SIGNATURE_SIZE + header.DataOffset, header.Size - header.DataOffset,
+                                         UString("Dell hash table data"), UString(), Subtypes::DellVendorData };
+        item.entries.push_back(rest);
+    }
 }
 
 static void describeDellEmptyHashTable(const UByteArray & data, VENDOR_DATA_INFO & item)
@@ -1416,21 +1439,21 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     const UModelIndex index =
         model->addItem(localOffset, item.type, item.subtype, item.name, item.text, item.info,
                        data.left(item.headerSize), data.mid(item.headerSize), UByteArray(), fixed, parent);
-    UINT32 end = 0;
+    UINT32 end = item.headerSize;
     for (size_t i = 0; i < item.entries.size(); i++) {
         const VENDOR_DATA_ENTRY & entry = item.entries[i];
-        if (end != 0 && end < entry.offset)
+        if (end < entry.offset)
             addPadding(model, end, data.mid(end, entry.offset - end), index);
         const UByteArray bytes = data.mid(entry.offset, entry.size);
-        if (entry.data)
-            model->addItem(entry.offset, Types::VendorData, Subtypes::LenovoVendorData, entry.name, UString(),
-                           entry.info, UByteArray(), bytes, UByteArray(), fixed, index);
+        if (entry.dataSubtype != 0)
+            model->addItem(entry.offset, Types::VendorData, entry.dataSubtype, entry.name, UString(), entry.info,
+                           UByteArray(), bytes, UByteArray(), fixed, index);
         else
             model->addItem(entry.offset, Types::DirectoryTableEntry, item.subtype, entry.name, UString(),
                            entry.info, bytes, UByteArray(), UByteArray(), fixed, index);
         end = entry.offset + entry.size;
     }
-    if (end != 0 && end < (UINT32)data.size())
+    if (!item.entries.empty() && end < (UINT32)data.size())
         addPadding(model, end, data.mid(end), index);
     if (!item.unpacked.isEmpty()) {
         setUnpackedData(model, index, item.unpacked);
@@ -1556,13 +1579,16 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         if (!isDellBiosRange(record))
             securityInfo += usprintf(" ME version: %u.%u.%u.%u", record.MeVersion[0], record.MeVersion[1],
                                      record.MeVersion[2], record.MeVersion[3]);
+        const UModelIndex entry = model->index((int)j, 0, item);
+        const UString rangeResult = usprintf("Hash check: %s\n",
+                                             !counts                                      ? "not checked"
+                                                 : verdicts[j] == CoverageVerdicts::Valid ? "passed"
+                                                                                          : "failed");
+        model->addInfoLine(entry, rangeResult);
         securityInfo += UString("\nHash: ")
             + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)), false)
-            + UString("\nHash check: ")
-            + UString(!counts                                      ? "not checked"
-                          : verdicts[j] == CoverageVerdicts::Valid ? "passed"
-                                                                   : "failed")
-            + UString("\n");
+            + UString("\n")
+            + rangeResult;
         if (!counts)
             continue;
 
@@ -1580,7 +1606,7 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
             failed = true;
             msgError(usprintf("%s: range at flash offset %Xh in the Dell hash table has an invalid hash",
                               __FUNCTION__, record.FlashOffset),
-                     item);
+                     entry);
         }
     }
     const UString result = UString("Range check: ")

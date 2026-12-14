@@ -27,42 +27,105 @@
 #include "types.h"
 #include "utility.h"
 
-// A range of the flash, with the hashes a manifest has of it. Most ranges of the platform's manifest have none
+// A range of the flash, with the hash that a manifest has of it. Most ranges of the platform's manifest have none
 struct PfrRange {
     PFR_RANGE_DEFINITION definition;
     UINT16 algorithm; // Of the hash, or 0 without one
     std::vector<UINT8> hash;
 };
 
-// The ranges that a manifest starts with, after its header. It goes on with definitions of other types, and the
-// ones that aren't known have no size that would lead to the next one
-static std::vector<PfrRange> pfrRanges(const ByteReader & reader)
+// Returns the size of the range's definition with its hashes, or 0 when there is none
+static UINT32 readPfrRange(const ByteReader & reader, const UINT32 offset, PfrRange & range)
 {
-    std::vector<PfrRange> ranges;
-    UINT64 offset = PFR_MANIFEST_DEFINITIONS_OFFSET;
-    PfrRange range;
-    while (ranges.size() < MAX_PFR_RANGES
-           && reader.read(offset, range.definition)
-           && range.definition.Type == PFR_DEFINITION_RANGE) {
-        offset += sizeof(range.definition);
-        range.algorithm = 0;
-        range.hash.clear();
-        // With both hashes, the longer one comes last
-        if (range.definition.HashTypes & PFR_RANGE_HASH_SHA256) {
-            range.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
-            if (!reader.readArray(offset, SHA256_HASH_SIZE, range.hash))
-                break;
-            offset += SHA256_HASH_SIZE;
-        }
-        if (range.definition.HashTypes & PFR_RANGE_HASH_SHA384) {
-            range.algorithm = TCG_HASH_ALGORITHM_ID_SHA384;
-            if (!reader.readArray(offset, SHA384_HASH_SIZE, range.hash))
-                break;
-            offset += SHA384_HASH_SIZE;
-        }
-        ranges.push_back(range);
+    range.algorithm = 0;
+    range.hash.clear();
+    if (!reader.read(offset, range.definition) || range.definition.Type != PFR_DEFINITION_RANGE)
+        return 0;
+    UINT32 size = sizeof(range.definition);
+    // With both hashes, the longer one comes last
+    if (range.definition.HashTypes & PFR_RANGE_HASH_SHA256) {
+        range.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
+        if (!reader.readArray((UINT64)offset + size, SHA256_HASH_SIZE, range.hash))
+            return 0;
+        size += SHA256_HASH_SIZE;
     }
-    return ranges;
+    if (range.definition.HashTypes & PFR_RANGE_HASH_SHA384) {
+        range.algorithm = TCG_HASH_ALGORITHM_ID_SHA384;
+        if (!reader.readArray((UINT64)offset + size, SHA384_HASH_SIZE, range.hash))
+            return 0;
+        size += SHA384_HASH_SIZE;
+    }
+    return size;
+}
+
+static UString pfrRangeInfo(const PfrRange & range)
+{
+    static const char* const bits[] = { "read", "write", "recovery 1", "recovery 2", "recovery 3" };
+    const UINT8 protection = range.definition.Protection;
+    UString names;
+    for (UINT32 i = 0; i < sizeof(bits) / sizeof(bits[0]); i++) {
+        if (protection & (1U << i))
+            names += UString(names.isEmpty() ? "" : ", ") + UString(bits[i]);
+    }
+    if (protection & 0xE0)
+        names += usprintf("%sunknown %Xh", names.isEmpty() ? "" : ", ", protection & 0xE0);
+    const UINT32 size = range.definition.End - range.definition.Start;
+    UString info = usprintf("Range offset: %Xh\nRange size: %Xh (%u)\nProtection: %02Xh", range.definition.Start,
+                            size, size, protection);
+    if (!names.isEmpty())
+        info += UString(" (") + names + UString(")");
+    info += UString("\n");
+    if (range.algorithm != 0)
+        info += UString(range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? "SHA-256 hash: " : "SHA-384 hash: ")
+            + hexBytes(std::string(range.hash.begin(), range.hash.end()))
+            + UString("\n");
+    return info;
+}
+
+// What the item of a definition shows. Returns the size of the definition, or 0 when its type isn't known
+static UINT32 describePfrDefinition(const ByteReader & reader, const UINT32 offset, UString & name, UString & info)
+{
+    PfrRange range;
+    PFR_SMBUS_RULE rule;
+    PFR_VOLUME_ADDRESS volume;
+    PFR_VOLUME_CAPABILITIES capabilities;
+    PFR_ATTESTATION_ADDRESS attestation;
+    const UINT32 rangeSize = readPfrRange(reader, offset, range);
+    if (rangeSize != 0) {
+        name = UString("Flash range");
+        info = pfrRangeInfo(range);
+        return rangeSize;
+    }
+    if (reader.read(offset, rule) && rule.Type == PFR_DEFINITION_SMBUS_RULE) {
+        const std::string commands(reinterpret_cast<const char*>(rule.Commands), sizeof(rule.Commands));
+        name = UString("SMBus rule");
+        info = usprintf("Bus: %u\nRule: %u\nDevice address: %Xh\nAllowed commands: ", rule.Bus, rule.Rule,
+                        rule.DeviceAddress)
+            + (commands == std::string(commands.size(), '\xFF') ? UString("all") : hexBytes(commands))
+            + UString("\n");
+        return sizeof(rule);
+    }
+    if (reader.read(offset, volume) && volume.Type == PFR_DEFINITION_VOLUME_ADDRESS) {
+        name = UString("Firmware volume manifest address");
+        info = usprintf("Volume type: %Xh\nManifest offset: %Xh\n", volume.VolumeType, volume.Address);
+        return sizeof(volume);
+    }
+    if (reader.read(offset, capabilities)
+        && capabilities.Type == PFR_DEFINITION_VOLUME_CAPABILITIES
+        && capabilities.Size == sizeof(capabilities)) {
+        name = UString("Firmware volume capabilities");
+        info = usprintf("Revision: %u\nPackage version: %Xh\nLayout ID: %Xh\nUpdate action: %Xh\n",
+                        capabilities.Revision, capabilities.PackageVersion, capabilities.LayoutId,
+                        capabilities.UpdateAction);
+        return sizeof(capabilities);
+    }
+    if (reader.read(offset, attestation) && attestation.Type == PFR_DEFINITION_ATTESTATION_ADDRESS) {
+        name = UString("Attestation firmware manifest address");
+        info = usprintf("Device address: %Xh\nManifest offset: %Xh\nManifest size: %Xh (%u)\n",
+                        attestation.DeviceAddress, attestation.Address, attestation.Size, attestation.Size);
+        return sizeof(attestation);
+    }
+    return 0;
 }
 
 // The size of a number on the curve of a key, or 0 for a curve that isn't known
@@ -133,22 +196,49 @@ USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOff
             usprintf("\nSVN: %u\nRevision: %u.%u", manifest.Svn, manifest.MajorRevision, manifest.MinorRevision);
     if (volumeManifest)
         info += usprintf("\nVolume type: %Xh", manifest.VolumeType);
-    if (platformManifest || volumeManifest)
-        info += usprintf("\nRange count: %u", (UINT32)pfrRanges(ByteReader(content)).size());
 
     // Add tree item
+    const bool isManifest = platformManifest || volumeManifest;
+    const UINT32 headerSize = PFR_BLOCK_CONTENT_OFFSET + (isManifest ? (UINT32)sizeof(manifest) : 0);
     const UModelIndex index =
         model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
-                       block.left(PFR_BLOCK_CONTENT_OFFSET), content, UByteArray(), Fixed, parent);
+                       block.left(headerSize), block.mid(headerSize), UByteArray(), Fixed, parent);
     if (!hashValid)
         msgError(usprintf("%s: content hash of the Intel PFR block is invalid", __FUNCTION__), index);
     if (model->inImage(index) && pfrBlocks.size() < MAX_CHECKED_PFR_BLOCKS)
         pfrBlocks.push_back(index);
 
     // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
-    if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
+    if (isManifest)
+        parsePfrManifest(index);
+    else if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
         (void)parseRawArea(index);
     return U_SUCCESS;
+}
+
+// The definitions of a manifest, each an item
+void FfsParser::parsePfrManifest(const UModelIndex & index)
+{
+    const UByteArray body = model->body(index);
+    const ByteReader reader(body);
+    const UINT32 headerSize = model->headerSize(index);
+    UINT32 offset = 0;
+    UINT32 rangeCount = 0;
+    for (UINT32 i = 0; i < MAX_PFR_DEFINITIONS; i++) {
+        UString name;
+        UString info;
+        const UINT32 size = describePfrDefinition(reader, offset, name, info);
+        if (size == 0)
+            break;
+        if (body.at(offset) == PFR_DEFINITION_RANGE)
+            rangeCount++;
+        model->addItem(headerSize + offset, Types::DirectoryTableEntry, model->subtype(index), name, UString(),
+                       info, body.mid(offset, size), UByteArray(), UByteArray(), Fixed, index);
+        offset += size;
+    }
+    if (offset < (UINT32)body.size())
+        addPadding(model, headerSize + offset, body.mid(offset), index);
+    model->addInfoLine(index, usprintf("Range count: %u\n", rangeCount));
 }
 
 // The root key signs the signing key, which signs the header with the hash of the content. The platform knows the
@@ -198,20 +288,23 @@ void FfsParser::checkPfrSignatures(const UModelIndex & item)
 // The ranges are places in the flash, so only an image with the start of the flash can be checked
 void FfsParser::checkPfrRanges(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
 {
-    const UByteArray content = model->body(item);
-    const std::vector<PfrRange> ranges = pfrRanges(ByteReader(content));
     const UModelIndex image = model->findParentOfType(item, Types::Image);
     const bool hasFlashStart = image.isValid() && model->subtype(image) == Subtypes::IntelImage;
     const UINT64 flashStart = hasFlashStart ? model->base(image) : 0;
     bool checked = false;
     bool failed = false;
-    for (size_t i = 0; i < ranges.size(); i++) {
-        const PFR_RANGE_DEFINITION & definition = ranges[i].definition;
+    for (int i = 0; i < model->rowCount(item); i++) {
+        const UModelIndex child = model->index(i, 0, item);
+        const UByteArray bytes = model->header(child);
+        PfrRange range;
+        if (readPfrRange(ByteReader(bytes), 0, range) == 0)
+            continue;
+        const PFR_RANGE_DEFINITION & definition = range.definition;
         securityInfo += usprintf("Flash range: %08Xh-%08Xh Protection: %02Xh\n", definition.Start, definition.End,
                                  definition.Protection);
-        if (ranges[i].algorithm == 0)
+        if (range.algorithm == 0)
             continue;
-        const std::string stored(ranges[i].hash.begin(), ranges[i].hash.end());
+        const std::string stored(range.hash.begin(), range.hash.end());
         const UINT64 size = (UINT64)definition.End - definition.Start;
         const bool canCheck = hasFlashStart
             && definition.Start < definition.End
@@ -222,34 +315,34 @@ void FfsParser::checkPfrRanges(const UModelIndex & index, const UModelIndex & it
             sizeLeft -= size;
             const char* data = openedImage.constData() + flashStart + definition.Start;
             UINT8 hash[SHA384_HASH_SIZE];
-            if (ranges[i].algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
+            if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
                 sha256(data, (size_t)size, hash);
             else
                 sha384(data, (size_t)size, hash);
             valid = memcmp(hash, stored.data(), stored.size()) == 0;
             checked = true;
             failed = failed || !valid;
-            PROTECTED_RANGE range = { };
-            range.Offset = (UINT32)(flashStart + definition.Start);
-            range.Size = (UINT32)size;
-            range.AlgorithmId = ranges[i].algorithm;
-            range.Type = PROTECTED_RANGE_INTEL_PFR;
-            range.Source = item;
-            addCoverage(item, CoverageChecks::PfrRanges, range.AlgorithmId,
+            PROTECTED_RANGE protectedRange = { };
+            protectedRange.Offset = (UINT32)(flashStart + definition.Start);
+            protectedRange.Size = (UINT32)size;
+            protectedRange.AlgorithmId = range.algorithm;
+            protectedRange.Type = PROTECTED_RANGE_INTEL_PFR;
+            protectedRange.Source = item;
+            addCoverage(item, CoverageChecks::PfrRanges, range.algorithm,
                         valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, ++coverageGroups,
-                        range.Offset, range.Size);
-            markProtectedRange(index, range);
+                        protectedRange.Offset, protectedRange.Size);
+            markProtectedRange(index, protectedRange);
         }
-        securityInfo += UString("Hash: ")
-            + hexBytes(stored, false)
-            + usprintf("\nHash check: %s\n",
-                       !canCheck   ? "not checked"
-                           : valid ? "passed"
-                                   : "failed");
+        const UString result = usprintf("Hash check: %s\n",
+                                        !canCheck   ? "not checked"
+                                            : valid ? "passed"
+                                                    : "failed");
+        model->addInfoLine(child, result);
+        securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
         if (canCheck && !valid)
             msgError(usprintf("%s: flash range %Xh-%Xh in the Intel PFR block has an invalid hash", __FUNCTION__,
                               definition.Start, definition.End),
-                     item);
+                     child);
     }
     model->addInfoLine(item,
                        usprintf("Range check: %s\n",

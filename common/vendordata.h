@@ -447,7 +447,7 @@ struct VENDOR_DATA_ENTRY {
     UINT32 size;
     UString name;
     UString info;
-    bool data; // Whether it is data an entry leads to instead
+    UINT8 dataSubtype; // Of the vendor data when this is data that the table leads to, or 0 for an entry
 };
 
 // What an item of vendor data shows besides its bytes
@@ -458,7 +458,7 @@ struct VENDOR_DATA_INFO {
     UString text;
     UString info; // Every line ends with a line break
     UINT32 headerSize = 0;
-    std::vector<VENDOR_DATA_ENTRY> entries; // In the order of their offsets, the first at the end of the header
+    std::vector<VENDOR_DATA_ENTRY> entries; // In the order of their offsets, with paddings between them
     UByteArray unpacked;                    // What the body is when it is unpacked
     UString error;                          // A message for the item, behind its name
     UINT8 contents = NoVendorDataContents;  // One of VendorDataContents

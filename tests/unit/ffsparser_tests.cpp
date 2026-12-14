@@ -10015,7 +10015,7 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         REQUIRE(block.isValid());
         CHECK(model.offset(block) == 0x40);
-        CHECK(model.headerSize(block) == 0x400);
+        CHECK(model.headerSize(block) == (i < 2 ? 0x420 : 0x400));
         CHECK(model.fullSize(block) == cases[i].block.size());
         CHECK(str(model.name(block)) == "Intel PFR block");
         CHECK(str(itemSubtypeToUString(Types::PfrBlock, model.subtype(block))) == cases[i].subtype);
@@ -10091,8 +10091,8 @@ static const char pfrTestKeySignature[] =
     "4E4C528B60C1B3206A255491363733BBDAFD6054DF37128801589A8CF804C177FE019570B6B82A1EFEC39DAEA2909198"
     "69DF2125AA1949B9CA8C52AD8CE061D2";
 static const char pfrTestHeaderSignature[] =
-    "8854B90D5241F03BB26B92982BDA20439D3869C33738D89D49978BD5950D27D43D1C754EADD5A7608E96B61F3BE9023D"
-    "0391D7F078D8A07381233FAFB5DAF6E2";
+    "877E095C73270B3D41FF7D0CF6CED468F1F80615AFD2398E1C34E26576FB27CDEB883F1BCCF88AEB5ED44CAC37C55631"
+    "052296263DC1E61F3494B117FF843885";
 
 // Two numbers of 32 bytes, each in a field of 48
 static std::string pfrNumbers(const char* hex)
@@ -10109,7 +10109,7 @@ static std::string signedPfrBlock(const std::string & image)
     for (UINT32 i = 1; i <= 3; i++) {
         std::string range(0x10, '\0');
         range[0] = 1;
-        range[1] = i == 3 ? 0x03 : 0x1D;
+        range[1] = i == 1 ? 0x1D : i == 2 ? (char)0x9F : 0x03;
         range[2] = i == 1 ? 2 : i == 2 ? 1 : 0;
         put(range, 0x8, i * 0x1000, 4);
         put(range, 0xC, (i + 1) * 0x1000, 4);
@@ -10123,11 +10123,23 @@ static std::string signedPfrBlock(const std::string & image)
             content +=
                 std::string(reinterpret_cast<const char*>(hash), i == 1 ? SHA384_HASH_SIZE : SHA256_HASH_SIZE);
     }
-    std::string volumeManifest(12, '\0');
-    volumeManifest[0] = 3;
+    // A rule for a bus, the address of a volume's manifest, the capabilities of a volume and the address of the
+    // attestation manifest
+    content += std::string("\x02\0\0\0\0\x03\x01\x60", 8) + std::string(32, '\xFF');
+    std::string volumeManifest("\x03\x02", 2);
+    volumeManifest.resize(12, '\0');
     put(volumeManifest, 8, 0x3000, 4);
-    content += volumeManifest;
-    content.resize(0x100, '\xFF');
+    std::string capabilities("\x04\0\0\x01\x40", 5);
+    capabilities.resize(64, '\0');
+    put(capabilities, 6, 0x12, 4);
+    put(capabilities, 10, 0x34, 4);
+    put(capabilities, 14, 1, 4);
+    std::string attestation(56, '\0');
+    attestation[0] = 5;
+    put(attestation, 48, 0x1000, 4);
+    put(attestation, 52, 0x4000, 4);
+    content += volumeManifest + capabilities + attestation;
+    content.resize(0x180, '\xFF');
 
     std::string block = pfrBlock(1, content);
     std::string key(0x10, '\0');
@@ -10157,7 +10169,7 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         + std::string(0x1000, '\x5A')
         + ffsVolume(std::vector<std::string>(), 0x1000)
         + std::string(0x1000, '\xFF');
-    valid.replace(0x3000, 0x500, signedPfrBlock(valid));
+    valid.replace(0x3000, 0x580, signedPfrBlock(valid));
     const struct {
         size_t changed; // Offset of a changed byte, or 0
         const char* info;
@@ -10185,7 +10197,7 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
           "Signature check: not checked, the keys are stored in an unknown way\nRange check: passed\n",
           NULL,
           { 1, 1 } },
-        { 0x34FF, "Content hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
+        { 0x357F, "Content hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
         // Without a descriptor, the start of the flash isn't known
         { 0x10,
           "Signature check: passed\nRange check: not checked, no range with a hash lies in the image\n",
@@ -10204,6 +10216,58 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         REQUIRE(block.isValid());
         CHECK(model.base(block) == 0x3000);
+        CHECK(model.headerSize(block) == 0x420);
+        const bool checked = cases[i].verdicts[0] != 0;
+        const std::string sha384 = std::string("Hash check: ")
+            + (!checked                                              ? "not checked"
+                   : cases[i].verdicts[0] == CoverageVerdicts::Valid ? "passed"
+                                                                     : "failed")
+            + "\n";
+        const std::string sha256 = std::string("Hash check: ")
+            + (!checked                                              ? "not checked"
+                   : cases[i].verdicts[1] == CoverageVerdicts::Valid ? "passed"
+                                                                     : "failed")
+            + "\n";
+        const struct {
+            UINT32 size;
+            const char* name;
+            std::string start; // Of the lines for the fields of the item
+            std::string end;
+        } items[] = {
+            { 0x40, "Flash range",
+              "Range offset: 1000h\nRange size: 1000h (4096)\n"
+              "Protection: 1Dh (read, recovery 1, recovery 2, recovery 3)\nSHA-384 hash: ",
+              sha384 },
+            { 0x30, "Flash range",
+              "Range offset: 2000h\nRange size: 1000h (4096)\n"
+              "Protection: 9Fh (read, write, recovery 1, recovery 2, recovery 3, unknown 80h)\nSHA-256 hash: ",
+              sha256 },
+            { 0x10, "Flash range",
+              "Range offset: 3000h\nRange size: 1000h (4096)\nProtection: 03h (read, write)\n", "" },
+            { 0x28, "SMBus rule", "Bus: 3\nRule: 1\nDevice address: 60h\nAllowed commands: all\n", "" },
+            { 0x0C, "Firmware volume manifest address", "Volume type: 2h\nManifest offset: 3000h\n", "" },
+            { 0x40, "Firmware volume capabilities",
+              "Revision: 1\nPackage version: 12h\nLayout ID: 34h\nUpdate action: 1h\n", "" },
+            { 0x38, "Attestation firmware manifest address",
+              "Device address: 0h\nManifest offset: 4000h\nManifest size: 1000h (4096)\n", "" },
+        };
+        UINT32 offset = 0x420;
+        const int count = sizeof(items) / sizeof(items[0]);
+        REQUIRE(model.rowCount(block) == count + 1);
+        for (int j = 0; j < count; j++) {
+            CAPTURE(j);
+            const UModelIndex item = model.index(j, 0, block);
+            CHECK(model.type(item) == Types::DirectoryTableEntry);
+            CHECK(str(itemSubtypeToUString(model.type(item), model.subtype(item))) == "PFR definition");
+            CHECK(str(model.name(item)) == items[j].name);
+            CHECK(str(model.text(item)) == "");
+            CHECK(model.offset(item) == offset);
+            CHECK(model.fullSize(item) == items[j].size);
+            CHECK(str(model.info(item)).find(items[j].start) != std::string::npos);
+            CHECK((str(model.info(item)) + "\n").find(items[j].end) != std::string::npos);
+            offset += items[j].size;
+        }
+        CHECK(model.type(model.index(count, 0, block)) == Types::Padding);
         CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
         CHECK(hasMessage(parser, "Intel PFR block") == (cases[i].message != NULL));
         CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
@@ -12937,7 +13001,49 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK(hasMessage(parser, "signature of the Dell hash table is invalid"));
         CHECK((info + "\n").find(std::string("Range check: ") + cases[i].result + "\n") != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
+
+        // An item for each record, zeros up to the data that the header leads to, and that data
+        const int count = (int)(cases[i].records.size() / 0x38);
+        REQUIRE(model.rowCount(table) == count + 2);
+        for (int j = 0; j < count; j++) {
+            CAPTURE(j);
+            const UModelIndex record = model.index(j, 0, table);
+            CHECK(model.type(record) == Types::DirectoryTableEntry);
+            CHECK(str(itemSubtypeToUString(model.type(record), model.subtype(record))) == "Dell flash range");
+            CHECK(str(model.name(record)) == "Flash range");
+            CHECK(model.offset(record) == 0x60 + (UINT32)j * 0x38);
+            CHECK(model.fullSize(record) == 0x38);
+            CHECK(str(model.info(record)).find("Hash check: ") != std::string::npos);
+        }
+        CHECK(model.type(model.index(count, 0, table)) == Types::Padding);
+        const UModelIndex tableData = model.index(count + 1, 0, table);
+        CHECK(str(model.name(tableData)) == "Dell hash table data");
+        CHECK(model.subtype(tableData) == Subtypes::DellVendorData);
+        CHECK(model.offset(tableData) == 0x610);
+        CHECK(model.fullSize(tableData) == 0xA30);
+        const std::string firstInfo = str(model.info(model.index(0, 0, table))) + "\n";
+        const char* const results[] = { "passed", "failed", "passed", "not checked", "not checked" };
+        CHECK(firstInfo.find(std::string("Hash check: ") + results[i] + "\n") != std::string::npos);
+        const bool isMeRange = i == 4;
+        CHECK((firstInfo.find("ME version: ") != std::string::npos) == isMeRange);
+        if (!isMeRange)
+            CHECK(firstInfo.find("Range offset: FFA000h\nRange size: 1000h (4096)\nHash: ") != std::string::npos);
     }
+}
+
+TEST_CASE("A signed hash table of Dell's without records has its data below it")
+{
+    const std::vector<std::pair<UINT32, std::string>> blocks(1, std::make_pair(0xFC0, dellHashTable("")));
+    const UByteArray image = toBytes(dellVolume(blocks));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex table = firstItem(model, Types::DirectoryTable);
+    REQUIRE(table.isValid());
+    REQUIRE(model.rowCount(table) == 2);
+    CHECK(model.type(model.index(0, 0, table)) == Types::Padding);
+    CHECK(model.offset(model.index(1, 0, table)) == 0x610);
 }
 
 TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")

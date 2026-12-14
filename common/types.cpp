@@ -376,6 +376,9 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::PhoenixFlashDirectory)        return UString("Phoenix flash range");
             if (subtype == Subtypes::PhoenixVariableStore)         return UString("Phoenix variable");
             if (subtype == Subtypes::InsydeDmiStore)               return UString("Insyde DMI record");
+            if (subtype == Subtypes::DellHashTable)                return UString("Dell flash range");
+            if (subtype == Subtypes::PlatformManifestPfrBlock)     return UString("PFR definition");
+            if (subtype == Subtypes::VolumeManifestPfrBlock)       return UString("PFR definition");
             // clang-format on
             break;
         case Types::DirectoryRegion:
