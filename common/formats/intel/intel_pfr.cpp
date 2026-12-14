@@ -59,23 +59,28 @@ static UINT32 readPfrRange(const ByteReader & reader, const UINT32 offset, PfrRa
     return size;
 }
 
+// The names of the bits that are set in a value, those without a name as a number
+static UString pfrBitNames(const UINT32 value, const char* const* names, const UINT32 count)
+{
+    UString text;
+    for (UINT32 i = 0; i < count; i++) {
+        if (value & (1U << i))
+            text += UString(text.isEmpty() ? "" : ", ") + UString(names[i]);
+    }
+    const UINT32 unknown = value & ~((1U << count) - 1);
+    if (unknown != 0)
+        text += usprintf("%sunknown %Xh", text.isEmpty() ? "" : ", ", unknown);
+    return text.isEmpty() ? UString("none") : text;
+}
+
 static UString pfrRangeInfo(const PfrRange & range)
 {
     static const char* const bits[] = { "read", "write", "recovery 1", "recovery 2", "recovery 3" };
-    const UINT8 protection = range.definition.Protection;
-    UString names;
-    for (UINT32 i = 0; i < sizeof(bits) / sizeof(bits[0]); i++) {
-        if (protection & (1U << i))
-            names += UString(names.isEmpty() ? "" : ", ") + UString(bits[i]);
-    }
-    if (protection & 0xE0)
-        names += usprintf("%sunknown %Xh", names.isEmpty() ? "" : ", ", protection & 0xE0);
     const UINT32 size = range.definition.End - range.definition.Start;
-    UString info = usprintf("Range offset: %Xh\nRange size: %Xh (%u)\nProtection: %02Xh", range.definition.Start,
-                            size, size, protection);
-    if (!names.isEmpty())
-        info += UString(" (") + names + UString(")");
-    info += UString("\n");
+    UString info = usprintf("Range offset: %Xh\nRange size: %Xh (%u)\nProtection: %02Xh (", range.definition.Start,
+                            size, size, range.definition.Protection)
+        + pfrBitNames(range.definition.Protection, bits, sizeof(bits) / sizeof(bits[0]))
+        + UString(")\n");
     if (range.algorithm != 0)
         info += UString(range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? "SHA-256 hash: " : "SHA-384 hash: ")
             + hexBytes(std::string(range.hash.begin(), range.hash.end()))
@@ -114,10 +119,13 @@ static UINT32 describePfrDefinition(const ByteReader & reader, const UINT32 offs
     if (reader.read(offset, capabilities)
         && capabilities.Type == PFR_DEFINITION_VOLUME_CAPABILITIES
         && capabilities.Size == sizeof(capabilities)) {
+        static const char* const actions[] = { "reboot" };
         name = UString("Firmware volume capabilities");
-        info = usprintf("Revision: %u\nPackage version: %Xh\nLayout ID: %Xh\nUpdate action: %Xh\n",
+        info = usprintf("Revision: %u\nPackage version: %Xh\nLayout ID: %Xh\nUpdate action: %Xh (",
                         capabilities.Revision, capabilities.PackageVersion, capabilities.LayoutId,
-                        capabilities.UpdateAction);
+                        capabilities.UpdateAction)
+            + pfrBitNames(capabilities.UpdateAction, actions, sizeof(actions) / sizeof(actions[0]))
+            + UString(")\n");
         return sizeof(capabilities);
     }
     if (reader.read(offset, attestation) && attestation.Type == PFR_DEFINITION_ATTESTATION_ADDRESS) {

@@ -145,6 +145,8 @@ typedef struct PFR_VOLUME_CAPABILITIES_ {
     UINT8 Description[20];
 } PFR_VOLUME_CAPABILITIES;
 
+#define PFR_UPDATE_ACTION_REBOOT 1
+
 // Where the attestation manifest is in the flash, and the device it is for
 typedef struct PFR_ATTESTATION_ADDRESS_ {
     UINT8 Type;

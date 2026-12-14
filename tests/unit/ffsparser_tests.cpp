@@ -10815,7 +10815,7 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
             { 0x28, "SMBus rule", "Bus: 3\nRule: 1\nDevice address: 60h\nAllowed commands: all\n", "" },
             { 0x0C, "Firmware volume manifest address", "Volume type: 2h\nManifest offset: 3000h\n", "" },
             { 0x40, "Firmware volume capabilities",
-              "Revision: 1\nPackage version: 12h\nLayout ID: 34h\nUpdate action: 1h\n", "" },
+              "Revision: 1\nPackage version: 12h\nLayout ID: 34h\nUpdate action: 1h (reboot)\n", "" },
             { 0x38, "Attestation firmware manifest address",
               "Device address: 0h\nManifest offset: 4000h\nManifest size: 1000h (4096)\n", "" },
         };
