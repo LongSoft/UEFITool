@@ -131,8 +131,6 @@ template <typename T> static bool decode(const ItemRecord & record, T & value)
         && ByteReader(record.data).read(0, value);
 }
 
-// A record as its name and fields; a kind the printer doesn't know, or a record of the wrong size, as its
-// kind number with the size and CRC32 of its data
 // A reason the printer doesn't know prints as its number, so a new one shows in the snapshots
 static std::string pinReasonName(const UINT8 reason)
 {
@@ -235,7 +233,9 @@ static std::string recoveryPathReasonName(const UINT8 reason)
     return o.str();
 }
 
-// A record of the item at index; a reference also shows where it leads, as the item's path and the offset there
+// A record of the item at index as its name and fields; a reference also shows where it leads, as the item's path
+// and the offset there. A kind the printer doesn't know, or a record of the wrong size, prints as its kind number
+// with the size and CRC32 of its data
 static std::string recordText(const TreeModel & model, const UModelIndex & index, const ItemRecord & record)
 {
     std::ostringstream o;
