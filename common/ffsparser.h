@@ -301,12 +301,7 @@ private:
     USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
                                    const UModelIndex & parent);
-    void parseHpControllerPart(const UByteArray & data, const UModelIndex & part);
-    USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
-                                      const UModelIndex & parent);
     bool parseHpBootBlockSection(const UModelIndex & index);
-    USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
-                                    const UModelIndex & parent);
     void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
                           const std::vector<std::pair<UINT32, UString>> & fetDirectories,
                           const UModelIndex & index);

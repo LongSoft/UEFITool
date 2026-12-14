@@ -4,6 +4,23 @@ The chips on the board that run firmware of their own: the embedded controller o
 and controllers of keyboards, USB and USB-C ports. Their makers have formats of their own, each described in a document of
 its own. This one is about what those formats share.
 
+| Maker | Formats |
+|-------|---------|
+| AMD | [firmware of the chipset](../amd/amd_chipset_firmware.md) and the controllers in it |
+| ASUS | [controllers of handhelds](../asus/asus_controller_firmware.md) |
+| Cypress | [USB-C](cypress_firmware.md) |
+| ENE | [embedded controllers](ene_firmware.md) |
+| HP | [embedded controllers and Super I/O](../hp/hp_controller_firmware.md) |
+| Huawei | [embedded controllers](../huawei/huawei_controller_firmware.md) |
+| Infineon | [USB-C](infineon_firmware.md) |
+| Insyde | [keyboard controllers](../insyde/insyde_keyboard_firmware.md) |
+| ITE | [embedded controllers and Super I/O](ite_firmware.md) |
+| Microchip | [embedded controllers](microchip_firmware.md) |
+| Nuvoton | [embedded controllers](nuvoton_firmware.md) |
+| Parade | [USB4 retimers](parade_firmware.md) |
+| SMSC | [embedded controllers](smsc_firmware.md), [keyboard controllers](smsc_keyboard_firmware.md) |
+| Texas Instruments | [USB-C](ti_firmware.md) |
+
 - **Code:** `controller_firmware.h` and `controller_firmware.cpp` add the items, read the texts in the code, and verify
   signatures. `controller_firmware_tests.cpp` has the tests.
 - **Items:** the parsers of the makers add them with `addControllerFirmware`.
@@ -55,12 +72,13 @@ By a value of each format, in every raw area.
 
 ## What is verified
 
-`controllerSignatureValid` verifies the RSA signatures that have the lowest byte first:
+The RSA signatures come in these forms:
 
-| Key | Padding | Hash |
-|-----|---------|------|
-| 2048 bits | PKCS #1 v1.5 | SHA-256 |
-| 3072 bits | PSS | SHA-384 |
+| Lowest byte | Key | Padding | Hash | Verified by |
+|-------------|-----|---------|------|-------------|
+| first | 2048 bits | PKCS #1 v1.5 | SHA-256 | `controllerSignatureValid` |
+| first | 3072 bits | PSS | SHA-384 | `controllerSignatureValid` |
+| last | 2048 or 3072 bits | PSS | SHA-256 | `controllerPssSignatureValid` |
 
 ## Messages
 

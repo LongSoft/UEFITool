@@ -26,7 +26,6 @@
 #include "ffs.h"
 #include "gbe.h"
 #include "acpi.h"
-#include "controllerfirmware.h"
 #include "formats/controllers/ene_firmware.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
@@ -1978,12 +1977,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, component, index);
         }
-        else if (itemType == Types::ControllerFirmware) {
-            const UByteArray firmware = data.mid(itemOffset, itemSize);
-            result = parseControllerFirmware(firmware, headerSize + itemOffset, index);
-            if (result)
-                addPadding(model, headerSize + itemOffset, firmware, index);
-        }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
             result = parseFitTable(store, headerSize + itemOffset, index);
@@ -3167,7 +3160,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
         return U_STORES_NOT_FOUND;
 
     item = RawAreaItem();
-    CONTROLLER_FIRMWARE_PLACE firmware = { };
     UINT32 offset = start;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         // The formats with a folder of their own go in front of the ones below
@@ -3322,14 +3314,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.size = acmSize;
             item.alternativeSize = acmSize;
             item.offset = offset;
-            break;
-        }
-        else if (isControllerFirmwareValue(signature)
-                 && findControllerFirmware(data, start, offset, signature, firmware)) {
-            item.type = Types::ControllerFirmware;
-            item.size = firmware.size;
-            item.alternativeSize = firmware.size;
-            item.offset = firmware.offset;
             break;
         }
         else if (signature == INSYDE_FLASH_DEVICE_MAP_SIGNATURE) {

@@ -152,9 +152,11 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/messages_tests.cpp
                unit/parsercontext_tests.cpp
                unit/iteminfo_tests.cpp
+               ${COMMON}/formats/amd/amd_chipset_firmware_tests.cpp
                ${COMMON}/formats/ami/ami_hash_file_tests.cpp
                ${COMMON}/formats/ami/ami_rom_layout_tests.cpp
                ${COMMON}/formats/asus/asus_backup_store_tests.cpp
+               ${COMMON}/formats/asus/asus_controller_firmware_tests.cpp
                ${COMMON}/formats/controllers/controller_firmware_tests.cpp
                ${COMMON}/formats/controllers/cypress_firmware_tests.cpp
                ${COMMON}/formats/controllers/ene_firmware_tests.cpp
@@ -173,6 +175,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/dell/dell_sist_block_tests.cpp
                ${COMMON}/formats/fujitsu/fujitsu_packed_tests.cpp
                ${COMMON}/formats/hp/hp_boot_block_tests.cpp
+               ${COMMON}/formats/hp/hp_controller_firmware_tests.cpp
                ${COMMON}/formats/hp/hp_copy_table_tests.cpp
                ${COMMON}/formats/hp/hp_flash_log_tests.cpp
                ${COMMON}/formats/hp/hp_range_table_tests.cpp
@@ -180,8 +183,10 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/hp/hp_signature_page_tests.cpp
                ${COMMON}/formats/hp/hp_signature_tests.cpp
                ${COMMON}/formats/hp/hp_version_block_tests.cpp
+               ${COMMON}/formats/huawei/huawei_controller_firmware_tests.cpp
                ${COMMON}/formats/insyde/insyde_blocks_tests.cpp
                ${COMMON}/formats/insyde/insyde_dmi_store_tests.cpp
+               ${COMMON}/formats/insyde/insyde_keyboard_firmware_tests.cpp
                ${COMMON}/formats/insyde/insyde_software_list_tests.cpp
                ${COMMON}/formats/insyde/insyde_stored_file_tests.cpp
                ${COMMON}/formats/insyde/insyde_version_table_tests.cpp

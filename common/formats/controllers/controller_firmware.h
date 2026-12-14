@@ -97,4 +97,11 @@ void describeControllerCode(const UByteArray & code, ControllerFirmwareInfo & it
 // v1.5 and SHA256, those with a 3072-bit one with PSS and SHA384
 bool controllerSignatureValid(const std::string & key, const std::string & signature, const UByteArray & data);
 
+// Verifies an RSA signature with the highest byte first, made with PSS and SHA256
+bool controllerPssSignatureValid(const std::string & key, const UINT32 exponent, const std::string & signature,
+                                 const UByteArray & data);
+
+// The sum of the bytes, which some makers use as a checksum
+UINT32 sumOfBytes(const UByteArray & data);
+
 #endif // CONTROLLER_FIRMWARE_H

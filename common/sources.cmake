@@ -4,7 +4,6 @@
 
 SET(COMMON_SOURCES
  amd_microcode.cpp
- controllerfirmware.cpp
  descriptor.cpp
  ffs.cpp
  ffsbruteforce.cpp
@@ -28,9 +27,11 @@ SET(COMMON_SOURCES
  types.cpp
  ustring.cpp
  utility.cpp
+ formats/amd/amd_chipset_firmware.cpp
  formats/ami/ami_hash_file.cpp
  formats/ami/ami_rom_layout.cpp
  formats/asus/asus_backup_store.cpp
+ formats/asus/asus_controller_firmware.cpp
  formats/controllers/controller_firmware.cpp
  formats/controllers/cypress_firmware.cpp
  formats/controllers/ene_firmware.cpp
@@ -50,6 +51,7 @@ SET(COMMON_SOURCES
  formats/dell/dell_sist_block.cpp
  formats/fujitsu/fujitsu_packed.cpp
  formats/hp/hp_boot_block.cpp
+ formats/hp/hp_controller_firmware.cpp
  formats/hp/hp_copy_table.cpp
  formats/hp/hp_flash_log.cpp
  formats/hp/hp_range_table.cpp
@@ -57,8 +59,10 @@ SET(COMMON_SOURCES
  formats/hp/hp_signature.cpp
  formats/hp/hp_signature_page.cpp
  formats/hp/hp_version_block.cpp
+ formats/huawei/huawei_controller_firmware.cpp
  formats/insyde/insyde_blocks.cpp
  formats/insyde/insyde_dmi_store.cpp
+ formats/insyde/insyde_keyboard_firmware.cpp
  formats/insyde/insyde_software_list.cpp
  formats/insyde/insyde_stored_file.cpp
  formats/insyde/insyde_version_table.cpp

@@ -32,7 +32,6 @@ HEADERS += uefitool.h \
  ../common/descriptor.h \
  ../common/gbe.h \
  ../common/acpi.h \
- ../common/controllerfirmware.h \
  ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
@@ -54,9 +53,11 @@ HEADERS += uefitool.h \
  ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
+ ../common/formats/amd/amd_chipset_firmware.h \
  ../common/formats/ami/ami_hash_file.h \
  ../common/formats/ami/ami_rom_layout.h \
  ../common/formats/asus/asus_backup_store.h \
+ ../common/formats/asus/asus_controller_firmware.h \
  ../common/formats/controllers/controller_firmware.h \
  ../common/formats/controllers/cypress_firmware.h \
  ../common/formats/controllers/ene_firmware.h \
@@ -75,6 +76,7 @@ HEADERS += uefitool.h \
  ../common/formats/dell/dell_sist_block.h \
  ../common/formats/fujitsu/fujitsu_packed.h \
  ../common/formats/hp/hp_boot_block.h \
+ ../common/formats/hp/hp_controller_firmware.h \
  ../common/formats/hp/hp_copy_table.h \
  ../common/formats/hp/hp_flash_log.h \
  ../common/formats/hp/hp_range_table.h \
@@ -82,8 +84,10 @@ HEADERS += uefitool.h \
  ../common/formats/hp/hp_signature.h \
  ../common/formats/hp/hp_signature_page.h \
  ../common/formats/hp/hp_version_block.h \
+ ../common/formats/huawei/huawei_controller_firmware.h \
  ../common/formats/insyde/insyde_blocks.h \
  ../common/formats/insyde/insyde_dmi_store.h \
+ ../common/formats/insyde/insyde_keyboard_firmware.h \
  ../common/formats/insyde/insyde_software_list.h \
  ../common/formats/insyde/insyde_stored_file.h \
  ../common/formats/insyde/insyde_version_table.h \
@@ -183,14 +187,15 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsbuilder.cpp \
  ../common/ffsparser.cpp \
  ../common/ffsbruteforce.cpp \
- ../common/controllerfirmware.cpp \
  ../common/messages.cpp \
  ../common/iteminfo.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
+ ../common/formats/amd/amd_chipset_firmware.cpp \
  ../common/formats/ami/ami_hash_file.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
+ ../common/formats/asus/asus_controller_firmware.cpp \
  ../common/formats/controllers/controller_firmware.cpp \
  ../common/formats/controllers/cypress_firmware.cpp \
  ../common/formats/controllers/ene_firmware.cpp \
@@ -209,6 +214,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/dell/dell_sist_block.cpp \
  ../common/formats/fujitsu/fujitsu_packed.cpp \
  ../common/formats/hp/hp_boot_block.cpp \
+ ../common/formats/hp/hp_controller_firmware.cpp \
  ../common/formats/hp/hp_copy_table.cpp \
  ../common/formats/hp/hp_flash_log.cpp \
  ../common/formats/hp/hp_range_table.cpp \
@@ -216,8 +222,10 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/hp/hp_signature.cpp \
  ../common/formats/hp/hp_signature_page.cpp \
  ../common/formats/hp/hp_version_block.cpp \
+ ../common/formats/huawei/huawei_controller_firmware.cpp \
  ../common/formats/insyde/insyde_blocks.cpp \
  ../common/formats/insyde/insyde_dmi_store.cpp \
+ ../common/formats/insyde/insyde_keyboard_firmware.cpp \
  ../common/formats/insyde/insyde_software_list.cpp \
  ../common/formats/insyde/insyde_stored_file.cpp \
  ../common/formats/insyde/insyde_version_table.cpp \

@@ -15,8 +15,10 @@
 #include "formats.h"
 
 #include "../types.h"
+#include "amd/amd_chipset_firmware.h"
 #include "ami/ami_rom_layout.h"
 #include "asus/asus_backup_store.h"
+#include "asus/asus_controller_firmware.h"
 #include "controllers/cypress_firmware.h"
 #include "controllers/ene_firmware.h"
 #include "controllers/infineon_firmware.h"
@@ -33,13 +35,16 @@
 #include "dell/dell_sist_block.h"
 #include "fujitsu/fujitsu_packed.h"
 #include "hp/hp_boot_block.h"
+#include "hp/hp_controller_firmware.h"
 #include "hp/hp_copy_table.h"
 #include "hp/hp_flash_log.h"
 #include "hp/hp_range_table.h"
 #include "hp/hp_signature_page.h"
 #include "hp/hp_version_block.h"
+#include "huawei/huawei_controller_firmware.h"
 #include "insyde/insyde_blocks.h"
 #include "insyde/insyde_dmi_store.h"
+#include "insyde/insyde_keyboard_firmware.h"
 #include "insyde/insyde_software_list.h"
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
@@ -175,6 +180,40 @@ static const RawAreaFormat formatTable[] = {
       eneFirmwareSize, parseEneFirmware },
     { NUVOTON_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
       nuvotonFirmwareSize, parseNuvotonFirmware },
+    { HP_CONTROLLER_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      hpControllerFirmwareSize, parseHpControllerFirmware },
+    { HP_CONTROLLER_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      hpControllerLoaderSize, parseHpControllerLoader },
+    { HP_CONTROLLER_PARTS_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      hpControllerPartsSize, parseHpControllerParts },
+    { KEYBOARD_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      keyboardFirmwareSize, parseKeyboardFirmware },
+    { KEYBOARD_FIRMWARE_SIGNATURE2, KEYBOARD_FIRMWARE_SIGNATURE2_MASK, 0, Types::ControllerFirmware, 0,
+      keyboardFirmwareSize, parseKeyboardFirmware },
+    { INSYDE_KEYBOARD_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      insydeKeyboardBlockSize, parseInsydeKeyboardBlock },
+    { AMD_IMC_SIGNATURE, WHOLE_VALUE, AMD_IMC_MARKER_OFFSET, Types::ControllerFirmware, 0,
+      amdImcFirmwareSize, parseAmdImcFirmware },
+    { AMD_XHCI_SIGNATURE, WHOLE_VALUE, AMD_XHCI_FIRST_PART_SIZE + AMD_XHCI_OFFSET, Types::ControllerFirmware, 0,
+      amdXhciPartsSize, parseAmdXhciParts },
+    { AMD_XHCI_SIGNATURE, WHOLE_VALUE, AMD_XHCI_FIRST_PART_SIZE + AMD_XHCI_OFFSET2, Types::ControllerFirmware, 0,
+      amdXhciPartsSize, parseAmdXhciParts },
+    { AMD_XHCI_SIGNATURE, WHOLE_VALUE, AMD_XHCI_OFFSET, Types::ControllerFirmware, 0,
+      amdXhciFirmwareSize, parseAmdXhciFirmware },
+    { AMD_XHCI_SIGNATURE, WHOLE_VALUE, AMD_XHCI_OFFSET2, Types::ControllerFirmware, 0,
+      amdXhciFirmwareSize, parseAmdXhciFirmware },
+    { AMD_PROMONTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      amdPromontoryFirmwareSize, parseAmdPromontoryFirmware },
+    { ASUS_CONTROLLER_SIGNED, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      asusControllerFirmwareSize, parseAsusControllerFirmware },
+    { ASUS_CONTROLLER_CHECKSUM, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      asusControllerFirmwareSize, parseAsusControllerFirmware },
+    { ASUS_CONTROLLER_HASHED, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      asusControllerFirmwareSize, parseAsusControllerFirmware },
+    { HUAWEI_AREA_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      huaweiAreaTableSize, parseHuaweiAreaTable },
+    { HUAWEI_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      huaweiControllerFirmwareSize, parseHuaweiControllerFirmware },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));

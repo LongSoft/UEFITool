@@ -106,10 +106,10 @@ enum {
 };
 }
 
-#define MAX_UNPACKED_BLOCKS    16 // Real images hold a few blocks of packed vendor data, crafted ones thousands
-#define MAX_VERIFIED_ITEMS     16 // Of a list whose items take long to verify, for the same reason
+#define MAX_UNPACKED_BLOCKS 16 // Real images hold a few blocks of packed vendor data, crafted ones thousands
+#define MAX_VERIFIED_ITEMS  16 // Of a list whose items take long to verify, for the same reason
 #define MAX_CONTROLLER_PUBLIC_KEYS 16 // Real images hold one or two
-#define MAX_HASHED_IMAGE_SIZES 16 // How often the size of the image is hashed or searched at most
+#define MAX_HASHED_IMAGE_SIZES     16 // How often the size of the image is hashed or searched at most
 
 struct RawAreaSearch;
 struct RawAreaItem;

@@ -192,3 +192,21 @@ bool controllerSignatureValid(const std::string & key, const std::string & signa
                                reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size())
         == RSA_SIGNATURE_VALID;
 }
+
+bool controllerPssSignatureValid(const std::string & key, const UINT32 exponent, const std::string & signature,
+                                 const UByteArray & data)
+{
+    return rsa_check_signature(reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(), exponent,
+                               reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(),
+                               TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA256,
+                               reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size())
+        == RSA_SIGNATURE_VALID;
+}
+
+UINT32 sumOfBytes(const UByteArray & data)
+{
+    UINT32 sum = 0;
+    for (int i = 0; i < (int)data.size(); i++)
+        sum += (UINT8)data.at(i);
+    return sum;
+}
