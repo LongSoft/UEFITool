@@ -97,10 +97,6 @@ SET(PROJECT_SOURCES
  ../common/zlib/zutil.c
 )
 
-ADD_DEFINITIONS(
- -DU_ENABLE_GUID_DATABASE_SUPPORT
-)
-
 ADD_EXECUTABLE(UEFIExtract ${PROJECT_SOURCES} uefiextract.manifest)
 
 # The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one

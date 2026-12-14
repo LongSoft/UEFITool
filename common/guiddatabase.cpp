@@ -15,13 +15,11 @@
 #include "ffs.h"
 #include "records.h"
 
-#include <fstream>
-#include <string>
-
-#if defined(U_ENABLE_GUID_DATABASE_SUPPORT)
-#include <sstream>
-#include <vector>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
 
 static GuidDatabase gLocalGuidDatabase;
 
@@ -95,21 +93,6 @@ UString guidDatabaseLookup(const EFI_GUID guid)
 {
     return gLocalGuidDatabase[guid];
 }
-
-#else
-void initGuidDatabase(const UString & path, UINT32* numEntries)
-{
-    U_UNUSED_PARAMETER(path);
-    if (numEntries)
-        *numEntries = 0;
-}
-
-UString guidDatabaseLookup(const EFI_GUID guid)
-{
-    U_UNUSED_PARAMETER(guid);
-    return UString();
-}
-#endif
 
 GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex index)
 {

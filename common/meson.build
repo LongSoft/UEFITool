@@ -84,7 +84,4 @@ uefitoolcommon = static_library('uefitoolcommon',
     'digest/sm3.c',
     'crypto/rsa.c',
   ],
-  cpp_args: [
-    '-DU_ENABLE_GUID_DATABASE_SUPPORT',
-  ],
 )

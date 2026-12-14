@@ -134,9 +134,6 @@ IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
     PROPERTIES COMPILE_OPTIONS -fbounds-safety)
 ENDIF()
 MESSAGE(STATUS "UEFITool tests: bounds safety ${UEFITOOL_HAVE_BOUNDS_SAFETY}")
-TARGET_COMPILE_DEFINITIONS(uefitool_common PUBLIC
- U_ENABLE_GUID_DATABASE_SUPPORT
-)
 # The standard library checks container indexes and ranges in every test build, which catches a wrong index
 # inside an allocation that ASan can't see. libc++ and libstdc++ each ignore the other's macro.
 TARGET_COMPILE_DEFINITIONS(uefitool_common PUBLIC
