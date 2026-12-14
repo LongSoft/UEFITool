@@ -42,6 +42,7 @@ dell_dvar_t::dvar_entry_t::dvar_entry_t(kaitai::kstream* p__io, dell_dvar_t* p__
     f_flags = false;
     f_len_data_16 = false;
     f_len_data_8 = false;
+    f_len_name = false;
     f_name_id_16 = false;
     f_name_id_8 = false;
     f_namespace_id = false;
@@ -68,17 +69,27 @@ void dell_dvar_t::dvar_entry_t::_read() {
         m_attributes_c = m__io->read_u1();
     }
     n_namespace_id_c = true;
-    if ( ((state_c() != 255) && ( ((flags() == 2) || (flags() == 6)) )) ) {
+    if ( ((state_c() != 255) && ( ((flags() == 1) || (flags() == 2) || (flags() == 5) || (flags() == 6)) )) ) {
         n_namespace_id_c = false;
         m_namespace_id_c = m__io->read_u1();
     }
     n_namespace_guid = true;
-    if ( ((state_c() != 255) && (flags() == 6)) ) {
+    if ( ((state_c() != 255) && ( ((flags() == 5) || (flags() == 6)) )) ) {
         n_namespace_guid = false;
         m_namespace_guid = m__io->read_bytes(16);
     }
+    n_len_name_c = true;
+    if ( ((state_c() != 255) && ( ((flags() == 1) || (flags() == 5)) )) ) {
+        n_len_name_c = false;
+        m_len_name_c = m__io->read_u1();
+    }
+    n_name = true;
+    if ( ((state_c() != 255) && ( ((flags() == 1) || (flags() == 5)) )) ) {
+        n_name = false;
+        m_name = m__io->read_bytes(len_name());
+    }
     n_name_id_8_c = true;
-    if ( ((state_c() != 255) && (type() == 0)) ) {
+    if ( ((state_c() != 255) && (type() == 0) && (flags() != 1) && (flags() != 5)) ) {
         n_name_id_8_c = false;
         m_name_id_8_c = m__io->read_u1();
     }
@@ -93,7 +104,7 @@ void dell_dvar_t::dvar_entry_t::_read() {
         m_len_data_8_c = m__io->read_u1();
     }
     n_len_data_16_c = true;
-    if ( ((state_c() != 255) && (type() == 5)) ) {
+    if ( ((state_c() != 255) && ( ((type() == 1) || (type() == 5)) )) ) {
         n_len_data_16_c = false;
         m_len_data_16_c = m__io->read_u2le();
     }
@@ -103,7 +114,7 @@ void dell_dvar_t::dvar_entry_t::_read() {
         m_data_8 = m__io->read_bytes(len_data_8());
     }
     n_data_16 = true;
-    if ( ((state_c() != 255) && (type() == 5)) ) {
+    if ( ((state_c() != 255) && ( ((type() == 1) || (type() == 5)) )) ) {
         n_data_16 = false;
         m_data_16 = m__io->read_bytes(len_data_16());
     }
@@ -123,6 +134,10 @@ void dell_dvar_t::dvar_entry_t::_clean_up() {
     if (!n_namespace_id_c) {
     }
     if (!n_namespace_guid) {
+    }
+    if (!n_len_name_c) {
+    }
+    if (!n_name) {
     }
     if (!n_name_id_8_c) {
     }
@@ -168,6 +183,14 @@ int32_t dell_dvar_t::dvar_entry_t::len_data_8() {
     f_len_data_8 = true;
     m_len_data_8 = 255 - len_data_8_c();
     return m_len_data_8;
+}
+
+int32_t dell_dvar_t::dvar_entry_t::len_name() {
+    if (f_len_name)
+        return m_len_name;
+    f_len_name = true;
+    m_len_name = 255 - len_name_c();
+    return m_len_name;
 }
 
 int32_t dell_dvar_t::dvar_entry_t::name_id_16() {

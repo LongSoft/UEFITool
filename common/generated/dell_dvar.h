@@ -69,6 +69,13 @@ public:
         int32_t len_data_8();
 
     private:
+        bool f_len_name;
+        int32_t m_len_name;
+
+    public:
+        int32_t len_name();
+
+    private:
         bool f_name_id_16;
         int32_t m_name_id_16;
 
@@ -140,6 +147,20 @@ public:
         bool _is_null_namespace_guid() { namespace_guid(); return n_namespace_guid; };
 
     private:
+        uint8_t m_len_name_c;
+        bool n_len_name_c;
+
+    public:
+        bool _is_null_len_name_c() { len_name_c(); return n_len_name_c; };
+
+    private:
+        std::string m_name;
+        bool n_name;
+
+    public:
+        bool _is_null_name() { name(); return n_name; };
+
+    private:
         uint8_t m_name_id_8_c;
         bool n_name_id_8_c;
 
@@ -192,6 +213,8 @@ public:
         uint8_t attributes_c() const { return m_attributes_c; }
         uint8_t namespace_id_c() const { return m_namespace_id_c; }
         std::string namespace_guid() const { return m_namespace_guid; }
+        uint8_t len_name_c() const { return m_len_name_c; }
+        std::string name() const { return m_name; }
         uint8_t name_id_8_c() const { return m_name_id_8_c; }
         uint16_t name_id_16_c() const { return m_name_id_16_c; }
         uint8_t len_data_8_c() const { return m_len_data_8_c; }

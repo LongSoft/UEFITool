@@ -210,7 +210,13 @@ enum FlashMapEntrySubtypes {
     UnknownFlashMapEntry,
 };
 
-enum DvarEntrySubtypes { InvalidDvarEntry = 180, NamespaceGuidDvarEntry, NameIdDvarEntry, UnknownDvarEntry };
+enum DvarEntrySubtypes {
+    InvalidDvarEntry = 180,
+    NamespaceGuidDvarEntry,
+    NameIdDvarEntry,
+    UnknownDvarEntry,
+    NameStringDvarEntry,
+};
 
 enum MicrocodeSubtypes {
     IntelMicrocode = 190,

@@ -29,7 +29,8 @@ instances:
  data_offset:
   value: 9
 
-#TODO: find samples with different flags and types to make them flags instead of immediates
+# An entry with bit 0 of its flags set has a string for a name, one with bit 1 an ID. Bit 0 of the type makes the data
+# size 16-bit, bit 2 the name ID. The values below are the ones seen
 
 types:
  dvar_entry:
@@ -47,13 +48,19 @@ types:
     if: state_c != 0xFF
   - id: namespace_id_c
     type: u1
-    if: state_c != 0xFF and (flags == 2 or flags == 6)
+    if: state_c != 0xFF and (flags == 1 or flags == 2 or flags == 5 or flags == 6)
   - id: namespace_guid
     size: 16
-    if: state_c != 0xFF and flags == 6
+    if: state_c != 0xFF and (flags == 5 or flags == 6)
+  - id: len_name_c
+    type: u1
+    if: state_c != 0xFF and (flags == 1 or flags == 5)
+  - id: name
+    size: len_name
+    if: state_c != 0xFF and (flags == 1 or flags == 5)
   - id: name_id_8_c
     type: u1
-    if: state_c != 0xFF and type == 0
+    if: state_c != 0xFF and type == 0 and flags != 1 and flags != 5
   - id: name_id_16_c
     type: u2
     if: state_c != 0xFF and (type == 4 or type == 5)
@@ -62,13 +69,13 @@ types:
     if: state_c != 0xFF and (type == 0 or type == 4)
   - id: len_data_16_c
     type: u2
-    if: state_c != 0xFF and type == 5
+    if: state_c != 0xFF and (type == 1 or type == 5)
   - id: data_8
     size: len_data_8
     if: state_c != 0xFF and (type == 0 or type == 4)
   - id: data_16
     size: len_data_16
-    if: state_c != 0xFF and type == 5
+    if: state_c != 0xFF and (type == 1 or type == 5)
 
   instances:
    state:
@@ -81,6 +88,8 @@ types:
     value: 0xFF - attributes_c
    namespace_id:
     value: 0xFF - namespace_id_c
+   len_name:
+    value: 0xFF - len_name_c
    name_id_8:
     value: 0xFF - name_id_8_c
    name_id_16:

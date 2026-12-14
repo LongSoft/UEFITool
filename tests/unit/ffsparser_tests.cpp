@@ -5185,6 +5185,75 @@ static UINT32 itemSize(const TreeModel & model, const UModelIndex & index)
     return (UINT32)(model.header(index).size() + model.body(index).size() + model.tail(index).size());
 }
 
+// A stored DVAR entry: all but the GUID, the characters of a name and the data are kept inverted. The name is a
+// string, or an ID of one byte given as the string
+static std::string dvarEntry(const UINT8 flags, const UINT8 type, const UINT8 namespaceId,
+                             const std::string & guid, const std::string & name, const std::string & data)
+{
+    const UINT8 fields[] = { DVAR_ENTRY_STATE_STORED, flags, type, 7, namespaceId };
+    std::string entry;
+    for (size_t i = 0; i < sizeof(fields); i++)
+        entry += (char)(0xFF - fields[i]);
+    entry += guid;
+    if (flags & DVAR_ENTRY_FLAG_NAME_STRING)
+        entry += (char)(0xFF - name.size()) + name;
+    else
+        entry += (char)(0xFF - (UINT8)name[0]);
+    entry += (char)(0xFF - (UINT8)data.size());
+    if (type == DVAR_ENTRY_TYPE_DATA_SIZE_16)
+        entry += (char)(0xFF - (UINT8)(data.size() >> 8));
+    return entry + data;
+}
+
+TEST_CASE("DVAR entries hold their name as an ID or a string, and a string one can have a 16-bit data size")
+{
+    const std::string guid(16, 'N');
+    std::string dvar = std::string("DVAR") + std::string(4, '\0') + std::string(1, '\xFE');
+    dvar += dvarEntry(DVAR_ENTRY_FLAG_NAME_STRING + DVAR_ENTRY_FLAG_NAMESPACE_GUID, 0, 2, guid, "TimeZone", "abc");
+    dvar += dvarEntry(DVAR_ENTRY_FLAG_NAME_STRING, 0, 2, std::string(), "Timeout", "de");
+    dvar += dvarEntry(DVAR_ENTRY_FLAG_NAME_STRING, DVAR_ENTRY_TYPE_DATA_SIZE_16, 2, std::string(), "Boot0000",
+                      std::string(0x123, 'f'));
+    dvar += dvarEntry(DVAR_ENTRY_FLAG_NAME_STRING, 0, 3, std::string(), "Orphan", "g");
+    dvar += dvarEntry(DVAR_ENTRY_FLAG_NAME_ID, 0, 2, std::string(), "\x15", "h");
+    dvar += std::string(0x300 - dvar.size(), '\xFF');
+    put(dvar, 4, 0xFFFFFFFF - 0x300, 4);
+    const UByteArray image = toBytes(ffsVolume(
+        std::vector<std::string>(1,
+                                 ffsFileWithGuid(std::string(NVRAM_NVAR_STORE_FILE_GUID.constData(), 16),
+                                                 EFI_FV_FILETYPE_RAW, std::string(0x100, '\xFF') + dvar))));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex store = firstItem(model, Types::DellDvarStore);
+    REQUIRE(model.rowCount(store) == 6);
+    const struct {
+        UINT8 subtype;
+        const char* text;
+        int headerSize;
+        int bodySize;
+    } expected[] = {
+        { Subtypes::NamespaceGuidDvarEntry, "TimeZone", 5 + 16 + 9 + 1, 3 },
+        { Subtypes::NameStringDvarEntry, "Timeout", 5 + 8 + 1, 2 },
+        { Subtypes::NameStringDvarEntry, "Boot0000", 5 + 9 + 2, 0x123 },
+        { Subtypes::NameStringDvarEntry, "", 5 + 7 + 1, 1 },
+        { Subtypes::NameIdDvarEntry, "15", 5 + 1 + 1, 1 },
+    };
+    for (int i = 0; i < 5; i++) {
+        CAPTURE(i);
+        const UModelIndex entry = model.index(i, 0, store);
+        CHECK(model.subtype(entry) == expected[i].subtype);
+        CHECK(str(model.text(entry)) == expected[i].text);
+        CHECK(model.header(entry).size() == expected[i].headerSize);
+        CHECK(model.body(entry).size() == expected[i].bodySize);
+        CHECK(str(model.name(entry)) == (i == 3 ? "Invalid" : "4E4E4E4E-4E4E-4E4E-4E4E-4E4E4E4E4E4E"));
+    }
+    CHECK(str(model.info(model.index(0, 0, store))).find("Name: TimeZone\n") != std::string::npos);
+    CHECK(model.type(model.index(5, 0, store)) == Types::FreeSpace);
+    CHECK_FALSE(hasMessage(parser, "DVAR entry with unknown"));
+    CHECK(messageCount(parser, "variable with invalid NamespaceGuid") == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased bytes is parsed as a raw file")
 {
     // A DVAR store of 100h bytes without entries: its size and flags are kept inverted

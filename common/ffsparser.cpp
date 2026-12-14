@@ -2004,17 +2004,22 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     }
 
                     // Check flags to be known
-                    if (entry->flags() != DVAR_ENTRY_FLAG_NAME_ID
-                        && entry->flags() != DVAR_ENTRY_FLAG_NAME_ID + DVAR_ENTRY_FLAG_NAMESPACE_GUID) {
+                    const bool hasGuid = (entry->flags() & DVAR_ENTRY_FLAG_NAMESPACE_GUID) != 0;
+                    const UINT8 nameFlags = entry->flags() & ~DVAR_ENTRY_FLAG_NAMESPACE_GUID;
+                    const bool hasNameString = nameFlags == DVAR_ENTRY_FLAG_NAME_STRING;
+                    if (nameFlags != DVAR_ENTRY_FLAG_NAME_ID && !hasNameString) {
                         formatKnown = false;
                         msg(usprintf("%s: DVAR entry with unknown flags %02X", __FUNCTION__, entry->flags()),
                             headerIndex);
                     }
 
                     // Check type to be known
+                    const bool hasNameId16 = entry->type() == DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8
+                        || entry->type() == DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16;
+                    const bool hasDataSize16 = entry->type() == DVAR_ENTRY_TYPE_DATA_SIZE_16
+                        || entry->type() == DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16;
                     if (entry->type() != DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8
-                        && entry->type() != DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8
-                        && entry->type() != DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16) {
+                        && (hasNameString ? entry->type() != DVAR_ENTRY_TYPE_DATA_SIZE_16 : !hasNameId16)) {
                         formatKnown = false;
                         msg(usprintf("%s: DVAR entry with unknown type %02X", __FUNCTION__, entry->type()),
                             headerIndex);
@@ -2031,84 +2036,44 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     }
                     // This is a normal entry
                     else {
-                        UINT32 headerSize;
-                        UINT32 bodySize = 0;
-                        UINT32 entrySize;
-                        UINT32 nameId = 0;
-                        UINT8 subtype;
-                        UString text;
+                        // The fields before the data: the header, the GUID, the name and the data size
+                        const std::string nameString = hasNameString ? entry->name() : std::string();
+                        const UINT32 nameId =
+                            hasNameString ? 0 : (hasNameId16 ? entry->name_id_16() : entry->name_id_8());
+                        const UINT32 nameSize = hasNameString ? sizeof(UINT8) + (UINT32)nameString.size()
+                                                              : (hasNameId16 ? sizeof(UINT16) : sizeof(UINT8));
+                        const UINT32 headerSize = sizeof(DVAR_ENTRY_HEADER)
+                            + (hasGuid ? sizeof(EFI_GUID) : 0)
+                            + nameSize
+                            + (hasDataSize16 ? sizeof(UINT16) : sizeof(UINT8));
+                        const UINT32 bodySize = hasDataSize16 ? entry->len_data_16() : entry->len_data_8();
+                        const UINT32 entrySize = headerSize + bodySize;
+                        header = dvar.mid(entryOffset, headerSize);
+                        body = dvar.mid(entryOffset + headerSize, bodySize);
 
-                        // NamespaceGUID entry
-                        if (entry->flags() == DVAR_ENTRY_FLAG_NAME_ID + DVAR_ENTRY_FLAG_NAMESPACE_GUID) {
-                            // State of this variable only applies to the NameId part, not the NamespaceGuid part
-                            // This kind of variables with deleted state till need to be shown as valid
+                        UString text = hasNameString ? uFromLatin1(nameString.c_str(), nameString.size())
+                                                     : usprintf("%X", nameId);
+                        info = usprintf("State: %02Xh\nFlags: %02Xh\nType: %02Xh\nNamespaceId: %Xh\n",
+                                        entry->state(), entry->flags(), entry->type(), entry->namespace_id())
+                            + (hasNameString ? UString("Name: ") + text + UString("\n")
+                                             : usprintf("NameId: %Xh\n", nameId));
+                        name.clear();
+
+                        // State of a variable with a NamespaceGuid only applies to its name, not to the GUID, so
+                        // this kind of variables with deleted state still needs to be shown as valid
+                        UINT8 subtype = hasNameString ? Subtypes::NameStringDvarEntry : Subtypes::NameIdDvarEntry;
+                        if (hasGuid) {
                             subtype = Subtypes::NamespaceGuidDvarEntry;
-                            EFI_GUID guid = *reinterpret_cast<const EFI_GUID*>(entry->namespace_guid().c_str());
-                            headerSize = sizeof(DVAR_ENTRY_HEADER) + sizeof(EFI_GUID);
-                            if (entry->type() == DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8) {
-                                nameId = entry->name_id_8();
-                                bodySize = entry->len_data_8();
-                                headerSize += sizeof(UINT8) + sizeof(UINT8);
-                            }
-                            else if (entry->type() == DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8) {
-                                nameId = entry->name_id_16();
-                                bodySize = entry->len_data_8();
-                                headerSize += sizeof(UINT16) + sizeof(UINT8);
-                            }
-                            else if (entry->type() == DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16) {
-                                nameId = entry->name_id_16();
-                                bodySize = entry->len_data_16();
-                                headerSize += sizeof(UINT16) + sizeof(UINT16);
-                            }
-
-                            entrySize = headerSize + bodySize;
-                            header = dvar.mid(entryOffset, headerSize);
-                            body = dvar.mid(entryOffset + headerSize, bodySize);
-
+                            const std::string guidBytes = entry->namespace_guid();
+                            const EFI_GUID guid =
+                                readUnaligned(reinterpret_cast<const EFI_GUID*>(guidBytes.c_str()));
                             name = guidToUString(guid);
-                            text = usprintf("%X", nameId);
-                            info =
-                                usprintf(
-                                    "State: %02Xh\nFlags: %02Xh\nType: %02Xh\nNamespaceId: %Xh\nNameId: %Xh\n",
-                                    entry->state(), entry->flags(), entry->type(), entry->namespace_id(), nameId)
-                                + UString("NamespaceGuid: ")
-                                + guidToUString(guid, false);
-
+                            info += UString("NamespaceGuid: ") + guidToUString(guid, false);
                             guidMap.insert(std::pair<UINT8, EFI_GUID>(entry->namespace_id(), guid));
                         }
-                        // NameId entry
-                        else {
-                            subtype = Subtypes::NameIdDvarEntry;
-                            headerSize = sizeof(DVAR_ENTRY_HEADER);
-                            if (entry->type() == DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8) {
-                                nameId = entry->name_id_8();
-                                bodySize = entry->len_data_8();
-                                headerSize += sizeof(UINT8) + sizeof(UINT8);
-                            }
-                            else if (entry->type() == DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8) {
-                                nameId = entry->name_id_16();
-                                bodySize = entry->len_data_8();
-                                headerSize += sizeof(UINT16) + sizeof(UINT8);
-                            }
-                            else if (entry->type() == DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16) {
-                                nameId = entry->name_id_16();
-                                bodySize = entry->len_data_16();
-                                headerSize += sizeof(UINT16) + sizeof(UINT16);
-                            }
 
-                            entrySize = headerSize + bodySize;
-                            header = dvar.mid(entryOffset, headerSize);
-                            body = dvar.mid(entryOffset + headerSize, bodySize);
-
-                            name.clear();
-                            text = usprintf("%X", nameId);
-                            info = usprintf(
-                                "State: %02Xh\nFlags: %02Xh\nType: %02Xh\nNamespaceId: %Xh\nNameId: %Xh\n",
-                                entry->state(), entry->flags(), entry->type(), entry->namespace_id(), nameId);
-                        }
-
-                        // Mark NameId entries that are not stored as Invalid
-                        if (entry->flags() != DVAR_ENTRY_FLAG_NAME_ID + DVAR_ENTRY_FLAG_NAMESPACE_GUID
+                        // Mark entries without a GUID that are not stored as Invalid
+                        if (!hasGuid
                             && (entry->state() == DVAR_ENTRY_STATE_STORING
                                 || entry->state() == DVAR_ENTRY_STATE_DELETING
                                 || entry->state() == DVAR_ENTRY_STATE_DELETED)) {
@@ -2125,11 +2090,12 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     }
                 }
 
-                // Reparse all NameId variables to detect invalid ones and assign name and text to valid ones
+                // Reparse all variables without a GUID to detect invalid ones and name the valid ones
                 for (int i = 0; i < model->rowCount(headerIndex); i++) {
                     UModelIndex current = headerIndex.model()->index(i, 0, headerIndex);
 
-                    if (model->subtype(current) == Subtypes::NameIdDvarEntry) {
+                    if (model->subtype(current) == Subtypes::NameIdDvarEntry
+                        || model->subtype(current) == Subtypes::NameStringDvarEntry) {
                         UByteArray header = model->header(current);
                         DVAR_ENTRY_HEADER nameIdHeader;
                         if (!ByteReader(header).read(0, nameIdHeader))
@@ -2143,7 +2109,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         if (guid.isEmpty()) { // Guid not found
                             model->setName(current, UString("Invalid"));
                             model->setText(current, UString());
-                            msg(usprintf("%s: NameId variable with invalid NamespaceGuid", __FUNCTION__), current);
+                            msg(usprintf("%s: ", __FUNCTION__)
+                                    + itemSubtypeToUString(Types::DellDvarEntry, model->subtype(current))
+                                    + UString(" variable with invalid NamespaceGuid"),
+                                current);
                         }
                         else { // Variable is OK, rename it
                             model->setName(current, guid);

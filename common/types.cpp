@@ -207,6 +207,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("NamespaceGuid");
             else if (subtype == Subtypes::NameIdDvarEntry)
                 return UString("NameId");
+            else if (subtype == Subtypes::NameStringDvarEntry)
+                return UString("Name");
             else if (subtype == Subtypes::UnknownDvarEntry)
                 return UString("Unknown");
             break;
