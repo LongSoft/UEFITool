@@ -3391,14 +3391,17 @@ static bool isBodyOfStrayFile(const UByteArray & data, const UINT32 offset, cons
 }
 
 // Whether the next file starts right at the end of the one before, where the bytes up to the aligned place should
-// be blank. Some old volumes are built like that. A file at the aligned place comes first
-static bool nextFileIsUnaligned(const UByteArray & volumeBody, const UINT32 fileEnd, const UINT8 emptyByte)
+// be blank. Some old volumes are built like that. A file at the aligned place comes first, and the size of a file
+// whose own header is wrong tells nothing
+static bool nextFileIsUnaligned(const UByteArray & volumeBody, const UINT32 fileOffset, const UINT32 fileEnd,
+                                const UINT8 emptyByte)
 {
     const UINT32 aligned = ALIGN8(fileEnd);
     const ByteReader reader(volumeBody);
     EFI_FFS_FILE_HEADER header;
     return aligned != fileEnd
         && !isUniformByte(volumeBody.mid(fileEnd, aligned - fileEnd), emptyByte)
+        && readValidFileHeader(reader, fileOffset, header)
         && readValidFileHeader(reader, fileEnd, header)
         && !readValidFileHeader(reader, aligned, header);
 }
@@ -4220,7 +4223,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 
         // Move to next file
         fileOffset += fileSize;
-        if (nextFileIsUnaligned(volumeBody, fileOffset, emptyByte)) {
+        if (nextFileIsUnaligned(volumeBody, fileOffset - fileSize, fileOffset, emptyByte)) {
             if (!probe && !unalignedFiles)
                 msg(usprintf("%s: files follow each other without alignment to 8 bytes", __FUNCTION__), index);
             unalignedFiles = true;

@@ -4502,7 +4502,7 @@ TEST_CASE("Files that follow each other without alignment are found")
     const std::string first = ffsFile(0x72, EFI_FV_FILETYPE_RAW, "abc");
     const std::string second = ffsFile(0x73, EFI_FV_FILETYPE_RAW, "defgh");
     const std::string third = ffsFile(0x74, EFI_FV_FILETYPE_RAW, "ijkl");
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         CAPTURE(i);
         std::string volume = ffsVolume(std::vector<std::string>(1, first + second + third), 0x1000);
         if (i == 1) {
@@ -4515,15 +4515,20 @@ TEST_CASE("Files that follow each other without alignment are found")
             volume[0x67] = (char)(0x100 - sum);
             volume.replace(0x68 + second.size(), 0x100, std::string(0x100, '\xFF'));
         }
+        // The size in a header with a wrong checksum doesn't tell where the next file starts
+        if (i == 2)
+            volume[0x48] ^= 1;
         TreeModel model;
         FfsParser parser(&model);
         const UByteArray image = toBytes(volume);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::File) == (i == 0 ? 3 : 2));
         CHECK(hasMessage(parser, "files follow each other without alignment to 8 bytes") == (i == 0));
+        CHECK(hasMessage(parser, "invalid header checksum") == (i == 2));
+        if (i == 2)
+            continue;
+        CHECK(countItems(model, Types::File) == (i == 0 ? 3 : 2));
         CHECK(hasMessage(parser, "unexpected bytes found in file alignment area") == (i == 1));
-        CHECK(!hasMessage(parser, "invalid header checksum"));
     }
 }
 
