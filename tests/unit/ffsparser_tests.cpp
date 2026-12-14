@@ -3165,6 +3165,50 @@ TEST_CASE("Descriptors with 179 straps have a top swap block size for the proces
     CHECK(shortInfo.find("\nChipset top swap block size: 128 KB") != std::string::npos);
 }
 
+TEST_CASE(
+    "A top swap block size that leads to an empty block is reported when the startup code's copy is elsewhere")
+{
+    const struct {
+        UINT8 straps;     // Their layout, 5 is an unknown one
+        UINT32 strap;     // Says 64 KB or 256 KB
+        UINT32 copy;      // Where the copy of the last 16 bytes ends, from the end of the BIOS region
+        char atStrapSize; // The bytes a 64 KB swap would start with
+        bool reported;
+    } cases[] = {
+        { 115, 0x00, 0x40000, '\xFF', true }, { 115, 0x20, 0x40000, '\xFF', false },
+        { 115, 0x00, 0, '\xFF', false },      { 115, 0x00, 0x40000, '\x5A', false },
+        { 5, 0x00, 0x40000, '\xFF', false },
+    };
+    const std::string resetVector("\x90\x90\xE9\x43\xF8\x00\x00\x00\x00\x00\x00\x00\x00\x00\xFF\xFF", 16);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        // The descriptor, a 4 KB ME region and a 512 KB BIOS region
+        std::vector<std::vector<UINT16>> regions;
+        regions.push_back(region(0, 0, 0));
+        regions.push_back(region(2, 1, 1));
+        regions.push_back(region(1, 2, 0x81));
+        std::string bytes = intelDescriptor(regions) + std::string(0x1000, '\x5A');
+        bytes[0x1A] = 0x10;
+        bytes[0x1B] = (char)cases[i].straps;
+        bytes.replace(0x100, 4 * (size_t)cases[i].straps, std::string(4 * (size_t)cases[i].straps, '\0'));
+        put(bytes, 0x100 + 0x68, cases[i].strap, 4);
+        std::string bios = ffsVolume(std::vector<std::string>(), 0x2000);
+        bios += std::string(0x80000 - bios.size(), '\xFF');
+        bios.replace(bios.size() - 0x10010, 16, std::string(16, cases[i].atStrapSize));
+        bios.replace(bios.size() - 16, 16, resetVector);
+        if (cases[i].copy)
+            bios.replace(bios.size() - cases[i].copy - 16, 16, resetVector);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)regionInfo(bytes + bios, parser, model);
+        CHECK(hasMessage(parser,
+                         "the top swap block size of 64 KB leads to an empty block, the copy of the startup "
+                         "code is 256 KB below the end of the BIOS region")
+              == cases[i].reported);
+        CHECK(hasMessage(parser, "top swap block size") == cases[i].reported);
+    }
+}
+
 TEST_CASE("ICH8 to ICH10 swap blocks of 64 KB")
 {
     // Their descriptor starts with the signature, and its map follows

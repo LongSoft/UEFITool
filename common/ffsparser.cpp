@@ -650,6 +650,10 @@ static UString masterAccess(const UINT32 master, const UINT8 descriptorVersion)
     return usprintf("%03Xh %03Xh", (master >> 8) & 0xFFF, master >> 20);
 }
 
+// The sizes of the blocks a top swap exchanges are powers of two
+#define TOP_SWAP_MIN_SIZE 0x10000U
+#define TOP_SWAP_MAX_SIZE 0x800000U
+
 // Where a strap layout, told by the count of its straps, keeps the size of the blocks a top swap exchanges: the
 // offset of the strap from the first one, the lowest bit and the mask of the value, and the highest valid value.
 // The size is 64 KB shifted left by the value
@@ -677,18 +681,25 @@ static const TopSwapStrap topSwapStraps[] = {
 static const TopSwapStrap processorTopSwapStrap = { 179, 0x070, 4, 7, 7, 0 };
 // clang-format on
 
+static UString topSwapSizeToUString(const UINT32 size)
+{
+    return size < 0x100000 ? usprintf("%u KB", size / 0x400) : usprintf("%u MB", size / 0x100000);
+}
+
+// The block size a strap states, 0 for a reserved value
+static UINT32 topSwapSize(const TopSwapStrap & layout, const UINT32 strap)
+{
+    const UINT32 value = (strap >> layout.shift) & layout.mask;
+    return value > layout.maxValue ? 0 : TOP_SWAP_MIN_SIZE << value;
+}
+
 static UString topSwapLine(const char* lineName, const TopSwapStrap & layout, const char* strapName,
                            const UINT32 strap)
 {
-    const UINT32 value = (strap >> layout.shift) & layout.mask;
-    const UINT32 kilobytes = 64U << value;
-    UString size;
-    if (value > layout.maxValue)
-        size = usprintf("reserved value %u", value);
-    else
-        size = kilobytes < 1024 ? usprintf("%u KB", kilobytes) : usprintf("%u MB", kilobytes / 1024);
+    const UINT32 size = topSwapSize(layout, strap);
     return usprintf("\n%s: ", lineName)
-        + size
+        + (size ? topSwapSizeToUString(size)
+                : usprintf("reserved value %u", (strap >> layout.shift) & layout.mask))
         + usprintf(", %s strap %Xh: %08Xh", strapName, layout.offset, strap);
 }
 
@@ -700,16 +711,20 @@ static bool readTopSwapStrap(const ByteReader & reader, const UINT32 strapsOffse
     return offset + sizeof(strap) <= FLASH_DESCRIPTOR_SIZE && reader.read(offset, strap);
 }
 
-// The top swap block size lines of a descriptor, empty when the layout of its straps isn't known
-static UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP & descriptorMap)
+// The top swap block size lines of a descriptor, empty when the layout of its straps isn't known. The size is the
+// one the processor starts by after a swap, or 0 when the straps state none
+static UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP & descriptorMap, UINT32 & size)
 {
     UString info;
+    size = 0;
     UINT32 strap = 0;
     const UINT32 processorStraps = (UINT32)descriptorMap.ProcStrapsBase * 0x10;
     if (descriptorMap.NumberOfPchStraps == processorTopSwapStrap.count
         && processorTopSwapStrap.offset < descriptorMap.NumberOfProcStraps * sizeof(UINT32)
-        && readTopSwapStrap(reader, processorStraps, processorTopSwapStrap, strap))
+        && readTopSwapStrap(reader, processorStraps, processorTopSwapStrap, strap)) {
+        size = topSwapSize(processorTopSwapStrap, strap);
         info += topSwapLine("Top swap block size", processorTopSwapStrap, "processor", strap);
+    }
 
     const UINT32 pchStraps = (UINT32)descriptorMap.PchStrapsBase * 0x10;
     UINT32 secondStrap = 0;
@@ -718,12 +733,41 @@ static UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP
         const TopSwapStrap & layout = topSwapStraps[i];
         if (layout.count == descriptorMap.NumberOfPchStraps
             && (layout.family == 0 || layout.family == (secondStrap & 0x300))
-            && readTopSwapStrap(reader, pchStraps, layout, strap))
-            info += topSwapLine(layout.count == processorTopSwapStrap.count ? "Chipset top swap block size"
-                                                                            : "Top swap block size",
-                                layout, "PCH", strap);
+            && readTopSwapStrap(reader, pchStraps, layout, strap)) {
+            const bool chipsetOnly = layout.count == processorTopSwapStrap.count;
+            if (!chipsetOnly)
+                size = topSwapSize(layout, strap);
+            info += topSwapLine(chipsetOnly ? "Chipset top swap block size" : "Top swap block size", layout, "PCH",
+                                strap);
+        }
     }
     return info;
+}
+
+// The distance from the end of the BIOS region to a copy of its reset vector, when a swap of blocks of the given
+// size leads to an erased reset vector instead. 0 when the size is right, or when there is no copy to tell by
+static UINT32 misplacedTopSwapCopy(const UByteArray & bios, const UINT32 size)
+{
+    const UINT32 vectorSize = 16;
+    const UINT32 biosSize = (UINT32)bios.size();
+    if (size == 0 || biosSize < 2 * (UINT64)size)
+        return 0;
+
+    // The processor starts with a jump, alone or after two bytes of other instructions
+    const UByteArray vector = bios.right(vectorSize);
+    const UINT8 first = (UINT8)vector[0];
+    const UINT8 third = (UINT8)vector[2];
+    if (first != 0xE9 && first != 0xEA && first != 0xEB && third != 0xE9 && third != 0xEA && third != 0xEB)
+        return 0;
+
+    if (bios.mid(biosSize - size - vectorSize, vectorSize) != UByteArray(vectorSize, '\xFF'))
+        return 0;
+    for (UINT32 other = TOP_SWAP_MIN_SIZE; other <= TOP_SWAP_MAX_SIZE && 2 * (UINT64)other <= biosSize;
+         other *= 2) {
+        if (bios.mid(biosSize - other - vectorSize, vectorSize) == vector)
+            return other;
+    }
+    return 0;
 }
 
 USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 localOffset,
@@ -1067,10 +1111,25 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // ICH8 to ICH10 have no strap for it
-    if (descriptorMapOffset != sizeof(FLASH_DESCRIPTOR_HEADER))
+    if (descriptorMapOffset != sizeof(FLASH_DESCRIPTOR_HEADER)) {
         info += UString("\nTop swap block size: 64 KB, fixed by the chipset");
-    else
-        info += topSwapInfo(reader, descriptorMap);
+    }
+    else {
+        UINT32 topSwapBlockSize = 0;
+        info += topSwapInfo(reader, descriptorMap, topSwapBlockSize);
+        for (size_t i = 0; i < regions.size(); i++) {
+            const UINT32 copy = regions[i].type == Subtypes::BiosRegion
+                ? misplacedTopSwapCopy(regions[i].data, topSwapBlockSize)
+                : 0;
+            if (copy)
+                msg(usprintf("%s: the top swap block size of ", __FUNCTION__)
+                        + topSwapSizeToUString(topSwapBlockSize)
+                        + UString(" leads to an empty block, the copy of the startup code is ")
+                        + topSwapSizeToUString(copy)
+                        + UString(" below the end of the BIOS region"),
+                    index);
+        }
+    }
 
     // The 16 KB descriptor region keeps a backup copy of the descriptor after it, for the platform to recover
     // from. A copy that differs is worth a warning: an edit made to one of them only
