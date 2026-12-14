@@ -4432,7 +4432,9 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         // Parse NVAR area
         return nvramParser->parseNvramVolumeBody(index);
     }
-    else if (parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI) { // AMI vendor hash file
+    else if (parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI
+             || parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES
+             || parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2) { // AMI vendor hash file
         // Parse AMI vendor hash file
         return parseVendorHashFile(parentFileGuid, index);
     }
@@ -5800,9 +5802,13 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
 
         model->setText(index, UString("Phoenix protected ranges hash file"));
     }
-    else if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI) {
+    else if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI
+             || fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES
+             || fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2) {
         UModelIndex fileIndex = model->parent(index);
-        if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1)) {
+        // The hash files of other volumes than FV_MAIN come in the v2 layout only
+        const bool fvMain = fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI;
+        if (fvMain && size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1)) {
             securityInfo += usprintf("AMI protected ranges hash file v1 found at base %08Xh\nProtected range:\n",
                                      model->base(fileIndex));
             PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1 entry;
@@ -5826,7 +5832,8 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
 
             model->setText(fileIndex, UString("AMI v1 protected ranges hash file"));
         }
-        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2) && !isShortAmiV3HashFile(body)) {
+        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2)
+                 && (!fvMain || !isShortAmiV3HashFile(body))) {
             PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2 entry;
             (void)reader.read(0, entry);
 
@@ -5868,7 +5875,9 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
 
             model->setText(fileIndex, UString("AMI v2 protected ranges hash file"));
         }
-        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3) || isShortAmiV3HashFile(body)) {
+        else if (fvMain
+                 && (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3)
+                     || isShortAmiV3HashFile(body))) {
             // The short layout reads as the long one with its reserved bytes
             PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3 entry;
             const UByteArray padded = body + UByteArray(sizeof(entry) - size, '\xFF');

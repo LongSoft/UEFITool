@@ -520,6 +520,36 @@ TEST_CASE("A hash file in decompressed data records no coverage and says so")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The AMI hash files of other volumes are read in the v2 layout")
+{
+    const UByteArray guids[] = { PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES,
+                                 PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2 };
+    for (size_t g = 0; g < sizeof(guids) / sizeof(guids[0]); g++) {
+        const std::string data(16, 'x');
+        UINT8 digest[SHA256_HASH_SIZE];
+        sha256(data.data(), (unsigned long)data.size(), digest);
+        const std::string entries = hashEntry(std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE),
+                                              topAddress(0x10000, 0x60), 0x10)
+            + hashEntry(std::string(SHA256_HASH_SIZE, '\x5A'), topAddress(0x10000, 0x60), 0x10);
+        std::vector<std::string> files;
+        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+        files.push_back(ffsFileWithGuid(std::string(guids[g].constData(), 16), EFI_FV_FILETYPE_FREEFORM,
+                                        ffsSection(EFI_SECTION_RAW, entries)));
+        const UByteArray image = toBytes(topVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
+        CHECK(model.text(hashFile) == UString("AMI v2 protected ranges hash file"));
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFile));
+        REQUIRE(coverage.size() == 2);
+        CHECK(coverage[0].check == CoverageChecks::AmiV2);
+        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+        CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end is FFh is v3")
 {
     // The hash, three segment bases and sizes, the nested volume's base and size, and 16 bytes of FFh
