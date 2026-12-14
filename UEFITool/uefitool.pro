@@ -54,6 +54,7 @@ HEADERS += uefitool.h \
  ../common/formats/formats.h \
  ../common/formats/amd/amd_chipset_firmware.h \
  ../common/formats/ami/ami_hash_file.h \
+ ../common/formats/ami/ami_microcode_table.h \
  ../common/formats/ami/ami_rom_layout.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/asus/asus_controller_firmware.h \
@@ -192,6 +193,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/formats.cpp \
  ../common/formats/amd/amd_chipset_firmware.cpp \
  ../common/formats/ami/ami_hash_file.cpp \
+ ../common/formats/ami/ami_microcode_table.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/asus/asus_controller_firmware.cpp \

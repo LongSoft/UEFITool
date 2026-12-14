@@ -155,6 +155,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/compression/tiano_tests.cpp
                ${COMMON}/formats/amd/amd_chipset_firmware_tests.cpp
                ${COMMON}/formats/ami/ami_hash_file_tests.cpp
+               ${COMMON}/formats/ami/ami_microcode_table_tests.cpp
                ${COMMON}/formats/ami/ami_rom_layout_tests.cpp
                ${COMMON}/formats/asus/asus_backup_store_tests.cpp
                ${COMMON}/formats/asus/asus_controller_firmware_tests.cpp

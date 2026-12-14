@@ -180,6 +180,8 @@ enum ItemTypes {
     LenovoVpd,
     // A picture in a format of Sony
     SonyPicture,
+    // The table at the end of the microcode file of AMI
+    AmiMicrocodeTable,
 };
 }
 

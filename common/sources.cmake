@@ -29,6 +29,7 @@ SET(COMMON_SOURCES
  utility.cpp
  formats/amd/amd_chipset_firmware.cpp
  formats/ami/ami_hash_file.cpp
+ formats/ami/ami_microcode_table.cpp
  formats/ami/ami_rom_layout.cpp
  formats/asus/asus_backup_store.cpp
  formats/asus/asus_controller_firmware.cpp

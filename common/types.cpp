@@ -123,6 +123,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::UsbControllerFirmware:      return UString("USB controller firmware");
         case Types::UsbcControllerFirmware:     return UString("USB-C controller firmware");
         case Types::ChipsetFirmware:            return UString("Chipset firmware");
+        case Types::AmiMicrocodeTable:          return UString("Microcode patch description table");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
         case Types::InsydeBlock:                return UString("Insyde block");

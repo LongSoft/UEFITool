@@ -450,6 +450,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::Picture:
         case Types::OptionRom:
         case Types::VideoBiosTable:
+        case Types::AmiMicrocodeTable:
         case Types::AsusBackupStore:
         case Types::DellRecordTable:
         case Types::DellSistBlock:
