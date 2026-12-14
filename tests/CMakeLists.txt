@@ -240,6 +240,11 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp 
                unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/keydatabase_tests.cpp
                unit/ffsparser_tests.cpp unit/resolver_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
+IF(UEFITOOL_TESTS_USE_QT)
+  # The searches of the GUI, which only Qt builds have
+  TARGET_SOURCES(uefitool_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit/ffsfinder_tests.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/ffsfinder.cpp)
+ENDIF()
 TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")
 IF(TARGET uefitool_modeltest)
   # Qt builds also check the model signals of every insertion mode with QAbstractItemModelTester

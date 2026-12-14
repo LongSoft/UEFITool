@@ -52,7 +52,7 @@ void print_usage()
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
         << "         Modes other than all and info skip items with children, except sections of the given type,"
         << std::endl
-        << "         and in unc_data mode items with uncompressed data, which always have children." << std::endl
+        << "         and in unc_data mode items with uncompressed data." << std::endl
         << "         Pattern is hex digits, . for any digit: an item is dumped only when it holds the pattern"
         << std::endl
         << "         in its header or body, or in anything inside it, decompressed data included." << std::endl

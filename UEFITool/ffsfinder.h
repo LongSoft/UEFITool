@@ -43,6 +43,13 @@ private:
         messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
     }
 
+    UString itemPath(const UModelIndex & index) const;
+    bool matchHexDigits(const UModelIndex & index, const UByteArray & data, const UByteArray & digits,
+                        const UString & kind, const UByteArray & pattern, const char* area,
+                        const UINT32 end = 0xFFFFFFFF);
+    bool matchText(const UModelIndex & index, const UByteArray & data, const UString & bytes,
+                   const UString & pattern, const bool unicode, const Qt::CaseSensitivity caseSensitive,
+                   const char* area);
     USTATUS findHexPattern(const UModelIndex & index, const UByteArray & hexPattern, const UINT8 mode);
     USTATUS findGuidPattern(const UModelIndex & index, const UByteArray & guidPattern, const UINT8 mode);
     USTATUS findTextPattern(const UModelIndex & index, const UString & pattern, const UINT8 mode,

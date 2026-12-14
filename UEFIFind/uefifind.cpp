@@ -72,11 +72,11 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
         findFileRecursive(index.model()->index(i, index.column(), index), hexPattern, mode, files, sections);
     }
 
-    // The uncompressed data of a compressed item is parsed into its children, which the loop above searched,
-    // so only the item's own header, and in full mode its stored body, are searched here
+    // The loop above searched the children of an item, which hold its body or what was packed in it. Only its own
+    // header is searched here, and in full mode what crosses from that into a body that isn't packed
     UByteArray data;
     if (hasChildren) {
-        if (mode == SEARCH_MODE_HEADER)
+        if (mode == SEARCH_MODE_HEADER || (mode == SEARCH_MODE_ALL && !model->hasEmptyUncompressedData(index)))
             data = model->header(index);
         else if (mode == SEARCH_MODE_ALL)
             data = model->header(index) + model->body(index);
@@ -97,6 +97,11 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
     // children search above has already found them.
     if (hasChildren && mode == SEARCH_MODE_ALL && offset >= model->headerSize(index)) {
         offset = -1;
+    }
+    if (offset < 0 && !hasChildren && mode != SEARCH_MODE_HEADER) {
+        const UByteArray unpacked = model->uncompressedData(index);
+        offset = findPattern(pattern.data(), patternMask.data(), pattern.size(),
+                             reinterpret_cast<const UINT8*>(unpacked.constData()), unpacked.size(), 0);
     }
 
     // The sections result pairs a file with the innermost section the pattern is in, none for its header

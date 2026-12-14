@@ -20,6 +20,74 @@
 #include <QRegExp>
 #endif
 
+// The name of an item, behind the one of the file it is in
+UString FfsFinder::itemPath(const UModelIndex & index) const
+{
+    const UModelIndex file = model->findParentOfType(index, Types::File);
+    if (!file.isValid())
+        return model->name(index);
+    return model->name(file) + UString(model->parent(index) == file ? "/" : "/.../") + model->name(index);
+}
+
+// Reports every place in the data of an item that matches the hex digits and starts before the end offset. The
+// kind and the pattern are what the user searched for, the area names the data in the message
+bool FfsFinder::matchHexDigits(const UModelIndex & index, const UByteArray & data, const UByteArray & digits,
+                               const UString & kind, const UByteArray & pattern, const char* area,
+                               const UINT32 end)
+{
+    const UString hexData = UString(data.toHex());
+#if QT_VERSION_MAJOR >= 6
+    QRegularExpression regexp((QString)UString(digits));
+    regexp.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
+    INT32 offset = (INT32)hexData.indexOf(regexp);
+#else
+    QRegExp regexp(UString(digits), Qt::CaseInsensitive);
+    INT32 offset = regexp.indexIn(hexData);
+#endif
+    bool found = false;
+    while (offset >= 0 && (UINT32)offset / 2 < end) {
+        if (offset % 2 == 0) {
+            msg(kind
+                    + UString(" pattern \"")
+                    + UString(pattern)
+                    + UString("\" found as \"")
+                    + hexData.mid(offset, digits.length()).toUpper()
+                    + UString("\" in ")
+                    + itemPath(index)
+                    + usprintf(" at %s-offset %02Xh", area, offset / 2),
+                index);
+            found = true;
+        }
+#if QT_VERSION_MAJOR >= 6
+        offset = (INT32)hexData.indexOf(regexp, (qsizetype)offset + 1);
+#else
+        offset = regexp.indexIn(hexData, offset + 1);
+#endif
+    }
+    return found;
+}
+
+// Reports every place in the data of an item that holds the text, given as the characters of its bytes
+bool FfsFinder::matchText(const UModelIndex & index, const UByteArray & data, const UString & bytes,
+                          const UString & pattern, const bool unicode, const Qt::CaseSensitivity caseSensitive,
+                          const char* area)
+{
+    const UString text = UString::fromLatin1(data.constData(), data.length());
+    bool found = false;
+    int offset = -1;
+    while ((offset = (int)text.indexOf(bytes, (int)(offset + 1), caseSensitive)) >= 0) {
+        msg((unicode ? UString("Unicode") : UString("ASCII"))
+                + UString(" text \"")
+                + pattern
+                + UString("\" found in ")
+                + itemPath(index)
+                + usprintf(" at %s-offset %02Xh", area, offset),
+            index);
+        found = true;
+    }
+    return found;
+}
+
 USTATUS FfsFinder::findHexPattern(const UByteArray & hexPattern, const UINT8 mode)
 {
     const UModelIndex rootIndex = model->index(0, 0);
@@ -50,7 +118,8 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
 
     UByteArray data;
     if (hasChildren) {
-        if (mode == SEARCH_MODE_HEADER)
+        // The children hold what was packed, so the packed bytes themselves are not searched
+        if (mode == SEARCH_MODE_HEADER || (mode == SEARCH_MODE_ALL && !model->hasEmptyUncompressedData(index)))
             data = model->header(index);
         else if (mode == SEARCH_MODE_ALL)
             data = model->header(index) + model->body(index);
@@ -64,52 +133,17 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
             data = model->header(index) + model->body(index);
     }
 
-    UString hexBody = UString(data.toHex());
-#if QT_VERSION_MAJOR >= 6
-    QRegularExpression regexp = QRegularExpression(UString(hexPattern));
-    regexp.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
-    QRegularExpressionMatch regexpmatch;
-
-    INT32 offset = (INT32)hexBody.indexOf(regexp, 0, &regexpmatch);
-#else
-    QRegExp regexp = QRegExp(UString(hexPattern), Qt::CaseInsensitive);
-
-    INT32 offset = regexp.indexIn(hexBody);
-#endif
-    while (offset >= 0) {
-        if (offset % 2 == 0) {
-            // For patterns that cross header|body boundary, skip patterns entirely located in body, since
-            // children search above has already found them.
-            if (!(hasChildren && mode == SEARCH_MODE_ALL && (UINT32)offset / 2 >= model->headerSize(index))) {
-                UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
-                UString name = model->name(index);
-                if (model->parent(index) == parentFileIndex) {
-                    name = model->name(parentFileIndex) + UString("/") + name;
-                }
-                else if (parentFileIndex.isValid()) {
-                    name = model->name(parentFileIndex) + UString("/.../") + name;
-                }
-
-                msg(UString("Hex pattern \"")
-                        + UString(hexPattern)
-                        + UString("\" found as \"")
-                        + hexBody.mid(offset, hexPattern.length()).toUpper()
-                        + UString("\" in ")
-                        + name
-                        + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header",
-                                   offset / 2),
-                    index);
-                ret = U_SUCCESS;
-            }
-        }
-
-#if QT_VERSION_MAJOR >= 6
-        offset = (INT32)hexBody.indexOf(regexp, (qsizetype)offset + 1, &regexpmatch);
-#else
-        offset = regexp.indexIn(hexBody, offset + 1);
-#endif
-    }
-
+    // A pattern may cross from the header into the body, but one entirely in the body of an item with children was
+    // found in them already. The unpacked data of an item without children is in no other item
+    const UINT32 end = hasChildren && mode == SEARCH_MODE_ALL ? model->headerSize(index) : (UINT32)data.size();
+    if (matchHexDigits(index, data, hexPattern, UString("Hex"), hexPattern,
+                       mode == SEARCH_MODE_BODY ? "body" : "header", end))
+        ret = U_SUCCESS;
+    if (!hasChildren
+        && mode != SEARCH_MODE_HEADER
+        && matchHexDigits(index, model->uncompressedData(index), hexPattern, UString("Hex"), hexPattern,
+                          "uncompressed"))
+        ret = U_SUCCESS;
     return ret;
 }
 
@@ -151,7 +185,6 @@ USTATUS FfsFinder::findGuidPattern(const UModelIndex & index, const UByteArray &
             data.append(model->header(index)).append(model->body(index));
     }
 
-    UString hexBody = UString(data.toHex());
     QList<UByteArray> list = guidPattern.split('-');
     if (list.count() != 5)
         return U_INVALID_PARAMETER;
@@ -175,46 +208,14 @@ USTATUS FfsFinder::findGuidPattern(const UModelIndex & index, const UByteArray &
     if (isUniformByte(hexPattern, '.'))
         return U_SUCCESS;
 
-#if QT_VERSION_MAJOR >= 6
-    QRegularExpression regexp((QString)UString(hexPattern));
-    regexp.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
-    QRegularExpressionMatch regexpmatch;
-
-    INT32 offset = (INT32)hexBody.indexOf(regexp, 0, &regexpmatch);
-#else
-    QRegExp regexp(UString(hexPattern), Qt::CaseInsensitive);
-
-    INT32 offset = regexp.indexIn(hexBody);
-#endif
-    while (offset >= 0) {
-        if (offset % 2 == 0) {
-            UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
-            UString name = model->name(index);
-            if (model->parent(index) == parentFileIndex) {
-                name = model->name(parentFileIndex) + UString("/") + name;
-            }
-            else if (parentFileIndex.isValid()) {
-                name = model->name(parentFileIndex) + UString("/.../") + name;
-            }
-
-            msg(UString("GUID pattern \"")
-                    + UString(guidPattern)
-                    + UString("\" found as \"")
-                    + hexBody.mid(offset, hexPattern.length()).toUpper()
-                    + UString("\" in ")
-                    + name
-                    + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header", offset / 2),
-                index);
-            ret = U_SUCCESS;
-        }
-
-#if QT_VERSION_MAJOR >= 6
-        offset = (INT32)hexBody.indexOf(regexp, (qsizetype)offset + 1, &regexpmatch);
-#else
-        offset = regexp.indexIn(hexBody, offset + 1);
-#endif
-    }
-
+    if (matchHexDigits(index, data, hexPattern, UString("GUID"), guidPattern,
+                       mode == SEARCH_MODE_BODY ? "body" : "header"))
+        ret = U_SUCCESS;
+    if (!hasChildren
+        && mode != SEARCH_MODE_HEADER
+        && matchHexDigits(index, model->uncompressedData(index), hexPattern, UString("GUID"), guidPattern,
+                          "uncompressed"))
+        ret = U_SUCCESS;
     return ret;
 }
 
@@ -250,30 +251,17 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             ret = U_SUCCESS;
     }
 
+    const UString bytes = unicode
+        ? UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()), pattern.length() * 2)
+        : pattern;
     if (mode == SEARCH_MODE_INFO || mode == SEARCH_MODE_ALL) {
         UString info = model->info(index);
-        UString searchPattern;
-        if (unicode)
-            searchPattern =
-                UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()), pattern.length() * 2);
-        else
-            searchPattern = pattern;
-
-        if (!info.isEmpty() && info.indexOf(searchPattern, 0, caseSensitive) >= 0) {
-            UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
-            UString name = model->name(index);
-            if (parentFileIndex.isValid() && model->parent(index) == parentFileIndex) {
-                name = model->name(parentFileIndex) + UString("/") + name;
-            }
-            else if (parentFileIndex.isValid()) {
-                name = model->name(parentFileIndex) + UString("/.../") + name;
-            }
-
+        if (!info.isEmpty() && info.indexOf(bytes, 0, caseSensitive) >= 0) {
             msg((unicode ? UString("Unicode") : UString("ASCII"))
                     + UString(" text \"")
                     + UString(pattern)
                     + UString("\" found in ")
-                    + name
+                    + itemPath(index)
                     + UString(" information"),
                 index);
             ret = U_SUCCESS;
@@ -296,34 +284,13 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             body.append(model->header(index)).append(model->body(index));
     }
 
-    UString data = UString::fromLatin1(body.constData(), body.length());
-
-    UString searchPattern;
-    if (unicode)
-        searchPattern = UString::fromLatin1(reinterpret_cast<const char*>(pattern.utf16()), pattern.length() * 2);
-    else
-        searchPattern = pattern;
-
-    int offset = -1;
-    while ((offset = (int)data.indexOf(searchPattern, (int)(offset + 1), caseSensitive)) >= 0) {
-        UModelIndex parentFileIndex = model->findParentOfType(index, Types::File);
-        UString name = model->name(index);
-        if (parentFileIndex.isValid() && model->parent(index) == parentFileIndex) {
-            name = model->name(parentFileIndex) + UString("/") + name;
-        }
-        else if (parentFileIndex.isValid()) {
-            name = model->name(parentFileIndex) + UString("/.../") + name;
-        }
-
-        msg((unicode ? UString("Unicode") : UString("ASCII"))
-                + UString(" text \"")
-                + UString(pattern)
-                + UString("\" found in ")
-                + name
-                + usprintf(" at %s-offset %02Xh", mode == SEARCH_MODE_BODY ? "body" : "header", offset),
-            index);
+    if (matchText(index, body, bytes, pattern, unicode, caseSensitive,
+                  mode == SEARCH_MODE_BODY ? "body" : "header"))
         ret = U_SUCCESS;
-    }
-
+    if (!hasChildren
+        && mode != SEARCH_MODE_HEADER
+        && matchText(index, model->uncompressedData(index), bytes, pattern, unicode, caseSensitive,
+                     "uncompressed"))
+        ret = U_SUCCESS;
     return ret;
 }
