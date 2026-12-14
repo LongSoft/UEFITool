@@ -234,7 +234,7 @@ static UINT64 microchipSize(const ByteReader & reader, const UINT32 offset)
 // few other instructions, newer firmware with a table of jumps
 static UINT32 iteMarkerOffset(const ByteReader & reader, const UINT32 offset)
 {
-    UINT32 markerOffset = ITE_MARKER_OFFSET_TABLE;
+    UINT32 markerOffset = ITE_MARKER_OFFSET2;
     UINT8 start = 0;
     for (UINT32 i = 0; i < ITE_JUMP_TABLE_MIN_ENTRIES; i++) {
         if (!reader.read((UINT64)offset + i * sizeof(UINT32), start))
@@ -442,6 +442,133 @@ static UINT64 insydeKeyboardSize(const ByteReader & reader, const UINT32 offset)
             return (UINT64)header.Size + i + 1 - blank;
     }
     return header.Size;
+}
+
+// The rows of Cypress's firmware, up to the first one that isn't valid
+struct CypressRows {
+    UINT64 size; // With the silicon ID in front and the line break behind them
+    UINT32 count;
+    UINT32 first;
+    UINT32 last;
+    UINT32 dataSize;
+};
+
+static CypressRows cypressRows(const ByteReader & reader, const UINT32 offset)
+{
+    CypressRows rows = { };
+    UINT64 rowOffset = (UINT64)offset + sizeof(CYPRESS_FIRMWARE_HEADER);
+    CYPRESS_ROW_HEADER row;
+    while (reader.read(rowOffset, row) && row.Start[0] == '\r' && row.Start[1] == '\n' && row.Start[2] == ':') {
+        const UINT32 number = row.Number[0] << 8 | row.Number[1];
+        const UINT32 size = row.Size[0] << 8 | row.Size[1];
+        if (size == 0 || size > CYPRESS_MAX_ROW_SIZE)
+            break;
+        UINT8 sum = row.Array + row.Number[0] + row.Number[1] + row.Size[0] + row.Size[1];
+        UINT8 value = 0;
+        bool fits = true;
+        for (UINT32 i = 0; fits && i < size + sizeof(UINT8); i++) {
+            fits = reader.read(rowOffset + sizeof(row) + i, value);
+            sum += value;
+        }
+        if (!fits || sum != 0)
+            break;
+        if (rows.count == 0)
+            rows.first = number;
+        rows.last = number;
+        rows.count++;
+        rows.dataSize += size;
+        rowOffset += sizeof(row) + size + sizeof(UINT8);
+    }
+
+    // Some files end with the colon of a row that doesn't follow
+    UINT8 end[3] = { 0 };
+    UINT8 next = 0xFF;
+    if (reader.read(rowOffset, end)
+        && end[2] == ':'
+        && (!reader.read(rowOffset + sizeof(end), next) || next == 0xFF))
+        rowOffset++;
+    rows.size = rowOffset + 2 - offset;
+    return rows;
+}
+
+static UINT64 cypressSize(const ByteReader & reader, const UINT32 offset)
+{
+    CYPRESS_FIRMWARE_HEADER header;
+    if (!reader.read(offset, header) || header.Zero[0] != 0 || header.Zero[1] != 0)
+        return 0;
+    const CypressRows rows = cypressRows(reader, offset);
+    return rows.count >= CYPRESS_MIN_ROW_COUNT ? rows.size : 0;
+}
+
+static bool isInfineonFirmware(const ByteReader & reader, const UINT64 offset)
+{
+    INFINEON_FIRMWARE_HEADER header;
+    return reader.read(offset, header)
+        && header.Signature == INFINEON_FIRMWARE_SIGNATURE
+        && header.Signature2 == INFINEON_FIRMWARE_SIGNATURE2
+        && header.Signature3 == 0x50445343UL; // CSDP
+}
+
+// Whether the footer at the offset is the one of firmware that starts at this address
+static bool readInfineonFooter(const ByteReader & reader, const UINT64 offset, const UINT32 start,
+                               INFINEON_FIRMWARE_FOOTER & footer)
+{
+    return reader.read(offset, footer)
+        && footer.Signature == INFINEON_FOOTER_SIGNATURE
+        && footer.Start == start
+        && footer.CodeStart == (UINT64)start + 0x500
+        && footer.Size == (UINT64)footer.CodeSize + 0x500
+        && footer.Size <= INFINEON_FIRMWARE_MAX_SIZE;
+}
+
+// Nothing tells how far behind the firmware its footer stands. The search ends at the next firmware
+static UINT64 infineonSize(const ByteReader & reader, const UINT32 offset)
+{
+    UINT32 start = 0;
+    if (!reader.read(offset, start) || !isInfineonFirmware(reader, (UINT64)offset + sizeof(start)))
+        return 0;
+    INFINEON_FIRMWARE_FOOTER footer;
+    UINT32 value = 0;
+    for (UINT64 i = sizeof(start) + sizeof(INFINEON_FIRMWARE_HEADER); i < INFINEON_FIRMWARE_MAX_SIZE;
+         i += sizeof(value)) {
+        if (!reader.read(offset + i, value) || isInfineonFirmware(reader, offset + i))
+            return 0;
+        if (value == start + 0x500 && readInfineonFooter(reader, offset + i, start, footer) && footer.Size <= i)
+            return i + sizeof(footer);
+    }
+    return 0;
+}
+
+// The flash of a controller with two firmwares, whose footers tell where each starts
+struct InfineonFlash {
+    UINT32 size;
+    INFINEON_FIRMWARE_FOOTER first;
+    INFINEON_FIRMWARE_FOOTER second;
+};
+
+static bool infineonFlash(const ByteReader & reader, const UINT32 offset, InfineonFlash & flash)
+{
+    static const UINT32 layouts[][2] = { { 0x40000, 0x1800 }, { 0x20000, 0x200 } };
+    for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++) {
+        flash.size = layouts[i][0];
+        const UINT64 end = (UINT64)offset + flash.size;
+        INFINEON_FIRMWARE_FOOTER footer;
+        if (isInfineonFirmware(reader, (UINT64)offset + layouts[i][1])
+            && readInfineonFooter(reader, end - INFINEON_FLASH_FIRST_FOOTER, layouts[i][1], flash.first)
+            && reader.read(end - INFINEON_FLASH_SECOND_FOOTER, footer)
+            && readInfineonFooter(reader, end - INFINEON_FLASH_SECOND_FOOTER, footer.Start, flash.second)
+            && isInfineonFirmware(reader, (UINT64)offset + footer.Start)
+            && (UINT64)flash.first.Start + flash.first.Size <= footer.Start
+            && (UINT64)footer.Start + footer.Size <= flash.size - INFINEON_FLASH_SECOND_FOOTER)
+            return true;
+    }
+    return false;
+}
+
+static UINT64 infineonFlashSize(const ByteReader & reader, const UINT32 offset)
+{
+    InfineonFlash flash;
+    return infineonFlash(reader, offset, flash) ? flash.size : 0;
 }
 
 // The text at the offset up to the first byte that isn't printable, without spaces around it, or an empty string
@@ -728,6 +855,80 @@ static void describeInsyde(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO
     item.errors.push_back(UString("checksum is invalid"));
 }
 
+static void describeCypress(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    CYPRESS_FIRMWARE_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    const CypressRows rows = cypressRows(ByteReader(firmware), 0);
+    item.subtype = Subtypes::UsbcControllerFirmware;
+    item.name = UString("Cypress USB-C controller firmware");
+    item.info = usprintf("Silicon ID: %02X%02X%02X%02Xh\nNumber of rows: %u\nFirst row: %Xh\nLast row: %Xh\n"
+                         "Data size: %Xh (%u)\n",
+                         header.SiliconId[0], header.SiliconId[1], header.SiliconId[2], header.SiliconId[3],
+                         rows.count, rows.first, rows.last, rows.dataSize, rows.dataSize);
+}
+
+static UString infineonFooterInfo(const INFINEON_FIRMWARE_FOOTER & footer)
+{
+    return usprintf("Start address: %Xh\nCode size: %Xh (%u)\nFirmware size: %Xh (%u)\nFirmware index: %u\n",
+                    footer.Start, footer.CodeSize, footer.CodeSize, footer.Size, footer.Size, footer.Index);
+}
+
+static UString infineonVendor(const UByteArray & firmware, const UINT32 offset)
+{
+    return printableText(firmware, offset + (UINT32)offsetof(INFINEON_FIRMWARE_HEADER, Vendor),
+                         (UINT32)sizeof(((INFINEON_FIRMWARE_HEADER*)0)->Vendor));
+}
+
+// Most firmware names Infineon as its vendor, which the name of the item says already
+static UString infineonVendorText(const UString & vendor)
+{
+    return vendor == UString("Infineon") ? UString() : vendor;
+}
+
+static void describeInfineon(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    INFINEON_FIRMWARE_FOOTER footer;
+    item.tailSize = sizeof(footer);
+    (void)ByteReader(firmware).read((UINT64)firmware.size() - sizeof(footer), footer);
+    const UString vendor = infineonVendor(firmware, sizeof(UINT32));
+    item.subtype = Subtypes::UsbcControllerFirmware;
+    item.name = UString("Infineon USB-C controller firmware");
+    item.text = infineonVendorText(vendor);
+    item.info = UString("Vendor: ") + vendor + UString("\n") + infineonFooterInfo(footer);
+}
+
+static void describeInfineonFlash(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    InfineonFlash flash;
+    (void)infineonFlash(ByteReader(firmware), 0, flash);
+    const UString vendor = infineonVendor(firmware, flash.second.Start);
+    item.subtype = Subtypes::UsbcControllerFirmware;
+    item.name = UString("Infineon USB-C controller flash");
+    item.text = infineonVendorText(vendor);
+    item.info = UString("Vendor: ") + vendor + UString("\n");
+
+    const CONTROLLER_FIRMWARE_PART bootCode = { 0, flash.first.Start, UString("Boot code"), UString(), UString() };
+    item.parts.push_back(bootCode);
+    const INFINEON_FIRMWARE_FOOTER* const footers[] = { &flash.first, &flash.second };
+    for (size_t i = 0; i < 2; i++) {
+        const UString partVendor = infineonVendor(firmware, footers[i]->Start);
+        const CONTROLLER_FIRMWARE_PART part = { footers[i]->Start, footers[i]->Size,
+                                                UString("Infineon USB-C controller firmware"),
+                                                infineonVendorText(partVendor),
+                                                UString("Vendor: ") + partVendor + UString("\n") };
+        item.parts.push_back(part);
+    }
+    const UINT32 places[] = { flash.size - INFINEON_FLASH_SECOND_FOOTER,
+                              flash.size - INFINEON_FLASH_FIRST_FOOTER };
+    for (size_t i = 0; i < 2; i++) {
+        const CONTROLLER_FIRMWARE_PART part = { places[i], (UINT32)sizeof(INFINEON_FIRMWARE_FOOTER),
+                                                UString("Infineon firmware footer"), UString(),
+                                                infineonFooterInfo(*footers[1 - i]) };
+        item.parts.push_back(part);
+    }
+}
+
 // A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
 // stands, how the size is found, and what the item shows. HP's layouts have a parser of their own, which adds
 // items below them
@@ -741,16 +942,20 @@ struct ControllerFirmwareLayout {
 
 // clang-format off
 static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
-    { HP_CONTROLLER_SIGNATURE,        0xFFFFFFFF, 0,                       hpSize,             NULL },
-    { HP_CONTROLLER_PARTS_SIGNATURE,  0xFFFFFFFF, 0,                       hpPartsSize,        NULL },
-    { SMSC_CONTROLLER_SIGNATURE,      0xFFFFFFFF, 0,                       smscSize,           describeSmsc },
-    { MICROCHIP_CONTROLLER_SIGNATURE, 0xFFFFFFFF, 0,                       microchipSize,      describeMicrochip },
-    { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET,       iteSize,            describeIte },
-    { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET_TABLE, iteSize,            describeIte },
-    { ENE_HEADER_SIGNATURE,           0xFFFFFFFF, ENE_HEADER_OFFSET,       eneSize,            describeEne },
-    { KEYBOARD_CONTROLLER_SIGNATURE,  0xFFFFFFFF, 0,                       keyboardSize,       describeKeyboard },
-    { KEYBOARD_CONTROLLER_SIGNATURE2, 0x00FFFFFF, 0,                       keyboardSize,       describeKeyboard },
-    { INSYDE_KEYBOARD_SIGNATURE,      0xFFFFFFFF, 0,                       insydeKeyboardSize, describeInsyde },
+    { HP_CONTROLLER_SIGNATURE,        0xFFFFFFFF, 0,                  hpSize,             NULL },
+    { HP_CONTROLLER_PARTS_SIGNATURE,  0xFFFFFFFF, 0,                  hpPartsSize,        NULL },
+    { SMSC_CONTROLLER_SIGNATURE,      0xFFFFFFFF, 0,                  smscSize,           describeSmsc },
+    { MICROCHIP_CONTROLLER_SIGNATURE, 0xFFFFFFFF, 0,                  microchipSize,      describeMicrochip },
+    { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET,  iteSize,            describeIte },
+    { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET2, iteSize,            describeIte },
+    { ENE_HEADER_SIGNATURE,           0xFFFFFFFF, ENE_HEADER_OFFSET,  eneSize,            describeEne },
+    { KEYBOARD_CONTROLLER_SIGNATURE,  0xFFFFFFFF, 0,                  keyboardSize,       describeKeyboard },
+    { KEYBOARD_CONTROLLER_SIGNATURE2, 0x00FFFFFF, 0,                  keyboardSize,       describeKeyboard },
+    { INSYDE_KEYBOARD_SIGNATURE,      0xFFFFFFFF, 0,                  insydeKeyboardSize, describeInsyde },
+    { CYPRESS_ROW_START,              0x00FFFFFF, 6,                  cypressSize,        describeCypress },
+    { INFINEON_FIRMWARE_SIGNATURE,    0xFFFFFFFF, 0x1800,             infineonFlashSize,  describeInfineonFlash },
+    { INFINEON_FIRMWARE_SIGNATURE,    0xFFFFFFFF, 0x200,              infineonFlashSize,  describeInfineonFlash },
+    { INFINEON_FIRMWARE_SIGNATURE,    0xFFFFFFFF, 4,                  infineonSize,       describeInfineon },
 };
 // clang-format on
 
@@ -864,11 +1069,23 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
 
     CONTROLLER_FIRMWARE_INFO item;
     layout->describe(firmware, item);
+    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UINT32 bodySize = (UINT32)firmware.size() - item.headerSize - item.tailSize;
-    const UModelIndex index = model->addItem(
-        localOffset, Types::ControllerFirmware, item.subtype, item.name, item.text, item.info + item.checks,
-        firmware.left(item.headerSize), firmware.mid(item.headerSize, bodySize),
-        firmware.mid(item.headerSize + bodySize), fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index = model->addItem(localOffset, Types::ControllerFirmware, item.subtype, item.name,
+                                             item.text, item.info + item.checks, firmware.left(item.headerSize),
+                                             firmware.mid(item.headerSize, bodySize),
+                                             firmware.mid(item.headerSize + bodySize), fixed, parent);
+    UINT32 partsEnd = 0;
+    for (size_t i = 0; i < item.parts.size(); i++) {
+        const CONTROLLER_FIRMWARE_PART & part = item.parts[i];
+        if (part.offset > partsEnd)
+            addPadding(model, partsEnd, firmware.mid(partsEnd, part.offset - partsEnd), index);
+        model->addItem(part.offset, Types::ControllerFirmware, item.subtype, part.name, part.text, part.info,
+                       UByteArray(), firmware.mid(part.offset, part.size), UByteArray(), fixed, index);
+        partsEnd = part.offset + part.size;
+    }
+    if (partsEnd != 0 && partsEnd < (UINT32)firmware.size())
+        addPadding(model, partsEnd, firmware.mid(partsEnd), index);
     if (!item.publicKey.empty())
         addControllerKey(item.publicKey, index);
     if (item.checkedLater)

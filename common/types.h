@@ -291,6 +291,7 @@ enum ControllerFirmwareSubtypes {
     EneControllerFirmware,
     KeyboardControllerFirmware,
     MicrochipControllerFirmware,
+    UsbcControllerFirmware,
 };
 
 enum StartupApDataEntrySubtypes {

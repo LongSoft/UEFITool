@@ -121,7 +121,7 @@ typedef struct MICROCHIP_CONTROLLER_HEADER_ {
 // firmware. Most of it has its name there too
 #define ITE_MARKER_SIGNATURE       0xA5A5A5A5UL
 #define ITE_MARKER_OFFSET          0x40
-#define ITE_MARKER_OFFSET_TABLE    0x80
+#define ITE_MARKER_OFFSET2         0x80 // Behind the jump table
 #define ITE_NAME_SIZE              32
 #define ITE_JUMP_TABLE_ENTRY_START 0x48 // The first byte of every entry
 #define ITE_JUMP_TABLE_MIN_ENTRIES 8
@@ -215,8 +215,65 @@ typedef struct INSYDE_KEYBOARD_HEADER_ {
     UINT16 Unknown6;
 } INSYDE_KEYBOARD_HEADER;
 
+// Cypress USB-C controller firmware: the ID of the chip, then the rows of its flash, each between line breaks
+#define CYPRESS_ROW_START     0x003A0A0DUL // A line break and a colon, the first array comes in the top byte
+#define CYPRESS_MAX_ROW_SIZE  0x200
+#define CYPRESS_MIN_ROW_COUNT 2
+
+typedef struct CYPRESS_FIRMWARE_HEADER_ {
+    UINT8 SiliconId[4];
+    UINT8 Zero[2];
+} CYPRESS_FIRMWARE_HEADER;
+
+typedef struct CYPRESS_ROW_HEADER_ {
+    UINT8 Start[3];
+    UINT8 Array; // The sum of the bytes from here to the checksum behind the data is zero
+    UINT8 Number[2];
+    UINT8 Size[2];
+} CYPRESS_ROW_HEADER;
+
+// Infineon bought Cypress. Its USB-C controller firmware has the address it starts at in front and a footer some
+// way behind it. In a flash image of the controller the footers of its two firmwares stand at the end
+#define INFINEON_FIRMWARE_SIGNATURE  0x00034946UL // FI
+#define INFINEON_FIRMWARE_SIGNATURE2 0x05000600UL
+#define INFINEON_FIRMWARE_MAX_SIZE   0x40000
+#define INFINEON_FOOTER_SIGNATURE    0x4946
+
+typedef struct INFINEON_FIRMWARE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Signature2;
+    UINT32 Unknown[8];
+    UINT32 Signature3; // CSDP
+    UINT32 Unknown2[2];
+    char Vendor[20];
+} INFINEON_FIRMWARE_HEADER;
+
+typedef struct INFINEON_FIRMWARE_FOOTER_ {
+    UINT32 CodeStart;
+    UINT32 CodeSize;
+    UINT32 Unknown;
+    UINT32 Start;
+    UINT32 Size;
+    UINT32 Index;
+    UINT8 Unknown2[62];
+    UINT16 Signature;
+    UINT32 Unknown3;
+} INFINEON_FIRMWARE_FOOTER;
+
+#define INFINEON_FLASH_FIRST_FOOTER  0x80 // From the end of the flash
+#define INFINEON_FLASH_SECOND_FOOTER 0x180
+
 // Restore previous packing rules
 #pragma pack(pop)
+
+// An item in the body of controller firmware
+struct CONTROLLER_FIRMWARE_PART {
+    UINT32 offset;
+    UINT32 size;
+    UString name;
+    UString text;
+    UString info;
+};
 
 // What an item of controller firmware shows besides its bytes
 struct CONTROLLER_FIRMWARE_INFO {
@@ -231,6 +288,7 @@ struct CONTROLLER_FIRMWARE_INFO {
     std::string publicKey;       // An RSA key that other checks may need
     bool checkedLater = false;   // The key stands elsewhere in the image, which isn't parsed yet
     std::vector<UString> errors; // Messages for the item, behind its name
+    std::vector<CONTROLLER_FIRMWARE_PART> parts; // In the order of their offsets, with paddings added between them
 };
 
 // Firmware without a stated size is searched for the next item from here on, as its start can look like another
@@ -254,8 +312,11 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case ITE_MARKER_SIGNATURE:
         case ENE_HEADER_SIGNATURE:
         case KEYBOARD_CONTROLLER_SIGNATURE:
-        case INSYDE_KEYBOARD_SIGNATURE:     return true;
-        default:                            return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2;
+        case INSYDE_KEYBOARD_SIGNATURE:
+        case INFINEON_FIRMWARE_SIGNATURE:    return true;
+        default:
+            return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2
+                || (value & 0x00FFFFFF) == CYPRESS_ROW_START;
     }
 }
 

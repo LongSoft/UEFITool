@@ -8732,6 +8732,146 @@ TEST_CASE("The items in an AMI ROM hole file are shown")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// Cypress USB-C controller firmware: the silicon ID, then rows of flash data, each with its number, its size and a
+// checksum, and between line breaks
+static std::string cypressFirmware(const size_t rows, const bool colon)
+{
+    std::string firmware = bytesOfHex("300011C00000");
+    for (size_t i = 0; i < rows; i++) {
+        std::string row(5, '\0');
+        row[1] = (char)(i >> 8);
+        row[2] = (char)(0x76 + i);
+        row[4] = '\x80';
+        row += std::string(0x80, (char)(i * 3));
+        firmware += "\r\n:" + row + (char)(0x100 - (UINT8)sumOfBytes(row, 0, row.size()));
+    }
+    return firmware + (colon ? "\r\n:" : "\r\n");
+}
+
+TEST_CASE("Cypress USB-C controller firmware ends behind its last valid row")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const size_t rows = i == 3 ? 1 : 5;
+        const std::string firmware = cypressFirmware(rows, i == 1);
+        std::string changed = firmware;
+        if (i == 2)
+            changed[6 + 2 * 0x89 + 0x20] ^= 1; // In the third row
+        const UByteArray image = imageWithControllerFirmware(std::string(0x40, '\x11') + changed);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 3 ? 0 : 1));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        if (i == 3)
+            continue;
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        CHECK(model.name(item) == UString("Cypress USB-C controller firmware"));
+        CHECK(model.base(item) == 0x40);
+        CHECK(model.bodySize(item) == (i == 2 ? 6 + 2 * 0x89 + 2 : firmware.size()));
+        CHECK(str(model.info(item))
+                  .find(i == 2 ? "Silicon ID: 300011C0h\nNumber of rows: 2\nFirst row: 76h\nLast row: 77h\n"
+                                 "Data size: 100h (256)"
+                               : "Silicon ID: 300011C0h\nNumber of rows: 5\nFirst row: 76h\nLast row: 7Ah\n"
+                                 "Data size: 280h (640)")
+              != std::string::npos);
+    }
+}
+
+// The footer of Infineon USB-C controller firmware
+static std::string infineonFooter(const UINT32 start, const UINT32 size, const UINT32 index)
+{
+    std::string footer(0x5C, '\0');
+    put(footer, 0, start + 0x500, 4);
+    put(footer, 4, size - 0x500, 4);
+    put(footer, 8, (start << 8) - 1, 4);
+    put(footer, 12, start, 4);
+    put(footer, 16, size, 4);
+    put(footer, 20, index, 4);
+    footer.replace(0x56, 6, "FI\x12\x34\x56\x78");
+    return footer;
+}
+
+// Infineon USB-C controller firmware without the address in front and the footer behind it
+static std::string infineonFirmware(const char* vendor, const size_t size)
+{
+    std::string firmware(size, '\x47');
+    firmware.replace(0, 0x50, std::string(0x50, '\0'));
+    firmware.replace(0, 8, std::string("FI\x03\0\0\x06\0\x05", 8));
+    firmware.replace(0x28, 4, "CSDP");
+    firmware.replace(0x34, std::string(vendor).size(), vendor);
+    return firmware;
+}
+
+TEST_CASE("Infineon USB-C controller firmware ends with its footer")
+{
+    const std::string start = bytesOfHex("00180000");
+    const std::string firmware = infineonFirmware("Infineon", 0x1000 - 4);
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        std::string file = start + firmware + std::string(0x324, '\x21');
+        // The footer of other firmware doesn't count
+        file += infineonFooter(i == 1 ? 0x1900 : 0x1800, 0x1000, 0);
+        const std::string before = i == 2 ? start + firmware : std::string();
+        const UByteArray image = imageWithControllerFirmware(before + file);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 1 ? 0 : 1));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        if (i == 1)
+            continue;
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        CHECK(model.name(item) == UString("Infineon USB-C controller firmware"));
+        CHECK(model.text(item).isEmpty());
+        CHECK(model.base(item) == before.size());
+        CHECK(model.bodySize(item) == 0x1324);
+        CHECK(model.tailSize(item) == 0x5C);
+        CHECK(str(model.info(item))
+                  .find("Vendor: Infineon\nStart address: 1800h\nCode size: B00h (2816)\n"
+                        "Firmware size: 1000h (4096)\nFirmware index: 0")
+              != std::string::npos);
+    }
+}
+
+TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares and their footers")
+{
+    std::string block(0x20000, '\0');
+    block.replace(0, 0x100, std::string(0x100, '\x20'));
+    const std::string first = infineonFirmware("Infineon", 0x6338);
+    const std::string second = infineonFirmware("Framework", 0x13A34);
+    block.replace(0x200, first.size(), first);
+    block.replace(0x6700, second.size(), second);
+    block.replace(0x20000 - 0x180, 0x5C, infineonFooter(0x6700, 0x13A34, 1));
+    block.replace(0x20000 - 0x80, 0x5C, infineonFooter(0x200, 0x6338, 0));
+    const UByteArray image = imageWithControllerFirmware(std::string(0x1000, '\x11') + block);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(model.name(item) == UString("Infineon USB-C controller flash"));
+    CHECK(model.text(item) == UString("Framework"));
+    CHECK(model.base(item) == 0x1000);
+    CHECK(model.bodySize(item) == 0x20000);
+    const char* const names[] = { "Boot code", "Infineon USB-C controller firmware",
+                                  "Padding",   "Infineon USB-C controller firmware",
+                                  "Padding",   "Infineon firmware footer",
+                                  "Padding",   "Infineon firmware footer",
+                                  "Padding" };
+    REQUIRE(model.rowCount(item) == 9);
+    for (int i = 0; i < 9; i++)
+        CHECK(model.name(model.index(i, 0, item)) == UString(names[i]));
+    CHECK(model.bodySize(model.index(0, 0, item)) == 0x200);
+    CHECK(model.bodySize(model.index(3, 0, item)) == 0x13A34);
+    CHECK(model.text(model.index(3, 0, item)) == UString("Framework"));
+    CHECK(model.base(model.index(5, 0, item)) == 0x1000 + 0x20000 - 0x180);
+    CHECK(str(model.info(model.index(5, 0, item))).find("Start address: 6700h\n") != std::string::npos);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("Controller firmware is found in the EC region too")
 {
     std::vector<std::vector<UINT16>> regions;

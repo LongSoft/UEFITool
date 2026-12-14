@@ -280,6 +280,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Keyboard");
             else if (subtype == Subtypes::MicrochipControllerFirmware)
                 return UString("Microchip");
+            else if (subtype == Subtypes::UsbcControllerFirmware)
+                return UString("USB-C");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)
