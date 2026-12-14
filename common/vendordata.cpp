@@ -1540,14 +1540,15 @@ void FfsParser::checkDellSignature(const UModelIndex & item)
 }
 
 // Compares a range with its hash. Returns the result, or 0 when the image doesn't hold the range
-static UINT8 dellRangeResult(const UByteArray & image, const INT64 flashStart, const DELL_HASH_RECORD & record,
-                             UINT64 & sizeLeft)
+static UINT8 dellRangeResult(ParserContext & context, const INT64 flashStart, const DELL_HASH_RECORD & record)
 {
+    const UByteArray & image = context.openedImage;
     const INT64 offset = flashStart + record.FlashOffset;
     const UINT64 size = dellHashedSize(record);
-    if (size == 0 || offset < 0 || (UINT64)offset + size > (UINT64)image.size() || size > sizeLeft)
+    if (size == 0 || offset < 0 || (UINT64)offset + size > (UINT64)image.size())
         return 0;
-    sizeLeft -= size;
+    if (!context.takeHashingBudget(size))
+        return 0;
     UINT8 hash[SHA256_HASH_SIZE];
     sha256(image.constData() + offset, (size_t)size, hash);
     return memcmp(hash, record.Hash, sizeof(hash)) == 0 ? IntegrityResults::Valid : IntegrityResults::Invalid;
@@ -1605,7 +1606,7 @@ static UString dellChangedPages(const UByteArray & table, const UByteArray & ima
 
 // The ranges of the ME are the header of its region, its partition table and its boot partition, and the table was
 // made for one version of them. An image can have another one, so a wrong hash is only a warning for these ranges
-void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
+void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex & item)
 {
     const UByteArray bytes = model->header(item) + model->body(item);
     const std::vector<DELL_HASH_RECORD> records = dellHashRecords(ByteReader(bytes));
@@ -1623,7 +1624,7 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         for (size_t k = 0; k < records.size(); k++) {
             if (!isDellBiosRange(records[k]))
                 continue;
-            found[k] = dellRangeResult(openedImage, starts[j], records[k], sizeLeft);
+            found[k] = dellRangeResult(*this, starts[j], records[k]);
             valid += found[k] == IntegrityResults::Valid;
             invalid += found[k] == IntegrityResults::Invalid;
         }
@@ -1641,7 +1642,7 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         if (!placed)
             results[j] = 0;
         else if (!isDellBiosRange(records[j]))
-            results[j] = dellRangeResult(openedImage, flashStart, records[j], sizeLeft);
+            results[j] = dellRangeResult(*this, flashStart, records[j]);
     }
 
     checkDellSignature(item);
@@ -1779,18 +1780,17 @@ static bool findHpCopies(const UByteArray & image, const HP_COPY_TABLE & table, 
 
 // Old firmware reads some codes of its own table wrongly, so copies that differ are no sign of damage and give no
 // message
-void FfsParser::checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft)
+void FfsParser::checkHpCopies(const UModelIndex & item)
 {
     HP_COPY_TABLE table;
     const UByteArray bytes = model->body(item);
     (void)readHpCopyTable(ByteReader(bytes), 0, table);
     UINT32 first = 0;
     UINT32 distance = 0;
-    if (table.copySize > sizeLeft || !findHpCopies(openedImage, table, first, distance)) {
+    if (!findHpCopies(openedImage, table, first, distance) || !takeHashingBudget(table.copySize)) {
         model->addInfoLine(item, UString("Copies: not compared, the two copies weren't found"));
         return;
     }
-    sizeLeft -= table.copySize;
 
     const char* copy = openedImage.constData() + first;
     std::vector<UINT8> expected(copy, copy + table.copySize);
@@ -1819,7 +1819,7 @@ void FfsParser::checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft)
 }
 
 // Checks the hash of the ME recovery capsule, which stands in a file next to it
-void FfsParser::checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft)
+void FfsParser::checkInsydeFileHash(const UModelIndex & item)
 {
     const UModelIndex parent = model->parent(item);
     for (int i = 0; i < model->rowCount(parent); i++) {
@@ -1827,10 +1827,9 @@ void FfsParser::checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft)
         if (model->type(capsule) != Types::VendorData
             || model->subtype(capsule) != Subtypes::InsydeVendorData
             || model->text(capsule) != UString(INSYDE_ME_CAPSULE_FILE)
-            || model->bodySize(capsule) > sizeLeft)
+            || !takeHashingBudget(model->bodySize(capsule)))
             continue;
         const UByteArray data = model->body(capsule);
-        sizeLeft -= (UINT64)data.size();
         UINT8 hash[SHA256_HASH_SIZE];
         sha256(data.constData(), (size_t)data.size(), hash);
         const bool valid = memcmp(hash, model->body(item).constData(), sizeof(hash)) == 0;
@@ -1949,7 +1948,7 @@ void FfsParser::checkHpSignaturePage(const UModelIndex & index, const UModelInde
 
 // The signature covers the files of the backup. A block without them has the signature of the boot block itself,
 // from the end of the volume that the page in front signs to the end of the flash
-void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
+void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & item)
 {
     const UByteArray header = model->header(item);
     const std::string signature(header.constData() + offsetof(HP_BOOT_BLOCK_HEADER, Signature),
@@ -1985,13 +1984,12 @@ void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & 
     if (signedHash.isEmpty()) {
         result = UString("Signature: not verified, the image doesn't hold the key\n");
     }
-    else if (offset == end || end - offset > sizeLeft) {
+    else if (offset == end || !takeHashingBudget(end - offset)) {
         result = UString("Signature: not verified, the signed data wasn't found\n");
     }
     else {
         securityInfo += keyPlace;
         const UByteArray data = openedImage.mid(offset, end - offset);
-        sizeLeft -= (UINT64)data.size();
         UINT8 hash[SHA256_HASH_SIZE];
         sha256(data.constData(), (size_t)data.size(), hash);
         const bool valid = memcmp(hash, signedHash.constData(), sizeof(hash)) == 0;
@@ -2008,22 +2006,21 @@ void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & 
 
 void FfsParser::checkVendorData(const UModelIndex & index)
 {
-    UINT64 sizeLeft = (UINT64)openedImage.size() * MAX_VENDOR_CHECK_IMAGE_SIZES;
     std::vector<std::pair<UModelIndex, UByteArray>> volumes; // With their hashes, for HP's signature pages
     for (size_t i = 0; i < vendorChecks.size(); i++) {
         if (vendorChecks[i].second == DellHashCheck)
-            checkDellHashTable(index, vendorChecks[i].first, sizeLeft);
+            checkDellHashTable(index, vendorChecks[i].first);
         else if (vendorChecks[i].second == DellSistCheck) {
             checkDellSignature(vendorChecks[i].first);
             securityInfo += UString("\n");
         }
         else if (vendorChecks[i].second == InsydeFileHashCheck)
-            checkInsydeFileHash(vendorChecks[i].first, sizeLeft);
+            checkInsydeFileHash(vendorChecks[i].first);
         else if (vendorChecks[i].second == HpSignaturePageCheck)
             checkHpSignaturePage(index, vendorChecks[i].first, volumes);
         else if (vendorChecks[i].second == HpBootBlockCheck)
-            checkHpBootBlock(index, vendorChecks[i].first, sizeLeft);
+            checkHpBootBlock(index, vendorChecks[i].first);
         else
-            checkHpCopies(vendorChecks[i].first, sizeLeft);
+            checkHpCopies(vendorChecks[i].first);
     }
 }

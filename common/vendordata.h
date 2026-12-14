@@ -430,7 +430,6 @@ typedef struct FUJITSU_PACKED_PIECE_ {
 #define MAX_UNPACKED_VENDOR_DATA 16
 
 #define MAX_CHECKED_VENDOR_DATA      16
-#define MAX_VENDOR_CHECK_IMAGE_SIZES 4 // How often the size of the image is hashed or compared at most
 
 // What is checked in vendor data once the whole image is parsed
 enum VendorDataChecks {

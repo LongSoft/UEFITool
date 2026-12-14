@@ -55,6 +55,7 @@ HEADERS += uefitool.h \
  ../common/treeitem.h \
  ../common/intel_fit.h \
  ../common/intel_microcode.h \
+ ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
  ../common/formats/controllers/microchip_manifest.h \

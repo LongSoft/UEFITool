@@ -58,18 +58,7 @@
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
     : ParserContext(treeModel),
-      imageBase(0),
-      intelImageIsCut(false),
-      cutFlashEnd(0),
-      pspMaxOffset(0),
-      pspRomSize(0x1000000),
-      pspSlotBase(0),
-      pspMissingStart(0),
-      pspOutOfRange(0),
-      pspInsertAnywhere(false),
-      pspDirectoryDepth(0),
       unpackedBlocks(0),
-      protectedRegionsBase(0),
       nvramMeFitParsing(true),
       bruteForce(false),
       bruteForceFound(0),
@@ -149,16 +138,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     // Reset global parser state
     reset(buffer);
-    imageBase = 0;
-    intelImageIsCut = false;
-    cutFlashEnd = 0;
-    fitPointer = 0;
-    fitPointerSource = UModelIndex();
-    fitPointerField = 0;
-    indexesAddressDiffs.clear();
-    pspFilesList.clear();
-    pspBiosImages.clear();
-    protectedRegionsBase = 0;
     protectedRanges.clear();
     hpRangeTables.clear();
     vendorChecks.clear();
@@ -167,9 +146,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     controllerKeys.clear();
     signedEneControllers.clear();
     ibbHashes.clear();
-    lastVtf = UModelIndex();
-    x86SecCoreFound = false;
-    dxeCore = UModelIndex();
     bruteForceFound = 0;
     bruteForceFinds.clear();
     bruteForceWork.clear();
@@ -190,7 +166,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         // These checks need no addresses, and leave the ranges checked below their own marking
         checkVendorData(root);
         verifyFormats(*this, root, false);
-        if (lastVtf.isValid() || cutFlashEnd != 0) {
+        if (imageState.lastVtf.isValid() || imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
             result = performSecondPass(root);
@@ -198,11 +174,11 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         }
         // Only x86 firmware starts from a Volume Top File, and an image without a SEC core isn't a whole
         // firmware image, so a missing VTF is a problem only next to x86 code in a SEC core
-        else if (x86SecCoreFound) {
+        else if (imageState.x86SecCoreFound) {
             msgError(ImageMessages::VolumeTopFileMissing,
                      UString("Not a single Volume Top File is found, the image may be corrupted"));
         }
-        if (!lastVtf.isValid() && cutFlashEnd == 0)
+        if (!imageState.lastVtf.isValid() && imageState.cutFlashEnd == 0)
             checkUnmappedProtectedRanges(root);
         checkFspManifests();
     }
@@ -360,8 +336,8 @@ USTATUS FfsParser::parseGenericImage(const UByteArray & buffer, const UINT32 loc
                            UByteArray(), buffer, UByteArray(), Fixed, parent);
 
     // Parse the image as raw area
-    imageBase = model->base(parent) + localOffset;
-    protectedRegionsBase = imageBase;
+    imageState.imageBase = model->base(parent) + localOffset;
+    imageState.protectedRegionsBase = imageState.imageBase;
     return parseRawArea(index);
 }
 
@@ -866,7 +842,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                     + UString(
                         ". If your system uses dual-chip storage, please append another part to the opened image"),
                 index);
-            intelImageIsCut = true;
+            imageState.intelImageIsCut = true;
             if (region.offset >= imageSize)
                 return false;
             region.missing = region.offset + region.length - imageSize;
@@ -1072,9 +1048,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // Set image base
-    imageBase = model->base(parent) + localOffset;
+    imageState.imageBase = model->base(parent) + localOffset;
     if (flashEnd > (UINT64)intelImage.size())
-        cutFlashEnd = imageBase + flashEnd;
+        imageState.cutFlashEnd = imageState.imageBase + flashEnd;
 
     // Add Intel image tree item
     index = model->addItem(localOffset, Types::Image, Subtypes::IntelImage, name, UString(), info, UByteArray(),
@@ -1814,7 +1790,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
 
     // Set base of protected regions to be the first volume
     if (model->type(index) == Types::Region && model->subtype(index) == Subtypes::BiosRegion) {
-        protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
+        imageState.protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
     }
 
     // Paddings fix the items above them in place, which an area of nothing but NSDB stores, FITs and components a
@@ -2009,7 +1985,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 addPadding(model, headerSize + itemOffset, block, index);
             }
             else if (format->alignment != 0
-                     && (model->base(index) + headerSize + itemOffset - imageBase) % format->alignment == 0
+                     && (model->base(index) + headerSize + itemOffset - imageState.imageBase) % format->alignment
+                         == 0
                      && itemSize % format->alignment != 0) {
                 const UINT32 restSize = format->alignment - itemSize % format->alignment;
                 const UByteArray rest = data.mid(itemOffset + itemSize, restSize);
@@ -2530,7 +2507,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         if (!isUnknown
             && !model->compressed(
                 parent) // Alignment checks don't really make sense for compressed volumes because they have to be extracted into memory, and by that point it's unlikely that the module doing such extraction will misalign them
-            && ((model->base(parent) + localOffset - imageBase) % alignment)
+            && ((model->base(parent) + localOffset - imageState.imageBase) % alignment)
                 != 0) // Explicit "is not zero" here for better code readability
             msgUnaligned = true;
     }
@@ -3224,8 +3201,10 @@ void FfsParser::splitExecutableAtBiosInfo(const UModelIndex & index)
 // Some vendors keep the FIT in the data of an executable without a BIOS info table. The FIT pointer leads there
 void FfsParser::splitExecutableAtFit()
 {
-    const UINT64 fitBase = (UINT64)fitPointer - addressDiff;
-    if (!nvramMeFitParsing || fitPointer < addressDiff || fitBase >= (UINT64)openedImage.size())
+    const UINT64 fitBase = (UINT64)imageState.fitPointer - imageState.addressDiff;
+    if (!nvramMeFitParsing
+        || imageState.fitPointer < imageState.addressDiff
+        || fitBase >= (UINT64)openedImage.size())
         return;
     const UModelIndex index = model->findByBase((UINT32)fitBase);
     const bool executable = model->type(index) == Types::ExecutableImage
@@ -4607,16 +4586,16 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
 
     // Override lastVtf index, if needed. Only the highest VTF outside of compressed data ends right below 4 GB,
     // where the image is mapped from, and files the PSP loads are parsed before the volumes around them
-    const bool keepLastVtf = lastVtf.isValid()
-        && !model->compressed(lastVtf)
-        && (model->compressed(index) || model->base(index) < model->base(lastVtf));
+    const bool keepLastVtf = imageState.lastVtf.isValid()
+        && !model->compressed(imageState.lastVtf)
+        && (model->compressed(index) || model->base(index) < model->base(imageState.lastVtf));
     if (isVtf && !keepLastVtf) {
-        lastVtf = index;
+        imageState.lastVtf = index;
     }
 
     // Override first DXE core index, if needed
-    if (isDxeCore && !dxeCore.isValid()) {
-        dxeCore = index;
+    if (isDxeCore && !imageState.dxeCore.isValid()) {
+        imageState.dxeCore = index;
     }
 
     // Show messages
@@ -6472,7 +6451,7 @@ void FfsParser::noteSecCoreMachine(const UModelIndex & index, const UINT16 machi
     for (UModelIndex parent = index.parent(); parent.isValid(); parent = parent.parent()) {
         if (model->type(parent) == Types::File) {
             if (model->subtype(parent) == EFI_FV_FILETYPE_SECURITY_CORE)
-                x86SecCoreFound = true;
+                imageState.x86SecCoreFound = true;
             return;
         }
     }
@@ -6624,7 +6603,7 @@ static void findIbbLoaders(const TreeModel* model, const UModelIndex & index,
 void FfsParser::mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf)
 {
     const UINT64 diff = 0x100000000ULL - model->base(vtf) - model->fullSize(vtf);
-    indexesAddressDiffs.push_back(std::make_pair(partition, diff));
+    imageState.indexesAddressDiffs.push_back(std::make_pair(partition, diff));
     ADDRESS_MAPPING_RECORD mappingRecord = { };
     mappingRecord.addressDiff = diff + model->base(partition);
     model->addRecord(partition, mappingRecord);
@@ -6636,7 +6615,7 @@ void FfsParser::mapIbbLoader(const UModelIndex & partition, const UModelIndex & 
 USTATUS FfsParser::performSecondPass(const UModelIndex & index)
 {
     // Sanity check
-    if (!index.isValid() || (!lastVtf.isValid() && cutFlashEnd == 0))
+    if (!index.isValid() || (!imageState.lastVtf.isValid() && imageState.cutFlashEnd == 0))
         return U_INVALID_PARAMETER;
 
     // The CSE of Apollo Lake and Gemini Lake loads the startup code from the flash itself: an IBB loader partition
@@ -6660,88 +6639,93 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     // In an image without the end of its BIOS region, the last VTF is most likely not the one the processor starts
     // from. The flash still ends at 4 GB, and the descriptor tells where that is. A VTF that leads to a FIT knows
     // better, as bytes can be missing anywhere in a dump
-    if (cutFlashEnd != 0 && !lastVtfLeadsToFit()) {
-        addressDiff = 0x100000000ULL - cutFlashEnd;
+    if (imageState.cutFlashEnd != 0 && !lastVtfLeadsToFit()) {
+        imageState.addressDiff = 0x100000000ULL - imageState.cutFlashEnd;
         ADDRESS_MAPPING_RECORD mappingRecord = { };
-        mappingRecord.addressDiff = addressDiff;
+        mappingRecord.addressDiff = imageState.addressDiff;
         model->addRecord(index, mappingRecord);
         checkProtectedRanges(index);
-        checkImageBases(index, addressDiff);
+        checkImageBases(index, imageState.addressDiff);
         return U_SUCCESS;
     }
 
     // Check for compressed lastVtf
-    if (model->compressed(lastVtf)) {
+    if (model->compressed(imageState.lastVtf)) {
         // The PSP loads and decompresses an AMD BIOS itself, so there a VTF in compressed data is expected
         bool amdBios = false;
-        for (UModelIndex parent = lastVtf.parent(); parent.isValid() && !amdBios; parent = parent.parent())
+        for (UModelIndex parent = imageState.lastVtf.parent(); parent.isValid() && !amdBios;
+             parent = parent.parent())
             amdBios = isAmdContainer(parent);
         if (!amdBios)
             msgInfo(AddressMessages::LastVtfCompressed, UString("The last VTF appears inside compressed item"),
-                    lastVtf);
+                    imageState.lastVtf);
         checkUnmappedProtectedRanges(index);
         return U_SUCCESS;
     }
 
     // Calculate address difference
-    const UINT32 vtfSize = model->fullSize(lastVtf);
-    addressDiff = 0xFFFFFFFFULL - model->base(lastVtf) - vtfSize + 1;
+    const UINT32 vtfSize = model->fullSize(imageState.lastVtf);
+    imageState.addressDiff = 0x100000000ULL - model->base(imageState.lastVtf) - vtfSize;
 
     // The PSP copies the BIOS binary it starts an AMD processor in to RAM, so the VTF in there says nothing about
     // the flash. Each bank of the image ends at 4 GB, and the first pass mapped it like that
-    if (model->findParentOfType(lastVtf, Types::PspFile).isValid()) {
-        for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
-            const UINT64 bankBase = model->base(indexesAddressDiffs[i].first);
-            if (model->base(lastVtf) >= bankBase
-                && model->base(lastVtf) < bankBase + model->fullSize(indexesAddressDiffs[i].first))
-                addressDiff = indexesAddressDiffs[i].second;
+    if (model->findParentOfType(imageState.lastVtf, Types::PspFile).isValid()) {
+        for (size_t i = 0; i < imageState.indexesAddressDiffs.size(); i++) {
+            const UINT64 bankBase = model->base(imageState.indexesAddressDiffs[i].first);
+            if (model->base(imageState.lastVtf) >= bankBase
+                && model->base(imageState.lastVtf)
+                    < bankBase + model->fullSize(imageState.indexesAddressDiffs[i].first))
+                imageState.addressDiff = imageState.indexesAddressDiffs[i].second;
         }
     }
 
     // The FIT pointer sits right below 4 GB, at the end of the last VTF in most images. Some images keep reset
     // code of their own after the last volume, and there the end of the image is the top of the address space
-    const UByteArray vtfBody = model->body(lastVtf);
+    const UByteArray vtfBody = model->body(imageState.lastVtf);
     if (vtfBody.size() >= INTEL_FIT_POINTER_OFFSET
-        && ByteReader(vtfBody).read(vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitPointer)) {
-        fitPointerSource = lastVtf;
-        fitPointerField = model->headerSize(lastVtf) + (UINT32)vtfBody.size() - INTEL_FIT_POINTER_OFFSET;
+        && ByteReader(vtfBody).read(vtfBody.size() - INTEL_FIT_POINTER_OFFSET, imageState.fitPointer)) {
+        imageState.fitPointerSource = imageState.lastVtf;
+        imageState.fitPointerField =
+            model->headerSize(imageState.lastVtf) + (UINT32)vtfBody.size() - INTEL_FIT_POINTER_OFFSET;
     }
     UINT32 imageEndPointer = 0;
-    if (!fitSignatureAt(fitPointer, addressDiff)
+    if (!fitSignatureAt(imageState.fitPointer, imageState.addressDiff)
         && openedImage.size() >= INTEL_FIT_POINTER_OFFSET
         && ByteReader(openedImage).read(openedImage.size() - INTEL_FIT_POINTER_OFFSET, imageEndPointer)) {
         const UINT64 imageEndDiff = 0x100000000ULL - (UINT64)openedImage.size();
-        if (imageEndDiff != addressDiff && fitSignatureAt(imageEndPointer, imageEndDiff)) {
+        if (imageEndDiff != imageState.addressDiff && fitSignatureAt(imageEndPointer, imageEndDiff)) {
             msgWarning(
                 AddressMessages::FitPointerMovesImageEnd,
                 UString("The FIT pointer of the last VTF leads nowhere, but the one at the end of the image "
                         "does, so the image ends at 4 GB"),
                 index);
-            addressDiff = imageEndDiff;
-            fitPointer = imageEndPointer;
+            imageState.addressDiff = imageEndDiff;
+            imageState.fitPointer = imageEndPointer;
             // The pointer lies in the deepest item holding all four of its bytes, or in the root itself: the last
             // volume can end inside it
             const UINT32 pointerBase = (UINT32)openedImage.size() - INTEL_FIT_POINTER_OFFSET;
-            fitPointerSource = model->findByBase(pointerBase);
-            while (fitPointerSource.isValid()
-                   && (UINT64)model->base(fitPointerSource) + model->fullSize(fitPointerSource)
+            imageState.fitPointerSource = model->findByBase(pointerBase);
+            while (imageState.fitPointerSource.isValid()
+                   && (UINT64)model->base(imageState.fitPointerSource)
+                           + model->fullSize(imageState.fitPointerSource)
                        < (UINT64)pointerBase + sizeof(UINT32))
-                fitPointerSource = model->parent(fitPointerSource);
-            if (!fitPointerSource.isValid())
-                fitPointerSource = index;
-            fitPointerField = pointerBase - model->base(fitPointerSource);
+                imageState.fitPointerSource = model->parent(imageState.fitPointerSource);
+            if (!imageState.fitPointerSource.isValid())
+                imageState.fitPointerSource = index;
+            imageState.fitPointerField = pointerBase - model->base(imageState.fitPointerSource);
         }
     }
 
     // The image's place in the address space is final here, and references by address resolve through it
     ADDRESS_MAPPING_RECORD mappingRecord = { };
-    mappingRecord.addressDiff = addressDiff;
+    mappingRecord.addressDiff = imageState.addressDiff;
     model->addRecord(index, mappingRecord);
     // The CPU runs its first instructions from the volume holding the last VTF
-    addRecoveryPath(model->findParentOfType(lastVtf, Types::Volume), RecoveryPathReasons::ResetVectorVolume);
+    addRecoveryPath(model->findParentOfType(imageState.lastVtf, Types::Volume),
+                    RecoveryPathReasons::ResetVectorVolume);
 
     // Parse reset vector data
-    parseResetVectorData(lastVtf);
+    parseResetVectorData(imageState.lastVtf);
 
     // Find and parse FIT
     splitExecutableAtFit();
@@ -6751,7 +6735,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     checkProtectedRanges(index);
 
     // Check TE and PE32 images to have their base where they lie, and pin those that run in place
-    checkImageBases(index, addressDiff);
+    checkImageBases(index, imageState.addressDiff);
 
     return U_SUCCESS;
 }
@@ -6767,13 +6751,14 @@ bool FfsParser::fitSignatureAt(const UINT32 address, const UINT64 diff) const
 // With the last VTF ending at 4 GB, the FIT pointer at its end leads to a FIT
 bool FfsParser::lastVtfLeadsToFit() const
 {
-    if (!lastVtf.isValid() || model->compressed(lastVtf))
+    if (!imageState.lastVtf.isValid() || model->compressed(imageState.lastVtf))
         return false;
-    const UByteArray body = model->body(lastVtf);
+    const UByteArray body = model->body(imageState.lastVtf);
     UINT32 pointer = 0;
     return body.size() >= INTEL_FIT_POINTER_OFFSET
         && ByteReader(body).read(body.size() - INTEL_FIT_POINTER_OFFSET, pointer)
-        && fitSignatureAt(pointer, 0x100000000ULL - model->base(lastVtf) - model->fullSize(lastVtf));
+        && fitSignatureAt(pointer,
+                          0x100000000ULL - model->base(imageState.lastVtf) - model->fullSize(imageState.lastVtf));
 }
 
 USTATUS FfsParser::parseResetVectorData(const UModelIndex & vtf)
@@ -7094,10 +7079,10 @@ void FfsParser::addPspDecompression(const UModelIndex & index)
         return;
     const UINT64 base = model->base(index);
     const UINT64 end = base + model->fullSize(index);
-    for (size_t i = 0; i < pspBiosImages.size(); i++) {
-        if (pspBiosImages[i].first >= base && pspBiosImages[i].first < end) {
+    for (size_t i = 0; i < imageState.amd.biosImages.size(); i++) {
+        if (imageState.amd.biosImages[i].first >= base && imageState.amd.biosImages[i].first < end) {
             PSP_DECOMPRESSION_RECORD pspRecord = { };
-            pspRecord.destination = pspBiosImages[i].second;
+            pspRecord.destination = imageState.amd.biosImages[i].second;
             model->addRecord(index, pspRecord);
             return;
         }
@@ -7319,14 +7304,14 @@ void FfsParser::findImagesWithBases(const UModelIndex & index, const UINT64 diff
 UINT64 FfsParser::itemAddress(const UModelIndex & index) const
 {
     const UINT64 base = model->base(index);
-    UINT64 address = addressDiff + base;
-    for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
-        const UModelIndex & mapped = indexesAddressDiffs.at(i).first;
+    UINT64 address = imageState.addressDiff + base;
+    for (size_t i = 0; i < imageState.indexesAddressDiffs.size(); i++) {
+        const UModelIndex & mapped = imageState.indexesAddressDiffs.at(i).first;
         const UINT64 start = model->base(mapped);
         if (base < start
             || (model->type(mapped) == Types::CpdPartition && base >= start + model->fullSize(mapped)))
             continue;
-        address = indexesAddressDiffs.at(i).second + base;
+        address = imageState.indexesAddressDiffs.at(i).second + base;
     }
     return address;
 }
@@ -7542,8 +7527,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
         if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
             bgProtectedRangeFound = true;
-            if ((UINT64)protectedRanges[i].Offset >= addressDiff) {
-                protectedRanges[i].Offset -= (UINT32)addressDiff;
+            if ((UINT64)protectedRanges[i].Offset >= imageState.addressDiff) {
+                protectedRanges[i].Offset -= (UINT32)imageState.addressDiff;
             }
             else {
                 msgWarning(ProtectedRangeMessages::OffsetSuspicious, UString("Suspicious protected range offset"),
@@ -7647,7 +7632,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     // Calculate hashes for vendor-protected ranges
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
         if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB) {
-            if (!dxeCore.isValid()) {
+            if (!imageState.dxeCore.isValid()) {
                 msgWarning(
                     ProtectedRangeMessages::PostIbbWithoutDxeCore,
                     UString("Can't determine DXE volume offset, post-IBB protected range hash can't be verified"),
@@ -7655,7 +7640,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             }
             else {
                 // Offset will be determined as the offset of root volume with first DXE core
-                UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(dxeCore, Types::Volume);
+                UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(imageState.dxeCore, Types::Volume);
                 if (!dxeRootVolumeIndex.isValid()) {
                     msgWarning(ProtectedRangeMessages::PostIbbWithoutDxeVolume,
                                UString("Can't determine DXE volume offset, post-IBB protected range hash can't be "
@@ -7727,7 +7712,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             }
         }
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1) {
-            if (!dxeCore.isValid()) {
+            if (!imageState.dxeCore.isValid()) {
                 msgWarning(
                     ProtectedRangeMessages::AmiV1WithoutDxeCore,
                     UString("Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"),
@@ -7735,7 +7720,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             }
             else {
                 // Offset will be determined as the offset of root volume with first DXE core
-                UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(dxeCore, Types::Volume);
+                UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(imageState.dxeCore, Types::Volume);
                 if (!dxeRootVolumeIndex.isValid()) {
                     msgWarning(
                         ProtectedRangeMessages::AmiV1WithoutDxeVolume,
@@ -7888,7 +7873,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     phoenixHashFile = protectedRanges[i].Source;
                     phoenixValidRanges.clear();
                     if (!phoenixFlashImageBase(model, phoenixHashFile, phoenixBase))
-                        phoenixBase = (INT64)protectedRegionsBase;
+                        phoenixBase = (INT64)imageState.protectedRegionsBase;
                 }
                 // A range that starts before the image wraps to an offset far past its end, so it is outside too
                 protectedRanges[i].Offset += (UINT32)phoenixBase;
@@ -8027,7 +8012,7 @@ UINT64 FfsParser::protectedRangeAddressDiff(const PROTECTED_RANGE & range) const
     UModelIndex source = range.Source;
     while (source.isValid() && model->compressed(source))
         source = model->parent(source);
-    return source.isValid() ? itemAddress(source) - model->base(source) : addressDiff;
+    return source.isValid() ? itemAddress(source) - model->base(source) : imageState.addressDiff;
 }
 
 // Turns the address of a vendor's protected range into its offset in the opened image
@@ -10659,7 +10644,7 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
 
     // What is in a volume or in the parsed contents of a PSP file is complete, a PSP structure in it is
     // skipped, except for a PSP file added into a volume after the volume is parsed
-    if (!pspInsertAnywhere && !isAmdContainer(containerIndex)) {
+    if (!imageState.amd.insertAnywhere && !isAmdContainer(containerIndex)) {
         msgWarning(PspMessages::ItemInsideAnother,
                    name
                        + usprintf(" at offset %Xh is inside ", offset)
@@ -10923,7 +10908,7 @@ UString FfsParser::pspLocationInfo(const UModelIndex & index, const UINT32 offse
 {
     if (offset < UINT32_MAX)
         return pspPlaceInfo(index, offset);
-    return pspMissingStart ? "not in this part of the flash\n" : "invalid\n";
+    return imageState.amd.missingStart ? "not in this part of the flash\n" : "invalid\n";
 }
 
 UINT32 FfsParser::pspDirectoryOffset(const UByteArray & amdImage, const UINT32 address)
@@ -10959,10 +10944,14 @@ UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOff
     switch (mode) {
         case AMD_ADDR_PHYSICAL:
             // How a flash over 32 MB maps addresses past 4 GB or in its other 16 MB windows isn't known
-            addr = amdImage.size() <= 0x2000000
-                ? amdPhysicalOffset(location.raw & 0x3FFFFFFFFFFFFFFFULL, pspRomSize,
-                                    (dirOffset + pspMissingStart) & ~0xFFFFFFU)
-                : amdPhysicalOffset(address, pspRomSize);
+            if (amdImage.size() <= 2 * AMD_FLASH_WINDOW_SIZE) {
+                const UINT32 flashOffset = dirOffset + imageState.amd.missingStart;
+                addr = amdPhysicalOffset(location.raw & AMD_ADDRESS_MASK, imageState.amd.romSize,
+                                         flashOffset - flashOffset % AMD_FLASH_WINDOW_SIZE);
+            }
+            else {
+                addr = amdPhysicalOffset(address, imageState.amd.romSize);
+            }
             break;
         case AMD_ADDR_REL_BIOS:  addr = address; break;
         case AMD_ADDR_REL_TABLE: addr = (UINT64)dirOffset + address; break;
@@ -10972,16 +10961,16 @@ UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOff
     }
     // Both count from the start of the ROM, which isn't there in a copy of its end
     if (mode == AMD_ADDR_PHYSICAL || mode == AMD_ADDR_REL_BIOS) {
-        if (addr < pspMissingStart)
+        if (addr < imageState.amd.missingStart)
             return UINT32_MAX;
-        addr -= pspMissingStart;
+        addr -= imageState.amd.missingStart;
     }
 
-    if (size != UINT32_MAX && pspMaxOffset < addr + size)
-        pspMaxOffset = addr + size;
+    if (size != UINT32_MAX && imageState.amd.maxOffset < addr + size)
+        imageState.amd.maxOffset = addr + size;
 
     if (addr >= (UINT64)amdImage.size()) {
-        pspOutOfRange++;
+        imageState.amd.outOfRange++;
         return UINT32_MAX;
     }
 
@@ -11099,7 +11088,7 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT3
                          UString("Failed to parse PSP directory table pointed to by ISH directory table"), index);
         }
     }
-    else if (!probe && !pspMissingStart) {
+    else if (!probe && !imageState.amd.missingStart) {
         msgError(PspMessages::IshDirectoryOutsideImage,
                  usprintf("PSP directory table location (%Xh) is invalid", tbl.L2Address), parent);
     }
@@ -11152,7 +11141,7 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray & amdImage, const UINT3
                 }
             }
         }
-        else if (!probe && !pspMissingStart) {
+        else if (!probe && !imageState.amd.missingStart) {
             msgError(
                 PspMessages::ComboDirectoryOutsideImage,
                 usprintf(
@@ -11219,7 +11208,8 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
             break;
 
         UString fileName = biosFileName(e.Type);
-        const UINT32 fileOffset = pspFileOffset(amdImage, offset, pspSlotBase, dirMode, e.Size, e.AddressMode);
+        const UINT32 fileOffset =
+            pspFileOffset(amdImage, offset, imageState.amd.slotBase, dirMode, e.Size, e.AddressMode);
         // Type 99h has no known name, so an entry of it is named after its file when that is a video BIOS
         if (e.Type == AMD_BIOS_TYPE_99 && fileOffset != UINT32_MAX && isVideoRom(amdImage, fileOffset, e.Size))
             fileName = "Video BIOS";
@@ -11254,7 +11244,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
             // A value entry holds a value in its location field, there is no file
         }
         else if (fileOffset == UINT32_MAX) {
-            if (!probe && !pspMissingStart)
+            if (!probe && !imageState.amd.missingStart)
                 msgError(PspMessages::BiosFileLocationInvalid,
                          usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
                                   (UINT8)e.AddrMode)
@@ -11265,11 +11255,11 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
             switch (e.Type) {
                 case AMD_BIOS_L2_PTR: {
                     // A BIOS L2 directory pointed to by a BIOS directory is not in a slot
-                    const UINT32 slotBase = pspSlotBase;
-                    pspSlotBase = 0;
+                    const UINT32 slotBase = imageState.amd.slotBase;
+                    imageState.amd.slotBase = 0;
                     result = pspParseDirectory(amdImage, fileOffset, Subtypes::BIOSDirectory, entryIndex,
                                                childIndex, probe);
-                    pspSlotBase = slotBase;
+                    imageState.amd.slotBase = slotBase;
                     if (result == U_SUCCESS)
                         nameTail.clear();
                     break;
@@ -11291,11 +11281,11 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
                                 entryIndex);
                         break;
                     }
-                    pspFilesList.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw,
-                                             e.Type, (UINT8)e.SubProgram, (UINT8)e.Instance, (UINT8)e.RomId,
-                                             (UINT8)e.Writable, 1, (UINT8)e.ResetImage, (UINT8)e.CopyImage,
-                                             (UINT8)e.ReadOnly, (UINT8)e.Compressed, e.RegionType,
-                                             e.Destination });
+                    imageState.amd.files.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName,
+                                                     e.Flags.raw, e.Type, (UINT8)e.SubProgram, (UINT8)e.Instance,
+                                                     (UINT8)e.RomId, (UINT8)e.Writable, 1, (UINT8)e.ResetImage,
+                                                     (UINT8)e.CopyImage, (UINT8)e.ReadOnly, (UINT8)e.Compressed,
+                                                     e.RegionType, e.Destination });
                     break;
             }
             if (result != U_SUCCESS) {
@@ -11365,7 +11355,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
             // The soft fuse chain and other value entries hold a value in their location field, there is no file
         }
         else if (fileOffset == UINT32_MAX) {
-            if (!probe && !pspMissingStart)
+            if (!probe && !imageState.amd.missingStart)
                 msgError(PspMessages::PspFileLocationInvalid,
                          usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
                                   (UINT8)e.AddrMode)
@@ -11392,11 +11382,11 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
                 }
                 case AMD_FW_BIOS_TABLE: {
                     // The BIOS directory of an A/B recovery slot is located from the PSP directory of the slot
-                    const UINT32 slotBase = pspSlotBase;
-                    pspSlotBase = offset;
+                    const UINT32 slotBase = imageState.amd.slotBase;
+                    imageState.amd.slotBase = offset;
                     result = pspParseDirectory(amdImage, fileOffset, Subtypes::BIOSDirectory, entryIndex,
                                                childIndex, probe);
-                    pspSlotBase = slotBase;
+                    imageState.amd.slotBase = slotBase;
                     if (result == U_SUCCESS)
                         nameTail.clear();
                     break;
@@ -11418,9 +11408,9 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
                             break;
                         }
                     }
-                    pspFilesList.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw,
-                                             e.Type, (UINT8)e.SubProgram, (UINT8)e.Instance, (UINT8)e.RomId,
-                                             (UINT8)e.Writable, 0, 0, 0, 0, 0, 0, 0 });
+                    imageState.amd.files.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName,
+                                                     e.Flags.raw, e.Type, (UINT8)e.SubProgram, (UINT8)e.Instance,
+                                                     (UINT8)e.RomId, (UINT8)e.Writable, 0, 0, 0, 0, 0, 0, 0 });
                     break;
             }
             if (result != U_SUCCESS) {
@@ -11460,7 +11450,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         return U_BUFFER_TOO_SMALL;
     }
 
-    if (pspDirectoryDepth >= AMD_MAX_NESTING_LEVEL) {
+    if (imageState.amd.directoryDepth >= AMD_MAX_NESTING_LEVEL) {
         if (!probe)
             msgWarning(PspMessages::DirectoryNestedTooDeep,
                        usprintf("Directory table at offset %Xh is nested more than %d levels deep, skipped",
@@ -11631,8 +11621,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     }
 
     // A region size from the image can cover the start of a volume after the table, the region ends there
-    for (size_t i = 0; i < amdVolumeRanges.size() && !probe; i++) {
-        const UINT32 volumeStart = amdVolumeRanges[i].first;
+    for (size_t i = 0; i < imageState.amd.volumeRanges.size() && !probe; i++) {
+        const UINT32 volumeStart = imageState.amd.volumeRanges[i].first;
         if (volumeStart > offset && volumeStart - offset >= tableSize && volumeStart - offset < regionSize) {
             msgError(PspMessages::RegionOverlapsVolume,
                      typeName
@@ -11694,10 +11684,10 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     }
 
     // A parse stops at a table already in the tree, a probe adds nothing to it and parses each table once
-    if (probe && !pspProbedDirectories.insert(offset).second)
+    if (probe && !imageState.amd.probedDirectories.insert(offset).second)
         return U_SUCCESS;
 
-    pspDirectoryDepth++;
+    imageState.amd.directoryDepth++;
     switch (type) {
         case Subtypes::PSPDirectory:
             result = pspParsePSPEntries(amdImage, offset, headerSize, numEntries, tableIndex, probe);
@@ -11714,7 +11704,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             result = U_UNKNOWN_ITEM_TYPE;
             break;
     }
-    pspDirectoryDepth--;
+    imageState.amd.directoryDepth--;
 
     return result;
 }
@@ -12123,12 +12113,12 @@ USTATUS FfsParser::pspParseEFSDirectories(const UByteArray & amdImage, const UIN
 
     // Only a structure of the ROM itself, a copy in an EFS backup file has offsets of its own
     if (!probe && model->type(parent) == Types::Image)
-        pspParseHpCopies(amdImage, hpBankRegions, fetDirectories, index);
+        pspParseHpCopies(amdImage, imageState.amd.hpRegions, fetDirectories, index);
 
     if (!probe) {
         efs.offset = offset;
         efs.endOffset = endOffset;
-        efs.maxPspOffset = pspMaxOffset;
+        efs.maxPspOffset = imageState.amd.maxOffset;
         efs.strippedBy = fetStrippedBy;
     }
     return U_SUCCESS;
@@ -12141,7 +12131,7 @@ void FfsParser::pspAddListedFiles(const UByteArray & amdImage, const UModelIndex
     USTATUS result;
     // Sort files by offset, then larger size, BIOS before PSP directory, parent's base and flags. The specs
     // hold strings, so they are sorted as objects, and equal ones keep the order of their directories.
-    std::stable_sort(pspFilesList.begin(), pspFilesList.end(),
+    std::stable_sort(imageState.amd.files.begin(), imageState.amd.files.end(),
                      [](const PSP_FILE_SPEC & a, const PSP_FILE_SPEC & b) {
                          if (a.offset != b.offset)
                              return a.offset < b.offset;
@@ -12157,7 +12147,7 @@ void FfsParser::pspAddListedFiles(const UByteArray & amdImage, const UModelIndex
     UINT32 prevParentBase, prevOffset, prevSize;
     prevParentBase = prevOffset = prevSize = UINT32_MAX;
     std::vector<std::vector<PSP_FILE_SPEC*>> quantiList;
-    for (auto & f : pspFilesList) {
+    for (auto & f : imageState.amd.files) {
         if (prevParentBase == f.parent)
             continue;
         prevParentBase = f.parent;
@@ -12291,7 +12281,8 @@ void FfsParser::pspAddListedFiles(const UByteArray & amdImage, const UModelIndex
                 if (f->type == AMD_BIOS_BIN && f->comp) {
                     // Entries naming one destination are a fact: the data's items keep their addresses
                     if (f->dir && !dirDiff && !destDiff)
-                        pspBiosImages.push_back(std::make_pair(offsetToBase(index, f->offset), f->dest));
+                        imageState.amd.biosImages.push_back(
+                            std::make_pair(offsetToBase(index, f->offset), f->dest));
                     result = decompressBios(amdImage.mid(f->offset, fileSize), uncompressed);
                     if (result == U_SUCCESS) {
                         compressed = true;
@@ -12312,7 +12303,7 @@ void FfsParser::pspAddListedFiles(const UByteArray & amdImage, const UModelIndex
 
             // A file in a volume is added once the volume is parsed, into the item that holds it
             if (inAmdVolume(file.offset, file.size)) {
-                pspDeferredFiles.push_back(file);
+                imageState.amd.deferredFiles.push_back(file);
                 continue;
             }
             UModelIndex fileIndex;
@@ -12356,7 +12347,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                                        const UModelIndex & parent, UModelIndex & index)
 {
     AMD_EFS_ITEM efs = AMD_EFS_ITEM();
-    pspFilesList.clear();
+    imageState.amd.files.clear();
     const USTATUS result = pspParseEFSDirectories(amdImage, offset, parent, index, efs);
     if (result != U_SUCCESS)
         return result;
@@ -12385,7 +12376,7 @@ void FfsParser::pspParseUnnamedDirectories(const UByteArray & amdImage, const UM
             continue;
         UModelIndex directoryIndex;
         if (pspParseDirectory(amdImage, directory, Subtypes::AnyDirectory, index, directoryIndex) == U_SUCCESS
-            && !pspMissingStart)
+            && !imageState.amd.missingStart)
             msgInfo(PspMessages::DirectoryNotListed,
                     model->name(directoryIndex)
                         + usprintf(" at offset %Xh, which no other table names", directory),
@@ -12401,12 +12392,12 @@ const UINT32 FfsParser::amdEfsOffsets[8] = { 0x20000,  0xFA0000, 0xF20000, 0xE20
 // efsOffset that points to a directory, as parseAMDImage probes each structure it finds
 bool FfsParser::amdRomAt(const UByteArray & image, const UINT32 efsOffset)
 {
-    pspRomSize = amdRomSize((UINT32)image.size());
-    pspSlotBase = 0;
-    pspMaxOffset = 0;
-    pspOutOfRange = 0;
-    pspProbedDirectories.clear();
-    pspFilesList.clear();
+    imageState.amd.romSize = amdRomSize((UINT32)image.size());
+    imageState.amd.slotBase = 0;
+    imageState.amd.maxOffset = 0;
+    imageState.amd.outOfRange = 0;
+    imageState.amd.probedDirectories.clear();
+    imageState.amd.files.clear();
     UModelIndex efsIndex;
     AMD_EFS_ITEM efs = AMD_EFS_ITEM();
     return pspParseEFSDirectories(image, efsOffset, UModelIndex(), efsIndex, efs, true) == U_SUCCESS;
@@ -12471,12 +12462,12 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     UModelIndex efsIndex;
     // Parses the structure of a ROM of the span given without adding items, counting the entries outside of it
     auto probeRom = [&](const UINT32 start, const UINT32 span, const UINT32 efsOffset) {
-        pspRomSize = amdRomSize(span);
-        pspSlotBase = 0;
-        pspMaxOffset = 0;
-        pspOutOfRange = 0;
-        pspProbedDirectories.clear();
-        pspFilesList.clear();
+        imageState.amd.romSize = amdRomSize(span);
+        imageState.amd.slotBase = 0;
+        imageState.amd.maxOffset = 0;
+        imageState.amd.outOfRange = 0;
+        imageState.amd.probedDirectories.clear();
+        imageState.amd.files.clear();
         AMD_EFS_ITEM efs = AMD_EFS_ITEM();
         return U_SUCCESS
             == pspParseEFSDirectories(amdImage.mid(start, span), efsOffset, UModelIndex(), efsIndex, efs, true);
@@ -12519,12 +12510,12 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
             if (!probeRom(start, span, amdEfsOffsets[i]))
                 continue;
             // A larger ROM is taken only when its directories resolve more of their entries inside it
-            UINT32 outOfRange = pspOutOfRange;
-            if (outOfRange > 0 && pspMaxOffset > span && imageSize - start > span) {
+            UINT32 outOfRange = imageState.amd.outOfRange;
+            if (outOfRange > 0 && imageState.amd.maxOffset > span && imageSize - start > span) {
                 const UINT32 largeSpan = std::min(imageSize - start, largeRomSizeMax);
-                if (probeRom(start, largeSpan, amdEfsOffsets[i]) && pspOutOfRange < outOfRange) {
+                if (probeRom(start, largeSpan, amdEfsOffsets[i]) && imageState.amd.outOfRange < outOfRange) {
                     span = largeSpan;
-                    outOfRange = pspOutOfRange;
+                    outOfRange = imageState.amd.outOfRange;
                 }
             }
             if (holder && start == holder->start) {
@@ -12559,12 +12550,13 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     if (roms.back().start > 0 && !wholeBody) {
         findAmdVolumes(amdImage, parent);
         for (size_t i = 0; i < roms.size(); i++) {
-            for (size_t v = 0; v < amdVolumeRanges.size(); v++) {
-                if (amdVolumeRanges[v].first < roms[i].start && roms[i].efs[0] < amdVolumeRanges[v].second)
+            for (size_t v = 0; v < imageState.amd.volumeRanges.size(); v++) {
+                if (imageState.amd.volumeRanges[v].first < roms[i].start
+                    && roms[i].efs[0] < imageState.amd.volumeRanges[v].second)
                     wrapped = true;
             }
         }
-        amdVolumeRanges.clear();
+        imageState.amd.volumeRanges.clear();
     }
     if (wrapped)
         return U_ITEM_NOT_FOUND;
@@ -12586,16 +12578,17 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
                 model->addItem(roms[i].start, Types::Image, Subtypes::AmdImage, usprintf("Bank %u", (UINT32)i),
                                UString(), UString(), UByteArray(), bankImage, UByteArray(), Fixed, amdIndex);
         }
-        pspRomSize = amdRomSize((UINT32)bankImage.size());
-        pspSlotBase = 0;
-        hpBankRegions.clear();
+        imageState.amd.romSize = amdRomSize((UINT32)bankImage.size());
+        imageState.amd.slotBase = 0;
+        imageState.amd.hpRegions.clear();
         for (size_t r = 0; r < hpRegions.size(); r++) {
             if (hpRegions[r].first >= roms[i].start && hpRegions[r].first < roms[i].end)
-                hpBankRegions.push_back(std::make_pair(hpRegions[r].first - roms[i].start, hpRegions[r].second));
+                imageState.amd.hpRegions.push_back(
+                    std::make_pair(hpRegions[r].first - roms[i].start, hpRegions[r].second));
         }
         findAmdVolumes(bankImage, bankIndex);
-        pspDeferredFiles.clear();
-        pspFilesList.clear();
+        imageState.amd.deferredFiles.clear();
+        imageState.amd.files.clear();
         std::vector<AMD_EFS_ITEM> parsedStructures;
         for (size_t k = 0; k < roms[i].efs.size(); k++) {
             const UINT32 efsOffset = roms[i].efs[k] - roms[i].start;
@@ -12617,27 +12610,27 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
 
         // Volumes and everything else of the bank no PSP structure covers are found between them,
         // then the PSP files inside volumes are added
-        imageBase = model->base(bankIndex);
-        protectedRegionsBase = imageBase;
+        imageState.imageBase = model->base(bankIndex);
+        imageState.protectedRegionsBase = imageState.imageBase;
         parseAmdRawAreas(bankIndex);
         pspAddDeferredFiles(bankImage, bankIndex);
-        amdVolumeRanges.clear();
+        imageState.amd.volumeRanges.clear();
 
-        typename std::decay<decltype(indexesAddressDiffs)>::type::value_type p;
+        std::pair<UModelIndex, UINT64> p;
         p.first = bankIndex;
         // The flash of the bank ends at 4 GB
         p.second = 0x100000000ULL - model->base(p.first) - amdFlashSize(model->fullSize(p.first));
-        addressDiff = p.second;
-        indexesAddressDiffs.push_back(p);
+        imageState.addressDiff = p.second;
+        imageState.indexesAddressDiffs.push_back(p);
     }
     // Bytes around and between banks are padding or anything else a raw area holds
     if (banks) {
-        imageBase = model->base(amdIndex);
+        imageState.imageBase = model->base(amdIndex);
         parseAmdRawAreas(amdIndex, false);
     }
 
-    pspFilesList.clear();
-    hpBankRegions.clear();
+    imageState.amd.files.clear();
+    imageState.amd.hpRegions.clear();
 
     return U_SUCCESS;
 }
@@ -12656,18 +12649,18 @@ USTATUS FfsParser::parseAmdFlashEnd(const UByteArray & image, const UINT32 local
     // The AMD image the copy is in has the size of the flash
     const UModelIndex flash = imageIndex(parent);
     if (flash.isValid() && model->subtype(flash) == Subtypes::AmdImage)
-        pspRomSize = amdRomSize(amdFlashSize(model->fullSize(flash)));
-    if (!reader.fits(directory, sizeof(cookie)) || (UINT64)image.size() >= pspRomSize)
+        imageState.amd.romSize = amdRomSize(amdFlashSize(model->fullSize(flash)));
+    if (!reader.fits(directory, sizeof(cookie)) || (UINT64)image.size() >= imageState.amd.romSize)
         return U_ITEM_NOT_FOUND;
 
-    pspMissingStart = pspRomSize - (UINT32)image.size();
-    pspSlotBase = 0;
+    imageState.amd.missingStart = imageState.amd.romSize - (UINT32)image.size();
+    imageState.amd.slotBase = 0;
     index = model->addItem(localOffset, Types::Image, Subtypes::AmdImage, "AMD image", UString(),
-                           usprintf("Flash offset: %Xh", pspMissingStart), UByteArray(), image, UByteArray(),
-                           Fixed, parent);
+                           usprintf("Flash offset: %Xh", imageState.amd.missingStart), UByteArray(), image,
+                           UByteArray(), Fixed, parent);
     findAmdVolumes(image, index);
-    pspDeferredFiles.clear();
-    pspFilesList.clear();
+    imageState.amd.deferredFiles.clear();
+    imageState.amd.files.clear();
     pspParseUnnamedDirectories(image, index);
     pspAddListedFiles(image, index);
     parseAmdRawAreas(index);
@@ -12747,7 +12740,7 @@ void FfsParser::parseGap(const UModelIndex & index, const UINT32 areaOffset, con
 // Finds the volumes of a bank before its PSP structures are added, a PSP file in one is added into it later
 void FfsParser::findAmdVolumes(const UByteArray & bankImage, const UModelIndex & bankIndex)
 {
-    amdVolumeRanges.clear();
+    imageState.amd.volumeRanges.clear();
     // What the search reports is reported again when the bank is parsed
     const size_t messageCount = messagesVector.size();
     const UINT64 bankSize = (UINT64)bankImage.size();
@@ -12757,7 +12750,7 @@ void FfsParser::findAmdVolumes(const UByteArray & bankImage, const UModelIndex &
     while (result == U_SUCCESS && itemSize > 0) {
         const UINT64 itemEnd = std::min((UINT64)itemOffset + itemSize, bankSize);
         if (itemType == Types::Volume)
-            amdVolumeRanges.push_back(std::make_pair(itemOffset, (UINT32)itemEnd));
+            imageState.amd.volumeRanges.push_back(std::make_pair(itemOffset, (UINT32)itemEnd));
         if (itemEnd >= bankSize)
             break;
         result = findNextRawAreaItem(bankIndex, bankImage, (UINT32)itemEnd, itemType, itemOffset, itemSize,
@@ -12770,9 +12763,9 @@ void FfsParser::findAmdVolumes(const UByteArray & bankImage, const UModelIndex &
 bool FfsParser::inAmdVolume(const UINT32 offset, const UINT32 size) const
 {
     const UINT64 end = (UINT64)offset + size;
-    for (size_t i = 0; i < amdVolumeRanges.size(); i++) {
-        const UINT32 volumeStart = amdVolumeRanges[i].first;
-        const UINT32 volumeEnd = amdVolumeRanges[i].second;
+    for (size_t i = 0; i < imageState.amd.volumeRanges.size(); i++) {
+        const UINT32 volumeStart = imageState.amd.volumeRanges[i].first;
+        const UINT32 volumeEnd = imageState.amd.volumeRanges[i].second;
         if (offset < volumeEnd && volumeStart < end && !(offset <= volumeStart && volumeEnd <= end))
             return true;
     }
@@ -12799,21 +12792,21 @@ void FfsParser::pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & 
     UModelIndex dumbIndex;
     if (!file.biosDirectory && file.type == AMD_EFS_BACKUP) {
         // A copy of the structure is parsed with lists of its own, the ones of the outer structure stay
-        const UINT64 maxOffset = pspMaxOffset;
+        const UINT64 maxOffset = imageState.amd.maxOffset;
         std::vector<PSP_FILE_SPEC> filesList;
         std::vector<std::pair<UINT32, UINT32>> volumeRanges;
         std::vector<PSP_FILE_ITEM> deferredFiles;
         std::vector<std::pair<UINT32, UINT64>> biosImages;
-        pspFilesList.swap(filesList);
-        amdVolumeRanges.swap(volumeRanges);
-        pspDeferredFiles.swap(deferredFiles);
-        pspBiosImages.swap(biosImages);
+        imageState.amd.files.swap(filesList);
+        imageState.amd.volumeRanges.swap(volumeRanges);
+        imageState.amd.deferredFiles.swap(deferredFiles);
+        imageState.amd.biosImages.swap(biosImages);
         pspParseEFStructure(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
-        pspFilesList.swap(filesList);
-        amdVolumeRanges.swap(volumeRanges);
-        pspDeferredFiles.swap(deferredFiles);
-        pspBiosImages.swap(biosImages);
-        pspMaxOffset = maxOffset;
+        imageState.amd.files.swap(filesList);
+        imageState.amd.volumeRanges.swap(volumeRanges);
+        imageState.amd.deferredFiles.swap(deferredFiles);
+        imageState.amd.biosImages.swap(biosImages);
+        imageState.amd.maxOffset = maxOffset;
     }
     else if (file.biosDirectory && file.type == AMD_BIOS_BIN) {
         if (file.compressed && !file.uncompressed.isEmpty()) {
@@ -12957,9 +12950,9 @@ void FfsParser::addRawAreaPadding(const UINT32 offset, const UByteArray & data, 
 void FfsParser::pspAddDeferredFiles(const UByteArray & amdImage, const UModelIndex & index)
 {
     std::vector<PSP_FILE_ITEM> files;
-    files.swap(pspDeferredFiles);
+    files.swap(imageState.amd.deferredFiles);
     UINT32 notedOffset = UINT32_MAX, notedSize = 0;
-    pspInsertAnywhere = true;
+    imageState.amd.insertAnywhere = true;
     for (size_t i = 0; i < files.size(); i++) {
         const PSP_FILE_ITEM & file = files[i];
         const UINT32 base = model->base(index) + file.offset;
@@ -13000,5 +12993,5 @@ void FfsParser::pspAddDeferredFiles(const UByteArray & amdImage, const UModelInd
                 parseGaps(model->parent(fileIndex), false, false);
         }
     }
-    pspInsertAnywhere = false;
+    imageState.amd.insertAnywhere = false;
 }

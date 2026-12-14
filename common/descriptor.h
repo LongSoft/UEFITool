@@ -270,6 +270,8 @@ typedef enum AMD_ADDR_MODE_ {
     AMD_ADDR_REL_TABLE,    // Relative to table
     AMD_ADDR_REL_SLOT,     // Relative to table entry
 } AMD_ADDR_MODE;
+#define AMD_ADDRESS_MASK      0x3FFFFFFFFFFFFFFFULL // The two bits above it are the address mode
+#define AMD_FLASH_WINDOW_SIZE 0x1000000             // The flash is mapped below 4 GB in windows of 16 MB
 
 // The size of an AMD ROM holding this many bytes, a power of two up to 32 MB. Physical addresses are masked by it.
 inline UINT32 amdRomSize(const UINT32 size)

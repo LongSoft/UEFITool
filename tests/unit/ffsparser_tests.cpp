@@ -5224,6 +5224,34 @@ TEST_CASE("The end of an AMD flash in HP's backup of the boot block shows the di
     CHECK(str(dumpModel.info(dumpFlash)).find("Flash offset: FFC000h") != std::string::npos);
 }
 
+TEST_CASE("The Volume Top File of an image inside of an image isn't the one of the outer image")
+{
+    // The same end of a flash, with a volume at 1000h that has a Volume Top File. The volume around it has the
+    // SEC core of an x86 processor, which needs a Volume Top File of its own to start
+    const std::string packed =
+        bytesOfHex("5D000001000040000000000000001214066510E6C025AE5E9D78E26B3AA32D76554EEB2737BECB0D07BFC85AF3"
+                   "EFD9690B5EB23C3F4A293B281DBCB077D61BB8B317996B667B1224DE08D587BD9C6C7CC14D75893480B7BA9701"
+                   "757E5E4E4D450DED87A4252CC914D1EC6D3C89BF6EDA36E63AF125B65DB427CF9B2217148BC3CDC6F1AFE05FA0"
+                   "924A0FD1A9B8A779DF0B21576516D4FCEBA37DC24E8E34C3D2C63590CA8E7FAA661ABCC8BE3780289851699DAB"
+                   "433CCAC313DC15D618F941FFFF55440000");
+    const std::string guid(HP_BOOT_BLOCK_BIOS_FILE_GUID.constData(), sizeof(EFI_GUID));
+    const std::string file = ffsFileWithGuid(guid, EFI_FV_FILETYPE_FREEFORM, lzmaSection(packed));
+    const std::string secCore = ffsFile(0x21, EFI_FV_FILETYPE_SECURITY_CORE, teSection(0, 0, 0));
+    const UByteArray image =
+        toBytes(ffsVolume(std::vector<std::string>(1, secCore)) + hpBootBlock("$FVBBSIG", file, 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    const UModelIndex flash = firstOfSubtype(model, Types::Image, Subtypes::AmdImage);
+    REQUIRE(flash.isValid());
+    const UModelIndex topFile = firstItem(model, Types::File, flash);
+    REQUIRE(topFile.isValid());
+    CHECK(str(model.text(model.index(1, 0, model.parent(topFile)))) == "Volume Top File");
+    CHECK(messageCount(parser, "Not a single Volume Top File is found") == 1);
+}
+
 TEST_CASE("HP's page with the signatures of the main volume is found")
 {
     std::string page("$FVMNSIG\0\0\0\0\0\0\0\0", 16);

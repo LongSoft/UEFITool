@@ -217,7 +217,8 @@ void FfsParser::checkFspManifests()
         return;
     // The boot block can come in several copies, and the addresses of each one are those of the last, which is the
     // one the processor starts from. Without a volume top file the flash image still ends at 4 GB
-    const UINT64 imageDiff = addressDiff < 0x100000000ULL ? addressDiff : 0x100000000ULL - openedImage.size();
+    const UINT64 imageDiff =
+        imageState.addressDiff < 0x100000000ULL ? imageState.addressDiff : 0x100000000ULL - openedImage.size();
     const UINT64 itemAddress = imageDiff + model->base(fspManifests.back());
     for (size_t i = 0; i < fspManifests.size(); i++) {
         const UModelIndex & item = fspManifests[i];

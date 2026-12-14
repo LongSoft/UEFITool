@@ -281,10 +281,10 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     // The CPU reads the FIT before it runs any code, and runs the startup ACM it names before the BIOS
     ffsParser->addRecoveryPath(table.item, RecoveryPathReasons::Fit);
     // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT
-    if (ffsParser->fitPointerSource.isValid()) {
-        (void)ffsParser->addReference(ffsParser->fitPointerSource, ffsParser->fitPointerField, 4,
-                                      ffsParser->fitPointer, ReferenceEncodings::PhysicalAddress,
-                                      ReferencePurposes::FitPointer);
+    if (ffsParser->imageState.fitPointerSource.isValid()) {
+        (void)ffsParser->addReference(ffsParser->imageState.fitPointerSource,
+                                      ffsParser->imageState.fitPointerField, 4, ffsParser->imageState.fitPointer,
+                                      ReferenceEncodings::PhysicalAddress, ReferencePurposes::FitPointer);
     }
 
     // The FIT is an array of entries, the first of which is the header with the number of entries
@@ -354,7 +354,7 @@ FitParser::FitComponent FitParser::findFitComponent(const FitTable & table, cons
 
     // Every address an entry holds is a reference the builder keeps right, wherever it points; an unused entry
     // holds none
-    const bool inImage = entry.Address >= ffsParser->addressDiff && entry.Address < 0x100000000ULL;
+    const bool inImage = entry.Address >= ffsParser->imageState.addressDiff && entry.Address < 0x100000000ULL;
     const bool unused = entry.Type == INTEL_FIT_TYPE_EMPTY;
     if (inImage || !unused) {
         const UModelIndex entryItem = fitEntryItem(table, number);
@@ -556,12 +556,13 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
     UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
 
     // The second pass found the FIT pointer, at the end of the last VTF or of the image
-    UINT32 storedFitAddress = ffsParser->fitPointer;
+    UINT32 storedFitAddress = ffsParser->imageState.fitPointer;
     const UByteArray data = model->full(index);
     for (INT32 offset = (INT32)data.indexOf(fitSignature); offset >= 0;
          offset = (INT32)data.indexOf(fitSignature, offset + 1)) {
         // FIT candidate found, calculate its physical address
-        UINT32 fitAddress = (UINT32)(model->base(index) + (UINT32)ffsParser->addressDiff + (UINT32)offset);
+        UINT32 fitAddress =
+            (UINT32)(model->base(index) + (UINT32)ffsParser->imageState.addressDiff + (UINT32)offset);
 
         // Check FIT address to be stored in the last VTF
         if (fitAddress == storedFitAddress) {

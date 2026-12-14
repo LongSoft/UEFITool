@@ -188,7 +188,7 @@ USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data
         offset += list.size;
     }
     if (model->inImage(index))
-        context.verifyLater(index);
+        context.verifyLater(ItemLists::ControllerManifests, index);
     return U_SUCCESS;
 }
 
@@ -279,12 +279,12 @@ static ControllerFlash findControllerFlash(const ParserContext & context, const 
         for (size_t j = 0; j < lists[i].ranges.size(); j++)
             size = std::max(size, (UINT64)lists[i].ranges[j].second + 1);
     }
-    if (context.addressDiff >= 0x100000000ULL)
+    if (context.imageState.addressDiff >= 0x100000000ULL)
         flash.unknown = "the flash start isn't known";
     else if ((size & (size - 1)) != 0)
         flash.unknown = "the flash size isn't known";
     else
-        flash.start = 0x100000000LL - (INT64)size - (INT64)context.addressDiff;
+        flash.start = 0x100000000LL - (INT64)size - (INT64)context.imageState.addressDiff;
     return flash;
 }
 
@@ -305,7 +305,7 @@ static bool findInImage(const ParserContext & context, const ControllerFlash & f
 // NULL with the result in valid
 static const char* verifyControllerRanges(ParserContext & context, const UModelIndex & item,
                                           const ControllerRangeList & list, const ControllerFlash & flash,
-                                          UINT64 & sizeLeft, bool & valid)
+                                          bool & valid)
 {
     const UByteArray key = context.model->body(item);
     if (key.isEmpty())
@@ -323,9 +323,6 @@ static const char* verifyControllerRanges(ParserContext & context, const UModelI
     }
     if (flash.unknown != NULL)
         return flash.unknown;
-    if (total > sizeLeft)
-        return "there is too much to hash";
-
     std::vector<std::pair<UINT32, UINT32>> places; // The offset and the size of each range in the image
     for (size_t i = 0; i < list.ranges.size(); i++) {
         std::pair<UINT32, UINT32> place;
@@ -341,7 +338,8 @@ static const char* verifyControllerRanges(ParserContext & context, const UModelI
     if (signatureSize != modulus.size())
         return "its size doesn't fit the key";
 
-    sizeLeft -= total;
+    if (!context.takeHashingBudget(total))
+        return "there is too much to hash";
     UByteArray data;
     for (size_t i = 0; i < places.size(); i++)
         data += context.openedImage.mid(places[i].first, places[i].second);
@@ -366,8 +364,7 @@ static const char* verifyControllerRanges(ParserContext & context, const UModelI
 void verifyControllerManifests(ParserContext & context, const UModelIndex &)
 {
     TreeModel* model = context.model;
-    const std::vector<UModelIndex> & manifests = context.itemsToVerify[Types::ControllerManifest];
-    UINT64 sizeLeft = (UINT64)context.openedImage.size() * MAX_CONTROLLER_MANIFEST_HASHED_SIZES;
+    const std::vector<UModelIndex> & manifests = context.itemsToVerify[ItemLists::ControllerManifests];
     for (size_t i = 0; i < manifests.size() && i < MAX_VERIFIED_CONTROLLER_MANIFESTS; i++) {
         const UModelIndex & manifest = manifests[i];
         const UByteArray data = model->header(manifest) + model->body(manifest);
@@ -389,7 +386,7 @@ void verifyControllerManifests(ParserContext & context, const UModelIndex &)
             context.securityInfo += ranges.toString();
 
             bool valid = false;
-            const char* reason = verifyControllerRanges(context, item, lists[j], flash, sizeLeft, valid);
+            const char* reason = verifyControllerRanges(context, item, lists[j], flash, valid);
             ItemInfo signature;
             if (reason != NULL)
                 signature.notVerified("Signature", reason);

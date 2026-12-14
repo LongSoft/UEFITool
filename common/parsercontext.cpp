@@ -23,20 +23,29 @@
 void ParserContext::reset(const UByteArray & image)
 {
     openedImage = image;
-    addressDiff = 0x100000000ULL;
+    imageState = ImageState();
     securityInfo = "";
     pfrRootKeyHash = UByteArray();
     pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();
+    hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     markedProtectedRanges.clear();
     deferredReferences.clear();
     integrityGroups = 0;
     integrityRefusedSources.clear();
 }
 
-void ParserContext::verifyLater(const UModelIndex & index)
+void ParserContext::verifyLater(const UINT8 list, const UModelIndex & index)
 {
-    itemsToVerify[model->type(index)].push_back(index);
+    itemsToVerify[list].push_back(index);
+}
+
+bool ParserContext::takeHashingBudget(const UINT64 size)
+{
+    if (size > hashingBudget)
+        return false;
+    hashingBudget -= size;
+    return true;
 }
 
 void ParserContext::deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width,

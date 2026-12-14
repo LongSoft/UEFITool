@@ -109,7 +109,6 @@ typedef struct CONTROLLER_BIOS_VERSION_HEADER_ {
 #pragma pack(pop)
 
 #define MAX_VERIFIED_CONTROLLER_MANIFESTS    16
-#define MAX_CONTROLLER_MANIFEST_HASHED_SIZES 4 // How often the size of the image is hashed at most
 
 // The sizes of the data at an offset, or 0 if there is none
 UINT32 controllerDirectorySize(const ByteReader & reader, const UINT32 offset);

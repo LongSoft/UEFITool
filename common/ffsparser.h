@@ -76,27 +76,6 @@ typedef struct SPLIT_PARTITION_INFO_ {
     UModelIndex index;
 } SPLIT_PARTITION_INFO;
 
-// AMD PSP file info
-typedef struct PSP_FILE_SPEC_ {
-    UINT32 offset;
-    UINT32 size;
-    UINT32 parent; // parent base
-    UString name;
-    UINT16 flags;
-    UINT8 type;
-    UINT8 sub;
-    UINT8 inst;
-    UINT8 rom;
-    UINT8 wr : 1,
-        dir : 1,  // false: PSP, true: BIOS
-        rst : 1,  // BIOS only
-        cpy : 1,  // BIOS only
-        ro : 1,   // BIOS only
-        comp : 1; // BIOS only
-    UINT8 reg;    // BIOS only
-    UINT64 dest;  // BIOS only
-} PSP_FILE_SPEC;
-
 // AMD embedded firmware structure, to add to the tree once the files of its directories are added
 typedef struct AMD_EFS_ITEM_ {
     UINT32 offset;
@@ -105,21 +84,6 @@ typedef struct AMD_EFS_ITEM_ {
     UString strippedBy; // The directory table inside the structure that ends it, if there is one
     UString pointers;   // Its firmware and directory pointers as info text, a line each
 } AMD_EFS_ITEM;
-
-// AMD PSP file to add to the tree, now or once the volume it is in is parsed
-typedef struct PSP_FILE_ITEM_ {
-    UINT32 offset;
-    UINT32 size;
-    UINT32 parent; // parent base
-    UINT8 type;
-    bool biosDirectory; // the type is a BIOS directory type
-    bool compressed;
-    UByteArray uncompressed;
-    UString name;
-    UString text;
-    UString info;
-    UINT8 subtype; // the directory of the file: PSP, BIOS or both (AnyDirectory)
-} PSP_FILE_ITEM;
 
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
@@ -185,8 +149,11 @@ public:
     std::vector<std::pair<UString, UByteArray>> getPublicKeys() const;
 
     // Obtain offset/address difference
-    UINT64 getAddressDiff() const { return addressDiff; }
-    std::vector<std::pair<UModelIndex, UINT64>> getIndexesAddressDiffs() const { return indexesAddressDiffs; }
+    UINT64 getAddressDiff() const { return imageState.addressDiff; }
+    std::vector<std::pair<UModelIndex, UINT64>> getIndexesAddressDiffs() const
+    {
+        return imageState.indexesAddressDiffs;
+    }
 
     // Output some info to stdout
     void outputInfo(void);
@@ -195,33 +162,6 @@ private:
     FitParser* fitParser;
     NvramParser* nvramParser;
     MeParser* meParser;
-
-    UModelIndex lastVtf;
-    bool x86SecCoreFound;
-    UINT32 imageBase;
-    // Set when the descriptor of an Intel image puts a region past the end of the image. When that is the BIOS
-    // region, its end is the end of the flash, counted from the start of the opened image
-    bool intelImageIsCut;
-    UINT64 cutFlashEnd;
-    UINT32 fitPointer;
-    // The item holding the FIT pointer and the pointer's offset in its bytes, for the reference to the FIT
-    UModelIndex fitPointerSource;
-    UINT32 fitPointerField;
-    UINT64 pspMaxOffset;
-    UINT32 pspRomSize;
-    UINT32 pspSlotBase;
-    // Size of the part of the ROM in front of the data parsed, if that is a copy of only its end
-    UINT32 pspMissingStart;
-    UINT32 pspOutOfRange;
-    bool pspInsertAnywhere;
-    UINT32 pspDirectoryDepth;
-    std::set<UINT32> pspProbedDirectories;
-    std::vector<std::pair<UModelIndex, UINT64>> indexesAddressDiffs;
-    std::vector<PSP_FILE_SPEC> pspFilesList;
-    // The image base and destination of each BIOS image the PSP decompresses before the x86 side starts
-    std::vector<std::pair<UINT32, UINT64>> pspBiosImages;
-    std::vector<std::pair<UINT32, UINT32>> amdVolumeRanges;
-    std::vector<PSP_FILE_ITEM> pspDeferredFiles;
 
     std::vector<PROTECTED_RANGE> protectedRanges;
     // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
@@ -235,8 +175,6 @@ private:
     std::vector<UModelIndex> signedEneControllers;
     // IBB hashes the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
     std::vector<PROTECTED_RANGE> ibbHashes;
-    UINT64 protectedRegionsBase;
-    UModelIndex dxeCore;
 
     bool nvramMeFitParsing;
 
@@ -404,13 +342,13 @@ private:
     USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
     void checkVendorData(const UModelIndex & index);
     void checkDellSignature(const UModelIndex & item);
-    void checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
-    void checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft);
-    void checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft);
+    void checkDellHashTable(const UModelIndex & index, const UModelIndex & item);
+    void checkHpCopies(const UModelIndex & item);
+    void checkInsydeFileHash(const UModelIndex & item);
     UByteArray openHpSignature(const std::string & signature, UString & keyPlace) const;
     void checkHpSignaturePage(const UModelIndex & index, const UModelIndex & item,
                               std::vector<std::pair<UModelIndex, UByteArray>> & volumes);
-    void checkHpBootBlock(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
+    void checkHpBootBlock(const UModelIndex & index, const UModelIndex & item);
     void addHpSignedRange(const UModelIndex & index, const UModelIndex & item, const UINT32 offset,
                           const UINT32 size, const bool valid);
     void parseInsydeDmiStore(const UByteArray & data, const UModelIndex & index);
@@ -424,8 +362,6 @@ private:
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);
-    // The regions HP's ROM layout table names in the bank parsed, as offsets and sizes in it
-    std::vector<std::pair<UINT32, UINT32>> hpBankRegions;
     void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
                           const std::vector<std::pair<UINT32, UString>> & fetDirectories,
                           const UModelIndex & index);

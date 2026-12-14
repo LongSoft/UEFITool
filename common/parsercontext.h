@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "amdimagestate.h"
 #include "basetypes.h"
 #include "messages.h"
 #include "records.h"
@@ -52,11 +53,56 @@ typedef struct PROTECTED_RANGE_ {
 #define PROTECTED_RANGE_VENDOR_HASH_DELL           0x0B
 #define PROTECTED_RANGE_INTEL_PFR                  0x0C
 
+// What is known of the image being parsed. An image inside of another one changes it, and the parse of the outer
+// image gets its own state back afterwards. So everything that belongs to one image has its place here
+struct ImageState {
+    ImageState()
+        : imageBase(0),
+          protectedRegionsBase(0),
+          addressDiff(0x100000000ULL),
+          x86SecCoreFound(false),
+          intelImageIsCut(false),
+          cutFlashEnd(0),
+          fitPointer(0),
+          fitPointerField(0)
+    { }
+
+    UINT32 imageBase;
+    UINT64 protectedRegionsBase;
+    // What added to an offset in the opened image gives its address, or 4 GB when that isn't known
+    UINT64 addressDiff;
+    std::vector<std::pair<UModelIndex, UINT64>> indexesAddressDiffs; // Of each bank of an AMD image
+    UModelIndex lastVtf;
+    UModelIndex dxeCore;
+    bool x86SecCoreFound;
+    // Set when the descriptor of an Intel image puts a region past the end of the image. When that is the BIOS
+    // region, its end is the end of the flash, counted from the start of the opened image
+    bool intelImageIsCut;
+    UINT64 cutFlashEnd;
+    UINT32 fitPointer;
+    // The item holding the FIT pointer and the pointer's offset in its bytes, for the reference to the FIT
+    UModelIndex fitPointerSource;
+    UINT32 fitPointerField;
+    AmdImageState amd;
+};
+
+// The lists of items kept for later. Each has a name of its own, because a format would silently find nothing if
+// it looked for the items of another one by a type that format no longer uses
+namespace ItemLists {
+enum {
+    IntelPfrBlocks,
+    ControllerManifests,
+    ControllerFirmware, // Where Intel PFR looks for the hash of its root key
+};
+}
+
+#define MAX_HASHED_IMAGE_SIZES 16 // How often the size of the image is hashed or searched at most
+
 struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
         : model(treeModel),
-          addressDiff(0x100000000ULL),
           pfrRootKeyHashAlgorithm(0),
+          hashingBudget(0),
           integrityGroups(0)
     { }
     virtual ~ParserContext() { }
@@ -66,8 +112,7 @@ struct ParserContext : public MessageSource {
 
     TreeModel* model;
     UByteArray openedImage;
-    // What added to an offset in the opened image gives its address, or 4 GB when that isn't known
-    UINT64 addressDiff;
+    ImageState imageState;
     UString securityInfo; // The text of the Security tab
     // The hash of the root key of Intel PFR in Boot Guard's key manifest, empty without one
     UByteArray pfrRootKeyHash;
@@ -82,9 +127,13 @@ struct ParserContext : public MessageSource {
     virtual USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                                  const UINT32 areaSize = UINT32_MAX) = 0;
 
-    // Keeps an item its format verifies once the image is parsed
-    void verifyLater(const UModelIndex & index);
-    std::map<UINT8, std::vector<UModelIndex>> itemsToVerify; // By item type
+    // Keeps an item in one of the ItemLists, which a format goes through once the image is parsed
+    void verifyLater(const UINT8 list, const UModelIndex & index);
+    std::map<UINT8, std::vector<UModelIndex>> itemsToVerify; // By list
+    // Asked before that many bytes are hashed or searched. All formats share one limit, so that a crafted image
+    // with many entries for the same data can't multiply the work; returns false once it is reached
+    bool takeHashingBudget(const UINT64 size);
+    UINT64 hashingBudget;
 
     // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);

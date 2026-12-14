@@ -18,7 +18,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <tuple>
 
 #include "acpi.h"
 #include "bytereader.h"
@@ -56,19 +55,18 @@ void FfsParser::bruteForceRecordFind(const UModelIndex & index)
 
 USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
 {
-    // Finds are parsed by the normal parsers, which also set the VTF, address, PSP and Boot Guard state, but
+    // Finds are parsed by the normal parsers, which also set the state of the image and find ranges to verify, but
     // those stay what the two passes found for the image, so finds change no address or check of it
-    const auto saved =
-        std::make_tuple(lastVtf, x86SecCoreFound, imageBase, addressDiff, fitPointer, pspMaxOffset, pspRomSize,
-                        pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories,
-                        indexesAddressDiffs, pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo,
-                        protectedRanges, ibbHashes, protectedRegionsBase, dxeCore);
+    const ImageState outerState = imageState;
+    const UString outerSecurityInfo = securityInfo;
+    const std::vector<PROTECTED_RANGE> outerRanges = protectedRanges;
+    const std::vector<PROTECTED_RANGE> outerIbbHashes = ibbHashes;
     bruteForceParseImageBodies();
     bruteForceSearch(root);
-    std::tie(lastVtf, x86SecCoreFound, imageBase, addressDiff, fitPointer, pspMaxOffset, pspRomSize, pspSlotBase,
-             pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories, indexesAddressDiffs,
-             pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo, protectedRanges, ibbHashes,
-             protectedRegionsBase, dxeCore) = saved;
+    imageState = outerState;
+    securityInfo = outerSecurityInfo;
+    protectedRanges = outerRanges;
+    ibbHashes = outerIbbHashes;
 
     msgInfo(BruteForceMessages::ItemsFound, usprintf("Brute-force search found %u items", bruteForceFound));
     if (bruteForceStopped)
@@ -955,7 +953,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         const USTATUS scratchResult = vendor == 0
             ? scratchParser.parseIntelImage(body, 0, UModelIndex(), scratchIndex)
             : scratchParser.parseAMDImage(body, 0, UModelIndex(), scratchIndex, true);
-        if (scratchResult != U_SUCCESS || scratchParser.intelImageIsCut)
+        if (scratchResult != U_SUCCESS || scratchParser.imageState.intelImageIsCut)
             continue;
 
         const USTATUS result = parseNestedImage(vendor == 1 ? NestedAmdImage : NestedIntelImage, body,
@@ -977,25 +975,20 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
     return U_ITEM_NOT_FOUND;
 }
 
-// The image parsers set the image base and the AMD parser's state for the image they parse, which the parse
-// around an image found inside another one goes on with afterwards, as does the model's insertion point
+// The parse around an image found inside of another one goes on with the state of its own image afterwards, and
+// with the model's insertion point
 USTATUS FfsParser::parseNestedImage(const NestedImageKind kind, const UByteArray & image, const UINT32 localOffset,
                                     const UModelIndex & parent, UModelIndex & imageIndex)
 {
     const UModelIndex insertionPoint = model->getInsertionPoint();
-    const auto saved =
-        std::make_tuple(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset,
-                        pspRomSize, pspSlotBase, pspMissingStart, pspOutOfRange, pspInsertAnywhere,
-                        pspDirectoryDepth, pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles);
+    const ImageState outerState = imageState;
     USTATUS result;
     switch (kind) {
         case NestedIntelImage: result = parseIntelImage(image, localOffset, parent, imageIndex); break;
         case NestedAmdImage:   result = parseAMDImage(image, localOffset, parent, imageIndex, true); break;
         default:               result = parseAmdFlashEnd(image, localOffset, parent, imageIndex); break;
     }
-    std::tie(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset, pspRomSize,
-             pspSlotBase, pspMissingStart, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth,
-             pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles) = saved;
+    imageState = outerState;
     model->setInsertionPoint(insertionPoint);
     return result;
 }
@@ -1013,7 +1006,7 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
     FfsParser scratchParser(&scratchModel);
     UModelIndex imageIndex;
     if (scratchParser.parseIntelImage(data.mid(offset), 0, UModelIndex(), imageIndex) != U_SUCCESS
-        || scratchParser.intelImageIsCut)
+        || scratchParser.imageState.intelImageIsCut)
         return false;
     UINT32 size = 0;
     for (int row = 0; row < scratchModel.rowCount(imageIndex); row++) {

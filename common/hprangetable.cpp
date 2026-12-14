@@ -318,7 +318,8 @@ bool FfsParser::findHpRangeTableKey(const std::string & signature, const UByteAr
 void FfsParser::checkHpRangeTables(const UModelIndex & index)
 {
     // Without a volume top file the flash image still ends at 4 GB
-    const UINT64 imageDiff = addressDiff < 0x100000000ULL ? addressDiff : 0x100000000ULL - openedImage.size();
+    const UINT64 imageDiff =
+        imageState.addressDiff < 0x100000000ULL ? imageState.addressDiff : 0x100000000ULL - openedImage.size();
     for (size_t i = 0; i < hpRangeTables.size(); i++) {
         const UModelIndex & item = hpRangeTables[i];
         const UByteArray bytes = model->header(item) + model->body(item) + model->tail(item);

@@ -527,7 +527,7 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
                          UString("Intel PFR attestation manifest can't be read. ") + UString(pfrReportRequest),
                          index);
     if (model->inImage(index))
-        context.verifyLater(index);
+        context.verifyLater(ItemLists::IntelPfrBlocks, index);
 
     // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
     if (isManifest)
@@ -616,19 +616,18 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
 
 // A controller that verifies the blocks has the SHA-256 hash of the root key built into its firmware, at no fixed
 // location. So a hash that is there tells that the two belong together, and one that isn't tells nothing
-static UString pfrRootKeyLocation(ParserContext & context, const PFR_KEY & key, UINT64 & sizeLeft)
+static UString pfrRootKeyLocation(ParserContext & context, const PFR_KEY & key)
 {
     const TreeModel* model = context.model;
     const std::string numbers = pfrNumbers(key.X, key.Y, sizeof(key.X));
     UINT8 hash[SHA256_HASH_SIZE];
     sha256(numbers.data(), numbers.size(), hash);
     const std::string hashBytes(reinterpret_cast<const char*>(hash), sizeof(hash));
-    const std::vector<UModelIndex> & firmware = context.itemsToVerify[Types::ControllerFirmware];
+    const std::vector<UModelIndex> & firmware = context.itemsToVerify[ItemLists::ControllerFirmware];
     for (size_t i = 0; i < firmware.size(); i++) {
         const UByteArray body = model->body(firmware[i]);
-        if ((UINT64)body.size() > sizeLeft)
+        if (!context.takeHashingBudget((UINT64)body.size()))
             break;
-        sizeLeft -= (UINT64)body.size();
         if (std::string(body.constData(), (size_t)body.size()).find(hashBytes) != std::string::npos)
             return usprintf("Root key hash: found in the controller firmware at %Xh\n", model->base(firmware[i]));
     }
@@ -693,7 +692,7 @@ static const char* pfrUnverifiedReason(const bool flashStartKnown)
 // The ranges are places in the flash. A flash descriptor lies at the start of it, and without one the manifests
 // have to tell where that is
 static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                                       PfrFlashStart flashStart, UINT64 & sizeLeft)
+                                       PfrFlashStart flashStart)
 {
     TreeModel* model = context.model;
     const UByteArray & openedImage = context.openedImage;
@@ -728,7 +727,7 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
             reason = "the range is empty";
         else if (offset < 0 || (UINT64)offset + size > (UINT64)openedImage.size())
             reason = "the image doesn't hold the range";
-        else if (size > sizeLeft)
+        else if (!context.takeHashingBudget(size))
             reason = "there is too much to hash";
         if (reason != NULL) {
             ItemInfo line;
@@ -738,7 +737,6 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
             continue;
         }
 
-        sizeLeft -= size;
         const char* data = openedImage.constData() + (size_t)offset;
         UINT8 hash[SHA384_HASH_SIZE];
         if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
@@ -792,9 +790,7 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
 
 void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
 {
-    const std::vector<UModelIndex> & blocks = context.itemsToVerify[Types::PfrBlock];
-    UINT64 sizeLeft = (UINT64)context.openedImage.size() * MAX_PFR_HASHED_IMAGE_SIZES;
-    UINT64 searchedSizeLeft = sizeLeft;
+    const std::vector<UModelIndex> & blocks = context.itemsToVerify[ItemLists::IntelPfrBlocks];
     std::vector<std::pair<UString, UINT32>> shownKeys;
     std::map<std::string, UString> rootKeyLocations; // By the numbers of the key
     const PfrFlashStart flashStart = findPfrFlashStart(context.model, blocks);
@@ -813,14 +809,14 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
         if (readPfrKeys(header, keys)) {
             const std::string numbers = pfrNumbers(keys.RootKey.X, keys.RootKey.Y, sizeof(keys.RootKey.X));
             if (rootKeyLocations.count(numbers) == 0)
-                rootKeyLocations[numbers] = pfrRootKeyLocation(context, keys.RootKey, searchedSizeLeft);
+                rootKeyLocations[numbers] = pfrRootKeyLocation(context, keys.RootKey);
             const UString & location = rootKeyLocations[numbers];
             if (!location.isEmpty())
                 context.model->addInfoLine(item, location);
             context.securityInfo += location;
         }
         if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock) {
-            const PfrRangeResults results = verifyPfrRanges(context, root, item, flashStart, sizeLeft);
+            const PfrRangeResults results = verifyPfrRanges(context, root, item, flashStart);
             all.hashes += results.hashes;
             all.verified += results.verified;
             all.flashStartKnown = all.flashStartKnown || results.flashStartKnown;
@@ -852,7 +848,7 @@ void verifyPfrRootKeys(ParserContext & context, const UModelIndex &)
     if (context.pfrRootKeyHash.isEmpty())
         return;
     TreeModel* model = context.model;
-    const std::vector<UModelIndex> & blocks = context.itemsToVerify[Types::PfrBlock];
+    const std::vector<UModelIndex> & blocks = context.itemsToVerify[ItemLists::IntelPfrBlocks];
     const bool knownHash = context.pfrRootKeyHashAlgorithm == TCG_HASH_ALGORITHM_ID_SHA384
         && context.pfrRootKeyHash.size() == SHA384_HASH_SIZE;
     std::map<std::string, UString> results; // By the numbers of the key, which many blocks share

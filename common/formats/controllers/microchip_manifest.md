@@ -189,7 +189,7 @@ A signature that can't be verified says why in the info of its list, and has no 
 | A size that isn't a power of two is "not known" | then the last range ends somewhere else |
 | The key is shown, but not judged | the signature of the Intel PFR block around the manifest covers it, and that is verified there |
 | At most `MAX_VERIFIED_CONTROLLER_MANIFESTS` (16) manifests are verified | damaged data must not take forever |
-| At most `MAX_CONTROLLER_MANIFEST_HASHED_SIZES` (4) times the size of the image is hashed | the same |
+| The bytes hashed count for the one limit of all formats, `MAX_HASHED_IMAGE_SIZES` | the same |
 
 ## Not done yet
 
