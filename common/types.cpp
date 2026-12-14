@@ -103,6 +103,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::BootGuardManifest:         return UString("Boot Guard manifest");
         case Types::ControllerFirmware:        return UString("Controller firmware");
         case Types::PfrBlock:                  return UString("PFR block");
+        case Types::VendorData:                return UString("Vendor data");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -261,6 +262,13 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             else if (subtype == Subtypes::BootPolicy)
                 return UString("Boot policy");
             break;
+        case Types::VendorData:
+            // clang-format off
+            if (subtype == Subtypes::AsusVendorData)               return UString("ASUS");
+            if (subtype == Subtypes::InsydeVendorData)             return UString("Insyde");
+            if (subtype == Subtypes::LenovoVendorData)             return UString("Lenovo");
+            // clang-format on
+            break;
         case Types::ControllerFirmware:
             if (subtype == Subtypes::HpControllerFirmware)
                 return UString("HP");
@@ -300,6 +308,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::NsdbStore)                    return UString("NSDB store");
             if (subtype == Subtypes::FitTable)                     return UString("FIT");
             if (subtype == Subtypes::HpRangeTable)                 return UString("HP ranges");
+            if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash map");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -312,6 +321,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout entry");
             if (subtype == Subtypes::NsdbStore)                    return UString("NSDB record");
             if (subtype == Subtypes::FitTable)                     return UString("FIT entry");
+            if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash range");
             // clang-format on
             break;
         case Types::DirectoryRegion:

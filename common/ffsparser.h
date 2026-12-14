@@ -404,6 +404,7 @@ private:
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
+    USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);

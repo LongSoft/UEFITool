@@ -38,6 +38,7 @@ HEADERS += uefitool.h \
  ../common/gbe.h \
  ../common/acpi.h \
  ../common/controllerfirmware.h \
+ ../common/vendordata.h \
  ../common/hprangetable.h \
  ../common/me.h \
  ../common/ffs.h \
@@ -131,6 +132,7 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsparser.cpp \
  ../common/ffsbruteforce.cpp \
  ../common/controllerfirmware.cpp \
+ ../common/vendordata.cpp \
  ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \

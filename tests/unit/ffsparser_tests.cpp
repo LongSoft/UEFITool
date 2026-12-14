@@ -9295,6 +9295,195 @@ static std::string smscKeyboardMainFirmware()
 static const char smscKeyboardLoaderStart[] = "02FF1000000000000000000000000000";
 static const char smscKeyboardSamsungStart[] = "75816F12F819E4F8907F1DE030E20280";
 
+// Insyde's version table without its later fields
+static std::string insydeVersionTable()
+{
+    std::string table(0x60, '\0');
+    table.replace(0, 14, "$BVDT$\x14\x04\x03$\x16\x57\x25$", 14);
+    table.replace(0x0E, 4, "F.37");
+    table.replace(0x26, 10, "$SharkBay7");
+    table.replace(0x40, 14, "$CCB.03.52.31.");
+    return table;
+}
+
+// The table with the fields newer firmware has behind a blank space, the last two of which can be missing
+static std::string insydeLongVersionTable(const bool withEsrt, const bool withEnd)
+{
+    std::string table = insydeVersionTable();
+    table.resize(0x12F, '\xFF');
+    table += std::string("$BME$\0\x10\0\0\0\x10\0\0$\0\0\0\0\0\0\0\0$", 23)
+        + std::string(9, '\xFF')
+        + std::string("$_MSC_VER=\x40\x06", 12);
+    if (withEsrt)
+        table += std::string("$RDATE\x14\x04\x03$ESRT\x07\x03\0\0", 18)
+            + std::string("\xC1\xDC\xF7\xB5\x8C\x56\xF8\x50\xA4\xDD\xE3\x9D\x1F\x93\xFD\xA1", 16);
+    if (withEnd) {
+        const UINT32 size = (UINT32)table.size() + 14;
+        table += std::string(4, '\0') + "$ENDOFBVDT";
+        put(table, (UINT32)table.size() - 14, size, 4);
+    }
+    return table;
+}
+
+TEST_CASE("Insyde's version table is an item that ends where its fields do")
+{
+    const struct {
+        std::string table;
+        bool withEsrt;
+    } cases[] = { { insydeVersionTable(), false },
+                  { insydeLongVersionTable(false, false), false },
+                  { insydeLongVersionTable(false, false) + std::string("$PRODEX184\0", 11), false },
+                  { insydeLongVersionTable(false, true), false },
+                  { insydeLongVersionTable(true, true), true } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image =
+            imageWithControllerFirmware(std::string(0x123, '\x11') + cases[i].table + std::string(0x80, '\xFF'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::VendorData) == 1);
+        const UModelIndex index = firstItem(model, Types::VendorData);
+        CHECK(model.subtype(index) == Subtypes::InsydeVendorData);
+        CHECK(model.name(index) == UString("Insyde version table"));
+        CHECK(model.text(index) == UString("F.37"));
+        CHECK(model.base(index) == 0x123);
+        CHECK(model.fullSize(index) == cases[i].table.size());
+        const std::string info = str(model.info(index));
+        CHECK(info.find("Version: F.37\nProduct: SharkBay7\nCore version: CCB.03.52.31.\n"
+                        "Build date: 03.04.2014 16:57:25\n")
+              != std::string::npos);
+        CHECK((info.find("ESRT GUID: B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1\nESRT version: 307h (775)\n")
+               != std::string::npos)
+              == cases[i].withEsrt);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Insyde's version table shows a date only when it has one, and no text in code is such a table")
+{
+    std::string table = insydeVersionTable();
+    table.replace(6, 3, std::string(3, '\0'));
+    table.replace(10, 3, std::string(3, '\0'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(imageWithControllerFirmware(table)) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::VendorData) == 1);
+    CHECK(str(model.info(firstItem(model, Types::VendorData))).find("Build date") == std::string::npos);
+
+    const UINT32 separators[] = { 5, 9, 0x0D, 0x26 };
+    for (size_t i = 0; i < sizeof(separators) / sizeof(separators[0]); i++) {
+        CAPTURE(i);
+        std::string text = insydeVersionTable();
+        text[separators[i]] = 'x';
+        TreeModel other;
+        FfsParser otherParser(&other);
+        REQUIRE(otherParser.parse(imageWithControllerFirmware(text)) == U_SUCCESS);
+        CHECK(countItems(other, Types::VendorData) == 0);
+    }
+}
+
+TEST_CASE("Lenovo's vital product data shows the IDs of the BIOS and of the controller firmware")
+{
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        std::string block(0x200, '\xFF');
+        block.replace(0, 22, std::string("\xAA\x55VPD\0RESERVEN24ET59W ", 22));
+        block.replace(0x1A, 8, i == 0 ? std::string("\x01\0\0\0\x01\0\0\0", 8) : std::string("N1AHT10W"));
+        if (i == 2)
+            block[6] = 'x';
+        const UByteArray image = imageWithControllerFirmware("data" + block + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::VendorData) == (i == 2 ? 0 : 1));
+        if (i == 2)
+            continue;
+        const UModelIndex index = firstItem(model, Types::VendorData);
+        CHECK(model.subtype(index) == Subtypes::LenovoVendorData);
+        CHECK(model.name(index) == UString("Lenovo vital product data"));
+        CHECK(model.text(index) == UString("N24ET59W"));
+        CHECK(model.fullSize(index) == 0x200);
+        CHECK(str(model.info(index)).find("BIOS ID: N24ET59W\n") != std::string::npos);
+        CHECK((str(model.info(index)).find("Controller firmware ID: N1AHT10W\n") != std::string::npos)
+              == (i == 1));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Lenovo's vital product data at the end of its data is shorter")
+{
+    std::string block(0x30, '\xFF');
+    block.replace(0, 22, std::string("\xAA\x55VPD\0RESERVEHJET74WW\x01", 22));
+    TreeModel model;
+    FfsParser parser(&model);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + "data" + block);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::VendorData) == 1);
+    CHECK(model.fullSize(firstItem(model, Types::VendorData)) == 0x30);
+    CHECK(model.text(firstItem(model, Types::VendorData)) == UString("HJET74WW"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Lenovo's flash map is a table with an item for every range")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string map(0x1000, '\xFF');
+        map.replace(0, 8, std::string("LADDR\0\0\0", 8));
+        put(map, 8, 0x1000, 4);
+        put(map, 12, 0x2000, 4);
+        put(map, 16, 0x3000, 4);
+        put(map, 20, 0, 4);
+        if (i == 1) // Data behind the end of the list
+            map[0x800] = 'x';
+        if (i == 2) // No ranges
+            map.replace(8, 16, std::string(16, '\xFF'));
+        if (i == 3) // No end
+            map.replace(8, 0xFF8, std::string(0xFF8, '\x11'));
+        const UByteArray image = imageWithControllerFirmware("data" + map + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::DirectoryTable) == (i == 0 ? 1 : 0));
+        if (i != 0)
+            continue;
+        const UModelIndex index = firstItem(model, Types::DirectoryTable);
+        CHECK(model.subtype(index) == Subtypes::LenovoFlashMap);
+        CHECK(model.name(index) == UString("Lenovo flash map"));
+        CHECK(model.fullSize(index) == 0x1000);
+        CHECK(str(model.info(index)).find("Entry count: 2") != std::string::npos);
+        REQUIRE(model.rowCount(index) == 3);
+        const UModelIndex first = model.index(0, 0, index);
+        CHECK(model.type(first) == Types::DirectoryTableEntry);
+        CHECK(model.name(first) == UString("Flash range"));
+        CHECK(str(model.info(first)).find("Range offset: 1000h\nRange size: 2000h (8192)") != std::string::npos);
+        CHECK(str(model.info(model.index(1, 0, index))).find("Range offset: 3000h\nRange size: 0h (0)")
+              != std::string::npos);
+        CHECK(model.type(model.index(2, 0, index)) == Types::Padding);
+    }
+}
+
+TEST_CASE("Nothing from ASUS's backup store, which holds serial numbers, gets into the texts")
+{
+    std::string block(0x1000, '\xFF');
+    block.replace(0, 24, "ASUSBKP$SIFSSERIALNUMBER");
+    const UByteArray image = imageWithControllerFirmware("data" + block + "data");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::VendorData) == 1);
+    const UModelIndex index = firstItem(model, Types::VendorData);
+    CHECK(model.subtype(index) == Subtypes::AsusVendorData);
+    CHECK(model.name(index) == UString("ASUS backup store"));
+    CHECK(model.text(index).isEmpty());
+    CHECK(model.fullSize(index) == 0x1000);
+    CHECK(str(model.info(index)).find("SERIAL") == std::string::npos);
+    CHECK(str(parser.getSecurityInfo()).find("SERIAL") == std::string::npos);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("The two blocks of SMSC keyboard controller firmware in HP laptops are items")
 {
     const std::string loader = smscKeyboardFirmware(bytesOfHex(smscKeyboardLoaderStart), 0x7FC);

@@ -34,6 +34,7 @@
 #include "records.h"
 #include "types.h"
 #include "utility.h"
+#include "vendordata.h"
 #include "keydatabase.h"
 
 #include "nvramparser.h"
@@ -2022,6 +2023,12 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, firmware, index);
         }
+        else if (itemType == Types::VendorData) {
+            const UByteArray block = data.mid(itemOffset, itemSize);
+            result = parseVendorData(block, headerSize + itemOffset, index);
+            if (result)
+                addPadding(model, headerSize + itemOffset, block, index);
+        }
         else if (itemType == Types::PfrBlock) {
             const UByteArray block = data.mid(itemOffset, itemSize);
             result = parsePfrBlock(block, headerSize + itemOffset, index);
@@ -3600,6 +3607,17 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemSize = firmware.size;
             nextItemAlternativeSize = firmware.size;
             nextItemOffset = firmware.offset;
+            break;
+        }
+        else if (isVendorDataValue(signature)) {
+            const UINT32 blockSize = vendorDataSize(data, offset);
+            if (blockSize == 0)
+                continue;
+
+            nextItemType = Types::VendorData;
+            nextItemSize = blockSize;
+            nextItemAlternativeSize = blockSize;
+            nextItemOffset = offset;
             break;
         }
         else if (signature == PFR_BLOCK_SIGNATURE) {

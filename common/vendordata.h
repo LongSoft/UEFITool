@@ -1,0 +1,125 @@
+/* vendordata.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The layouts of data blocks that BIOS and laptop vendors keep in the flash next to the firmware, in no file system.
+ */
+
+#ifndef VENDORDATA_H
+#define VENDORDATA_H
+
+#include <vector>
+
+#include "basetypes.h"
+#include "ubytearray.h"
+#include "ustring.h"
+
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+// Insyde's version table. Every field has a "$" in front of it. Newer tables go on behind a blank space with
+// fields that are found by their names, and state their size in front of the last one
+#define INSYDE_VERSION_TABLE_SIGNATURE     0x44564224UL // $BVD
+#define INSYDE_VERSION_TABLE_MAX_SIZE      0x400
+#define INSYDE_VERSION_TABLE_RANGES        "$BME$"
+#define INSYDE_VERSION_TABLE_RANGES_OFFSET 0x12F
+#define INSYDE_VERSION_TABLE_COMPILER      "$_MSC_VER="
+#define INSYDE_VERSION_TABLE_COMPILER_END  0x15B
+#define INSYDE_VERSION_TABLE_ESRT          "$ESRT"
+#define INSYDE_VERSION_TABLE_END           "$ENDOFBVDT"
+
+typedef struct INSYDE_VERSION_TABLE_ {
+    char Signature[5];
+    char Separator;
+    UINT8 Date[3]; // BCD: year, month, day
+    char Separator2;
+    UINT8 Time[3]; // BCD: hour, minute, second
+    char Separator3;
+    char Version[24];
+    char Separator4;
+    char Product[25];
+    char Separator5; // Part of the product's name in a few tables, which have no core version
+    char CoreVersion[31];
+} INSYDE_VERSION_TABLE;
+
+typedef struct INSYDE_VERSION_TABLE_ESRT_FIELD_ {
+    UINT32 Version;
+    EFI_GUID Guid;
+} INSYDE_VERSION_TABLE_ESRT_FIELD;
+
+// Lenovo's vital product data
+#define LENOVO_VPD_SIGNATURE 0x505655AAUL // AA55h, VP
+#define LENOVO_VPD_TEXT      "D\0RESERVE"
+#define LENOVO_VPD_SIZE      0x200
+
+typedef struct LENOVO_VPD_ {
+    UINT32 Signature;
+    char Text[9];
+    char BiosId[8];
+    UINT8 Unknown[5];
+    char ControllerFirmwareId[8]; // Or two numbers
+} LENOVO_VPD;
+
+// Lenovo's map of the flash in ThinkPads with AMD processors: ranges up to one of FFh bytes, which fill the rest
+// of the block. What a range is for isn't there
+#define LENOVO_FLASH_MAP_SIGNATURE  0x4444414CUL // LADD
+#define LENOVO_FLASH_MAP_SIGNATURE2 0x00000052UL // R
+#define LENOVO_FLASH_MAP_SIZE       0x1000
+
+typedef struct LENOVO_FLASH_RANGE_ {
+    UINT32 Offset; // From the start of the flash
+    UINT32 Size;
+} LENOVO_FLASH_RANGE;
+
+// ASUS keeps serial numbers and network addresses of the board here, so nothing of it is ever shown. It doesn't
+// state its size, and takes one block of the flash
+#define ASUS_BACKUP_SIGNATURE  0x53555341UL // ASUS
+#define ASUS_BACKUP_SIGNATURE2 0x24504B42UL // BKP$
+#define ASUS_BACKUP_SIZE       0x1000
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+// An entry of a table, which becomes an item in it
+struct VENDOR_DATA_ENTRY {
+    UINT32 offset; // Within the block
+    UINT32 size;
+    UString name;
+    UString info;
+};
+
+// What an item of vendor data shows besides its bytes
+struct VENDOR_DATA_INFO {
+    UINT8 type = 0;
+    UINT8 subtype = 0;
+    UString name;
+    UString text;
+    UString info; // Every line ends with a line break
+    UINT32 headerSize = 0;
+    std::vector<VENDOR_DATA_ENTRY> entries; // In a row, from the end of the header
+};
+
+// Whether vendor data can start with this value. The raw area search asks this at every offset, so it has to be
+// quick
+inline bool isVendorDataValue(const UINT32 value)
+{
+    switch (value) {
+        case INSYDE_VERSION_TABLE_SIGNATURE:
+        case LENOVO_VPD_SIGNATURE:
+        case LENOVO_FLASH_MAP_SIGNATURE:
+        case ASUS_BACKUP_SIGNATURE:          return true;
+    }
+    return false;
+}
+
+// The size of the vendor data at the offset, or 0 if there is none that fits into the data
+UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset);
+
+#endif // VENDORDATA_H

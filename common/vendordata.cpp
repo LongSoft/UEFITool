@@ -1,0 +1,257 @@
+/* vendordata.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of vendor data blocks, which FfsParser calls for what the raw area search finds.
+ */
+
+#include "vendordata.h"
+
+#include <algorithm>
+#include <string>
+
+#include "bytereader.h"
+#include "ffsparser.h"
+#include "types.h"
+#include "utility.h"
+
+// The text of a field up to the first byte that isn't printable
+static UString fieldText(const char* field, const size_t size)
+{
+    std::string text;
+    for (size_t i = 0; i < size && field[i] >= ' ' && field[i] <= '~'; i++)
+        text += field[i];
+    return UString(text.substr(0, text.find_last_not_of(' ') + 1).c_str());
+}
+
+static bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last)
+{
+    return (value & 0x0F) <= 9 && value >= first && value <= last;
+}
+
+// The bytes of an Insyde version table and of what can belong to it, or an empty string if none is there
+static std::string insydeVersionTableBytes(const ByteReader & reader, const UINT32 offset)
+{
+    INSYDE_VERSION_TABLE table;
+    std::vector<char> bytes;
+    if (!reader.read(offset, table)
+        || memcmp(table.Signature, "$BVDT", sizeof(table.Signature)) != 0
+        || table.Separator != '$'
+        || table.Separator2 != '$'
+        || table.Separator3 != '$'
+        || table.Separator4 != '$'
+        || !reader.readArray(offset, std::min(reader.size() - offset, (UINT64)INSYDE_VERSION_TABLE_MAX_SIZE),
+                             bytes))
+        return std::string();
+    return std::string(bytes.begin(), bytes.end());
+}
+
+static UINT32 insydeVersionTableSize(const ByteReader & reader, const UINT32 offset)
+{
+    const std::string bytes = insydeVersionTableBytes(reader, offset);
+    if (bytes.empty())
+        return 0;
+    const std::string ending = INSYDE_VERSION_TABLE_END;
+    const size_t end = bytes.find(ending, sizeof(INSYDE_VERSION_TABLE) + sizeof(UINT32));
+    UINT32 size = 0;
+    if (end != std::string::npos
+        && reader.read((UINT64)offset + end - sizeof(size), size)
+        && size == end + ending.size())
+        return size;
+
+    // Without the last field the name of the compiler is the last one, or a name of the product behind it
+    const std::string ranges = INSYDE_VERSION_TABLE_RANGES;
+    const std::string compiler = INSYDE_VERSION_TABLE_COMPILER;
+    if (bytes.size() >= INSYDE_VERSION_TABLE_COMPILER_END
+        && bytes.compare(INSYDE_VERSION_TABLE_RANGES_OFFSET, ranges.size(), ranges) == 0
+        && bytes.compare(INSYDE_VERSION_TABLE_COMPILER_END - sizeof(UINT16) - compiler.size(), compiler.size(),
+                         compiler)
+            == 0)
+        return (UINT32)std::min(bytes.find('\xFF', INSYDE_VERSION_TABLE_COMPILER_END), bytes.size());
+    return sizeof(INSYDE_VERSION_TABLE);
+}
+
+static void describeInsydeVersionTable(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    const ByteReader reader(data);
+    INSYDE_VERSION_TABLE table;
+    (void)reader.read(0, table);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::InsydeVendorData;
+    item.name = UString("Insyde version table");
+    item.text = fieldText(table.Version, sizeof(table.Version));
+    item.info = UString("Version: ") + item.text + UString("\n");
+    const bool withCoreVersion = table.Separator5 == '$';
+    const UString product = fieldText(table.Product, sizeof(table.Product) + (withCoreVersion ? 0 : 1));
+    if (!product.isEmpty())
+        item.info += UString("Product: ") + product + UString("\n");
+    const UString coreVersion = fieldText(table.CoreVersion, sizeof(table.CoreVersion));
+    if (withCoreVersion && !coreVersion.isEmpty())
+        item.info += UString("Core version: ") + coreVersion + UString("\n");
+    if (isBcd(table.Date[0], 0x00, 0x99) && isBcd(table.Date[1], 0x01, 0x12) && isBcd(table.Date[2], 0x01, 0x31))
+        item.info += usprintf("Build date: %02X.%02X.20%02X %02X:%02X:%02X\n", table.Date[2], table.Date[1],
+                              table.Date[0], table.Time[0], table.Time[1], table.Time[2]);
+
+    const std::string bytes(data.constData(), (size_t)data.size());
+    const std::string esrt = INSYDE_VERSION_TABLE_ESRT;
+    const size_t esrtOffset = bytes.find(esrt, sizeof(table));
+    INSYDE_VERSION_TABLE_ESRT_FIELD field;
+    if (esrtOffset != std::string::npos && reader.read((UINT64)esrtOffset + esrt.size(), field))
+        item.info += UString("ESRT GUID: ")
+            + guidToUString(field.Guid, false)
+            + usprintf("\nESRT version: %Xh (%u)\n", field.Version, field.Version);
+}
+
+// The block is blank behind its fields, so at the end of a volume it can be shorter
+static UINT32 lenovoVpdSize(const ByteReader & reader, const UINT32 offset)
+{
+    LENOVO_VPD vpd;
+    if (!reader.read(offset, vpd) || memcmp(vpd.Text, LENOVO_VPD_TEXT, sizeof(vpd.Text)) != 0)
+        return 0;
+    return (UINT32)std::min(reader.size() - offset, (UINT64)LENOVO_VPD_SIZE);
+}
+
+static void describeLenovoVpd(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    LENOVO_VPD vpd;
+    (void)ByteReader(data).read(0, vpd);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::LenovoVendorData;
+    item.name = UString("Lenovo vital product data");
+    item.text = fieldText(vpd.BiosId, sizeof(vpd.BiosId));
+    if (!item.text.isEmpty())
+        item.info = UString("BIOS ID: ") + item.text + UString("\n");
+    const UString controllerId = fieldText(vpd.ControllerFirmwareId, sizeof(vpd.ControllerFirmwareId));
+    if (!controllerId.isEmpty())
+        item.info += UString("Controller firmware ID: ") + controllerId + UString("\n");
+}
+
+// Reads the ranges of a flash map. Returns false if there is none, or if the rest of the block isn't blank
+static bool lenovoFlashRanges(const ByteReader & reader, const UINT32 offset,
+                              std::vector<LENOVO_FLASH_RANGE> & ranges)
+{
+    const UINT32 headerSize = 2 * sizeof(UINT32);
+    UINT32 signature = 0;
+    if (!reader.read((UINT64)offset + sizeof(signature), signature)
+        || signature != LENOVO_FLASH_MAP_SIGNATURE2
+        || !reader.readArray((UINT64)offset + headerSize,
+                             (LENOVO_FLASH_MAP_SIZE - headerSize) / sizeof(LENOVO_FLASH_RANGE), ranges))
+        return false;
+    size_t count = 0;
+    while (count < ranges.size() && (ranges[count].Offset != UINT32_MAX || ranges[count].Size != UINT32_MAX))
+        count++;
+    if (count == 0 || count == ranges.size())
+        return false;
+    for (size_t i = count; i < ranges.size(); i++) {
+        if (ranges[i].Offset != UINT32_MAX || ranges[i].Size != UINT32_MAX)
+            return false;
+    }
+    ranges.resize(count);
+    return true;
+}
+
+static UINT32 lenovoFlashMapSize(const ByteReader & reader, const UINT32 offset)
+{
+    std::vector<LENOVO_FLASH_RANGE> ranges;
+    return lenovoFlashRanges(reader, offset, ranges) ? LENOVO_FLASH_MAP_SIZE : 0;
+}
+
+static void describeLenovoFlashMap(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    std::vector<LENOVO_FLASH_RANGE> ranges;
+    (void)lenovoFlashRanges(ByteReader(data), 0, ranges);
+    item.type = Types::DirectoryTable;
+    item.subtype = Subtypes::LenovoFlashMap;
+    item.name = UString("Lenovo flash map");
+    item.info = usprintf("Entry count: %u\n", (UINT32)ranges.size());
+    item.headerSize = 2 * sizeof(UINT32);
+    for (size_t i = 0; i < ranges.size(); i++) {
+        const VENDOR_DATA_ENTRY entry = { item.headerSize + (UINT32)(i * sizeof(LENOVO_FLASH_RANGE)),
+                                          (UINT32)sizeof(LENOVO_FLASH_RANGE), UString("Flash range"),
+                                          usprintf("Range offset: %Xh\nRange size: %Xh (%u)\n", ranges[i].Offset,
+                                                   ranges[i].Size, ranges[i].Size) };
+        item.entries.push_back(entry);
+    }
+}
+
+static UINT32 asusBackupSize(const ByteReader & reader, const UINT32 offset)
+{
+    UINT32 signature = 0;
+    return reader.read((UINT64)offset + sizeof(signature), signature) && signature == ASUS_BACKUP_SIGNATURE2
+        ? ASUS_BACKUP_SIZE
+        : 0;
+}
+
+static void describeAsusBackup(const UByteArray &, VENDOR_DATA_INFO & item)
+{
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::AsusVendorData;
+    item.name = UString("ASUS backup store");
+}
+
+// A kind of vendor data: the value it starts with, how its size is found, and what the item shows
+struct VendorDataLayout {
+    UINT32 value;
+    UINT32 (*size)(const ByteReader & reader, const UINT32 offset);
+    void (*describe)(const UByteArray & data, VENDOR_DATA_INFO & item);
+};
+
+static const VendorDataLayout vendorDataLayouts[] = {
+    { INSYDE_VERSION_TABLE_SIGNATURE, insydeVersionTableSize, describeInsydeVersionTable },
+    { LENOVO_VPD_SIGNATURE, lenovoVpdSize, describeLenovoVpd },
+    { LENOVO_FLASH_MAP_SIGNATURE, lenovoFlashMapSize, describeLenovoFlashMap },
+    { ASUS_BACKUP_SIGNATURE, asusBackupSize, describeAsusBackup },
+};
+
+// The layout of the vendor data at the offset, or NULL
+static const VendorDataLayout* vendorDataLayout(const ByteReader & reader, const UINT32 offset, UINT32 & size)
+{
+    UINT32 value = 0;
+    if (!reader.read(offset, value))
+        return NULL;
+    for (size_t i = 0; i < sizeof(vendorDataLayouts) / sizeof(vendorDataLayouts[0]); i++) {
+        if (vendorDataLayouts[i].value != value)
+            continue;
+        size = vendorDataLayouts[i].size(reader, offset);
+        if (size != 0 && reader.fits(offset, size))
+            return &vendorDataLayouts[i];
+    }
+    return NULL;
+}
+
+UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset)
+{
+    UINT32 size = 0;
+    return vendorDataLayout(ByteReader(data), offset, size) ? size : 0;
+}
+
+USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent)
+{
+    UINT32 size = 0;
+    const VendorDataLayout* layout = vendorDataLayout(ByteReader(data), 0, size);
+    if (!layout)
+        return U_INVALID_PARAMETER;
+    VENDOR_DATA_INFO item;
+    layout->describe(data, item);
+    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, item.type, item.subtype, item.name, item.text, item.info,
+                       data.left(item.headerSize), data.mid(item.headerSize), UByteArray(), fixed, parent);
+    UINT32 end = 0;
+    for (size_t i = 0; i < item.entries.size(); i++) {
+        const VENDOR_DATA_ENTRY & entry = item.entries[i];
+        model->addItem(entry.offset, Types::DirectoryTableEntry, item.subtype, entry.name, UString(), entry.info,
+                       data.mid(entry.offset, entry.size), UByteArray(), UByteArray(), fixed, index);
+        end = entry.offset + entry.size;
+    }
+    if (end != 0 && end < (UINT32)data.size())
+        addPadding(model, end, data.mid(end), index);
+    return U_SUCCESS;
+}

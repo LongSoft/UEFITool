@@ -509,6 +509,7 @@ void UEFITool::populateUi(const QModelIndex & current)
                                      || type == Types::BootGuardManifest
                                      || type == Types::ControllerFirmware
                                      || type == Types::PfrBlock
+                                     || type == Types::VendorData
                                      || type == Types::AmdMicrocode
                                      || type == Types::AcpiTable
                                      || type == Types::FlashDescriptor

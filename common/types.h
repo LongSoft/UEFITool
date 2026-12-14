@@ -94,6 +94,8 @@ enum ItemTypes {
     ControllerFirmware,
     // A signed block of Intel's platform firmware resilience
     PfrBlock,
+    // A data block a BIOS or laptop vendor keeps next to the firmware
+    VendorData,
 };
 }
 
@@ -171,6 +173,7 @@ enum DirectoryTableSubtypes {
     FitTable,
     // HP's table of signed flash ranges
     HpRangeTable,
+    LenovoFlashMap,
 };
 
 enum PaddingSubtypes {
@@ -238,6 +241,12 @@ enum DvarEntrySubtypes {
 enum MicrocodeSubtypes {
     IntelMicrocode = 190,
     AmdMicrocode,
+};
+
+enum VendorDataSubtypes {
+    AsusVendorData = 192,
+    InsydeVendorData,
+    LenovoVendorData,
 };
 
 enum SlicDataSubtypes {
