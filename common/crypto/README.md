@@ -50,6 +50,9 @@ SHA-1 isn't safe any more, as two texts with the same hash can be made. It is he
 - **PKCS#1 v1.5:** all bytes of the opened signature are compared, the padding included.
 - **PSS:** the mask uses the same hash as the data, and the salt can have any length.
 
+`rsa_check_bare_hash` verifies a PKCS#1 v1.5 signature of a hash without the name of its algorithm in front of it. Intel's
+oldest modules have such signatures. The padding is compared as well.
+
 `rsa_signed_sha256` opens a PKCS#1 v1.5 signature and returns the hash in it. It is for signatures where nothing says which
 data they cover: the hash tells, once something in the image is found to have it.
 

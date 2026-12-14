@@ -260,15 +260,6 @@ TEST_CASE("Startup code for a swap of the top 64 KB blocks has a name")
     }
 }
 
-// A compressed section with a stream in it that unpacks to this size
-static std::string compressedSection(const UByteArray & stream, UINT32 unpackedSize)
-{
-    std::string header(5, '\0');
-    put(header, 0, unpackedSize, 4);
-    put(header, 4, EFI_STANDARD_COMPRESSION, 1);
-    return ffsSection(EFI_SECTION_COMPRESSION, header + std::string(stream.constData(), (size_t)stream.size()));
-}
-
 TEST_CASE("The compressed sections of an image tell the format of a short one that fits both")
 {
     // Its EFI 1.1 stream is a Tiano stream of other data too, and packing either data again gives it

@@ -34,7 +34,10 @@ Date: 27.04.2021
 ACM SVN: 0002h
 SE SVN: 0000h
 Entry point: 00003BB1h
+RSA signature: valid
 ```
+
+Versions 4.0 and 5.4 have a second line, "XMSS signature: not verified, it isn't supported".
 
 The Security tab shows the rest of the module that the FIT lists: the whole header, the information table, the key and the
 signature.
@@ -55,16 +58,21 @@ All sizes in the header count DWORDs.
 | behind it | | the code, up to `ModuleSize` |
 
 - **Byte order:** the RSA key and the signature are little-endian.
+- **What is signed:** the header up to the key (80h bytes), and all behind the scratch space up to the end of the module, as
+  one piece of data. The key, the signatures and the scratch space aren't part of it.
 - **The information table** has the version of the module, and the offsets of three lists: the chipsets, the processors
   (from version 4 of the table) and the TPM algorithms (from version 5) it works with. The offsets count from the start of
   the module.
 
-| Header version | RSA key | XMSS |
-|----------------|---------|------|
-| 0.0 | 2048 bits | no |
-| 3.0 | 3072 bits | no |
-| 4.0 | 3072 bits | yes |
-| 5.4 | 3072 bits | yes |
+| Header version | RSA key | RSA signature | XMSS |
+|----------------|---------|---------------|------|
+| 0.0 | 2048 bits, with exponent 17 in all known modules | PKCS#1 v1.5 around the hash alone | no |
+| 3.0 | 3072 bits | PKCS#1 v1.5 with SHA-256 | no |
+| 4.0 | 3072 bits | PSS with SHA-256 | yes |
+| 5.4 | 3072 bits | PSS with SHA-384 | yes |
+
+In version 0.0, the name of the hash algorithm that PKCS#1 v1.5 puts in front of the hash is missing, and the bytes of the
+hash are in reverse order. The hash is SHA-256, or SHA-1 in the first modules.
 
 ## How it is found
 
@@ -82,8 +90,9 @@ For the module the FIT lists, an unknown version or subtype is only a warning.
 | ACM-003 | error | Unable to parse the lists of the ACM information table | a list runs past the end of the module |
 | ACM-004 | error | Intel ACM header of version ... is too small for its XMSS key and signature | the header is damaged |
 | ACM-005 | error | Unable to parse ACM | the FIT leads to something else, or the sizes contradict each other |
+| ACM-006 | error | RSA signature of the Intel ACM is invalid | the module isn't as Intel signed it |
 
-They are all about the module that the FIT lists.
+ACM-006 is about any module of the image, the others about the one that the FIT lists.
 
 ## Decisions
 
@@ -91,9 +100,17 @@ They are all about the module that the FIT lists.
 - **A list that doesn't fit is left out,** and the others are shown.
 - **The bytes of the XMSS signature aren't shown,** only its index. They would take some 80 lines.
 
+- **The signature of every module is verified,** with the key in its header. The version of the header alone tells the scheme
+  and the hash: trying out others would only make a wrong signature look like one of another kind.
+- **"Valid" says that the module is unchanged** since it was signed with the key in it. Whether that key is Intel's, only the
+  platform can tell.
+
+- **Only the first 32 signatures of an image are verified,** the ones shown for the FIT included. Real images have up to 8
+  modules, while a damaged one could be full of small ones, each of which takes some milliseconds.
+
 ## Not done yet
 
-The signatures aren't verified.
+The XMSS signatures of versions 4.0 and 5.4 aren't verified.
 
 ## Not known
 
@@ -102,4 +119,5 @@ information table.
 
 ## For the image builder
 
-A module is never changed, only replaced as a whole. The entry of the FIT has to lead to its new place then.
+A module is never changed, only replaced as a whole. The two parts that its signature covers are integrity records of its
+item, in one group. The entry of the FIT has to lead to its new place then.

@@ -39,6 +39,15 @@ enum rsa_signature_check rsa_signed_sha256(const uint8_t* U_COUNTED_BY(modulus_s
                                            const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
                                            uint32_t signature_size, uint8_t* U_COUNTED_BY(32) U_NONNULL hash);
 
+// Checks an RSASSA-PKCS1-v1_5 signature of a hash alone, without the DigestInfo that names its algorithm, as the
+// oldest of Intel's modules have it. The key and the signature are as above
+enum rsa_signature_check rsa_check_bare_hash(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                             uint32_t modulus_size, uint32_t exponent,
+                                             const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                             uint32_t signature_size,
+                                             const uint8_t* U_COUNTED_BY(hash_size) U_NULLABLE hash,
+                                             uint32_t hash_size);
+
 #ifdef __cplusplus
 }
 #endif

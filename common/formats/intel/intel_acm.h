@@ -35,6 +35,7 @@ enum AcmMessage {
     InformationTableUnreadable = MessageFormats::Acm + 3,
     TooSmallForXmss = MessageFormats::Acm + 4,
     Unreadable = MessageFormats::Acm + 5,
+    SignatureInvalid = MessageFormats::Acm + 6,
 };
 }
 
@@ -57,8 +58,9 @@ enum AcmMessage {
 // The offset of the module's size, in dwords, in its header
 #define INTEL_ACM_MODULE_SIZE_OFFSET 0x18
 
-// The start of an ACM header. The RSA key and the signature follow it, each of KeySize, with the exponent between
-// them in version 0.0, then the XMSS key and signature in versions 4.0 and 5.4. All sizes count dwords
+// The start of an ACM header, which the signatures cover together with all behind the scratch space. The RSA key
+// and the signature follow it, each of KeySize, with the exponent between them in version 0.0, then the XMSS key
+// and signature in versions 4.0 and 5.4. All sizes count dwords
 typedef struct INTEL_ACM_HEADER_ {
     UINT16 ModuleType;
     UINT16 ModuleSubtype;
@@ -142,6 +144,8 @@ typedef struct INTEL_ACM_TPM_LIST_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+#define MAX_VERIFIED_ACMS 32 // Real images hold up to 8 modules, and the FIT can lead to each once more
 
 struct IntelAcm {
     INTEL_ACM_HEADER header;

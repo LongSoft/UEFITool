@@ -210,6 +210,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::HpSignature:          return "hp-signature";
         case IntegrityMechanisms::PfrRanges:            return "pfr-ranges";
         case IntegrityMechanisms::ControllerRanges:     return "controller-ranges";
+        case IntegrityMechanisms::AcmSignature:         return "acm-signature";
     }
     std::ostringstream o;
     o << (unsigned)mechanism;

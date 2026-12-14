@@ -269,6 +269,14 @@ std::string lzmaSection(const std::string & compressed)
     return ffsSection(EFI_SECTION_GUID_DEFINED, header + compressed);
 }
 
+std::string compressedSection(const UByteArray & stream, const UINT32 unpackedSize)
+{
+    std::string header(5, '\0');
+    put(header, 0, unpackedSize, 4);
+    put(header, 4, EFI_STANDARD_COMPRESSION, 1);
+    return ffsSection(EFI_SECTION_COMPRESSION, header + std::string(stream.constData(), (size_t)stream.size()));
+}
+
 std::string compressedFixedFile()
 {
     static const char bytes[] =

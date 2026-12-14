@@ -34,6 +34,7 @@ void ParserContext::reset(const UByteArray & image)
     controllerKeys.clear();
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     unpackedBlocks = 0;
+    verifiedAcms = 0;
     protectedRanges.clear();
     ibbHashes.clear();
     markedProtectedRanges.clear();
@@ -201,6 +202,7 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::HpSignature:          return UString("HP signature");
         case IntegrityMechanisms::PfrRanges:            return UString("Intel PFR flash ranges");
         case IntegrityMechanisms::ControllerRanges:     return UString("Microchip signed ranges");
+        case IntegrityMechanisms::AcmSignature:         return UString("Intel ACM signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

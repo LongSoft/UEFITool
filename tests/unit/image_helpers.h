@@ -96,6 +96,8 @@ std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, co
 std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize);
 // A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
 std::string lzmaSection(const std::string & compressed);
+// A compressed section with a stream in it that unpacks to this size
+std::string compressedSection(const UByteArray & stream, const UINT32 unpackedSize);
 
 // LZMA data with the header EDK2 uses, decompressing to a firmware volume image section that holds an FFSv2
 // volume of 1000h bytes with one raw file: GUID 51515151-5151-5151-5151-515151515151, attributes 04h (fixed),

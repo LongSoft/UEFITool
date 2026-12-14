@@ -36,7 +36,22 @@ static uint32_t rsa_hash(uint16_t algorithm, const uint8_t* U_COUNTED_BY(size) U
     return 0;
 }
 
-// 00 01 FF..FF 00, then the DER DigestInfo of the hash
+// 00 01 FF..FF 00 in front of what is signed, with at least 8 bytes of FFh
+static int rsa_is_padded(const uint8_t* U_COUNTED_BY(size) U_NONNULL em, uint32_t size, uint32_t signed_size)
+{
+    uint32_t padding_end, i;
+    int valid;
+
+    if (size < 11 || signed_size > size - 11)
+        return 0;
+    padding_end = size - signed_size - 1;
+    valid = em[0] == 0x00 && em[1] == 0x01 && em[padding_end] == 0x00;
+    for (i = 2; i < padding_end; i++)
+        valid = valid && em[i] == 0xFF;
+    return valid;
+}
+
+// The padding, then the DER DigestInfo of the hash
 static enum rsa_signature_check rsa_check_pkcs1(const uint8_t* U_COUNTED_BY(size) U_NONNULL em, uint32_t size,
                                                 const uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash,
                                                 uint32_t hash_size, uint16_t hash_algorithm)
@@ -47,19 +62,11 @@ static enum rsa_signature_check rsa_check_pkcs1(const uint8_t* U_COUNTED_BY(size
                                            0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00, 0x04, 0x30 };
     const uint8_t* info = hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? sha256_info : sha384_info;
     const uint32_t info_size = sizeof(sha256_info);
-    uint32_t padding_end, i;
-    int valid;
-
-    if (size < 11 + info_size + hash_size)
+    if (!rsa_is_padded(em, size, info_size + hash_size)
+        || memcmp(em + (size - hash_size - info_size), info, info_size) != 0
+        || memcmp(em + (size - hash_size), hash, hash_size) != 0)
         return RSA_SIGNATURE_INVALID;
-    padding_end = size - info_size - hash_size - 1;
-    valid = em[0] == 0x00 && em[1] == 0x01 && em[padding_end] == 0x00;
-    for (i = 2; i < padding_end; i++)
-        valid = valid && em[i] == 0xFF;
-    valid = valid
-        && memcmp(em + padding_end + 1, info, info_size) == 0
-        && memcmp(em + (size - hash_size), hash, hash_size) == 0;
-    return valid ? RSA_SIGNATURE_VALID : RSA_SIGNATURE_INVALID;
+    return RSA_SIGNATURE_VALID;
 }
 
 // PSS: masked DB, H, BCh. The top bit of a full-size modulus is outside the encoding, so it must be clear, and
@@ -182,4 +189,23 @@ enum rsa_signature_check rsa_signed_sha256(const uint8_t* U_COUNTED_BY(modulus_s
     if (result == RSA_SIGNATURE_VALID)
         memcpy(hash, signed_hash, SHA256_HASH_SIZE);
     return result;
+}
+
+enum rsa_signature_check rsa_check_bare_hash(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                             uint32_t modulus_size, uint32_t exponent,
+                                             const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                             uint32_t signature_size,
+                                             const uint8_t* U_COUNTED_BY(hash_size) U_NULLABLE hash,
+                                             uint32_t hash_size)
+{
+    uint8_t em[RSA_MAX_SIZE];
+    const enum rsa_signature_check opened =
+        rsa_open(modulus, modulus_size, exponent, signature, signature_size, em);
+    if (opened != RSA_SIGNATURE_VALID)
+        return opened;
+    if (hash_size == 0
+        || !rsa_is_padded(em, modulus_size, hash_size)
+        || memcmp(em + (modulus_size - hash_size), hash, hash_size) != 0)
+        return RSA_SIGNATURE_INVALID;
+    return RSA_SIGNATURE_VALID;
 }

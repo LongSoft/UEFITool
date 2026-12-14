@@ -123,6 +123,7 @@ struct ParserContext : public MessageSource {
           pfrRootKeyHashAlgorithm(0),
           hashingBudget(0),
           unpackedBlocks(0),
+          verifiedAcms(0),
           integrityGroups(0)
     { }
     virtual ~ParserContext() { }
@@ -188,6 +189,7 @@ struct ParserContext : public MessageSource {
     // one more, with a message at the first one that may not
     bool mayUnpack(const UModelIndex & index);
     UINT32 unpackedBlocks;
+    UINT32 verifiedAcms; // Of one image, as each takes an RSA operation
     void setUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
     // Searches the unpacked data of an item, which becomes a padding below the item if nothing in it is known
     void searchUnpackedData(const UModelIndex & index);
