@@ -5473,11 +5473,19 @@ void FfsParser::addPspDecompression(const UModelIndex & index)
     }
 }
 
-// Top swap moves the code by one address bit, so an image linked one bit away from where it lies runs in place too
-static bool oneBitApart(const UINT64 a, const UINT64 b)
+// Top swap exchanges the two topmost blocks below 4 GB, of 64 KB to 8 MB, by inverting one address bit. An image
+// in one of them that is linked for the other runs in place once they are swapped
+static bool topSwapped(const UINT64 address, const UINT64 imageBase)
 {
-    const UINT64 xored = a ^ b;
-    return xored != 0 && (xored & (xored - 1)) == 0;
+    const UINT64 limit = 0x100000000ULL;
+    const UINT64 blockSize = address ^ imageBase;
+    return address < limit
+        && imageBase < limit
+        && blockSize >= 0x10000
+        && blockSize <= 0x800000
+        && (blockSize & (blockSize - 1)) == 0
+        && address >= limit - 2 * blockSize
+        && imageBase >= limit - 2 * blockSize;
 }
 
 // The relocations of an image, as its parser recorded them
@@ -5512,7 +5520,7 @@ static UINT32 commonTeDistance(const std::vector<TeImageBase> & images, TeImages
         for (size_t b = 0; b < (images[i].adjusted == images[i].original ? 1 : 2); b++) {
             TeImagesAtDistance & at = distances[bases[b] - images[i].address];
             at.images++;
-            if (oneBitApart(images[i].address, bases[b]))
+            if (topSwapped(images[i].address, bases[b]))
                 at.swapped++;
         }
     }
@@ -5610,8 +5618,8 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index)
             bool swap = sharesDistance && commonSwap;
             // An image with no others to compare it with is judged by its own two bases
             if (!together && distance != 0) {
-                swap = oneBitApart(image.address, image.original) || oneBitApart(image.address, image.adjusted);
-                if (oneBitApart(image.address, image.original))
+                swap = topSwapped(image.address, image.original) || topSwapped(image.address, image.adjusted);
+                if (topSwapped(image.address, image.original))
                     distance = byOriginal;
             }
 
@@ -5660,7 +5668,7 @@ void FfsParser::findImagesWithBases(const UModelIndex & index, std::vector<UMode
             PE32_IMAGE_SECTION_RECORD peRecord = { };
             if (model->record(index, peRecord)) {
                 const UINT64 address = addressDiff + model->base(index) + model->headerSize(index);
-                if (peRecord.imageBase == address || oneBitApart(address, peRecord.imageBase))
+                if (peRecord.imageBase == address || topSwapped(address, peRecord.imageBase))
                     addPin(index, PinReasons::RunsInPlace, imageRelocations(model, index));
             }
         }

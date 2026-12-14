@@ -1812,8 +1812,8 @@ static TeImage teImageAtZero(const UINT32 relocationsSize)
     return image;
 }
 
-// A 128 KB image: a volume at FFFE0000h that holds the TE images, then a top volume at FFFF0000h
-static std::string volumeOfTeImages(const std::vector<TeImage> & images)
+// A volume of 64 KB that holds the TE images, the given size of free space above it, and a top volume at FFFF0000h
+static std::string volumeOfTeImages(const std::vector<TeImage> & images, const UINT32 above)
 {
     std::vector<UINT32> bases(images.size(), 1);
     for (int pass = 0; pass < 2; pass++) {
@@ -1823,11 +1823,11 @@ static std::string volumeOfTeImages(const std::vector<TeImage> & images)
                                     teSection(bases[i], images[i].strippedSize, images[i].relocationsSize)));
         const std::string volume = ffsVolume(files, 0x10000);
         if (pass == 1)
-            return volume + topVolume(std::vector<std::string>());
+            return volume + std::string(above, '\xFF') + topVolume(std::vector<std::string>());
         size_t found = 0;
         for (size_t i = 0; i < images.size(); i++) {
             found = volume.find(std::string("VZ\x4C\x01", 4), found + 1);
-            const UINT32 linkedAt = 0xFFFE0000 + (UINT32)found + images[i].distance;
+            const UINT32 linkedAt = 0xFFFE0000 - above + (UINT32)found + images[i].distance;
             bases[i] = images[i].atZero ? 0
                 : images[i].byOriginal  ? linkedAt
                                         : linkedAt - (images[i].strippedSize - 0x28);
@@ -1841,9 +1841,9 @@ struct TeVolume {
     TreeModel model;
     FfsParser parser;
     UModelIndex volume;
-    explicit TeVolume(const std::vector<TeImage> & images) : parser(&model)
+    explicit TeVolume(const std::vector<TeImage> & images, const UINT32 above = 0) : parser(&model)
     {
-        const UByteArray image = toBytes(volumeOfTeImages(images));
+        const UByteArray image = toBytes(volumeOfTeImages(images, above));
         REQUIRE(parser.parse(image) == U_SUCCESS);
         volume = firstItem(model, Types::Volume);
         REQUIRE(model.base(volume) == 0);
@@ -1944,6 +1944,32 @@ TEST_CASE("A top swap moves all TE images of a volume by one bit, not some of th
     }
 }
 
+TEST_CASE("A top swap exchanges only the two topmost blocks, of 64 KB to 8 MB")
+{
+    // The volume at FFFC0000h lies below the two topmost blocks of 64 KB
+    const TeVolume below(std::vector<TeImage>(3, teImage(0x10000)), 0x20000);
+    CHECK(below.messages("all 3 TE images of the volume are linked for it to lie at FFFD0000h, not FFFC0000h")
+          == 1);
+    CHECK(below.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
+    CHECK_FALSE(below.pinned(0));
+
+    const TeVolume small(std::vector<TeImage>(1, teImage(0x2000)));
+    CHECK(small.messages("TE image is linked to lie at FFFE2064h, not FFFE0064h") == 1);
+    CHECK(small.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
+    CHECK_FALSE(small.pinned(0));
+
+    const TeVolume largest(std::vector<TeImage>(3, teImage(0U - 0x800000)));
+    CHECK(largest.messages("checkImageBases") == 0);
+    CHECK(largest.pinned(0));
+
+    // The other half of a 32 MB flash is 16 MB away
+    const TeVolume half(std::vector<TeImage>(3, teImage(0U - 0x1000000)));
+    CHECK(half.messages("all 3 TE images of the volume are linked for it to lie at FEFE0000h, not FFFE0000h")
+          == 1);
+    CHECK(half.baseType(0) == EFI_IMAGE_TE_BASE_OTHER);
+    CHECK_FALSE(half.pinned(0));
+}
+
 TEST_CASE("A TE image linked at 0 is reported only when it has relocations, and counted in its volume's message")
 {
     std::vector<TeImage> images(3, teImage(0));
@@ -2001,6 +2027,25 @@ TEST_CASE("A PE32 image that runs in place is pinned, one linked elsewhere isn't
     CHECK(relocationsRecord.relocations == ImageRelocations::Present);
     CHECK(pinsOfReason(model, elsewhere, PinReasons::RunsInPlace).empty());
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A PE32 image linked for its place after a top swap is pinned, one linked one other bit away isn't")
+{
+    const UINT32 address = topAddress(0x10000, firstImageOffset);
+    const UINT32 bases[] = { address - 0x10000, address + 0x2000 };
+    const bool pinned[] = { true, false };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::vector<std::string> files(
+            1,
+            ffsFile(0x63, EFI_FV_FILETYPE_FREEFORM, pe32Section(bases[i], EFI_IMAGE_FILE_EXECUTABLE_IMAGE, 0x10)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(topVolume(files))) == U_SUCCESS);
+        const UModelIndex pe32 = model.index(0, 0, model.index(0, 0, firstItem(model, Types::Volume)));
+        REQUIRE(model.subtype(pe32) == EFI_SECTION_PE32);
+        CHECK(pinsOfReason(model, pe32, PinReasons::RunsInPlace).empty() != pinned[i]);
+    }
 }
 
 // A v2 Intel descriptor of 4 KB with the given regions, as region number and first and last 4 KB block; the other
