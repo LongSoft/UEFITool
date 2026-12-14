@@ -4895,6 +4895,30 @@ TEST_CASE("Code partitions behind the last one of an ME partition table are foun
     CHECK(countItems(model, Types::CpdPartition) == 2);
 }
 
+TEST_CASE(
+    "Older code partitions behind the last one of an ME partition table take the size of their listed namesake")
+{
+    // The table lists FTPR with 1000h bytes, so each partition behind it with that name takes as much. One with a
+    // name the table doesn't list has no size, and what follows it stays padding
+    const std::string ftpr = padTo(meManifest("FTPR", std::string()), 0x1000, 'f');
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file += ftpr + ftpr + padTo(meManifest("LOCL", std::string()), 0x1000, 'l');
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 6);
+    CHECK(items[2] == "FTPR 1000h 1000h");
+    CHECK(items[3] == "FTPR 2000h 1000h");
+    CHECK(items[4] == "FTPR 3000h 1000h");
+    CHECK(items[5] == "Padding 4000h 1000h");
+    CHECK(str(model.info(model.index(4, 0, model.index(0, 0)))).find("FPT entry: absent") != std::string::npos);
+
+    // A partition that would run past the end of the file stays padding too
+    TreeModel cutModel;
+    const std::vector<std::string> cut = regionItems(file.substr(0, 0x2800), cutModel);
+    REQUIRE(cut.size() == 4);
+    CHECK(cut[3] == "Padding 2000h 800h");
+}
+
 TEST_CASE("An ME region without a version in FTPR and RBEP takes the one of its CODE partition")
 {
     std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);

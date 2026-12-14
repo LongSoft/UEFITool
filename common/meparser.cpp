@@ -48,6 +48,29 @@ static bool fptPartitionHasCpd(const UByteArray & region, const FPT_HEADER_ENTRY
         && signature == CPD_SIGNATURE;
 }
 
+// Whether an entry leads to a partition. Absent and erased ones stay in the table only
+static bool fptEntryValid(const FPT_HEADER_ENTRY & entry)
+{
+    return entry.Offset != 0 && entry.Offset != 0xFFFFFFFF && entry.Size != 0 && entry.EntryValid != 0xFF;
+}
+
+// The manifest an ME 6 to 10 code partition starts with, all of it in the data, and its partition name
+static bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEADER & header,
+                         UByteArray & name)
+{
+    if (!ByteReader(data).read(offset, header)
+        || header.HeaderType != ME_MANIFEST_HEADER_TYPE
+        || header.Vendor != ME_MANIFEST_VENDOR_INTEL
+        || header.HeaderId != ME_MANIFEST_HEADER_ID)
+        return false;
+    const UINT64 nameOffset = (UINT64)header.HeaderLength * sizeof(UINT32);
+    const UINT64 size = (UINT64)header.Size * sizeof(UINT32);
+    if (nameOffset + ME_MANIFEST_NAME_AREA_SIZE > size || offset + size > (UINT64)data.size())
+        return false;
+    name = data.mid((int)(offset + nameOffset), 4);
+    return true;
+}
+
 // The size of the code partition at the offset given, which the partition info in its manifest holds, in one
 // extension or a newer one. It is 0 without a manifest that gives one, or when the partition doesn't fit
 static UINT32 cpdPartitionSize(const UByteArray & region, const UINT64 offset)
@@ -104,6 +127,35 @@ struct IFWI_PARTITION_INFO {
         return lhs.ptEntry.Offset < rhs.ptEntry.Offset;
     }
 };
+
+// A code partition behind the last one of the table, with no entry of its own. The manifest gives its size, or in
+// older firmware, the entry of the partition with the same name does
+static bool findUnlistedPartition(const UByteArray & region, const UINT64 offset,
+                                  const std::vector<FPT_HEADER_ENTRY> & entries, FPT_HEADER_ENTRY & partition)
+{
+    UINT32 size = cpdPartitionSize(region, offset);
+    CPD_REV1_HEADER cpdHeader;
+    CPD_MANIFEST_HEADER manifest;
+    UByteArray name;
+    if (size != 0 && ByteReader(region).read(offset, cpdHeader)) {
+        name = UByteArray(reinterpret_cast<const char*>(cpdHeader.ShortName), sizeof(cpdHeader.ShortName));
+    }
+    else if (meManifestAt(region, offset, manifest, name)) {
+        for (size_t i = 0; i < entries.size() && size == 0; i++) {
+            if (fptEntryValid(entries[i])
+                && memcmp(entries[i].Name, name.constData(), sizeof(entries[i].Name)) == 0
+                && entries[i].Size >= (UINT64)manifest.Size * sizeof(UINT32)
+                && offset + entries[i].Size <= (UINT64)region.size())
+                size = entries[i].Size;
+        }
+    }
+    if (size == 0)
+        return false;
+    memcpy(partition.Name, name.constData(), sizeof(partition.Name));
+    partition.Offset = (UINT32)offset;
+    partition.Size = size;
+    return true;
+}
 
 USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
 {
@@ -444,12 +496,14 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         padding.type = Types::Padding;
         partitions.push_back(padding);
     }
-    // Update images hold more code partitions behind the last one of the table, each as long as its manifest says.
-    // Each starts at a 1000h boundary counted from the first of them, with a padding before it when needed
+    // Update images hold more code partitions behind the last one of the table. Each starts at a 1000h boundary
+    // counted from the first of them, with a padding before it when needed
     const UINT64 firstUnlisted = (UINT64)partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
     UINT64 unlistedOffset = firstUnlisted;
-    for (UINT32 size = cpdPartitionSize(region, unlistedOffset); size != 0;
-         size = cpdPartitionSize(region, unlistedOffset)) {
+    FPT_PARTITION_INFO unlisted = { };
+    unlisted.type = Types::FptPartition;
+    unlisted.unlisted = true;
+    while (findUnlistedPartition(region, unlistedOffset, entries, unlisted.ptEntry)) {
         const UINT32 previousEnd = partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
         if (unlistedOffset > previousEnd) {
             padding.ptEntry.Offset = previousEnd;
@@ -457,16 +511,9 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             padding.type = Types::Padding;
             partitions.push_back(padding);
         }
-        CPD_REV1_HEADER cpdHeader;
-        (void)reader.read(unlistedOffset, cpdHeader);
-        FPT_PARTITION_INFO partition = { };
-        memcpy(partition.ptEntry.Name, cpdHeader.ShortName, sizeof(cpdHeader.ShortName));
-        partition.ptEntry.Offset = (UINT32)unlistedOffset;
-        partition.ptEntry.Size = size;
-        partition.type = Types::FptPartition;
-        partition.unlisted = true;
-        partitions.push_back(partition);
-        unlistedOffset = firstUnlisted + ((unlistedOffset + size - firstUnlisted + 0xFFF) & ~0xFFFULL);
+        partitions.push_back(unlisted);
+        unlistedOffset =
+            firstUnlisted + ((unlistedOffset + unlisted.ptEntry.Size - firstUnlisted + 0xFFF) & ~0xFFFULL);
     }
     // Check for padding after the last partition
     if ((UINT32)partitions.back().ptEntry.Offset + (UINT32)partitions.back().ptEntry.Size
@@ -904,23 +951,6 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     }
 
     return U_SUCCESS;
-}
-
-// The manifest of an ME 6 or 7 code partition at the offset given, all of it in the data, and its partition name
-static bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEADER & header,
-                         UByteArray & name)
-{
-    if (!ByteReader(data).read(offset, header)
-        || header.HeaderType != ME_MANIFEST_HEADER_TYPE
-        || header.Vendor != ME_MANIFEST_VENDOR_INTEL
-        || header.HeaderId != ME_MANIFEST_HEADER_ID)
-        return false;
-    const UINT64 nameOffset = (UINT64)header.HeaderLength * sizeof(UINT32);
-    const UINT64 size = (UINT64)header.Size * sizeof(UINT32);
-    if (nameOffset + ME_MANIFEST_NAME_AREA_SIZE > size || offset + size > (UINT64)data.size())
-        return false;
-    name = data.mid((int)(offset + nameOffset), 4);
-    return true;
 }
 
 // The offsets of a manifest's extensions with the signature and length given, at dword offsets past its module
