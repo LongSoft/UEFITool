@@ -1802,7 +1802,7 @@ TEST_CASE("Unused pointers of the embedded firmware structure name no directory,
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
     const std::string info = embeddedFirmwareInfo(model);
-    CHECK(info.find("NewPSP directory pointer: FFFFFFFFh, not provided\n") != std::string::npos);
+    CHECK(info.find("New PSP directory pointer: FFFFFFFFh, not provided\n") != std::string::npos);
     CHECK(info.find("BIOS0 directory pointer: 00000000h, not provided\n") != std::string::npos);
     CHECK(info.find("BIOS1 directory pointer: FFFE2000h, offset 22000h\n") != std::string::npos);
     CHECK(parser.getMessages().empty());
@@ -1828,7 +1828,7 @@ TEST_CASE("The embedded firmware structure shows its pointers and generation, an
                     "GEC firmware pointer: FFFFFFFFh, not provided\n"
                     "xHCI firmware pointer: FFFF0000h, offset 30000h\n"
                     "PSP directory pointer: FFFE1000h, offset 21000h\n"
-                    "NewPSP directory pointer: FFFE1000h, offset 21000h\n")
+                    "New PSP directory pointer: FFFE1000h, offset 21000h\n")
           != std::string::npos);
     // A pointer to anything but a table is an error, and one to nothing at all is only a fact
     CHECK(info.find("BIOS2 directory pointer: FFFE3000h\n  no directory at offset 23000h\n") != std::string::npos);
@@ -1838,8 +1838,8 @@ TEST_CASE("The embedded firmware structure shows its pointers and generation, an
     CHECK_FALSE(hasMessage(parser, "generation"));
 
     const UModelIndex psp = firstOfSubtype(model, Types::DirectoryTable, Subtypes::PSPDirectory);
-    CHECK(str(model.text(psp)) == "FET NewPSP");
-    CHECK(str(model.info(psp)).find("FET pointer: PSP\nFET pointer: NewPSP") != std::string::npos);
+    CHECK(str(model.text(psp)) == "FET New PSP");
+    CHECK(str(model.info(psp)).find("FET pointer: PSP\nFET pointer: New PSP") != std::string::npos);
 }
 
 TEST_CASE("A/B recovery entries and the backup pointer lead to image slot headers, which have no cookie")
@@ -1865,11 +1865,11 @@ TEST_CASE("A/B recovery entries and the backup pointer lead to image slot header
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(bytes) == U_SUCCESS);
-    CHECK(embeddedFirmwareInfo(model).find("BackupPSP directory pointer: FFFE4000h, offset 24000h\n")
+    CHECK(embeddedFirmwareInfo(model).find("Backup PSP directory pointer: FFFE4000h, offset 24000h\n")
           != std::string::npos);
     CHECK_FALSE(hasMessage(parser, "unsupported cookie"));
     CHECK_FALSE(hasMessage(parser, "Failed to parse PSP directory file"));
-    CHECK_FALSE(hasMessage(parser, "BackupPSP directory table is invalid"));
+    CHECK_FALSE(hasMessage(parser, "Backup PSP directory table is invalid"));
     CHECK(ParserInvariants(&model).verify(bytes).empty());
 }
 
@@ -1895,9 +1895,9 @@ TEST_CASE("A backup pointer that leads to erased bytes of a volume is taken for 
         REQUIRE(parser.parse(bytes) == U_SUCCESS);
         CHECK(firstItem(model, Types::Volume).isValid());
         CHECK(embeddedFirmwareInfo(model).find(
-                  "BackupPSP directory pointer: FFFF1000h\n  no directory at offset 31000h\n")
+                  "Backup PSP directory pointer: FFFF1000h\n  no directory at offset 31000h\n")
               != std::string::npos);
-        CHECK_FALSE(hasMessage(parser, "BackupPSP directory table is invalid"));
+        CHECK_FALSE(hasMessage(parser, "Backup PSP directory table is invalid"));
         CHECK(ParserInvariants(&model).verify(bytes).empty());
     }
 }

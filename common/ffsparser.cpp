@@ -10696,8 +10696,8 @@ USTATUS FfsParser::pspParseEFSDirectories(const UByteArray & amdImage, const UIN
     // At least, one PSP directory is mandatory (but on very ancient platforms
     // FET can be without any PSP or BIOS dirs, only firmwares)
     const struct ptrList pspDirs[] = { { "PSP", offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) },
-                                       { "NewPSP", offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory) },
-                                       { "BackupPSP", offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) } };
+                                       { "New PSP", offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory) },
+                                       { "Backup PSP", offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) } };
     for (const auto & dir : pspDirs) {
         const UINT32 dirPtrOffs = dir.ptrOffs + offset;
         if (dirPtrOffs < endOffset) {
