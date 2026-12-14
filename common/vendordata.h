@@ -27,34 +27,6 @@
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
-// Insyde's list of the software parts in the firmware. Behind the header stand the vendor, the product and the
-// version, each a size byte and a text with a zero at its end, then a uSWID header, which ends this one. uSWID is
-// an open format for such lists, and its data are CBOR records
-#define INSYDE_SOFTWARE_LIST_SIGNATURE  0x5F4F3248UL // H2O_
-#define INSYDE_SOFTWARE_LIST_SIGNATURE2 0x4D4F4253UL // SBOM
-#define INSYDE_SOFTWARE_LIST_VERSION    1
-#define USWID_SIGNATURE                 "\x53\x42\x4F\x4D\xD6\xBA\x2E\xAC\xA3\xE6\x7A\x52\xAA\xEE\x3B\xAF"
-#define USWID_VERSION                   3
-#define USWID_FLAG_COMPRESSED           0x01
-#define USWID_COMPRESSION_LZMA          2
-
-typedef struct INSYDE_SOFTWARE_LIST_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
-    UINT16 HeaderSize;
-    UINT16 Version;
-    EFI_GUID Guid;
-} INSYDE_SOFTWARE_LIST_HEADER;
-
-typedef struct USWID_HEADER_ {
-    char Signature[16];
-    UINT8 Version;
-    UINT16 HeaderSize;
-    UINT32 DataSize;
-    UINT8 Flags;
-    UINT8 Compression;
-} USWID_HEADER;
-
 // Lenovo's vital product data
 #define LENOVO_VPD_SIGNATURE 0x505655AAUL // AA55h, VP
 #define LENOVO_VPD_TEXT      "D\0RESERVE"
@@ -382,9 +354,6 @@ typedef struct FUJITSU_PACKED_PIECE_ {
 
 // Real images hold one or two tables that are checked. A crafted one could hold thousands, whose ranges could all
 // cover the whole image
-// The blocks of packed vendor data that are unpacked in one image. Real ones hold a few, crafted ones thousands
-#define MAX_UNPACKED_VENDOR_DATA 16
-
 #define MAX_CHECKED_VENDOR_DATA      16
 
 // What is checked in vendor data once the whole image is parsed
@@ -424,7 +393,6 @@ struct VENDOR_DATA_INFO {
     UString info; // Every line ends with a line break
     UINT32 headerSize = 0;
     std::vector<VENDOR_DATA_ENTRY> entries; // In the order of their offsets, with paddings between them
-    UByteArray unpacked;                    // What the body is when it is unpacked
     MessageText error;                      // A message for the item, behind its name
     UINT8 contents = NoVendorDataContents;  // One of VendorDataContents
     UINT8 check;                            // One of VendorDataChecks
@@ -454,7 +422,6 @@ inline bool isVendorDataValue(const UINT32 value)
         case LENOVO_FLASH_MAP_SIGNATURE:
         case LENOVO_AREA_TABLE_SIGNATURE:
         case AMI_ROM_LAYOUT_SIGNATURE:
-        case INSYDE_SOFTWARE_LIST_SIGNATURE:
         case INSYDE_HS2_SIGNATURE:
         case INSYDE_HCS_SIGNATURE:
         case INSYDE_HSS_SIGNATURE:

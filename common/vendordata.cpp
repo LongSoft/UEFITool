@@ -30,81 +30,6 @@
 #include "types.h"
 #include "utility.h"
 
-// Reads the headers of a software list and the texts between them. Returns false if they don't fit together
-static bool insydeSoftwareListHeaders(const ByteReader & reader, const UINT32 offset,
-                                      INSYDE_SOFTWARE_LIST_HEADER & header, UString (&texts)[3],
-                                      USWID_HEADER & uswid)
-{
-    if (!reader.read(offset, header)
-        || header.Signature2 != INSYDE_SOFTWARE_LIST_SIGNATURE2
-        || header.Version != INSYDE_SOFTWARE_LIST_VERSION)
-        return false;
-    UINT64 at = (UINT64)offset + sizeof(header);
-    for (size_t i = 0; i < 3; i++) {
-        UINT8 size = 0;
-        std::vector<char> text;
-        if (!reader.read(at, size) || size == 0 || !reader.readArray(at + 1, size, text) || text.back() != 0)
-            return false;
-        texts[i] = fieldText(text.data(), text.size());
-        at += 1 + size;
-    }
-    return reader.read(at, uswid)
-        && memcmp(uswid.Signature, USWID_SIGNATURE, sizeof(uswid.Signature)) == 0
-        && uswid.Version == USWID_VERSION
-        && uswid.HeaderSize == sizeof(uswid)
-        && at + sizeof(uswid) == (UINT64)offset + header.HeaderSize;
-}
-
-static UINT32 insydeSoftwareListSize(const ByteReader & reader, const UINT32 offset)
-{
-    INSYDE_SOFTWARE_LIST_HEADER header;
-    UString texts[3];
-    USWID_HEADER uswid;
-    if (!insydeSoftwareListHeaders(reader, offset, header, texts, uswid)
-        || !reader.fits((UINT64)offset + header.HeaderSize, uswid.DataSize))
-        return 0;
-    return header.HeaderSize + uswid.DataSize;
-}
-
-static void describeInsydeSoftwareList(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    INSYDE_SOFTWARE_LIST_HEADER header;
-    UString texts[3];
-    USWID_HEADER uswid;
-    (void)insydeSoftwareListHeaders(ByteReader(data), 0, header, texts, uswid);
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::InsydeVendorData;
-    item.name = UString("Insyde software list");
-    item.text = texts[2];
-    item.headerSize = header.HeaderSize;
-    item.info = UString("Vendor: ")
-        + texts[0]
-        + UString("\nProduct: ")
-        + texts[1]
-        + UString("\nVersion: ")
-        + texts[2]
-        + UString("\nGUID: ")
-        + guidToUString(header.Guid, false)
-        + usprintf("\nuSWID version: %u\n", uswid.Version);
-    if (!(uswid.Flags & USWID_FLAG_COMPRESSED) || uswid.Compression != USWID_COMPRESSION_LZMA)
-        return;
-
-    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
-    UINT32 dictionarySize = 0;
-    UByteArray efiUnpacked;
-    item.info += UString("Compression algorithm: LZMA\n");
-    if (decompress(data.mid(header.HeaderSize), EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize,
-                   item.unpacked, efiUnpacked)
-            != U_SUCCESS
-        || algorithm != COMPRESSION_ALGORITHM_LZMA) {
-        item.unpacked = UByteArray();
-        item.error = MessageText(InsydeMessages::SoftwareListUnpackFailed, UString("can't be unpacked"));
-        return;
-    }
-    item.info += usprintf("LZMA dictionary size: %Xh\nUncompressed size: %Xh (%u)\n", dictionarySize,
-                          (UINT32)item.unpacked.size(), (UINT32)item.unpacked.size());
-}
-
 // The block is blank behind its fields, so at the end of a volume it can be shorter
 static UINT32 lenovoVpdSize(const ByteReader & reader, const UINT32 offset)
 {
@@ -995,21 +920,6 @@ static UByteArray unpackFujitsuPieces(const UByteArray & data)
     return unpacked;
 }
 
-// Whether one more block may be unpacked, with a message at the first one that may not
-bool FfsParser::canUnpackVendorData(const UModelIndex & index)
-{
-    if (unpackedBlocks == MAX_UNPACKED_VENDOR_DATA)
-        msgWarning(RawAreaMessages::TooMuchPackedData,
-                   UString("Too many blocks of packed vendor data, the rest isn't searched"), index);
-    return unpackedBlocks++ < MAX_UNPACKED_VENDOR_DATA;
-}
-
-static void setUnpackedData(TreeModel* model, const UModelIndex & index, const UByteArray & unpacked)
-{
-    model->setUncompressedData(index, unpacked);
-    model->setCompressed(index, true);
-}
-
 // The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.
 // Returns whether the section is such a one
 bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
@@ -1019,7 +929,7 @@ bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
         || model->type(block) != Types::VendorData
         || model->subtype(block) != Subtypes::HpVendorData)
         return false;
-    if (!canUnpackVendorData(index))
+    if (!mayUnpack(index))
         return true;
     // One of the files holds the end of the flash, on AMD platforms with the directories of the PSP in it
     UModelIndex imageIndex;
@@ -1027,16 +937,8 @@ bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
         || parseNestedImage(NestedAmdFlashEnd, model->wholeBody(index), model->headerSize(index), index,
                             imageIndex)
             != U_SUCCESS)
-        parseUnpackedVendorData(index);
+        searchUnpackedData(index);
     return true;
-}
-
-// Searches the unpacked data of an item. It is a padding below the item if nothing in it is known
-void FfsParser::parseUnpackedVendorData(const UModelIndex & index)
-{
-    parseRawArea(index);
-    if (model->rowCount(index) == 0)
-        addPadding(model, model->headerSize(index), model->uncompressedData(index), index);
 }
 
 static bool isPeImage(const UByteArray & data)
@@ -1053,21 +955,21 @@ static bool isPeImage(const UByteArray & data)
 // Unpacks Fujitsu's packed data and searches it like other raw data, unless the whole of it is a PE32 image
 void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & index)
 {
-    if (!canUnpackVendorData(index))
+    if (!mayUnpack(index))
         return;
     const UByteArray unpacked = unpackFujitsuPieces(data);
     if (unpacked.isEmpty()) {
         msgError(FujitsuMessages::UnpackFailed, UString("Fujitsu packed data can't be unpacked"), index);
         return;
     }
-    setUnpackedData(model, index, unpacked);
+    setUnpackedData(index, unpacked);
     const UByteArray signature(FUJITSU_FLASH_SETTINGS, sizeof(FUJITSU_FLASH_SETTINGS) - 1);
     if (unpacked.mid(8, signature.size()) == signature)
         model->addInfo(index, UString("Contents: Insyde flash tool settings\n"), false);
     if (isPeImage(unpacked))
         parseExecutableImage(addExecutableImage(unpacked, model->headerSize(index), index));
     else
-        parseUnpackedVendorData(index);
+        searchUnpackedData(index);
 }
 
 // Parses the files or the packed volumes of HP's boot block backup. What follows them is blank
@@ -1079,7 +981,7 @@ void FfsParser::parseHpBootBlock(const UByteArray & data, const UModelIndex & in
         UINT32 dictionarySize = 0;
         UByteArray unpacked;
         UByteArray efiUnpacked;
-        if (!canUnpackVendorData(index))
+        if (!mayUnpack(index))
             return;
         if (decompress(data.mid(offset), EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked,
                        efiUnpacked)
@@ -1089,8 +991,8 @@ void FfsParser::parseHpBootBlock(const UByteArray & data, const UModelIndex & in
             return;
         }
         model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
-        setUnpackedData(model, index, unpacked);
-        parseUnpackedVendorData(index);
+        setUnpackedData(index, unpacked);
+        searchUnpackedData(index);
         return;
     }
 
@@ -1121,7 +1023,6 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { LENOVO_AREA_TABLE_SIGNATURE, 0, lenovoAreaTableSize, describeLenovoAreaTable },
     { AMI_ROM_LAYOUT_SIGNATURE, 0, amiRomLayoutSize, describeAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, 0, asusBackupSize, describeAsusBackup },
-    { INSYDE_SOFTWARE_LIST_SIGNATURE, 0, insydeSoftwareListSize, describeInsydeSoftwareList },
     { INSYDE_HS2_SIGNATURE, 0, insydeHs2Size, describeInsydeHs2 },
     { INSYDE_HCS_SIGNATURE, 0, insydeHcsSize, describeInsydeHcs },
     { INSYDE_HSS_SIGNATURE, 0, insydeHssSize, describeInsydeHss },
@@ -1255,11 +1156,6 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     }
     if (!item.entries.empty() && end < (UINT32)data.size())
         addPadding(model, end, data.mid(end), index);
-    if (!item.unpacked.isEmpty()) {
-        setUnpackedData(model, index, item.unpacked);
-        if (canUnpackVendorData(index))
-            parseUnpackedVendorData(index);
-    }
     switch (item.contents) {
         case RawAreaContents:       parseRawArea(index); break;
         case FujitsuPackedContents: parseFujitsuPacked(data, index); break;

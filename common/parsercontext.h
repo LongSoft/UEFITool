@@ -96,6 +96,7 @@ enum {
 };
 }
 
+#define MAX_UNPACKED_BLOCKS    16 // Real images hold a few blocks of packed vendor data, crafted ones thousands
 #define MAX_HASHED_IMAGE_SIZES 16 // How often the size of the image is hashed or searched at most
 
 struct ParserContext : public MessageSource {
@@ -103,6 +104,7 @@ struct ParserContext : public MessageSource {
         : model(treeModel),
           pfrRootKeyHashAlgorithm(0),
           hashingBudget(0),
+          unpackedBlocks(0),
           integrityGroups(0)
     { }
     virtual ~ParserContext() { }
@@ -134,6 +136,16 @@ struct ParserContext : public MessageSource {
     // with many entries for the same data can't multiply the work; returns false once it is reached
     bool takeHashingBudget(const UINT64 size);
     UINT64 hashingBudget;
+
+    // The blocks of packed vendor data of one image that are unpacked, 16 at most. Returns whether the item may be
+    // one more, with a message at the first one that may not
+    bool mayUnpack(const UModelIndex & index);
+    UINT32 unpackedBlocks;
+    void setUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
+    // Searches the unpacked data of an item, which becomes a padding below the item if nothing in it is known
+    void searchUnpackedData(const UModelIndex & index);
+    // All three of them
+    void parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
 
     // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);

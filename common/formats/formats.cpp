@@ -17,6 +17,7 @@
 #include "../types.h"
 #include "controllers/microchip_manifest.h"
 #include "insyde/insyde_dmi_store.h"
+#include "insyde/insyde_software_list.h"
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_pfr.h"
 
@@ -27,6 +28,8 @@ static const RawAreaFormat formatTable[] = {
     // Value, its mask and offset, item type, alignment, size, parse
     { INSYDE_DMI_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
       insydeDmiStoreSize, parseInsydeDmiStore },
+    { INSYDE_SOFTWARE_LIST_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      insydeSoftwareListSize, parseInsydeSoftwareList },
     { INSYDE_VERSION_TABLE_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
       insydeVersionTableSize, parseInsydeVersionTable },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,

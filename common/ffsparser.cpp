@@ -61,7 +61,6 @@
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
     : ParserContext(treeModel),
-      unpackedBlocks(0),
       nvramMeFitParsing(true),
       bruteForce(false),
       bruteForceFound(0),
@@ -144,7 +143,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     hpRangeTables.clear();
     vendorChecks.clear();
-    unpackedBlocks = 0;
     fspManifests.clear();
     controllerKeys.clear();
     signedEneControllers.clear();

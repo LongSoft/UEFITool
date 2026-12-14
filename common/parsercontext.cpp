@@ -19,6 +19,7 @@
 #include "bytereader.h"
 #include "messagenumbers.h"
 #include "types.h"
+#include "utility.h"
 
 void ParserContext::reset(const UByteArray & image)
 {
@@ -29,6 +30,7 @@ void ParserContext::reset(const UByteArray & image)
     pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
+    unpackedBlocks = 0;
     markedProtectedRanges.clear();
     deferredReferences.clear();
     integrityGroups = 0;
@@ -46,6 +48,36 @@ bool ParserContext::takeHashingBudget(const UINT64 size)
         return false;
     hashingBudget -= size;
     return true;
+}
+
+bool ParserContext::mayUnpack(const UModelIndex & index)
+{
+    if (unpackedBlocks == MAX_UNPACKED_BLOCKS)
+        msgWarning(RawAreaMessages::TooMuchPackedData,
+                   UString("Too many blocks of packed vendor data, the rest isn't searched"), index);
+    const bool allowed = unpackedBlocks < MAX_UNPACKED_BLOCKS;
+    unpackedBlocks++;
+    return allowed;
+}
+
+void ParserContext::setUnpackedData(const UModelIndex & index, const UByteArray & unpacked)
+{
+    model->setUncompressedData(index, unpacked);
+    model->setCompressed(index, true);
+}
+
+void ParserContext::searchUnpackedData(const UModelIndex & index)
+{
+    parseRawArea(index);
+    if (model->rowCount(index) == 0)
+        addPadding(model, model->headerSize(index), model->uncompressedData(index), index);
+}
+
+void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked)
+{
+    setUnpackedData(index, unpacked);
+    if (mayUnpack(index))
+        searchUnpackedData(index);
 }
 
 void ParserContext::deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width,

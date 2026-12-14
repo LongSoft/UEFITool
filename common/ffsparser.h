@@ -169,7 +169,6 @@ private:
     std::vector<UModelIndex> hpRangeTables;
     // Vendor data to check once the image is parsed, with the kind of the check
     std::vector<std::pair<UModelIndex, UINT8>> vendorChecks;
-    UINT32 unpackedBlocks; // Of vendor data. Bounds the work on crafted images, which can hold thousands of them
     // The boot manifests of Intel's FSP, checked once the addresses are known
     std::vector<UModelIndex> fspManifests;
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
@@ -354,9 +353,7 @@ private:
                           const UINT32 size, const bool valid);
     void parseFujitsuPacked(const UByteArray & data, const UModelIndex & index);
     void parseHpBootBlock(const UByteArray & data, const UModelIndex & index);
-    bool canUnpackVendorData(const UModelIndex & index);
     bool parseHpBootBlockSection(const UModelIndex & index);
-    void parseUnpackedVendorData(const UModelIndex & index);
     void checkFspManifests();
     UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
