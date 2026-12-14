@@ -25,22 +25,41 @@
 // results and the length of lines are looked after here, so parsers only name what they show
 class ItemInfo {
 public:
-    void text(const char* label, const UString & value); // Vendor: Acme
-    void number(const char* label, const UINT64 value);  // Entries: 12
-    void size(const char* label, const UINT32 value);    // Data size: 20h (32)
-    void yesNo(const char* label, const bool value);     // Compressed: Yes
+    // Vendor: Acme
+    void text(const char* label, const UString & value);
+    // Entries: 12
+    void number(const char* label, const UINT64 value);
     // Flags: 1Ah, with zeros in front for a value of more digits
     void hex(const char* label, const UINT64 value, const UINT32 digits = 0);
+    // Data size: 20h (32)
+    void size(const char* label, const UINT32 value);
+    // Flash range: 00001000h-0001FFFFh
+    void range(const char* label, const UINT32 first, const UINT32 last);
+    // Compressed: Yes
+    void yesNo(const char* label, const bool value);
+    // Kind: 1h (hash)
+    void named(const char* label, const UINT64 value, const UString & name, const UINT32 digits = 0);
+    // Flags: read, write
+    void names(const char* label, const std::vector<UString> & values);
+    // Protection: 03h (read, write), with the names of the bits from the lowest one on
+    void bits(const char* label, const UINT64 value, const std::vector<const char*> & bitNames,
+              const UINT32 digits = 0);
+
+    // Signature: valid
+    void result(const char* label, const bool valid);
+    // Signature: not verified, the key can't be read
+    void notVerified(const char* label, const char* reason);
     // Header checksum: 12h, valid
     void checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits);
     // Image hash: valid, or invalid with both values below
     void hash(const char* label, const std::string & stored, const std::string & computed);
-    // Flags: read, write. A list that is too long for one line has a line per name below the label
-    void names(const char* label, const std::vector<UString> & values);
 
+    void add(const ItemInfo & lines) { info += lines.info; }
     const UString & toString() const { return info; }
 
 private:
+    void list(const char* label, const UString & value, const std::vector<UString> & values);
+
     UString info;
 };
 

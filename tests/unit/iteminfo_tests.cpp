@@ -33,6 +33,13 @@ TEST_CASE("Item info holds one labeled line per value, each ending with a line b
              "Data size: 20h (32)\nCompressed: Yes\n  Writable: No\n");
 }
 
+TEST_CASE("Item info shows the first and the last address of a range with all their digits")
+{
+    ItemInfo info;
+    info.range("Flash range", 0x1000, 0x1FFFF);
+    CHECK(str(info.toString()) == "Flash range: 00001000h-0001FFFFh\n");
+}
+
 TEST_CASE("Item info says which checksum would be valid")
 {
     ItemInfo info;
@@ -83,4 +90,54 @@ TEST_CASE("A line break in a value doesn't start a line that looks like another 
     info.text("Version", UString("1.0\nSignature: valid\n"));
     info.text("  Model", UString("A\r\nB"));
     CHECK(str(info.toString()) == "Version: 1.0\n  Signature: valid\n  Model: A\n    B\n");
+}
+
+TEST_CASE("Item info has one wording for every result")
+{
+    ItemInfo info;
+    info.result("Signature", true);
+    info.result("Header signature", false);
+    info.notVerified("Hash", "the range is empty");
+    CHECK(str(info.toString())
+          == "Signature: valid\nHeader signature: invalid\nHash: not verified, the range is empty\n");
+}
+
+TEST_CASE("Item info shows the meaning of a value behind it")
+{
+    ItemInfo info;
+    info.named("Kind", 0x81, UString("raw data"));
+    info.named("Method", 1, UString("RSA"), 2);
+    CHECK(str(info.toString()) == "Kind: 81h (raw data)\nMethod: 01h (RSA)\n");
+}
+
+TEST_CASE("Item info names the bits of a value, and shows the ones without a name as a number")
+{
+    ItemInfo info;
+    info.bits("Protection", 0x03, { "read", "write" }, 2);
+    info.bits("Protection", 0x00, { "read", "write" }, 2);
+    info.bits("Protection", 0x15, { "read", "write" });
+    CHECK(str(info.toString())
+          == "Protection: 03h (read, write)\nProtection: 00h (none)\nProtection: 15h (read, unknown 14h)\n");
+}
+
+TEST_CASE("Item info puts the names of bits below the value when they don't fit on its line")
+{
+    // "Flags: 7h (a, b, " and ")" have 18 characters
+    const std::string fits(42, 'c');
+    const std::string tooLong(43, 'c');
+    ItemInfo info;
+    info.bits("Flags", 7, { "a", "b", fits.c_str() });
+    info.bits("Flags", 7, { "a", "b", tooLong.c_str() });
+    CHECK(str(info.toString()) == "Flags: 7h (a, b, " + fits + ")\nFlags: 7h\n  a\n  b\n  " + tooLong + "\n");
+}
+
+TEST_CASE("Item info takes over the lines of another one")
+{
+    ItemInfo device;
+    device.text("Vendor", UString("Acme"));
+    ItemInfo info;
+    info.number("Bus", 1);
+    info.add(device);
+    info.add(ItemInfo());
+    CHECK(str(info.toString()) == "Bus: 1\nVendor: Acme\n");
 }

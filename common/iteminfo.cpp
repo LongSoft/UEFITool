@@ -64,49 +64,96 @@ void ItemInfo::size(const char* label, const UINT32 value)
     text(label, usprintf("%Xh (%u)", value, value));
 }
 
+void ItemInfo::range(const char* label, const UINT32 first, const UINT32 last)
+{
+    text(label, usprintf("%08Xh-%08Xh", first, last));
+}
+
 void ItemInfo::yesNo(const char* label, const bool value)
 {
     const char* word = value ? "Yes" : "No";
     text(label, UString(word));
 }
 
-void ItemInfo::checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits)
+void ItemInfo::named(const char* label, const UINT64 value, const UString & name, const UINT32 digits)
 {
-    UString result = hexNumber(stored, digits);
-    if (stored == computed)
-        result += UString(", valid");
-    else
-        result += UString(", invalid, should be ") + hexNumber(computed, digits);
-    text(label, result);
+    text(label, hexNumber(value, digits) + UString(" (") + name + UString(")"));
 }
 
-void ItemInfo::hash(const char* label, const std::string & stored, const std::string & computed)
+// The names go behind the value in parentheses, or alone when there is no value to show. When they don't fit on
+// that line, each gets one of its own below the label
+void ItemInfo::list(const char* label, const UString & value, const std::vector<UString> & values)
 {
-    if (stored == computed) {
-        text(label, UString("valid"));
-        return;
-    }
-    const UString indent = detailIndent(label);
-    text(label, UString("invalid"));
-    info += indent + UString("Stored hash: ") + hexBytes(stored) + UString("\n");
-    info += indent + UString("Computed hash: ") + hexBytes(computed) + UString("\n");
-}
-
-void ItemInfo::names(const char* label, const std::vector<UString> & values)
-{
-    if (values.empty()) {
-        text(label, UString("none"));
-        return;
-    }
-    UString oneLine = values[0];
+    UString oneLine("none");
+    if (!values.empty())
+        oneLine = values[0];
     for (size_t i = 1; i < values.size(); i++)
         oneLine += UString(", ") + values[i];
+    if (!value.isEmpty())
+        oneLine = value + UString(" (") + oneLine + UString(")");
     const int length = (int)strlen(label) + (int)strlen(LABEL_END) + (int)oneLine.length();
     if (length <= MAX_INFO_LINE_LENGTH) {
         text(label, oneLine);
         return;
     }
-    info += UString(label) + UString(":\n");
+
+    if (value.isEmpty())
+        info += UString(label) + UString(":\n");
+    else
+        text(label, value);
     for (size_t i = 0; i < values.size(); i++)
         info += detailIndent(label) + values[i] + UString("\n");
+}
+
+void ItemInfo::names(const char* label, const std::vector<UString> & values)
+{
+    list(label, UString(), values);
+}
+
+void ItemInfo::bits(const char* label, const UINT64 value, const std::vector<const char*> & bitNames,
+                    const UINT32 digits)
+{
+    UINT64 unknown = value;
+    std::vector<UString> values;
+    for (size_t i = 0; i < bitNames.size(); i++) {
+        const UINT64 bit = 1ULL << i;
+        if ((value & bit) == 0)
+            continue;
+        values.push_back(UString(bitNames[i]));
+        unknown &= ~bit;
+    }
+    if (unknown != 0)
+        values.push_back(UString("unknown ") + hexNumber(unknown, 0));
+    list(label, hexNumber(value, digits), values);
+}
+
+void ItemInfo::result(const char* label, const bool valid)
+{
+    const char* word = valid ? "valid" : "invalid";
+    text(label, UString(word));
+}
+
+void ItemInfo::notVerified(const char* label, const char* reason)
+{
+    text(label, UString("not verified, ") + UString(reason));
+}
+
+void ItemInfo::checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits)
+{
+    UString value = hexNumber(stored, digits);
+    if (stored == computed)
+        value += UString(", valid");
+    else
+        value += UString(", invalid, should be ") + hexNumber(computed, digits);
+    text(label, value);
+}
+
+void ItemInfo::hash(const char* label, const std::string & stored, const std::string & computed)
+{
+    result(label, stored == computed);
+    if (stored == computed)
+        return;
+    const UString indent = detailIndent(label);
+    info += indent + UString("Stored hash: ") + hexBytes(stored) + UString("\n");
+    info += indent + UString("Computed hash: ") + hexBytes(computed) + UString("\n");
 }
