@@ -1139,6 +1139,17 @@ static bool acpiIdValid(const CHAR8* id, const UINT32 size)
     return id[0] != 0;
 }
 
+// The OEM and creator revisions are numbers, and four printable characters in both are a piece of text
+static bool acpiRevisionIsText(const UINT32 revision)
+{
+    for (UINT32 shift = 0; shift < 32; shift += 8) {
+        const UINT8 c = (UINT8)(revision >> shift);
+        if (c < 0x20 || c > 0x7E)
+            return false;
+    }
+    return true;
+}
+
 // Any offset whose first four bytes could make a signature is a candidate. Unlike in a raw section, where a table
 // fills the body, the checksum must be valid, which leaves out FACS, and the revision and IDs must look like a
 // table's: string lists in code make many candidates with a small length and a valid checksum, whose revision is
@@ -1158,7 +1169,8 @@ bool FfsParser::bruteForceAcpiTableAt(const UByteArray & data, const std::vector
         || UByteArray(header.Signature, sizeof(header.Signature)) == UByteArray("FACS", 4)
         || !acpiIdValid(header.OemId, sizeof(header.OemId))
         || !acpiIdValid(header.OemTableId, sizeof(header.OemTableId))
-        || !acpiIdValid(header.CreatorId, sizeof(header.CreatorId)))
+        || !acpiIdValid(header.CreatorId, sizeof(header.CreatorId))
+        || (acpiRevisionIsText(header.OemRevision) && acpiRevisionIsText(header.CreatorRevision)))
         return false;
 
     find.detector = BfAcpiTable;

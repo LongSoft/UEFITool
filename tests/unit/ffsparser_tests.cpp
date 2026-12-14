@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "unit_tests.h"
+#include "../../common/acpi.h"
 #include "../../common/bytereader.h"
 #include "../../common/descriptor.h"
 #include "../../common/digest/sha2.h"
@@ -2690,6 +2691,42 @@ static void checkBruteForceKeepsNormalTree(const UByteArray & image, TreeModel &
     REQUIRE(bfParser.parse(image) == U_SUCCESS);
     CHECK(keepsNormalItems(normal, UModelIndex(), bf, UModelIndex()));
     CHECK(ParserInvariants(&bf).verify(image).empty());
+}
+
+// An ACPI table of 24h header bytes and a body of zeros, with a valid checksum
+static std::string acpiTable(const std::string & signature, const size_t size, const UINT8 revision,
+                             const std::string & oemIds, const std::string & oemRevision,
+                             const std::string & creatorId, const std::string & creatorRevision)
+{
+    std::string table = signature + std::string(6, '\0') + oemIds + oemRevision + creatorId + creatorRevision;
+    REQUIRE(table.size() == sizeof(EFI_ACPI_DESCRIPTION_HEADER));
+    table.resize(size, '\0');
+    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), size, 4);
+    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Revision), revision, 1);
+    UINT8 sum = 0;
+    for (size_t i = 0; i < table.size(); i++)
+        sum = (UINT8)(sum + (UINT8)table[i]);
+    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum), (UINT8)(0 - sum), 1);
+    return table;
+}
+
+TEST_CASE("The brute-force search takes no text for an ACPI table")
+{
+    const std::string junk(16, '\x01');
+    const std::string revision("\x01\x00\x00\x00", 4);
+    const std::string table = acpiTable("SSDT", 0x40, 2, "OEMID TABLE_ID", revision, "INTL", revision);
+    // A revision is a number, and one of the two being text still leaves a table
+    const std::string textRevision = acpiTable("SSDT", 0x40, 2, "OEMID TABLE_ID", "2026", "INTL", revision);
+    const std::string filler = acpiTable("LLLL", 0x4C, 0x0D, "LLLLLLLLLLLLLL", "LLLL", "LLLL", "LLLL");
+    const std::string sentence = acpiTable("BOOT", 0x60, 0x1B, "1;31;40m%s() E", "rror", "! Cy", "cles");
+
+    const std::string section =
+        ffsSection(0x30, junk + filler + junk + table + junk + sentence + junk + textRevision);
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    parser.parse(toBytes(ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, section) })));
+    CHECK(countItems(model, Types::AcpiTable) == 2);
 }
 
 TEST_CASE("Brute-force mode parses a raw file holding an image normally, then marks those items for removal")
