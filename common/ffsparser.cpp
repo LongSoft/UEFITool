@@ -2413,7 +2413,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 addPadding(model, headerSize + itemOffset, padding, index);
             }
         }
-        else if (itemType == Types::VssStore || itemType == Types::Vss2Store) {
+        else if (itemType == Types::VssStore || itemType == Types::Vss2Store || itemType == Types::FdcStore) {
             // The NVRAM parser adds the store, or padding and a message when it can't be parsed after all
             (void)nvramParser->parseNvramVolumeBody(index, 0, areaOffset + itemOffset, itemSize);
         }
@@ -3938,6 +3938,22 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::VssStore;
             nextItemSize = vssHeader.Size;
             nextItemAlternativeSize = vssHeader.Size;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == INSYDE_FDC_STORE_SIGNATURE) {
+            // The store holds the header of the NVRAM volume its defaults belong to, and isn't that volume
+            INSYDE_FDC_STORE_HEADER fdcHeader;
+            if (!reader.read(offset, fdcHeader)
+                || fdcHeader.VolumeHeader.Signature != EFI_FV_SIGNATURE
+                || fdcHeader.Size <= sizeof(fdcHeader)
+                || restSize < fdcHeader.Size) {
+                continue;
+            }
+
+            nextItemType = Types::FdcStore;
+            nextItemSize = fdcHeader.Size;
+            nextItemAlternativeSize = fdcHeader.Size;
             nextItemOffset = offset;
             break;
         }

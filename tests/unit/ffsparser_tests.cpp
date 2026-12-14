@@ -5216,6 +5216,45 @@ static std::string vss2Variable(const std::string & name, const std::string & da
     return variable + std::string(2, '\0') + data;
 }
 
+TEST_CASE("An Insyde FDC store outside an NVRAM volume isn't taken for the volume whose header it holds")
+{
+    // The header is the one of the main NVRAM volume, whose length runs over what follows the store
+    const std::string header = nvramVolumeBeforeFfs(0x4000, 0x1000, 0x48, true).substr(0, 0x48);
+    const std::string variable = vss2Variable("Setup", "abcde");
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string store = std::string("_FDC\0\0\0\0", 8)
+            + header
+            + std::string("$VSS\xFF\xFF\xFF\xFF\x5A\xFE\0\0\0\0\0\0", 16)
+            + variable;
+        store.resize(0x200, '\xFF');
+        // The second size is larger than the image, the third one leaves no room for the header
+        put(store, 4, i == 1 ? 0x100000 : i == 2 ? 0x40 : store.size(), 4);
+        if (i == 3)
+            store[8 + 0x28] = '-';
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>())
+                    + std::string(0x21, '\x11')
+                    + store
+                    + std::string(0x10, '\x22')
+                    + ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, "abc")), 0x1000));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::FdcStore) == (i == 0 ? 1 : 0));
+        if (i != 0)
+            continue;
+        const UModelIndex fdc = firstItem(model, Types::FdcStore);
+        CHECK(model.fullSize(fdc) == 0x200);
+        CHECK(model.headerSize(fdc) == 0x50);
+        CHECK(countItems(model, Types::VssEntry) == 1);
+        CHECK(str(model.text(firstItem(model, Types::VssEntry))) == "Setup");
+        CHECK(countItems(model, Types::Volume) == 2);
+        CHECK(countItems(model, Types::File) == 1);
+    }
+}
+
 // An FFSv2 volume of 10800h bytes with the file of compressedFixedFile, in two pieces of Tiano compression
 static const char* compressedVolumePieces[] = {
     "9D0000000000010001345454E03B33FEFF9C81D7A8D0A44895DA376874AE7805F5280EFA95AF011068746B8B9131B927"
