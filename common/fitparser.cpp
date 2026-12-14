@@ -79,6 +79,8 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     }
     // Explicitly set the item containing FIT as fixed
     model->setFixed(fitIndex, true);
+    // The CPU reads the FIT before it runs any code, and runs the startup ACM it names before the BIOS
+    ffsParser->addRecoveryPath(fitIndex, RecoveryPathReasons::Fit);
     // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT
     if (ffsParser->fitPointerSource.isValid()) {
         (void)ffsParser->addReference(ffsParser->fitPointerSource, ffsParser->fitPointerField, 4,
@@ -199,6 +201,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
 
                     case INTEL_FIT_TYPE_STARTUP_AC_MODULE:
                         (void)parseFitEntryAcm(item, localOffset, itemIndex, info, currentEntrySize);
+                        ffsParser->addRecoveryPath(itemIndex, RecoveryPathReasons::Acm);
                         acmIndex = itemIndex;
                         break;
 

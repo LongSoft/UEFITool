@@ -483,6 +483,8 @@ private:
     // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
     // addresses
     void addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail = 0);
+    // Records that an item is on a recovery path, once for each reason
+    void addRecoveryPath(const UModelIndex & index, const UINT8 reason);
     void addPlacementRecords(const UModelIndex & index);
     // Adds a record while the item has room for it and for the pin that says the rest were left out, which
     // takes the last place; returns false for a record left out

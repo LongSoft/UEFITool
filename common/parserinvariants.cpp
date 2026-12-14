@@ -130,13 +130,14 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         }
     }
 
-    // R5: each kind of record once, each pad file GUID once, no two pins or coverage records alike and one
-    // reference per field; R6: pins only on items with fixed addresses; R7: reference fields in the item, found
-    // when they resolve; R8: coverage on items in the image, of bytes of the image
+    // R5: each kind of record once, each pad file GUID once, no two pins, recovery paths or coverage records
+    // alike and one reference per field; R6: pins only on items with fixed addresses; R7: reference fields in
+    // the item, found when they resolve; R8: coverage on items in the image, of bytes of the image
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;
     std::set<std::string> pins;
+    std::set<std::string> recoveryPaths;
     std::set<UINT32> referenceFields;
     std::set<std::string> coverage;
     for (size_t i = 0; i < records.size(); i++) {
@@ -149,6 +150,10 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         else if (record.kind == RecordKinds::Pin) {
             if (!pins.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
                 report("R5-facts", index, "two pins alike");
+        }
+        else if (record.kind == RecordKinds::RecoveryPath) {
+            if (!recoveryPaths.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
+                report("R5-facts", index, "two recovery paths alike");
         }
         else if (record.kind == RecordKinds::Reference) {
             REFERENCE_RECORD referenceRecord = { };

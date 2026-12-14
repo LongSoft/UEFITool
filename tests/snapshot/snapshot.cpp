@@ -218,6 +218,23 @@ static std::string notUnderstoodCauseName(const UINT8 cause)
     return o.str();
 }
 
+// A reason the printer doesn't know prints as its number, so a new one shows in the snapshots
+static std::string recoveryPathReasonName(const UINT8 reason)
+{
+    switch (reason) {
+        case RecoveryPathReasons::Descriptor:          return "descriptor";
+        case RecoveryPathReasons::MeRegion:            return "me-region";
+        case RecoveryPathReasons::ResetVectorVolume:   return "reset-vector-volume";
+        case RecoveryPathReasons::Fit:                 return "fit";
+        case RecoveryPathReasons::Acm:                 return "acm";
+        case RecoveryPathReasons::AmdEmbeddedFirmware: return "amd-embedded-firmware";
+        case RecoveryPathReasons::AmdDirectory:        return "amd-directory";
+    }
+    std::ostringstream o;
+    o << (unsigned)reason;
+    return o.str();
+}
+
 // A record of the item at index; a reference also shows where it leads, as the item's path and the offset there
 static std::string recordText(const TreeModel & model, const UModelIndex & index, const ItemRecord & record)
 {
@@ -241,6 +258,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
     PIN_RECORD pin;
     COVERAGE_RECORD coverage;
+    RECOVERY_PATH_RECORD recoveryPath;
     PE32_IMAGE_SECTION_RECORD pe32;
     IMAGE_RELOCATIONS_RECORD relocations;
     if (decode(record, volume)) {
@@ -361,6 +379,8 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
         else if (pin.detail != 0)
             o << " detail=" << (unsigned)pin.detail;
     }
+    else if (decode(record, recoveryPath))
+        o << "recovery-path reason=" << recoveryPathReasonName(recoveryPath.reason);
     else
         o << "kind-" << record.kind << " " << part(record.data);
     return o.str();

@@ -43,7 +43,8 @@ enum : UINT16 {
     LastSectionPadding = 101,
     Coverage = 110,
     Reference = 120,
-    Pin = 130
+    Pin = 130,
+    RecoveryPath = 140
 };
 }
 
@@ -55,6 +56,20 @@ enum : UINT8 { RunsInPlace = 1, RomHole = 2, FfsFixedAttribute = 3, LocatedByAdd
 // The detail of a NotUnderstood pin: what the parser couldn't account for, so the builder can't move the item
 namespace NotUnderstoodCauses {
 enum : UINT8 { AlignmentBytes = 1, DataPadding = 2, UnknownRegion = 3, RecordsDropped = 4 };
+}
+
+// What the firmware or the platform reads on its way to a working system, so a builder keeps it intact; the
+// copy for Top Swap comes with its own record later
+namespace RecoveryPathReasons {
+enum : UINT8 {
+    Descriptor = 1,
+    MeRegion = 2,
+    ResetVectorVolume = 3,
+    Fit = 4,
+    Acm = 5,
+    AmdEmbeddedFirmware = 6,
+    AmdDirectory = 7
+};
 }
 
 // Whether an image can be moved: it holds base relocations, or none, or its linker stripped them and said so,
@@ -255,6 +270,13 @@ typedef struct PIN_RECORD_ {
     UINT8    reserved[2];
     enum { kind = RecordKinds::Pin };
 } PIN_RECORD;
+
+// An item on a recovery path, with a record for each reason that holds
+typedef struct RECOVERY_PATH_RECORD_ {
+    UINT8    reason;
+    UINT8    reserved[3];
+    enum { kind = RecordKinds::RecoveryPath };
+} RECOVERY_PATH_RECORD;
 // clang-format on
 
 static_assert(sizeof(VOLUME_RECORD) == 32, "VOLUME_RECORD must not have padding");
@@ -279,5 +301,6 @@ static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RE
 static_assert(sizeof(COVERAGE_RECORD) == 16, "COVERAGE_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 16, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
+static_assert(sizeof(RECOVERY_PATH_RECORD) == 4, "RECOVERY_PATH_RECORD must not have padding");
 
 #endif // RECORDS_H

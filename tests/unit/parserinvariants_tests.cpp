@@ -138,6 +138,23 @@ TEST_CASE("Two equal pins on an item break R5, two pins of different reasons don
     CHECK(broken(model) == only("R5-facts"));
 }
 
+TEST_CASE("Two equal recovery paths on an item break R5, two of different reasons don't")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    add(model, 0, image().left(8), root);
+    const UModelIndex second = add(model, 8, image().mid(8), root);
+    RECOVERY_PATH_RECORD recoveryPathRecord = { };
+    recoveryPathRecord.reason = RecoveryPathReasons::Fit;
+    CHECK(model.addRecord(second, recoveryPathRecord));
+    recoveryPathRecord.reason = RecoveryPathReasons::Acm;
+    CHECK(model.addRecord(second, recoveryPathRecord));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(second, recoveryPathRecord));
+    CHECK(broken(model) == only("R5-facts"));
+}
+
 TEST_CASE("A pin on an item inside compressed data breaks R6")
 {
     TreeModel model;

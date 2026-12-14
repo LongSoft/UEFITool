@@ -966,7 +966,7 @@ static size_t regionRecords(const TreeModel & model, const UModelIndex & index, 
     return count;
 }
 
-TEST_CASE("An Intel image the brute-force search found in a file gets no placement pins")
+TEST_CASE("An Intel image found by the brute-force search gets no recovery paths")
 {
     const std::string file = ffsFile(0x74, EFI_FV_FILETYPE_RAW, intelImage(false));
     const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
@@ -979,7 +979,131 @@ TEST_CASE("An Intel image the brute-force search found in a file gets no placeme
     REQUIRE(model.subtype(found) == Subtypes::IntelImage);
     REQUIRE(model.rowCount(found) == 3);
     CHECK(regionRecords(model, found, RecordKinds::Pin) == 0);
+    CHECK(regionRecords(model, found, RecordKinds::RecoveryPath) == 0);
     CHECK(pinCount(model, firstItem(model, Types::Volume), PinReasons::LocatedByAddress) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The reset vector of an image found by the brute-force search is no recovery path")
+{
+    // An Intel image in a raw file, its BIOS region a volume with a volume top file, which brute-force mode
+    // parses before the second pass, so the image is mapped through that file
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 3));
+    const std::string found =
+        intelDescriptor(regions) + std::string(0x1000, '\x5A') + topVolume(std::vector<std::string>(), 0, 0x2000);
+    const std::string file = ffsFile(0x75, EFI_FV_FILETYPE_RAW, found);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(mappingsOf(model, model.index(0, 0)).size() == 1);
+    const UModelIndex foundImage = firstItem(model, Types::Image, firstItem(model, Types::File));
+    REQUIRE(foundImage.isValid());
+    const UModelIndex innerVolume = firstItem(model, Types::Volume, foundImage);
+    REQUIRE(innerVolume.isValid());
+    CHECK(model.records(innerVolume, RecordKinds::RecoveryPath).empty());
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+static size_t recoveryPathCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason)
+{
+    size_t count = 0;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::RecoveryPath);
+    for (size_t i = 0; i < found.size(); i++) {
+        RECOVERY_PATH_RECORD recoveryPathRecord = { };
+        if (ByteReader(found[i].data).read(0, recoveryPathRecord) && recoveryPathRecord.reason == reason)
+            count++;
+    }
+    return count;
+}
+
+static UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT8 subtype,
+                                  const UModelIndex & index = UModelIndex())
+{
+    if (index.isValid() && model.type(index) == type && model.subtype(index) == subtype)
+        return index;
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex found = firstOfSubtype(model, type, subtype, model.index(i, 0, index));
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
+TEST_CASE("The boot path of an Intel image is a recovery path")
+{
+    // The ACM file at 48h, both startup ACM entries pointing into its header, then the FIT file at 160h with
+    // the table in its body at 178h
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(topAddress(0x10000, 0x48), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
+    entries.push_back(std::make_pair(topAddress(0x10000, 0x50), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x47, EFI_FV_FILETYPE_RAW, std::string(0x100, 'a')));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, 0x178)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(volume.isValid());
+    CHECK(recoveryPathCount(model, volume, RecoveryPathReasons::ResetVectorVolume) == 1);
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
+    REQUIRE(fit.size() == 3);
+    CHECK(recoveryPathCount(model, fit[0].second, RecoveryPathReasons::Fit) == 1);
+    const UModelIndex acm = model.index(0, 0, volume);
+    CHECK(fit[1].second == acm);
+    CHECK(fit[2].second == acm);
+    CHECK(recoveryPathCount(model, acm, RecoveryPathReasons::Acm) == 1);
+    CHECK(model.records(acm, RecordKinds::RecoveryPath).size() == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The descriptor and ME regions are recovery paths")
+{
+    const UByteArray image = toBytes(intelImage(false));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.rowCount(root) == 3);
+    const UModelIndex descriptor = model.index(0, 0, root);
+    const UModelIndex me = model.index(1, 0, root);
+    const UModelIndex bios = model.index(2, 0, root);
+    REQUIRE(model.subtype(descriptor) == Subtypes::DescriptorRegion);
+    REQUIRE(model.subtype(me) == Subtypes::MeRegion);
+    REQUIRE(model.subtype(bios) == Subtypes::BiosRegion);
+    CHECK(recoveryPathCount(model, descriptor, RecoveryPathReasons::Descriptor) == 1);
+    CHECK(recoveryPathCount(model, me, RecoveryPathReasons::MeRegion) == 1);
+    CHECK(model.records(bios, RecordKinds::RecoveryPath).empty());
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An AMD image's entry table and first-level directories are recovery paths")
+{
+    const std::string bytes = amdImageWithCompressedBios(0x9BFFFE0, false);
+    REQUIRE(!bytes.empty());
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    // The directories are no larger than their tables, so the tables themselves carry the records
+    REQUIRE_FALSE(firstItem(model, Types::DirectoryRegion).isValid());
+    const UModelIndex fet = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FirmwareEntryTable);
+    const UModelIndex psp = firstOfSubtype(model, Types::DirectoryTable, Subtypes::PSPDirectory);
+    const UModelIndex bios = firstOfSubtype(model, Types::DirectoryTable, Subtypes::BIOSDirectory);
+    REQUIRE(fet.isValid());
+    REQUIRE(psp.isValid());
+    REQUIRE(bios.isValid());
+    CHECK(recoveryPathCount(model, fet, RecoveryPathReasons::AmdEmbeddedFirmware) == 1);
+    CHECK(model.records(fet, RecordKinds::RecoveryPath).size() == 1);
+    CHECK(recoveryPathCount(model, psp, RecoveryPathReasons::AmdDirectory) == 1);
+    CHECK(recoveryPathCount(model, bios, RecoveryPathReasons::AmdDirectory) == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

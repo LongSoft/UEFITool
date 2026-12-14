@@ -4733,6 +4733,21 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
 }
 
 
+// Image parsers run inside files and sections only in brute-force mode, so an item below an image below one of
+// them lies in an image that mode found
+static bool inImageInFile(const TreeModel* model, const UModelIndex & index)
+{
+    bool imageSeen = false;
+    for (UModelIndex above = model->parent(index); above.isValid(); above = model->parent(above)) {
+        const UINT8 type = model->type(above);
+        if (type == Types::Image)
+            imageSeen = true;
+        else if (imageSeen && (type == Types::File || type == Types::Section))
+            return true;
+    }
+    return false;
+}
+
 USTATUS FfsParser::performSecondPass(const UModelIndex & index)
 {
     // Sanity check
@@ -4787,6 +4802,10 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     ADDRESS_MAPPING_RECORD mappingRecord = { };
     mappingRecord.addressDiff = addressDiff;
     model->addRecord(index, mappingRecord);
+    // The CPU runs its first instructions from the volume holding the last VTF, unless that lies in an image
+    // brute-force mode found in a file, which is not the platform's layout
+    if (!inImageInFile(model, lastVtf))
+        addRecoveryPath(model->findParentOfType(lastVtf, Types::Volume), RecoveryPathReasons::ResetVectorVolume);
 
     // Parse reset vector data
     parseResetVectorData();
@@ -4858,6 +4877,30 @@ void FfsParser::addPin(const UModelIndex & index, const UINT8 reason, const UINT
     model->addRecord(index, pinRecord);
 }
 
+void FfsParser::addRecoveryPath(const UModelIndex & index, const UINT8 reason)
+{
+    if (!index.isValid())
+        return;
+    const std::vector<ItemRecord> recoveryPaths = model->records(index, RecordKinds::RecoveryPath);
+    for (size_t i = 0; i < recoveryPaths.size(); i++) {
+        RECOVERY_PATH_RECORD recoveryPathRecord = { };
+        if (ByteReader(recoveryPaths[i].data).read(0, recoveryPathRecord) && recoveryPathRecord.reason == reason)
+            return;
+    }
+    RECOVERY_PATH_RECORD recoveryPathRecord = { };
+    recoveryPathRecord.reason = reason;
+    (void)addRecord(index, recoveryPathRecord);
+}
+
+// The AMD directories the PSP reads first: those the embedded firmware structure or a combo directory names
+static bool isFirstLevelDirectoryCookie(const UINT32 cookie)
+{
+    return cookie == AMD_PSP_DIRECTORY_HEADER_SIGNATURE
+        || cookie == AMD_BIOS_HEADER_SIGNATURE
+        || cookie == AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE
+        || cookie == AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE;
+}
+
 // The firmware finds a volume outside files, and a region of an Intel image, at its address, so neither may move;
 // data between them that the parser can't explain stays where it is too. Nothing in a file or section is found
 // that way, and images there or found by brute-force search elsewhere are not the platform's layout
@@ -4877,11 +4920,32 @@ void FfsParser::addPlacementRecords(const UModelIndex & index)
         addPin(index, PinReasons::LocatedByAddress);
     }
     else if (type == Types::Region) {
-        if (parentType == Types::Image && parentSubtype == Subtypes::IntelImage)
+        if (parentType == Types::Image && parentSubtype == Subtypes::IntelImage) {
             addPin(index, PinReasons::LocatedByAddress);
+            // The chipset reads the descriptor at reset, and the ME starts from its region before the CPU does
+            if (subtype == Subtypes::DescriptorRegion)
+                addRecoveryPath(index, RecoveryPathReasons::Descriptor);
+            else if (subtype == Subtypes::MeRegion)
+                addRecoveryPath(index, RecoveryPathReasons::MeRegion);
+        }
         // The descriptor names no purpose for the reserved regions
         if (subtype == Subtypes::Reserved1Region || subtype == Subtypes::Reserved2Region)
             addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::UnknownRegion);
+    }
+    // The PSP finds the embedded firmware structure at fixed offsets and reads the first-level directories it
+    // names; a directory with a region of its own is kept whole through that region
+    else if (type == Types::DirectoryTable && subtype == Subtypes::FirmwareEntryTable) {
+        addRecoveryPath(index, RecoveryPathReasons::AmdEmbeddedFirmware);
+    }
+    else if (type == Types::DirectoryRegion
+             && (subtype == Subtypes::PspL1DirectoryRegion || subtype == Subtypes::BiosL1DirectoryRegion)) {
+        addRecoveryPath(index, RecoveryPathReasons::AmdDirectory);
+    }
+    else if (type == Types::DirectoryTable && parentType != Types::DirectoryRegion) {
+        const UByteArray header = model->header(index);
+        UINT32 cookie = 0;
+        if (ByteReader(header).read(0, cookie) && isFirstLevelDirectoryCookie(cookie))
+            addRecoveryPath(index, RecoveryPathReasons::AmdDirectory);
     }
     else if (type == Types::Padding
              && subtype == Subtypes::DataPadding
