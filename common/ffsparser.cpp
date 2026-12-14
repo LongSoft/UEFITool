@@ -650,6 +650,82 @@ static UString masterAccess(const UINT32 master, const UINT8 descriptorVersion)
     return usprintf("%03Xh %03Xh", (master >> 8) & 0xFFF, master >> 20);
 }
 
+// Where a strap layout, told by the count of its straps, keeps the size of the blocks a top swap exchanges: the
+// offset of the strap from the first one, the lowest bit and the mask of the value, and the highest valid value.
+// The size is 64 KB shifted left by the value
+struct TopSwapStrap {
+    UINT8 count;
+    UINT16 offset;
+    UINT8 shift;
+    UINT8 mask;
+    UINT8 maxValue;
+    UINT16 family; // Two layouts of 90 straps differ in bits 9:8 of the second strap, zero for any other count
+};
+
+// clang-format off
+static const TopSwapStrap topSwapStraps[] = {
+    {  11, 0x008,  0, 3, 2, 0 },     {  14, 0x008,  0, 3, 2, 0 },     {  16, 0x000, 29, 3, 2, 0 },
+    {  18, 0x000, 29, 3, 2, 0 },     {  19, 0x008,  4, 7, 7, 0 },     {  21, 0x000, 29, 7, 4, 0 },
+    {  23, 0x008,  4, 7, 7, 0 },     {  42, 0x040,  4, 7, 7, 0 },     {  66, 0x0F0,  4, 7, 7, 0 },
+    {  69, 0x038,  4, 7, 7, 0 },     {  70, 0x04C,  4, 7, 7, 0 },     {  74, 0x040,  4, 7, 7, 0 },
+    {  80, 0x060,  4, 7, 7, 0 },     {  88, 0x148,  4, 7, 7, 0 },     {  90, 0x148,  4, 7, 7, 0x100 },
+    {  90, 0x038,  4, 7, 7, 0x200 }, { 101, 0x044,  4, 7, 7, 0 },     { 115, 0x068,  4, 7, 7, 0 },
+    { 120, 0x178,  4, 7, 7, 0 },     { 126, 0x13C,  4, 7, 7, 0 },     { 130, 0x0F8,  4, 7, 7, 0 },
+    { 139, 0x214,  4, 7, 7, 0 },     { 154, 0x1D0,  4, 7, 7, 0 },     { 179, 0x150,  4, 7, 7, 0 },
+};
+// Descriptors with 179 chipset straps keep the size for the processor in a strap of its own
+static const TopSwapStrap processorTopSwapStrap = { 179, 0x070, 4, 7, 7, 0 };
+// clang-format on
+
+static UString topSwapLine(const char* lineName, const TopSwapStrap & layout, const char* strapName,
+                           const UINT32 strap)
+{
+    const UINT32 value = (strap >> layout.shift) & layout.mask;
+    const UINT32 kilobytes = 64U << value;
+    UString size;
+    if (value > layout.maxValue)
+        size = usprintf("reserved value %u", value);
+    else
+        size = kilobytes < 1024 ? usprintf("%u KB", kilobytes) : usprintf("%u MB", kilobytes / 1024);
+    return usprintf("\n%s: ", lineName)
+        + size
+        + usprintf(", %s strap %Xh: %08Xh", strapName, layout.offset, strap);
+}
+
+// Reads the strap of a layout from the straps at strapsOffset, which all lie in the 4 KB of the descriptor
+static bool readTopSwapStrap(const ByteReader & reader, const UINT32 strapsOffset, const TopSwapStrap & layout,
+                             UINT32 & strap)
+{
+    const UINT32 offset = strapsOffset + layout.offset;
+    return offset + sizeof(strap) <= FLASH_DESCRIPTOR_SIZE && reader.read(offset, strap);
+}
+
+// The top swap block size lines of a descriptor, empty when the layout of its straps isn't known
+static UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP & descriptorMap)
+{
+    UString info;
+    UINT32 strap = 0;
+    const UINT32 processorStraps = (UINT32)descriptorMap.ProcStrapsBase * 0x10;
+    if (descriptorMap.NumberOfPchStraps == processorTopSwapStrap.count
+        && processorTopSwapStrap.offset < descriptorMap.NumberOfProcStraps * sizeof(UINT32)
+        && readTopSwapStrap(reader, processorStraps, processorTopSwapStrap, strap))
+        info += topSwapLine("Top swap block size", processorTopSwapStrap, "processor", strap);
+
+    const UINT32 pchStraps = (UINT32)descriptorMap.PchStrapsBase * 0x10;
+    UINT32 secondStrap = 0;
+    (void)reader.read(pchStraps + sizeof(UINT32), secondStrap);
+    for (size_t i = 0; i < sizeof(topSwapStraps) / sizeof(topSwapStraps[0]); i++) {
+        const TopSwapStrap & layout = topSwapStraps[i];
+        if (layout.count == descriptorMap.NumberOfPchStraps
+            && (layout.family == 0 || layout.family == (secondStrap & 0x300))
+            && readTopSwapStrap(reader, pchStraps, layout, strap))
+            info += topSwapLine(layout.count == processorTopSwapStrap.count ? "Chipset top swap block size"
+                                                                            : "Top swap block size",
+                                layout, "PCH", strap);
+    }
+    return info;
+}
+
 USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 localOffset,
                                    const UModelIndex & parent, UModelIndex & index)
 {
@@ -989,6 +1065,12 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                 + itemSubtypeToUString(Types::Region, regions[i].type)
                 + usprintf(" region offset: %Xh", regions[i].offset + localOffset);
     }
+
+    // ICH8 to ICH10 have no strap for it
+    if (descriptorMapOffset != sizeof(FLASH_DESCRIPTOR_HEADER))
+        info += UString("\nTop swap block size: 64 KB, fixed by the chipset");
+    else
+        info += topSwapInfo(reader, descriptorMap);
 
     // The 16 KB descriptor region keeps a backup copy of the descriptor after it, for the platform to recover
     // from. A copy that differs is worth a warning: an edit made to one of them only

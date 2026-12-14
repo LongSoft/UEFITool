@@ -3087,6 +3087,97 @@ TEST_CASE("An erased FLMAP2 holds no processor straps")
     CHECK(info.find("\nPROC straps: none") != std::string::npos);
 }
 
+// An Intel image with the given count of chipset straps at 100h and one of them set
+static std::string intelImageWithStrap(const UINT8 count, const UINT32 offset, const UINT32 value)
+{
+    std::string bytes = intelImage(false);
+    bytes[0x1A] = 0x10;
+    bytes[0x1B] = (char)count;
+    bytes.replace(0x100, 4 * (size_t)count, std::string(4 * (size_t)count, '\0'));
+    put(bytes, 0x100 + offset, value, 4);
+    return bytes;
+}
+
+TEST_CASE("The top swap block size comes from the strap that the count of the straps tells")
+{
+    const struct {
+        UINT8 count;
+        UINT32 offset;
+        UINT32 value;
+        const char* info;
+    } cases[] = {
+        { 11, 0x8, 0x2, "256 KB, PCH strap 8h: 00000002h" },
+        { 11, 0x8, 0x3, "reserved value 3, PCH strap 8h: 00000003h" },
+        { 18, 0x0, 0x40000000, "256 KB, PCH strap 0h: 40000000h" },
+        { 21, 0x0, 0x80000000, "1 MB, PCH strap 0h: 80000000h" },
+        { 21, 0x0, 0xA0000000, "reserved value 5, PCH strap 0h: A0000000h" },
+        { 66, 0xF0, 0x20, "256 KB, PCH strap F0h: 00000020h" },
+        { 70, 0x4C, 0x70, "8 MB, PCH strap 4Ch: 00000070h" },
+        { 130, 0xF8, 0xF, "64 KB, PCH strap F8h: 0000000Fh" },
+        { 154, 0x1D0, 0x30, "512 KB, PCH strap 1D0h: 00000030h" },
+        { 5, 0x10, 0x30, NULL },
+        { 90, 0x38, 0x20, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string info =
+            regionInfo(intelImageWithStrap(cases[i].count, cases[i].offset, cases[i].value), parser, model);
+        if (cases[i].info)
+            CHECK(info.find(std::string("\nTop swap block size: ") + cases[i].info) != std::string::npos);
+        else
+            CHECK(info.find("op swap block size") == std::string::npos);
+    }
+}
+
+TEST_CASE("Two layouts of 90 straps keep the top swap block size in different ones")
+{
+    for (int layout = 1; layout <= 2; layout++) {
+        CAPTURE(layout);
+        std::string bytes = intelImageWithStrap(90, layout == 1 ? 0x148 : 0x38, 0x20);
+        put(bytes, 0x104, layout << 8, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string info = regionInfo(bytes, parser, model);
+        CHECK(info.find(layout == 1 ? "256 KB, PCH strap 148h" : "256 KB, PCH strap 38h") != std::string::npos);
+    }
+}
+
+TEST_CASE("Descriptors with 179 straps have a top swap block size for the processor and one for the chipset")
+{
+    std::string bytes = intelImageWithStrap(179, 0x150, 0x10);
+    // 58 processor straps at 400h
+    put(bytes, 0x1C, 0x3A40, 4);
+    put(bytes, 0x400 + 0x70, 0x60, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = regionInfo(bytes, parser, model);
+    CHECK(info.find("\nTop swap block size: 4 MB, processor strap 70h: 00000060h") != std::string::npos);
+    CHECK(info.find("\nChipset top swap block size: 128 KB, PCH strap 150h: 00000010h") != std::string::npos);
+
+    // A processor with fewer straps has no known size, and the chipset's doesn't stand for it
+    put(bytes, 0x1C, 0x0540, 4);
+    TreeModel shortModel;
+    FfsParser shortParser(&shortModel);
+    const std::string shortInfo = regionInfo(bytes, shortParser, shortModel);
+    CHECK(shortInfo.find("\nTop swap block size") == std::string::npos);
+    CHECK(shortInfo.find("\nChipset top swap block size: 128 KB") != std::string::npos);
+}
+
+TEST_CASE("ICH8 to ICH10 swap blocks of 64 KB")
+{
+    // Their descriptor starts with the signature, and its map follows
+    std::string bytes = intelImage(false);
+    const std::string map = bytes.substr(0x10, 0x14);
+    bytes.replace(0, 0x14, map);
+    bytes.replace(0x14, 0x10, std::string(0x10, '\xFF'));
+    TreeModel model;
+    FfsParser parser(&model);
+    CHECK(regionInfo(bytes, parser, model).find("\nTop swap block size: 64 KB, fixed by the chipset")
+          != std::string::npos);
+}
+
 TEST_CASE("An erased flash master shows as erased, one with every access bit set doesn't")
 {
     std::string bytes = intelImage(false);
