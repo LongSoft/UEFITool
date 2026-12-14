@@ -239,6 +239,8 @@ private:
     UINT64 pspMaxOffset;
     UINT32 pspRomSize;
     UINT32 pspSlotBase;
+    // Size of the part of the ROM in front of the data parsed, if that is a copy of only its end
+    UINT32 pspMissingStart;
     UINT32 pspOutOfRange;
     bool pspInsertAnywhere;
     UINT32 pspDirectoryDepth;
@@ -498,6 +500,8 @@ private:
     void pspAddListedFiles(const UByteArray & amdImage, const UModelIndex & index);
     void pspAddEFSTable(const UByteArray & amdImage, const AMD_EFS_ITEM & efs, const UModelIndex & index);
     void pspParseUnnamedDirectories(const UByteArray & amdImage, const UModelIndex & index);
+    USTATUS parseAmdFlashEnd(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
+                             UModelIndex & index);
     USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
                           UModelIndex & index, const bool wholeBody = false);
     bool amdRomAt(const UByteArray & image, const UINT32 efsOffset);
@@ -612,7 +616,8 @@ private:
     void restoreAncestorStates(const std::vector<AncestorState> & states);
     bool bruteForceRemoved(const UModelIndex & index) const;
     USTATUS bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex);
-    USTATUS parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,
+    enum NestedImageKind { NestedIntelImage, NestedAmdImage, NestedAmdFlashEnd };
+    USTATUS parseNestedImage(const NestedImageKind kind, const UByteArray & image, const UINT32 localOffset,
                              const UModelIndex & parent, UModelIndex & imageIndex);
 
     // Second pass
@@ -679,6 +684,8 @@ private:
     {
         return model->type(index) == Types::Image ? index : model->findParentOfType(index, Types::Image);
     }
+    UString pspPlaceInfo(const UModelIndex & index, const UINT32 offset) const;
+    UString pspLocationInfo(const UModelIndex & index, const UINT32 offset) const;
     UINT32 offsetToBase(const UModelIndex & index, const UINT32 offset) const
     {
         return model->base(imageIndex(index)) + offset;

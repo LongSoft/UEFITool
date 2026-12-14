@@ -1088,7 +1088,14 @@ bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
         || model->type(block) != Types::VendorData
         || model->subtype(block) != Subtypes::HpVendorData)
         return false;
-    if (canUnpackVendorData(index))
+    if (!canUnpackVendorData(index))
+        return true;
+    // One of the files holds the end of the flash, on AMD platforms with the directories of the PSP in it
+    UModelIndex imageIndex;
+    if (model->header(model->parent(index)).left(sizeof(EFI_GUID)) != HP_BOOT_BLOCK_BIOS_FILE_GUID
+        || parseNestedImage(NestedAmdFlashEnd, model->wholeBody(index), model->headerSize(index), index,
+                            imageIndex)
+            != U_SUCCESS)
         parseUnpackedVendorData(index);
     return true;
 }

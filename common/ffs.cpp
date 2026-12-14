@@ -245,6 +245,10 @@ extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2 // E8
 extern const UByteArray HP_ROM_LAYOUT_FILE_GUID // A2C45DA7-D068-48F7-8916-8D0573E7D850
     ("\xA7\x5D\xC4\xA2\x68\xD0\xF7\x48\x89\x16\x8D\x05\x73\xE7\xD8\x50", 16);
 
+// File with the end of the flash in HP's backup of the boot block
+extern const UByteArray HP_BOOT_BLOCK_BIOS_FILE_GUID // 6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB
+    ("\xBF\x25\x26\x6C\xEF\xFC\x5E\x4F\xA3\xA0\x7A\xB2\x00\x86\xC4\xFB", 16);
+
 // Dell's volume of hash tables
 extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID // 41218296-CE80-41FC-BDF3-001CBD0395C7
     ("\x96\x82\x21\x41\x80\xCE\xFC\x41\xBD\xF3\x00\x1C\xBD\x03\x95\xC7", 16);

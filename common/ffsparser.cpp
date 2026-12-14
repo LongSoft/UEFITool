@@ -63,6 +63,7 @@ FfsParser::FfsParser(TreeModel* treeModel)
       pspMaxOffset(0),
       pspRomSize(0x1000000),
       pspSlotBase(0),
+      pspMissingStart(0),
       pspOutOfRange(0),
       pspInsertAnywhere(false),
       pspDirectoryDepth(0),
@@ -10607,7 +10608,7 @@ void FfsParser::outputInfo(void)
 USTATUS FfsParser::findByRange(const UINT32 base, const UINT32 size, const UModelIndex & index,
                                UModelIndex & found)
 {
-    if (model->compressed(index))
+    if (model->holdsUnpackedData(index))
         return U_ITEM_NOT_FOUND;
 
     // Sort by inserting
@@ -10653,11 +10654,13 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
     UString parentInfo = UString("Parent: ");
     if (model->type(parent) == Types::DirectoryTableEntry) {
         parentInfo += model->name(model->parent(parent))
-            + usprintf(" (entry %d)", static_cast<TreeItem*>(parent.internalPointer())->row() + 1)
-            + usprintf(", base: %Xh\n", model->base(model->parent(parent)));
+            + usprintf(" (entry %d), ", static_cast<TreeItem*>(parent.internalPointer())->row() + 1)
+            + pspPlaceInfo(parent, model->base(model->parent(parent)) - model->base(containerIndex));
     }
     else
-        parentInfo += model->name(parent) + usprintf(", base: %Xh\n", model->base(parent));
+        parentInfo += model->name(parent)
+            + UString(", ")
+            + pspPlaceInfo(parent, model->base(parent) - model->base(containerIndex));
     if (result == U_SUCCESS && foundIndex.isValid()) {
         if (model->type(foundIndex) == type
             && model->subtype(foundIndex) == subtype
@@ -10955,6 +10958,21 @@ UString FfsParser::biosFileName(const UINT8 type)
     return fileName;
 }
 
+// Where an offset in the AMD image around an item is. Data unpacked from another item has no base
+UString FfsParser::pspPlaceInfo(const UModelIndex & index, const UINT32 offset) const
+{
+    return model->compressed(imageIndex(index)) ? usprintf("offset: %Xh\n", offset)
+                                                : usprintf("base: %Xh\n", offsetToBase(index, offset));
+}
+
+// The same for a location in a directory. A copy of the end of a ROM lacks files its directories name
+UString FfsParser::pspLocationInfo(const UModelIndex & index, const UINT32 offset) const
+{
+    if (offset < UINT32_MAX)
+        return pspPlaceInfo(index, offset);
+    return pspMissingStart ? "not in this part of the flash\n" : "invalid\n";
+}
+
 UINT32 FfsParser::pspDirectoryOffset(const UByteArray & amdImage, const UINT32 address)
 {
     AMD_ADDRESS_ADDRESSMODE location;
@@ -10989,7 +11007,8 @@ UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOff
         case AMD_ADDR_PHYSICAL:
             // How a flash over 32 MB maps addresses past 4 GB or in its other 16 MB windows isn't known
             addr = amdImage.size() <= 0x2000000
-                ? amdPhysicalOffset(location.raw & 0x3FFFFFFFFFFFFFFFULL, pspRomSize, dirOffset & ~0xFFFFFFU)
+                ? amdPhysicalOffset(location.raw & 0x3FFFFFFFFFFFFFFFULL, pspRomSize,
+                                    (dirOffset + pspMissingStart) & ~0xFFFFFFU)
                 : amdPhysicalOffset(address, pspRomSize);
             break;
         case AMD_ADDR_REL_BIOS:  addr = address; break;
@@ -10997,6 +11016,12 @@ UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOff
         default:                 // relative to the slot
             addr = (UINT64)slotBase + address;
             break;
+    }
+    // Both count from the start of the ROM, which isn't there in a copy of its end
+    if (mode == AMD_ADDR_PHYSICAL || mode == AMD_ADDR_REL_BIOS) {
+        if (addr < pspMissingStart)
+            return UINT32_MAX;
+        addr -= pspMissingStart;
     }
 
     if (size != UINT32_MAX && pspMaxOffset < addr + size)
@@ -11089,8 +11114,7 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT3
     USTATUS result;
     if (!probe) {
         const UString dirName = "ISH directory table";
-        const UString baseInfo =
-            dirOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, dirOffset)) : "invalid\n";
+        const UString baseInfo = pspLocationInfo(parent, dirOffset);
         UString details = usprintf("Checksum: %08Xh, ", tbl.Checksum)
             + (checksum == tbl.Checksum ? "valid\n" : usprintf("invalid, should be %08Xh\n", checksum))
             + usprintf("PSP L2 location: %Xh, ", tbl.L2Address)
@@ -11122,10 +11146,9 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT3
                          index);
         }
     }
-    else {
-        if (!probe)
-            msgError(usprintf("%s: PSP directory table location (%Xh) is invalid", __FUNCTION__, tbl.L2Address),
-                     parent);
+    else if (!probe && !pspMissingStart) {
+        msgError(usprintf("%s: PSP directory table location (%Xh) is invalid", __FUNCTION__, tbl.L2Address),
+                 parent);
     }
 
     return U_SUCCESS;
@@ -11149,8 +11172,7 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray & amdImage, const UINT3
         UModelIndex childIndex;
         const UINT32 dirOffset = pspDirectoryOffset(amdImage, e.L2Address);
         if (!probe) {
-            const UString baseInfo =
-                dirOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, dirOffset)) : "invalid\n";
+            const UString baseInfo = pspLocationInfo(parent, dirOffset);
             const UString entryInfo = usprintf("ID select: %08Xh (by %sId)\nID: %08Xh\nL2 location: %Xh, ",
                                                e.IdSel, e.IdSel ? "Family" : "Psp", e.Id, e.L2Address)
                 + baseInfo;
@@ -11177,13 +11199,12 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray & amdImage, const UINT3
                 }
             }
         }
-        else {
-            if (!probe)
-                msgError(
-                    usprintf(
-                        "%s: directory table location (%Xh) pointed to by Combo directory table (entry %u) is invalid",
-                        __FUNCTION__, offset, i + 1),
-                    entryIndex);
+        else if (!probe && !pspMissingStart) {
+            msgError(
+                usprintf(
+                    "%s: directory table location (%Xh) pointed to by Combo directory table (entry %u) is invalid",
+                    __FUNCTION__, offset, i + 1),
+                entryIndex);
         }
         if (result != U_SUCCESS)
             if (!probe)
@@ -11251,8 +11272,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
         // Add BIOS table entry image tree item
         UModelIndex childIndex;
         if (!probe) {
-            const UString baseInfo =
-                fileOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, fileOffset)) : "invalid\n";
+            const UString baseInfo = pspLocationInfo(parent, fileOffset);
             UString entryInfo =
                 usprintf("Type: %02Xh\nRegion type: %02Xh\nFlags: %04Xh\n"
                          "  Subprogram: %01Xh\n  Instance: %01Xh\n  ROM ID: %01Xh\n  Reset image: %s\n"
@@ -11280,7 +11300,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
             // A value entry holds a value in its location field, there is no file
         }
         else if (fileOffset == UINT32_MAX) {
-            if (!probe)
+            if (!probe && !pspMissingStart)
                 msgError(usprintf("%s: invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", __FUNCTION__,
                                   e.Address, (UINT8)e.AddrMode)
                              + fileName,
@@ -11366,8 +11386,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
         // Add PSP table entry image tree item
         UModelIndex childIndex;
         if (!probe) {
-            const UString baseInfo =
-                fileOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, fileOffset)) : "invalid\n";
+            const UString baseInfo = pspLocationInfo(parent, fileOffset);
             UString entryInfo = usprintf("Type: %02Xh\nSubprogram: %02Xh\nFlags: %04Xh\n"
                                          "  Instance: %01Xh\n  ROM ID: %01Xh\n  Writable: %s\n"
                                          "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
@@ -11391,7 +11410,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
             // The soft fuse chain and other value entries hold a value in their location field, there is no file
         }
         else if (fileOffset == UINT32_MAX) {
-            if (!probe)
+            if (!probe && !pspMissingStart)
                 msgError(usprintf("%s: invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", __FUNCTION__,
                                   e.Address, (UINT8)e.AddrMode)
                              + fileName,
@@ -12412,7 +12431,8 @@ void FfsParser::pspParseUnnamedDirectories(const UByteArray & amdImage, const UM
             && (model->type(found) == Types::DirectoryTable || model->type(found) == Types::DirectoryRegion))
             continue;
         UModelIndex directoryIndex;
-        if (pspParseDirectory(amdImage, directory, Subtypes::AnyDirectory, index, directoryIndex) == U_SUCCESS)
+        if (pspParseDirectory(amdImage, directory, Subtypes::AnyDirectory, index, directoryIndex) == U_SUCCESS
+            && !pspMissingStart)
             msgInfo(usprintf("%s: ", __FUNCTION__)
                         + model->name(directoryIndex)
                         + usprintf(" at offset %Xh, which no other table names", directory),
@@ -12652,11 +12672,8 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
 
         typename std::decay<decltype(indexesAddressDiffs)>::type::value_type p;
         p.first = bankIndex;
-        // The flash of the bank ends at 4 GB. One over 16 MB has 32 MB or more, so in a shorter bank the bytes
-        // past 16 MB lie behind the flash, such as a footer of the file
-        const UINT32 bankSize = model->fullSize(p.first);
-        const UINT32 flashSize = bankSize > pageSize && bankSize < 2 * pageSize ? pageSize : bankSize;
-        p.second = 0x100000000ULL - model->base(p.first) - flashSize;
+        // The flash of the bank ends at 4 GB
+        p.second = 0x100000000ULL - model->base(p.first) - amdFlashSize(model->fullSize(p.first));
         addressDiff = p.second;
         indexesAddressDiffs.push_back(p);
     }
@@ -12669,6 +12686,39 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     pspFilesList.clear();
     hpBankRegions.clear();
 
+    return U_SUCCESS;
+}
+
+// Parses a copy of the end of an AMD ROM. Its directories are found by their checksums, because the embedded
+// firmware structure that leads to them is in the part that isn't there
+USTATUS FfsParser::parseAmdFlashEnd(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
+                                    UModelIndex & index)
+{
+    const ByteReader reader(image);
+    UINT32 cookie = 0;
+    UINT64 directory = 0;
+    while (reader.read(directory, cookie)
+           && !(isAmdDirectoryCookie(cookie) && pspDirectoryChecksumValid(image, (UINT32)directory)))
+        directory += AMD_DIRECTORY_ALIGNMENT;
+    // The AMD image the copy is in has the size of the flash
+    const UModelIndex flash = imageIndex(parent);
+    if (flash.isValid() && model->subtype(flash) == Subtypes::AmdImage)
+        pspRomSize = amdRomSize(amdFlashSize(model->fullSize(flash)));
+    if (!reader.fits(directory, sizeof(cookie)) || (UINT64)image.size() >= pspRomSize)
+        return U_ITEM_NOT_FOUND;
+
+    pspMissingStart = pspRomSize - (UINT32)image.size();
+    pspSlotBase = 0;
+    index = model->addItem(localOffset, Types::Image, Subtypes::AmdImage, "AMD image", UString(),
+                           usprintf("Flash offset: %Xh", pspMissingStart), UByteArray(), image, UByteArray(),
+                           Fixed, parent);
+    findAmdVolumes(image, index);
+    pspDeferredFiles.clear();
+    pspFilesList.clear();
+    pspParseUnnamedDirectories(image, index);
+    pspAddListedFiles(image, index);
+    parseAmdRawAreas(index);
+    pspAddDeferredFiles(image, index);
     return U_SUCCESS;
 }
 

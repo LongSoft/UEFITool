@@ -1323,6 +1323,9 @@ extern const UByteArray AMI_ROM_HOLE_FILE_GUID_15; // 05CA020B-0FC1-11DC-9011-00
 //
 extern const UByteArray HP_ROM_LAYOUT_FILE_GUID; // A2C45DA7-D068-48F7-8916-8D0573E7D850
 
+// File with the end of the flash in HP's backup of the boot block
+extern const UByteArray HP_BOOT_BLOCK_BIOS_FILE_GUID; // 6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB
+
 // Dell's volume of hash tables
 extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID; // 41218296-CE80-41FC-BDF3-001CBD0395C7
 

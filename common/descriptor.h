@@ -280,6 +280,13 @@ inline UINT32 amdRomSize(const UINT32 size)
     return romSize;
 }
 
+// The size of the AMD flash in an image. A flash over 16 MB has 32 MB or more, so in a shorter image the bytes
+// past 16 MB lie behind the flash, such as a footer of the file
+inline UINT32 amdFlashSize(const UINT32 imageSize)
+{
+    return imageSize > 0x1000000 && imageSize < 0x2000000 ? 0x1000000 : imageSize;
+}
+
 // The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB above
 // FF000000h in a bigger ROM, mapped in 16 MB windows. The window is the one at windowOffset. An address past 4 GB
 // that is in a bigger ROM starting at FF000000h is in its upper half, others have data above their low 32 bits

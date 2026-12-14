@@ -379,6 +379,11 @@ bool TreeModel::compressed(const UModelIndex & index) const
     return item->compressed();
 }
 
+bool TreeModel::holdsUnpackedData(const UModelIndex & index) const
+{
+    return compressed(index) && !hasEmptyUncompressedData(index);
+}
+
 bool TreeModel::inImage(const UModelIndex & index) const
 {
     if (!index.isValid())
@@ -770,17 +775,13 @@ UModelIndex TreeModel::findByBase(const UINT32 base, const UModelIndex & parent,
     UINT32 position = base;
 
 goDeeper:
-    int n = rowCount(parentIndex);
+    const int n = holdsUnpackedData(parentIndex) ? 0 : rowCount(parentIndex);
     for (int i = 0; i < n; i++) {
         UModelIndex currentIndex = parentIndex.model()->index(i, 0, parentIndex);
 
         UINT32 currentBase = parentBase + offset(currentIndex);
         UINT32 fullSize = this->fullSize(currentIndex);
-        if ((compressed(currentIndex) == false
-             || (compressed(currentIndex) == true
-                 && compressed(currentIndex.parent())
-                     == false)) // Base is meaningful only for true uncompressed items
-            && currentBase <= position
+        if (currentBase <= position
             && position < currentBase + fullSize) { // It must be in range [currentBase, currentBase + fullSize)
             // Found a better candidate
             parentIndex = currentIndex;

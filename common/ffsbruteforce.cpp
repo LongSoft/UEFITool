@@ -830,7 +830,8 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     const int firstRow = model->rowCount(leaf);
     if (find.detector == BfIntelImage || find.detector == BfAmdImage) {
         UModelIndex imageIndex;
-        (void)parseNestedImage(find.detector == BfAmdImage, model->wholeBody(leaf).mid(find.offset, find.size),
+        (void)parseNestedImage(find.detector == BfAmdImage ? NestedAmdImage : NestedIntelImage,
+                               model->wholeBody(leaf).mid(find.offset, find.size),
                                model->headerSize(leaf) + find.offset, leaf, imageIndex);
         if (imageIndex.isValid())
             bruteForceImages.insert(imageIndex.internalPointer());
@@ -954,7 +955,8 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         if (scratchResult != U_SUCCESS || scratchParser.intelImageIsCut)
             continue;
 
-        const USTATUS result = parseNestedImage(vendor == 1, body, model->headerSize(index), index, imageIndex);
+        const USTATUS result = parseNestedImage(vendor == 1 ? NestedAmdImage : NestedIntelImage, body,
+                                                model->headerSize(index), index, imageIndex);
         if (!imageIndex.isValid())
             return result;
         for (int row = 0; row < normalRows; row++)
@@ -973,19 +975,23 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
 
 // The image parsers set the image base and the AMD parser's state for the image they parse, which the parse
 // around an image found inside another one goes on with afterwards, as does the model's insertion point
-USTATUS FfsParser::parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,
+USTATUS FfsParser::parseNestedImage(const NestedImageKind kind, const UByteArray & image, const UINT32 localOffset,
                                     const UModelIndex & parent, UModelIndex & imageIndex)
 {
     const UModelIndex insertionPoint = model->getInsertionPoint();
     const auto saved =
         std::make_tuple(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset,
-                        pspRomSize, pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth,
-                        pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles);
-    const USTATUS result = amd ? parseAMDImage(image, localOffset, parent, imageIndex, true)
-                               : parseIntelImage(image, localOffset, parent, imageIndex);
+                        pspRomSize, pspSlotBase, pspMissingStart, pspOutOfRange, pspInsertAnywhere,
+                        pspDirectoryDepth, pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles);
+    USTATUS result;
+    switch (kind) {
+        case NestedIntelImage: result = parseIntelImage(image, localOffset, parent, imageIndex); break;
+        case NestedAmdImage:   result = parseAMDImage(image, localOffset, parent, imageIndex, true); break;
+        default:               result = parseAmdFlashEnd(image, localOffset, parent, imageIndex); break;
+    }
     std::tie(imageBase, protectedRegionsBase, addressDiff, indexesAddressDiffs, pspMaxOffset, pspRomSize,
-             pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories, pspFilesList,
-             amdVolumeRanges, pspDeferredFiles) = saved;
+             pspSlotBase, pspMissingStart, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth,
+             pspProbedDirectories, pspFilesList, amdVolumeRanges, pspDeferredFiles) = saved;
     model->setInsertionPoint(insertionPoint);
     return result;
 }

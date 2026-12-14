@@ -203,6 +203,9 @@ public:
     void setFixed(const UModelIndex & index, const bool fixed);
 
     bool compressed(const UModelIndex & index) const;
+    // The items below the item lie in the data unpacked from it, so their offsets aren't offsets in the data
+    // around the item
+    bool holdsUnpackedData(const UModelIndex & index) const;
     // The item's bytes are bytes of the image: it isn't compressed, or compressed data begins at it
     bool inImage(const UModelIndex & index) const;
     // The item has its address when the x86 side starts: it is in the image, or in data the PSP decompresses
