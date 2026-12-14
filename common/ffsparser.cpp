@@ -4807,10 +4807,8 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     ADDRESS_MAPPING_RECORD mappingRecord = { };
     mappingRecord.addressDiff = addressDiff;
     model->addRecord(index, mappingRecord);
-    // The CPU runs its first instructions from the volume holding the last VTF, unless that lies in an image
-    // brute-force mode found in a file, which is not the platform's layout
-    if (!inImageInFile(model, lastVtf))
-        addRecoveryPath(model->findParentOfType(lastVtf, Types::Volume), RecoveryPathReasons::ResetVectorVolume);
+    // The CPU runs its first instructions from the volume holding the last VTF
+    addRecoveryPath(model->findParentOfType(lastVtf, Types::Volume), RecoveryPathReasons::ResetVectorVolume);
 
     // Parse reset vector data
     parseResetVectorData();
@@ -4884,7 +4882,8 @@ void FfsParser::addPin(const UModelIndex & index, const UINT8 reason, const UINT
 
 void FfsParser::addRecoveryPath(const UModelIndex & index, const UINT8 reason)
 {
-    if (!index.isValid())
+    // An image brute-force mode found in a file is not the platform's layout, so nothing in it is on the path
+    if (!index.isValid() || inImageInFile(model, index))
         return;
     const std::vector<ItemRecord> recoveryPaths = model->records(index, RecordKinds::RecoveryPath);
     for (size_t i = 0; i < recoveryPaths.size(); i++) {

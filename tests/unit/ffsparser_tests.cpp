@@ -1013,16 +1013,23 @@ TEST_CASE("An Intel image found by the brute-force search gets no recovery paths
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("The reset vector of an image found by the brute-force search is no recovery path")
+TEST_CASE("The boot path of an image found by the brute-force search in a file is no recovery path")
 {
     // An Intel image in a raw file, its BIOS region a volume with a volume top file, which brute-force mode
-    // parses before the second pass, so the image is mapped through that file
+    // parses before the second pass, so the image is mapped through that file. The volume holds an ACM file at
+    // 48h, and the FIT file at 160h with its table at 178h
     std::vector<std::vector<UINT16>> regions;
     regions.push_back(region(0, 0, 0));
     regions.push_back(region(2, 1, 1));
     regions.push_back(region(1, 2, 3));
-    const std::string found =
-        intelDescriptor(regions) + std::string(0x1000, '\x5A') + topVolume(std::vector<std::string>(), 0, 0x2000);
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(topAddress(0x2000, 0x48), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x47, EFI_FV_FILETYPE_RAW, std::string(0x100, 'a')));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const std::string found = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + topVolume(files, topAddress(0x2000, 0x178), 0x2000);
     const std::string file = ffsFile(0x75, EFI_FV_FILETYPE_RAW, found);
     const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
     TreeModel model;
@@ -1035,6 +1042,11 @@ TEST_CASE("The reset vector of an image found by the brute-force search is no re
     const UModelIndex innerVolume = firstItem(model, Types::Volume, foundImage);
     REQUIRE(innerVolume.isValid());
     CHECK(model.records(innerVolume, RecordKinds::RecoveryPath).empty());
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
+    REQUIRE(fit.size() == 2);
+    CHECK(model.records(fit[0].second, RecordKinds::RecoveryPath).empty());
+    REQUIRE(fit[1].second == model.index(0, 0, innerVolume));
+    CHECK(model.records(fit[1].second, RecordKinds::RecoveryPath).empty());
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
