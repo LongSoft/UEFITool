@@ -57,7 +57,8 @@ The entries follow each other without gaps. The first bytes that don't start wit
   links to it.
 - The size of the extended header is in the last two bytes of the entry. One that can't be right means there is none.
 - The checksum makes the sum of the size, the attributes, the data and the extended header zero.
-- The GUIDs stand at the end of the store, the first one last. Only the entries tell how many there are.
+- The GUIDs stand at the end of the store, the first one last. Nothing tells how many there are: the entries tell the
+  last one in use, and the GUIDs of deleted entries stay between it and the free space.
 
 ## Messages
 

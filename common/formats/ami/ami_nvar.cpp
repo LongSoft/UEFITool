@@ -347,6 +347,24 @@ static void addEntry(NvarStore & store, const NvarEntry & entry)
         (void)parseAmiNvar(store.context, index);
 }
 
+// How many GUIDs that no entry names any more stand between the free space and the ones in use. Blank bytes fewer
+// than the header of an entry has can be a damaged entry, and a GUID doesn't start with four of them
+static UINT32 unusedGuidCount(const UByteArray & rest, const UINT32 usedCount)
+{
+    const UINT32 size = (UINT32)rest.size();
+    UINT32 blankSize = 0;
+    while (blankSize < size && (UINT8)rest.at(blankSize) == NVRAM_ERASED_BYTE)
+        blankSize++;
+    const UINT32 guidSize = (UINT32)sizeof(EFI_GUID);
+    const UINT32 count = (size - blankSize + guidSize - 1) / guidSize;
+    if (usedCount + count > NVRAM_NVAR_MAX_GUIDS || count * guidSize + sizeof(NVAR_ENTRY_HEADER) > size)
+        return 0;
+    const UINT32 start = size - count * guidSize;
+    if (blankSize - start >= sizeof(UINT32))
+        return 0;
+    return count;
+}
+
 // Adds what is behind the last entry: free space or a padding, and the GUIDs at the very end. GUIDs that don't fit
 // behind a damaged entry are no damage of their own
 static void addStoreEnd(const NvarStore & store, const UINT32 offset, const bool isDamaged)
@@ -354,9 +372,13 @@ static void addStoreEnd(const NvarStore & store, const UINT32 offset, const bool
     const UINT32 restSize = (UINT32)store.bytes.size() - offset;
     if (restSize == 0)
         return;
-    UINT32 guidsSize = store.guidCount * (UINT32)sizeof(EFI_GUID);
-    if (guidsSize > restSize) {
-        guidsSize = 0;
+    const UINT32 guidSize = (UINT32)sizeof(EFI_GUID);
+    UINT32 guidCount = store.guidCount;
+    if (guidCount * guidSize <= restSize) {
+        guidCount += unusedGuidCount(store.bytes.mid(offset, restSize - guidCount * guidSize), guidCount);
+    }
+    else {
+        guidCount = 0;
         if (!isDamaged)
             store.context.msgError(NvarMessages::GuidStoreTooBig,
                                    usprintf("GUID store with %u GUIDs doesn't fit into the rest of the NVAR "
@@ -365,12 +387,13 @@ static void addStoreEnd(const NvarStore & store, const UINT32 offset, const bool
                                    store.index);
     }
     TreeModel* model = store.context.model;
+    const UINT32 guidsSize = guidCount * guidSize;
     const UINT32 size = restSize - guidsSize;
     addStoreRest(model, store.localOffset + offset, store.bytes.mid(offset, size), store.index);
     if (guidsSize == 0)
         return;
     ItemInfo info;
-    info.number("GUIDs in store", store.guidCount);
+    info.number("GUIDs in store", guidCount);
     model->addItem(store.localOffset + offset + size, Types::NvarGuidStore, 0, UString("GUID store"), UString(),
                    info.lines(), UByteArray(), store.bytes.mid(offset + size, guidsSize), UByteArray(), Fixed,
                    store.index);

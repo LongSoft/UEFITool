@@ -356,6 +356,7 @@ TEST_CASE("GUIDs that don't fit behind the entries are no GUID store")
     } cases[] = {
         { guidOf('\x22') + guidOf('\x11'), 1, 0 },
         { guidOf('\x22') + guidOf('\x11').substr(1), 0, 1 },
+        { std::string(12, '\xFF') + guidOf('\x11'), 0, 1 },
         { "", 0, 0 }, // Nothing is left for one
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -369,6 +370,46 @@ TEST_CASE("GUIDs that don't fit behind the entries are no GUID store")
         CHECK(countItems(model, Types::NvarGuidStore) == cases[i].guidStores);
         CHECK(messageCount(parser, "GUID store with 2 GUIDs doesn't fit into the rest of the NVAR store, ignored")
               == cases[i].messages);
+    }
+}
+
+TEST_CASE("GUIDs of deleted entries stay in the GUID store")
+{
+    const std::string entries = variable(0, "Setup", "abcd");
+    const std::string used = guidOf('\x11');
+    const std::string unused = guidOf('\x33') + guidOf('\x22');
+    const std::string blankStart = std::string(1, '\xFF') + unused.substr(1);
+    const std::string noGuid = std::string(4, '\xFF') + unused.substr(4);
+    std::string most;
+    while (most.size() < 255 * sizeof(EFI_GUID))
+        most += guidOf('\x22');
+    const std::string blank(0x40, '\xFF');
+    const struct {
+        std::string rest;
+        UINT32 guids;
+        UINT8 typeInFront;
+    } cases[] = {
+        { blank + used, 1, Types::FreeSpace },
+        { blank + unused + used, 3, Types::FreeSpace },
+        { blank + blankStart + used, 3, Types::FreeSpace },
+        { blank + noGuid + used, 1, Types::Padding }, // Nor a GUID that starts with four blank bytes
+        { blank + most + used, 256, Types::FreeSpace },
+        { blank + guidOf('\x22') + most + used, 1, Types::Padding },   // The index of a GUID has one byte
+        { unused + used, 1, Types::Padding },                          // No free space tells where they start
+        { std::string(4, '\xFF') + unused + used, 1, Types::Padding }, // Can be an entry without its signature
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = storeFile(entries + cases[i].rest);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex guids = firstItem(model, Types::NvarGuidStore);
+        REQUIRE(guids.isValid());
+        CHECK((UINT32)model.bodySize(guids) == cases[i].guids * sizeof(EFI_GUID));
+        CHECK(contains(model.info(guids), str(usprintf("\nGUIDs in store: %u", cases[i].guids))));
+        CHECK(model.type(model.index(1, 0, firstItem(model, Types::File))) == cases[i].typeInFront);
     }
 }
 

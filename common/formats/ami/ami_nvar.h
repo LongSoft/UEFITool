@@ -65,6 +65,7 @@ typedef struct NVAR_ENTRY_HEADER_ {
 #define NVRAM_NVAR_ENTRY_EXT_TIME_BASED 0x20
 
 #define NVRAM_NVAR_NO_NEXT_ENTRY 0xFFFFFF // Of an entry that no other one follows
+#define NVRAM_NVAR_MAX_GUIDS     256      // In the GUID store, because their index is one byte
 
 // The extended header stands at the end of an entry, and its size is in the last two bytes
 #define NVRAM_NVAR_EXT_HASH_SIZE 32 // SHA-256
