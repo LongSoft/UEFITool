@@ -3485,8 +3485,66 @@ TEST_CASE("The checksum of an FTW header includes the reserved bits, and takes e
         VOLUME_RECORD volumeRecord;
         REQUIRE(model.record(model.parent(store), volumeRecord));
         CHECK((volumeRecord.emptyByte == 0xFF) == cases[i].polarity);
-        CHECK(str(model.info(store)).find("h, valid") != std::string::npos);
-        CHECK(str(model.info(store)).find("invalid") == std::string::npos);
+        const std::string info = str(model.info(store));
+        const size_t checksum = info.find("Header CRC32: ");
+        REQUIRE(checksum != std::string::npos);
+        CHECK(info.find("h, valid", checksum) != std::string::npos);
+    }
+}
+
+TEST_CASE("The state of an FTW store says whether it is valid")
+{
+    const struct {
+        UINT8 state;
+        const char* info;
+    } cases[] = {
+        { 0xFE, "State: FEh, valid\n" },
+        { 0xEE, "State: EEh, valid\n" },
+        { 0xFC, "State: FCh, marked as invalid\n" },
+        { 0xFD, "State: FDh, marked as invalid\n" },
+        { 0xFF, "State: FFh, not valid yet\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string header = ftwStoreHeader(0x1E0, 8);
+        header[0x14] = (char)cases[i].state;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(
+                    volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), header)))
+                == U_SUCCESS);
+        CHECK(str(model.info(firstItem(model, Types::FtwStore))).find(cases[i].info) != std::string::npos);
+    }
+}
+
+TEST_CASE("An FTW header written over the 32-bit one of the same store without an erase is told by its checksum")
+{
+    // Flash keeps the bits that are set in both. The store is the 2000h bytes of the 32-bit one, or 20h more
+    const std::string guid(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16);
+    const std::string over32 = ftwStoreHeader(0x1FE4, 4) + std::string(4, '\xFF');
+    for (int sameStore = 0; sameStore < 2; sameStore++) {
+        CAPTURE(sameStore);
+        std::string header = ftwStoreHeader(sameStore ? 0x1FE0 : 0x2000, 8);
+        const UINT32 right = (UINT32)((UINT8)header[0x10]
+                                      | (UINT8)header[0x11] << 8
+                                      | (UINT8)header[0x12] << 16
+                                      | (UINT32)(UINT8)header[0x13] << 24);
+        for (size_t i = 0x10; i < 0x14; i++)
+            header[i] = (char)(header[i] & over32[i]);
+        const UByteArray image = toBytes(volumeWithDataAt100h(guid, header));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::FtwStore) == sameStore);
+        CHECK(hasMessage(parser, "FTW store candidate at offset 100h can't be parsed") == (sameStore == 0));
+        if (!sameStore)
+            continue;
+        const std::string info = str(model.info(firstItem(model, Types::FtwStore)));
+        CHECK(
+            info.find(str(usprintf("h, invalid, should be %08Xh, written over the one of a 32-bit header", right)))
+            != std::string::npos);
+        CHECK(hasMessage(parser, "FTW store at offset 100h is cut at the end of the volume"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 

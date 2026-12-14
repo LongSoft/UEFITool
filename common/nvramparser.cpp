@@ -466,6 +466,25 @@ static UINT32 ftwHeaderChecksum(UByteArray header)
     return (UINT32)crc32(0, reinterpret_cast<const UINT8*>(header.constData()), (uInt)header.size());
 }
 
+// Firmware can write the 64-bit header of an FTW store over the 32-bit one it came with, without an erase. Flash
+// then keeps the bits that are set in both checksums. Chance doesn't: 32 bits have to agree
+static bool writtenOverFtwHeader32(const UByteArray & header, const UINT64 queueSize, const UINT32 storedCrc)
+{
+    if (header.size() != sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64))
+        return false;
+    UByteArray header32 = header.left(sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32));
+    reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(header32.data())->WriteQueueSize =
+        (UINT32)(queueSize + header.size() - header32.size());
+    return storedCrc == (ftwHeaderChecksum(header) & ftwHeaderChecksum(header32));
+}
+
+static UString ftwStateToUString(const UINT8 state)
+{
+    if (!(state & EFI_FAULT_TOLERANT_WORKING_BLOCK_INVALID))
+        return UString("marked as invalid");
+    return state & EFI_FAULT_TOLERANT_WORKING_BLOCK_VALID ? UString("not valid yet") : UString("valid");
+}
+
 USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride,
                                           const UINT32 areaOffset, const UINT32 areaSize)
 {
@@ -974,10 +993,12 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // Construct header and calculate its checksum
             header = volumeBody.mid(storeOffset, headerSize);
             const UINT32 calculatedCrc = ftwHeaderChecksum(header);
+            const bool validCrc = parsed.crc() == calculatedCrc;
+            const bool writtenOver = !validCrc && writtenOverFtwHeader32(header, queueSize, parsed.crc());
 
-            // A store can be larger than what its volume has left for it. Only a valid checksum tells its header
-            // from a GUID that is there by chance
-            if (cut && parsed.crc() != calculatedCrc) {
+            // A store can be larger than what its volume has left for it. Only the checksum tells its header from
+            // a GUID that is there by chance
+            if (cut && !validCrc && !writtenOver) {
                 msg(usprintf("%s: FTW store candidate at offset %Xh can't be parsed: it runs past the end of the "
                              "volume, and its header checksum is invalid",
                              __FUNCTION__, localOffset + storeOffset),
@@ -994,9 +1015,11 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             // Add info
             name = UString("FTW store");
-            info = usprintf("State: %02Xh\nHeader CRC32: %08Xh", parsed.state(), parsed.crc())
-                + (parsed.crc() != calculatedCrc ? usprintf(", invalid, should be %08Xh", calculatedCrc)
-                                                 : UString(", valid"));
+            info = usprintf("State: %02Xh, ", parsed.state()) + ftwStateToUString(parsed.state());
+            info += usprintf("\nHeader CRC32: %08Xh", parsed.crc())
+                + (validCrc ? UString(", valid") : usprintf(", invalid, should be %08Xh", calculatedCrc));
+            if (writtenOver)
+                info += UString(", written over the one of a 32-bit header without an erase");
             if (cut)
                 info += usprintf("\nWrite queue size: %" PRIX64 "h, cut at the end of the volume", queueSize);
 
