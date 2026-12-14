@@ -19,9 +19,9 @@ UEFITool is a cross-platform open source application written in C++/Qt, that par
 Project development started in the middle of 2013 because of the lack of cross-platform open source utilities for tinkering with UEFI images.  
 
 In the beginning of 2015 the major refactoring round was started to make the program compatible with newer UEFI features including FFSv3 volumes and fixed image elements. 
-The new engine (NE) is released as versions A1 and newer, with the following features still missing:
+The result is in versions A1 to A78, and in 0.40.0 and newer, with the following features still missing:
 * Editor part, i.e. image reconstruction routines
-* Console tools for image modification (UEFIPatch and UEFIReplace exist only for the old engine)
+* Console tools for image modification (UEFIPatch and UEFIReplace exist only for versions up to 0.28)
 
 The missing parts are in development.
 

@@ -53,28 +53,28 @@ jobs:
           MAC_ACCOUNT_PASSWORD: ${{ secrets.MAC_ACCOUNT_PASSWORD }}
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
+          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           codesign -fs - UEFIExtract/UEFIExtract
           codesign -fs - UEFIFind/UEFIFind
-          zip -qryj ../UEFITool/dist/UEFIExtract_NE_${UEFITOOL_VER}_universal_mac.zip ./UEFIExtract/UEFIExtract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
-          zip -qryj ../UEFITool/dist/UEFIFind_NE_${UEFITOOL_VER}_universal_mac.zip ./UEFIFind/UEFIFind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_universal_mac.zip ./UEFIExtract/UEFIExtract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_universal_mac.zip ./UEFIFind/UEFIFind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           brew install create-dmg || exit 1
           curl -OL "https://github.com/acidanthera/ocbuild/raw/master/codesign/appsign.sh" || exit 1
           chmod a+x appsign.sh || exit 1
-          "$(pwd)/appsign.sh" ./UEFITool/UEFITool.app ../UEFITool/dist/UEFITool_NE_${UEFITOOL_VER}_universal_mac.dmg
+          "$(pwd)/appsign.sh" ./UEFITool/UEFITool.app ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_universal_mac.dmg
       - name: Archive everything
         if: github.repository_owner != 'LongSoft'
         working-directory: ${{runner.workspace}}/build
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
+          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           codesign -fs - UEFIExtract/UEFIExtract
           codesign -fs - UEFIFind/UEFIFind
-          zip -qryj ../UEFITool/dist/UEFIExtract_NE_${UEFITOOL_VER}_universal_mac.zip ./UEFIExtract/UEFIExtract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
-          zip -qryj ../UEFITool/dist/UEFIFind_NE_${UEFITOOL_VER}_universal_mac.zip ./UEFIFind/UEFIFind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_universal_mac.zip ./UEFIExtract/UEFIExtract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_universal_mac.zip ./UEFIFind/UEFIFind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           cd UEFITool
           codesign -fs - --deep UEFITool.app
-          zip -qry ../../UEFITool/dist/UEFITool_NE_${UEFITOOL_VER}_universal_mac.zip ./UEFITool.app
+          zip -qry ../../UEFITool/dist/UEFITool_${UEFITOOL_VER}_universal_mac.zip ./UEFITool.app
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -115,10 +115,10 @@ jobs:
         working-directory: ${{runner.workspace}}/build
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-          zip -qryj ../UEFITool/dist/UEFIExtract_NE_${UEFITOOL_VER}_x64_linux.zip ./UEFIExtract/uefiextract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
-          zip -qryj ../UEFITool/dist/UEFIFind_NE_${UEFITOOL_VER}_x64_linux.zip ./UEFIFind/uefifind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
-          zip -qryj ../UEFITool/dist/UEFITool_NE_${UEFITOOL_VER}_x64_linux.zip ./UEFITool/uefitool ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+          zip -qryj ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_x64_linux.zip ./UEFIExtract/uefiextract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_x64_linux.zip ./UEFIFind/uefifind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_x64_linux.zip ./UEFITool/uefitool ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -157,10 +157,10 @@ jobs:
             cd build
             cmake ..
             cmake --build . --config Release
-            UEFITOOL_VER=$(cat ../version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-            zip -qryj ../dist/UEFIExtract_NE_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIExtract/uefiextract ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
-            zip -qryj ../dist/UEFIFind_NE_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIFind/uefifind ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
-            zip -qryj ../dist/UEFITool_NE_${UEFITOOL_VER}_x64_freebsd.zip ./UEFITool/uefitool ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
+            UEFITOOL_VER=$(cat ../version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+            zip -qryj ../dist/UEFIExtract_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIExtract/uefiextract ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
+            zip -qryj ../dist/UEFIFind_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIFind/uefifind ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
+            zip -qryj ../dist/UEFITool_${UEFITOOL_VER}_x64_freebsd.zip ./UEFITool/uefitool ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -222,8 +222,8 @@ jobs:
         working-directory: ${{runner.workspace}}/build/UEFIExtract/Release
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-          7z a ../../../UEFITool/dist/UEFIExtract_NE_${UEFITOOL_VER}_win32.zip UEFIExtract.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
+          UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+          7z a ../../../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_win32.zip UEFIExtract.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Create UEFIFind build directory
         run: cmake -E make_directory ${{runner.workspace}}/build/UEFIFind
       - name: Configure UEFIFind
@@ -238,8 +238,8 @@ jobs:
         working-directory: ${{runner.workspace}}/build/UEFIFind/Release
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-          7z a ../../../UEFITool/dist/UEFIFind_NE_${UEFITOOL_VER}_win32.zip UEFIFind.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
+          UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+          7z a ../../../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_win32.zip UEFIFind.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Create UEFITool build directory
         run: cmake -E make_directory ${{runner.workspace}}/build/UEFITool
       - name: Configure UEFITool
@@ -256,8 +256,8 @@ jobs:
         working-directory: ${{runner.workspace}}/build/UEFITool/release
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-          7z a ../../../UEFITool/dist/UEFITool_NE_${UEFITOOL_VER}_win32.zip UEFITool.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
+          UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+          7z a ../../../UEFITool/dist/UEFITool_${UEFITOOL_VER}_win32.zip UEFITool.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -305,10 +305,10 @@ jobs:
         working-directory: ${{runner.workspace}}/build
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-          7z a ../UEFITool/dist/UEFIExtract_NE_${UEFITOOL_VER}_win64.zip ./UEFIExtract/Release/UEFIExtract.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
-          7z a ../UEFITool/dist/UEFIFind_NE_${UEFITOOL_VER}_win64.zip ./UEFIFind/Release/UEFIFind.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
-          7z a ../UEFITool/dist/UEFITool_NE_${UEFITOOL_VER}_win64.zip ./UEFITool/Release/UEFITool.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+          7z a ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_win64.zip ./UEFIExtract/Release/UEFIExtract.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          7z a ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_win64.zip ./UEFIFind/Release/UEFIFind.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          7z a ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_win64.zip ./UEFITool/Release/UEFITool.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -375,8 +375,8 @@ jobs:
         working-directory: ${{runner.workspace}}/build
         shell: bash
         run: |
-          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2 | sed 's/NE alpha /A/') ; \
-          zip -qryj ../dist/uefitool_fuzzers_NE_${UEFITOOL_VER}_x64_linux.zip ./uefitool_*_fuzzer ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+          zip -qryj ../dist/uefitool_fuzzers_${UEFITOOL_VER}_x64_linux.zip ./uefitool_*_fuzzer ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:

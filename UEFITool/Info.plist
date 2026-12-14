@@ -18,7 +18,7 @@
 	<key>CFBundleExecutable</key>
 	<string>UEFITool</string>
 	<key>CFBundleGetInfoString</key>
-	<string>UEFITool NE</string>
+	<string>UEFITool</string>
 	<key>CFBundleIconFile</key>
 	<string>uefitool</string>
 	<key>CFBundleIdentifier</key>
