@@ -276,6 +276,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("ITE");
             else if (subtype == Subtypes::EneControllerFirmware)
                 return UString("ENE");
+            else if (subtype == Subtypes::KeyboardControllerFirmware)
+                return UString("Keyboard");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

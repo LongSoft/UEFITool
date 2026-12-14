@@ -163,6 +163,40 @@ typedef struct ENE_HEADER_ {
 #define MSI_ENE_SIGNATURE_SIZE   0x100
 #define MSI_ENE_KEY_OFFSET       0x74 // From the start of the file
 
+// Keyboard controller firmware, most of it made by Insyde. The second ID comes with any value in its top byte
+#define KEYBOARD_CONTROLLER_SIGNATURE  0x00001678UL
+#define KEYBOARD_CONTROLLER_SIGNATURE2 0x00008761UL
+#define KEYBOARD_CONTROLLER_PROJECT    12 // "$ML0W.02.ML$"
+
+typedef struct KEYBOARD_CONTROLLER_HEADER_ {
+    UINT32 Signature;
+    UINT32 Flags;
+    UINT8 Unknown[16];
+    UINT32 CodeWords; // Size of the code in 16-bit words
+    UINT8 Unknown2[36];
+    UINT32 HeaderChecksum; // Sum of the bytes in front of it
+    UINT32 CodeChecksum;   // Sum of the bytes of the code
+    UINT8 Unknown3[8];
+    char Project[16];
+    char Version[160];
+} KEYBOARD_CONTROLLER_HEADER;
+
+// The second block of Insyde's firmware. Its code has a checksum, and keyboard tables without one stand behind it
+#define INSYDE_KEYBOARD_SIGNATURE       0x00004E49UL // IN
+#define INSYDE_KEYBOARD_MAX_TABLES_SIZE 0x1000
+#define INSYDE_KEYBOARD_BLANK_SIZE      0x200 // The tables end in front of as many blank bytes
+
+typedef struct INSYDE_KEYBOARD_HEADER_ {
+    UINT32 Signature;
+    UINT32 Unknown;
+    UINT16 Unknown2; // 0 in all the firmware known, as the next two are 1 and 4
+    UINT32 Size;     // The bytes behind the second field up to here sum to zero
+    UINT16 Unknown3;
+    UINT16 Unknown4;
+    UINT16 Unknown5;
+    UINT16 Unknown6;
+} INSYDE_KEYBOARD_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -199,8 +233,10 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case HP_CONTROLLER_PARTS_SIGNATURE:
         case SMSC_CONTROLLER_SIGNATURE:
         case ITE_MARKER_SIGNATURE:
-        case ENE_HEADER_SIGNATURE:          return true;
-        default:                            return false;
+        case ENE_HEADER_SIGNATURE:
+        case KEYBOARD_CONTROLLER_SIGNATURE:
+        case INSYDE_KEYBOARD_SIGNATURE:     return true;
+        default:                            return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2;
     }
 }
 

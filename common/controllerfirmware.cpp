@@ -299,6 +299,51 @@ static UString hpControllerLoaderVersion(const UByteArray & data)
     return UString();
 }
 
+static UINT32 sumOfBytes(const UByteArray & data, const UINT32 offset, const UINT32 size)
+{
+    UINT32 sum = 0;
+    for (UINT32 i = offset; i < offset + size; i++)
+        sum += (UINT8)data.at((int)i);
+    return sum;
+}
+
+static UINT64 keyboardSize(const ByteReader & reader, const UINT32 offset)
+{
+    KEYBOARD_CONTROLLER_HEADER header;
+    if (!reader.read(offset, header) || header.CodeWords == 0)
+        return 0;
+    UINT32 sum = 0;
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(&header);
+    for (size_t i = 0; i < offsetof(KEYBOARD_CONTROLLER_HEADER, HeaderChecksum); i++)
+        sum += bytes[i];
+    return sum == header.HeaderChecksum ? sizeof(header) + (UINT64)header.CodeWords * sizeof(UINT16) : 0;
+}
+
+// The tables end in front of blank bytes. Without those nothing tells where they end, so the firmware ends in
+// front of them
+static UINT64 insydeKeyboardSize(const ByteReader & reader, const UINT32 offset)
+{
+    INSYDE_KEYBOARD_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Unknown2 != 0
+        || header.Unknown4 != 1
+        || header.Unknown6 != 4
+        || header.Size <= sizeof(header))
+        return 0;
+    UINT32 blank = 0;
+    UINT8 last = 0;
+    UINT8 value = 0;
+    for (UINT32 i = 0; i < INSYDE_KEYBOARD_MAX_TABLES_SIZE + INSYDE_KEYBOARD_BLANK_SIZE; i++) {
+        if (!reader.read((UINT64)offset + header.Size + i, value))
+            break;
+        blank = value != 0xFF && value != 0 ? 0 : value == last ? blank + 1 : 1;
+        last = value;
+        if (blank == INSYDE_KEYBOARD_BLANK_SIZE)
+            return (UINT64)header.Size + i + 1 - blank;
+    }
+    return header.Size;
+}
+
 // The text at the offset up to the first byte that isn't printable, without spaces around it, or an empty string
 // if it is too short to tell anything
 static UString printableText(const UByteArray & data, const UINT32 offset, const UINT32 maxSize)
@@ -447,6 +492,64 @@ static void describeEne(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & 
     item.checkedLater = true;
 }
 
+static bool hasInsydeText(const UByteArray & firmware)
+{
+    return findText(firmware, "Insyde Software Corp.") >= 0;
+}
+
+static void describeKeyboard(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    KEYBOARD_CONTROLLER_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    item.subtype = Subtypes::KeyboardControllerFirmware;
+    item.name = UString("Keyboard controller firmware");
+    item.headerSize = sizeof(header);
+    if (hasInsydeText(firmware)) {
+        item.text = UString("Insyde");
+        item.info = UString("Vendor: Insyde\n");
+    }
+    if (header.Project[0] == '$' && header.Project[KEYBOARD_CONTROLLER_PROJECT - 1] == '$') {
+        const std::string project(header.Project + 1, KEYBOARD_CONTROLLER_PROJECT - 2);
+        item.info += UString("Project: ") + UString(project.c_str()) + UString("\n");
+        const UString version =
+            printableText(firmware, offsetof(KEYBOARD_CONTROLLER_HEADER, Version), sizeof(header.Version));
+        if (!version.isEmpty()) {
+            item.text = version;
+            item.info += UString("Version: ") + version + UString("\n");
+        }
+    }
+    const UINT32 codeSize = header.CodeWords * (UINT32)sizeof(UINT16);
+    const UINT32 checksum = sumOfBytes(firmware, sizeof(header), codeSize);
+    item.info += usprintf("Header ID: %Xh\nFlags: %Xh\nCode size: %Xh (%u)\nCode checksum: %Xh", header.Signature,
+                          header.Flags, codeSize, codeSize, header.CodeChecksum);
+    if (checksum == header.CodeChecksum) {
+        item.info += UString(", valid\n");
+        return;
+    }
+    item.info += usprintf(", invalid, should be %Xh\n", checksum);
+    item.errors.push_back(UString("code checksum is invalid"));
+}
+
+static void describeInsyde(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    INSYDE_KEYBOARD_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    item.subtype = Subtypes::KeyboardControllerFirmware;
+    item.name = UString("Keyboard controller firmware");
+    item.info = usprintf("Checked size: %Xh (%u)\n", header.Size, header.Size);
+    if (hasInsydeText(firmware)) {
+        item.text = UString("Insyde");
+        item.info = UString("Vendor: Insyde\n") + item.info;
+    }
+    const UINT32 start = offsetof(INSYDE_KEYBOARD_HEADER, Unknown2);
+    if ((UINT8)sumOfBytes(firmware, start, header.Size - start) == 0) {
+        item.info += UString("Checksum: valid\n");
+        return;
+    }
+    item.info += UString("Checksum: invalid\n");
+    item.errors.push_back(UString("checksum is invalid"));
+}
+
 // A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
 // stands, how the size is found, and what the item shows. HP's layouts have a parser of their own, which adds
 // items below them
@@ -460,12 +563,15 @@ struct ControllerFirmwareLayout {
 
 // clang-format off
 static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
-    { HP_CONTROLLER_SIGNATURE,       0xFFFFFFFF, 0,                       hpSize,      NULL },
-    { HP_CONTROLLER_PARTS_SIGNATURE, 0xFFFFFFFF, 0,                       hpPartsSize, NULL },
-    { SMSC_CONTROLLER_SIGNATURE,     0xFFFFFFFF, 0,                       smscSize,    describeSmsc },
-    { ITE_MARKER_SIGNATURE,          0xFFFFFFFF, ITE_MARKER_OFFSET,       iteSize,     describeIte },
-    { ITE_MARKER_SIGNATURE,          0xFFFFFFFF, ITE_MARKER_OFFSET_TABLE, iteSize,     describeIte },
-    { ENE_HEADER_SIGNATURE,          0xFFFFFFFF, ENE_HEADER_OFFSET,       eneSize,     describeEne },
+    { HP_CONTROLLER_SIGNATURE,        0xFFFFFFFF, 0,                       hpSize,             NULL },
+    { HP_CONTROLLER_PARTS_SIGNATURE,  0xFFFFFFFF, 0,                       hpPartsSize,        NULL },
+    { SMSC_CONTROLLER_SIGNATURE,      0xFFFFFFFF, 0,                       smscSize,           describeSmsc },
+    { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET,       iteSize,            describeIte },
+    { ITE_MARKER_SIGNATURE,           0xFFFFFFFF, ITE_MARKER_OFFSET_TABLE, iteSize,            describeIte },
+    { ENE_HEADER_SIGNATURE,           0xFFFFFFFF, ENE_HEADER_OFFSET,       eneSize,            describeEne },
+    { KEYBOARD_CONTROLLER_SIGNATURE,  0xFFFFFFFF, 0,                       keyboardSize,       describeKeyboard },
+    { KEYBOARD_CONTROLLER_SIGNATURE2, 0x00FFFFFF, 0,                       keyboardSize,       describeKeyboard },
+    { INSYDE_KEYBOARD_SIGNATURE,      0xFFFFFFFF, 0,                       insydeKeyboardSize, describeInsyde },
 };
 // clang-format on
 

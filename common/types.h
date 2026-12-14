@@ -289,6 +289,7 @@ enum ControllerFirmwareSubtypes {
     SmscControllerFirmware,
     IteControllerFirmware,
     EneControllerFirmware,
+    KeyboardControllerFirmware,
 };
 
 enum StartupApDataEntrySubtypes {
