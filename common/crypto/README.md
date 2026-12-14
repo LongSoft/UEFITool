@@ -1,0 +1,87 @@
+# Hashes and signatures
+
+The hash functions and signature checks of the parsers. Firmware images hold hashes and signatures of their own parts, and
+the parsers compute and verify them to say whether a part is as its vendor built it.
+
+## What this code is for, and what it isn't
+
+- **Only public data:** the keys, signatures and data all come from the image. Nothing here is secret, so nothing here
+  takes care to run in constant time. Don't use it with private keys.
+- **Only verifying:** there is no code for signing, for making keys or for random numbers.
+- **Untrusted input:** every byte can be chosen by an attacker. The functions take the size of everything they read, the
+  signature checks return a result for any input, and nothing here allocates memory.
+
+A valid signature means that the part was signed with the key in the image. Whether that is the right key is a question of
+its own, which the platform answers with a hash of the key in fuses or in another part of the flash.
+
+## Files
+
+| File | What it has | Where it comes from |
+|---|---|---|
+| `sha1.c`, `sha1.h` | SHA-1 | LibTomCrypt, public domain |
+| `sha256.c`, `sha512.c`, `sha2.h` | SHA-256, SHA-384 and SHA-512 | LibTomCrypt, public domain |
+| `sm3.c`, `sm3.h` | SM3, the Chinese hash standard | Huawei, BSD 2-clause, see `THIRD-PARTY-LICENSES.txt` |
+| `rsa.c`, `rsa.h` | RSA signatures, PKCS#1 v1.5 and PSS | written for UEFITool |
+| `ecdsa.c`, `ecdsa.h` | ECDSA signatures on P-256 and P-384 | written for UEFITool |
+| `modular.c`, `modular.h` | Arithmetic modulo an odd number, for the two above | written for UEFITool |
+
+## Hashes
+
+Each function takes the data, their size and the buffer for the hash: `sha256(data, size, hash)`. The sizes of the hashes are
+in `basetypes.h` (`SHA256_HASH_SIZE`). Where an image names the algorithm by its TCG number, `hashOf` of `utility.h` picks
+the function, and returns no bytes for a number it doesn't know.
+
+SHA-1 isn't safe any more, as two texts with the same hash can be made. It is here because images still hold such hashes.
+
+## RSA
+
+`rsa_check_signature` hashes the data and verifies the signature of the hash:
+
+| | Supported | Otherwise |
+|---|---|---|
+| Scheme | PKCS#1 v1.5 (`TCG_SIGNATURE_SCHEME_ID_RSASSA`), PSS (`…_RSAPSS`) | `RSA_SIGNATURE_NOT_SUPPORTED` |
+| Hash | SHA-256, SHA-384 | `RSA_SIGNATURE_NOT_SUPPORTED` |
+| Size of the modulus | up to 4096 bits, a multiple of 32 | `RSA_SIGNATURE_NOT_SUPPORTED` |
+| Modulus | odd, the highest bit set | `RSA_SIGNATURE_INVALID` |
+| Signature | as long as the modulus, and a smaller number | `RSA_SIGNATURE_INVALID` |
+
+- **Exponent:** any 32-bit number, as the image has it.
+- **PKCS#1 v1.5:** all bytes of the opened signature are compared, the padding included.
+- **PSS:** the mask uses the same hash as the data, and the salt can have any length.
+
+`rsa_signed_sha256` opens a PKCS#1 v1.5 signature and returns the hash in it. It is for signatures where nothing says which
+data they cover: the hash tells, once something in the image is found to have it.
+
+## ECDSA
+
+`ecdsa_check_signature` takes the hash, not the data. The size of a coordinate picks the curve: `ECDSA_P256_SIZE` or
+`ECDSA_P384_SIZE`. The key is X and Y, the signature R and S, each of that size. The signature is invalid if:
+
+- the size is another one;
+- the key isn't a point of the curve;
+- R or S is 0, or not below the order of the curve.
+
+Of a hash longer than a coordinate, only the first bytes count, as the standard says. A shorter one counts as it is.
+
+## Byte order
+
+All functions take big-endian numbers, as the standards write them. Many firmware formats keep them in little-endian order,
+Intel's manifests for example. The parser of the format turns them around first.
+
+## Modular arithmetic
+
+Numbers are arrays of 32-bit words, the lowest first, of a fixed size that has room for 4096 bits. The products use
+Montgomery multiplication, which needs numbers in a form of their own: `modular_enter` brings them into it,
+`modular_leave` back. A product of one number in this form and one that isn't is a number that isn't, which saves a
+conversion now and then.
+
+## Rules for changes
+
+- **C, with bounds annotations:** the files are C so that Apple's clang can check every access with `-fbounds-safety`, as
+  the test builds do. Pointers carry the macros of `../bounds_safety.h`, which are empty for other compilers.
+- **Real images first:** a new algorithm, curve or scheme is added once an image uses it, not before. Without one nobody can
+  tell whether it was read as the vendor meant it.
+- **Known answers:** the tests (`tests/unit/crypto_tests.cpp`) compare with values that other software made. A test that
+  computes the expected hash with the function it tests can't fail.
+- **Invalid or not supported:** "invalid" tells the user that the image is broken, so a check that can't decide has to say
+  that it doesn't support something. ECDSA has no such result: its callers verify only keys on the two curves.
