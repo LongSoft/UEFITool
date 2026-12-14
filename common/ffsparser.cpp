@@ -21,7 +21,7 @@
 #include <iostream>
 #include <iterator>
 
-#include "Tiano/EfiTianoDecompress.h"
+#include "compression/tiano.h"
 #include "descriptor.h"
 #include "ffs.h"
 #include "gbe.h"
@@ -4607,13 +4607,13 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
     if (isPhoenixFile(model, parent)) {
         // Older Phoenix firmware has the compressed stream right here, which states both sizes. It can keep some
         // room behind it, such as for another logo
-        EFI_TIANO_HEADER streamHeader;
+        TIANO_STREAM_HEADER streamHeader;
         if (!reader.read(commonHeaderSize, streamHeader))
             return U_INVALID_SECTION;
         compressedSectionHeader.CompressionType = EFI_STANDARD_COMPRESSION;
-        compressedSectionHeader.UncompressedLength = streamHeader.OrigSize;
+        compressedSectionHeader.UncompressedLength = streamHeader.UnpackedSize;
         headerSize = commonHeaderSize;
-        sectionEnd = std::min(sectionEnd, (UINT64)headerSize + sizeof(streamHeader) + streamHeader.CompSize);
+        sectionEnd = std::min(sectionEnd, (UINT64)headerSize + sizeof(streamHeader) + streamHeader.PackedSize);
     }
     else if (!reader.read(commonHeaderSize, compressedSectionHeader))
         return U_INVALID_SECTION;
@@ -5109,47 +5109,38 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
         uncompressedSize = sectionRecord.uncompressedSize;
     }
 
-    // Decompress section
-    UINT8 algorithm = COMPRESSION_ALGORITHM_NONE;
+    // Decompress section. The sections before it tell the format if its own data leave it open
+    UINT8 algorithm = imageState.standardCompression;
     UINT32 dictionarySize = 0;
     UByteArray decompressed;
-    UByteArray efiDecompressed;
+    const char* damage = NULL;
     USTATUS result =
-        decompress(model->body(index), compressionType, algorithm, dictionarySize, decompressed, efiDecompressed);
+        decompress(model->body(index), compressionType, algorithm, dictionarySize, decompressed, &damage);
     if (result) {
         msgError(SectionMessages::CompressedUnpackFailed,
                  UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return U_SUCCESS;
     }
+    if (compressionType == EFI_STANDARD_COMPRESSION && !damage)
+        imageState.standardCompression = algorithm;
 
     // Check reported uncompressed size
-    if (uncompressedSize != (UINT32)decompressed.size()) {
+    const bool sizeDiffers = uncompressedSize != (UINT32)decompressed.size();
+    if (damage) {
+        msgError(SectionMessages::CompressedDataDamaged, usprintf("Compressed data is damaged: %s", damage),
+                 index);
+    }
+    else if (sizeDiffers) {
         msgError(SectionMessages::CompressedSizeDiffers,
                  usprintf("Decompressed size stored in header %Xh (%u) differs from actual %Xh (%u)",
                           uncompressedSize, uncompressedSize, (UINT32)decompressed.size(),
                           (UINT32)decompressed.size()),
                  index);
+    }
+    if (sizeDiffers) {
         model->addInfo(index,
                        usprintf("\nActual decompressed size: %Xh (%u)", (UINT32)decompressed.size(),
                                 (UINT32)decompressed.size()));
-    }
-
-    // Check for undecided compression algorithm, this is a special case
-    if (algorithm == COMPRESSION_ALGORITHM_UNDECIDED) {
-        // Try preparse of sections decompressed with Tiano algorithm
-        if (U_SUCCESS == parseSections(decompressed, index, true)) {
-            algorithm = COMPRESSION_ALGORITHM_TIANO;
-        }
-        // Try preparse of sections decompressed with EFI 1.1 algorithm
-        else if (U_SUCCESS == parseSections(efiDecompressed, index, true)) {
-            algorithm = COMPRESSION_ALGORITHM_EFI11;
-            decompressed = efiDecompressed;
-        }
-        else {
-            msgError(SectionMessages::CompressedAlgorithmUnclear,
-                     UString("Can't guess the correct decompression algorithm, both preparse steps are failed"),
-                     index);
-        }
     }
 
     // Add info
@@ -5194,7 +5185,6 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
 
     // Check if section requires processing
     UByteArray processed = model->body(index);
-    UByteArray efiDecompressed;
     UString info;
     bool parseCurrentSection = true;
     UINT8 algorithm = COMPRESSION_ALGORITHM_NONE;
@@ -5202,32 +5192,17 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     UByteArray baGuid = UByteArray(reinterpret_cast<const char*>(&guid), sizeof(EFI_GUID));
     // Tiano compressed section
     if (baGuid == EFI_GUIDED_SECTION_TIANO) {
+        const char* damage = NULL;
+        algorithm = COMPRESSION_ALGORITHM_TIANO;
         USTATUS result = decompress(model->body(index), EFI_STANDARD_COMPRESSION, algorithm, dictionarySize,
-                                    processed, efiDecompressed);
+                                    processed, &damage);
         if (result) {
             msgError(SectionMessages::TianoUnpackFailed,
                      UString("Decompression failed with error ") + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
-
-        // Check for undecided compression algorithm, this is a special case
-        if (algorithm == COMPRESSION_ALGORITHM_UNDECIDED) {
-            // Try preparse of sections decompressed with Tiano algorithm
-            if (U_SUCCESS == parseSections(processed, index, true)) {
-                algorithm = COMPRESSION_ALGORITHM_TIANO;
-            }
-            // Try preparse of sections decompressed with EFI 1.1 algorithm
-            else if (U_SUCCESS == parseSections(efiDecompressed, index, true)) {
-                algorithm = COMPRESSION_ALGORITHM_EFI11;
-                processed = efiDecompressed;
-            }
-            else {
-                msgError(
-                    SectionMessages::TianoAlgorithmUnclear,
-                    UString("Can't guess the correct decompression algorithm, both preparse steps are failed"),
-                    index);
-                parseCurrentSection = false;
-            }
+        if (damage) {
+            msgError(SectionMessages::TianoDataDamaged, usprintf("Compressed data is damaged: %s", damage), index);
         }
 
         info = UString("\nCompression algorithm: ")
@@ -5238,8 +5213,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     else if (baGuid == EFI_GUIDED_SECTION_LZMA
              || baGuid == EFI_GUIDED_SECTION_LZMA_HP
              || baGuid == EFI_GUIDED_SECTION_LZMA_MS) {
-        USTATUS result = decompress(model->body(index), EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize,
-                                    processed, efiDecompressed);
+        USTATUS result =
+            decompress(model->body(index), EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, processed);
         if (result) {
             msgError(SectionMessages::LzmaUnpackFailed,
                      UString("Decompression failed with error ") + errorCodeToUString(result), index);
@@ -5259,7 +5234,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     // LZMAF86 compressed section
     else if (baGuid == EFI_GUIDED_SECTION_LZMAF86) {
         USTATUS result = decompress(model->body(index), EFI_CUSTOMIZED_COMPRESSION_LZMAF86, algorithm,
-                                    dictionarySize, processed, efiDecompressed);
+                                    dictionarySize, processed);
         if (result) {
             msgError(SectionMessages::Lzmaf86UnpackFailed,
                      UString("Decompression failed with error ") + errorCodeToUString(result), index);

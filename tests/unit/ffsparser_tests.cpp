@@ -20,6 +20,7 @@
 #include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/acpi.h"
+#include "../../common/compression/tiano.h"
 #include "../../common/bytereader.h"
 #include "../../common/descriptor.h"
 #include "../../common/crypto/sha2.h"
@@ -1622,6 +1623,71 @@ TEST_CASE("A FIT startup ACM that runs past the file it starts in is read from t
     CHECK_FALSE(hasMessage(parser, "Unable to parse ACM"));
     CHECK(fitEntryInfo(model, 1).find("\nEntry point: ") != std::string::npos);
     CHECK(model.type(fitTarget(model, 1)) != Types::Volume);
+}
+
+// A compressed section with a stream in it that unpacks to this size
+static std::string compressedSection(const UByteArray & stream, UINT32 unpackedSize)
+{
+    std::string header(5, '\0');
+    put(header, 0, unpackedSize, 4);
+    put(header, 4, EFI_STANDARD_COMPRESSION, 1);
+    return ffsSection(EFI_SECTION_COMPRESSION, header + std::string(stream.constData(), (size_t)stream.size()));
+}
+
+TEST_CASE("The compressed sections of an image tell the format of a short one that fits both")
+{
+    // Its EFI 1.1 stream is a Tiano stream of other data too, and packing either data again gives it
+    const std::string small = ffsSection(EFI_SECTION_RAW, "abbcadeec");
+    const std::string large =
+        ffsSection(EFI_SECTION_RAW, std::string(300, 'b') + "Some other text, and some more");
+    const UINT8 algorithms[] = { COMPRESSION_ALGORITHM_EFI11, COMPRESSION_ALGORITHM_TIANO };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::vector<std::string> files;
+        files.push_back(
+            ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM,
+                    compressedSection(tianoCompress(toBytes(large), algorithms[i]), (UINT32)large.size())));
+        files.push_back(
+            ffsFile(0x42, EFI_FV_FILETYPE_FREEFORM,
+                    compressedSection(tianoCompress(toBytes(small), algorithms[i]), (UINT32)small.size())));
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(ffsVolume(files));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        for (int file = 0; file < 2; file++) {
+            CAPTURE(file);
+            const UModelIndex section = model.index(0, 0, model.index(file, 0, volume));
+            COMPRESSED_SECTION_BODY_RECORD record;
+            REQUIRE(model.record(section, record));
+            CHECK(record.algorithm == algorithms[i]);
+            const std::string & packedText = file == 0 ? large : small;
+            CHECK(model.uncompressedData(section) == toBytes(packedText));
+        }
+    }
+}
+
+TEST_CASE("A damaged compressed section shows what could be unpacked of it, and what is wrong")
+{
+    // The header states less data than the stream holds, so the last match goes past their end
+    const std::string inner =
+        ffsSection(EFI_SECTION_RAW, "Text") + ffsSection(EFI_SECTION_RAW, std::string(60, 'c'));
+    UByteArray stream = tianoCompress(toBytes(inner), COMPRESSION_ALGORITHM_TIANO);
+    stream.data()[4] = (char)(inner.size() - 10);
+    const std::string files[] = { ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM,
+                                          compressedSection(stream, (UINT32)inner.size())) };
+    TreeModel model;
+    FfsParser parser(&model);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(files, files + 1)));
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(hasMessage(parser, "Compressed data is damaged: a match goes on past the end of the data"));
+    // One message about it is enough
+    CHECK_FALSE(hasMessage(parser, "Decompressed size stored in header"));
+    const UModelIndex section = model.index(0, 0, model.index(0, 0, firstItem(model, Types::Volume)));
+    CHECK(model.uncompressedData(section) == toBytes(inner.substr(0, inner.size() - 10)));
+    CHECK(model.rowCount(section) >= 1);
 }
 
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")

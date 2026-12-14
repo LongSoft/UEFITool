@@ -100,7 +100,7 @@ SET(COMMON_SOURCES
  LZMA/SDK/C/Bra86.c
  LZMA/SDK/C/CpuArch.c
  LZMA/SDK/C/LzmaDec.c
- Tiano/EfiTianoDecompress.c
+ compression/tiano.cpp
  generated/kaitai_ami_nvar.cpp
  generated/kaitai_apple_sysf.cpp
  generated/kaitai_dell_dvar.cpp
@@ -155,8 +155,6 @@ SET(COMMON_BUILDER_SOURCES
  LZMA/LzmaCompress.c
  LZMA/SDK/C/LzFind.c
  LZMA/SDK/C/LzmaEnc.c
- Tiano/EfiTianoCompress.c
- Tiano/EfiTianoCompressLegacy.c
 )
 
 FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES)

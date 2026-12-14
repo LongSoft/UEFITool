@@ -65,7 +65,8 @@ struct ImageState {
           intelImageIsCut(false),
           cutFlashEnd(0),
           fitPointer(0),
-          fitPointerField(0)
+          fitPointerField(0),
+          standardCompression(COMPRESSION_ALGORITHM_UNKNOWN)
     { }
 
     UINT32 imageBase;
@@ -84,6 +85,8 @@ struct ImageState {
     // The item holding the FIT pointer and the pointer's offset in its bytes, for the reference to the FIT
     UModelIndex fitPointerSource;
     UINT32 fitPointerField;
+    // EFI 1.1 or Tiano, the one all sections of the image with the standard compression use
+    UINT8 standardCompression;
     AmdImageState amd;
 };
 

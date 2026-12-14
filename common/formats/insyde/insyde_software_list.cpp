@@ -83,9 +83,7 @@ static UByteArray unpackUswid(const UByteArray & packed, ItemInfo & info)
     UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
     UINT32 dictionarySize = 0;
     UByteArray unpacked;
-    UByteArray efiUnpacked;
-    const USTATUS result =
-        decompress(packed, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked, efiUnpacked);
+    const USTATUS result = decompress(packed, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
     if (result != U_SUCCESS || algorithm != COMPRESSION_ALGORITHM_LZMA)
         return UByteArray();
     info.hex("LZMA dictionary size", dictionarySize);

@@ -41,7 +41,7 @@ INCLUDE(CheckCCompilerFlag)
 CHECK_C_COMPILER_FLAG(-fbounds-safety UEFITOOL_HAVE_BOUNDS_SAFETY)
 IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
   SET_SOURCE_FILES_PROPERTIES(
-    ${COMMON}/LZMA/LzmaDecompress.c ${COMMON}/Tiano/EfiTianoDecompress.c
+    ${COMMON}/LZMA/LzmaDecompress.c
     ${COMMON}/crypto/sha1.c ${COMMON}/crypto/sha256.c ${COMMON}/crypto/sha512.c ${COMMON}/crypto/sm3.c
     ${COMMON}/crypto/modular.c
     ${COMMON}/crypto/rsa.c
@@ -152,6 +152,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/messages_tests.cpp
                unit/parsercontext_tests.cpp
                unit/iteminfo_tests.cpp
+               ${COMMON}/compression/tiano_tests.cpp
                ${COMMON}/formats/amd/amd_chipset_firmware_tests.cpp
                ${COMMON}/formats/ami/ami_hash_file_tests.cpp
                ${COMMON}/formats/ami/ami_rom_layout_tests.cpp

@@ -31,8 +31,8 @@ static UINT64 pieceSize(const ByteReader & reader, const UINT64 offset, const UI
     FUJITSU_PACKED_PIECE piece;
     if (!reader.read(offset, piece)
         || piece.UnpackedSize != unpackedSize
-        || piece.Stream.OrigSize != unpackedSize
-        || (UINT64)piece.Stream.CompSize + sizeof(piece.Stream) != piece.StreamSize)
+        || piece.Stream.UnpackedSize != unpackedSize
+        || (UINT64)piece.Stream.PackedSize + sizeof(piece.Stream) != piece.StreamSize)
         return 0;
     return sizeof(piece) - sizeof(piece.Stream) + (UINT64)piece.StreamSize;
 }
@@ -69,16 +69,18 @@ static UByteArray unpackPieces(const UByteArray & data)
     UByteArray unpacked;
     FUJITSU_PACKED_PIECE piece;
     UINT64 offset = sizeof(FUJITSU_PACKED_HEADER);
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN; // The same for all pieces
     while (reader.read(offset, piece)) {
         offset += sizeof(piece) - sizeof(piece.Stream);
-        UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
         UINT32 dictionarySize = 0;
-        UByteArray tiano;
-        UByteArray efi;
+        UByteArray unpackedPiece;
+        const char* damage = NULL;
         const UByteArray stream = data.mid((int)offset, (int)piece.StreamSize);
-        if (decompress(stream, EFI_STANDARD_COMPRESSION, algorithm, dictionarySize, tiano, efi) != U_SUCCESS)
+        if (decompress(stream, EFI_STANDARD_COMPRESSION, algorithm, dictionarySize, unpackedPiece, &damage)
+                != U_SUCCESS
+            || damage)
             return UByteArray();
-        unpacked += algorithm == COMPRESSION_ALGORITHM_UNDECIDED ? efi : tiano;
+        unpacked += unpackedPiece;
         offset += piece.StreamSize;
     }
     return unpacked;

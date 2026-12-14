@@ -112,8 +112,7 @@ HEADERS += uefitool.h \
  ../common/treemodel.h \
  ../common/LZMA/LzmaCompress.h \
  ../common/LZMA/LzmaDecompress.h \
- ../common/Tiano/EfiTianoDecompress.h \
- ../common/Tiano/EfiTianoCompress.h \
+ ../common/compression/tiano.h \
  ../common/ustring.h \
  ../common/ubytearray.h \
  ../common/umemstream.h \
@@ -272,9 +271,7 @@ SOURCES += uefitool_main.cpp \
  ../common/LZMA/SDK/C/LzFind.c \
  ../common/LZMA/SDK/C/LzmaDec.c \
  ../common/LZMA/SDK/C/LzmaEnc.c \
- ../common/Tiano/EfiTianoDecompress.c \
- ../common/Tiano/EfiTianoCompress.c \
- ../common/Tiano/EfiTianoCompressLegacy.c \
+ ../common/compression/tiano.cpp \
  ../common/ustring.cpp \
  ../common/crypto/sha1.c \
  ../common/crypto/sha256.c \

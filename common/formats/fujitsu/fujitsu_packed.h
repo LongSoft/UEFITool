@@ -15,7 +15,7 @@
 #ifndef FUJITSU_PACKED_H
 #define FUJITSU_PACKED_H
 
-#include "../../Tiano/EfiTianoDecompress.h"
+#include "../../compression/tiano.h"
 #include "../../basetypes.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
@@ -48,7 +48,7 @@ typedef struct FUJITSU_PACKED_HEADER_ {
 typedef struct FUJITSU_PACKED_PIECE_ {
     UINT32 UnpackedSize;
     UINT32 StreamSize;
-    EFI_TIANO_HEADER Stream; // The start of the stream, which states both sizes too
+    TIANO_STREAM_HEADER Stream; // The start of the stream, which states both sizes too
 } FUJITSU_PACKED_PIECE;
 
 // What some of the data are when they are unpacked: settings of Insyde's flash tool

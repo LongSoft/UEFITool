@@ -251,10 +251,10 @@ The GUI shows the level and the number, and a double click leads to the item.
 | SEC-015 | error | AMD Zlib-compressed section with invalid compressed size |  |
 | SEC-016 | error | Decompression failed with error ... | compressed section |
 | SEC-017 | error | Decompressed size stored in header ... (...) differs from actual ... (...) | compressed section |
-| SEC-018 | error | Can't guess the correct decompression algorithm, both preparse steps are failed | compressed section |
+| SEC-018 | error | Compressed data is damaged: ... | compressed section |
 | SEC-019 | error | Decompressed data is empty | compressed section |
 | SEC-020 | error | Decompression failed with error ... | GUIDed section, Tiano |
-| SEC-021 | error | Can't guess the correct decompression algorithm, both preparse steps are failed | GUIDed section, Tiano |
+| SEC-021 | error | Compressed data is damaged: ... | GUIDed section, Tiano |
 | SEC-022 | error | Decompression failed with error ... | GUIDed section, LZMA |
 | SEC-023 | error | Decompression failed with error ... | GUIDed section, LZMA with the x86 filter |
 | SEC-024 | error | Decompression failed with error ... | GUIDed section, GZip |

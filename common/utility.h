@@ -76,8 +76,10 @@ UString errorCodeToUString(USTATUS errorCode);
 // The largest size data of this many compressed bytes is allowed to decompress to
 UINT64 maxDecompressedSize(const UINT64 compressedSize);
 
+// algorithm holds the likely one of EFI 1.1 and Tiano before the call, if it is known, and the real one after it.
+// damage gets what is wrong with data that could be unpacked only in part or with errors, NULL if nothing is.
 USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm,
-                   UINT32 & dictionarySize, UByteArray & decompressed, UByteArray & efiDecompressed);
+                   UINT32 & dictionarySize, UByteArray & decompressed, const char** damage = NULL);
 
 // GZIP decompression routine
 USTATUS gzipDecompress(const UByteArray & compressed, UByteArray & decompressed);

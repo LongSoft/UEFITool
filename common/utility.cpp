@@ -23,8 +23,7 @@
 #include "crypto/sha1.h"
 #include "crypto/sha2.h"
 #include "crypto/sm3.h"
-#include "Tiano/EfiTianoCompress.h"
-#include "Tiano/EfiTianoDecompress.h"
+#include "compression/tiano.h"
 #include "LZMA/LzmaCompress.h"
 #include "LZMA/LzmaDecompress.h"
 #include "csehuffman/csehuffmantables.h"
@@ -314,16 +313,12 @@ UINT64 maxDecompressedSize(const UINT64 compressedSize)
 
 // Compression routines
 USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionType, UINT8 & algorithm,
-                   UINT32 & dictionarySize, UByteArray & decompressedData, UByteArray & efiDecompressedData)
+                   UINT32 & dictionarySize, UByteArray & decompressedData, const char** damage)
 {
     const UINT8* data;
     UINT32 dataSize;
     UINT8* decompressed;
-    UINT8* efiDecompressed;
     UINT32 decompressedSize = 0;
-    UINT8* scratch;
-    UINT32 scratchSize = 0;
-    EFI_TIANO_HEADER header;
 
     if (compressedData.size() < 4) {
         return U_BUFFER_TOO_SMALL;
@@ -331,6 +326,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
 
     // For all but LZMA dictionary size is 0
     dictionarySize = 0;
+    if (damage)
+        *damage = NULL;
 
     switch (compressionType) {
         case EFI_NOT_COMPRESSED: {
@@ -339,68 +336,24 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             return U_SUCCESS;
         }
         case EFI_STANDARD_COMPRESSION: {
-            // Set default algorithm to unknown
+            const UINT8 likelyAlgorithm = algorithm;
             algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
-
-            // Get buffer sizes
-            data = reinterpret_cast<const UINT8*>(compressedData.constData());
             dataSize = (UINT32)compressedData.size();
-
-            // Check header to be valid
+            TIANO_STREAM_HEADER header;
             if (!ByteReader(compressedData).read(0, header)
-                || (UINT64)header.CompSize + sizeof(EFI_TIANO_HEADER) != dataSize)
+                || (UINT64)header.PackedSize + sizeof(header) != dataSize
+                || header.UnpackedSize > INT32_MAX / 4
+                || header.UnpackedSize > maxDecompressedSize(dataSize))
                 return U_STANDARD_DECOMPRESSION_FAILED;
 
-            // Get info function is the same for both algorithms
-            if (U_SUCCESS != EfiTianoGetInfo(data, dataSize, &decompressedSize, &scratchSize))
+            TIANO_DATA unpacked;
+            if (!tianoDecompress(compressedData, unpacked, likelyAlgorithm))
                 return U_STANDARD_DECOMPRESSION_FAILED;
-
-            // Check for suspiciously large decompressed size
-            if (decompressedSize > INT32_MAX / 4 || decompressedSize > maxDecompressedSize(dataSize))
-                return U_STANDARD_DECOMPRESSION_FAILED;
-
-            // Allocate memory
-            decompressed = static_cast<UINT8*>(malloc(decompressedSize));
-            efiDecompressed = static_cast<UINT8*>(malloc(decompressedSize));
-            scratch = static_cast<UINT8*>(malloc(scratchSize));
-            if (!decompressed || !efiDecompressed || !scratch) {
-                free(decompressed);
-                free(efiDecompressed);
-                free(scratch);
-                return U_STANDARD_DECOMPRESSION_FAILED;
-            }
-
-            // Decompress section data using both algorithms
-            USTATUS result = U_SUCCESS;
-            // Try Tiano
-            USTATUS TianoResult =
-                TianoDecompress(data, dataSize, decompressed, decompressedSize, scratch, scratchSize);
-            // Try EFI 1.1
-            USTATUS EfiResult =
-                EfiDecompress(data, dataSize, efiDecompressed, decompressedSize, scratch, scratchSize);
-            if (EfiResult == U_SUCCESS && TianoResult == U_SUCCESS) { // Both decompressions are OK
-                algorithm = COMPRESSION_ALGORITHM_UNDECIDED;
-                decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
-                efiDecompressedData =
-                    UByteArray(reinterpret_cast<const char*>(efiDecompressed), (int)decompressedSize);
-            }
-            else if (TianoResult == U_SUCCESS) { // Only Tiano is OK
-                algorithm = COMPRESSION_ALGORITHM_TIANO;
-                decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
-            }
-            else if (EfiResult == U_SUCCESS) { // Only EFI 1.1 is OK
-                algorithm = COMPRESSION_ALGORITHM_EFI11;
-                decompressedData =
-                    UByteArray(reinterpret_cast<const char*>(efiDecompressed), (int)decompressedSize);
-            }
-            else { // Both decompressions failed
-                result = U_STANDARD_DECOMPRESSION_FAILED;
-            }
-
-            free(decompressed);
-            free(efiDecompressed);
-            free(scratch);
-            return result;
+            algorithm = unpacked.algorithm;
+            decompressedData = unpacked.data;
+            if (damage)
+                *damage = unpacked.damage;
+            return U_SUCCESS;
         }
         case EFI_CUSTOMIZED_COMPRESSION: {
             // Set default algorithm to unknown
@@ -776,10 +729,9 @@ USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize
         return U_CUSTOMIZED_DECOMPRESSION_FAILED;
 
     UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
-    UByteArray efiDecompressed;
     const USTATUS result =
         decompress(compressed.left(LZMA_HEADER_SIZE) + compressed.mid(LZMA_HEADER_SIZE + gapSize),
-                   EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, decompressed, efiDecompressed);
+                   EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, decompressed);
     if (result == U_SUCCESS && algorithm != COMPRESSION_ALGORITHM_LZMA)
         return U_CUSTOMIZED_DECOMPRESSION_FAILED;
     return result;

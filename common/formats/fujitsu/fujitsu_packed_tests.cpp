@@ -17,6 +17,7 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../compression/tiano.h"
 #include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
@@ -34,37 +35,6 @@ static const char* compressedVolumePieces[] = {
     "0000000000000000000000000000000000001FC000",
     "0D00000000080000000928044BFC75E74700100C00",
 };
-
-// A stream of EFI 1.1 compression that holds the data as it is: one block, whose code for every byte is the byte
-static std::string efiStream(const std::string & data)
-{
-    const struct {
-        UINT32 bits;
-        UINT32 value;
-    } start[] = { { 16, (UINT32)data.size() }, // The number of codes in the block
-                  { 5, 0 },
-                  { 5, 10 },  // All code lengths are 8
-                  { 9, 256 }, // The number of codes with a length
-                  { 4, 0 },
-                  { 4, 0 } }; // No positions
-    std::vector<bool> bits;
-    for (size_t i = 0; i < sizeof(start) / sizeof(start[0]); i++) {
-        for (UINT32 bit = start[i].bits; bit-- > 0;)
-            bits.push_back(((start[i].value >> bit) & 1) != 0);
-    }
-    for (size_t i = 0; i < data.size(); i++) {
-        for (UINT32 bit = 8; bit-- > 0;)
-            bits.push_back((((UINT8)data[i] >> bit) & 1) != 0);
-    }
-    std::string stream(8 + bits.size() / 8 + 4, '\0');
-    put(stream, 0, stream.size() - 8, 4);
-    put(stream, 4, data.size(), 4);
-    for (size_t i = 0; i < bits.size(); i++) {
-        if (bits[i])
-            stream[8 + i / 8] = (char)((UINT8)stream[8 + i / 8] | (0x80 >> (i % 8)));
-    }
-    return stream;
-}
 
 TEST_CASE("Packed data of Fujitsu is unpacked and searched like other raw data")
 {
@@ -142,7 +112,8 @@ TEST_CASE("Fujitsu's packed data holds a PE32 image, or a padding if nothing is 
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        const std::string stream = efiStream(cases[i].data);
+        const UByteArray packed = tianoCompress(toBytes(cases[i].data), COMPRESSION_ALGORITHM_EFI11);
+        const std::string stream(packed.constData(), (size_t)packed.size());
         std::string block(20, '\0');
         put(block, 0, 1, 4);
         put(block, 4, cases[i].data.size(), 4);

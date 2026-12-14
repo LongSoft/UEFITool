@@ -1394,12 +1394,13 @@ bool MeParser::addMeModule(const UByteArray & module, const UINT32 offset, const
 
     // TXE has the three zero bytes behind the LZMA header that newer partitions have
     UByteArray unpacked;
-    UByteArray efiUnpacked;
     UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
     UINT32 dictionarySize = 0;
-    const USTATUS result = isTxe
-        ? cseLzmaDecompress(module, dictionarySize, unpacked)
-        : decompress(module, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked, efiUnpacked);
+    USTATUS result;
+    if (isTxe)
+        result = cseLzmaDecompress(module, dictionarySize, unpacked);
+    else
+        result = decompress(module, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
     if (result) {
         ffsParser->msgError(MeCodeMessages::ModuleUnpackFailed,
                             UString("Decompression failed with error ") + errorCodeToUString(result), index);

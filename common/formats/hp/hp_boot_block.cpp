@@ -73,10 +73,8 @@ static void parsePackedVolumes(ParserContext & context, const UByteArray & data,
     UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
     UINT32 dictionarySize = 0;
     UByteArray unpacked;
-    UByteArray efiUnpacked;
     const UByteArray stream = data.mid(sizeof(HP_BOOT_BLOCK_HEADER));
-    const USTATUS result =
-        decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked, efiUnpacked);
+    const USTATUS result = decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
     if (result != U_SUCCESS || unpacked.isEmpty()) {
         context.msgError(HpMessages::BootBlockUnpackFailed, UString("HP boot block backup can't be unpacked"),
                          index);
