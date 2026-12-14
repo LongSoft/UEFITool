@@ -48,6 +48,8 @@ std::string ffsVolume(const std::vector<std::string> & files, const size_t volum
 std::string volumeWithDataAt100h(const std::string & guid, const std::string & data);
 // An NVRAM volume with the store given at 100h
 std::string nvramVolume(const std::string & store);
+// Makes the header of a volume state that its flash erases to 00h
+void stateErasePolarity0(std::string & volume);
 
 // The physical address of an offset in a volume of the given size that ends at 4 GB
 UINT32 topAddress(const size_t size, const size_t offset);

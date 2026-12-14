@@ -71,6 +71,7 @@
 #include "phoenix/phoenix_evsa.h"
 #include "phoenix/phoenix_flash_map.h"
 #include "sony/sony_picture.h"
+#include "uefi/uefi_ftw.h"
 #include "uefi/uefi_image_descriptor.h"
 #include "uefi/uefi_nsdb.h"
 #include "uefi/uefi_option_rom.h"
@@ -270,6 +271,10 @@ static const RawAreaFormat nvramFormatTable[] = {
       phoenixEvsaSize, parsePhoenixEvsa },
     { PHOENIX_CMDB_SIGNATURE, WHOLE_VALUE, 0, Types::CmdbStore, 0,
       phoenixCmdbSize, parsePhoenixCmdb },
+    { FTW_MAIN_STORE_VALUE, WHOLE_VALUE, 0, Types::FtwStore, 0,
+      ftwStoreSize, parseFtwStore },
+    { FTW_WORKING_BLOCK_VALUE, WHOLE_VALUE, 0, Types::FtwStore, 0,
+      ftwStoreSize, parseFtwStore },
     { SLIC_PUBKEY_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
       slicPubkeySize, parseSlicPubkey },
     { SLIC_MARKER_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,

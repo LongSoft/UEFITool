@@ -42,7 +42,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PCD | Databases of platform settings | [uefi_pcd_database.md](formats/uefi/uefi_pcd_database.md) |
 | NVRAM | NVRAM volumes | below |
 | VSS | VSS and VSS2 stores | below |
-| FTW | Fault tolerant write stores | below |
+| FTW | Fault tolerant write stores | [uefi_ftw.md](formats/uefi/uefi_ftw.md) |
 | IFD | Intel images and their flash descriptor | below |
 | IMD | $IMD directories | below |
 | UCODE | Intel microcode | [intel_microcode.md](formats/intel/intel_microcode.md) |
@@ -314,15 +314,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | VSS-002 | error | VSS store candidate at offset ... can't be parsed: ... |
 | VSS-003 | error | VSS2 store candidate at offset ... has invalid size ..., skipped |
 | VSS-004 | error | VSS2 store candidate at offset ... can't be parsed: ... |
-
-## FTW: fault tolerant write stores
-
-| Number | Level | Message |
-|---|---|---|
-| FTW-001 | error | Can not determine FTW store size for candidate at offset ... |
-| FTW-002 | error | FTW store candidate at offset ... can't be parsed: it runs past the end of the volume, and its header checksum is invalid |
-| FTW-003 | error | FTW store at offset ... is cut at the end of the volume: its write queue is ... bytes, ... fit |
-| FTW-004 | error | FTW store candidate at offset ... can't be parsed: ... |
 
 ## IFD: Intel images and their flash descriptor
 

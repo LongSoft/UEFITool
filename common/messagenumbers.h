@@ -266,16 +266,6 @@ enum VssMessage {
 };
 }
 
-// Fault tolerant write stores
-namespace FtwMessages {
-enum FtwMessage {
-    SizeUnknown = MessageFormats::Ftw + 1,
-    RunsPastVolume = MessageFormats::Ftw + 2,
-    CutShort = MessageFormats::Ftw + 3,
-    Unreadable = MessageFormats::Ftw + 4,
-};
-}
-
 // Intel images and their flash descriptor
 namespace IntelImageMessages {
 enum IntelImageMessage {

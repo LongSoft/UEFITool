@@ -119,6 +119,7 @@ HEADERS += uefitool.h \
  ../common/formats/sony/sony_picture.h \
  ../common/formats/uefi/uefi_build_path.h \
  ../common/formats/uefi/uefi_fmp_capsule.h \
+ ../common/formats/uefi/uefi_ftw.h \
  ../common/formats/uefi/uefi_image_descriptor.h \
  ../common/formats/uefi/uefi_nsdb.h \
  ../common/formats/uefi/uefi_option_rom.h \
@@ -144,7 +145,6 @@ HEADERS += uefitool.h \
  ../common/generated/kaitai_dell_dvar.h \
  ../common/generated/kaitai_edk2_vss.h \
  ../common/generated/kaitai_edk2_vss2.h \
- ../common/generated/kaitai_edk2_ftw.h \
  ../common/generated/kaitai_insyde_fdc.h \
  ../common/generated/kaitai_insyde_fdm.h \
  ../common/kaitai/kaitaistream.h \
@@ -265,6 +265,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/sony/sony_picture.cpp \
  ../common/formats/uefi/uefi_build_path.cpp \
  ../common/formats/uefi/uefi_fmp_capsule.cpp \
+ ../common/formats/uefi/uefi_ftw.cpp \
  ../common/formats/uefi/uefi_image_descriptor.cpp \
  ../common/formats/uefi/uefi_nsdb.cpp \
  ../common/formats/uefi/uefi_option_rom.cpp \
@@ -310,7 +311,6 @@ SOURCES += uefitool_main.cpp \
  ../common/generated/kaitai_dell_dvar.cpp \
  ../common/generated/kaitai_edk2_vss.cpp \
  ../common/generated/kaitai_edk2_vss2.cpp \
- ../common/generated/kaitai_edk2_ftw.cpp \
  ../common/generated/kaitai_insyde_fdc.cpp \
  ../common/generated/kaitai_insyde_fdm.cpp \
  ../common/kaitai/kaitaistream.cpp \

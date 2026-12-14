@@ -114,6 +114,16 @@ std::string nvramVolume(const std::string & store)
     return volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), store);
 }
 
+void stateErasePolarity0(std::string & volume)
+{
+    put(volume, 0x2C, 0, 4);
+    put(volume, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+}
+
 UINT32 topAddress(const size_t size, const size_t offset)
 {
     return (UINT32)(0x100000000ULL - size + offset);

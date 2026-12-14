@@ -34,7 +34,6 @@
 #include "generated/kaitai_ami_nvar.h"
 #include "generated/kaitai_edk2_vss.h"
 #include "generated/kaitai_edk2_vss2.h"
-#include "generated/kaitai_edk2_ftw.h"
 #include "generated/kaitai_insyde_fdc.h"
 #include "formats/formats.h"
 
@@ -405,36 +404,6 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     }
 
     return U_SUCCESS;
-}
-
-// The checksum of an FTW header, made before it and the two bits of the state are written: the firmware takes them
-// as FFh and 1 whatever erase polarity the volume states. Both kinds of header have these fields at one place
-static UINT32 ftwHeaderChecksum(UByteArray header)
-{
-    EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* fields =
-        reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(header.data());
-    fields->Crc = 0xFFFFFFFF;
-    fields->State |= EFI_FAULT_TOLERANT_WORKING_BLOCK_VALID | EFI_FAULT_TOLERANT_WORKING_BLOCK_INVALID;
-    return (UINT32)crc32(0, reinterpret_cast<const UINT8*>(header.constData()), (uInt)header.size());
-}
-
-// Firmware can write the 64-bit header of an FTW store over the 32-bit one it came with, without an erase. Flash
-// then keeps the bits that are set in both checksums. Chance doesn't: 32 bits have to agree
-static bool writtenOverFtwHeader32(const UByteArray & header, const UINT64 queueSize, const UINT32 storedCrc)
-{
-    if (header.size() != sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64))
-        return false;
-    UByteArray header32 = header.left(sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32));
-    reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(header32.data())->WriteQueueSize =
-        (UINT32)(queueSize + header.size() - header32.size());
-    return storedCrc == (ftwHeaderChecksum(header) & ftwHeaderChecksum(header32));
-}
-
-static UString ftwStateToUString(const UINT8 state)
-{
-    if (!(state & EFI_FAULT_TOLERANT_WORKING_BLOCK_INVALID))
-        return UString("marked as invalid");
-    return state & EFI_FAULT_TOLERANT_WORKING_BLOCK_VALID ? UString("not valid yet") : UString("valid");
 }
 
 USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride,
@@ -940,112 +909,6 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             goto not_ffs_volume;
         }
 
-        // FTW
-        try {
-            EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32 storeHeader;
-            if (!reader.read(storeOffset, storeHeader)) {
-                // No need to parse further, the rest of the volume is too small
-                goto not_ftw;
-            }
-            // Perform initial sanity check
-            if (!bytesEqual(&storeHeader.Signature, NVRAM_MAIN_STORE_VOLUME_GUID)
-                && !bytesEqual(&storeHeader.Signature, EDKII_WORKING_BLOCK_SIGNATURE_GUID)
-                && !bytesEqual(&storeHeader.Signature, VSS2_WORKING_BLOCK_SIGNATURE_GUID)) {
-                // No need to parse further, not a FTW store
-                goto not_ftw;
-            }
-            // Determine store size
-            UINT32 headerSize;
-            UINT64 queueSize;
-            if (storeHeader.WriteQueueSize % 0x10 == 4) {
-                headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32);
-                queueSize = storeHeader.WriteQueueSize;
-            }
-            else if (storeHeader.WriteQueueSize % 0x10 == 0) {
-                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64 storeHeader64;
-                if (!reader.read(storeOffset, storeHeader64)) {
-                    // No need to parse further, the rest of the volume is too small
-                    goto not_ftw;
-                }
-                headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64);
-                queueSize = storeHeader64.WriteQueueSize;
-            }
-            else {
-                // No need to parse further, unknown FTW store size
-                ffsParser->msgError(FtwMessages::SizeUnknown,
-                                    usprintf("Can not determine FTW store size for candidate at offset %Xh",
-                                             localOffset + storeOffset),
-                                    index);
-                goto not_ftw;
-            }
-            const UINT32 availableSize = volumeBodySize - storeOffset - headerSize;
-            const bool cut = queueSize > availableSize;
-            const UINT32 storeSize = headerSize + (cut ? availableSize : (UINT32)queueSize);
-
-            umemstream is(volumeBody.constData() + storeOffset, storeSize);
-            kaitai::kstream ks(&is);
-            kaitai_edk2_ftw_t parsed(&ks);
-
-            // Construct header and calculate its checksum
-            header = volumeBody.mid(storeOffset, headerSize);
-            const UINT32 calculatedCrc = ftwHeaderChecksum(header);
-            const bool validCrc = parsed.crc() == calculatedCrc;
-            const bool writtenOver = !validCrc && writtenOverFtwHeader32(header, queueSize, parsed.crc());
-
-            // A store can be larger than what its volume has left for it. Only the checksum tells its header from
-            // a GUID that is there by chance
-            if (cut && !validCrc && !writtenOver) {
-                ffsParser->msgError(
-                    FtwMessages::RunsPastVolume,
-                    usprintf("FTW store candidate at offset %Xh can't be parsed: it runs past the end of the "
-                             "volume, and its header checksum is invalid",
-                             localOffset + storeOffset),
-                    index);
-                goto not_ftw;
-            }
-
-            // FTW store at current offset parsed correctly
-            // Check if we need to add a padding before it
-            flushOuterPadding(storeOffset);
-
-            // Construct body
-            body = volumeBody.mid(storeOffset + headerSize, storeSize - headerSize);
-
-            // Add info
-            name = UString("FTW store");
-            info = usprintf("State: %02Xh, ", parsed.state()) + ftwStateToUString(parsed.state());
-            ItemInfo fields;
-            fields.checksum("Header CRC32", parsed.crc(), calculatedCrc, 8);
-            if (writtenOver)
-                fields.text("  Not erased", UString("written over the one of a 32-bit header"));
-            if (cut)
-                fields.text("Write queue size", usprintf("%" PRIX64 "h, cut at the end of the volume", queueSize));
-            info += fields.below();
-
-            // Add header tree item
-            const UModelIndex storeIndex =
-                model->addItem(localOffset + storeOffset, Types::FtwStore, 0, name, UString(), info, header, body,
-                               UByteArray(), Fixed, index);
-            if (cut) {
-                ffsParser->msgError(
-                    FtwMessages::CutShort,
-                    usprintf("FTW store at offset %Xh is cut at the end of the volume: its write queue is "
-                             "%" PRIX64 "h bytes, %Xh fit",
-                             localOffset + storeOffset, queueSize, availableSize),
-                    storeIndex);
-            }
-
-            storeOffset += storeSize - 1;
-            previousStoreEndOffset = storeOffset + 1;
-            continue;
-        }
-        catch (...) {
-            ffsParser->msgError(FtwMessages::Unreadable,
-                                usprintf("FTW store candidate at offset %Xh can't be parsed: %s",
-                                         localOffset + storeOffset, exceptionReason().c_str()),
-                                index);
-        }
-    not_ftw:
         // Insyde FDC
         try {
             INSYDE_FDC_STORE_HEADER storeHeader;

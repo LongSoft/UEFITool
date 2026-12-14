@@ -96,6 +96,7 @@ SET(COMMON_SOURCES
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_build_path.cpp
  formats/uefi/uefi_fmp_capsule.cpp
+ formats/uefi/uefi_ftw.cpp
  formats/uefi/uefi_image_descriptor.cpp
  formats/uefi/uefi_nsdb.cpp
  formats/uefi/uefi_option_rom.cpp
@@ -124,7 +125,6 @@ SET(COMMON_SOURCES
  generated/kaitai_dell_dvar.cpp
  generated/kaitai_edk2_vss.cpp
  generated/kaitai_edk2_vss2.cpp
- generated/kaitai_edk2_ftw.cpp
  generated/kaitai_insyde_fdc.cpp
  generated/kaitai_insyde_fdm.cpp
  kaitai/kaitaistream.cpp
