@@ -22,6 +22,7 @@
 #include "../../ffsparser.h"
 #include "../../intel_fit.h"
 #include "../../parserinvariants.h"
+#include "../../peimage.h"
 #include "../../resolver.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -137,6 +138,47 @@ TEST_CASE("A BIOS info table in an executable is an item between paddings, with 
     REQUIRE(resolveReference(&model, ibb, reference, target));
     CHECK(target.item == firstItem(model, Types::Volume));
     CHECK(target.offset == 0);
+}
+
+TEST_CASE("The brute-force search doesn't find the executable a BIOS info table is in once more")
+{
+    // Headers of a whole image of one section, which the split leaves at the start of the first padding
+    const std::string entry = biosInfoEntry(INTEL_FIT_TYPE_BIOS_STARTUP_MODULE, 0, 0x10000, 0xFFFF0000);
+    const std::string table = biosInfoTable(std::vector<std::string>(2, entry));
+    std::string image = teImageWith(std::string(sizeof(EFI_IMAGE_SECTION_HEADER), '\0') + table);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, NumberOfSections), 1, 1);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, Subsystem), EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER, 1);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, StrippedSize), sizeof(EFI_IMAGE_TE_HEADER), 2);
+    const size_t sectionHeader = sizeof(EFI_IMAGE_TE_HEADER);
+    put(image, sectionHeader + offsetof(EFI_IMAGE_SECTION_HEADER, SizeOfRawData), table.size(), 4);
+    put(image, sectionHeader + offsetof(EFI_IMAGE_SECTION_HEADER, PointerToRawData), image.size() - table.size(),
+        4);
+
+    const struct {
+        std::string data; // In front of the table
+        bool found;
+    } cases[] = {
+        { "", false },
+        // Another image in the same padding is still a find
+        { image.substr(0, image.size() - table.size()), true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string outer = image;
+        outer.insert(outer.size() - table.size(), cases[i].data);
+        const UByteArray flash = imageWithSection(ffsSection(EFI_SECTION_TE, outer));
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(true);
+        REQUIRE(parser.parse(flash) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(flash).empty());
+        const UModelIndex section = firstItem(model, Types::Section);
+        REQUIRE(model.rowCount(section) == 2);
+        const UModelIndex found = firstItem(model, Types::ExecutableImage, section);
+        CHECK(found.isValid() == cases[i].found);
+        if (found.isValid())
+            CHECK(model.offset(found) != 0);
+    }
 }
 
 TEST_CASE("Data that only looks like a BIOS info table leaves the executable whole")

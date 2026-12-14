@@ -177,6 +177,34 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
     return false;
 }
 
+// An image found before, or a section that holds one
+bool FfsParser::isExecutable(const UModelIndex & index) const
+{
+    const UINT8 type = model->type(index);
+    const UINT8 subtype = model->subtype(index);
+    if (type != Types::Section)
+        return type == Types::ExecutableImage;
+    return subtype == EFI_SECTION_PE32
+        || subtype == PHOENIX_SECTION_PE32
+        || subtype == EFI_SECTION_PIC
+        || subtype == EFI_SECTION_TE;
+}
+
+// An image at the start of an executable, or of a raw section or file, is that item's own, which the find or the
+// normal parse already shows. Other sections, such as unknown or freeform ones, are data to the normal parse, so
+// an image at their start is a find
+bool FfsParser::startsWithOwnImage(const UModelIndex & leaf) const
+{
+    const UINT8 subtype = model->subtype(leaf);
+    switch (model->type(leaf)) {
+        case Types::File: return subtype == EFI_FV_FILETYPE_RAW || subtype == EFI_FV_FILETYPE_ALL;
+        // The start of an executable that is split around the tables in it
+        case Types::Padding: return leaf.row() == 0 && isExecutable(leaf.parent());
+        case Types::Section: return subtype == EFI_SECTION_RAW || isExecutable(leaf);
+        default:             return isExecutable(leaf);
+    }
+}
+
 void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner,
                                      std::vector<UModelIndex> & found)
 {
@@ -185,21 +213,9 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UINT32 headerSize = model->headerSize(leaf);
     BruteForceRawHit rawHit;
 
-    // An image at the start of an image found before, of an image section, or of a raw section or file is that
-    // item's own, which the find or the normal parse already shows. Other sections, such as unknown or freeform
-    // ones, are data to the normal parse, so an image at their start is a find
     BruteForceLeafIndex leafIndex;
     bruteForceIndexLeaf(data, leafIndex);
-    const UINT8 leafType = model->type(leaf);
-    const UINT8 leafSubtype = model->subtype(leaf);
-    leafIndex.ownImageAtStart = leafType == Types::ExecutableImage
-        || (leafType == Types::File && (leafSubtype == EFI_FV_FILETYPE_RAW || leafSubtype == EFI_FV_FILETYPE_ALL))
-        || (leafType == Types::Section
-            && (leafSubtype == EFI_SECTION_PE32
-                || leafSubtype == PHOENIX_SECTION_PE32
-                || leafSubtype == EFI_SECTION_PIC
-                || leafSubtype == EFI_SECTION_TE
-                || leafSubtype == EFI_SECTION_RAW));
+    leafIndex.ownImageAtStart = startsWithOwnImage(leaf);
     // Sections found take their header layout from the volume the leaf is in, as those of its files do, and the
     // one of FFS version 2 outside a volume
     if (!volumeFacts(leaf, leafIndex.facts)) {

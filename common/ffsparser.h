@@ -474,6 +474,8 @@ private:
     void bruteForceSearch(const UModelIndex & root);
     void bruteForceJoinCutAreas(const UModelIndex & index);
     bool bruteForceSearchable(const UModelIndex & index) const;
+    bool isExecutable(const UModelIndex & index) const;
+    bool startsWithOwnImage(const UModelIndex & leaf) const;
     void collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const;
     void bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner, std::vector<UModelIndex> & found);
     // What the search reads from a leaf once: the kinds of candidate that may start at each offset, running byte
