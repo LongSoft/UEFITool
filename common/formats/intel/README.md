@@ -25,6 +25,7 @@ Formats of Intel's platforms. The parsers of the flash descriptor and the ME are
 | [Firmware interface table](intel_fit.md) | what the processor needs before the BIOS starts |
 | [Intel PFR blocks](intel_pfr.md) | signed blocks of the platform firmware resilience |
 | [Intel FSP boot manifest](intel_fsp.md) | hashes of the parts of the firmware support package |
+| [FSP info header](intel_fsp_info.md) | what a component of the firmware support package is |
 | [Intel key signature](intel_key_signature.md) | public key and signature at the end of a manifest |
 | [BIOS info table](intel_bios_info.md) | parts of the flash, for the BIOS itself |
 | [Intel video BIOS table](intel_vbt.md) | settings of the board's displays |

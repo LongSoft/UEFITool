@@ -146,6 +146,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PcdDatabase:                return UString("PCD database");
         case Types::PcdToken:                   return UString("PCD token");
         case Types::FspManifest:                return UString("FSP manifest");
+        case Types::FspInfoHeader:              return UString("FSP info header");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
         case Types::DellHashTable:              return UString("Dell hash table");
         case Types::DellHashTableEntry:         return UString("Dell hash table entry");
@@ -490,6 +491,16 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::ManifestBiosInfoEntry:  return UString("Boot Guard manifest");
                 case Subtypes::PolicyBiosInfoEntry:    return UString("Policy");
                 case Subtypes::UnusedBiosInfoEntry:    return UString("Unused");
+            }
+            break;
+        case Types::FspInfoHeader:
+            switch (subtype) {
+                case Subtypes::UnknownFspInfoHeader: return UString("Unknown");
+                case Subtypes::WholeFspInfoHeader:   return UString("Whole FSP");
+                case Subtypes::FspTInfoHeader:       return UString("FSP-T");
+                case Subtypes::FspMInfoHeader:       return UString("FSP-M");
+                case Subtypes::FspSInfoHeader:       return UString("FSP-S");
+                case Subtypes::FspOInfoHeader:       return UString("FSP-O");
             }
             break;
         case Types::PcdToken:

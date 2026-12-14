@@ -192,6 +192,8 @@ enum ItemTypes {
     // A database of platform settings, and one that other modules can ask for
     PcdDatabase,
     PcdToken,
+    // The header of a component of Intel's firmware support package
+    FspInfoHeader,
 };
 }
 
@@ -479,6 +481,16 @@ enum PcdTokenSubtypes {
     DataPcdToken,
     VpdPcdToken,
     VariablePcdToken,
+};
+
+// The components of an FSP set up temporary memory, memory and silicon, and O is the board manufacturer's part
+enum FspInfoHeaderSubtypes {
+    UnknownFspInfoHeader = 59,
+    WholeFspInfoHeader,
+    FspTInfoHeader,
+    FspMInfoHeader,
+    FspSInfoHeader,
+    FspOInfoHeader,
 };
 }
 

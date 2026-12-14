@@ -53,6 +53,7 @@
 #include "intel/intel_boot_policy.h"
 #include "intel/intel_fit.h"
 #include "intel/intel_fsp.h"
+#include "intel/intel_fsp_info.h"
 #include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
 #include "intel/intel_pfr.h"
@@ -141,6 +142,8 @@ static const RawAreaFormat formatTable[] = {
       sonyPictureSize, parseSonyPicture },
     { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,
       optionRomSize, parseOptionRom },
+    { INTEL_FSP_INFO_SIGNATURE, WHOLE_VALUE, 0, Types::FspInfoHeader, 0,
+      intelFspInfoSize, parseIntelFspInfo },
     { PCD_DATABASE_VALUE, WHOLE_VALUE, 0, Types::PcdDatabase, 0,
       pcdDatabaseSize, parsePcdDatabase },
     { NSDB_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::NsdbStore, 0,
