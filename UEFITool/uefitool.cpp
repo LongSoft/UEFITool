@@ -209,6 +209,10 @@ UEFITool::UEFITool(QWidget* parent)
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->parserMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
             SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->parserInfoListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
+            SLOT(scrollTreeView(QListWidgetItem*)));
+    connect(ui->parserInfoListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
+            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
     connect(ui->finderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->finderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
@@ -273,6 +277,7 @@ void UEFITool::init()
 {
     // Clear components
     ui->parserMessagesListWidget->clear();
+    ui->parserInfoListWidget->clear();
     ui->finderMessagesListWidget->clear();
     ui->bruteForceTableWidget->clear();
     ui->bruteForceTableWidget->setRowCount(0);
@@ -349,6 +354,7 @@ void UEFITool::init()
 
     // Allow enter/return pressing to scroll tree view
     ui->parserMessagesListWidget->installEventFilter(this);
+    ui->parserInfoListWidget->installEventFilter(this);
     ui->finderMessagesListWidget->installEventFilter(this);
     ui->builderMessagesListWidget->installEventFilter(this);
 
@@ -1173,7 +1179,8 @@ void UEFITool::resetDocks()
     addDockWidget(Qt::LeftDockWidgetArea, ui->structureTreeDock);
     addDockWidget(Qt::RightDockWidgetArea, ui->infoDock);
     addDockWidget(Qt::BottomDockWidgetArea, ui->parserMessagesDock);
-    tabifyDockWidget(ui->parserMessagesDock, ui->fitDock);
+    tabifyDockWidget(ui->parserMessagesDock, ui->parserInfoDock);
+    tabifyDockWidget(ui->parserInfoDock, ui->fitDock);
     tabifyDockWidget(ui->fitDock, ui->securityDock);
     tabifyDockWidget(ui->securityDock, ui->finderMessagesDock);
     tabifyDockWidget(ui->finderMessagesDock, ui->bruteForceDock);
@@ -1368,12 +1375,8 @@ void UEFITool::copyMessage()
 {
     clipboard->clear();
 
-    if (contextEventWidget == ui->parserMessagesListWidget) // Parser tab
-        clipboard->setText(ui->parserMessagesListWidget->currentItem()->text());
-    else if (contextEventWidget == ui->finderMessagesListWidget) // Search tab
-        clipboard->setText(ui->finderMessagesListWidget->currentItem()->text());
-    else if (contextEventWidget == ui->builderMessagesListWidget) // Builder tab
-        clipboard->setText(ui->builderMessagesListWidget->currentItem()->text());
+    if (QListWidget* list = qobject_cast<QListWidget*>(contextEventWidget)) // Tabs with messages
+        clipboard->setText(list->currentItem()->text());
     else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) // FIT and Brute-force tabs
         clipboard->setText(tableRowText(table, table->currentRow()));
 }
@@ -1383,19 +1386,9 @@ void UEFITool::copyAllMessages()
     QString text;
     clipboard->clear();
 
-    if (contextEventWidget == ui->parserMessagesListWidget) { // Parser tab
-        for (INT32 i = 0; i < ui->parserMessagesListWidget->count(); i++)
-            text.append(ui->parserMessagesListWidget->item(i)->text()).append("\n");
-        clipboard->setText(text);
-    }
-    else if (contextEventWidget == ui->finderMessagesListWidget) { // Search tab
-        for (INT32 i = 0; i < ui->finderMessagesListWidget->count(); i++)
-            text.append(ui->finderMessagesListWidget->item(i)->text()).append("\n");
-        clipboard->setText(text);
-    }
-    else if (contextEventWidget == ui->builderMessagesListWidget) { // Builder tab
-        for (INT32 i = 0; i < ui->builderMessagesListWidget->count(); i++)
-            text.append(ui->builderMessagesListWidget->item(i)->text()).append("\n");
+    if (QListWidget* list = qobject_cast<QListWidget*>(contextEventWidget)) { // Tabs with messages
+        for (int i = 0; i < list->count(); i++)
+            text.append(list->item(i)->text()).append("\n");
         clipboard->setText(text);
     }
     else if (QTableWidget* table = qobject_cast<QTableWidget*>(contextEventWidget)) { // FIT and Brute-force tabs
@@ -1408,21 +1401,14 @@ void UEFITool::copyAllMessages()
 
 void UEFITool::clearMessages()
 {
-    if (contextEventWidget == ui->parserMessagesListWidget) { // Parser tab
-        if (ffsParser)
-            ffsParser->clearMessages();
-        ui->parserMessagesListWidget->clear();
-    }
-    else if (contextEventWidget == ui->finderMessagesListWidget) { // Search tab
-        if (ffsFinder)
-            ffsFinder->clearMessages();
-        ui->finderMessagesListWidget->clear();
-    }
-    else if (contextEventWidget == ui->builderMessagesListWidget) { // Builder tab
-        if (ffsBuilder)
-            ffsBuilder->clearMessages();
-        ui->builderMessagesListWidget->clear();
-    }
+    // The parser's messages are shown once, right after parsing, so clearing their list is enough. The next
+    // search or build shows the messages of the earlier ones again
+    if (QListWidget* list = qobject_cast<QListWidget*>(contextEventWidget))
+        list->clear();
+    if (contextEventWidget == ui->finderMessagesListWidget && ffsFinder) // Search tab
+        ffsFinder->clearMessages();
+    else if (contextEventWidget == ui->builderMessagesListWidget && ffsBuilder) // Builder tab
+        ffsBuilder->clearMessages();
 
     ui->menuMessageActions->setEnabled(false);
     ui->actionMessagesCopy->setEnabled(false);
@@ -1506,20 +1492,33 @@ void UEFITool::dropEvent(QDropEvent* event)
     openImageFile(path);
 }
 
+// Adds a message to a list. A double click on it opens the item it is about
+static void addMessage(QListWidget* list, const QString & text, const QModelIndex & index)
+{
+    QListWidgetItem* item = new QListWidgetItem(text, NULL, 0);
+    item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
+    list->addItem(item);
+}
+
+// Warnings and errors go to the Parser tab with their level, facts to a tab of their own
 void UEFITool::showParserMessages()
 {
     ui->parserMessagesListWidget->clear();
+    ui->parserInfoListWidget->clear();
     if (!ffsParser)
         return;
 
     const std::vector<Message> messages = ffsParser->getMessages();
-
     for (const auto & msg : messages) {
-        QListWidgetItem* item = new QListWidgetItem(msg.text, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.index), sizeof(msg.index)));
-        ui->parserMessagesListWidget->addItem(item);
+        if (msg.level == MessageLevels::Info)
+            addMessage(ui->parserInfoListWidget, msg.text, msg.index);
+        else
+            addMessage(ui->parserMessagesListWidget, messageLevelToUString(msg.level) + QString(": ") + msg.text,
+                       msg.index);
     }
 
+    enableDock(ui->parserInfoDock, ui->parserInfoListWidget->count() > 0);
+    ui->parserInfoListWidget->scrollToBottom();
     enableDock(ui->parserMessagesDock, true);
     ui->parserMessagesDock->raise();
     ui->parserMessagesListWidget->scrollToBottom();
@@ -1534,9 +1533,7 @@ void UEFITool::showFinderMessages()
     std::vector<std::pair<QString, QModelIndex>> messages = ffsFinder->getMessages();
 
     for (const auto & msg : messages) {
-        QListWidgetItem* item = new QListWidgetItem(msg.first, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.second), sizeof(msg.second)));
-        ui->finderMessagesListWidget->addItem(item);
+        addMessage(ui->finderMessagesListWidget, msg.first, msg.second);
     }
 
     enableDock(ui->finderMessagesDock, true);
@@ -1610,9 +1607,7 @@ void UEFITool::showBuilderMessages()
     const std::vector<Message> messages = ffsBuilder->getMessages();
 
     for (const auto & msg : messages) {
-        QListWidgetItem* item = new QListWidgetItem(msg.text, NULL, 0);
-        item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&msg.index), sizeof(msg.index)));
-        ui->builderMessagesListWidget->addItem(item);
+        addMessage(ui->builderMessagesListWidget, msg.text, msg.index);
     }
 
     enableDock(ui->builderMessagesDock, true);
@@ -1658,8 +1653,8 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         return;
 
     QPoint gp = event->globalPos();
-    for (QListWidget* list :
-         { ui->parserMessagesListWidget, ui->finderMessagesListWidget, ui->builderMessagesListWidget }) {
+    for (QListWidget* list : { ui->parserMessagesListWidget, ui->parserInfoListWidget,
+                               ui->finderMessagesListWidget, ui->builderMessagesListWidget }) {
         // The checks involving underMouse do not work well enough on macOS, and result in right-click sometimes
         // not showing any context menu at all. Most likely it is a bug in Qt, which does not affect other systems.
         // For this reason we reimplement this manually. The docks of a tab group lie on top of each other, so
@@ -1759,7 +1754,7 @@ void UEFITool::readWindowSettings()
     restoreGeometry(settings.value("mainWindow/geometry").toByteArray());
     if (false
         == restoreState(settings.value("mainWindow/windowState").toByteArray(),
-                        2)) { // Version 2 added the Brute-force tab, which an older layout lacks
+                        3)) { // Version 3 added the Parser info tab, which an older layout lacks
         // We need to reset the UI for state version transition here to prevent a possible crash
         resetDocks();
     }
@@ -1814,7 +1809,7 @@ void UEFITool::writeSettings()
 {
     QSettings settings(this);
     settings.setValue("mainWindow/geometry", saveGeometry());
-    settings.setValue("mainWindow/windowState", saveState(2)); // Version 2 added the Brute-force tab
+    settings.setValue("mainWindow/windowState", saveState(3)); // Version 3 added the Parser info tab
     settings.setValue("tree/columnWidth0", ui->structureTreeView->columnWidth(0));
     settings.setValue("tree/columnWidth1", ui->structureTreeView->columnWidth(1));
     settings.setValue("tree/columnWidth2", ui->structureTreeView->columnWidth(2));
