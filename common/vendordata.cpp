@@ -1603,7 +1603,7 @@ static UString dellChangedPages(const UByteArray & table, const UByteArray & ima
 }
 
 // The ranges of the ME are the header of its region, its partition table and its boot partition, and the table was
-// made for one version of them. An image can have another one, so only a wrong hash of a BIOS range is an error
+// made for one version of them. An image can have another one, so a wrong hash is only a warning for these ranges
 void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
 {
     const UByteArray bytes = model->header(item) + model->body(item);
@@ -1684,6 +1684,10 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
             + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)), false)
             + UString("\n")
             + result;
+        if (invalid && !otherPlace && !isBiosRange)
+            msgWarning(usprintf("%s: ME range at flash offset %Xh in the Dell hash table has an invalid hash",
+                                __FUNCTION__, record.FlashOffset),
+                       entry);
         if (!valid && (!invalid || otherPlace || !isBiosRange))
             continue;
 

@@ -13182,7 +13182,7 @@ TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")
     }
 }
 
-TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a mismatch is no error")
+TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a mismatch is a warning")
 {
     std::vector<std::vector<UINT16>> regions;
     regions.push_back(region(0, 0, 0));
@@ -13222,9 +13222,21 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
         const UModelIndex table = firstItem(model, Types::DirectoryTable);
         REQUIRE(table.isValid());
         CHECK(str(model.info(table)).find("BIOS range check: passed") != std::string::npos);
-        CHECK_FALSE(hasMessage(parser, "Dell hash table has an invalid hash"));
-        const std::string info = str(model.info(model.index(1, 0, table))) + "\n";
+        const UModelIndex entry = model.index(1, 0, table);
+        const std::string info = str(model.info(entry)) + "\n";
         CHECK(info.find(cases[i].info) != std::string::npos);
+        const bool mismatch = info.find("Hash check: failed") != std::string::npos;
+        int warnings = 0;
+        const std::vector<Message> messages = parser.getMessages();
+        for (size_t j = 0; j < messages.size(); j++) {
+            if (str(messages[j].text).find("in the Dell hash table has an invalid hash") == std::string::npos)
+                continue;
+            warnings++;
+            CHECK(messages[j].level == MessageLevels::Warning);
+            CHECK(messages[j].index == entry);
+            CHECK(str(messages[j].text).find("ME range at flash offset 1000h in") != std::string::npos);
+        }
+        CHECK(warnings == (mismatch ? 1 : 0));
         CHECK((info.find("Hash check: passed\n") != std::string::npos) == (cases[i].coverage != 0));
         const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, table);
         REQUIRE(coverage.size() == (cases[i].coverage != 0 ? 2 : 1));
