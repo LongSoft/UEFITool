@@ -11127,10 +11127,10 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             const UString dirName = typeName + UString(" directory region");
             result = insertByRange(offset, Types::DirectoryRegion, subtype, dirName, UString(), UString(), 0,
                                    regionSize, 0, parent, index);
-            if (result != U_SUCCESS && result != U_DIR_ALREADY_EXIST)
-                return result;
-            regionIndex = index;
-            regionAdded = true;
+            // The region of a directory can overlap another one, the table is added without it then
+            regionAdded = result == U_SUCCESS || result == U_DIR_ALREADY_EXIST;
+            if (regionAdded)
+                regionIndex = index;
         }
 
         // Add directory table

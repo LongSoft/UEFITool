@@ -6621,6 +6621,33 @@ TEST_CASE("A directory no table of an AMD image names is parsed when it is align
     }
 }
 
+TEST_CASE("An AMD directory whose region overlaps another one is shown without a region")
+{
+    // The BIOS directory's region goes up to 2A000h, the region of the PSP directory at 28000h up to 2C000h
+    const UINT32 imageAddress = 0xFFFC0000;
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>(), 0x20000008);
+    const std::string directory = amdDirectory(
+        AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+        std::vector<std::string>(1, pspEntry(AMD_FW_PSP_SMU_FIRMWARE, 0x800, imageAddress + 0x29000)), 0x20000004);
+    bytes.replace(0x28000, directory.size(), directory);
+    bytes.replace(0x29000, 0x800, std::string(0x800, 'p'));
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(messageCount(parser, "PSP directory region at offset 28000h overlaps BIOS directory region, skipped")
+          == 1);
+    const UModelIndex table = model.findByBase(0x28000);
+    CHECK(model.type(table) == Types::DirectoryTable);
+    CHECK(model.base(table) == 0x28000);
+    CHECK(model.type(model.parent(table)) == Types::DirectoryRegion);
+    const UModelIndex file = itemNamed(model, UString("SMU firmware"));
+    REQUIRE(file.isValid());
+    CHECK(model.base(file) == 0x29000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("The directories of every firmware entry table of an AMD ROM come before the files of the first one")
 {
     // The first table's BIOS directory calls everything from A00000h on the BIOS binary, the second table's
