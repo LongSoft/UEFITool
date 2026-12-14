@@ -466,6 +466,17 @@ typedef enum AMD_BIOS_TYPE_ {
 #define PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET 0x0F
 #define PCI_BASE_CLASS_DISPLAY               0x03
 
+// The start of a PCI data structure; its class code is the interface, the subclass, then the base class
+typedef struct PCI_DATA_STRUCTURE_ {
+    UINT32 Signature; // "PCIR"
+    UINT16 VendorId;
+    UINT16 DeviceId;
+    UINT16 DeviceListOffset;
+    UINT16 Length;
+    UINT8 Revision;
+    UINT8 ClassCode[3];
+} PCI_DATA_STRUCTURE;
+
 // Embedded firmware descriptor
 typedef struct AMD_EMBEDDED_FIRMWARE_ {
     UINT32 Signature;        // 0x55AA55AA

@@ -4963,6 +4963,30 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     }
 
     UString info;
+    if (dosHeader.e_magic == PCI_EXPANSION_ROM_SIGNATURE && !probe) {
+        // Some vendors put a legacy option ROM into a PE32 section. Its size byte counts 512-byte blocks, and
+        // the PCI data structure it points to names the device
+        UINT8 blocks = 0;
+        (void)reader.read(2, blocks);
+        info += usprintf("\nDOS signature: %04Xh, a legacy option ROM's\nOption ROM size: %02Xh (%Xh bytes)",
+                         dosHeader.e_magic, blocks, blocks * 512u);
+        if (blocks * 512u > (UINT32)body.size())
+            info += UString(", more than the section holds");
+        UINT16 pcirOffset = 0;
+        PCI_DATA_STRUCTURE pcir;
+        if (reader.read(PCI_EXPANSION_ROM_PCIR_OFFSET, pcirOffset)
+            && reader.read(pcirOffset, pcir)
+            && pcir.Signature == PCI_DATA_STRUCTURE_SIGNATURE) {
+            info += usprintf("\nPCI data structure offset: %Xh\nVendor ID: %04Xh\nDevice ID: %04Xh\n"
+                             "Class code: %02X%02X%02Xh",
+                             pcirOffset, pcir.VendorId, pcir.DeviceId, pcir.ClassCode[2], pcir.ClassCode[1],
+                             pcir.ClassCode[0]);
+        }
+        model->setText(index, UString("Legacy option ROM"));
+        msg(usprintf("%s: PE32 image section holds a legacy option ROM", __FUNCTION__), index);
+        model->addInfo(index, info);
+        return U_SUCCESS;
+    }
     if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE) {
         if (probe)
             return U_INVALID_IMAGE;

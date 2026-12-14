@@ -1793,6 +1793,56 @@ static std::vector<PIN_RECORD> pinsOfReason(const TreeModel & model, const UMode
     return found;
 }
 
+// A legacy option ROM of 400h bytes: 55 AA, its size in 512-byte blocks, and with pcir a PCI data structure at
+// 40h for a network controller, vendor 10ECh and device 8125h
+static std::string legacyOptionRom(const bool pcir)
+{
+    std::string rom(0x400, '\0');
+    rom[0] = 0x55;
+    rom[1] = (char)0xAA;
+    rom[2] = 2;
+    if (pcir) {
+        put(rom, 0x18, 0x40, 2);
+        rom.replace(0x40, 4, "PCIR");
+        put(rom, 0x44, 0x10EC, 2);
+        put(rom, 0x46, 0x8125, 2);
+        rom[0x4F] = 2;
+    }
+    return rom;
+}
+
+TEST_CASE("A PE32 section holding a legacy option ROM says so, with the ROM's size and PCI IDs")
+{
+    std::vector<std::string> files(
+        1, ffsFile(0x41, EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_PE32, legacyOptionRom(true))));
+    const UByteArray image = toBytes(ffsVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex section = firstItem(model, Types::Section);
+    REQUIRE(section.isValid());
+    CHECK(model.text(section) == UString("Legacy option ROM"));
+    CHECK(str(model.info(section))
+              .find("DOS signature: AA55h, a legacy option ROM's\nOption ROM size: 02h (400h bytes)\n"
+                    "PCI data structure offset: 40h\nVendor ID: 10ECh\nDevice ID: 8125h\nClass code: 020000h")
+          != std::string::npos);
+    CHECK(hasMessage(parser, "PE32 image section holds a legacy option ROM"));
+    CHECK_FALSE(hasMessage(parser, "invalid DOS signature"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // Without a PCI data structure only the size is known, here more than the section holds
+    std::vector<std::string> shortFiles(
+        1,
+        ffsFile(0x41, EFI_FV_FILETYPE_DRIVER,
+                ffsSection(EFI_SECTION_PE32, legacyOptionRom(false).substr(0, 0x100))));
+    TreeModel shortModel;
+    FfsParser shortParser(&shortModel);
+    REQUIRE(shortParser.parse(toBytes(ffsVolume(shortFiles))) == U_SUCCESS);
+    const std::string shortInfo = str(shortModel.info(firstItem(shortModel, Types::Section)));
+    CHECK(shortInfo.find("Option ROM size: 02h (400h bytes), more than the section holds") != std::string::npos);
+    CHECK(shortInfo.find("Vendor ID") == std::string::npos);
+}
+
 // The first file of a topVolume begins at 48h, behind the volume header; its first section at 60h, and that
 // section's image at 64h, behind the section header
 static const size_t firstImageOffset = 0x64;
