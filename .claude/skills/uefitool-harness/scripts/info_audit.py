@@ -51,7 +51,10 @@ LABEL = re.compile(r'^([A-Za-z][^:]{0,60}):')
 TAB_LABEL = re.compile(r'(?:^|, )([A-Za-z](?:[^:,(]|\([^)]*\)){0,80}):(?= |$)')
 FIT_ROW = re.compile(r'^\[[0-9.-]*\] \| (?:[^|]*\| ){5}')
 LABELS = 'label not written as words'
-LABEL_NAMES = {'GbE', 'DevExp1', 'DevExp2', 'Qx', 'Qy', 'uSWID', 'xHCI'}
+LABEL_NAMES = {'GbE', 'DevExp1', 'DevExp2', 'Qx', 'Qy', 'uSWID', 'xHCI',
+               # Functions of Intel's firmware support package
+               'FspInit', 'FspMemoryInit', 'FspMultiPhaseMemInit', 'FspMultiPhaseSiInit', 'FspSiliconInit',
+               'NotifyPhase', 'TempRamExit', 'TempRamInit'}
 ACRONYMS = {'ACM', 'API', 'BIOS', 'BPM', 'CPU', 'CRC', 'CRC32', 'DMA', 'FFS', 'GUID', 'IBB', 'ID', 'IV', 'KM',
             'NVRAM', 'OBB', 'OEM', 'PCI', 'PMDA', 'PSP', 'ROM', 'RSA', 'SHA', 'SHA256', 'SKU', 'SVN', 'TPM',
             'UEFI', 'UMA', 'VSCC', 'XMSS'}
