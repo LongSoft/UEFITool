@@ -192,10 +192,6 @@ UEFITool::UEFITool(QWidget* parent)
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->parserMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
             SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->parserInfoListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
-            SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->parserInfoListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
-            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
     connect(ui->finderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->finderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
@@ -258,7 +254,6 @@ void UEFITool::init()
 {
     // Clear components
     ui->parserMessagesListWidget->clear();
-    ui->parserInfoListWidget->clear();
     ui->finderMessagesListWidget->clear();
     ui->bruteForceTableWidget->clear();
     ui->bruteForceTableWidget->setRowCount(0);
@@ -332,7 +327,6 @@ void UEFITool::init()
 
     // Allow enter/return pressing to scroll tree view
     ui->parserMessagesListWidget->installEventFilter(this);
-    ui->parserInfoListWidget->installEventFilter(this);
     ui->finderMessagesListWidget->installEventFilter(this);
     ui->builderMessagesListWidget->installEventFilter(this);
 
@@ -1099,8 +1093,7 @@ void UEFITool::resetDocks()
     addDockWidget(Qt::LeftDockWidgetArea, ui->structureTreeDock);
     addDockWidget(Qt::RightDockWidgetArea, ui->infoDock);
     addDockWidget(Qt::BottomDockWidgetArea, ui->parserMessagesDock);
-    tabifyDockWidget(ui->parserMessagesDock, ui->parserInfoDock);
-    tabifyDockWidget(ui->parserInfoDock, ui->securityDock);
+    tabifyDockWidget(ui->parserMessagesDock, ui->securityDock);
     tabifyDockWidget(ui->securityDock, ui->finderMessagesDock);
     tabifyDockWidget(ui->finderMessagesDock, ui->bruteForceDock);
     tabifyDockWidget(ui->bruteForceDock, ui->builderMessagesDock);
@@ -1416,29 +1409,29 @@ static void addMessage(QListWidget* list, const QString & text, const QModelInde
     list->addItem(item);
 }
 
-// Warnings and errors go to the Parser tab with their level, facts to a tab of their own
+// Errors stand first, then warnings, then facts. Messages of one level keep the order they were added in
 void UEFITool::showParserMessages()
 {
     ui->parserMessagesListWidget->clear();
-    ui->parserInfoListWidget->clear();
     if (!ffsParser)
         return;
 
     const std::vector<Message> messages = ffsParser->getMessages();
-    for (const auto & msg : messages) {
-        const QString line = messageNumberToUString(msg.number) + QString(": ") + msg.text;
-        if (msg.level == MessageLevels::Info)
-            addMessage(ui->parserInfoListWidget, line, msg.index);
-        else
-            addMessage(ui->parserMessagesListWidget, messageLevelToUString(msg.level) + QString(" ") + line,
-                       msg.index);
+    const UINT8 levels[] = { MessageLevels::Error, MessageLevels::Warning, MessageLevels::Info };
+    for (const UINT8 level : levels) {
+        for (const auto & msg : messages) {
+            if (msg.level != level)
+                continue;
+
+            const QString number =
+                messageLevelToUString(level) + QString(" ") + messageNumberToUString(msg.number);
+            addMessage(ui->parserMessagesListWidget, number + QString(": ") + msg.text, msg.index);
+        }
     }
 
-    enableDock(ui->parserInfoDock, ui->parserInfoListWidget->count() > 0);
-    ui->parserInfoListWidget->scrollToBottom();
     enableDock(ui->parserMessagesDock, true);
     ui->parserMessagesDock->raise();
-    ui->parserMessagesListWidget->scrollToBottom();
+    ui->parserMessagesListWidget->scrollToTop();
 }
 
 void UEFITool::showFinderMessages()
@@ -1599,8 +1592,8 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         return;
 
     QPoint gp = event->globalPos();
-    for (QListWidget* list : { ui->parserMessagesListWidget, ui->parserInfoListWidget,
-                               ui->finderMessagesListWidget, ui->builderMessagesListWidget }) {
+    for (QListWidget* list :
+         { ui->parserMessagesListWidget, ui->finderMessagesListWidget, ui->builderMessagesListWidget }) {
         // The checks involving underMouse do not work well enough on macOS, and result in right-click sometimes
         // not showing any context menu at all. Most likely it is a bug in Qt, which does not affect other systems.
         // For this reason we reimplement this manually. The docks of a tab group lie on top of each other, so
@@ -1676,7 +1669,7 @@ void UEFITool::readWindowSettings()
     restoreGeometry(settings.value("mainWindow/geometry").toByteArray());
     if (false
         == restoreState(settings.value("mainWindow/windowState").toByteArray(),
-                        3)) { // Version 3 added the Parser info tab, which an older layout lacks
+                        4)) { // Version 4 dropped the Parser info tab, which an older layout has
         // We need to reset the UI for state version transition here to prevent a possible crash
         resetDocks();
     }
@@ -1729,7 +1722,7 @@ void UEFITool::writeSettings()
 {
     QSettings settings(this);
     settings.setValue("mainWindow/geometry", saveGeometry());
-    settings.setValue("mainWindow/windowState", saveState(3)); // Version 3 added the Parser info tab
+    settings.setValue("mainWindow/windowState", saveState(4)); // Version 4 dropped the Parser info tab
     settings.setValue("tree/columnWidth0", ui->structureTreeView->columnWidth(0));
     settings.setValue("tree/columnWidth1", ui->structureTreeView->columnWidth(1));
     settings.setValue("tree/columnWidth2", ui->structureTreeView->columnWidth(2));
