@@ -86,6 +86,12 @@ typedef struct INTEL_FIT_ENTRY_ {
 #define INTEL_FIT_HEADER_VERSION 0x0100
 // Larger tables are damaged or made up, and an item for each entry would only fill the tree
 #define INTEL_FIT_MAX_ITEM_ENTRIES 0x100
+// An entry that points here leads nowhere
+#define INTEL_FIT_ADDRESS_PLACEHOLDER 0xFFFFFFFFULL
+// The sizes of startup modules are counted in units of this many bytes
+#define INTEL_FIT_STARTUP_MODULE_SIZE_UNIT 16
+// The bit ChecksumValid in the byte it shares with the type
+#define INTEL_FIT_CHECKSUM_VALID_BIT 0x80
 
 //
 // Microcode (0x01)

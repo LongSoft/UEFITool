@@ -521,15 +521,6 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
             itemHead(out, model, finds[i]);
     }
 
-    out << "## fit\n";
-    std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
-    for (size_t i = 0; i < fit.size(); i++) {
-        out << '[' << path(fit[i].second) << ']';
-        for (size_t j = 0; j < fit[i].first.size(); j++)
-            out << " | " << esc(str(fit[i].first[j]));
-        out << '\n';
-    }
-
     out << "## security\n";
     lines(out, "| ", str(parser.getSecurityInfo()));
 

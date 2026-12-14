@@ -178,8 +178,6 @@ public:
         progressContext = context;
     }
 
-    // Obtain parsed FIT table
-    std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const;
 
     // Obtain Security Info
     UString getSecurityInfo() const;

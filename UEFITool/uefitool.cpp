@@ -63,27 +63,9 @@ protected:
     }
 };
 
-// Table rows sort by the text of the column clicked, except a row marked to stay first, such as the FIT's own
-// header entry. Qt sorts the other way by swapping the items it compares, so the order decides the answer
-class SortedTableItem : public QTableWidgetItem {
-public:
-    using QTableWidgetItem::QTableWidgetItem;
-    static const int StaysFirstRole = Qt::UserRole + 1;
-
-    bool operator<(const QTableWidgetItem & other) const override
-    {
-        const bool first = data(StaysFirstRole).toBool();
-        if (first != other.data(StaysFirstRole).toBool()) {
-            const QTableWidget* table = tableWidget();
-            return first == (!table || table->horizontalHeader()->sortIndicatorOrder() == Qt::AscendingOrder);
-        }
-        return QTableWidgetItem::operator<(other);
-    }
-};
-
 // Columns take the width of their contents, but the last one fills the rest of the table. The header stretches it
 // again only when the table is resized, which a table filled while shown isn't, so the stretch is set anew
-static void fitTableColumns(QTableWidget* table)
+static void resizeTableColumns(QTableWidget* table)
 {
     table->resizeColumnsToContents();
     table->resizeRowsToContents();
@@ -128,7 +110,6 @@ UEFITool::UEFITool(QWidget* parent)
     goToBaseDialog = new GoToBaseDialog(this);
     findsDelegate = new BruteForceFindsDelegate(this);
     ui->structureTreeView->setItemDelegate(findsDelegate);
-    sortOnHeaderClick(ui->fitTableWidget);
     sortOnHeaderClick(ui->bruteForceTableWidget);
     model = NULL;
     ffsParser = NULL;
@@ -223,8 +204,6 @@ UEFITool::UEFITool(QWidget* parent)
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
             SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->fitTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
-            SLOT(scrollTreeView(QTableWidgetItem*)));
     // The brute-force table is there to find items, so a click or a move to another row selects the item
     connect(ui->bruteForceTableWidget, SIGNAL(itemClicked(QTableWidgetItem*)), this,
             SLOT(scrollTreeView(QTableWidgetItem*)));
@@ -286,10 +265,6 @@ void UEFITool::init()
     ui->bruteForceTableWidget->setColumnCount(0);
     ui->bruteForceDock->setWindowTitle(tr("Brute-force"));
     findsDelegate->finds.clear();
-    ui->fitTableWidget->clear();
-    ui->fitTableWidget->setRowCount(0);
-    ui->fitTableWidget->setColumnCount(0);
-    ui->fitTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     ui->bruteForceTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     ui->infoEdit->clear();
     ui->securityEdit->clear();
@@ -1125,8 +1100,7 @@ void UEFITool::resetDocks()
     addDockWidget(Qt::RightDockWidgetArea, ui->infoDock);
     addDockWidget(Qt::BottomDockWidgetArea, ui->parserMessagesDock);
     tabifyDockWidget(ui->parserMessagesDock, ui->parserInfoDock);
-    tabifyDockWidget(ui->parserInfoDock, ui->fitDock);
-    tabifyDockWidget(ui->fitDock, ui->securityDock);
+    tabifyDockWidget(ui->parserInfoDock, ui->securityDock);
     tabifyDockWidget(ui->securityDock, ui->finderMessagesDock);
     tabifyDockWidget(ui->finderMessagesDock, ui->bruteForceDock);
     tabifyDockWidget(ui->bruteForceDock, ui->builderMessagesDock);
@@ -1245,9 +1219,6 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     }
     ffsParser->outputInfo();
     enableDock(ui->structureTreeDock, true);
-
-    // Enable or disable FIT tab
-    showFitTable();
 
     // Enable or disable Security tab
     showSecurityInfo();
@@ -1532,7 +1503,7 @@ void UEFITool::showBruteForceFinds()
             << model->name(index)
             << model->text(index);
         for (int j = 0; j < columns.size(); j++) {
-            QTableWidgetItem* item = new SortedTableItem(columns[j]);
+            QTableWidgetItem* item = new QTableWidgetItem(columns[j]);
             item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
             ui->bruteForceTableWidget->setItem((int)i, j, item);
         }
@@ -1541,7 +1512,7 @@ void UEFITool::showBruteForceFinds()
             ui->structureTreeView->expand(ancestor);
     }
 
-    fitTableColumns(ui->bruteForceTableWidget);
+    resizeTableColumns(ui->bruteForceTableWidget);
 }
 
 void UEFITool::showBuilderMessages()
@@ -1645,21 +1616,20 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         }
     }
 
-    // Tables copy their rows as text with the same menu. A right click makes its row the current one
-    for (QTableWidget* table : { ui->fitTableWidget, ui->bruteForceTableWidget }) {
-        if (table->isVisible() && table->rect().contains(table->mapFromGlobal(gp))) {
-            contextEventWidget = table;
-            QTableWidgetItem* item = table->itemAt(table->viewport()->mapFromGlobal(gp));
-            if (item)
-                table->setCurrentItem(item);
-            ui->menuMessageActions->setEnabled(true);
-            ui->actionMessagesCopy->setEnabled(item != NULL);
-            ui->actionMessagesCopyAll->setEnabled(table->rowCount() > 0);
-            ui->actionMessagesClear->setEnabled(false);
-            ui->menuMessageActions->exec(gp);
-            contextEventWidget = nullptr;
-            return;
-        }
+    // The table copies its rows as text with the same menu. A right click makes its row the current one
+    QTableWidget* table = ui->bruteForceTableWidget;
+    if (table->isVisible() && table->rect().contains(table->mapFromGlobal(gp))) {
+        contextEventWidget = table;
+        QTableWidgetItem* item = table->itemAt(table->viewport()->mapFromGlobal(gp));
+        if (item)
+            table->setCurrentItem(item);
+        ui->menuMessageActions->setEnabled(true);
+        ui->actionMessagesCopy->setEnabled(item != NULL);
+        ui->actionMessagesCopyAll->setEnabled(table->rowCount() > 0);
+        ui->actionMessagesClear->setEnabled(false);
+        ui->menuMessageActions->exec(gp);
+        contextEventWidget = nullptr;
+        return;
     }
 
     QPoint pt = event->pos();
@@ -1772,50 +1742,6 @@ void UEFITool::writeSettings()
     settings.setValue("paths/openKeyDatabaseDir", openKeyDatabaseDir);
     settings.setValue("paths/extractDir", extractDir);
     settings.setValue("paths/recentFiles", recentFiles);
-}
-
-void UEFITool::showFitTable()
-{
-    std::vector<std::pair<std::vector<UString>, UModelIndex>> fitTable = ffsParser->getFitTable();
-    if (fitTable.empty()) {
-        // Disable FIT tab
-        enableDock(ui->fitDock, false);
-        return;
-    }
-
-    // Enable FIT tab
-    enableDock(ui->fitDock, true);
-
-    // Set up the FIT table
-    ui->fitTableWidget->clear();
-    ui->fitTableWidget->setRowCount((int)fitTable.size());
-    ui->fitTableWidget->setColumnCount(6);
-    ui->fitTableWidget->setHorizontalHeaderLabels(QStringList()
-                                                  << tr("Address")
-                                                  << tr("Size")
-                                                  << tr("Version")
-                                                  << tr("Checksum")
-                                                  << tr("Type")
-                                                  << tr("Information"));
-    ui->fitTableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ui->fitTableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->fitTableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
-    ui->fitTableWidget->horizontalHeader()->setStretchLastSection(true);
-
-    // Add all data to the table widget
-    for (size_t i = 0; i < fitTable.size(); i++) {
-        for (UINT8 j = 0; j < 6; j++) {
-            QTableWidgetItem* item = new SortedTableItem(fitTable[i].first[j]);
-            item->setData(SortedTableItem::StaysFirstRole, i == 0);
-            item->setData(
-                Qt::UserRole,
-                QByteArray(reinterpret_cast<const char*>(&fitTable[i].second), sizeof(fitTable[i].second)));
-            ui->fitTableWidget->setItem((int)i, j, item);
-        }
-    }
-
-    fitTableColumns(ui->fitTableWidget);
-    ui->fitDock->raise();
 }
 
 void UEFITool::showSecurityInfo()

@@ -82,7 +82,7 @@ private slots:
     void populateUi(const QItemSelection & selected);
     void populateUi(const QModelIndex & current);
     void scrollTreeView(QListWidgetItem* item);  // For messages
-    void scrollTreeView(QTableWidgetItem* item); // For FIT table entries
+    void scrollTreeView(QTableWidgetItem* item); // For the finds of the brute-force mode
 
     void openImageFile();
     void openImageFileInNewWindow();
@@ -230,7 +230,6 @@ private:
     void showParserMessages();
     void showFinderMessages();
     void showBruteForceFinds();
-    void showFitTable();
     void showSecurityInfo();
     void showBuilderMessages();
 

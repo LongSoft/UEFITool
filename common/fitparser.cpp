@@ -119,42 +119,39 @@ static bool isFitTable(const TreeModel* model, const UModelIndex & index)
     return model->type(index) == Types::DirectoryTable && model->subtype(index) == Subtypes::FitTable;
 }
 
-// The ranges a _FBM table lists: a UINT64 count, then a UINT64 base and size for each. A count the region can't
-// hold is shown, and no range is read then
-static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UINT32 regionSize)
+// Adds the ranges a _FBM table lists: a UINT64 count, then a UINT64 address and size for each. A count the region
+// can't hold is shown, and no range is read then
+static void addFbmRanges(const UByteArray & data, const UINT32 offset, const UINT32 regionSize, ItemInfo & info)
 {
+    const char label[] = "Ranges";
     const ByteReader reader(data);
     UINT64 count = 0;
-    if (!reader.read(offset, count)) {
-        return UString();
-    }
+    if (!reader.read(offset, count))
+        return;
     const UINT64 pairSize = 2 * sizeof(UINT64);
     if (regionSize < sizeof(count) || count > (regionSize - sizeof(count)) / pairSize) {
-        return usprintf(", Ranges: %" PRIu64 ", more than the region holds", count);
+        info.text(label, usprintf("%" PRIu64 ", more than the region holds", count));
+        return;
     }
 
-    UString ranges = UString(", Ranges:");
-    if (count == 0) {
-        ranges += UString(" none");
-    }
+    info.number(label, count);
     for (UINT64 i = 0; i < count; i++) {
         const UINT64 pair = (UINT64)offset + sizeof(count) + pairSize * i;
-        UINT64 base = 0;
+        UINT64 address = 0;
         UINT64 size = 0;
-        if (!reader.read(pair, base) || !reader.read(pair + sizeof(base), size)) {
-            ranges += UString(", the rest runs past the item");
-            break;
+        if (!reader.read(pair, address) || !reader.read(pair + sizeof(address), size)) {
+            info.text("  Others", UString("past the end of the item"));
+            return;
         }
-        ranges += usprintf("%s %" PRIX64 "h+%" PRIX64 "h", i == 0 ? "" : ",", base, size);
+        info.text("  Address", usprintf("%" PRIX64 "h, Size: %" PRIX64 "h", address, size));
     }
-    return ranges;
 }
 
 // A FIT entry can point at the area a manifest or an ACM would take while the image holds none there, only FFh or
 // 00h, and then this says so. Other data can follow an area shorter than 1000h bytes. No more than that and no
 // byte past the item's end is read, so that many entries pointing at one large area cost little
 bool FitParser::isEmptyFitArea(const char* kind, const UByteArray & item, const UINT32 localOffset,
-                               const UINT32 entrySize, const UModelIndex & parent, UString & info)
+                               const UINT32 entrySize, const UModelIndex & parent, ItemInfo & info)
 {
     if (localOffset >= (UINT32)item.size())
         return false;
@@ -162,7 +159,9 @@ bool FitParser::isEmptyFitArea(const char* kind, const UByteArray & item, const 
     const UINT32 emptyByte = uniformByte(item.mid(localOffset, size));
     if (emptyByte != 0xFF && emptyByte != 0x00)
         return false;
-    info = usprintf("Local offset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
+    info = ItemInfo();
+    info.hex("Local offset", localOffset, 8);
+    info.text("Area", usprintf("empty (%02Xh)", emptyByte));
     ffsParser->msgWarning(
         FitMessages::AreaEmpty,
         usprintf("%s area at base %Xh is empty (%02Xh)", kind, model->base(parent) + localOffset, emptyByte),
@@ -186,13 +185,76 @@ static UByteArray bytesHolding(const TreeModel* model, const UModelIndex & item,
     return model->full(holder).mid((UINT32)start);
 }
 
+// The item of an entry. A table that is damaged has none, and then its entries have no items either
+UModelIndex FitParser::fitEntryItem(const FitTable & table, const UINT32 number) const
+{
+    if (!isFitTable(model, table.item))
+        return UModelIndex();
+    return model->index((int)number - 1, 0, table.item);
+}
+
+// Some build tools calculate the checksum before they set the ChecksumValid bit. The message says so, as such a
+// table differs from a corrupted one
+void FitParser::verifyFitChecksum(const FitTable & table)
+{
+    const INTEL_FIT_ENTRY & header = table.entries[0];
+    const UINT32 size = (UINT32)(table.entries.size() * sizeof(INTEL_FIT_ENTRY));
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(table.entries.data());
+    const UINT8 computed = (UINT8)(calculateChecksum8(bytes, size) + header.Checksum);
+    if (!header.ChecksumValid || computed == header.Checksum)
+        return;
+
+    const UINT8 computedWithBitClear = (UINT8)(computed + INTEL_FIT_CHECKSUM_VALID_BIT);
+    if (computedWithBitClear == header.Checksum) {
+        ffsParser->msgError(
+            FitMessages::ChecksumInvalidBitClear,
+            usprintf("Invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
+                     "ChecksumValid bit clear",
+                     header.Checksum, computed),
+            table.item);
+        return;
+    }
+    ffsParser->msgError(FitMessages::ChecksumInvalid,
+                        usprintf("Invalid FIT table checksum %02Xh, should be %02Xh", header.Checksum, computed),
+                        table.item);
+}
+
+// More than one manifest of a kind is a fault of the image
+void FitParser::findCheckedManifests(FitTable & table)
+{
+    const struct {
+        UINT8 type;
+        UINT32 & checked;
+        UINT32 message;
+        const char* name;
+    } kinds[] = {
+        { INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST, table.checkedKeyManifest, FitMessages::SeveralKeyManifests,
+          "Key Manifests" },
+        { INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY, table.checkedBootPolicy, FitMessages::SeveralBootPolicies,
+          "Boot Policies" },
+    };
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        const FitManifests found = findManifests(model, table.image, table.entries, kinds[i].type);
+        kinds[i].checked = found.checked;
+        if (found.count <= 1)
+            continue;
+        UString text = usprintf("The FIT lists %u %s where one is allowed", found.count, kinds[i].name);
+        if (found.differ)
+            text += UString(", and they differ, so none is checked");
+        ffsParser->msgError(kinds[i].message, text, table.item);
+    }
+}
+
 USTATUS FitParser::parseFit(const UModelIndex & index)
 {
     if (!ffsParser->nvramMeFitParsing)
         return U_SUCCESS;
 
     // Reset parser state
-    fitTable.clear();
+    acmIndex = UModelIndex();
+    kmIndex = UModelIndex();
+    checkedKmIndex = UModelIndex();
+    checkedBpIndex = UModelIndex();
     bgAcmFound = false;
     bgKeyManifestFound = false;
     bgBootPolicyFound = false;
@@ -208,19 +270,16 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     }
 
     // Search for FIT
-    UModelIndex fitIndex;
-    UINT32 fitOffset;
-    findFitRecursive(index, fitIndex, fitOffset);
-
-    // FIT not found
-    if (!fitIndex.isValid()) {
-        // Nothing to parse further
+    FitTable table;
+    table.image = index;
+    findFitRecursive(index, table.item, table.offset);
+    if (!table.item.isValid())
         return U_SUCCESS;
-    }
+
     // Explicitly set the item containing FIT as fixed
-    model->setFixed(fitIndex, true);
+    model->setFixed(table.item, true);
     // The CPU reads the FIT before it runs any code, and runs the startup ACM it names before the BIOS
-    ffsParser->addRecoveryPath(fitIndex, RecoveryPathReasons::Fit);
+    ffsParser->addRecoveryPath(table.item, RecoveryPathReasons::Fit);
     // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT
     if (ffsParser->fitPointerSource.isValid()) {
         (void)ffsParser->addReference(ffsParser->fitPointerSource, ffsParser->fitPointerField, 4,
@@ -229,329 +288,248 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     }
 
     // The FIT is an array of entries, the first of which is the header with the number of entries
-    const UByteArray fitItem = model->full(fitIndex);
+    const UByteArray fitItem = model->full(table.item);
     const ByteReader reader(fitItem);
-    INTEL_FIT_ENTRY fitHeader;
-    std::vector<INTEL_FIT_ENTRY> fitEntries;
-    if (!reader.read(fitOffset, fitHeader) || !reader.readArray(fitOffset, fitHeader.Size, fitEntries)) {
+    INTEL_FIT_ENTRY header;
+    if (!reader.read(table.offset, header) || !reader.readArray(table.offset, header.Size, table.entries)) {
         ffsParser->msgError(FitMessages::TableTooBig, UString("Not enough space to contain the whole FIT table"),
-                            fitIndex);
+                            table.item);
         return U_INVALID_FIT;
     }
-    UINT32 fitSize = fitHeader.Size * sizeof(INTEL_FIT_ENTRY);
-
-    if (fitSize == 0) {
+    if (table.entries.empty()) {
         ffsParser->msgError(FitMessages::HeaderSizeZero, UString("FIT header size is 0"));
         return U_INVALID_FIT;
     }
-
-    // Check FIT checksum, if present
-    if (fitHeader.ChecksumValid) {
-        // Calculate FIT entry checksum
-        UByteArray tempFIT = fitItem.mid(fitOffset, fitSize);
-        INTEL_FIT_ENTRY* tempFitHeader = reinterpret_cast<INTEL_FIT_ENTRY*>(tempFIT.data());
-        tempFitHeader->Checksum = 0;
-        UINT8 calculated = calculateChecksum8(reinterpret_cast<const UINT8*>(tempFitHeader), fitSize);
-        if (calculated != fitHeader.Checksum) {
-            // Some build tools calculate the checksum before they set the ChecksumValid bit,
-            // say so, as such a table differs from a corrupted one
-            tempFitHeader->ChecksumValid = 0;
-            if (calculateChecksum8(reinterpret_cast<const UINT8*>(tempFitHeader), fitSize) == fitHeader.Checksum) {
-                ffsParser->msgError(
-                    FitMessages::ChecksumInvalidBitClear,
-                    usprintf("Invalid FIT table checksum %02Xh, should be %02Xh, it was calculated with the "
-                             "ChecksumValid bit clear",
-                             fitHeader.Checksum, calculated),
-                    fitIndex);
-            }
-            else {
-                ffsParser->msgError(
-                    FitMessages::ChecksumInvalid,
-                    usprintf("Invalid FIT table checksum %02Xh, should be %02Xh", fitHeader.Checksum, calculated),
-                    fitIndex);
-            }
-        }
-    }
-
-    // Check fit header type
-    if (fitHeader.Type != INTEL_FIT_TYPE_HEADER) {
-        ffsParser->msgError(FitMessages::HeaderTypeInvalid, UString("Invalid FIT header type"), fitIndex);
+    verifyFitChecksum(table);
+    if (header.Type != INTEL_FIT_TYPE_HEADER) {
+        ffsParser->msgError(FitMessages::HeaderTypeInvalid, UString("Invalid FIT header type"), table.item);
         return U_INVALID_FIT;
     }
+    findCheckedManifests(table);
 
-    // Add FIT header
-    std::vector<UString> currentStrings;
-    currentStrings.push_back(UString("_FIT_            "));
-    currentStrings.push_back(usprintf("%08Xh", fitSize));
-    currentStrings.push_back(usprintf("%04Xh", fitHeader.Version));
-    currentStrings.push_back(usprintf("%02Xh", fitHeader.Checksum));
-    currentStrings.push_back(fitEntryTypeToUString(fitHeader.Type));
-    currentStrings.push_back(UString()); // Empty info for FIT header
-    fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, fitIndex));
-
-    // More than one manifest of a kind is a fault of the image
-    const FitManifests keyManifests =
-        findManifests(model, index, fitEntries, INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST);
-    const FitManifests bootPolicies =
-        findManifests(model, index, fitEntries, INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY);
-    if (keyManifests.count > 1)
-        ffsParser->msgError(FitMessages::SeveralKeyManifests,
-                            usprintf("The FIT lists %u Key Manifests where one is allowed%s", keyManifests.count,
-                                     keyManifests.differ ? ", and they differ, so none is checked" : ""),
-                            fitIndex);
-    if (bootPolicies.count > 1)
-        ffsParser->msgError(FitMessages::SeveralBootPolicies,
-                            usprintf("The FIT lists %u Boot Policies where one is allowed%s", bootPolicies.count,
-                                     bootPolicies.differ ? ", and they differ, so none is checked" : ""),
-                            fitIndex);
-
-    // Process all other entries
-    UModelIndex acmIndex;
-    UModelIndex kmIndex;
-    UModelIndex checkedKmIndex;
-    UModelIndex checkedBpIndex;
-    // The rows of OEM entries in the table, with their entry numbers
-    std::vector<std::pair<size_t, UINT32>> oemRows;
-    // The rows of Platform Boot Policies in the table, with the key hashes they hold
-    std::vector<std::pair<size_t, UByteArray>> policyKeyHashes;
-    for (UINT32 i = 1; i < fitHeader.Size; i++) {
-        currentStrings.clear();
-        UString info;
-        UModelIndex itemIndex;
-        const INTEL_FIT_ENTRY & currentEntry = fitEntries[i];
-        // An OEM entry is named after what its target holds, when that proves what it is
-        UString typeName = fitEntryTypeToUString(currentEntry.Type);
-        bool namedByTarget = false;
-        UString address = usprintf("%016" PRIX64 "h", currentEntry.Address);
-        // The entry of a startup module counts its size in units of 16 bytes
-        UINT32 currentEntrySize =
-            currentEntry.Type == INTEL_FIT_TYPE_BIOS_STARTUP_MODULE ? currentEntry.Size * 16 : currentEntry.Size;
-        // The entry's own item, where the FIT is a table in the tree
-        const UModelIndex entryIndex =
-            isFitTable(model, fitIndex) ? model->index((int)i - 1, 0, fitIndex) : UModelIndex();
-
-        // Check sanity
-        if (currentEntry.Type == INTEL_FIT_TYPE_HEADER) {
+    // What each entry leads to. The first one stands for the header, so that the numbers are those of the entries
+    std::vector<FitComponent> components(1);
+    for (UINT32 i = 1; i < (UINT32)table.entries.size(); i++) {
+        if (table.entries[i].Type == INTEL_FIT_TYPE_HEADER) {
             ffsParser->msgError(FitMessages::SecondHeader,
-                                UString("Second FIT header found, the table is damaged"), fitIndex);
+                                UString("Second FIT header found, the table is damaged"), table.item);
             return U_INVALID_FIT;
         }
-
-        // Special case of version 0 entries for TXT and TPM policies
-        if ((currentEntry.Type == INTEL_FIT_TYPE_TXT_POLICY || currentEntry.Type == INTEL_FIT_TYPE_TPM_POLICY)
-            && currentEntry.Version == 0) {
-            // The policy takes the place of the address: an index and the I/O ports to reach it, which the info
-            // shows field by field, so the address column names the form, as the header's names the table
-            address = UString("Index/IO         ");
-            INTEL_FIT_INDEX_IO_ADDRESS policy;
-            if (reader.read(fitOffset + (UINT64)i * sizeof(INTEL_FIT_ENTRY), policy)) {
-                info = usprintf(
-                    "Index: %04Xh, Bit position: %02Xh, Access width: %02Xh, Data register address: %04Xh, "
-                    "Index register address: %04Xh",
-                    policy.Index, policy.BitPosition, policy.AccessWidthInBytes, policy.DataRegisterAddress,
-                    policy.IndexRegisterAddress);
-            }
-        }
-        // An entry at FFFFFFFFh is a placeholder, and only elements in the image need to be parsed
-        else if (currentEntry.Address != 0xFFFFFFFFULL) {
-            ReferenceTarget target;
-            const bool found = resolvePhysicalAddress(model, index, currentEntry.Address, target);
-            const bool inImage =
-                currentEntry.Address >= ffsParser->addressDiff && currentEntry.Address < 0x100000000ULL;
-            // Every address an entry holds is a reference the builder keeps right, wherever it points; an unused
-            // entry holds none
-            if (inImage || currentEntry.Type != INTEL_FIT_TYPE_EMPTY) {
-                const UINT32 field = entryIndex.isValid() ? 0 : fitOffset + i * (UINT32)sizeof(INTEL_FIT_ENTRY);
-                (void)ffsParser->addReference(entryIndex.isValid() ? entryIndex : fitIndex, field, 8,
-                                              currentEntry.Address, ReferenceEncodings::PhysicalAddress);
-            }
-            if (found) {
-                itemIndex = target.item;
-                UByteArray item = model->full(itemIndex);
-                UINT32 localOffset = target.offset;
-
-                switch (currentEntry.Type) {
-                    case INTEL_FIT_TYPE_MICROCODE:
-                        (void)parseFitEntryMicrocode(item, localOffset, itemIndex, info, currentEntrySize);
-                        break;
-
-                    case INTEL_FIT_TYPE_STARTUP_AC_MODULE: {
-                        UINT32 moduleDwords = 0;
-                        const ByteReader itemReader(item);
-                        (void)itemReader.read((UINT64)localOffset + INTEL_ACM_MODULE_SIZE_OFFSET, moduleDwords);
-                        const UINT64 moduleSize = 4 * (UINT64)moduleDwords;
-                        const UByteArray acm = bytesHolding(model, itemIndex, localOffset, moduleSize);
-                        (void)parseFitEntryAcm(acm, localOffset, itemIndex, info, currentEntrySize);
-                        ffsParser->addRecoveryPath(itemIndex, RecoveryPathReasons::Acm);
-                        acmIndex = itemIndex;
-                        break;
-                    }
-
-                    case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:
-                        checkedManifest = (i == keyManifests.checked);
-                        (void)parseFitEntryBootGuardKeyManifest(item, localOffset, itemIndex, info,
-                                                                currentEntrySize);
-                        kmIndex = itemIndex;
-                        if (checkedManifest)
-                            checkedKmIndex = itemIndex;
-                        break;
-
-                    case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:
-                        checkedManifest = (i == bootPolicies.checked);
-                        (void)parseFitEntryBootGuardBootPolicy(item, localOffset, itemIndex, info,
-                                                               currentEntrySize);
-                        if (checkedManifest)
-                            checkedBpIndex = itemIndex;
-                        break;
-
-                    case INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY: {
-                        UByteArray keyHash;
-                        (void)parseFitEntryPlatformBootPolicy(item, localOffset, itemIndex, info, keyHash);
-                        if (!keyHash.isEmpty()) {
-                            policyKeyHashes.push_back(std::make_pair(fitTable.size(), keyHash));
-                        }
-                        break;
-                    }
-
-                    default:
-                        if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type)) {
-                            // FASR manifests are told by their signature
-                            UString manifestInfo;
-                            if (parseFitEntryFasrManifests(item, localOffset, itemIndex, manifestInfo)
-                                == U_SUCCESS) {
-                                typeName = UString("FASR manifest");
-                                namedByTarget = true;
-                                info = usprintf("Type: %02Xh, ", (UINT32)currentEntry.Type) + manifestInfo;
-                            }
-                            // A platform manufacturer can give microcode updates a type of its own, which the
-                            // processor's load from the FIT skips. Only a whole update that sums to zero is one
-                            UString microcodeInfo;
-                            UINT32 microcodeSize = 0;
-                            if (!namedByTarget
-                                && parseFitEntryMicrocode(item, localOffset, itemIndex, microcodeInfo,
-                                                          microcodeSize)
-                                    == U_SUCCESS
-                                && microcodeSize > 0) {
-                                const UByteArray update = item.mid(localOffset, microcodeSize);
-                                if (calculateChecksum32(reinterpret_cast<const UINT32*>(update.constData()),
-                                                        microcodeSize)
-                                    == 0) {
-                                    typeName = fitEntryTypeToUString(INTEL_FIT_TYPE_MICROCODE);
-                                    namedByTarget = true;
-                                    info = usprintf("Type: %02Xh, ", (UINT32)currentEntry.Type) + microcodeInfo;
-                                    currentEntrySize = microcodeSize;
-                                }
-                            }
-                            if (info.isEmpty()) {
-                                info = usprintf("Local offset: %08Xh", localOffset);
-                            }
-                        }
-                        break;
-                }
-            }
-            else if (inImage) {
-                ffsParser->msgError(FitMessages::EntryMissing, usprintf("FIT entry #%u not found in the image", i),
-                                    fitIndex);
-            }
-            else if (currentEntry.Type != INTEL_FIT_TYPE_EMPTY) {
-                ffsParser->msgError(FitMessages::EntryOutsideImage,
-                                    usprintf("FIT entry #%u of type %02Xh points to %016" PRIX64
-                                             "h, outside of the opened image",
-                                             i, (UINT32)currentEntry.Type, currentEntry.Address),
-                                    fitIndex);
-            }
-        }
-
-        // Explicitly set the item referenced by FIT as fixed
-        if (itemIndex.isValid()) {
-            model->setFixed(itemIndex, true);
-        }
-
-        // Many entries leave out the size, or state another one than their component
-        if (currentEntrySize != currentEntry.Size) {
-            model->addInfoLine(entryIndex,
-                               usprintf("Component size: %Xh (%u)", currentEntrySize, currentEntrySize));
-        }
-
-        // Add entry to fitTable
-        currentStrings.push_back(address);
-        currentStrings.push_back(usprintf("%08Xh", currentEntrySize));
-        currentStrings.push_back(usprintf("%04Xh", currentEntry.Version));
-        currentStrings.push_back(usprintf("%02Xh", currentEntry.Checksum));
-        currentStrings.push_back(typeName);
-        currentStrings.push_back(info);
-        if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type) && !namedByTarget) {
-            oemRows.push_back(std::make_pair(fitTable.size(), i));
-        }
-        fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, itemIndex));
+        components.push_back(findFitComponent(table, i));
     }
 
-    // A Platform Boot Policy holds the hash of the key the Key Manifest is signed with, and the Key Manifest comes
-    // after it in the FIT, so they are compared once every entry is read
-    for (size_t i = 0; i < policyKeyHashes.size(); i++) {
-        if (bgKmKeyHashSha384.isEmpty()) {
-            break;
+    // These compare an entry with others that can come after it, so they wait for all of them
+    verifyPolicyKeyHashes(components);
+    namePmdaRegions(table, components);
+    showFitComponents(table, components);
+    verifyBootGuardChain();
+    return U_SUCCESS;
+}
+
+// Finds the item an entry points at, which the processor expects at that address, and parses what it is
+FitParser::FitComponent FitParser::findFitComponent(const FitTable & table, const UINT32 number)
+{
+    const INTEL_FIT_ENTRY & entry = table.entries[number];
+    FitComponent component;
+    component.name = fitEntryTypeToUString(entry.Type);
+    component.namedByContents = false;
+    component.size = entry.Size;
+    if (entry.Type == INTEL_FIT_TYPE_BIOS_STARTUP_MODULE)
+        component.size *= INTEL_FIT_STARTUP_MODULE_SIZE_UNIT;
+
+    // Version 0 of the TXT and TPM policies holds an index and the I/O ports to reach it in place of the address
+    const bool isPolicy = entry.Type == INTEL_FIT_TYPE_TXT_POLICY || entry.Type == INTEL_FIT_TYPE_TPM_POLICY;
+    if (isPolicy && entry.Version == INTEL_FIT_POLICY_VERSION_INDEX_IO) {
+        INTEL_FIT_INDEX_IO_ADDRESS policy;
+        memcpy(&policy, reinterpret_cast<const UINT8*>(&entry), sizeof(policy));
+        component.info.hex("Index", policy.Index, 4);
+        component.info.hex("Bit position", policy.BitPosition, 2);
+        component.info.hex("Access width", policy.AccessWidthInBytes, 2);
+        component.info.hex("Data register address", policy.DataRegisterAddress, 4);
+        component.info.hex("Index register address", policy.IndexRegisterAddress, 4);
+        return component;
+    }
+    if (entry.Address == INTEL_FIT_ADDRESS_PLACEHOLDER)
+        return component;
+
+    // Every address an entry holds is a reference the builder keeps right, wherever it points; an unused entry
+    // holds none
+    const bool inImage = entry.Address >= ffsParser->addressDiff && entry.Address < 0x100000000ULL;
+    const bool unused = entry.Type == INTEL_FIT_TYPE_EMPTY;
+    if (inImage || !unused) {
+        const UModelIndex entryItem = fitEntryItem(table, number);
+        const UModelIndex source = entryItem.isValid() ? entryItem : table.item;
+        UINT32 field = 0;
+        if (!entryItem.isValid())
+            field = table.offset + number * (UINT32)sizeof(INTEL_FIT_ENTRY);
+        (void)ffsParser->addReference(source, field, sizeof(entry.Address), entry.Address,
+                                      ReferenceEncodings::PhysicalAddress);
+    }
+
+    ReferenceTarget target;
+    if (resolvePhysicalAddress(model, table.image, entry.Address, target)) {
+        component.item = target.item;
+        parseFitComponent(table, number, target.offset, component);
+        model->setFixed(target.item, true);
+    }
+    else if (inImage) {
+        ffsParser->msgError(FitMessages::EntryMissing, usprintf("FIT entry #%u not found in the image", number),
+                            table.item);
+    }
+    else if (!unused) {
+        ffsParser->msgError(FitMessages::EntryOutsideImage,
+                            usprintf("FIT entry #%u of type %02Xh points to %016" PRIX64
+                                     "h, outside of the opened image",
+                                     number, (UINT32)entry.Type, entry.Address),
+                            table.item);
+    }
+    return component;
+}
+
+void FitParser::parseFitComponent(const FitTable & table, const UINT32 number, const UINT32 localOffset,
+                                  FitComponent & component)
+{
+    const UINT8 type = table.entries[number].Type;
+    const UByteArray item = model->full(component.item);
+    if (type == INTEL_FIT_TYPE_MICROCODE) {
+        (void)parseFitEntryMicrocode(item, localOffset, component.info, component.size);
+    }
+    else if (type == INTEL_FIT_TYPE_STARTUP_AC_MODULE) {
+        UINT32 moduleDwords = 0;
+        (void)ByteReader(item).read((UINT64)localOffset + INTEL_ACM_MODULE_SIZE_OFFSET, moduleDwords);
+        const UINT64 moduleSize = sizeof(UINT32) * (UINT64)moduleDwords;
+        const UByteArray acm = bytesHolding(model, component.item, localOffset, moduleSize);
+        (void)parseFitEntryAcm(acm, localOffset, component.item, component.info, component.size);
+        ffsParser->addRecoveryPath(component.item, RecoveryPathReasons::Acm);
+        acmIndex = component.item;
+    }
+    else if (type == INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST) {
+        checkedManifest = number == table.checkedKeyManifest;
+        (void)parseFitEntryBootGuardKeyManifest(item, localOffset, component.item, component.info, component.size);
+        kmIndex = component.item;
+        if (checkedManifest)
+            checkedKmIndex = component.item;
+    }
+    else if (type == INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY) {
+        checkedManifest = number == table.checkedBootPolicy;
+        (void)parseFitEntryBootGuardBootPolicy(item, localOffset, component.item, component.info, component.size);
+        if (checkedManifest)
+            checkedBpIndex = component.item;
+    }
+    else if (type == INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY) {
+        (void)parseFitEntryPlatformBootPolicy(item, localOffset, component.item, component.info,
+                                              component.keyHash);
+    }
+    else if (INTEL_FIT_TYPE_IS_OEM(type)) {
+        parseFitOemComponent(item, localOffset, component);
+    }
+}
+
+// A platform manufacturer's own types tell nothing, so the bytes have to prove what an entry leads to
+void FitParser::parseFitOemComponent(const UByteArray & item, const UINT32 localOffset, FitComponent & component)
+{
+    // FASR manifests are told by their signature
+    if (parseFitEntryFasrManifests(item, localOffset, component.item, component.info) == U_SUCCESS) {
+        component.name = UString("FASR manifest");
+        component.namedByContents = true;
+        return;
+    }
+
+    // Microcode updates can get a type of their own, which the processor's load from the FIT skips. Only a whole
+    // update that sums to zero is one
+    ItemInfo microcodeInfo;
+    UINT32 microcodeSize = 0;
+    if (parseFitEntryMicrocode(item, localOffset, microcodeInfo, microcodeSize) == U_SUCCESS
+        && microcodeSize > 0) {
+        const UByteArray update = item.mid(localOffset, microcodeSize);
+        if (calculateChecksum32(reinterpret_cast<const UINT32*>(update.constData()), microcodeSize) == 0) {
+            component.name = fitEntryTypeToUString(INTEL_FIT_TYPE_MICROCODE);
+            component.namedByContents = true;
+            component.size = microcodeSize;
+            component.info = microcodeInfo;
+            return;
         }
-        std::pair<std::vector<UString>, UModelIndex> & row = fitTable[policyKeyHashes[i].first];
-        if (policyKeyHashes[i].second == bgKmKeyHashSha384) {
-            row.first[5] += UString(", key hash matches the Key Manifest's key");
-        }
-        else {
-            row.first[5] += UString(", key hash differs from the Key Manifest's key");
+    }
+    component.info.hex("Local offset", localOffset, 8);
+}
+
+// A Platform Boot Policy holds the hash of the key the Key Manifest is signed with
+void FitParser::verifyPolicyKeyHashes(std::vector<FitComponent> & components)
+{
+    for (size_t i = 0; i < components.size() && !bgKmKeyHashSha384.isEmpty(); i++) {
+        if (components[i].keyHash.isEmpty())
+            continue;
+        const bool valid = components[i].keyHash == bgKmKeyHashSha384;
+        components[i].info.result("Key hash", valid);
+        if (!valid) {
             ffsParser->msgError(
                 PlatformBootPolicyMessages::KeyHashDiffers,
                 UString("Platform Boot Policy key hash differs from the Key Manifest's public key hash"),
-                row.second);
+                components[i].item);
         }
     }
+}
 
-    // An OEM entry at the address and size of a region the checked Boot Policy's PMDA lists is named after the
-    // region's tag, with its type in the info. The policy can come after the entry, so this waits for all
-    for (size_t i = 0; i < oemRows.size(); i++) {
-        const INTEL_FIT_ENTRY & entry = fitEntries[oemRows[i].second];
-        std::vector<UString> & row = fitTable[oemRows[i].first].first;
-        for (size_t j = 0; j < pmdaRegions.size(); j++) {
-            if (pmdaRegions[j].address == entry.Address && pmdaRegions[j].size == entry.Size) {
-                // The row holds the address, size, version, checksum, type name and info
-                row[4] = UString("PMDA region ") + pmdaRegions[j].tag;
-                row[5] = usprintf("Type: %02Xh", (UINT32)entry.Type)
-                    + (row[5].isEmpty() ? UString() : UString(", ") + row[5]);
-                // A _FBM region starts with a table of ranges, which only its tag tells from other data
-                ReferenceTarget target;
-                if (pmdaRegions[j].tag == UString("_FBM")
-                    && resolvePhysicalAddress(model, index, entry.Address, target)) {
-                    row[5] += fbmRanges(model->full(target.item), target.offset, entry.Size);
-                }
-                break;
-            }
+// An entry of a platform manufacturer at the address and size of a region the checked Boot Policy's PMDA lists is
+// named after the region's tag
+void FitParser::namePmdaRegions(const FitTable & table, std::vector<FitComponent> & components)
+{
+    for (size_t i = 1; i < components.size(); i++) {
+        const INTEL_FIT_ENTRY & entry = table.entries[i];
+        FitComponent & component = components[i];
+        size_t region = 0;
+        while (region < pmdaRegions.size()
+               && (pmdaRegions[region].address != entry.Address || pmdaRegions[region].size != entry.Size)) {
+            region++;
+        }
+        if (!INTEL_FIT_TYPE_IS_OEM(entry.Type) || component.namedByContents || region == pmdaRegions.size())
+            continue;
+
+        component.name = UString("PMDA region ") + pmdaRegions[region].tag;
+        // A _FBM region starts with a table of ranges, which only its tag tells from other data
+        ReferenceTarget target;
+        if (pmdaRegions[region].tag == UString("_FBM")
+            && resolvePhysicalAddress(model, table.image, entry.Address, target)) {
+            addFbmRanges(model->full(target.item), target.offset, entry.Size, component.info);
         }
     }
+}
 
-    // The items of the entries say what the table says of their components
-    for (size_t i = 1; i < fitTable.size() && isFitTable(model, fitIndex); i++) {
-        const std::vector<UString> & row = fitTable[i].first;
-        const UModelIndex entryIndex = model->index((int)i - 1, 0, fitIndex);
-        model->setName(entryIndex, row[4]);
-        if (!row[5].isEmpty())
-            model->addInfoLine(entryIndex, UString("Information: ") + row[5]);
+// The items of the entries show what they lead to
+void FitParser::showFitComponents(const FitTable & table, const std::vector<FitComponent> & components)
+{
+    if (!isFitTable(model, table.item))
+        return;
+    for (UINT32 i = 1; i < (UINT32)components.size(); i++) {
+        const UModelIndex entryItem = fitEntryItem(table, i);
+        ItemInfo info;
+        // Many entries leave out the size, or state another one than their component has
+        if (components[i].size != table.entries[i].Size)
+            info.size("Component size", components[i].size);
+        info.add(components[i].info);
+        model->setName(entryItem, components[i].name);
+        if (!info.toString().isEmpty())
+            model->addInfoLine(entryItem, info.toString());
     }
+}
 
-    if (checkedKmIndex.isValid() && checkedBpIndex.isValid() && bgKeyManifestFound && bgBootPolicyFound)
+// The startup ACM verifies the Key Manifest, which holds the hash of the key of the Boot Policy
+void FitParser::verifyBootGuardChain()
+{
+    const bool bothChecked = checkedKmIndex.isValid() && checkedBpIndex.isValid();
+    if (bothChecked && bgKeyManifestFound && bgBootPolicyFound)
         checkBootPolicyKeyHash(checkedKmIndex, checkedBpIndex);
 
-    // Perform validation of BootGuard components
-    if (bgAcmFound) {
-        if (!bgKeyManifestFound) {
-            ffsParser->msgInfo(BootGuardMessages::AcmWithoutKeyManifest,
-                               UString("Startup ACM found, but KeyManifest is not"), acmIndex);
-        }
-        else if (!bgBootPolicyFound) {
-            ffsParser->msgWarning(BootGuardMessages::KeyManifestWithoutBootPolicy,
-                                  UString("Startup ACM and Key Manifest found, Boot Policy is not"), kmIndex);
-        }
+    if (!bgAcmFound)
+        return;
+    if (!bgKeyManifestFound) {
+        ffsParser->msgInfo(BootGuardMessages::AcmWithoutKeyManifest,
+                           UString("Startup ACM found, but KeyManifest is not"), acmIndex);
     }
-
-    return U_SUCCESS;
+    else if (!bgBootPolicyFound) {
+        ffsParser->msgWarning(BootGuardMessages::KeyManifestWithoutBootPolicy,
+                              UString("Startup ACM and Key Manifest found, Boot Policy is not"), kmIndex);
+    }
 }
 
 void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset)
@@ -607,10 +585,9 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
     }
 }
 
-USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset,
-                                          const UModelIndex & parent, UString & info, UINT32 & realSize)
+USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset, ItemInfo & info,
+                                          UINT32 & realSize)
 {
-    U_UNUSED_PARAMETER(parent);
     const ByteReader reader(microcode);
     INTEL_MICROCODE_HEADER ucodeHeader;
     if (!reader.read(localOffset, ucodeHeader) || !ffsParser->intelMicrocodeHeaderValid(&ucodeHeader)) {
@@ -622,8 +599,10 @@ USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UI
     }
 
     // Valid microcode found
-    info = usprintf("CPU signature: %08Xh, Revision: %08Xh, Date: %02X.%02X.%04X", ucodeHeader.ProcessorSignature,
-                    ucodeHeader.UpdateRevision, ucodeHeader.DateDay, ucodeHeader.DateMonth, ucodeHeader.DateYear);
+    info.hex("CPU signature", ucodeHeader.ProcessorSignature, 8);
+    info.hex("Revision", ucodeHeader.UpdateRevision, 8);
+    info.text("Date",
+              usprintf("%02X.%02X.%04X", ucodeHeader.DateDay, ucodeHeader.DateMonth, ucodeHeader.DateYear));
     realSize = ucodeHeader.TotalSize;
 
     return U_SUCCESS;
@@ -631,7 +610,7 @@ USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UI
 
 // Decodes as much of a Platform Boot Policy as images show, and returns the key hash its BTGC element holds
 USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
-                                                   const UModelIndex & parent, UString & info,
+                                                   const UModelIndex & parent, ItemInfo & info,
                                                    UByteArray & keyHash)
 {
     const ByteReader reader(policy);
@@ -645,7 +624,8 @@ USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, co
         return U_INVALID_PARAMETER;
     }
 
-    info = usprintf("Local offset: %08Xh, Total size: %Xh", localOffset, header.TotalSize);
+    info.hex("Local offset", localOffset, 8);
+    info.size("Total size", header.TotalSize);
     UString policyInfo = usprintf("Platform Boot Policy found at base %Xh\nTotal size: %Xh\n",
                                   model->base(parent) + localOffset, header.TotalSize);
     INTEL_PLATFORM_BOOT_POLICY_ELEMENT element;
@@ -712,7 +692,7 @@ static UString tcgEventData(const UByteArray & data)
 }
 
 USTATUS FitParser::parseFitEntryFasrManifests(const UByteArray & item, const UINT32 localOffset,
-                                              const UModelIndex & parent, UString & info)
+                                              const UModelIndex & parent, ItemInfo & info)
 {
     const ByteReader reader(item);
     FASR_MANIFEST_HEADER header;
@@ -741,7 +721,8 @@ USTATUS FitParser::parseFitEntryFasrManifests(const UByteArray & item, const UIN
         start += (UINT64)header.SignatureOffset + sizeof(signatureSize) + signatureSize;
     }
 
-    info = usprintf("Local offset: %08Xh, Manifests: %u", localOffset, manifests);
+    info.hex("Local offset", localOffset, 8);
+    info.number("Manifests", manifests);
     return U_SUCCESS;
 }
 
@@ -906,7 +887,7 @@ static UString acmInfoLists(intel_acm_t::info_table_t* table, bool & failed)
 }
 
 USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent,
-                                    UString & info, UINT32 & realSize)
+                                    ItemInfo & info, UINT32 & realSize)
 {
     try {
         umemstream is(acm.constData(), acm.size());
@@ -932,9 +913,11 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         }
 
         // Valid ACM found
-        info = usprintf("Local offset: %08Xh, Entry point: %08Xh, ACM SVN: %04Xh, Date: %02X.%02X.%04X",
-                        localOffset, header->entry_point(), header->acm_svn(), header->date_day(),
-                        header->date_month(), header->date_year());
+        info.hex("Local offset", localOffset, 8);
+        info.hex("Entry point", header->entry_point(), 8);
+        info.hex("ACM SVN", header->acm_svn(), 4);
+        info.text("Date",
+                  usprintf("%02X.%02X.%04X", header->date_day(), header->date_month(), header->date_year()));
 
         // Populate ACM info
         UString acmInfo;
@@ -1158,8 +1141,32 @@ static const char* keyManifestUsageName(const UINT64 usage)
     return "";
 }
 
+// What the entry of a Key Manifest shows of it. Both layouts of the manifest are tried one after the other, so
+// what the first one left behind goes
+static void addKeyManifestInfo(ItemInfo & info, const UINT32 localOffset, const UINT8 version,
+                               const UINT8 kmVersion, const UINT8 kmSvn)
+{
+    info = ItemInfo();
+    info.hex("Local offset", localOffset, 8);
+    info.hex("Manifest version", version, 2);
+    info.hex("KM version", kmVersion, 2);
+    info.hex("KM SVN", kmSvn, 2);
+}
+
+// The same for the entry of a Boot Policy
+static void addBootPolicyInfo(ItemInfo & info, const UINT32 localOffset, const UINT8 version, const UINT8 bpSvn,
+                              const UINT8 acmSvn)
+{
+    info = ItemInfo();
+    info.hex("Local offset", localOffset, 8);
+    info.hex("Manifest version", version, 2);
+    info.hex("BP SVN", bpSvn, 2);
+    info.hex("ACM SVN", acmSvn, 2);
+}
+
 USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
-                                                     const UModelIndex & parent, UString & info, UINT32 & realSize)
+                                                     const UModelIndex & parent, ItemInfo & info,
+                                                     UINT32 & realSize)
 {
 
     // v1
@@ -1170,8 +1177,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         intel_keym_v1_t parsed(&ks);
 
         // Valid KM found
-        info = usprintf("Local offset: %08Xh, Version: %02Xh, KM version: %02Xh, KM SVN: %02Xh", localOffset,
-                        parsed.version(), parsed.km_version(), parsed.km_svn());
+        addKeyManifestInfo(info, localOffset, parsed.version(), parsed.km_version(), parsed.km_svn());
 
         // Populate KM info
         UString kmInfo = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
@@ -1282,8 +1288,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         intel_keym_v2_t::header_t* header = parsed.header();
 
         // Valid KM found
-        info = usprintf("Local offset: %08Xh, Version: %02Xh, KM version: %02Xh, KM SVN: %02Xh", localOffset,
-                        header->version(), parsed.km_version(), parsed.km_svn());
+        addKeyManifestInfo(info, localOffset, header->version(), parsed.km_version(), parsed.km_svn());
 
         // Populate KM info
         UString kmInfo = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
@@ -1492,7 +1497,7 @@ void FitParser::addEccKeySignature(const UString & manifest, const std::string &
 }
 
 USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
-                                                    const UModelIndex & parent, UString & info, UINT32 & realSize)
+                                                    const UModelIndex & parent, ItemInfo & info, UINT32 & realSize)
 {
 
     // v1
@@ -1503,8 +1508,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         intel_acbp_v1_t parsed(&ks);
 
         // Valid BPM found
-        info = usprintf("Local offset: %08Xh, Version: %02Xh, BP SVN: %02Xh, ACM SVN: %02Xh", localOffset,
-                        parsed.version(), parsed.bp_svn(), parsed.acm_svn());
+        addBootPolicyInfo(info, localOffset, parsed.version(), parsed.bp_svn(), parsed.acm_svn());
 
         UString bpInfo = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"
                                   "Structure ID: '__ACBP__'\n"
@@ -1777,8 +1781,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         kaitai::kstream ks(&is);
         intel_acbp_v2_t parsed(&ks); // This already verified the version to be >= 0x20
         // Valid BPM found
-        info = usprintf("Local offset: %08Xh, Version: %02Xh, BP SVN: %02Xh, ACM SVN: %02Xh", localOffset,
-                        parsed.version(), parsed.bp_svn(), parsed.acm_svn());
+        addBootPolicyInfo(info, localOffset, parsed.version(), parsed.bp_svn(), parsed.acm_svn());
 
         // Add BP header and body info
         UString bpInfo = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"

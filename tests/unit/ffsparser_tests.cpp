@@ -139,6 +139,28 @@ TEST_CASE("The second pass records the image's address mapping")
     CHECK(mappingsOf(plainModel, plainModel.index(0, 0)).empty());
 }
 
+// The item of an entry of the image's FIT, counted as in the table, whose header is entry 0
+static UModelIndex fitEntry(const TreeModel & model, const int number)
+{
+    return model.index(number - 1, 0, firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable));
+}
+
+static std::string fitEntryInfo(const TreeModel & model, const int number)
+{
+    return str(model.info(fitEntry(model, number))) + "\n";
+}
+
+// The item a FIT entry points at
+static UModelIndex fitTarget(const TreeModel & model, const int number)
+{
+    const UModelIndex entry = fitEntry(model, number);
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, entry);
+    ReferenceTarget target;
+    if (references.size() != 1 || !resolveReference(&model, entry, references[0], target))
+        return UModelIndex();
+    return target.item;
+}
+
 TEST_CASE("FIT entries are looked up through the address mapping, the image's first byte included")
 {
     std::vector<std::pair<UINT64, UINT8>> entries;
@@ -149,12 +171,10 @@ TEST_CASE("FIT entries are looked up through the address mapping, the image's fi
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(topVolume(files, topAddress(0x10000, 0x48 + 0x18)))) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
-    REQUIRE(fit.size() == 3);
     const UModelIndex volume = firstItem(model, Types::Volume);
     REQUIRE(volume.isValid());
-    CHECK(fit[1].second == volume);
-    CHECK(fit[2].second == model.index(0, 0, volume));
+    CHECK(fitTarget(model, 1) == volume);
+    CHECK(fitTarget(model, 2) == model.index(0, 0, volume));
     CHECK_FALSE(hasMessage(parser, "not found in the image"));
 }
 
@@ -1084,7 +1104,7 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         CHECK(str(parser.getSecurityInfo()).find(std::string("Key manifest signature: ") + cases[i].check)
               != std::string::npos);
         CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
-        const UModelIndex manifest = parser.getFitTable()[1].second;
+        const UModelIndex manifest = fitTarget(model, 1);
         CHECK(model.type(manifest) == Types::BootGuardManifest);
         CHECK(model.fixed(manifest));
         CHECK((str(model.info(manifest)) + "\n").find(std::string("\nKey manifest signature: ") + cases[i].check)
@@ -1105,9 +1125,7 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
             == U_SUCCESS);
     CHECK(hasMessage(parser, "Key Manifest area at base 88h is empty (FFh)"));
     CHECK_FALSE(hasMessage(parser, "Unable to parse Key Manifest"));
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 2);
-    CHECK(table[1].first[5] == UString("Local offset: 00000018h, empty (FFh)"));
+    CHECK(fitEntryInfo(model, 1).find("\nLocal offset: 00000018h\nArea: empty (FFh)\n") != std::string::npos);
 
     TreeModel policyModel;
     FfsParser policyParser(&policyModel);
@@ -1154,9 +1172,7 @@ TEST_CASE("An ACM or Platform Boot Policy entry of a FIT pointing at an empty ar
         CHECK(hasMessage(parser, cases[i].unparsed) == (cases[i].empty == NULL));
         if (cases[i].empty != NULL)
             CHECK(hasMessage(parser, cases[i].empty));
-        const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-        REQUIRE(table.size() == 2);
-        CHECK((str(table[1].first[5]).find("Local offset: 00000018h, empty (") == 0) == (cases[i].empty != NULL));
+        CHECK((fitEntryInfo(model, 1).find("\nArea: empty (") != std::string::npos) == (cases[i].empty != NULL));
     }
 }
 
@@ -1371,12 +1387,11 @@ TEST_CASE("An OEM FIT entry is named after the PMDA region at its address and si
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 4);
-    CHECK(table[2].first[4] == UString("PMDA region _DXE"));
-    CHECK(table[2].first[5] == UString("Type: 4Eh, Local offset: 00000018h"));
-    CHECK(table[3].first[4] == UString("Platform Manufacturer 4Fh"));
-    CHECK(table[3].first[5] == UString("Local offset: 00000000h"));
+    CHECK(model.name(fitEntry(model, 2)) == UString("PMDA region _DXE"));
+    CHECK(fitEntryInfo(model, 2).find("\nType: 4Eh\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 2).find("\nLocal offset: 00000018h\n") != std::string::npos);
+    CHECK(model.name(fitEntry(model, 3)) == UString("Platform Manufacturer 4Fh"));
+    CHECK(fitEntryInfo(model, 3).find("\nLocal offset: 00000000h\n") != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -1460,10 +1475,9 @@ TEST_CASE("An OEM FIT entry at FASR manifests is named after them, and their PCR
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(topVolume(files, topAddress(0x10000, fitOffset)))) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 2);
-    CHECK(str(table[1].first[4]) == "FASR manifest");
-    CHECK(str(table[1].first[5]) == "Type: 49h, Local offset: 00000018h, Manifests: 2");
+    CHECK(model.name(fitEntry(model, 1)) == UString("FASR manifest"));
+    CHECK(fitEntryInfo(model, 1).find("\nType: 49h\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("\nLocal offset: 00000018h\nManifests: 2\n") != std::string::npos);
 
     const std::string info = str(parser.getSecurityInfo());
     CHECK(info.find("Version: 100h\nBuild time: 2024-08-16 00:37:32\n") != std::string::npos);
@@ -1518,19 +1532,16 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     CHECK(str(model.info(entryItem)).find(str(usprintf("Address: %016" PRIX64 "h", entries[0].first)))
           != std::string::npos);
 
-    // The FIT tab still reads the table, its entry leads to the update and the reference starts at the entry
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> rows = parser.getFitTable();
-    REQUIRE(rows.size() == 3);
-    CHECK(rows[0].second == tableItem);
-    CHECK(model.type(rows[1].second) == Types::IntelMicrocode);
-    // The entry's item says all the tab says: the size of the update, which the entry leaves out, and its info
-    REQUIRE_FALSE(rows[1].first[5].isEmpty());
-    const std::string entryInfo = str(model.info(entryItem));
+    // The entry leads to the update, and shows its fields and its size, which the entry itself leaves out
+    CHECK(model.type(fitTarget(model, 1)) == Types::IntelMicrocode);
+    const std::string entryInfo = fitEntryInfo(model, 1);
     CHECK(entryInfo.find("\nSize: 1h (1)\n") != std::string::npos);
-    CHECK(entryInfo.find("\nComponent size: 400h (1024)\n") != std::string::npos);
-    CHECK(entryInfo.find("\nInformation: " + str(rows[1].first[5])) != std::string::npos);
-    // An entry the tab says nothing about gets nothing added
-    CHECK(str(model.info(model.index(1, 0, tableItem))).find("Information: ") == std::string::npos);
+    CHECK(entryInfo.find("\nComponent size: 400h (1024)\n"
+                         "CPU signature: 000906A3h\nRevision: 00000000h\nDate: 15.06.2020\n")
+          != std::string::npos);
+    // An entry that leads nowhere shows only its own fields
+    CHECK(fitEntryInfo(model, 2).find("\nChecksum: 00h, not used\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 2).find("Local offset") == std::string::npos);
     const std::vector<REFERENCE_RECORD> references = referencesOf(model, entryItem);
     REQUIRE(references.size() == 1);
     CHECK(references[0].field == 0);
@@ -1747,15 +1758,15 @@ TEST_CASE("An OEM FIT entry at a whole microcode update is read as one, and one 
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 3);
-    CHECK(table[1].first[1] == UString("00000400h"));
-    CHECK(table[1].first[4] == UString("Microcode"));
-    CHECK(table[1].first[5]
-          == UString("Type: 70h, CPU signature: 000906A3h, Revision: 00000000h, Date: 15.06.2020"));
-    CHECK(table[2].first[1] == UString("00000000h"));
-    CHECK(table[2].first[4] == UString("Platform Manufacturer 70h"));
-    CHECK(table[2].first[5] == UString("Local offset: 00000000h"));
+    CHECK(model.name(fitEntry(model, 1)) == UString("Microcode"));
+    const std::string info = fitEntryInfo(model, 1);
+    CHECK(info.find("\nType: 70h\n") != std::string::npos);
+    CHECK(info.find("\nComponent size: 400h (1024)\n"
+                    "CPU signature: 000906A3h\nRevision: 00000000h\nDate: 15.06.2020\n")
+          != std::string::npos);
+    CHECK(model.name(fitEntry(model, 2)) == UString("Platform Manufacturer 70h"));
+    CHECK(fitEntryInfo(model, 2).find("Component size") == std::string::npos);
+    CHECK(fitEntryInfo(model, 2).find("\nLocal offset: 00000000h\n") != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -1804,10 +1815,8 @@ TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 3);
-    CHECK(table[1].first[5]
-          == UString("Local offset: 00000000h, Total size: 58h, key hash matches the Key Manifest's key"));
+    CHECK(fitEntryInfo(model, 1).find("\nLocal offset: 00000000h\nTotal size: 58h (88)\nKey hash: valid\n")
+          != std::string::npos);
     CHECK(parser.getSecurityInfo().contains("Element: BTGC, data size 3Ch\nUnknown: 010001D94FC00B0000804400\n"));
     CHECK_FALSE(hasMessage(parser, "Platform Boot Policy"));
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1816,10 +1825,7 @@ TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest
     TreeModel otherModel;
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(other) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> otherTable = otherParser.getFitTable();
-    REQUIRE(otherTable.size() == 3);
-    CHECK(otherTable[1].first[5]
-          == UString("Local offset: 00000000h, Total size: 58h, key hash differs from the Key Manifest's key"));
+    CHECK(fitEntryInfo(otherModel, 1).find("\nTotal size: 58h (88)\nKey hash: invalid\n") != std::string::npos);
     CHECK(hasMessage(otherParser, "Platform Boot Policy key hash differs"));
 }
 
@@ -1879,15 +1885,14 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-        REQUIRE(table.size() == 3);
         const std::string line = std::string("\nBoot policy key hash: ") + cases[i].check;
         CHECK(str(parser.getSecurityInfo()).find(line) != std::string::npos);
         // Both ends of the link say whether it holds
-        for (size_t j = 1; j < table.size(); j++) {
+        for (int j = 1; j <= 2; j++) {
             CAPTURE(j);
-            CHECK(model.type(table[j].second) == Types::BootGuardManifest);
-            CHECK((str(model.info(table[j].second)) + "\n").find(line) != std::string::npos);
+            const UModelIndex manifest = fitTarget(model, j);
+            CHECK(model.type(manifest) == Types::BootGuardManifest);
+            CHECK((str(model.info(manifest)) + "\n").find(line) != std::string::npos);
         }
         CHECK(hasMessage(parser, "Boot Policy key hash stored in Key Manifest differs") == cases[i].message);
         CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1906,11 +1911,11 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 4);
-    CHECK(table[2].first[4] == UString("PMDA region _FBM"));
-    CHECK(table[2].first[5]
-          == UString("Type: 4Eh, Local offset: 00000018h, Ranges: FF000000h+3C000h, FF040000h+40000h"));
+    CHECK(model.name(fitEntry(model, 2)) == UString("PMDA region _FBM"));
+    CHECK(fitEntryInfo(model, 2).find("\nLocal offset: 00000018h\nRanges: 2\n"
+                                      "  Address: FF000000h, Size: 3C000h\n"
+                                      "  Address: FF040000h, Size: 40000h\n")
+          != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     // A count of three pairs in a region of two
@@ -1919,10 +1924,7 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
     TreeModel tooManyModel;
     FfsParser tooManyParser(&tooManyModel);
     REQUIRE(tooManyParser.parse(pmdaRegionImage("_FBM", tooMany)) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> tooManyTable = tooManyParser.getFitTable();
-    REQUIRE(tooManyTable.size() == 4);
-    CHECK(tooManyTable[2].first[5]
-          == UString("Type: 4Eh, Local offset: 00000018h, Ranges: 3, more than the region holds"));
+    CHECK(fitEntryInfo(tooManyModel, 2).find("\nRanges: 3, more than the region holds\n") != std::string::npos);
 }
 
 // A version 3.0 ACM header of E1h dwords, which a 3072-bit key fills, of the module size given in dwords, and
@@ -2116,7 +2118,7 @@ TEST_CASE("The signature of a Boot Guard manifest or the start of an ACM alone m
     }
 }
 
-TEST_CASE("The FIT table shows a startup module's size in bytes, which its entry counts in units of 16")
+TEST_CASE("A FIT entry shows a startup module's size in bytes, which its Size field counts in units of 16")
 {
     std::vector<std::pair<UINT64, UINT8>> entries;
     entries.push_back(
@@ -2128,29 +2130,23 @@ TEST_CASE("The FIT table shows a startup module's size in bytes, which its entry
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(topVolume(files, topAddress(0x10000, 0x878)))) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 3);
-    CHECK(table[1].first[1] == UString("00000800h"));
-    CHECK(table[2].first[1] == UString("00000080h"));
-    const UModelIndex fit = firstItem(model, Types::DirectoryTable);
-    REQUIRE(model.rowCount(fit) == 2);
-    const std::string info = str(model.info(model.index(0, 0, fit)));
-    CHECK(info.find("\nSize: 80h (128)\n") != std::string::npos);
-    CHECK((info + "\n").find("\nComponent size: 800h (2048)\n") != std::string::npos);
-    CHECK(str(model.info(model.index(1, 0, fit))).find("Component size") == std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("\nSize: 80h (128)\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("\nComponent size: 800h (2048)\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 2).find("\nSize: 80h (128)\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 2).find("Component size") == std::string::npos);
 }
 
-TEST_CASE("The FIT table shows a startup ACM's size in bytes")
+TEST_CASE("A FIT entry shows a startup ACM's size in bytes")
 {
     const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;
     const UByteArray image = startupAcmImage(acmV3(moduleDwords, 4 * moduleDwords));
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 2);
-    CHECK(str(table[1].first[5]).find("Entry point") != std::string::npos);
-    CHECK(table[1].first[1] == usprintf("%08Xh", 4 * moduleDwords));
+    const std::string info = fitEntryInfo(model, 1);
+    CHECK(info.find("\nEntry point: ") != std::string::npos);
+    CHECK(info.find(str(usprintf("\nComponent size: %Xh (%u)\n", 4 * moduleDwords, 4 * moduleDwords)))
+          != std::string::npos);
 }
 
 TEST_CASE("A startup ACM whose module size can't be real keeps the FIT entry's size")
@@ -2162,10 +2158,9 @@ TEST_CASE("A startup ACM whose module size can't be real keeps the FIT entry's s
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 2);
-    CHECK(str(table[1].first[5]).find("Entry point") != std::string::npos);
-    CHECK(table[1].first[1] == UString("00000001h"));
+    CHECK(fitEntryInfo(model, 1).find("\nEntry point: ") != std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("\nSize: 1h (1)\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("Component size") == std::string::npos);
 }
 
 TEST_CASE("A FIT startup ACM that runs past the file it starts in is read from the volume")
@@ -2176,10 +2171,8 @@ TEST_CASE("A FIT startup ACM that runs past the file it starts in is read from t
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK_FALSE(hasMessage(parser, "Unable to parse ACM"));
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 2);
-    CHECK(str(table[1].first[5]).find("Entry point") != std::string::npos);
-    CHECK(model.type(table[1].second) != Types::Volume);
+    CHECK(fitEntryInfo(model, 1).find("\nEntry point: ") != std::string::npos);
+    CHECK(model.type(fitTarget(model, 1)) != Types::Volume);
 }
 
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")
@@ -3775,8 +3768,8 @@ TEST_CASE("A cut Intel image whose last VTF leads to a FIT is mapped by that VTF
     std::vector<std::vector<UINT16>> regions;
     regions.push_back(region(2, 1, 1));
     regions.push_back(region(1, 2, 5));
-    const std::vector<std::string> files(
-        1, ffsFile(0x63, EFI_FV_FILETYPE_RAW, fitTable(std::vector<std::pair<UINT64, UINT8>>())));
+    const std::vector<std::pair<UINT64, UINT8>> entries(1, std::make_pair((UINT64)0, (UINT8)INTEL_FIT_TYPE_EMPTY));
+    const std::vector<std::string> files(1, ffsFile(0x63, EFI_FV_FILETYPE_RAW, fitTable(entries)));
     const size_t fitOffset = topVolume(files, 0, 0x2000).find("_FIT_");
     const std::string bytes = intelDescriptor(regions)
         + std::string(0x1000, '\x5A')
@@ -3785,7 +3778,7 @@ TEST_CASE("A cut Intel image whose last VTF leads to a FIT is mapped by that VTF
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
     CHECK(parser.getAddressDiff() == 0x100000000ULL - 0x4000);
-    CHECK(parser.getFitTable().size() > 0);
+    CHECK_FALSE(model.records(firstItem(model, Types::DirectoryTable), RecordKinds::RecoveryPath).empty());
 }
 
 TEST_CASE("A descriptor with a BIOS region as long as the image is Gigabyte's only if that region starts at 0")
@@ -4408,13 +4401,13 @@ TEST_CASE("The boot path of an image found by the brute-force search in a file i
     CHECK(recordsBelow(model, foundImage, RecordKinds::RecoveryPath) == 0);
 
     // The FIT names the normal items, which carry the boot path as in a parse without the brute-force mode
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
-    REQUIRE(fit.size() == 2);
+    const UModelIndex fit = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable);
+    REQUIRE(model.rowCount(fit) == 1);
     bool removed = false;
-    for (UModelIndex i = fit[0].second; i.isValid(); i = i.parent())
+    for (UModelIndex i = fit; i.isValid(); i = i.parent())
         removed = removed || model.action(i) == Actions::Remove;
     CHECK(removed);
-    CHECK_FALSE(model.records(fit[0].second, RecordKinds::RecoveryPath).empty());
+    CHECK_FALSE(model.records(fit, RecordKinds::RecoveryPath).empty());
     // A volume shown twice at one place is no copy of itself
     CHECK(recordsBelow(model, model.index(0, 0), RecordKinds::VolumeCopy) == 0);
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -4821,11 +4814,8 @@ TEST_CASE("The data between the stores of an NVRAM volume is searched for a FIT 
         CAPTURE(i);
         CHECK(model.type(model.index(i, 0, volume)) == expected[i]);
     }
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
-    REQUIRE(table.size() == 3);
-    CHECK(table[0].second == model.index(5, 0, volume));
-    CHECK(table[1].second == model.index(1, 0, volume));
-    CHECK(table[2].second == model.index(3, 0, volume));
+    CHECK(fitTarget(model, 1) == model.index(1, 0, volume));
+    CHECK(fitTarget(model, 2) == model.index(3, 0, volume));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -7343,12 +7333,11 @@ TEST_CASE("The boot path of an Intel image is a recovery path")
     const UModelIndex volume = firstItem(model, Types::Volume);
     REQUIRE(volume.isValid());
     CHECK(recoveryPathCount(model, volume, RecoveryPathReasons::ResetVectorVolume) == 1);
-    const std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
-    REQUIRE(fit.size() == 3);
-    CHECK(recoveryPathCount(model, fit[0].second, RecoveryPathReasons::Fit) == 1);
+    const UModelIndex fit = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable);
+    CHECK(recoveryPathCount(model, fit, RecoveryPathReasons::Fit) == 1);
     const UModelIndex acm = model.index(0, 0, volume);
-    CHECK(fit[1].second == acm);
-    CHECK(fit[2].second == acm);
+    CHECK(fitTarget(model, 1) == acm);
+    CHECK(fitTarget(model, 2) == acm);
     CHECK(recoveryPathCount(model, acm, RecoveryPathReasons::Acm) == 1);
     CHECK(model.records(acm, RecordKinds::RecoveryPath).size() == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -8648,7 +8637,7 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, Types::DellDvarStore) == (enabled ? 2 : 0));
         CHECK(countItems(model, Types::Volume) == (enabled ? 2 : 1));
-        CHECK(parser.getFitTable().empty() == !enabled);
+        CHECK(firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable).isValid() == (enabled != 0));
 
         TreeModel meModel;
         FfsParser meParser(&meModel);

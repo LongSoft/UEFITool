@@ -93,12 +93,6 @@ FfsParser::~FfsParser()
     delete fitParser;
 }
 
-// Obtain FIT table from FIT parser
-std::vector<std::pair<std::vector<UString>, UModelIndex>> FfsParser::getFitTable() const
-{
-    return fitParser->getFitTable();
-}
-
 // Obtain security info
 UString FfsParser::getSecurityInfo() const
 {
@@ -3139,8 +3133,8 @@ static UINT32 fitTableSize(const UByteArray & data, const UINT32 offset)
     return (UINT32)(entries.size() * sizeof(INTEL_FIT_ENTRY));
 }
 
-// The table shows what its bytes say. What the entries lead to is found once the image's place in the address
-// space is known, and is shown in the FIT tab for the table the processor reads
+// The table shows what its bytes say. What its entries lead to is found once the image's place in the address
+// space is known, and is added to the items of the entries then
 USTATUS FfsParser::parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent)
 {
     std::vector<INTEL_FIT_ENTRY> entries;
@@ -10519,29 +10513,6 @@ void FfsParser::outputInfo(void)
     const std::vector<Message> messages = getMessages();
     for (size_t i = 0; i < messages.size(); i++)
         std::cout << static_cast<const char*>(messageToUString(model, messages[i]).toLocal8Bit()) << std::endl;
-
-    // Get last VTF
-    std::vector<std::pair<std::vector<UString>, UModelIndex>> fitTable = getFitTable();
-    if (fitTable.size()) {
-        std::cout << "---------------------------------------------------------------------------" << std::endl;
-        std::cout << "     Address      |   Size    |  Ver  | CS  |          Type / Info          " << std::endl;
-        std::cout << "---------------------------------------------------------------------------" << std::endl;
-        for (size_t i = 0; i < fitTable.size(); i++) {
-            std::cout
-                << static_cast<const char*>(fitTable[i].first[0].toLocal8Bit())
-                << " | "
-                << static_cast<const char*>(fitTable[i].first[1].toLocal8Bit())
-                << " | "
-                << static_cast<const char*>(fitTable[i].first[2].toLocal8Bit())
-                << " | "
-                << static_cast<const char*>(fitTable[i].first[3].toLocal8Bit())
-                << " | "
-                << static_cast<const char*>(fitTable[i].first[4].toLocal8Bit())
-                << " | "
-                << static_cast<const char*>(fitTable[i].first[5].toLocal8Bit())
-                << std::endl;
-        }
-    }
 
     // Get security info
     UString secInfo = getSecurityInfo();
