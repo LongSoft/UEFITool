@@ -393,6 +393,7 @@ private:
                              std::string & key, UString & place) const;
     USTATUS parseSmscControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                         const UModelIndex & parent);
+    USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);

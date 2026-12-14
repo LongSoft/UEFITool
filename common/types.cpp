@@ -102,6 +102,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::IntelAcm:                  return UString("Intel ACM");
         case Types::BootGuardManifest:         return UString("Boot Guard manifest");
         case Types::ControllerFirmware:        return UString("Controller firmware");
+        case Types::PfrBlock:                  return UString("PFR block");
     }
 
     return usprintf("Unknown %02Xh", type);

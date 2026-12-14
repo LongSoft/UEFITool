@@ -8082,6 +8082,79 @@ TEST_CASE("The start of HP controller firmware without a block that fits stays p
     }
 }
 
+// A signed block of Intel's platform firmware resilience: the header with the hash of the content, the tag of the
+// block with the keys and signatures, and the content at 400h
+static std::string pfrBlock(const UINT32 type, const std::string & content)
+{
+    std::string block(0x400, '\0');
+    put(block, 0x00, 0xB6EAFD19, 4);
+    put(block, 0x04, content.size(), 4);
+    put(block, 0x08, type, 4);
+    sha384(content.data(), (unsigned long)content.size(), reinterpret_cast<UINT8*>(&block[0x30]));
+    put(block, 0x80, 0xF27F28D7, 4);
+    return block + content;
+}
+
+TEST_CASE("Intel's signed firmware resilience blocks are items named by what they hold")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string platform = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0xF8, '\xFF');
+    const std::string volumes =
+        std::string("\xD4\xC2\xE7\xA8\x00\x00\x01\x00\x00\x00\x02\x00", 12) + std::string(0xF4, '\xFF');
+    const struct {
+        std::string block;
+        const char* text;
+        const char* info;
+    } cases[] = {
+        { pfrBlock(1, platform), "Platform firmware manifest",
+          "Content: Platform firmware manifest\nContent type: 1h\nContent hash: valid\nSVN: 3\nRevision: 2.33" },
+        { pfrBlock(1, volumes), "Firmware volume manifest",
+          "Content: Firmware volume manifest\nContent type: 1h\nContent hash: valid\nSVN: 0\nRevision: 1.0\n"
+          "Volume type: 2h" },
+        { pfrBlock(6, std::string(0x100, 'a')), "Attestation firmware manifest",
+          "Content: Attestation firmware manifest\nContent type: 6h\nContent hash: valid" },
+        // The pages of an update capsule are packed, so the volume in this one isn't parsed
+        { pfrBlock(2, volume), "PCH update capsule",
+          "Content: PCH update capsule\nContent type: 2h\nContent hash: valid" },
+        // Blocks of type 0 hold other firmware
+        { pfrBlock(0, volume), "", "Content type: 0h\nContent hash: valid" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF') + cases[i].block + std::string(0x40, '\xFF'));
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(model.offset(block) == 0x40);
+        CHECK(model.headerSize(block) == 0x400);
+        CHECK(model.fullSize(block) == cases[i].block.size());
+        CHECK(str(model.name(block)) == "Intel PFR block");
+        CHECK(str(model.text(block)) == cases[i].text);
+        CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
+        CHECK(countItems(model, Types::Volume) == (i == 4 ? 1 : 0));
+    }
+
+    // Changed content fails the check, and a first tag alone, or a block running past the data, is no block
+    std::string changed = cases[0].block;
+    changed[0x4F0] = 'b';
+    std::string untagged = cases[0].block;
+    untagged[0x80]++;
+    const std::string others[] = { changed, untagged, cases[0].block.substr(0, 0x4F0) };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + others[i]));
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid() == (i == 0));
+        if (i == 0)
+            CHECK(str(model.info(block)).find("Content hash: invalid") != std::string::npos);
+    }
+}
+
 TEST_CASE("Controller firmware is found in the EC region too")
 {
     std::vector<std::vector<UINT16>> regions;

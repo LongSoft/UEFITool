@@ -92,6 +92,8 @@ enum ItemTypes {
     BootGuardManifest,
     // Firmware of an embedded controller, which vendors keep next to the BIOS
     ControllerFirmware,
+    // A signed block of Intel's platform firmware resilience
+    PfrBlock,
 };
 }
 

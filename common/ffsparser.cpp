@@ -28,6 +28,7 @@
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
+#include "intel_pfr.h"
 #include "nvram.h"
 #include "peimage.h"
 #include "records.h"
@@ -1769,6 +1770,57 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
     return size;
 }
 
+USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent)
+{
+    const ByteReader reader(block);
+    PFR_BLOCK_HEADER blockHeader;
+    if (!reader.read(0, blockHeader) || block.size() <= PFR_BLOCK_CONTENT_OFFSET)
+        return U_INVALID_PARAMETER;
+
+    // Other types hold other firmware
+    const UByteArray content = block.mid(PFR_BLOCK_CONTENT_OFFSET);
+    PFR_MANIFEST_HEADER manifest = { };
+    (void)ByteReader(content).read(0, manifest);
+    const bool chipsetManifest = blockHeader.ContentType == PFR_CONTENT_PCH_MANIFEST;
+    const bool platformManifest = chipsetManifest && manifest.Signature == PFR_PLATFORM_MANIFEST_SIGNATURE;
+    const bool volumeManifest = chipsetManifest && manifest.Signature == PFR_VOLUME_MANIFEST_SIGNATURE;
+    UString text;
+    if (platformManifest)
+        text = UString("Platform firmware manifest");
+    else if (volumeManifest)
+        text = UString("Firmware volume manifest");
+    else if (blockHeader.ContentType == PFR_CONTENT_PCH_UPDATE_CAPSULE)
+        text = UString("PCH update capsule");
+    else if (blockHeader.ContentType == PFR_CONTENT_ATTESTATION_MANIFEST)
+        text = UString("Attestation firmware manifest");
+
+    UINT8 digest[sizeof(blockHeader.Sha384)];
+    sha384(content.constData(), content.size(), digest);
+    const bool hashValid = memcmp(digest, blockHeader.Sha384, sizeof(blockHeader.Sha384)) == 0;
+
+    // Get info
+    UString info;
+    if (!text.isEmpty())
+        info += UString("Content: ") + text + UString("\n");
+    info +=
+        usprintf("Content type: %Xh\nContent hash: %s", blockHeader.ContentType, hashValid ? "valid" : "invalid");
+    if (platformManifest || volumeManifest)
+        info +=
+            usprintf("\nSVN: %u\nRevision: %u.%u", manifest.Svn, manifest.MajorRevision, manifest.MinorRevision);
+    if (volumeManifest)
+        info += usprintf("\nVolume type: %Xh", manifest.VolumeType);
+
+    // Add tree item
+    const UModelIndex index =
+        model->addItem(localOffset, Types::PfrBlock, 0, UString("Intel PFR block"), text, info,
+                       block.left(PFR_BLOCK_CONTENT_OFFSET), content, UByteArray(), Fixed, parent);
+
+    // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
+    if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
+        (void)parseRawArea(index);
+    return U_SUCCESS;
+}
+
 USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize)
 {
     // Sanity check
@@ -1966,6 +2018,12 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             result = parseControllerFirmware(firmware, headerSize + itemOffset, index);
             if (result)
                 addPadding(model, headerSize + itemOffset, firmware, index);
+        }
+        else if (itemType == Types::PfrBlock) {
+            const UByteArray block = data.mid(itemOffset, itemSize);
+            result = parsePfrBlock(block, headerSize + itemOffset, index);
+            if (result)
+                addPadding(model, headerSize + itemOffset, block, index);
         }
         else if (itemType == Types::StartupApDataEntry) {
             // The other processors start at its address in the flash, whatever item it lies in
@@ -3525,6 +3583,22 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::ControllerFirmware;
             nextItemSize = firmwareSize;
             nextItemAlternativeSize = firmwareSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == PFR_BLOCK_SIGNATURE) {
+            PFR_BLOCK_HEADER blockHeader;
+            UINT32 keysSignature = 0;
+            if (!reader.read(offset, blockHeader)
+                || !reader.read((UINT64)offset + PFR_BLOCK_KEYS_OFFSET, keysSignature)
+                || keysSignature != PFR_BLOCK_KEYS_SIGNATURE
+                || blockHeader.ContentSize == 0
+                || (UINT64)PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize > restSize)
+                continue;
+
+            nextItemType = Types::PfrBlock;
+            nextItemSize = PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize;
+            nextItemAlternativeSize = nextItemSize;
             nextItemOffset = offset;
             break;
         }
