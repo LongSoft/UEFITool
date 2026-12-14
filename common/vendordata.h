@@ -186,8 +186,66 @@ typedef struct MSI_PICTURE_HEADER_ {
     UINT32 Size;
 } MSI_PICTURE_HEADER;
 
+// Dell signs its tables with ECDSA P-256. The signature stands in front of one and covers whole pages
+#define DELL_SIGNATURE_SIZE  0x40
+#define DELL_PAGE_SIZE       0x1000
+#define DELL_FLASH_SIZE_STEP 0x1000000 // Flashes with a table are a multiple of this
+
+// Dell's table of flash ranges with their hashes, "ECCMBIST". The records end with one of zeros or at the offset
+// of data that isn't known. A table without records is only this header, without a signature
+#define DELL_HASH_TABLE_SIGNATURE   0x4D434345UL // ECCM
+#define DELL_HASH_TABLE_SIGNATURE2  0x54534942UL // BIST
+#define DELL_HASH_TABLE_HEADER_SIZE 0x20
+
+typedef struct DELL_HASH_TABLE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Signature2;
+    UINT32 Version;
+    UINT32 Size;
+    UINT32 HeaderSize; // 8 bytes of zeros more than this structure
+    UINT32 DataOffset;
+} DELL_HASH_TABLE_HEADER;
+
+typedef struct DELL_HASH_RECORD_ {
+    UINT32 FirstPage; // The pages of all records in front of this one
+    UINT32 FlashOffset;
+    UINT32 PageCount;
+    UINT16 MeVersion[4]; // Major, minor, hotfix, build, all FFFFh for a range of the BIOS
+    UINT32 Unknown;
+    UINT8 Hash[0x20]; // SHA-256
+} DELL_HASH_RECORD;
+
+// A block of Dell's whose content isn't known. Zeros follow its data up to the end of the page
+#define DELL_SIST_SIGNATURE 0x54534953UL // SIST
+
+typedef struct DELL_SIST_HEADER_ {
+    UINT32 Signature;
+    UINT32 Version;
+    UINT32 Size;
+} DELL_SIST_HEADER;
+
+// Dell's table of records that aren't known. It has no signature, but holds the GUID of the volume it lies in
+#define DELL_RECORD_TABLE_GUID_VALUE  0x41218296UL // The GUID's first field
+#define DELL_RECORD_TABLE_GUID_OFFSET 0x3E
+#define DELL_RECORD_SIZE              0x30
+
+typedef struct DELL_RECORD_TABLE_HEADER_ {
+    UINT8 Unknown[0x3E];
+    EFI_GUID VolumeGuid;
+    UINT8 Unknown2[0x10];
+    UINT32 RecordOffset; // In the flash
+    UINT32 RecordsSize;
+    UINT8 Unknown3[0x0C];
+    UINT16 RecordCount;
+    UINT8 Unknown4[0x0A];
+} DELL_RECORD_TABLE_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
+
+// Real images hold one table. A crafted one could hold thousands, whose records could all cover the whole image
+#define MAX_DELL_HASH_TABLES       16
+#define MAX_DELL_HASHED_IMAGE_SIZE 4 // How often the size of the image is hashed at most
 
 // An entry of a table, which becomes an item in it
 struct VENDOR_DATA_ENTRY {
@@ -210,8 +268,8 @@ struct VENDOR_DATA_INFO {
     UString error;                          // A message for the item, behind its name
 };
 
-// Whether vendor data can start with this value. The raw area search asks this at every offset, so it has to be
-// quick
+// Whether this value can be the one vendor data is known by. The raw area search asks this at every offset, so it
+// has to be quick
 inline bool isVendorDataValue(const UINT32 value)
 {
     switch (value) {
@@ -225,13 +283,21 @@ inline bool isVendorDataValue(const UINT32 value)
         case INSYDE_HSS_SIGNATURE:
         case HP_VERSION_SIGNATURE:
         case SONY_PICTURE_SIGNATURE:
+        case DELL_HASH_TABLE_SIGNATURE:
+        case DELL_SIST_SIGNATURE:
+        case DELL_RECORD_TABLE_GUID_VALUE:
         case ASUS_BACKUP_SIGNATURE:          return true;
     }
     return false;
 }
 
-// The size of the vendor data at the offset, or 0 if there is none that fits into the data
+// The size of the vendor data that starts at the offset, or 0 if there is none that fits into the data
 UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset);
+
+// The same for the vendor data known by the value at the offset, which can stand behind the start of the block. A
+// block that starts in front of the search start doesn't count
+UINT32 findVendorData(const UByteArray & data, const UINT32 searchStart, const UINT32 valueOffset,
+                      UINT32 & blockOffset);
 
 // Whether the body of a PE32 section is MSI's data, with the section's text and info lines for it
 bool isMsiData(const UByteArray & body, UString & text, UString & info);

@@ -244,6 +244,10 @@ extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2 // E8
 extern const UByteArray HP_ROM_LAYOUT_FILE_GUID // A2C45DA7-D068-48F7-8916-8D0573E7D850
     ("\xA7\x5D\xC4\xA2\x68\xD0\xF7\x48\x89\x16\x8D\x05\x73\xE7\xD8\x50", 16);
 
+// Dell's volume of hash tables
+extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID // 41218296-CE80-41FC-BDF3-001CBD0395C7
+    ("\x96\x82\x21\x41\x80\xCE\xFC\x41\xBD\xF3\x00\x1C\xBD\x03\x95\xC7", 16);
+
 // AMI ROM Hole files
 extern const UByteArray AMI_ROM_HOLE_FILE_GUID_0 // 05CA01FC-0FC1-11DC-9011-00173153EBA8
     ("\xFC\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);

@@ -9967,6 +9967,183 @@ TEST_CASE("Insyde's software list shows its product and keeps the unpacked list"
     }
 }
 
+// A record of Dell's hash table: a running page number, the offset in the flash and the number of pages, then the
+// version of the ME for one of its ranges, a field nobody knows and the hash
+static std::string dellHashRecord(const UINT32 page, const UINT32 offset, const std::string & hashed,
+                                  const bool me = false)
+{
+    std::string record(0x18, '\xFF');
+    put(record, 0, page, 4);
+    put(record, 4, offset, 4);
+    put(record, 8, hashed.size() / 0x1000, 4);
+    if (me)
+        record.replace(12, 8, std::string("\x0F\0\0\0\x29\0\x6E\x08", 8));
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(hashed.data(), (unsigned long)hashed.size(), digest);
+    return record + std::string(reinterpret_cast<const char*>(digest), sizeof(digest));
+}
+
+// The table of 1000h bytes with its signature in front
+static std::string dellHashTable(const std::string & records)
+{
+    std::string table("ECCMBIST", 8);
+    table += std::string(0x18, '\0');
+    put(table, 0x08, 13, 4);
+    put(table, 0x0C, 0x1000, 4);
+    put(table, 0x10, 0x20, 4);
+    put(table, 0x14, 0x5D0, 4);
+    table += records;
+    return std::string(0x40, '\xA5') + table + std::string(0x1000 - table.size(), '\0');
+}
+
+// A volume of the name Dell uses for its tables, without files and with the data given at the offsets given
+static std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> & blocks)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x4000);
+    for (size_t i = 0; i < blocks.size(); i++)
+        volume.replace(blocks[i].first, blocks[i].second.size(), blocks[i].second);
+    return volume;
+}
+
+TEST_CASE("The ranges of Dell's hash table are checked against the image")
+{
+    const std::string first = ffsVolume(
+        std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(0x100, 'a'))), 0x1000);
+    const std::string last = topVolume(std::vector<std::string>(), 0, 0x1000);
+    const std::string other(0x1000, 'x');
+    // An image of 6000h bytes is the end of a 16 MB flash
+    const UINT32 start = 0x1000000 - 0x6000;
+    const std::string me = dellHashRecord(2, 0x1000, other, true);
+    const struct {
+        std::string records;
+        const char* result;
+        bool message;
+    } cases[] = {
+        { dellHashRecord(0, start, first) + dellHashRecord(1, 0xFFF000, last) + me, "passed", false },
+        { dellHashRecord(0, start, other) + dellHashRecord(1, 0xFFF000, last) + me, "failed", true },
+        // The same range at its place in a smaller flash
+        { dellHashRecord(0, start, first)
+              + dellHashRecord(1, start + 0x1000, first)
+              + dellHashRecord(2, 0xFFF000, last),
+          "passed", false },
+        // Nothing tells where the image lies in the flash
+        { dellHashRecord(0, start, other) + dellHashRecord(1, 0xFFF000, other),
+          "not checked, no range fits the image", false },
+        { me, "not checked, no range fits the image", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::vector<std::pair<UINT32, std::string>> blocks(
+            1, std::make_pair(0xFC0, dellHashTable(cases[i].records)));
+        const UByteArray image = toBytes(first + dellVolume(blocks) + last);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK_FALSE(unknownVolumeData(parser));
+        const UModelIndex table = firstItem(model, Types::DirectoryTable);
+        REQUIRE(table.isValid());
+        CHECK(model.subtype(table) == Subtypes::DellHashTable);
+        CHECK(model.name(table) == UString("Dell hash table"));
+        CHECK(model.type(model.parent(table)) == Types::Volume);
+        CHECK(model.base(table) == 0x1FC0);
+        CHECK(model.header(table).size() == 0x60);
+        CHECK(model.fullSize(table) == 0x1040);
+        const std::string info = str(model.info(table));
+        CHECK(info.find("Version: 13\n") != std::string::npos);
+        CHECK(info.find(str(usprintf("Range count: %u\n", (UINT32)(cases[i].records.size() / 0x38))))
+              != std::string::npos);
+        CHECK(info.find("Signature check: not checked, the image doesn't hold the key\n") != std::string::npos);
+        CHECK((info + "\n").find(std::string("Range check: ") + cases[i].result + "\n") != std::string::npos);
+        CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
+    }
+}
+
+TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")
+{
+    // With a descriptor the place of the image is known, so a wrong hash is one even if no other range matches
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(1, 1, 6));
+    const std::string first = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string last = topVolume(std::vector<std::string>(), 0, 0x1000);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string records = dellHashRecord(0, 0x1000, i == 0 ? first : std::string(0x1000, 'x'));
+        const std::vector<std::pair<UINT32, std::string>> blocks(1, std::make_pair(0xFC0, dellHashTable(records)));
+        const UByteArray image = toBytes(intelDescriptor(regions) + first + dellVolume(blocks) + last);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex table = firstItem(model, Types::DirectoryTable);
+        REQUIRE(table.isValid());
+        CHECK(str(model.info(table)).find(i == 0 ? "Range check: passed" : "Range check: failed")
+              != std::string::npos);
+        CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == (i == 1));
+    }
+}
+
+TEST_CASE("Dell's other tables are items of the volume they lie in")
+{
+    // The record table stands right behind the volume's header and holds the GUID of the volume
+    std::string records(0x7E, '\0');
+    put(records, 0x0C, 1, 4);
+    records.replace(0x3E, 16, "\x96\x82\x21\x41\x80\xCE\xFC\x41\xBD\xF3\x00\x1C\xBD\x03\x95\xC7", 16);
+    put(records, 0x5E, 0xA000F6, 4);
+    put(records, 0x62, 0x60, 4);
+    put(records, 0x6E, 1, 2);
+    put(records, 0x72, 2, 2);
+    records += std::string(0x60, '\x11');
+    std::string sist("SIST\x02\0\0\0\x10\x08\0\0", 12);
+    sist += std::string(0x804, '\x77');
+    sist = std::string(0x40, '\xA5') + sist + std::string(0x1000 - sist.size(), '\0');
+    const std::string empty("ECCMBIST\0\0\0\0\x18\0\0\0\x20\0\0\0\xD0\x05\0\0", 24);
+    std::string wrongCount = records;
+    put(wrongCount, 0x72, 3, 2);
+
+    const struct {
+        std::string block;
+        UINT32 offset;
+        UINT8 type;
+        UINT8 subtype;
+        const char* name;
+        const char* info;
+    } cases[] = {
+        { records, 0x48, Types::VendorData, Subtypes::DellVendorData, "Dell record table",
+          "Volume GUID: 41218296-CE80-41FC-BDF3-001CBD0395C7\nRecord offset: A000F6h\nRecord count: 2\n" },
+        { sist, 0xFC0, Types::VendorData, Subtypes::DellVendorData, "Dell SIST block",
+          "Version: 2\nData size: 810h (2064)\n"
+          "Signature check: not checked, the image doesn't hold the key\n" },
+        { empty, 0x1000, Types::DirectoryTable, Subtypes::DellHashTable, "Dell hash table",
+          "Version: 0\nRange count: 0\n" },
+        { wrongCount, 0x48, 0, 0, NULL, NULL },
+        { sist.substr(0, sist.size() - 1) + "x", 0xFC0, 0, 0, NULL, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::vector<std::pair<UINT32, std::string>> blocks(1,
+                                                                 std::make_pair(cases[i].offset, cases[i].block));
+        const UByteArray image = toBytes(dellVolume(blocks));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(unknownVolumeData(parser) == (cases[i].name == NULL));
+        if (!cases[i].name) {
+            CHECK(countItems(model, Types::VendorData) == 0);
+            continue;
+        }
+        CHECK_FALSE(hasMessage(parser, "file header parsing failed"));
+        const UModelIndex index = firstItem(model, cases[i].type);
+        REQUIRE(index.isValid());
+        CHECK(model.subtype(index) == cases[i].subtype);
+        CHECK(model.name(index) == UString(cases[i].name));
+        CHECK(model.base(index) == cases[i].offset);
+        CHECK(model.fullSize(index) == cases[i].block.size());
+        CHECK(str(model.info(index)).find(cases[i].info) != std::string::npos);
+    }
+}
+
 TEST_CASE("Every kind of vendor data and picture has a subtype name")
 {
     const struct {
@@ -9978,6 +10155,8 @@ TEST_CASE("Every kind of vendor data and picture has a subtype name")
                   { Types::VendorData, Subtypes::LenovoVendorData, "Lenovo" },
                   { Types::VendorData, Subtypes::HpVendorData, "HP" },
                   { Types::VendorData, Subtypes::SonyVendorData, "Sony" },
+                  { Types::VendorData, Subtypes::DellVendorData, "Dell" },
+                  { Types::DirectoryTable, Subtypes::DellHashTable, "Dell hashes" },
                   { Types::Picture, Subtypes::JpegPicture, "JPEG" },
                   { Types::Picture, Subtypes::BmpPicture, "BMP" } };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

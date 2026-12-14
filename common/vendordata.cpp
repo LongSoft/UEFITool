@@ -18,7 +18,9 @@
 #include <string>
 
 #include "bytereader.h"
+#include "digest/sha2.h"
 #include "ffsparser.h"
+#include "intel_fit.h"
 #include "types.h"
 #include "utility.h"
 
@@ -428,38 +430,177 @@ static void describeSonyPicture(const UByteArray & data, VENDOR_DATA_INFO & item
     }
 }
 
-// A kind of vendor data: the value it starts with, how its size is found, and what the item shows
+#define DELL_SIGNATURE_RESULT "Signature check: not checked, the image doesn't hold the key\n"
+
+static UINT32 dellHashTableSize(const ByteReader & reader, const UINT32 offset)
+{
+    DELL_HASH_TABLE_HEADER header;
+    if (!reader.read((UINT64)offset + DELL_SIGNATURE_SIZE, header)
+        || header.Signature2 != DELL_HASH_TABLE_SIGNATURE2
+        || header.HeaderSize != DELL_HASH_TABLE_HEADER_SIZE
+        || header.DataOffset < header.HeaderSize
+        || header.DataOffset > DELL_PAGE_SIZE
+        || header.Size < DELL_PAGE_SIZE
+        || header.Size % DELL_PAGE_SIZE != 0
+        || !reader.fits((UINT64)offset + DELL_SIGNATURE_SIZE, header.Size))
+        return 0;
+    return DELL_SIGNATURE_SIZE + header.Size;
+}
+
+static UINT32 dellEmptyHashTableSize(const ByteReader & reader, const UINT32 offset)
+{
+    DELL_HASH_TABLE_HEADER header;
+    return reader.read(offset, header)
+            && header.Signature2 == DELL_HASH_TABLE_SIGNATURE2
+            && header.HeaderSize == DELL_HASH_TABLE_HEADER_SIZE
+            && header.Size == sizeof(header)
+        ? header.Size
+        : 0;
+}
+
+static bool isDellBiosRange(const DELL_HASH_RECORD & record)
+{
+    for (size_t i = 0; i < 4; i++) {
+        if (record.MeVersion[i] != 0xFFFF)
+            return false;
+    }
+    return true;
+}
+
+// The records of a table in the bytes of its item
+static std::vector<DELL_HASH_RECORD> dellHashRecords(const ByteReader & reader)
+{
+    std::vector<DELL_HASH_RECORD> records;
+    DELL_HASH_TABLE_HEADER header;
+    if (!reader.read(DELL_SIGNATURE_SIZE, header))
+        return records;
+    DELL_HASH_RECORD record;
+    for (UINT64 offset = header.HeaderSize; offset + sizeof(record) <= header.DataOffset;
+         offset += sizeof(record)) {
+        if (!reader.read(DELL_SIGNATURE_SIZE + offset, record)
+            || record.PageCount == 0
+            || record.PageCount > 0xFFFFFFFFUL / DELL_PAGE_SIZE)
+            break;
+        records.push_back(record);
+    }
+    return records;
+}
+
+static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    const ByteReader reader(data);
+    DELL_HASH_TABLE_HEADER header;
+    (void)reader.read(DELL_SIGNATURE_SIZE, header);
+    item.type = Types::DirectoryTable;
+    item.subtype = Subtypes::DellHashTable;
+    item.name = UString("Dell hash table");
+    item.headerSize = DELL_SIGNATURE_SIZE + header.HeaderSize;
+    item.info = usprintf("Version: %u\nRange count: %u\n", header.Version, (UINT32)dellHashRecords(reader).size())
+        + UString(DELL_SIGNATURE_RESULT);
+}
+
+static void describeDellEmptyHashTable(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    DELL_HASH_TABLE_HEADER header;
+    (void)ByteReader(data).read(0, header);
+    item.type = Types::DirectoryTable;
+    item.subtype = Subtypes::DellHashTable;
+    item.name = UString("Dell hash table");
+    item.headerSize = sizeof(header);
+    item.info = usprintf("Version: %u\nRange count: 0\n", header.Version);
+}
+
+static UINT32 dellSistSize(const ByteReader & reader, const UINT32 offset)
+{
+    DELL_SIST_HEADER header;
+    const UINT64 start = (UINT64)offset + DELL_SIGNATURE_SIZE;
+    if (!reader.read(start, header) || header.Size < sizeof(header))
+        return 0;
+    const UINT64 size = ((UINT64)header.Size + DELL_PAGE_SIZE - 1) / DELL_PAGE_SIZE * DELL_PAGE_SIZE;
+    if (!reader.fits(start, size) || !hasZeros(reader, start + header.Size, (UINT32)(size - header.Size)))
+        return 0;
+    return DELL_SIGNATURE_SIZE + (UINT32)size;
+}
+
+static void describeDellSist(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    DELL_SIST_HEADER header;
+    (void)ByteReader(data).read(DELL_SIGNATURE_SIZE, header);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::DellVendorData;
+    item.name = UString("Dell SIST block");
+    item.headerSize = DELL_SIGNATURE_SIZE + sizeof(header);
+    item.info = usprintf("Version: %u\nData size: %Xh (%u)\n", header.Version, header.Size, header.Size)
+        + UString(DELL_SIGNATURE_RESULT);
+}
+
+static UINT32 dellRecordTableSize(const ByteReader & reader, const UINT32 offset)
+{
+    DELL_RECORD_TABLE_HEADER header;
+    if (!reader.read(offset, header)
+        || memcmp(&header.VolumeGuid, DELL_HASH_TABLE_VOLUME_GUID.constData(), sizeof(EFI_GUID)) != 0
+        || header.RecordCount == 0
+        || header.RecordsSize != header.RecordCount * (UINT32)DELL_RECORD_SIZE)
+        return 0;
+    return sizeof(header) + header.RecordsSize;
+}
+
+static void describeDellRecordTable(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    DELL_RECORD_TABLE_HEADER header;
+    (void)ByteReader(data).read(0, header);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::DellVendorData;
+    item.name = UString("Dell record table");
+    item.headerSize = sizeof(header);
+    item.info = UString("Volume GUID: ")
+        + guidToUString(header.VolumeGuid, false)
+        + usprintf("\nRecord offset: %Xh\nRecord count: %u\n", header.RecordOffset, header.RecordCount);
+}
+
+// A kind of vendor data: the value it is known by and the offset of that value in it, how its size is found, and
+// what the item shows
 struct VendorDataLayout {
     UINT32 value;
+    UINT32 valueOffset;
     UINT32 (*size)(const ByteReader & reader, const UINT32 offset);
     void (*describe)(const UByteArray & data, VENDOR_DATA_INFO & item);
 };
 
 static const VendorDataLayout vendorDataLayouts[] = {
-    { INSYDE_VERSION_TABLE_SIGNATURE, insydeVersionTableSize, describeInsydeVersionTable },
-    { LENOVO_VPD_SIGNATURE, lenovoVpdSize, describeLenovoVpd },
-    { LENOVO_FLASH_MAP_SIGNATURE, lenovoFlashMapSize, describeLenovoFlashMap },
-    { AMI_ROM_LAYOUT_SIGNATURE, amiRomLayoutSize, describeAmiRomLayout },
-    { ASUS_BACKUP_SIGNATURE, asusBackupSize, describeAsusBackup },
-    { INSYDE_SOFTWARE_LIST_SIGNATURE, insydeSoftwareListSize, describeInsydeSoftwareList },
-    { INSYDE_HS2_SIGNATURE, insydeHs2Size, describeInsydeHs2 },
-    { INSYDE_HCS_SIGNATURE, insydeHcsSize, describeInsydeHcs },
-    { INSYDE_HSS_SIGNATURE, insydeHssSize, describeInsydeHss },
-    { HP_VERSION_SIGNATURE, hpVersionBlockSize, describeHpVersionBlock },
-    { SONY_PICTURE_SIGNATURE, sonyPictureSize, describeSonyPicture },
+    { INSYDE_VERSION_TABLE_SIGNATURE, 0, insydeVersionTableSize, describeInsydeVersionTable },
+    { LENOVO_VPD_SIGNATURE, 0, lenovoVpdSize, describeLenovoVpd },
+    { LENOVO_FLASH_MAP_SIGNATURE, 0, lenovoFlashMapSize, describeLenovoFlashMap },
+    { AMI_ROM_LAYOUT_SIGNATURE, 0, amiRomLayoutSize, describeAmiRomLayout },
+    { ASUS_BACKUP_SIGNATURE, 0, asusBackupSize, describeAsusBackup },
+    { INSYDE_SOFTWARE_LIST_SIGNATURE, 0, insydeSoftwareListSize, describeInsydeSoftwareList },
+    { INSYDE_HS2_SIGNATURE, 0, insydeHs2Size, describeInsydeHs2 },
+    { INSYDE_HCS_SIGNATURE, 0, insydeHcsSize, describeInsydeHcs },
+    { INSYDE_HSS_SIGNATURE, 0, insydeHssSize, describeInsydeHss },
+    { HP_VERSION_SIGNATURE, 0, hpVersionBlockSize, describeHpVersionBlock },
+    { SONY_PICTURE_SIGNATURE, 0, sonyPictureSize, describeSonyPicture },
+    { DELL_HASH_TABLE_SIGNATURE, DELL_SIGNATURE_SIZE, dellHashTableSize, describeDellHashTable },
+    { DELL_HASH_TABLE_SIGNATURE, 0, dellEmptyHashTableSize, describeDellEmptyHashTable },
+    { DELL_SIST_SIGNATURE, DELL_SIGNATURE_SIZE, dellSistSize, describeDellSist },
+    { DELL_RECORD_TABLE_GUID_VALUE, DELL_RECORD_TABLE_GUID_OFFSET, dellRecordTableSize, describeDellRecordTable },
 };
 
-// The layout of the vendor data at the offset, or NULL
-static const VendorDataLayout* vendorDataLayout(const ByteReader & reader, const UINT32 offset, UINT32 & size)
+// Whether the block that starts at the offset has the layout, and its size then
+static bool hasVendorDataLayout(const ByteReader & reader, const UINT32 offset, const VendorDataLayout & layout,
+                                UINT32 & size)
 {
     UINT32 value = 0;
-    if (!reader.read(offset, value))
-        return NULL;
+    if (!reader.read((UINT64)offset + layout.valueOffset, value) || value != layout.value)
+        return false;
+    size = layout.size(reader, offset);
+    return size != 0 && reader.fits(offset, size);
+}
+
+// The layout of the vendor data that starts at the offset, or NULL
+static const VendorDataLayout* vendorDataLayout(const ByteReader & reader, const UINT32 offset, UINT32 & size)
+{
     for (size_t i = 0; i < sizeof(vendorDataLayouts) / sizeof(vendorDataLayouts[0]); i++) {
-        if (vendorDataLayouts[i].value != value)
-            continue;
-        size = vendorDataLayouts[i].size(reader, offset);
-        if (size != 0 && reader.fits(offset, size))
+        if (hasVendorDataLayout(reader, offset, vendorDataLayouts[i], size))
             return &vendorDataLayouts[i];
     }
     return NULL;
@@ -469,6 +610,22 @@ UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset)
 {
     UINT32 size = 0;
     return vendorDataLayout(ByteReader(data), offset, size) ? size : 0;
+}
+
+UINT32 findVendorData(const UByteArray & data, const UINT32 searchStart, const UINT32 valueOffset,
+                      UINT32 & blockOffset)
+{
+    const ByteReader reader(data);
+    for (size_t i = 0; i < sizeof(vendorDataLayouts) / sizeof(vendorDataLayouts[0]); i++) {
+        const VendorDataLayout & layout = vendorDataLayouts[i];
+        UINT32 size = 0;
+        if (valueOffset - searchStart >= layout.valueOffset
+            && hasVendorDataLayout(reader, valueOffset - layout.valueOffset, layout, size)) {
+            blockOffset = valueOffset - layout.valueOffset;
+            return size;
+        }
+    }
+    return 0;
 }
 
 // The number of pictures in a pack that ends with the last one, or 0 if it isn't one
@@ -534,7 +691,143 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
         model->setUncompressedData(index, item.unpacked);
         model->setCompressed(index, true);
     }
+    if (item.subtype == Subtypes::DellHashTable
+        && item.headerSize != sizeof(DELL_HASH_TABLE_HEADER)
+        && model->inImage(index)
+        && dellHashTables.size() < MAX_DELL_HASH_TABLES)
+        dellHashTables.push_back(index);
     if (!item.error.isEmpty())
         msg(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.error, index);
     return U_SUCCESS;
+}
+
+// The places the start of the flash can have, as offsets in the opened image. An Intel image has it at its start.
+// Other images are the end of a flash or of its BIOS region, so the flash or one of the ranges ends with them. A
+// table can have ranges for flashes of two sizes. Returns whether the place is certain
+static bool dellFlashStarts(const TreeModel* model, const UModelIndex & table, const UINT32 imageSize,
+                            const std::vector<DELL_HASH_RECORD> & records, std::vector<INT64> & starts)
+{
+    for (UModelIndex parent = model->parent(table); parent.isValid(); parent = model->parent(parent)) {
+        if (model->type(parent) == Types::Image && model->subtype(parent) == Subtypes::IntelImage) {
+            starts.push_back(model->base(parent));
+            return true;
+        }
+    }
+    std::vector<UINT64> ends;
+    for (size_t i = 0; i < records.size(); i++) {
+        if (isDellBiosRange(records[i]))
+            ends.push_back(records[i].FlashOffset + (UINT64)records[i].PageCount * DELL_PAGE_SIZE);
+    }
+    if (ends.empty())
+        return false;
+    std::sort(ends.rbegin(), ends.rend());
+    ends.push_back((ends[0] + DELL_FLASH_SIZE_STEP - 1) / DELL_FLASH_SIZE_STEP * DELL_FLASH_SIZE_STEP);
+    const UINT32 imageEnd = imageSize / DELL_PAGE_SIZE * DELL_PAGE_SIZE;
+    for (size_t i = 0; i < ends.size(); i++) {
+        const INT64 start = (INT64)imageEnd - (INT64)ends[i];
+        if (std::find(starts.begin(), starts.end(), start) == starts.end())
+            starts.push_back(start);
+    }
+    return false;
+}
+
+void FfsParser::checkDellHashTables(const UModelIndex & index)
+{
+    UINT64 sizeLeft = (UINT64)openedImage.size() * MAX_DELL_HASHED_IMAGE_SIZE;
+    for (size_t i = 0; i < dellHashTables.size(); i++) {
+        const UModelIndex item = dellHashTables[i];
+        const UByteArray bytes = model->header(item) + model->body(item);
+        const std::vector<DELL_HASH_RECORD> records = dellHashRecords(ByteReader(bytes));
+        std::vector<INT64> starts;
+        const bool certain = dellFlashStarts(model, item, (UINT32)openedImage.size(), records, starts);
+
+        // The right place is the one with the most matching hashes. Ranges outside of the image have no verdict
+        std::vector<UINT8> verdicts(records.size(), 0);
+        INT64 flashStart = 0;
+        size_t mostValid = 0;
+        for (size_t j = 0; j < starts.size(); j++) {
+            std::vector<UINT8> found(records.size(), 0);
+            size_t valid = 0;
+            size_t invalid = 0;
+            for (size_t k = 0; k < records.size(); k++) {
+                const INT64 offset = starts[j] + records[k].FlashOffset;
+                const UINT64 size = (UINT64)records[k].PageCount * DELL_PAGE_SIZE;
+                if (!isDellBiosRange(records[k])
+                    || offset < 0
+                    || (UINT64)offset + size > (UINT64)openedImage.size()
+                    || size > sizeLeft)
+                    continue;
+                sizeLeft -= size;
+                UINT8 hash[SHA256_HASH_SIZE];
+                sha256(openedImage.constData() + offset, (size_t)size, hash);
+                const bool matches = memcmp(hash, records[k].Hash, sizeof(hash)) == 0;
+                found[k] = matches ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
+                (matches ? valid : invalid)++;
+            }
+            if (j == 0 || valid > mostValid) {
+                verdicts = found;
+                flashStart = starts[j];
+                mostValid = valid;
+            }
+            if (valid != 0 && invalid == 0)
+                break;
+        }
+        // Without a match nothing tells if the image lies there
+        if (!certain && mostValid == 0)
+            verdicts.assign(records.size(), 0);
+
+        securityInfo += usprintf("Dell hash table found at base %Xh\nECDSA signature:", model->base(item))
+            + hexBytes(std::string(bytes.constData(), DELL_SIGNATURE_SIZE), true)
+            + UString("\n" DELL_SIGNATURE_RESULT);
+        bool checked = false;
+        bool failed = false;
+        for (size_t j = 0; j < records.size(); j++) {
+            const DELL_HASH_RECORD & record = records[j];
+            // A table can name the same ranges at their places in flashes of two sizes
+            bool otherPlace = false;
+            for (size_t k = 0; k < records.size() && verdicts[j] == CoverageVerdicts::Invalid; k++)
+                otherPlace = otherPlace
+                    || (verdicts[k] == CoverageVerdicts::Valid
+                        && memcmp(records[k].Hash, record.Hash, sizeof(record.Hash)) == 0);
+            const bool counts = verdicts[j] != 0 && !otherPlace;
+
+            securityInfo +=
+                usprintf("Flash offset: %08Xh Size: %Xh", record.FlashOffset, record.PageCount * DELL_PAGE_SIZE);
+            if (!isDellBiosRange(record))
+                securityInfo += usprintf(" ME version: %u.%u.%u.%u", record.MeVersion[0], record.MeVersion[1],
+                                         record.MeVersion[2], record.MeVersion[3]);
+            securityInfo += UString("\nHash: ")
+                + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)), false)
+                + UString("\nHash check: ")
+                + UString(!counts                                      ? "not checked"
+                              : verdicts[j] == CoverageVerdicts::Valid ? "passed"
+                                                                       : "failed")
+                + UString("\n");
+            if (!counts)
+                continue;
+
+            checked = true;
+            PROTECTED_RANGE range = { };
+            range.Offset = (UINT32)(flashStart + record.FlashOffset);
+            range.Size = record.PageCount * DELL_PAGE_SIZE;
+            range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
+            range.Type = PROTECTED_RANGE_VENDOR_HASH_DELL;
+            range.Source = item;
+            addCoverage(item, CoverageChecks::DellRanges, range.AlgorithmId, verdicts[j], ++coverageGroups,
+                        range.Offset, range.Size);
+            markProtectedRange(index, range);
+            if (verdicts[j] == CoverageVerdicts::Invalid) {
+                failed = true;
+                msg(usprintf("%s: range at flash offset %Xh in the Dell hash table has an invalid hash",
+                             __FUNCTION__, record.FlashOffset),
+                    item);
+            }
+        }
+        const UString result = UString("Range check: ")
+            + UString(!checked     ? "not checked, no range fits the image"
+                          : failed ? "failed"
+                                   : "passed");
+        model->addInfoLine(item, result);
+        securityInfo += result + UString("\n\n");
+    }
 }

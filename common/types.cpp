@@ -277,6 +277,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::LenovoVendorData)             return UString("Lenovo");
             if (subtype == Subtypes::HpVendorData)                 return UString("HP");
             if (subtype == Subtypes::SonyVendorData)               return UString("Sony");
+            if (subtype == Subtypes::DellVendorData)               return UString("Dell");
             // clang-format on
             break;
         case Types::ControllerFirmware:
@@ -320,6 +321,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::HpRangeTable)                 return UString("HP ranges");
             if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash map");
             if (subtype == Subtypes::AmiRomLayout)                 return UString("AMI ROM layout");
+            if (subtype == Subtypes::DellHashTable)                return UString("Dell hashes");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:

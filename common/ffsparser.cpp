@@ -182,6 +182,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     securityInfo = "";
     protectedRanges.clear();
     hpRangeTables.clear();
+    dellHashTables.clear();
     controllerKeys.clear();
     signedEneControllers.clear();
     ibbDigests.clear();
@@ -206,6 +207,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
+        // These ranges need no addresses, and leave the ones below their own marking
+        checkDellHashTables(root);
         if (lastVtf.isValid() || cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
@@ -3623,14 +3626,15 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             break;
         }
         else if (isVendorDataValue(signature)) {
-            const UINT32 blockSize = vendorDataSize(data, offset);
+            UINT32 blockOffset = 0;
+            const UINT32 blockSize = findVendorData(data, localOffset, offset, blockOffset);
             if (blockSize == 0)
                 continue;
 
             nextItemType = Types::VendorData;
             nextItemSize = blockSize;
             nextItemAlternativeSize = blockSize;
-            nextItemOffset = offset;
+            nextItemOffset = blockOffset;
             break;
         }
         else if (offset >= *coveredEnd && isEmbeddedDataValue(signature)) {
@@ -3956,7 +3960,9 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         if (fileSize < sizeof(EFI_FFS_FILE_HEADER)) {
             if (probe)
                 return U_STORES_NOT_FOUND;
-            msg(usprintf("%s: file header parsing failed with invalid size", __FUNCTION__), index);
+            // Dell has a volume with a table in place of files
+            if (vendorDataSize(volumeBody, fileOffset) == 0)
+                msg(usprintf("%s: file header parsing failed with invalid size", __FUNCTION__), index);
             parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
             break; // Exit from parsing loop
         }
@@ -6664,6 +6670,7 @@ static UString coverageCheckName(const UINT8 check)
         case CoverageChecks::Phoenix:              return UString("Phoenix");
         case CoverageChecks::Insyde:               return UString("Insyde");
         case CoverageChecks::HpRanges:             return UString("HP signed ranges");
+        case CoverageChecks::DellRanges:           return UString("Dell hashed ranges");
     }
     return usprintf("check %u", (UINT32)check);
 }

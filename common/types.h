@@ -181,6 +181,8 @@ enum DirectoryTableSubtypes {
     LenovoFlashMap,
     // AMI's table of the areas of the image, each an entry
     AmiRomLayout,
+    // Dell's table of flash ranges with their hashes
+    DellHashTable,
 };
 
 enum PaddingSubtypes {
@@ -256,6 +258,7 @@ enum VendorDataSubtypes {
     LenovoVendorData,
     HpVendorData,
     SonyVendorData,
+    DellVendorData,
 };
 
 enum PictureSubtypes {

@@ -140,6 +140,7 @@ typedef struct PSP_FILE_ITEM_ {
 #define PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA 0x08
 #define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
 #define PROTECTED_RANGE_VENDOR_SIGNED_HP           0x0A
+#define PROTECTED_RANGE_VENDOR_HASH_DELL           0x0B
 
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
@@ -253,6 +254,7 @@ private:
     std::vector<PROTECTED_RANGE> protectedRanges;
     // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
     std::vector<UModelIndex> hpRangeTables;
+    std::vector<UModelIndex> dellHashTables;
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
     std::vector<UModelIndex> signedEneControllers;
     // IBB digests the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
@@ -405,6 +407,7 @@ private:
                                       const UModelIndex & parent);
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
+    void checkDellHashTables(const UModelIndex & index);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);
