@@ -340,6 +340,7 @@ private:
     void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
+    USTATUS parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS findNextRawAreaItem(const UModelIndex & index, const UByteArray & data, const UINT32 localOffset,
                                 UINT8 & nextItemType, UINT32 & nextItemOffset, UINT32 & nextItemSize,
                                 UINT32 & nextItemAlternativeSize);

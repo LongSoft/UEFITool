@@ -1397,6 +1397,41 @@ typedef struct _DVAR_ENTRY_HEADER {
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8  0x04 // NameId is UINT16, DataSize is UINT8
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16 0x05 // Both NameId and DataSize are UINT16
 
+//
+// Lenovo LENV store
+//
+#define LENV_STORE_SIGNATURE 0x564E454C // LENV
+// Each copy of the store fills a 4 KB block, and holds no size of its own
+#define LENV_STORE_COPY_SIZE 0x1000
+
+// The records after the header are XORed with Key, and Checksum is the 16-bit sum of the stored bytes after the
+// header. A store never written holds a header of zeros after the signature, then erased bytes
+typedef struct LENV_STORE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Sequence;
+    UINT32 RecordCount;
+    UINT8 Reserved;
+    UINT8 Key;
+    UINT16 Checksum;
+} LENV_STORE_HEADER;
+
+typedef struct LENV_RECORD_HEADER_ {
+    EFI_GUID Guid;
+    UINT64 DataSize;
+    // UINT8 Data[DataSize];
+} LENV_RECORD_HEADER;
+
+// Software licensing data as Microsoft's MSDM ACPI table holds it, a Windows product key
+#define MSDM_DATA_KEY_LENGTH 29
+typedef struct MSDM_DATA_ {
+    UINT32 Version;
+    UINT32 Reserved;
+    UINT32 DataType;
+    UINT32 DataReserved;
+    UINT32 DataLength;
+    CHAR8 Data[MSDM_DATA_KEY_LENGTH];
+} MSDM_DATA;
+
 // Restore previous packing rules
 #pragma pack(pop)
 

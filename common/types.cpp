@@ -249,6 +249,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::ISHDirectory)                 return UString("ISH table");
             if (subtype == Subtypes::FirmwareEntryTable)           return UString("FET");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD table");
+            if (subtype == Subtypes::LenvStore)                    return UString("LENV store");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -257,6 +258,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::ComboDirectory)               return UString("Combo directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD record");
+            if (subtype == Subtypes::LenvStore)                    return UString("LENV record");
             // clang-format on
             break;
         case Types::DirectoryRegion:

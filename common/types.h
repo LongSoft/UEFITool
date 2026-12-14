@@ -152,6 +152,8 @@ enum DirectoryTableSubtypes {
     FirmwareEntryTable = 85,
     // The $IMD directory of an IMD region, whose records are its entries
     ImdDirectory,
+    // A copy of a Lenovo LENV store, whose records are its entries
+    LenvStore,
 };
 
 enum PaddingSubtypes {

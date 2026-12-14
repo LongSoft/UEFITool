@@ -1706,6 +1706,16 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     index);
             }
         }
+        else if (itemType == Types::DirectoryTable) {
+            UByteArray store = data.mid(itemOffset, itemSize);
+            result = parseLenvStore(store, headerSize + itemOffset, index);
+            if (result) {
+                msg(usprintf("%s: LENV store parsing failed with error ", __FUNCTION__)
+                        + errorCodeToUString(result),
+                    index);
+                addPadding(model, headerSize + itemOffset, store, index);
+            }
+        }
         else if (itemType == Types::InsydeFlashDeviceMapStore) {
             try {
                 UByteArray fdm = data.mid(itemOffset, itemSize);
@@ -2473,6 +2483,116 @@ bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
     return TRUE;
 }
 
+// The data of a LENV record as text when it is all printable, or as the fields of software licensing data when
+// it has their layout. Nothing else in a record tells what its data means
+static UString lenvRecordData(const UByteArray & data)
+{
+    MSDM_DATA msdm;
+    if (data.size() == sizeof(MSDM_DATA)
+        && ByteReader(data).read(0, msdm)
+        && msdm.Version == 1
+        && msdm.Reserved == 0
+        && msdm.DataType == 1
+        && msdm.DataReserved == 0
+        && msdm.DataLength == MSDM_DATA_KEY_LENGTH)
+        return usprintf("\nLicensing data version: %u\nLicensing data type: %u\nLicensing data length: %Xh (%u)",
+                        msdm.Version, msdm.DataType, msdm.DataLength, msdm.DataLength)
+            + UString("\nProduct key: ")
+            + paddedString(msdm.Data, MSDM_DATA_KEY_LENGTH);
+
+    for (int i = 0; i < data.size(); i++) {
+        if (data.at(i) < 0x20 || data.at(i) >= 0x7F)
+            return UString();
+    }
+    return data.isEmpty() ? UString() : UString("\nText: ") + paddedString(data.constData(), (UINT32)data.size());
+}
+
+// A copy of a Lenovo LENV store keeps its records XORed with the key in its header. The decoded records are the
+// copy's uncompressed data, so they are items of decoded bytes, as those of decompressed data are
+USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent)
+{
+    LENV_STORE_HEADER header;
+    if (!ByteReader(store).read(0, header))
+        return U_INVALID_STORE;
+    const UByteArray body = store.mid(sizeof(LENV_STORE_HEADER));
+    UINT16 checksum = 0;
+    for (int i = 0; i < body.size(); i++)
+        checksum = (UINT16)(checksum + (UINT8)body.at(i));
+
+    // A store never written has a header of zeros and an erased body, and no checksum
+    const bool empty = header.Sequence == 0
+        && header.RecordCount == 0
+        && header.Reserved == 0
+        && header.Key == 0
+        && header.Checksum == 0
+        && isUniformByte(body, 0xFF);
+    UString info = usprintf("Sequence: %Xh\nRecord count: %u\nReserved: %02Xh\nXOR key: %02Xh\nChecksum: %04Xh",
+                            header.Sequence, header.RecordCount, header.Reserved, header.Key, header.Checksum);
+    if (empty)
+        info += UString(", the store is empty");
+    else if (checksum == header.Checksum)
+        info += UString(", valid");
+    else
+        info += usprintf(", invalid, should be %04Xh", checksum);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::DirectoryTable, Subtypes::LenvStore, UString("LENV store"), UString(),
+                       info, store.left(sizeof(LENV_STORE_HEADER)), body, UByteArray(), Fixed, parent);
+    if (empty) {
+        model->addItem(sizeof(LENV_STORE_HEADER), Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
+                       UByteArray(), body, UByteArray(), Fixed, index);
+        return U_SUCCESS;
+    }
+    if (checksum != header.Checksum)
+        msg(usprintf("%s: LENV store checksum is invalid", __FUNCTION__), index);
+
+    UByteArray decoded = body;
+    for (UINT32 i = 0; i < (UINT32)decoded.size(); i++)
+        decoded[i] = (char)(decoded[i] ^ header.Key);
+    model->setUncompressedData(index, decoded);
+    model->setCompressed(index, true);
+
+    // Records follow each other up to a zero GUID, and zeros fill the rest of the copy
+    const ByteReader reader(decoded);
+    UINT32 offset = 0;
+    UINT32 count = 0;
+    bool fits = true;
+    LENV_RECORD_HEADER record;
+    while (reader.read(offset, record) && !isUniformByte(decoded.mid(offset, sizeof(EFI_GUID)), 0)) {
+        if (record.DataSize > (UINT64)decoded.size() - offset - sizeof(LENV_RECORD_HEADER)) {
+            msg(usprintf("%s: LENV record at %Xh doesn't fit in the store", __FUNCTION__,
+                         (UINT32)sizeof(LENV_STORE_HEADER) + offset),
+                index);
+            fits = false;
+            break;
+        }
+        const UINT32 dataSize = (UINT32)record.DataSize;
+        const UByteArray data = decoded.mid(offset + sizeof(LENV_RECORD_HEADER), dataSize);
+        const UString recordInfo = UString("GUID: ")
+            + guidToUString(record.Guid, false)
+            + usprintf("\nData size: %Xh (%u)", dataSize, dataSize)
+            + lenvRecordData(data);
+        model->addItem(sizeof(LENV_STORE_HEADER) + offset, Types::DirectoryTableEntry, Subtypes::LenvStore,
+                       guidToUString(record.Guid), UString(), recordInfo,
+                       decoded.mid(offset, sizeof(LENV_RECORD_HEADER)), data, UByteArray(), Fixed, index);
+        offset += sizeof(LENV_RECORD_HEADER) + dataSize;
+        count++;
+    }
+    if (fits && count != header.RecordCount)
+        msg(usprintf("%s: LENV store holds %u records, its header counts %u", __FUNCTION__, count,
+                     header.RecordCount),
+            index);
+
+    if (offset < (UINT32)decoded.size()) {
+        const UByteArray rest = decoded.mid(offset);
+        if (fits && isUniformByte(rest, 0))
+            model->addItem(sizeof(LENV_STORE_HEADER) + offset, Types::FreeSpace, 0, UString("Free space"),
+                           UString(), UString(), UByteArray(), rest, UByteArray(), Fixed, index);
+        else
+            addPadding(model, sizeof(LENV_STORE_HEADER) + offset, rest, index);
+    }
+    return U_SUCCESS;
+}
+
 USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArray & data,
                                        const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset,
                                        UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize)
@@ -2596,6 +2716,18 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::BpdtStore;
             nextItemSize = sizeCandidate;
             nextItemAlternativeSize = sizeCandidate;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == LENV_STORE_SIGNATURE) {
+            // A copy of a LENV store fills a 4 KB block, and the signature anywhere else is text in code or data
+            if (offset % LENV_STORE_COPY_SIZE != 0 || restSize < LENV_STORE_COPY_SIZE)
+                continue;
+
+            // The only table found in raw areas is a LENV store copy
+            nextItemType = Types::DirectoryTable;
+            nextItemSize = LENV_STORE_COPY_SIZE;
+            nextItemAlternativeSize = LENV_STORE_COPY_SIZE;
             nextItemOffset = offset;
             break;
         }
