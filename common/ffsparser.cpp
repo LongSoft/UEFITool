@@ -2798,10 +2798,15 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
         }
 #endif
 
-        // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort
+        // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort. Its
+        // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else
         else {
+            UINT16 loaderId = 0;
             AMD_MICROCODE_HEADER ucodeHeader;
-            if (!reader.read(offset, ucodeHeader) || FALSE == amdMicrocodeHeaderValid(&ucodeHeader)) {
+            if (!reader.read(offset + offsetof(AMD_MICROCODE_HEADER, LoaderID), loaderId)
+                || (loaderId >> 8) != 0x80
+                || !reader.read(offset, ucodeHeader)
+                || FALSE == amdMicrocodeHeaderValid(&ucodeHeader)) {
                 continue;
             }
 
