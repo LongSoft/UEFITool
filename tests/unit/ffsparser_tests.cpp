@@ -6652,6 +6652,43 @@ TEST_CASE("HP's ROM layout table shows its entries, whose addresses are referenc
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("HP's ROM layout counts from the end of the BIOS region if only the IBB loader has addresses")
+{
+    // The BIOS region from 1000h on is a volume with the table, then a boot partition with the loader
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    files.push_back(hpLayoutFile(
+        hpLayoutEntry(0x05, 0xFFFF9060, 0x10) + hpLayoutEntry(0x12, 0xFFFF8FFF, 0x1000) + std::string(16, '\0')));
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(1, 1, 7));
+    const UByteArray image = toBytes(intelDescriptor(regions)
+                                     + ffsVolume(files, 0x1000)
+                                     + splitBootPartition(bootPartition(std::vector<std::string>(1, "IBBL")), 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    REQUIRE(parser.getIndexesAddressDiffs().size() == 1);
+    const UModelIndex table = firstItem(model, Types::DirectoryTable);
+    REQUIRE(model.rowCount(table) == 2);
+    const UModelIndex first = model.index(0, 0, table);
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, first);
+    REQUIRE(references.size() == 1);
+    CHECK(references[0].encoding == ReferenceEncodings::BiosRegionAddress);
+    CHECK(references[0].value == 0xFFFF9060);
+    CHECK(references[0].notFound == 0);
+    ReferenceTarget target;
+    REQUIRE(resolveReference(&model, first, references[0], target));
+    CHECK(model.type(target.item) == Types::File);
+    CHECK(model.base(target.item) == 0x1048);
+    CHECK(target.offset == 0x18);
+    // One byte before the region
+    const std::vector<REFERENCE_RECORD> outside = referencesOf(model, model.index(1, 0, table));
+    REQUIRE(outside.size() == 1);
+    CHECK(outside[0].notFound != 0);
+}
+
 TEST_CASE("An HP ROM layout table without a zero entry ends with its last whole entry, and says so")
 {
     std::vector<std::string> files;

@@ -37,6 +37,11 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
 bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
                                ReferenceTarget & target);
 
+// Turns an address into the item that holds it, as if the BIOS region the walk up from 'from' meets first ended at
+// 4 GB. False when the walk meets decompressed data first or no BIOS region, or for an address outside of it
+bool resolveBiosRegionAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
+                              ReferenceTarget & target);
+
 // Resolves a reference field of the source item by its encoding; false for an encoding it doesn't know
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target);

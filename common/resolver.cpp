@@ -67,6 +67,28 @@ bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from,
     return false;
 }
 
+bool resolveBiosRegionAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
+                              ReferenceTarget & target)
+{
+    for (UModelIndex index = from; index.isValid(); index = index.parent()) {
+        if (!model->inImage(index))
+            return false;
+        if (model->type(index) != Types::Region || model->subtype(index) != Subtypes::BiosRegion)
+            continue;
+        const UINT64 size = model->fullSize(index);
+        if (address < 0x100000000ULL - size || address >= 0x100000000ULL)
+            return false;
+        const UINT32 base = (UINT32)(model->base(index) + size - (0x100000000ULL - address));
+        const UModelIndex item = model->findByBase(base, index);
+        if (!item.isValid() || item == index)
+            return false;
+        target.item = item;
+        target.offset = base - model->base(item);
+        return true;
+    }
+    return false;
+}
+
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target)
 {
@@ -75,6 +97,8 @@ bool resolveReference(const TreeModel* model, const UModelIndex & source, const 
             return resolvePhysicalAddress(model, source, reference.value, target);
         case ReferenceEncodings::AmdPhysicalAddress:
             return resolveAmdPhysicalAddress(model, source, reference.value, target);
+        case ReferenceEncodings::BiosRegionAddress:
+            return resolveBiosRegionAddress(model, source, reference.value, target);
         default: return false;
     }
 }

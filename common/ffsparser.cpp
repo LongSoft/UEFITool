@@ -6245,6 +6245,11 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     if (!loaders.empty()) {
         for (size_t i = 0; i < loaders.size(); i++)
             mapIbbLoader(loaders[i].first, loaders[i].second);
+        // HP's table names the places of the whole BIOS region all the same
+        for (size_t i = 0; i < deferredReferences.size(); i++) {
+            if (deferredReferences[i].second.encoding == ReferenceEncodings::PhysicalAddress)
+                deferredReferences[i].second.encoding = ReferenceEncodings::BiosRegionAddress;
+        }
         checkHpRangeTables(index);
         return U_SUCCESS;
     }
