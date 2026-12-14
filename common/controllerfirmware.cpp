@@ -161,6 +161,43 @@ static bool readIteCodeHeader(const ByteReader & reader, const UINT64 offset, IT
     return reader.read(offset + ITE_CODE_HEADER_OFFSET, header) && header.Signature == ITE_CODE_HEADER_SIGNATURE;
 }
 
+static bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last)
+{
+    return (value & 0x0F) <= 9 && value >= first && value <= last;
+}
+
+// The date as text, or an empty string if it isn't one
+static UString eneDateText(const UINT8* date)
+{
+    if (date[0] != 0x20
+        || !isBcd(date[1], 0x00, 0x99)
+        || !isBcd(date[2], 0x01, 0x12)
+        || !isBcd(date[3], 0x01, 0x31))
+        return UString();
+    return usprintf("%02X.%02X.%02X%02X", date[3], date[2], date[0], date[1]);
+}
+
+static UINT64 eneSize(const ByteReader & reader, const UINT32 offset)
+{
+    ENE_HEADER header;
+    ENE_HARU_HEADER haru;
+    if (!reader.read((UINT64)offset + ENE_HEADER_OFFSET, header)
+        || !reader.read(offset, haru)
+        || !isBcd(header.Version, 0x00, 0x99)
+        || eneDateText(header.Date).isEmpty())
+        return 0;
+
+    const std::string family(header.ChipFamily, sizeof(header.ChipFamily));
+    const bool noFamily = family == std::string(sizeof(header.ChipFamily), '\0');
+    if (haru.Code[0] == 0x80)
+        return noFamily && std::string(haru.Name, sizeof(haru.Name)) == ENE_HARU_NAME ? ENE_SIZE : 0;
+    if (haru.Code[0] != 0x02)
+        return 0;
+    if (noFamily || family == "905x")
+        return ENE_SIZE;
+    return family == "904x" || family == "954x" || family == "9800" ? ENE_SIZE_LARGE : 0;
+}
+
 static bool isBlank(const UByteArray & data, const UINT64 offset, const UINT64 size)
 {
     const char first = data.at((int)offset);
@@ -381,6 +418,35 @@ static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & 
     item.checks = UString("Signature check: not checked, the firmware doesn't hold the key\n");
 }
 
+static void describeEne(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ByteReader reader(firmware);
+    ENE_HEADER header;
+    ENE_HARU_HEADER haru;
+    (void)reader.read(ENE_HEADER_OFFSET, header);
+    (void)reader.read(0, haru);
+    item.subtype = Subtypes::EneControllerFirmware;
+    item.name = UString("ENE controller firmware");
+    if (haru.Code[0] == 0x80) {
+        item.text = UString(ENE_HARU_NAME);
+        item.info = UString("Firmware name: ") + item.text + UString("\n");
+        const UString date = eneDateText(haru.Date);
+        if (!date.isEmpty())
+            item.info += UString("Firmware date: ") + date + UString("\n");
+    }
+    else if (header.ChipFamily[0] != '\0') {
+        item.text = UString(std::string(header.ChipFamily, sizeof(header.ChipFamily)).c_str());
+        item.info = UString("Chip family: ") + item.text + UString("\n");
+    }
+    item.info += usprintf("Boot code version: %02X\nBoot code date: ", header.Version)
+        + eneDateText(header.Date)
+        + UString("\n");
+    if (firmware.size() != ENE_SIZE_LARGE || isBlank(firmware, MSI_ENE_SIGNATURE_OFFSET, MSI_ENE_SIGNATURE_SIZE))
+        return;
+    item.tailSize = MSI_ENE_SIGNATURE_SIZE;
+    item.checkedLater = true;
+}
+
 // A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
 // stands, how the size is found, and what the item shows. HP's layouts have a parser of their own, which adds
 // items below them
@@ -399,6 +465,7 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { SMSC_CONTROLLER_SIGNATURE,     0xFFFFFFFF, 0,                       smscSize,    describeSmsc },
     { ITE_MARKER_SIGNATURE,          0xFFFFFFFF, ITE_MARKER_OFFSET,       iteSize,     describeIte },
     { ITE_MARKER_SIGNATURE,          0xFFFFFFFF, ITE_MARKER_OFFSET_TABLE, iteSize,     describeIte },
+    { ENE_HEADER_SIGNATURE,          0xFFFFFFFF, ENE_HEADER_OFFSET,       eneSize,     describeEne },
 };
 // clang-format on
 
@@ -452,6 +519,46 @@ void FfsParser::addControllerKey(const std::string & key, const UModelIndex & in
         controllerKeys.push_back(std::make_pair(key, index));
 }
 
+// MSI's signature of ENE controller firmware needs the key from a file, which can stand behind the firmware
+void FfsParser::checkEneSignatures()
+{
+    std::vector<std::string> keys;
+    if (!signedEneControllers.empty()) {
+        for (int file = openedImage.indexOf(MSI_FW_CAPSULE_HEADER_FILE_GUID);
+             file >= 0 && keys.size() < MAX_CONTROLLER_PUBLIC_KEYS;
+             file = openedImage.indexOf(MSI_FW_CAPSULE_HEADER_FILE_GUID, file + 1)) {
+            const UByteArray key = openedImage.mid(file + MSI_ENE_KEY_OFFSET, MSI_ENE_SIGNATURE_SIZE);
+            if (key.size() == MSI_ENE_SIGNATURE_SIZE)
+                keys.push_back(std::string(key.constData(), key.size()));
+        }
+    }
+    for (size_t i = 0; i < signedEneControllers.size(); i++) {
+        const UModelIndex & index = signedEneControllers[i];
+        const UByteArray tail = model->tail(index);
+        const std::string signature(tail.constData(), tail.size());
+        const std::string littleEndian(signature.rbegin(), signature.rend());
+        const UByteArray data = model->body(index).left(MSI_ENE_SIGNED_SIZE);
+        std::string key;
+        for (size_t j = 0; key.empty() && j < keys.size(); j++) {
+            if (controllerSignatureValid(std::string(keys[j].rbegin(), keys[j].rend()), littleEndian, data))
+                key = keys[j];
+        }
+        const bool valid = !key.empty();
+        const UString check = keys.empty()
+            ? UString("Signature check: not checked, the image doesn't hold the key")
+            : UString("Signature check: ") + UString(valid ? "passed" : "failed");
+        model->addInfoLine(index, check);
+        securityInfo += model->name(index) + usprintf(" found at base %Xh\n", model->base(index));
+        if (!keys.empty())
+            securityInfo +=
+                UString("RSA public key:") + hexBytes(valid ? key : keys.front(), true) + UString("\n");
+        securityInfo +=
+            UString("RSA signature:") + hexBytes(signature, true) + UString("\n") + check + UString("\n\n");
+        if (!keys.empty() && !valid)
+            msg(usprintf("%s: ", __FUNCTION__) + model->name(index) + UString(" signature is invalid"), index);
+    }
+}
+
 USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                            const UModelIndex & parent)
 {
@@ -479,6 +586,8 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
         firmware.mid(item.headerSize + bodySize), fixedStateInRawArea(model, parent), parent);
     if (!item.publicKey.empty())
         addControllerKey(item.publicKey, index);
+    if (item.checkedLater)
+        signedEneControllers.push_back(index);
     if (!item.keys.isEmpty())
         securityInfo += item.name
             + usprintf(" found at base %Xh\n", model->base(index))

@@ -246,6 +246,7 @@ private:
     // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
     std::vector<UModelIndex> hpRangeTables;
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
+    std::vector<UModelIndex> signedEneControllers;
     // IBB digests the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
     std::vector<PROTECTED_RANGE> ibbDigests;
     UINT64 protectedRegionsBase;
@@ -383,6 +384,7 @@ private:
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
                                    const UModelIndex & parent);
     void addControllerKey(const std::string & key, const UModelIndex & index);
+    void checkEneSignatures();
     USTATUS parseHpRangeTable(const UByteArray & bytes, const UINT32 localOffset, const UModelIndex & parent);
     void checkHpRangeTables(const UModelIndex & index);
     UString checkHpRangeSignature(const UModelIndex & index, const UModelIndex & item, const HpRangeTable & table,

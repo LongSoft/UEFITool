@@ -135,6 +135,34 @@ typedef struct ITE_CODE_HEADER_ {
 // Older firmware doesn't state its size. The controller maps its code in banks of this size
 #define ITE_BANK_SIZE 0x8000
 
+// ENE controller firmware is 8051 code too, with a header at a fixed place in its boot code. The firmware of one
+// controller has its name at the start instead of the chip family in the header
+#define ENE_HEADER_SIGNATURE 0x0000FFFFUL
+#define ENE_HEADER_OFFSET    0xF80
+#define ENE_HARU_NAME        "ENE Haru"
+
+typedef struct ENE_HARU_HEADER_ {
+    UINT8 Code[4];
+    UINT8 Date[4]; // BCD, the year in the first two bytes
+    char Name[8];
+} ENE_HARU_HEADER;
+
+typedef struct ENE_HEADER_ {
+    UINT32 Signature;
+    UINT8 Version; // BCD
+    UINT8 Date[4]; // BCD, the year in the first two bytes
+    char ChipFamily[4];
+} ENE_HEADER;
+
+#define ENE_SIZE       0x20000
+#define ENE_SIZE_LARGE 0x28000 // Of every family but 905x
+
+// MSI signs the firmware of the larger size, and keeps the key in a file of the image
+#define MSI_ENE_SIGNED_SIZE      0x27C00
+#define MSI_ENE_SIGNATURE_OFFSET 0x27F00
+#define MSI_ENE_SIGNATURE_SIZE   0x100
+#define MSI_ENE_KEY_OFFSET       0x74 // From the start of the file
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -149,6 +177,7 @@ struct CONTROLLER_FIRMWARE_INFO {
     UINT32 headerSize = 0;
     UINT32 tailSize = 0;
     std::string publicKey;       // An RSA key that other checks may need
+    bool checkedLater = false;   // The key stands elsewhere in the image, which isn't parsed yet
     std::vector<UString> errors; // Messages for the item, behind its name
 };
 
@@ -161,16 +190,17 @@ struct CONTROLLER_FIRMWARE_PLACE {
     UINT32 size;
 };
 
-// Whether controller firmware can be found by a value with this first byte. The raw area search asks this at every
-// offset, so it has to be quick
-inline bool startsControllerFirmwareValue(const UINT32 value)
+// Whether controller firmware can be found by this value. The raw area search asks this at every offset, so it has
+// to be quick
+inline bool isControllerFirmwareValue(const UINT32 value)
 {
-    switch (value & 0xFF) {
-        case HP_CONTROLLER_SIGNATURE & 0xFF:
-        case HP_CONTROLLER_PARTS_SIGNATURE & 0xFF:
-        case SMSC_CONTROLLER_SIGNATURE & 0xFF:
-        case ITE_MARKER_SIGNATURE & 0xFF:          return true;
-        default:                                   return false;
+    switch (value) {
+        case HP_CONTROLLER_SIGNATURE:
+        case HP_CONTROLLER_PARTS_SIGNATURE:
+        case SMSC_CONTROLLER_SIGNATURE:
+        case ITE_MARKER_SIGNATURE:
+        case ENE_HEADER_SIGNATURE:          return true;
+        default:                            return false;
     }
 }
 

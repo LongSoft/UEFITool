@@ -91,6 +91,9 @@ extern const UByteArray APTIO_SIGNED_CAPSULE_GUID; // 4A3CA68B-7723-48FB-803D-57
 // sign capsules, whose exponent is 65537
 extern const UByteArray AMI_FW_KEY_FILE_GUID; // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
 
+// MSI's file with the capsule header of the firmware, which also holds the key of the controller firmware
+extern const UByteArray MSI_FW_CAPSULE_HEADER_FILE_GUID; // 414D94AD-998D-47D2-BFCD-4E882241DE32
+
 // AMI Aptio unsigned extended capsule GUID
 extern const UByteArray APTIO_UNSIGNED_CAPSULE_GUID; // 14EEBB90-890A-43DB-AED1-5D3C4588A418
 

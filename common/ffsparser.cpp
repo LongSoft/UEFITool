@@ -181,6 +181,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     hpRangeTables.clear();
     controllerKeys.clear();
+    signedEneControllers.clear();
     ibbDigests.clear();
     lastVtf = UModelIndex();
     x86SecCoreFound = false;
@@ -230,6 +231,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
             result = U_SUCCESS;
         }
     }
+
+    checkEneSignatures();
 
     addDeferredReferences();
 
@@ -3578,7 +3581,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-        else if (startsControllerFirmwareValue(signature)
+        else if (isControllerFirmwareValue(signature)
                  && findControllerFirmware(data, localOffset, offset, signature, firmware)) {
             // Firmware that doesn't state its size ends at the next item. That can be more of such firmware, of
             // which only the place counts, so this goes no deeper
