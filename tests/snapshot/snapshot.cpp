@@ -191,6 +191,19 @@ static std::string coverageVerdictName(const UINT8 verdict)
     return o.str();
 }
 
+// Relocations the printer doesn't know print as their number, so a new value shows in the snapshots
+static std::string imageRelocationsName(const UINT8 relocations)
+{
+    switch (relocations) {
+        case ImageRelocations::None:     return "none";
+        case ImageRelocations::Present:  return "present";
+        case ImageRelocations::Stripped: return "stripped";
+    }
+    std::ostringstream o;
+    o << (unsigned)relocations;
+    return o.str();
+}
+
 // A record of the item at index; a reference also shows where it leads, as the item's path and the offset there
 static std::string recordText(const TreeModel & model, const UModelIndex & index, const ItemRecord & record)
 {
@@ -214,6 +227,8 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
     PIN_RECORD pin;
     COVERAGE_RECORD coverage;
+    PE32_IMAGE_SECTION_RECORD pe32;
+    IMAGE_RELOCATIONS_RECORD relocations;
     if (decode(record, volume)) {
         o
             << "volume ffsVersion="
@@ -268,6 +283,10 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
             << hex(te.originalImageBase)
             << " adjustedImageBase="
             << hex(te.adjustedImageBase);
+    else if (decode(record, pe32))
+        o << "pe32 imageBase=" << hex(pe32.imageBase);
+    else if (decode(record, relocations))
+        o << "relocations relocations=" << imageRelocationsName(relocations.relocations);
     else if (decode(record, teBaseType))
         o << "te-base-type imageBaseType=" << (unsigned)teBaseType.imageBaseType;
     else if (decode(record, nvar))
@@ -321,7 +340,9 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     }
     else if (decode(record, pin)) {
         o << "pin reason=" << pinReasonName(pin.reason);
-        if (pin.detail != 0)
+        if (pin.reason == PinReasons::RunsInPlace)
+            o << " relocations=" << imageRelocationsName(pin.detail);
+        else if (pin.detail != 0)
             o << " detail=" << (unsigned)pin.detail;
     }
     else

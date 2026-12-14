@@ -4604,13 +4604,21 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         return U_SUCCESS;
     }
 
+    UINT64 imageBase = 0;
+    EFI_IMAGE_DATA_DIRECTORY relocationDirectory = { };
     if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC) {
+        imageBase = optionalHeader32.ImageBase;
+        if (optionalHeader32.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
+            relocationDirectory = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
         info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
                          "Base of code: %Xh\nImage base: %Xh",
                          optionalHeader32.Magic, optionalHeader32.Subsystem, optionalHeader32.AddressOfEntryPoint,
                          optionalHeader32.BaseOfCode, optionalHeader32.ImageBase);
     }
     else if (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
+        imageBase = optionalHeader64.ImageBase;
+        if (optionalHeader64.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
+            relocationDirectory = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
         info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
                          "Base of code: %Xh\nImage base: %" PRIX64 "h",
                          optionalHeader64.Magic, optionalHeader64.Subsystem, optionalHeader64.AddressOfEntryPoint,
@@ -4624,6 +4632,20 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     }
 
     model->addInfo(index, info);
+
+    // The image base and the relocations say whether a builder may move the image, once the second pass knows
+    // where it lies; an image whose linker stripped the relocations can't be rebased, whatever directory is left
+    if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC || magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
+        PE32_IMAGE_SECTION_RECORD peRecord = { };
+        peRecord.imageBase = imageBase;
+        (void)addRecord(index, peRecord);
+        IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+        if (imageFileHeader.Characteristics & EFI_IMAGE_FILE_RELOCS_STRIPPED)
+            relocationsRecord.relocations = ImageRelocations::Stripped;
+        else if (relocationDirectory.Size != 0)
+            relocationsRecord.relocations = ImageRelocations::Present;
+        (void)addRecord(index, relocationsRecord);
+    }
 
     // Search for AMD Microcode in certain PE images
     searchForAmdMicrocode(index);
@@ -4688,6 +4710,12 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     teRecord.adjustedImageBase =
         (UINT32)(teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
     model->addRecord(index, teRecord);
+    if (teHeader.Signature == EFI_IMAGE_TE_SIGNATURE) {
+        IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+        relocationsRecord.relocations =
+            teHeader.DataDirectory[0].Size != 0 ? ImageRelocations::Present : ImageRelocations::None;
+        (void)addRecord(index, relocationsRecord);
+    }
 
     // Add TE info
     model->addInfo(index, info);
@@ -4763,8 +4791,8 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     // Check protected ranges
     checkProtectedRanges(index);
 
-    // Check TE files to have original or adjusted base
-    checkTeImageBase(index);
+    // Check TE and PE32 images to have their base where they lie, and pin those that run in place
+    checkImageBases(index);
 
     return U_SUCCESS;
 }
@@ -4908,7 +4936,21 @@ void FfsParser::addPspDecompression(const UModelIndex & index)
     }
 }
 
-USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
+// Top swap moves the code by one address bit, so an image linked one bit away from where it lies runs in place too
+static bool oneBitApart(const UINT64 a, const UINT64 b)
+{
+    const UINT64 xored = a ^ b;
+    return xored != 0 && (xored & (xored - 1)) == 0;
+}
+
+// The relocations of an image, as its parser recorded them
+static UINT8 imageRelocations(const TreeModel* model, const UModelIndex & index)
+{
+    IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+    return model->record(index, relocationsRecord) ? relocationsRecord.relocations : (UINT8)ImageRelocations::None;
+}
+
+USTATUS FfsParser::checkImageBases(const UModelIndex & index)
 {
     // Sanity check
     if (!index.isValid()) {
@@ -4934,26 +4976,14 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
             UINT64 address = addressDiff + model->base(index);
             UINT32 base = (UINT32)(address + model->headerSize(index));
 
-            if (originalImageBase == base) {
+            if (originalImageBase == base)
                 imageBaseType = EFI_IMAGE_TE_BASE_ORIGINAL;
-            }
-            else if (adjustedImageBase == base) {
+            else if (adjustedImageBase == base)
                 imageBaseType = EFI_IMAGE_TE_BASE_ADJUSTED;
-            }
-            else {
-                // Check for one-bit difference
-                UINT32 xored = base ^ originalImageBase; // XOR result can't be zero
-                if ((xored & (xored - 1))
-                    == 0) { // Check that XOR result is a power of 2, i.e. has exactly one bit set
-                    imageBaseType = EFI_IMAGE_TE_BASE_ORIGINAL;
-                }
-                else { // The same check for adjustedImageBase
-                    xored = base ^ adjustedImageBase;
-                    if ((xored & (xored - 1)) == 0) {
-                        imageBaseType = EFI_IMAGE_TE_BASE_ADJUSTED;
-                    }
-                }
-            }
+            else if (oneBitApart(base, originalImageBase))
+                imageBaseType = EFI_IMAGE_TE_BASE_ORIGINAL;
+            else if (oneBitApart(base, adjustedImageBase))
+                imageBaseType = EFI_IMAGE_TE_BASE_ADJUSTED;
 
             // Show message if imageBaseType is still unknown
             if (imageBaseType == EFI_IMAGE_TE_BASE_OTHER) {
@@ -4966,12 +4996,25 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
             TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
             baseTypeRecord.imageBaseType = imageBaseType;
             model->addRecord(index, baseTypeRecord);
+            if (imageBaseType != EFI_IMAGE_TE_BASE_OTHER)
+                addPin(index, PinReasons::RunsInPlace, imageRelocations(model, index));
+        }
+    }
+    // A PE32 image whose base is where it lies runs in place, by the rule of the TE check
+    else if (model->compressed(index) == false
+             && model->type(index) == Types::Section
+             && model->subtype(index) == EFI_SECTION_PE32) {
+        PE32_IMAGE_SECTION_RECORD peRecord = { };
+        if (model->record(index, peRecord)) {
+            const UINT64 address = addressDiff + model->base(index) + model->headerSize(index);
+            if (peRecord.imageBase == address || oneBitApart(peRecord.imageBase, address))
+                addPin(index, PinReasons::RunsInPlace, imageRelocations(model, index));
         }
     }
 
     // Process child items
     for (int i = 0; i < model->rowCount(index); i++) {
-        checkTeImageBase(index.model()->index(i, 0, index));
+        checkImageBases(index.model()->index(i, 0, index));
     }
 
     return U_SUCCESS;

@@ -478,7 +478,7 @@ private:
     void verifyParserInvariants(const UByteArray & buffer);
     USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false,
                              bool cpuAddressesAllowed = true);
-    USTATUS checkTeImageBase(const UModelIndex & index);
+    USTATUS checkImageBases(const UModelIndex & index);
 
     // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
     // addresses

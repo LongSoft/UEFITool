@@ -35,6 +35,8 @@ enum : UINT16 {
     PspDecompression = 25,
     TeImageSection = 30,
     TeImageBaseType = 31,
+    Pe32ImageSection = 32,
+    ImageRelocations = 33,
     NvarEntry = 40,
     AddressMapping = 50,
     PadFileGuid = 100,
@@ -53,6 +55,12 @@ enum : UINT8 { RunsInPlace = 1, RomHole = 2, FfsFixedAttribute = 3, LocatedByAdd
 // The detail of a NotUnderstood pin: what the parser couldn't account for, so the builder can't move the item
 namespace NotUnderstoodCauses {
 enum : UINT8 { AlignmentBytes = 1, DataPadding = 2, UnknownRegion = 3, RecordsDropped = 4 };
+}
+
+// Whether an image can be moved: it holds base relocations, or none, or its linker stripped them and said so,
+// which binds it to its image base even where a relocation directory is left
+namespace ImageRelocations {
+enum : UINT8 { None = 0, Present = 1, Stripped = 2 };
 }
 
 // The hash or signature check a coverage record belongs to
@@ -169,6 +177,19 @@ typedef struct TE_IMAGE_BASE_TYPE_RECORD_ {
     enum { kind = RecordKinds::TeImageBaseType };
 } TE_IMAGE_BASE_TYPE_RECORD;
 
+// The image base a PE32 or PE32+ image was linked at, which says whether it runs where it lies
+typedef struct PE32_IMAGE_SECTION_RECORD_ {
+    UINT64 imageBase;
+    enum { kind = RecordKinds::Pe32ImageSection };
+} PE32_IMAGE_SECTION_RECORD;
+
+// Whether a PE32 or TE image can be rebased, one of ImageRelocations
+typedef struct IMAGE_RELOCATIONS_RECORD_ {
+    UINT8  relocations;
+    UINT8  reserved[3];
+    enum { kind = RecordKinds::ImageRelocations };
+} IMAGE_RELOCATIONS_RECORD;
+
 typedef struct NVAR_ENTRY_RECORD_ {
     UINT8   emptyByte;
     BOOLEAN isValid;
@@ -249,6 +270,8 @@ static_assert(sizeof(COMPRESSED_SECTION_BODY_RECORD) == 8, "COMPRESSED_SECTION_B
 static_assert(sizeof(PSP_DECOMPRESSION_RECORD) == 8, "PSP_DECOMPRESSION_RECORD must not have padding");
 static_assert(sizeof(TE_IMAGE_SECTION_RECORD) == 8, "TE_IMAGE_SECTION_RECORD must not have padding");
 static_assert(sizeof(TE_IMAGE_BASE_TYPE_RECORD) == 4, "TE_IMAGE_BASE_TYPE_RECORD must not have padding");
+static_assert(sizeof(PE32_IMAGE_SECTION_RECORD) == 8, "PE32_IMAGE_SECTION_RECORD must not have padding");
+static_assert(sizeof(IMAGE_RELOCATIONS_RECORD) == 4, "IMAGE_RELOCATIONS_RECORD must not have padding");
 static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have padding");
 static_assert(sizeof(ADDRESS_MAPPING_RECORD) == 8, "ADDRESS_MAPPING_RECORD must not have padding");
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");

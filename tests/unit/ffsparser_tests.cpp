@@ -20,6 +20,7 @@
 #include "../../common/bytereader.h"
 #include "../../common/descriptor.h"
 #include "../../common/digest/sha2.h"
+#include "../../common/peimage.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
@@ -682,6 +683,127 @@ TEST_CASE("A version 1 AMD directory header is 16 bytes, whatever bits 23:20 of 
     REQUIRE(bios.isValid());
     PSP_DECOMPRESSION_RECORD pspRecord = { };
     CHECK(model.record(bios, pspRecord));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// A TE image section with the given image base and stripped size, a base relocation directory of the given size,
+// and some code after the header
+static std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize)
+{
+    std::string te(sizeof(EFI_IMAGE_TE_HEADER), '\0');
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, Signature), EFI_IMAGE_TE_SIGNATURE, 2);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, Machine), EFI_IMAGE_FILE_MACHINE_I386, 2);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, StrippedSize), strippedSize, 2);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, ImageBase), imageBase, 8);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory) + 4, relocationsSize, 4);
+    return ffsSection(EFI_SECTION_TE, te + std::string(16, '\xC3'));
+}
+
+// A PE32 image section with the given image base and characteristics, a base relocation directory of the given
+// size, and some code after the headers
+static std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize)
+{
+    const size_t peOffset = 0x40;
+    const size_t fileHeader = peOffset + 4;
+    const size_t optionalHeader = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER);
+    std::string pe(optionalHeader + sizeof(EFI_IMAGE_OPTIONAL_HEADER32), '\0');
+    put(pe, 0, EFI_IMAGE_DOS_SIGNATURE, 2);
+    put(pe, offsetof(EFI_IMAGE_DOS_HEADER, e_lfanew), peOffset, 4);
+    put(pe, peOffset, EFI_IMAGE_PE_SIGNATURE, 4);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, Machine), EFI_IMAGE_FILE_MACHINE_I386, 2);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, SizeOfOptionalHeader),
+        sizeof(EFI_IMAGE_OPTIONAL_HEADER32), 2);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, Characteristics), characteristics, 2);
+    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Magic), EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC, 2);
+    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, ImageBase), imageBase, 4);
+    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, NumberOfRvaAndSizes),
+        EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES, 4);
+    put(pe,
+        optionalHeader
+            + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, DataDirectory)
+            + EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC * sizeof(EFI_IMAGE_DATA_DIRECTORY)
+            + 4,
+        relocationsSize, 4);
+    return ffsSection(EFI_SECTION_PE32, pe + std::string(16, '\xC3'));
+}
+
+static std::vector<PIN_RECORD> pinsOfReason(const TreeModel & model, const UModelIndex & index, const UINT8 reason)
+{
+    std::vector<PIN_RECORD> found;
+    const std::vector<PIN_RECORD> pins = pinsOf(model, index);
+    for (size_t i = 0; i < pins.size(); i++) {
+        if (pins[i].reason == reason)
+            found.push_back(pins[i]);
+    }
+    return found;
+}
+
+// The first file of a topVolume begins at 48h, behind the volume header; its first section at 60h, and that
+// section's image at 64h, behind the section header
+static const size_t firstImageOffset = 0x64;
+
+TEST_CASE("A TE image that runs in place is pinned with its relocations")
+{
+    std::vector<std::string> files;
+    files.push_back(
+        ffsFile(0x61, EFI_FV_FILETYPE_FREEFORM, teSection(topAddress(0x10000, firstImageOffset), 0x28, 0x10)));
+    files.push_back(ffsFile(0x62, EFI_FV_FILETYPE_FREEFORM, teSection(0, 0x28, 0)));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex inPlace = model.index(0, 0, model.index(0, 0, volume));
+    const UModelIndex elsewhere = model.index(0, 0, model.index(1, 0, volume));
+    REQUIRE(model.subtype(inPlace) == EFI_SECTION_TE);
+    REQUIRE(model.subtype(elsewhere) == EFI_SECTION_TE);
+
+    IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+    REQUIRE(model.record(inPlace, relocationsRecord));
+    CHECK(relocationsRecord.relocations == ImageRelocations::Present);
+    const std::vector<PIN_RECORD> pins = pinsOfReason(model, inPlace, PinReasons::RunsInPlace);
+    REQUIRE(pins.size() == 1);
+    CHECK(pins[0].detail == ImageRelocations::Present);
+
+    REQUIRE(model.record(elsewhere, relocationsRecord));
+    CHECK(relocationsRecord.relocations == ImageRelocations::None);
+    CHECK(pinsOfReason(model, elsewhere, PinReasons::RunsInPlace).empty());
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A PE32 image that runs in place is pinned, one linked elsewhere isn't")
+{
+    const UINT16 stripped = EFI_IMAGE_FILE_RELOCS_STRIPPED | EFI_IMAGE_FILE_EXECUTABLE_IMAGE;
+    std::vector<std::string> files;
+    files.push_back(
+        ffsFile(0x63, EFI_FV_FILETYPE_FREEFORM, pe32Section(topAddress(0x10000, firstImageOffset), stripped, 0)));
+    files.push_back(
+        ffsFile(0x64, EFI_FV_FILETYPE_FREEFORM, pe32Section(0x10000000, EFI_IMAGE_FILE_EXECUTABLE_IMAGE, 0x10)));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex inPlace = model.index(0, 0, model.index(0, 0, volume));
+    const UModelIndex elsewhere = model.index(0, 0, model.index(1, 0, volume));
+    REQUIRE(model.subtype(inPlace) == EFI_SECTION_PE32);
+    REQUIRE(model.subtype(elsewhere) == EFI_SECTION_PE32);
+
+    PE32_IMAGE_SECTION_RECORD peRecord = { };
+    REQUIRE(model.record(inPlace, peRecord));
+    CHECK(peRecord.imageBase == topAddress(0x10000, firstImageOffset));
+    IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+    REQUIRE(model.record(inPlace, relocationsRecord));
+    CHECK(relocationsRecord.relocations == ImageRelocations::Stripped);
+    const std::vector<PIN_RECORD> pins = pinsOfReason(model, inPlace, PinReasons::RunsInPlace);
+    REQUIRE(pins.size() == 1);
+    CHECK(pins[0].detail == ImageRelocations::Stripped);
+
+    REQUIRE(model.record(elsewhere, peRecord));
+    CHECK(peRecord.imageBase == 0x10000000);
+    REQUIRE(model.record(elsewhere, relocationsRecord));
+    CHECK(relocationsRecord.relocations == ImageRelocations::Present);
+    CHECK(pinsOfReason(model, elsewhere, PinReasons::RunsInPlace).empty());
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
