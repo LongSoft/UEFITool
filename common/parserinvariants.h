@@ -32,11 +32,14 @@
 // R4 A byte range of the image belongs to one item only, unless one of the items contains the other.
 // R5 An item holds at most one record of each kind, as records are never changed: a fact recorded twice
 //    means two parses disagree on it. The pad file GUIDs of a volume are the one list, one record per GUID,
-//    an item may have several pins, but no two alike, and several references, but one per field.
+//    an item may have several pins, but no two alike, several references, but one per field, and several
+//    coverage records, but no two alike.
 // R6 Only items with fixed addresses have pins: those in the image, and in data the PSP decompresses before the
 //    x86 side starts. Data decompressed later goes wherever memory is free, so nothing in it can be pinned.
 // R7 A reference field lies within its item's bytes, and the reference is marked not found exactly when it
 //    leads to no item, so the builder knows which references it must update.
+// R8 Coverage lies on items in the image and covers bytes of the image; only the OBB digest, whose range the
+//    policy doesn't name, has a record of size 0, at offset 0.
 struct InvariantViolation {
     UString rule;
     UModelIndex index; // invalid for R1-roots

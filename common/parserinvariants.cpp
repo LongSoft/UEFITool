@@ -130,13 +130,15 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         }
     }
 
-    // R5: each kind of record once, each pad file GUID once, no two pins alike and one reference per field;
-    // R6: pins only on items with fixed addresses; R7: reference fields in the item, found when they resolve
+    // R5: each kind of record once, each pad file GUID once, no two pins or coverage records alike and one
+    // reference per field; R6: pins only on items with fixed addresses; R7: reference fields in the item, found
+    // when they resolve; R8: coverage on items in the image, of bytes of the image
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;
     std::set<std::string> pins;
     std::set<UINT32> referenceFields;
+    std::set<std::string> coverage;
     for (size_t i = 0; i < records.size(); i++) {
         const ItemRecord & record = records[i];
         if (record.kind == RecordKinds::PadFileGuid) {
@@ -164,6 +166,22 @@ void ParserInvariants::checkItem(const UModelIndex & index)
                            + hex(referenceRecord.field)
                            + (referenceRecord.notFound ? UString(" marked not found resolves")
                                                        : UString(" leads to no item")));
+        }
+        else if (record.kind == RecordKinds::Coverage) {
+            COVERAGE_RECORD coverageRecord = { };
+            if (!ByteReader(record.data).read(0, coverageRecord))
+                continue;
+            if (!coverage.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
+                report("R5-facts", index, "two coverage records alike");
+            if (!model->inImage(index))
+                report("R8-coverage", index, "coverage on an item in decompressed data");
+            if ((UINT64)coverageRecord.offset + coverageRecord.size > (UINT64)model->fullSize(model->index(0, 0)))
+                report("R8-coverage", index,
+                       UString("a coverage range runs past the image at ") + hex(coverageRecord.offset));
+            if (coverageRecord.size == 0
+                && (coverageRecord.check != CoverageChecks::BootGuardObb || coverageRecord.offset != 0))
+                report("R8-coverage", index,
+                       UString("a coverage range of size 0 at ") + hex(coverageRecord.offset));
         }
         else {
             kindCounts[record.kind]++;

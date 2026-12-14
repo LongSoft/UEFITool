@@ -158,6 +158,39 @@ static std::string referenceEncodingName(const UINT8 encoding)
     return o.str();
 }
 
+// A check or verdict the printer doesn't know prints as its number, so a new one shows in the snapshots
+static std::string coverageCheckName(const UINT8 check)
+{
+    switch (check) {
+        case CoverageChecks::BootGuardIbb:         return "boot-guard-ibb";
+        case CoverageChecks::BootGuardPostIbb:     return "boot-guard-post-ibb";
+        case CoverageChecks::BootGuardObb:         return "boot-guard-obb";
+        case CoverageChecks::KeyManifestSignature: return "key-manifest-signature";
+        case CoverageChecks::BootPolicySignature:  return "boot-policy-signature";
+        case CoverageChecks::MicrosoftPmda:        return "microsoft-pmda";
+        case CoverageChecks::AmiV1:                return "ami-v1";
+        case CoverageChecks::AmiV2:                return "ami-v2";
+        case CoverageChecks::AmiV3:                return "ami-v3";
+        case CoverageChecks::Phoenix:              return "phoenix";
+        case CoverageChecks::Insyde:               return "insyde";
+    }
+    std::ostringstream o;
+    o << (unsigned)check;
+    return o.str();
+}
+
+static std::string coverageVerdictName(const UINT8 verdict)
+{
+    switch (verdict) {
+        case CoverageVerdicts::Valid:      return "valid";
+        case CoverageVerdicts::Invalid:    return "invalid";
+        case CoverageVerdicts::NotChecked: return "not-checked";
+    }
+    std::ostringstream o;
+    o << (unsigned)verdict;
+    return o.str();
+}
+
 // A record of the item at index; a reference also shows where it leads, as the item's path and the offset there
 static std::string recordText(const TreeModel & model, const UModelIndex & index, const ItemRecord & record)
 {
@@ -180,6 +213,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     PAD_FILE_GUID_RECORD padFileGuid;
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
     PIN_RECORD pin;
+    COVERAGE_RECORD coverage;
     if (decode(record, volume)) {
         o
             << "volume ffsVersion="
@@ -269,6 +303,22 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
         o << "pad-file-guid guid=" << guid(padFileGuid.guid) << " count=" << padFileGuid.count;
     else if (decode(record, lastSectionPadding))
         o << "last-section-padding alignment=" << hex(lastSectionPadding.alignment);
+    else if (decode(record, coverage)) {
+        o
+            << "coverage check="
+            << coverageCheckName(coverage.check)
+            << " algorithm="
+            << hex(coverage.algorithm)
+            << " verdict="
+            << coverageVerdictName(coverage.verdict)
+            << " group="
+            << coverage.group
+            << " range=";
+        if (coverage.size == 0)
+            o << "unknown";
+        else
+            o << hex(coverage.offset) << '+' << hex(coverage.size);
+    }
     else if (decode(record, pin)) {
         o << "pin reason=" << pinReasonName(pin.reason);
         if (pin.detail != 0)

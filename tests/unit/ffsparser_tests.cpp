@@ -19,6 +19,7 @@
 #include "unit_tests.h"
 #include "../../common/bytereader.h"
 #include "../../common/descriptor.h"
+#include "../../common/digest/sha2.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
@@ -380,6 +381,112 @@ TEST_CASE("A FIT with more entries than an item holds records for pins the FIT's
     CHECK(pinRecord.reason == PinReasons::NotUnderstood);
     CHECK(pinRecord.detail == NotUnderstoodCauses::RecordsDropped);
     CHECK(messageCount(parser, "too many records for one item") == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// A GUIDed section of zlib compressed data, behind the 100h-byte header of AMD's zlib sections
+static std::string zlibSection(const std::string & payload)
+{
+    uLongf streamSize = compressBound((uLong)payload.size());
+    std::string stream(streamSize, '\0');
+    if (compress2(reinterpret_cast<Bytef*>(&stream[0]), &streamSize,
+                  reinterpret_cast<const Bytef*>(payload.data()), (uLong)payload.size(), 9)
+        != Z_OK)
+        return std::string();
+    stream.resize(streamSize);
+    std::string header(20, '\0');
+    header.replace(0, 16, std::string(EFI_GUIDED_SECTION_ZLIB_AMD.constData(), 16));
+    put(header, 16, 0x18, 2);
+    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    std::string amdHeader(0x100, '\0');
+    put(amdHeader, 0x14, stream.size(), 4);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, header + amdHeader + stream);
+}
+
+// An entry of a vendor hash file: the SHA-256 hash, then the address and size of the bytes it covers
+static std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 size)
+{
+    std::string entry = hash.substr(0, SHA256_HASH_SIZE) + std::string(8, '\0');
+    put(entry, SHA256_HASH_SIZE, base, 4);
+    put(entry, SHA256_HASH_SIZE + 4, size, 4);
+    return entry;
+}
+
+// An AMI hash file holding the entries in a raw section, compressed or not
+static std::string amiHashFile(const std::string & entries, const bool compressed)
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, entries);
+    return ffsFileWithGuid(std::string(PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI.constData(), 16),
+                           EFI_FV_FILETYPE_FREEFORM, compressed ? zlibSection(section) : section);
+}
+
+// Two AMI v2 entries for the 16 body bytes of a data file at 48h: the right hash, then a wrong one
+static std::vector<std::string> amiV2HashedFiles(const bool compressed)
+{
+    const std::string data(16, 'x');
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), digest);
+    const std::string good(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE);
+    const std::string entries = hashEntry(good, topAddress(0x10000, 0x60), 0x10)
+        + hashEntry(std::string(SHA256_HASH_SIZE, '\x5A'), topAddress(0x10000, 0x60), 0x10);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(amiHashFile(entries, compressed));
+    return files;
+}
+
+static std::vector<COVERAGE_RECORD> coverageOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<COVERAGE_RECORD> coverage;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Coverage);
+    for (size_t i = 0; i < found.size(); i++) {
+        COVERAGE_RECORD coverageRecord = { };
+        if (ByteReader(found[i].data).read(0, coverageRecord))
+            coverage.push_back(coverageRecord);
+    }
+    return coverage;
+}
+
+static size_t countCoverage(const TreeModel & model, const UModelIndex & index)
+{
+    size_t count = model.records(index, RecordKinds::Coverage).size();
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += countCoverage(model, model.index(i, 0, index));
+    return count;
+}
+
+TEST_CASE("An AMI v2 hash file records the bytes each of its hashes covers")
+{
+    const UByteArray image = toBytes(topVolume(amiV2HashedFiles(false)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
+    REQUIRE(model.rowCount(hashFile) == 1);
+    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFile));
+    REQUIRE(coverage.size() == 2);
+    for (size_t i = 0; i < coverage.size(); i++) {
+        CHECK(coverage[i].check == CoverageChecks::AmiV2);
+        CHECK(coverage[i].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+        CHECK(coverage[i].offset == 0x60);
+        CHECK(coverage[i].size == 0x10);
+    }
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
+    CHECK(coverage[0].group != coverage[1].group);
+    CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A hash file in decompressed data records no coverage and says so")
+{
+    const UByteArray image = toBytes(topVolume(amiV2HashedFiles(true)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
+    CHECK(countCoverage(model, model.index(0, 0)) == 0);
+    CHECK(messageCount(parser, "the AMI v2 digest is held in decompressed data") == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

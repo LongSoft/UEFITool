@@ -39,6 +39,7 @@ enum : UINT16 {
     AddressMapping = 50,
     PadFileGuid = 100,
     LastSectionPadding = 101,
+    Coverage = 110,
     Reference = 120,
     Pin = 130
 };
@@ -52,6 +53,29 @@ enum : UINT8 { RunsInPlace = 1, RomHole = 2, FfsFixedAttribute = 3, LocatedByAdd
 // The detail of a NotUnderstood pin: what the parser couldn't account for, so the builder can't move the item
 namespace NotUnderstoodCauses {
 enum : UINT8 { AlignmentBytes = 1, DataPadding = 2, UnknownRegion = 3, RecordsDropped = 4 };
+}
+
+// The hash or signature check a coverage record belongs to
+namespace CoverageChecks {
+enum : UINT8 {
+    BootGuardIbb = 1,
+    BootGuardPostIbb = 2,
+    BootGuardObb = 3,
+    KeyManifestSignature = 4,
+    BootPolicySignature = 5,
+    MicrosoftPmda = 6,
+    AmiV1 = 7,
+    AmiV2 = 8,
+    AmiV3 = 9,
+    Phoenix = 10,
+    Insyde = 11
+};
+}
+
+// What a check found. NotChecked stands for an algorithm, key or scheme the parser can't check, which the builder
+// treats as valid, as it can't tell whether the platform accepts it
+namespace CoverageVerdicts {
+enum : UINT8 { Valid = 1, Invalid = 2, NotChecked = 3 };
 }
 
 // How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
@@ -175,6 +199,19 @@ typedef struct LAST_SECTION_PADDING_RECORD_ {
     enum { kind = RecordKinds::LastSectionPadding };
 } LAST_SECTION_PADDING_RECORD;
 
+// Added to the item whose bytes hold a digest or signature, once for each range of image bytes it covers: the
+// range as an offset from the start of the image and a size (0 when the check names no range), the TCG hash
+// algorithm, the check and its verdict, and a group number the ranges of one check share
+typedef struct COVERAGE_RECORD_ {
+    UINT32   offset;
+    UINT32   size;
+    UINT32   group;
+    UINT16   algorithm;
+    UINT8    check;
+    UINT8    verdict;
+    enum { kind = RecordKinds::Coverage };
+} COVERAGE_RECORD;
+
 // A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
 // the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, and whether the
 // parser found no item at the target. A builder that moves the target writes the field anew
@@ -216,6 +253,7 @@ static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have p
 static_assert(sizeof(ADDRESS_MAPPING_RECORD) == 8, "ADDRESS_MAPPING_RECORD must not have padding");
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
+static_assert(sizeof(COVERAGE_RECORD) == 16, "COVERAGE_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 16, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 

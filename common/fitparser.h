@@ -87,9 +87,10 @@ private:
                                               const UModelIndex & parent, UString & info, UINT32 & realSize);
     USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                              const UModelIndex & parent, UString & info, UINT32 & realSize);
-    void checkManifestSignature(const UString & manifest, const UByteArray & signedData, const UINT16 scheme,
-                                const UINT16 hashAlgorithm, const std::string & modulus, const UINT32 exponent,
-                                const std::string & signature, const UModelIndex & index, UString & info);
+    void checkManifestSignature(const UString & manifest, const UINT8 coverageCheck, const UINT32 localOffset,
+                                const UByteArray & signedData, const UINT16 scheme, const UINT16 hashAlgorithm,
+                                const std::string & modulus, const UINT32 exponent, const std::string & signature,
+                                const UModelIndex & index, UString & info);
     void addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
                             const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
                             const std::string & s, const UModelIndex & index, UString & info,

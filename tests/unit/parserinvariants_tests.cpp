@@ -240,3 +240,70 @@ TEST_CASE("A reference that resolves although marked not found breaks R7")
     CHECK(unmarked.addRecord(unmarked.index(0, 0, mappedImage(unmarked)), reference(0, 0x1000, false)));
     CHECK(broken(unmarked) == only("R7-references"));
 }
+
+// A record of image bytes a check covers
+static COVERAGE_RECORD coverage(const UINT8 check, const UINT32 offset, const UINT32 size)
+{
+    COVERAGE_RECORD coverageRecord = { };
+    coverageRecord.offset = offset;
+    coverageRecord.size = size;
+    coverageRecord.group = 1;
+    coverageRecord.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
+    coverageRecord.check = check;
+    coverageRecord.verdict = CoverageVerdicts::Valid;
+    return coverageRecord;
+}
+
+TEST_CASE("Ranges of one check on an item are fine, two coverage records alike break R5")
+{
+    TreeModel model;
+    const UModelIndex first = model.index(0, 0, mappedImage(model));
+    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV3, 0, 4)));
+    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV3, 8, 4)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV3, 8, 4)));
+    CHECK(broken(model) == only("R5-facts"));
+}
+
+TEST_CASE("A coverage range past the image breaks R8")
+{
+    TreeModel model;
+    const UModelIndex first = model.index(0, 0, mappedImage(model));
+    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV2, 8, 8)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV2, 8, 9)));
+    CHECK(broken(model) == only("R8-coverage"));
+}
+
+TEST_CASE("Coverage on an item inside compressed data breaks R8")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    const UModelIndex boundary = add(model, 0, image().left(8), root);
+    add(model, 8, image().mid(8), root);
+    model.setCompressed(boundary, true);
+    model.setUncompressedData(boundary, ba("abcd"));
+    const UModelIndex inside = add(model, 0, ba("abcd"), boundary);
+    CHECK(model.addRecord(boundary, coverage(CoverageChecks::Phoenix, 0, 16)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(inside, coverage(CoverageChecks::Phoenix, 0, 16)));
+    CHECK(broken(model) == only("R8-coverage"));
+}
+
+TEST_CASE("A coverage record of size 0 breaks R8 unless it is the OBB digest's")
+{
+    TreeModel model;
+    const UModelIndex root = mappedImage(model);
+    CHECK(model.addRecord(model.index(0, 0, root), coverage(CoverageChecks::BootGuardObb, 0, 0)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(model.index(1, 0, root), coverage(CoverageChecks::AmiV2, 0, 0)));
+    CHECK(broken(model) == only("R8-coverage"));
+
+    TreeModel moved;
+    CHECK(moved.addRecord(moved.index(0, 0, mappedImage(moved)), coverage(CoverageChecks::BootGuardObb, 4, 0)));
+    CHECK(broken(moved) == only("R8-coverage"));
+}

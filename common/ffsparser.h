@@ -71,6 +71,7 @@ typedef struct PROTECTED_RANGE_ {
     UINT8 Type;
     UINT8 IbbSet; // Boot Guard 2 can define several IBBs, the ACM measures each set of segments on its own
     UByteArray Hash;
+    UModelIndex Source; // The item whose bytes hold the digest, which gets the coverage records
 } PROTECTED_RANGE;
 
 // AMD PSP file info
@@ -492,6 +493,13 @@ private:
         return false;
     }
     void dropRecord(const UModelIndex & index);
+    // Records a range of image bytes a check covers on the item holding its digest or signature; a digest in
+    // decompressed data has no place in the image a builder could update, so it gets none and a message
+    void addCoverage(const UModelIndex & source, const UINT8 check, const UINT16 algorithm, const UINT8 verdict,
+                     const UINT32 group, const UINT32 offset, const UINT32 size);
+    // The number of the last group of coverage records, and the sources in decompressed data already reported
+    UINT32 coverageGroups;
+    std::set<const void*> coverageRefusedSources;
     // Records a field of the source item that holds a reference, marked not found when it leads to no item
     bool addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                       const UINT8 encoding);
