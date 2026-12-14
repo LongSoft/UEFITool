@@ -990,7 +990,8 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
 
 // The ACM trusts the hashes in a manifest once its signature verifies, so with Boot Guard enabled a manifest with
 // an invalid one stops the boot. It runs on one manifest of each kind only (findManifests says which), as a
-// crafted FIT can point thousands of entries at one. The modulus is little-endian, the signature big-endian
+// crafted FIT can point thousands of entries at one. The modulus is little-endian, the signature big-endian.
+// Some manifests are signed with exponent 17, the one older ACMs use, while their key states 10001h
 void FitParser::checkManifestSignature(const UString & manifest, const UINT8 coverageCheck,
                                        const UINT32 localOffset, const UByteArray & signedData,
                                        const UINT16 scheme, const UINT16 hashAlgorithm,
@@ -998,14 +999,23 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 cov
                                        const std::string & signature, const UModelIndex & index, UString & info)
 {
     const std::string key(modulus.rbegin(), modulus.rend());
-    const rsa_signature_check check = rsa_check_signature(
-        reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(), exponent,
-        reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(), scheme, hashAlgorithm,
-        reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
+    const UINT32 exponents[] = { exponent, INTEL_ACM_OLD_RSA_EXPONENT };
+    rsa_signature_check check = RSA_SIGNATURE_INVALID;
+    UINT32 usedExponent = exponent;
+    for (size_t i = 0; i < 2 && check == RSA_SIGNATURE_INVALID; i++) {
+        usedExponent = exponents[i];
+        check = rsa_check_signature(reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(), usedExponent,
+                                    reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(),
+                                    scheme, hashAlgorithm, reinterpret_cast<const UINT8*>(signedData.constData()),
+                                    (UINT32)signedData.size());
+    }
     UINT8 verdict = CoverageVerdicts::NotChecked;
     if (check == RSA_SIGNATURE_VALID) {
         verdict = CoverageVerdicts::Valid;
-        info += manifest + UString(" Signature Check: valid\n");
+        info += manifest + UString(" Signature Check: valid");
+        if (usedExponent != exponent)
+            info += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
+        info += "\n";
     }
     else if (check == RSA_SIGNATURE_INVALID) {
         verdict = CoverageVerdicts::Invalid;

@@ -13,6 +13,7 @@
  */
 
 #include <cstddef>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -1061,6 +1062,93 @@ static UByteArray bootPolicyImage(const std::vector<std::string> & policies, con
     files.push_back(
         ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, entrySize ? entrySize : (UINT32)policies[0].size())));
     return toBytes(topVolume(files, topAddress(0x10000, offset + 0x18)));
+}
+
+// The public modulus of a published 2048-bit test key, and its PKCS#1 v1.5 signatures with SHA-256 of the signed
+// bytes of keyManifestV1, made with the exponents 17 and 65537. All are big-endian
+static const char* manifestKeyModulus =
+    "B9D12BAED86EB5608D750CBE5D60A22A0F3D07D04F6FD19A3AD1012F4B483860A4980637FDA4F5DCE0B14757F814819A"
+    "BCA4FEEDA0D90E7C322B783553F276AB80DD3C7CD246838E2B987D76A45A6EA12D960684D8E41E2EFB36D21280473404"
+    "1D28FD69A50A3DF37FB85EC360436CD4DDFC42A4A8FFF475159E23275B61E73FB8468204FCCDFEC9A4B11AF3A2FB4154"
+    "116E7BB2DA8B18C4D8F161597943A60AE44C18A0BEE68E7BFC7D8E25AF8D87DADC3BEF1E35CEFF991E5907795B933ABF"
+    "DD67FDC1971090265A200DAE29210CF3523FDD21AFBBC3FDFA37CF0C9D36EDD40E763A2933ED0203E21DE7E5CFA1414E"
+    "CB56962A733A29EABC056B2A0367FF6B";
+static const char* keyManifestSignature17 =
+    "B4AC777D9A4C62658542D9297521C0793FC52CF20B25648AEC6CEF04FA641558DFA2E75AB69F34F83A2F17D46A52F075"
+    "89BD81E0396F77FC3DA0DBEE7C5741F3CF4459665DD60932CBF6167F79C15B36BFD0F70517223B0E1247E0C5F23EDE14"
+    "FF1AC390AC849F6479EFAE2AF8423B787DCFD255AEBEBCBD89D4077052807BC3454394195766E48CA362A5A50CF73855"
+    "371765EE6FBCCD7FBE5C21989280A4B858C60FDDF6714689BA90E774D5F0D906A5C31FA1D8B190278C0E9CF4058B5740"
+    "BFDF00C7F5831DEF194F27C1B4E57E989D508F552E43F503316B3C07E46BD2FAF94FA2BC188785BF922BDFF880F71B45"
+    "643CFD96F4BA72D8F4FA3328C3787247";
+static const char* keyManifestSignature65537 =
+    "3F5BF027FC6CD441540733A0259E98A8C040CBE6C96BB84D4A52F6BB41BAB56AF9F9C409519DE4FE5F8FD993BED5048D"
+    "EEF335E389781150F25224E992BDB15686CC1270AF3485C81EFB83B6FB6CFF8A5F4DA1D39B1F6E0C085E9B3BC7C3AAC6"
+    "2A6C7831554C4BD997F1267920261C10545DD96E1B2568D1598CAB140339A094FDA7F68B4E3D9D8C68F476C9BB936A21"
+    "EE32FD2C82CE40B81CD78DC1BECE47C93D281CCAE6E48558CE5FBA3DBF3FDC2C0586D7FCD3D596DED24622FBAC4FDA69"
+    "0AA6B924C8AF5D086ED1555AF6C788B2F11E9DD50320E27DA140F53B6C0F0B1DD18DB8AB257E72E6AF5717BDD39ACB8C"
+    "D5D36A305F45E864513A7C36EA13427E";
+
+static std::string bytesOfHex(const char* hex)
+{
+    std::string bytes;
+    for (size_t i = 0; hex[i] && hex[i + 1]; i += 2) {
+        const char pair[3] = { hex[i], hex[i + 1], '\0' };
+        bytes += (char)strtoul(pair, NULL, 16);
+    }
+    return bytes;
+}
+
+// A Boot Guard v1 Key Manifest whose key states the exponent 10001h, with the given signature
+static std::string keyManifestV1(const char* signatureHex)
+{
+    const std::string modulus = bytesOfHex(manifestKeyModulus);
+    std::string manifest = std::string("__KEYM__") + std::string(8, '\0') + std::string(SHA256_HASH_SIZE, '\x5A');
+    manifest[8] = 0x10;
+    manifest[9] = 1;
+    manifest[11] = 1;
+    put(manifest, 12, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, 14, SHA256_HASH_SIZE, 2);
+    std::string key(10, '\0');
+    key[0] = 0x10;
+    key[3] = 0x10;
+    put(key, 4, modulus.size() * 8, 2);
+    put(key, 6, 0x10001, 4);
+    std::string signature(7, '\0');
+    put(signature, 0, TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
+    signature[2] = 0x10;
+    put(signature, 3, modulus.size() * 8, 2);
+    put(signature, 5, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    return manifest + key + std::string(modulus.rbegin(), modulus.rend()) + signature + bytesOfHex(signatureHex);
+}
+
+TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its key states 10001h")
+{
+    const std::vector<size_t> listed(1, 0);
+    std::string changed = keyManifestV1(keyManifestSignature17);
+    changed[0x20] = '\x5B';
+    const struct {
+        std::string manifest;
+        const char* check;
+        bool message;
+    } cases[] = {
+        { keyManifestV1(keyManifestSignature17), "valid with exponent 11h, the key states 10001h\n", false },
+        { keyManifestV1(keyManifestSignature65537), "valid\n", false },
+        { changed, "invalid\n", true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(bootPolicyImage(std::vector<std::string>(1, cases[i].manifest), listed,
+                                             INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
+                == U_SUCCESS);
+        CHECK(str(parser.getSecurityInfo()).find(std::string("Key Manifest Signature Check: ") + cases[i].check)
+              != std::string::npos);
+        CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.findByBase(0x88));
+        REQUIRE(coverage.size() == 1);
+        CHECK(coverage[0].verdict == (cases[i].message ? CoverageVerdicts::Invalid : CoverageVerdicts::Valid));
+    }
 }
 
 TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, not a manifest it can't parse")
