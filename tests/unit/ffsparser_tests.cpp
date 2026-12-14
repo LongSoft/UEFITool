@@ -8489,6 +8489,46 @@ TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased by
     CHECK_FALSE(hasMessage(emptyParser, "NVAR"));
 }
 
+TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay whole")
+{
+    // A raw file with a DVAR store, one with a volume, the FIT, and behind the top volume another DVAR store
+    std::string dvar = std::string("DVAR") + std::string(4, '\0') + std::string(0xF8, '\xFF');
+    put(dvar, 4, 0xFFFFFFFF - 0x100, 4);
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, dvar));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, ffsVolume(std::vector<std::string>(), 0x1000)));
+    const size_t fitOffset = 0x48 + files[0].size() + files[1].size() + 0x18;
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UByteArray image = toBytes(std::string(0x100, '\xFF')
+                                     + dvar
+                                     + std::string(0xE00, '\xFF')
+                                     + topVolume(files, topAddress(0x10000, fitOffset)));
+    // The ME region of the other image holds nothing the parser knows, and isn't empty
+    std::string meBytes = intelImage(false);
+    meBytes[0x1FFF] = '\0';
+    const UByteArray meImage = toBytes(meBytes);
+    for (int enabled = 0; enabled < 2; enabled++) {
+        CAPTURE(enabled);
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setNvramMeFitParsing(enabled != 0);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::DellDvarStore) == (enabled ? 2 : 0));
+        CHECK(countItems(model, Types::Volume) == (enabled ? 2 : 1));
+        CHECK(parser.getFitTable().empty() == !enabled);
+
+        TreeModel meModel;
+        FfsParser meParser(&meModel);
+        meParser.setNvramMeFitParsing(enabled != 0);
+        REQUIRE(meParser.parse(meImage) == U_SUCCESS);
+        CHECK(ParserInvariants(&meModel).verify(meImage).empty());
+        CHECK(hasMessage(meParser, "unknown ME region format") == (enabled != 0));
+    }
+}
+
 TEST_CASE("A volume in an NVRAM volume takes the length its header gives")
 {
     const UByteArray image = toBytes(volumeInNvramVolume(0x1000));

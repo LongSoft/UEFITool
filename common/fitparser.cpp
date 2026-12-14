@@ -12,8 +12,6 @@
  */
 #include "fitparser.h"
 
-#ifdef U_ENABLE_FIT_PARSING_SUPPORT
-
 #include "intel_fit.h"
 #include "ffs.h"
 #include "records.h"
@@ -189,6 +187,9 @@ static UByteArray bytesHolding(const TreeModel* model, const UModelIndex & item,
 
 USTATUS FitParser::parseFit(const UModelIndex & index)
 {
+    if (!ffsParser->nvramMeFitParsing)
+        return U_SUCCESS;
+
     // Reset parser state
     fitTable.clear();
     securityInfo = "";
@@ -2074,4 +2075,3 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         return U_INVALID_BOOT_GUARD_BOOT_POLICY;
     }
 }
-#endif // U_ENABLE_ME_PARSING_SUPPORT

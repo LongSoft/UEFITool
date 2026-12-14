@@ -22,8 +22,6 @@
 #include "records.h"
 #include "utility.h"
 
-#ifdef U_ENABLE_ME_PARSING_SUPPORT
-
 struct FPT_PARTITION_INFO {
     FPT_HEADER_ENTRY ptEntry;
     UINT8 type;
@@ -241,6 +239,9 @@ static bool findUnlistedPartition(const UByteArray & region, const UINT64 offset
 
 USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
 {
+    if (!ffsParser->nvramMeFitParsing)
+        return U_SUCCESS;
+
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
@@ -323,6 +324,9 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
 // give a version
 USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
 {
+    if (!ffsParser->nvramMeFitParsing)
+        return U_SUCCESS;
+
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
@@ -1401,7 +1405,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
 {
     CPD_MANIFEST_HEADER header;
     UByteArray name;
-    if (!meManifestAt(image, 0, header, name))
+    if (!ffsParser->nvramMeFitParsing || !meManifestAt(image, 0, header, name))
         return U_INVALID_ME_PARTITION_TABLE;
 
     const ByteReader reader(image);
@@ -1526,5 +1530,3 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
         addPadding(model, end, image.mid(end), index);
     return U_SUCCESS;
 }
-
-#endif // U_ENABLE_ME_PARSING_SUPPORT

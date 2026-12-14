@@ -135,9 +135,6 @@ IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
 ENDIF()
 MESSAGE(STATUS "UEFITool tests: bounds safety ${UEFITOOL_HAVE_BOUNDS_SAFETY}")
 TARGET_COMPILE_DEFINITIONS(uefitool_common PUBLIC
- U_ENABLE_NVRAM_PARSING_SUPPORT
- U_ENABLE_ME_PARSING_SUPPORT
- U_ENABLE_FIT_PARSING_SUPPORT
  U_ENABLE_GUID_DATABASE_SUPPORT
 )
 # The standard library checks container indexes and ranges in every test build, which catches a wrong index

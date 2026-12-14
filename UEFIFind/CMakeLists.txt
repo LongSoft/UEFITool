@@ -17,6 +17,7 @@ SET(PROJECT_SOURCES
  ../common/ffs.cpp
  ../common/nvram.cpp
  ../common/nvramparser.cpp
+ ../common/meparser.cpp
  ../common/ffsparser.cpp
  ../common/ffsbruteforce.cpp
  ../common/controllerfirmware.cpp

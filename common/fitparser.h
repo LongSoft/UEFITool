@@ -28,7 +28,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 class FfsParser;
 
-#ifdef U_ENABLE_FIT_PARSING_SUPPORT
 class FitParser : public MessageSource {
 public:
     // Default constructor and destructor
@@ -109,38 +108,4 @@ private:
     void addComponentInfo(const UModelIndex & index, const UString & line);
     void addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index, UString & info);
 };
-#else  // U_ENABLE_FIT_PARSING_SUPPORT
-class FitParser : public MessageSource {
-public:
-    // Default constructor and destructor
-    FitParser(TreeModel* treeModel, FfsParser* parser)
-    {
-        U_UNUSED_PARAMETER(treeModel);
-        U_UNUSED_PARAMETER(parser);
-    }
-    ~FitParser() { }
-
-    // Obtain parsed FIT table
-    std::vector<std::pair<std::vector<UString>, UModelIndex>> getFitTable() const
-    {
-        return std::vector<std::pair<std::vector<UString>, UModelIndex>>();
-    }
-
-    // Obtain security info
-    UString getSecurityInfo() const { return UString(); }
-
-    // The Boot Guard public keys as PEM texts, each with its kind: ACM, Key Manifest or Boot Policy
-    std::vector<std::pair<UString, UByteArray>> getPublicKeys() const
-    {
-        return std::vector<std::pair<UString, UByteArray>>();
-    }
-
-    // FIT parsing
-    USTATUS parseFit(const UModelIndex & index)
-    {
-        U_UNUSED_PARAMETER(index);
-        return U_SUCCESS;
-    }
-};
-#endif // U_ENABLE_FIT_PARSING_SUPPORT
 #endif // FITPARSER_H

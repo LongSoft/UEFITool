@@ -12,7 +12,6 @@
 
  */
 
-#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
 #include <cstring>
 #include <exception>
 #include <ios>
@@ -173,6 +172,9 @@ void NvramParser::parsePhoenixFlashMapVariable(const UModelIndex & index)
 USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe, const UINT32 areaOffset,
                                     const UINT32 areaSize)
 {
+    if (!ffsParser->nvramMeFitParsing)
+        return U_SUCCESS;
+
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
@@ -500,6 +502,9 @@ static UString ftwStateToUString(const UINT8 state)
 USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride,
                                           const UINT32 areaOffset, const UINT32 areaSize)
 {
+    if (!ffsParser->nvramMeFitParsing)
+        return U_SUCCESS;
+
     // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
@@ -1786,4 +1791,3 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
     return U_SUCCESS;
 }
-#endif // U_ENABLE_NVRAM_PARSING_SUPPORT

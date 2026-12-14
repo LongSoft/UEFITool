@@ -27,7 +27,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "digest/sha2.h"
 
-#ifdef U_ENABLE_ME_PARSING_SUPPORT
 class MeParser : public MessageSource {
 public:
     // Default constructor and destructor
@@ -75,47 +74,4 @@ private:
     USTATUS parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
                               UString & meVersion);
 };
-#else
-class MeParser : public MessageSource {
-public:
-    // Default constructor and destructor
-    MeParser(TreeModel* treeModel, FfsParser* parser)
-    {
-        U_UNUSED_PARAMETER(treeModel);
-        U_UNUSED_PARAMETER(parser);
-    }
-    ~MeParser() { }
-
-    // ME parsing
-    USTATUS parseMeRegionBody(const UModelIndex & index)
-    {
-        U_UNUSED_PARAMETER(index);
-        return U_SUCCESS;
-    }
-    USTATUS parseOsseRegionBody(const UModelIndex & index)
-    {
-        U_UNUSED_PARAMETER(index);
-        return U_SUCCESS;
-    }
-    USTATUS parseMeUpdateImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
-                               UModelIndex & index)
-    {
-        U_UNUSED_PARAMETER(image);
-        U_UNUSED_PARAMETER(localOffset);
-        U_UNUSED_PARAMETER(parent);
-        U_UNUSED_PARAMETER(index);
-        return U_INVALID_ME_PARTITION_TABLE;
-    }
-    USTATUS parseFptStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,
-                          UModelIndex & index, bool & checksumValid)
-    {
-        U_UNUSED_PARAMETER(store);
-        U_UNUSED_PARAMETER(localOffset);
-        U_UNUSED_PARAMETER(parent);
-        U_UNUSED_PARAMETER(index);
-        checksumValid = false;
-        return U_NOT_IMPLEMENTED;
-    }
-};
-#endif // U_ENABLE_ME_PARSING_SUPPORT
 #endif // MEPARSER_H

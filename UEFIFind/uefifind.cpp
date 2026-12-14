@@ -31,12 +31,13 @@ UEFIFind::~UEFIFind()
     model = NULL;
 }
 
-USTATUS UEFIFind::init(const UString & path)
+USTATUS UEFIFind::init(const UString & path, const bool deep)
 {
     UByteArray buffer;
     if (false == readFileIntoBuffer(path, buffer))
         return U_FILE_OPEN;
 
+    ffsParser->setNvramMeFitParsing(deep);
     USTATUS result = ffsParser->parse(buffer);
     if (result)
         return result;

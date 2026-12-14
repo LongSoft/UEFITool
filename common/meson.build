@@ -85,9 +85,6 @@ uefitoolcommon = static_library('uefitoolcommon',
     'crypto/rsa.c',
   ],
   cpp_args: [
-    '-DU_ENABLE_NVRAM_PARSING_SUPPORT',
-    '-DU_ENABLE_ME_PARSING_SUPPORT',
-    '-DU_ENABLE_FIT_PARSING_SUPPORT',
     '-DU_ENABLE_GUID_DATABASE_SUPPORT',
   ],
 )

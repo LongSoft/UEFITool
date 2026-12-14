@@ -29,7 +29,9 @@ public:
     explicit UEFIFind();
     ~UEFIFind();
 
-    USTATUS init(const UString & path);
+    // Reads and parses the image. A deep search also goes into NVRAM, ME and FIT data and raw files, which stay
+    // whole otherwise
+    USTATUS init(const UString & path, const bool deep = false);
     USTATUS find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result,
                  const bool sections = false);
 

@@ -24,7 +24,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 #include "ffsparser.h"
 
-#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
 class NvramParser : public MessageSource {
 public:
     // Default constructor and destructor
@@ -44,26 +43,4 @@ private:
 
     void parsePhoenixFlashMapVariable(const UModelIndex & index);
 };
-#else
-class NvramParser : public MessageSource {
-public:
-    // Default constructor and destructor
-    NvramParser(TreeModel* treeModel, FfsParser* parser)
-    {
-        U_UNUSED_PARAMETER(treeModel);
-        U_UNUSED_PARAMETER(parser);
-    }
-    ~NvramParser() { }
-
-    // NVRAM parsing
-    USTATUS parseNvramVolumeBody(const UModelIndex &, const UINT32 = 0, const UINT32 = 0, const UINT32 = 0)
-    {
-        return U_SUCCESS;
-    }
-    USTATUS parseNvarStore(const UModelIndex &, const bool = false, const UINT32 = 0, const UINT32 = UINT32_MAX)
-    {
-        return U_SUCCESS;
-    }
-};
-#endif // U_ENABLE_NVRAM_PARSING_SUPPORT
 #endif // NVRAMPARSER_H

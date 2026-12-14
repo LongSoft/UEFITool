@@ -28,12 +28,38 @@ static int fail(const USTATUS status, const UString & message)
     return (int)status;
 }
 
+// Says why an image can't be searched, as fail() does
+static int failToParse(const USTATUS status, const UString & path)
+{
+    return fail(status,
+                usprintf("cannot parse \"%s\": %s", path.toLocal8Bit(), errorCodeToUString(status).toLocal8Bit()));
+}
+
+// The scope a mode word stands for. The word deep searches everything as all does, but in the deep tree
+static bool searchMode(const UString & word, UINT8 & mode, bool & deep)
+{
+    deep = word == UString("deep");
+    if (word == UString("header"))
+        mode = SEARCH_MODE_HEADER;
+    else if (word == UString("body"))
+        mode = SEARCH_MODE_BODY;
+    else if (deep || word == UString("all"))
+        mode = SEARCH_MODE_ALL;
+    else
+        return false;
+    return true;
+}
+
 // clang-format off
 void print_usage()
 {
     std::cout << "UEFIFind " PROGRAM_VERSION << std::endl <<
         "Usage: UEFIFind {-h | --help | -v | -version}" << std::endl <<
-        "       UEFIFind imagefile {header | body | all} {list | count | sections} pattern" << std::endl <<
+        "       UEFIFind imagefile {header | body | all | deep} {list | count | sections} pattern" <<
+        std::endl <<
+        "         deep searches as all does, and also in NVRAM, ME and FIT data and in the items of raw files," <<
+        std::endl <<
+        "         which the other modes search as a whole." << std::endl <<
         "         sections lists each file GUID with the type of the section the pattern is in, FF if none," <<
         std::endl <<
         "         as UEFIExtract -t takes it." << std::endl <<
@@ -69,13 +95,8 @@ int main(int argc, char* argv[])
 
         // Get search mode
         UINT8 mode;
-        if (modeArg == UString("header"))
-            mode = SEARCH_MODE_HEADER;
-        else if (modeArg == UString("body"))
-            mode = SEARCH_MODE_BODY;
-        else if (modeArg == UString("all"))
-            mode = SEARCH_MODE_ALL;
-        else
+        bool deep;
+        if (!searchMode(modeArg, mode, deep))
             return fail(U_INVALID_PARAMETER, usprintf("unknown search mode \"%s\"", modeArg.toLocal8Bit()));
 
         // Get result type
@@ -88,11 +109,9 @@ int main(int argc, char* argv[])
             return fail(U_INVALID_PARAMETER, usprintf("unknown result type \"%s\"", subModeArg.toLocal8Bit()));
 
         // Parse input file
-        result = w.init(inputArg);
+        result = w.init(inputArg, deep);
         if (result)
-            return fail(result,
-                        usprintf("cannot parse \"%s\": %s", inputArg.toLocal8Bit(),
-                                 errorCodeToUString(result).toLocal8Bit()));
+            return failToParse(result, inputArg);
 
         // Go find the supplied pattern
         UString found;
@@ -127,11 +146,11 @@ int main(int argc, char* argv[])
         // Parse input file
         result = w.init(inputArg);
         if (result)
-            return fail(result,
-                        usprintf("cannot parse \"%s\": %s", inputArg.toLocal8Bit(),
-                                 errorCodeToUString(result).toLocal8Bit()));
+            return failToParse(result, inputArg);
 
-        // Perform searches
+        // Perform searches. The first line with the word deep parses the image again for a tree of its own
+        UEFIFind deepTree;
+        bool deepTreeParsed = false;
         bool somethingFound = false;
         while (!patternsFile.eof()) {
             std::string line;
@@ -156,13 +175,8 @@ int main(int argc, char* argv[])
             }
             // Get search mode
             UINT8 mode;
-            if (list.at(0) == UString("header"))
-                mode = SEARCH_MODE_HEADER;
-            else if (list.at(0) == UString("body"))
-                mode = SEARCH_MODE_BODY;
-            else if (list.at(0) == UString("all"))
-                mode = SEARCH_MODE_ALL;
-            else {
+            bool deep;
+            if (!searchMode(list.at(0), mode, deep)) {
                 std::cout << line << std::endl << "skipped, invalid search mode" << std::endl << std::endl;
                 continue;
             }
@@ -178,9 +192,16 @@ int main(int argc, char* argv[])
                 continue;
             }
 
+            if (deep && !deepTreeParsed) {
+                result = deepTree.init(inputArg, true);
+                if (result)
+                    return failToParse(result, inputArg);
+                deepTreeParsed = true;
+            }
+
             // Go find the supplied pattern
             UString found;
-            result = w.find(mode, count, list.at(2), found, sections);
+            result = (deep ? deepTree : w).find(mode, count, list.at(2), found, sections);
             if (result) {
                 std::cout
                     << line

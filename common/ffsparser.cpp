@@ -51,10 +51,7 @@
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
 #include "generated/insyde_fdm.h"
-
-#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
 #include "generated/dell_dvar.h"
-#endif
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
@@ -71,6 +68,7 @@ FfsParser::FfsParser(TreeModel* treeModel)
       pspDirectoryDepth(0),
       unpackedBlocks(0),
       protectedRegionsBase(0),
+      nvramMeFitParsing(true),
       bruteForce(false),
       bruteForceFound(0),
       progressCallback(NULL),
@@ -2244,7 +2242,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 addPadding(model, headerSize + itemOffset, padding, index);
             }
         }
-#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
         else if (itemType == Types::DellDvarStore) {
             try {
                 UByteArray dvar = data.mid(itemOffset, itemSize);
@@ -2435,7 +2432,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             // The NVRAM parser adds the store, or padding and a message when it can't be parsed after all
             (void)nvramParser->parseNvramVolumeBody(index, 0, areaOffset + itemOffset, itemSize);
         }
-#endif
         else {
             return U_UNKNOWN_ITEM_TYPE;
         }
@@ -3904,8 +3900,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
-        else if (signature == DVAR_STORE_SIGNATURE) {
+        else if (nvramMeFitParsing && signature == DVAR_STORE_SIGNATURE) {
             DVAR_STORE_HEADER dvarHeader;
             if (!reader.read(offset, dvarHeader))
                 continue;
@@ -3921,9 +3916,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-        else if (signature == NVRAM_VSS_STORE_SIGNATURE
-                 || signature == NVRAM_APPLE_SVS_STORE_SIGNATURE
-                 || signature == NVRAM_APPLE_NSS_STORE_SIGNATURE) {
+        else if (nvramMeFitParsing
+                 && (signature == NVRAM_VSS_STORE_SIGNATURE
+                     || signature == NVRAM_APPLE_SVS_STORE_SIGNATURE
+                     || signature == NVRAM_APPLE_NSS_STORE_SIGNATURE)) {
             // Insyde images keep VSS stores outside NVRAM volumes too. A formatted store must hold its header and
             // a variable that starts right after it, as a signature alone also turns up in code and data
             VSS_VARIABLE_STORE_HEADER vssHeader;
@@ -3944,7 +3940,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-        else if (signature == INSYDE_FDC_STORE_SIGNATURE) {
+        else if (nvramMeFitParsing && signature == INSYDE_FDC_STORE_SIGNATURE) {
             // The store holds the header of the NVRAM volume its defaults belong to, and isn't that volume
             INSYDE_FDC_STORE_HEADER fdcHeader;
             if (!reader.read(offset, fdcHeader)
@@ -3960,7 +3956,8 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-        else if (signature == NVRAM_VSS2_AUTH_STORE_VALUE || signature == NVRAM_FDC_STORE_VALUE) {
+        else if (nvramMeFitParsing
+                 && (signature == NVRAM_VSS2_AUTH_STORE_VALUE || signature == NVRAM_FDC_STORE_VALUE)) {
             // Stores with default settings lie outside NVRAM volumes, often several behind each other
             VSS2_VARIABLE_STORE_HEADER storeHeader;
             UINT16 startId = 0;
@@ -3981,7 +3978,6 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-#endif
 
         // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort. Its
         // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else
@@ -4725,6 +4721,8 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
         if (bruteForce)
             bruteForceImageBodies.push_back(index);
         if (parseSections(model->body(index), index, true) != U_SUCCESS) {
+            if (!nvramMeFitParsing)
+                return U_SUCCESS;
             // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
             // NVAR stores and ACPI tables into raw files without a section around them
             if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
@@ -6138,6 +6136,8 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
     if (bruteForce)
         bruteForceImageBodies.push_back(index);
+    if (!nvramMeFitParsing)
+        return U_SUCCESS;
     if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
         // Rename parent file
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with NVAR store"));

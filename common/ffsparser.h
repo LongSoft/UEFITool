@@ -178,6 +178,10 @@ public:
     void setBruteForce(const bool enabled) { bruteForce = enabled; }
     bool getBruteForce() const { return bruteForce; }
 
+    // Without the NVRAM, ME and FIT parsers, their data stays whole, and so do raw files and raw sections.
+    // UEFIFind turns them off unless a search is deep, as most look for a file, not for a part of it
+    void setNvramMeFitParsing(const bool enabled) { nvramMeFitParsing = enabled; }
+
     // The items the brute-force search found, in the order it found them. Items inside a find are not listed
     // apart, as they open from it
     std::vector<UModelIndex> getBruteForceFinds() const { return bruteForceFinds; }
@@ -263,6 +267,8 @@ private:
     UModelIndex dxeCore;
     // The ranges the second pass marked items in, so items the brute-force search finds get the same marking
     std::vector<PROTECTED_RANGE> markedProtectedRanges;
+
+    bool nvramMeFitParsing;
 
     // Brute-force mode, and the search state parse() resets
     bool bruteForce;
@@ -682,17 +688,9 @@ private:
                           const UString text, const UString info, const UINT32 hdrSize, const UINT32 bodySize,
                           const UINT32 tailSize, const UModelIndex & parent, UModelIndex & index);
 
-#ifdef U_ENABLE_FIT_PARSING_SUPPORT
-    friend class FitParser; // Make FFS parsing routines accessible to FitParser
-#endif
-
-#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
+    friend class FitParser;   // Make FFS parsing routines accessible to FitParser
     friend class NvramParser; // Make FFS parsing routines accessible to NvramParser
-#endif
-
-#ifdef U_ENABLE_ME_PARSING_SUPPORT
-    friend class MeParser; // Make FFS parsing routines accessible to MeParser
-#endif
+    friend class MeParser;    // Make FFS parsing routines accessible to MeParser
 };
 
 #endif // FFSPARSER_H
