@@ -59,9 +59,15 @@ HEADERS += uefitool.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/controllers/controller_firmware.h \
  ../common/formats/controllers/cypress_firmware.h \
+ ../common/formats/controllers/ene_firmware.h \
  ../common/formats/controllers/infineon_firmware.h \
+ ../common/formats/controllers/ite_firmware.h \
+ ../common/formats/controllers/microchip_firmware.h \
  ../common/formats/controllers/microchip_manifest.h \
+ ../common/formats/controllers/nuvoton_firmware.h \
  ../common/formats/controllers/parade_firmware.h \
+ ../common/formats/controllers/smsc_firmware.h \
+ ../common/formats/controllers/smsc_keyboard_firmware.h \
  ../common/formats/controllers/ti_firmware.h \
  ../common/formats/dell/dell_hash_table.h \
  ../common/formats/dell/dell_record_table.h \
@@ -187,9 +193,15 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/controllers/controller_firmware.cpp \
  ../common/formats/controllers/cypress_firmware.cpp \
+ ../common/formats/controllers/ene_firmware.cpp \
  ../common/formats/controllers/infineon_firmware.cpp \
+ ../common/formats/controllers/ite_firmware.cpp \
+ ../common/formats/controllers/microchip_firmware.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
+ ../common/formats/controllers/nuvoton_firmware.cpp \
  ../common/formats/controllers/parade_firmware.cpp \
+ ../common/formats/controllers/smsc_firmware.cpp \
+ ../common/formats/controllers/smsc_keyboard_firmware.cpp \
  ../common/formats/controllers/ti_firmware.cpp \
  ../common/formats/dell/dell_hash_table.cpp \
  ../common/formats/dell/dell_record_table.cpp \

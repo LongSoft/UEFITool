@@ -157,9 +157,15 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/asus/asus_backup_store_tests.cpp
                ${COMMON}/formats/controllers/controller_firmware_tests.cpp
                ${COMMON}/formats/controllers/cypress_firmware_tests.cpp
+               ${COMMON}/formats/controllers/ene_firmware_tests.cpp
                ${COMMON}/formats/controllers/infineon_firmware_tests.cpp
+               ${COMMON}/formats/controllers/ite_firmware_tests.cpp
+               ${COMMON}/formats/controllers/microchip_firmware_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
+               ${COMMON}/formats/controllers/nuvoton_firmware_tests.cpp
                ${COMMON}/formats/controllers/parade_firmware_tests.cpp
+               ${COMMON}/formats/controllers/smsc_firmware_tests.cpp
+               ${COMMON}/formats/controllers/smsc_keyboard_firmware_tests.cpp
                ${COMMON}/formats/controllers/ti_firmware_tests.cpp
                ${COMMON}/formats/dell/dell_hash_table_tests.cpp
                ${COMMON}/formats/dell/dell_record_table_tests.cpp

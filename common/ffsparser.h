@@ -157,7 +157,6 @@ private:
     NvramParser* nvramParser;
     MeParser* meParser;
 
-    std::vector<UModelIndex> signedEneControllers;
     // IBB hashes the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
     std::vector<PROTECTED_RANGE> ibbHashes;
 
@@ -302,7 +301,6 @@ private:
     USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
                                    const UModelIndex & parent);
-    void checkEneSignatures();
     void parseHpControllerPart(const UByteArray & data, const UModelIndex & part);
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
@@ -315,7 +313,7 @@ private:
     // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
     // the size it finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a
     // broken option ROM, picture or HP table covers, so they don't read it again
-    USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item);
+    USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item) override;
     UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
                        const UINT8 revision);
     UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);

@@ -18,9 +18,15 @@
 #include "ami/ami_rom_layout.h"
 #include "asus/asus_backup_store.h"
 #include "controllers/cypress_firmware.h"
+#include "controllers/ene_firmware.h"
 #include "controllers/infineon_firmware.h"
+#include "controllers/ite_firmware.h"
+#include "controllers/microchip_firmware.h"
 #include "controllers/microchip_manifest.h"
+#include "controllers/nuvoton_firmware.h"
 #include "controllers/parade_firmware.h"
+#include "controllers/smsc_firmware.h"
+#include "controllers/smsc_keyboard_firmware.h"
 #include "controllers/ti_firmware.h"
 #include "dell/dell_hash_table.h"
 #include "dell/dell_record_table.h"
@@ -149,6 +155,26 @@ static const RawAreaFormat formatTable[] = {
       tiConfigurationSize, parseTiConfiguration },
     { PARADE_TEXT_SIGNATURE, WHOLE_VALUE, PARADE_TEXT_OFFSET, Types::ControllerFirmware, 0,
       paradeFirmwareSize, parseParadeFirmware },
+    { SMSC_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      smscFirmwareSize, parseSmscFirmware },
+    { SMSC_KEYBOARD_LOADER, WHOLE_VALUE, SMSC_KEYBOARD_CODE_OFFSET, Types::ControllerFirmware, 0,
+      smscKeyboardFirmwareSize, parseSmscKeyboardFirmware },
+    { SMSC_KEYBOARD_LOADER2, WHOLE_VALUE, SMSC_KEYBOARD_CODE_OFFSET, Types::ControllerFirmware, 0,
+      smscKeyboardFirmwareSize, parseSmscKeyboardFirmware },
+    { SMSC_KEYBOARD_MAIN, WHOLE_VALUE, SMSC_KEYBOARD_CODE_OFFSET, Types::ControllerFirmware, 0,
+      smscKeyboardFirmwareSize, parseSmscKeyboardFirmware },
+    { SMSC_KEYBOARD_SAMSUNG, WHOLE_VALUE, SMSC_KEYBOARD_CODE_OFFSET, Types::ControllerFirmware, 0,
+      smscKeyboardFirmwareSize, parseSmscKeyboardFirmware },
+    { MICROCHIP_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      microchipFirmwareSize, parseMicrochipFirmware },
+    { ITE_MARKER_SIGNATURE, WHOLE_VALUE, ITE_MARKER_OFFSET, Types::ControllerFirmware, 0,
+      iteFirmwareSize, parseIteFirmware },
+    { ITE_MARKER_SIGNATURE, WHOLE_VALUE, ITE_MARKER_OFFSET2, Types::ControllerFirmware, 0,
+      iteFirmwareSize, parseIteFirmware },
+    { ENE_HEADER_SIGNATURE, WHOLE_VALUE, ENE_HEADER_OFFSET, Types::ControllerFirmware, 0,
+      eneFirmwareSize, parseEneFirmware },
+    { NUVOTON_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
+      nuvotonFirmwareSize, parseNuvotonFirmware },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));

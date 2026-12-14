@@ -102,6 +102,7 @@ enum {
     IntelFspManifests,
     ControllerManifests,
     ControllerFirmware, // Where Intel PFR looks for the hash of its root key
+    SignedEneFirmware,
 };
 }
 
@@ -109,6 +110,9 @@ enum {
 #define MAX_VERIFIED_ITEMS     16 // Of a list whose items take long to verify, for the same reason
 #define MAX_CONTROLLER_PUBLIC_KEYS 16 // Real images hold one or two
 #define MAX_HASHED_IMAGE_SIZES 16 // How often the size of the image is hashed or searched at most
+
+struct RawAreaSearch;
+struct RawAreaItem;
 
 struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
@@ -139,6 +143,8 @@ struct ParserContext : public MessageSource {
     // Parses the body of an item, or a part of it, as data of any format
     virtual USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                                  const UINT32 areaSize = UINT32_MAX) = 0;
+    // Finds the next item of any format from an offset on, for data that end where something else starts
+    virtual USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item) = 0;
     // Adds and parses a file that isn't in a volume
     virtual USTATUS parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent) = 0;
     // Parses the body of a file that is in the tree already

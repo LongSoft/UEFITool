@@ -148,6 +148,11 @@ UString hexBytes(const std::string & bytes, const bool lines, const size_t lengt
     return result;
 }
 
+UINT32 littleEndian24(const UINT8* bytes)
+{
+    return (UINT32)bytes[2] << 16 | (UINT32)bytes[1] << 8 | bytes[0];
+}
+
 UINT32 bigEndian32(const UINT8* bytes)
 {
     UINT32 value = 0;

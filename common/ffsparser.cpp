@@ -27,6 +27,7 @@
 #include "gbe.h"
 #include "acpi.h"
 #include "controllerfirmware.h"
+#include "formats/controllers/ene_firmware.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/ami/ami_hash_file.h"
@@ -158,7 +159,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     // Reset global parser state
     reset(buffer);
-    signedEneControllers.clear();
     ibbHashes.clear();
     bruteForceFound = 0;
     bruteForceFinds.clear();
@@ -216,7 +216,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         }
     }
 
-    checkEneSignatures();
+    verifyEneFirmware(*this);
 
     addDeferredReferences();
 
@@ -3326,27 +3326,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
         }
         else if (isControllerFirmwareValue(signature)
                  && findControllerFirmware(data, start, offset, signature, firmware)) {
-            // Firmware that doesn't state its size ends at the next item. That can be more of such firmware, of
-            // which only the place counts, so this goes no deeper
-            if (firmware.size == 0) {
-                UINT32 end = dataSize;
-                UINT32 searchOffset = offset + CONTROLLER_FIRMWARE_MIN_SIZE;
-                RawAreaSearch placeSearch(search.context, data, search.index);
-                placeSearch.placeOnly = true;
-                for (UINT32 i = 0; !search.placeOnly && i <= CONTROLLER_FIRMWARE_MAX_INNER_BLOCKS; i++) {
-                    end = dataSize;
-                    RawAreaItem next;
-                    if (findNextRawAreaItem(placeSearch, searchOffset, next) != U_SUCCESS)
-                        break;
-                    end = next.offset;
-                    if (next.type != Types::ControllerFirmware
-                        || (next.offset - firmware.offset) % CONTROLLER_FIRMWARE_ALIGNMENT == 0)
-                        break;
-                    searchOffset = next.offset + next.size;
-                }
-                firmware.size = controllerFirmwareOpenSize(data, firmware.offset, end);
-            }
-
             item.type = Types::ControllerFirmware;
             item.size = firmware.size;
             item.alternativeSize = firmware.size;

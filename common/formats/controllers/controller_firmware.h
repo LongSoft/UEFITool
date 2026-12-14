@@ -71,6 +71,9 @@ int findText(const UByteArray & data, const char* text, const int from = 0);
 // if it is too short to tell anything
 UString printableText(const UByteArray & data, const UINT32 offset, const UINT32 maxSize);
 
+// Whether the data is blank, all FFh or all 00h
+bool isBlankData(const UByteArray & data);
+
 // What the texts in the code tell about the firmware, as no field does
 struct ControllerKind {
     ControllerKind() : superIo(false), embeddedController(false) { }

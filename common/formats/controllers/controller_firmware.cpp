@@ -87,6 +87,11 @@ UString printableText(const UByteArray & data, const UINT32 offset, const UINT32
     return UString(text.c_str());
 }
 
+bool isBlankData(const UByteArray & data)
+{
+    return isUniformByte(data, ERASED_BYTE) || isUniformByte(data, 0);
+}
+
 // A Super I/O prints its version like this. A few embedded controllers do too, but only they handle batteries
 ControllerKind controllerKind(const UByteArray & code)
 {

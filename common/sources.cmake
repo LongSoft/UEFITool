@@ -33,10 +33,16 @@ SET(COMMON_SOURCES
  formats/asus/asus_backup_store.cpp
  formats/controllers/controller_firmware.cpp
  formats/controllers/cypress_firmware.cpp
+ formats/controllers/ene_firmware.cpp
  formats/controllers/infineon_firmware.cpp
+ formats/controllers/ite_firmware.cpp
+ formats/controllers/microchip_firmware.cpp
  formats/controllers/microchip_manifest.cpp
  formats/formats.cpp
+ formats/controllers/nuvoton_firmware.cpp
  formats/controllers/parade_firmware.cpp
+ formats/controllers/smsc_firmware.cpp
+ formats/controllers/smsc_keyboard_firmware.cpp
  formats/controllers/ti_firmware.cpp
  formats/dell/dell_hash_table.cpp
  formats/dell/dell_record_table.cpp

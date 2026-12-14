@@ -638,6 +638,17 @@ UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std:
     return firstItem(model, Types::ControllerFirmware);
 }
 
+std::string sha2(const std::string & data, const bool large)
+{
+    UINT8 hash[SHA384_HASH_SIZE] = { 0 };
+    if (large)
+        sha384(data.data(), (unsigned long)data.size(), hash);
+    else
+        sha256(data.data(), (unsigned long)data.size(), hash);
+    const size_t size = large ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
+    return std::string(reinterpret_cast<const char*>(hash), size);
+}
+
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)
 {
     int count = index.isValid() && model.type(index) == type ? 1 : 0;

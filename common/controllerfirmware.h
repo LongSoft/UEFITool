@@ -77,133 +77,6 @@ typedef struct HP_CONTROLLER_PART_HEADER_ {
     UINT32 Size;
 } HP_CONTROLLER_PART_HEADER;
 
-// SMSC controller firmware starts with the name stored backwards, "CSMS". The payload length counts blocks of 64
-// bytes, and a signature made with the key of the header follows the payload
-#define SMSC_CONTROLLER_SIGNATURE          0x534D5343UL // "SMSC", stored as "CSMS"
-#define SMSC_CONTROLLER_PAYLOAD_BLOCK_SIZE 64
-#define SMSC_CONTROLLER_KEY_SIZE           0x100
-
-typedef struct SMSC_CONTROLLER_HEADER_ {
-    UINT32 Signature;
-    UINT8 Version;
-    UINT8 Flags[3];
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT16 PayloadBlocks;
-    UINT16 Unknown;
-    UINT32 PayloadOffset;
-    UINT32 Unknown2[2];
-    UINT32 Exponent;
-    UINT32 Unknown3[3];
-    UINT8 Modulus[SMSC_CONTROLLER_KEY_SIZE];
-    UINT32 Unknown4[4];
-    UINT8 HeaderSignature[SMSC_CONTROLLER_KEY_SIZE];
-} SMSC_CONTROLLER_HEADER;
-
-// SMSC keyboard controller firmware of older laptops has only the size and the byte sum of its code in front of
-// it, so it is found by the start of the code. HP's has a loader and the main firmware, each with a size and a
-// sum. Samsung's has them for its start code alone, and takes 64 KB
-#define SMSC_KEYBOARD_CODE_OFFSET 4
-#define SMSC_KEYBOARD_LOADER      0x0010FF02UL
-#define SMSC_KEYBOARD_LOADER2     0x7F0C0012UL
-#define SMSC_KEYBOARD_MAIN        0x025E0002UL
-#define SMSC_KEYBOARD_SAMSUNG     0x126F8175UL
-
-#define SMSC_KEYBOARD_LOADER_SIZE          0x7FC
-#define SMSC_KEYBOARD_LOADER2_SIZE         0x73
-#define SMSC_KEYBOARD_MAIN_MIN_SIZE        0xF000
-#define SMSC_KEYBOARD_MAIN_VECTORS         5 // Of 8 bytes, from the fourth byte of the code on
-#define SMSC_KEYBOARD_SAMSUNG_SIZE         0x10000
-#define SMSC_KEYBOARD_SAMSUNG_MAX_CODESIZE 0x800
-
-typedef struct SMSC_KEYBOARD_HEADER_ {
-    UINT16 CodeSize;
-    UINT16 CodeChecksum;
-    UINT8 Code[SMSC_KEYBOARD_MAIN_VECTORS * 8 + 3]; // Its start
-} SMSC_KEYBOARD_HEADER;
-
-// Microchip bought SMSC, and its firmware starts with the same fields. What follows them and the code depends on
-// the version and the place of the code: a checksum, or hashes of the header and the code, some with ECDSA
-// signatures. The hash of encrypted code also covers a public key behind it
-#define MICROCHIP_CONTROLLER_SIGNATURE 0x4D434850UL // PHCM
-#define MICROCHIP_FLAG_ENCRYPTED       0x80         // In the second byte of the flags
-#define MICROCHIP_FLAG_UNKNOWN_HASHES  0x40
-
-typedef struct MICROCHIP_CONTROLLER_HEADER_ {
-    UINT32 Signature;
-    UINT8 Version;
-    UINT8 Flags[3];
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT16 CodeBlocks; // Of 64 bytes, or of 128 from version 2 on
-    UINT16 Unknown;
-    UINT32 CodeOffset;
-} MICROCHIP_CONTROLLER_HEADER;
-
-// ITE controller firmware has a marker behind the reset vector of its 8051 code, or behind the jump table of newer
-// firmware. Most of it has its name there too
-#define ITE_MARKER_SIGNATURE       0xA5A5A5A5UL
-#define ITE_MARKER_OFFSET          0x40
-#define ITE_MARKER_OFFSET2         0x80 // Behind the jump table
-#define ITE_NAME_SIZE              32
-#define ITE_JUMP_TABLE_ENTRY_START 0x48 // The first byte of every entry
-#define ITE_JUMP_TABLE_MIN_ENTRIES 8
-
-typedef struct ITE_MARKER_ {
-    UINT32 Signature;
-    UINT16 Signature2; // Two more of the same bytes
-    UINT16 Unknown;
-    UINT16 Signature3; // 1285h or 3087h
-    UINT16 Unknown2;
-    UINT8 Signature4; // AAh
-    UINT8 Unknown3;
-    UINT16 Signature5; // 5555h
-} ITE_MARKER;
-
-// The header of newer firmware behind the name. With a code offset of 0 a signature follows the code of this
-// firmware. The header of a loader has the offset of the code it loads instead, which is where the loader ends
-#define ITE_CODE_HEADER_SIGNATURE 0x5AA5C33CUL
-#define ITE_CODE_HEADER_OFFSET    (sizeof(ITE_MARKER) + ITE_NAME_SIZE) // From the start of the marker
-
-typedef struct ITE_CODE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Type; // 2 for an RSA-4096 signature, otherwise it is an RSA-2048 one
-    UINT32 CodeOffset;
-    UINT32 CodeSize;
-    UINT32 SignatureSize; // The offset of the signature in the header of a loader
-} ITE_CODE_HEADER;
-
-// Older firmware doesn't state its size. The controller maps its code in banks of this size
-#define ITE_BANK_SIZE 0x8000
-
-// ENE controller firmware is 8051 code too, with a header at a fixed place in its boot code. The firmware of one
-// controller has its name at the start instead of the chip family in the header
-#define ENE_HEADER_SIGNATURE 0x0000FFFFUL
-#define ENE_HEADER_OFFSET    0xF80
-#define ENE_HARU_NAME        "ENE Haru"
-
-typedef struct ENE_HARU_HEADER_ {
-    UINT8 Code[4];
-    UINT8 Date[4]; // BCD, the year in the first two bytes
-    char Name[8];
-} ENE_HARU_HEADER;
-
-typedef struct ENE_HEADER_ {
-    UINT32 Signature;
-    UINT8 Version; // BCD
-    UINT8 Date[4]; // BCD, the year in the first two bytes
-    char ChipFamily[4];
-} ENE_HEADER;
-
-#define ENE_SIZE       0x20000
-#define ENE_SIZE_LARGE 0x28000 // Of every family but 905x
-
-// MSI signs the firmware of the larger size, and keeps the key in a file of the image
-#define MSI_ENE_SIGNED_SIZE      0x27C00
-#define MSI_ENE_SIGNATURE_OFFSET 0x27F00
-#define MSI_ENE_SIGNATURE_SIZE   0x100
-#define MSI_ENE_KEY_OFFSET       0x74 // From the start of the file
-
 // Keyboard controller firmware, most of it made by Insyde. The second ID comes with any value in its top byte
 #define KEYBOARD_CONTROLLER_SIGNATURE  0x00001678UL
 #define KEYBOARD_CONTROLLER_SIGNATURE2 0x00008761UL
@@ -284,56 +157,6 @@ typedef struct AMD_PROMONTORY_HEADER_ {
     char Chip[5]; // "3306B_FW"
     char ChipSuffix[3];
 } AMD_PROMONTORY_HEADER;
-
-// Nuvoton's controllers load their firmware by this header. The checksums are optional, and the first one is
-// needed to tell the first type apart
-#define NUVOTON_SIGNATURE      0x2A3B4D5EUL
-#define NUVOTON_TYPE_CHECKED   0xAB1E
-#define NUVOTON_TYPE_UNCHECKED 0x54E1
-#define NUVOTON_MIN_CODE_SIZE  0x1000
-
-typedef struct NUVOTON_HEADER_ {
-    UINT32 Signature;
-    UINT16 Type;
-    UINT8 SpiClock;
-    UINT8 ReadMode;
-    UINT8 UseChecksums;
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT32 CheckedStart; // The first and the last byte the checksum covers, from the end of the header on
-    UINT32 CheckedEnd;
-    UINT32 CodeSize;
-    UINT8 Reserved[0x1B];
-    UINT32 HeaderChecksum; // Covers the header up to here
-    UINT32 CodeChecksum;
-} NUVOTON_HEADER;
-
-// Newer controllers have a header with another layout, of one of two sizes. What follows these fields isn't known
-#define NUVOTON_VERSION_SMALL     0xB09
-#define NUVOTON_HEADER_SIZE_SMALL 0xC0
-#define NUVOTON_VERSION_LARGE     0xB0C
-#define NUVOTON_HEADER_SIZE_LARGE 0x120
-
-typedef struct NUVOTON_HEADER2_ {
-    UINT32 Signature;
-    UINT32 Version;
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT32 CodeSize;
-} NUVOTON_HEADER2;
-
-// Controller firmware made with ChromeOS's sources has its version at this place of the code
-#define CHROME_EC_VERSION_OFFSET     0x140
-#define CHROME_EC_VERSION_SIGNATURE  0xCE778899UL
-#define CHROME_EC_VERSION_SIGNATURE2 0xCEAABBDDUL
-
-typedef struct CHROME_EC_VERSION_ {
-    UINT32 Signature;
-    char Version[32];
-    UINT32 Size;
-    UINT32 Unknown;
-    UINT32 Signature2;
-} CHROME_EC_VERSION;
 
 // The parts of the firmware of ASUS's controllers. Each has the same header, but another check behind its data
 #define ASUS_CONTROLLER_SIGNED       0x524C544BUL // KTLR
@@ -418,15 +241,6 @@ typedef struct HUAWEI_FIRMWARE_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// An item in the body of controller firmware
-struct CONTROLLER_FIRMWARE_PART {
-    UINT32 offset;
-    UINT32 size;
-    UString name;
-    UString text;
-    UString info;
-};
-
 // What an item of controller firmware shows besides its bytes
 struct CONTROLLER_FIRMWARE_INFO {
     UINT8 subtype = 0;
@@ -438,20 +252,10 @@ struct CONTROLLER_FIRMWARE_INFO {
     UINT32 headerSize = 0;
     UINT32 tailSize = 0;
     std::string publicKey;                       // An RSA key that other checks may need
-    bool checkedLater = false;                   // The key stands elsewhere in the image, which isn't parsed yet
     std::vector<MessageText> errors;             // Messages for the item, behind its name
-    std::vector<CONTROLLER_FIRMWARE_PART> parts; // In the order of their offsets, with paddings added between them
 };
 
-// Firmware without a stated size is searched for the next item from here on, as its start can look like another
-#define CONTROLLER_FIRMWARE_MIN_SIZE 0x100
-
-// Firmware of other chips can be compiled into the code of firmware that doesn't state its size. Only what starts
-// at a multiple of this size, from the start of the first one, stands behind it
-#define CONTROLLER_FIRMWARE_ALIGNMENT        0x1000
-#define CONTROLLER_FIRMWARE_MAX_INNER_BLOCKS 16
-
-// Where controller firmware was found, with a size of 0 for firmware that doesn't state it
+// Where controller firmware was found
 struct CONTROLLER_FIRMWARE_PLACE {
     UINT32 offset;
     UINT32 size;
@@ -464,20 +268,11 @@ inline bool isControllerFirmwareValue(const UINT32 value)
     switch (value) {
         case HP_CONTROLLER_SIGNATURE:
         case HP_CONTROLLER_PARTS_SIGNATURE:
-        case SMSC_CONTROLLER_SIGNATURE:
-        case SMSC_KEYBOARD_LOADER:
-        case SMSC_KEYBOARD_LOADER2:
-        case SMSC_KEYBOARD_MAIN:
-        case SMSC_KEYBOARD_SAMSUNG:
-        case MICROCHIP_CONTROLLER_SIGNATURE:
-        case ITE_MARKER_SIGNATURE:
-        case ENE_HEADER_SIGNATURE:
         case KEYBOARD_CONTROLLER_SIGNATURE:
         case INSYDE_KEYBOARD_SIGNATURE:
         case AMD_IMC_SIGNATURE:
         case AMD_XHCI_SIGNATURE:
         case AMD_PROMONTORY_SIGNATURE:
-        case NUVOTON_SIGNATURE:
         case ASUS_CONTROLLER_SIGNED:
         case ASUS_CONTROLLER_CHECKSUM:
         case ASUS_CONTROLLER_HASHED:
@@ -491,8 +286,5 @@ inline bool isControllerFirmwareValue(const UINT32 value)
 // the search
 bool findControllerFirmware(const UByteArray & data, const UINT32 searchStart, const UINT32 offset,
                             const UINT32 value, CONTROLLER_FIRMWARE_PLACE & place);
-
-// The size of firmware that doesn't state it, up to the first blank bank or the given end
-UINT32 controllerFirmwareOpenSize(const UByteArray & data, const UINT32 offset, const UINT32 end);
 
 #endif // CONTROLLERFIRMWARE_H
