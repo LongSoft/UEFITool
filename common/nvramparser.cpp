@@ -1471,12 +1471,15 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     EVSA_DATA_ENTRY dataHeader;
                     if (!ByteReader(header).read(0, dataHeader))
                         continue;
+                    // The maps take references, and fields of a packed structure can lie at odd addresses
+                    const UINT16 guidId = dataHeader.GuidId;
+                    const UINT16 nameId = dataHeader.VarId;
                     UString guid;
-                    if (guidMap.count(dataHeader.GuidId))
-                        guid = guidToUString(guidMap[dataHeader.GuidId], false);
+                    if (guidMap.count(guidId))
+                        guid = guidToUString(guidMap[guidId], false);
                     UString name;
-                    if (nameMap.count(dataHeader.VarId))
-                        name = nameMap[dataHeader.VarId];
+                    if (nameMap.count(nameId))
+                        name = nameMap[nameId];
 
                     // Check for variable validity
                     if (guid.isEmpty() && name.isEmpty()) { // Both name and guid aren't found

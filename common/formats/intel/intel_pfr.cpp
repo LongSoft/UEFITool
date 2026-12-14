@@ -666,7 +666,9 @@ static PfrFlashStart findPfrFlashStart(const TreeModel* model, const std::vector
             PFR_VOLUME_ADDRESS place;
             if (!ByteReader(definition).read(0, place) || place.Type != PFR_DEFINITION_VOLUME_ADDRESS)
                 continue;
-            const auto found = volumeManifests.equal_range(place.VolumeType);
+            // The map takes a reference, and the field of a packed structure can lie at an odd address
+            const UINT16 volumeType = place.VolumeType;
+            const auto found = volumeManifests.equal_range(volumeType);
             for (auto manifest = found.first; manifest != found.second; ++manifest) {
                 const INT64 offset = (INT64)manifest->second - (INT64)place.Address;
                 if (start.known && offset != start.offset)
