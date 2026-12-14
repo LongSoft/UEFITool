@@ -148,17 +148,24 @@ static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UIN
     return ranges;
 }
 
-// A FIT entry can point at the area a manifest would take while the image holds none there, only FFh or 00h. Other
-// data can follow an area shorter than 1000h bytes. No more than that and no byte past the item's end is read, so
-// that many entries pointing at one large area cost little
-static bool emptyManifestArea(const UByteArray & item, const UINT32 offset, const UINT32 entrySize,
-                              UINT32 & emptyByte)
+// A FIT entry can point at the area a manifest or an ACM would take while the image holds none there, only FFh or
+// 00h, and then this says so. Other data can follow an area shorter than 1000h bytes. No more than that and no
+// byte past the item's end is read, so that many entries pointing at one large area cost little
+bool FitParser::isEmptyFitArea(const char* function, const char* kind, const UByteArray & item,
+                               const UINT32 localOffset, const UINT32 entrySize, const UModelIndex & parent,
+                               UString & info)
 {
-    if (offset >= (UINT32)item.size())
+    if (localOffset >= (UINT32)item.size())
         return false;
     const UINT32 size = (entrySize > 0 && entrySize < 0x1000) ? entrySize : 0x1000;
-    emptyByte = uniformByte(item.mid(offset, size));
-    return emptyByte == 0xFF || emptyByte == 0x00;
+    const UINT32 emptyByte = uniformByte(item.mid(localOffset, size));
+    if (emptyByte != 0xFF && emptyByte != 0x00)
+        return false;
+    info = usprintf("LocalOffset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
+    msg(usprintf("%s: %s area at base %Xh is empty (%02Xh)", function, kind, model->base(parent) + localOffset,
+                 emptyByte),
+        parent);
+    return true;
 }
 
 // The bytes from an item's start to the end of the closest ancestor that holds size bytes at offset in the item.
@@ -600,7 +607,8 @@ USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, co
     if (!reader.read(localOffset, header)
         || header.TotalSize < sizeof(header)
         || !reader.fits(localOffset, header.TotalSize)) {
-        msg(usprintf("%s: Platform Boot Policy doesn't fit in its item", __FUNCTION__), parent);
+        if (!isEmptyFitArea(__FUNCTION__, "Platform Boot Policy", policy, localOffset, 0, parent, info))
+            msg(usprintf("%s: Platform Boot Policy doesn't fit in its item", __FUNCTION__), parent);
         return U_INVALID_PARAMETER;
     }
 
@@ -983,7 +991,8 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         return U_SUCCESS;
     }
     catch (...) {
-        msg(usprintf("%s: unable to parse ACM", __FUNCTION__), parent);
+        if (!isEmptyFitArea(__FUNCTION__, "ACM", acm, localOffset, realSize, parent, info))
+            msg(usprintf("%s: unable to parse ACM", __FUNCTION__), parent);
         return U_INVALID_ACM;
     }
 }
@@ -1289,16 +1298,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         return U_SUCCESS;
     }
     catch (...) {
-        UINT32 emptyByte = 0;
-        if (emptyManifestArea(keyManifest, localOffset, realSize, emptyByte)) {
-            info = usprintf("LocalOffset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
-            msg(usprintf("%s: Key Manifest area at base %Xh is empty (%02Xh)", __FUNCTION__,
-                         model->base(parent) + localOffset, emptyByte),
-                parent);
-        }
-        else {
+        if (!isEmptyFitArea(__FUNCTION__, "Key Manifest", keyManifest, localOffset, realSize, parent, info))
             msg(usprintf("%s: unable to parse Key Manifest", __FUNCTION__), parent);
-        }
         return U_INVALID_BOOT_GUARD_KEY_MANIFEST;
     }
 }
@@ -1999,16 +2000,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         return U_SUCCESS;
     }
     catch (...) {
-        UINT32 emptyByte = 0;
-        if (emptyManifestArea(bootPolicy, localOffset, realSize, emptyByte)) {
-            info = usprintf("LocalOffset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
-            msg(usprintf("%s: Boot Policy area at base %Xh is empty (%02Xh)", __FUNCTION__,
-                         model->base(parent) + localOffset, emptyByte),
-                parent);
-        }
-        else {
+        if (!isEmptyFitArea(__FUNCTION__, "Boot Policy", bootPolicy, localOffset, realSize, parent, info))
             msg(usprintf("%s: unable to parse Boot Policy", __FUNCTION__), parent);
-        }
         return U_INVALID_BOOT_GUARD_BOOT_POLICY;
     }
 }

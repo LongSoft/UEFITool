@@ -1216,6 +1216,40 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
     CHECK_FALSE(hasMessage(otherParser, "is empty"));
 }
 
+TEST_CASE("An ACM or Platform Boot Policy entry of a FIT pointing at an empty area says so too")
+{
+    const std::vector<size_t> listed(1, 0);
+    const struct {
+        UINT8 type;
+        char byte;
+        const char* empty;
+        const char* unparsed;
+    } cases[] = {
+        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, '\xFF', "ACM area at base 88h is empty (FFh)", "unable to parse ACM" },
+        { INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY, '\xFF', "Platform Boot Policy area at base 88h is empty (FFh)",
+          "Platform Boot Policy doesn't fit in its item" },
+        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, '\x00', "ACM area at base 88h is empty (00h)", "unable to parse ACM" },
+        { INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY, '\x00', "Platform Boot Policy area at base 88h is empty (00h)",
+          "Platform Boot Policy doesn't fit in its item" },
+        { INTEL_FIT_TYPE_STARTUP_AC_MODULE, 'z', NULL, "unable to parse ACM" },
+        { INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY, 'z', NULL, "Platform Boot Policy doesn't fit in its item" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(bootPolicyImage(std::vector<std::string>(1, std::string(0x300, cases[i].byte)),
+                                             listed, cases[i].type))
+                == U_SUCCESS);
+        CHECK(hasMessage(parser, cases[i].unparsed) == (cases[i].empty == NULL));
+        if (cases[i].empty != NULL)
+            CHECK(hasMessage(parser, cases[i].empty));
+        const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+        REQUIRE(table.size() == 2);
+        CHECK((str(table[1].first[5]).find("LocalOffset: 00000018h, empty (") == 0) == (cases[i].empty != NULL));
+    }
+}
+
 TEST_CASE("The area of a FIT entry shorter than 1000h bytes is empty whatever follows it")
 {
     const std::vector<size_t> listed(1, 0);

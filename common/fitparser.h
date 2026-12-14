@@ -93,6 +93,8 @@ private:
     void findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset);
     USTATUS parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset,
                                    const UModelIndex & parent, UString & info, UINT32 & realSize);
+    bool isEmptyFitArea(const char* function, const char* kind, const UByteArray & item, const UINT32 localOffset,
+                        const UINT32 entrySize, const UModelIndex & parent, UString & info);
     USTATUS parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent,
                              UString & info, UINT32 & realSize);
     USTATUS parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
