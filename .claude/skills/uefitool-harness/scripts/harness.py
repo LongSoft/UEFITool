@@ -27,6 +27,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   itemdiff WORKDIR [--show N] [--against B]   compare the old and new trees of a work dir's changed images
                                            by item (kind, name, base, offset, size) instead of by path, so
                                            items an insertion renumbers don't count as changed
+  review  FOLDER [--show N]                of the differences in a check's work dir or a folder of compare, only
+                                           the images where an item or message went away without a
+                                           counterpart, or a message or parse status is new
   record  --set SET --backends B,B [--from-work DIR | NAMES... | --all]   record baselines (changed and new
                                            images, or all of a new backend's)
   ctest   [--only plain,qt,san] [--full]   run the CTest suites, leaving out the corpus tests the last check
@@ -1015,6 +1018,21 @@ def cmd_kinds(a):
     print('%d lines added or removed, %d kinds, over %d images' % (sum(counts.values()), len(counts), len(names)))
     for (side, kind), count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:a.show]:
         print('%s %8d  %-70s e.g. %s' % (side, count, kind[:70], examples[(side, kind)]))
+
+
+def cmd_review(a):
+    """Names the images a change took something from, or gave a new message or parse status: what is left to read
+    of thousands of differences once everything that only moved or was added is out of the way"""
+    folder = os.path.join(a.folder, 'diffs')
+    folder = folder if os.path.isdir(folder) else a.folder
+    names = sorted(f[:-5] for f in os.listdir(folder) if f.endswith('.diff'))
+    found = [(n, snapread.unpaired(read_text(os.path.join(folder, n + '.diff')))) for n in names]
+    found = [(n, sides) for n, sides in found if any(sides)]
+    print('%d changed images, %d to look at' % (len(names), len(found)))
+    for name, sides in found:
+        for mark, counts in zip('-+', sides):
+            for key, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:a.show]:
+                print('%-50s %s %s%s' % (name[:50], mark, key[:120], ' x%d' % count if count > 1 else ''))
 
 
 def cmd_parents(a):
@@ -2112,6 +2130,7 @@ def main():
     s.add_argument('--section', help='list the snapshots whose other sections changed')
     s = sub.add_parser('kinds'); s.add_argument('workdir'); s.add_argument('--show', type=int, default=60)
     s.add_argument('--against', choices=sorted(BACKENDS))
+    s = sub.add_parser('review'); s.add_argument('folder'); s.add_argument('--show', type=int, default=6)
     s = sub.add_parser('parents'); s.add_argument('workdir')
     s.add_argument('type', nargs='?', metavar='TYPE_REGEX')
     s.add_argument('--offsets', action='store_true', help='count by the offset in the parent too')

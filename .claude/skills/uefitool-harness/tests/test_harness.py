@@ -153,6 +153,16 @@ class WorkDir(unittest.TestCase):
         self.assertRegex(out, r'\+ +1  info Destination')
         self.assertRegex(out, r'- +1  item File/DXE driver')
 
+    def test_review_names_what_has_no_counterpart(self):
+        out = run_quietly(harness.cmd_review, argparse.Namespace(folder=self.work, show=20))
+        self.assertIn('1 changed images, 1 to look at', out)
+        self.assertRegex(out, r'x +- parseVolumeBody: file skipped')
+        folder = tempfile.mkdtemp(dir=self.work)
+        with open(os.path.join(folder, 'moved.bin.diff'), 'w') as f:
+            f.write('-[0.1] Padding / Data | Padding\n+[0.2] Padding / Data | Padding\n')
+        out = run_quietly(harness.cmd_review, argparse.Namespace(folder=folder, show=20))
+        self.assertEqual(out, '1 changed images, 0 to look at\n')
+
     def test_parents_counts_new_items_by_their_parent(self):
         with open(os.path.join(self.work, 'new', 'x.snap'), 'w') as f:
             f.write(OLD.replace('## messages', '[0.0.2] File / Raw | 11111111-0000-0000-0000-000000000003\n'

@@ -220,5 +220,27 @@ class ItemDiff(unittest.TestCase):
         self.assertEqual([i['path'] for i in changed], ['0.0'])
 
 
+class Unpaired(unittest.TestCase):
+    """What went away without a counterpart, and which messages are new: the rest of a difference is only moved"""
+
+    def test_a_renumbered_item_has_a_counterpart(self):
+        diff = '--- old\n+++ new\n-[0.1] Padding / Data | Padding\n+[0.2] Padding / Data | Padding\n'
+        self.assertEqual(snapread.unpaired(diff), ({}, {}))
+
+    def test_an_item_that_went_away_is_named(self):
+        diff = ('-[0.1] File / Raw | GUID one\n-[0.2] File / Raw | GUID two\n+[0.1] File / Raw | GUID two\n'
+                '+[0.3] PCD database /  | PCD database\n')
+        self.assertEqual(snapread.unpaired(diff), ({'File / Raw | GUID one': 1}, {}))
+
+    def test_messages_pair_without_their_numbers(self):
+        diff = ('-[0] error VOL-003: Wrong checksum 12h\n+[0.1] error VOL-003: Wrong checksum 34h\n'
+                '+[-] warning FIT-001: No FIT at 100h\n-[0] info ADDR-001: Gone\n')
+        self.assertEqual(snapread.unpaired(diff),
+                         ({'info ADDR-001: Gone': 1}, {'warning FIT-001: No FIT at N': 1}))
+
+    def test_another_parse_status_is_new(self):
+        self.assertEqual(snapread.unpaired('-parse=0\n+parse=39\n'), ({'parse=0': 1}, {'parse=39': 1}))
+
+
 if __name__ == '__main__':
     unittest.main()

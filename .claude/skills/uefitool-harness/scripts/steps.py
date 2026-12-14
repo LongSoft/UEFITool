@@ -130,10 +130,12 @@ def landing_steps(harness, base, ref):
     run what is built, so that the sources may change again meanwhile"""
     def step(*args):
         return ' '.join(args), lambda: harness_step(harness, *args)
+    # The audit reads the recorded baselines, which the check compares with later: it can end the run early
     reading = [step('format', '--check', '--base', base), step('lint', '--no-shape', '--base', base),
-               step('selftest'), step('build', '--only', LANDING_BUILDS), step('unit', '--only', 'wasm')]
+               step('audit'), step('selftest'), step('build', '--only', LANDING_BUILDS),
+               step('unit', '--only', 'wasm')]
     running = [step('check', '--strict', '--as-built'), step('ctest', '--no-build', '--only', 'plain,qt'),
-               step('ctest', '--no-build', '--full', '--only', 'qt5,san'), step('cli'), step('audit')]
+               step('ctest', '--no-build', '--full', '--only', 'qt5,san'), step('cli')]
     if ref:
         running.append(step('compare', ref, '--as-built', '--modes', 'find'))
     return reading, running
@@ -172,24 +174,39 @@ def mutate(repo, build, path, variants, tests, jobs, run=subprocess.run):
     The file gets its own content back whatever happens"""
     target = os.path.join(repo, path)
     original, missed = commits.read_text(target), []
+
+    def output_of(cmd):
+        result = run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return result.returncode, result.stdout.decode('utf-8', 'replace')
+
+    def build_tests():
+        return output_of(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(jobs)])[0]
+
+    def run_tests():
+        return output_of([os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + tests] if tests else []))
+
     for old, _ in variants:
         if original.count(old) != 1:
             raise Stopped('%d places in %s read: %s' % (original.count(old), path, old))
+    if build_tests():
+        raise Stopped('the unit tests don\'t build')
+    failed, text = run_tests()
+    if failed:
+        raise Stopped('the tests fail before anything is broken')
+    if re.search(r'test cases:\s+0 ', text):
+        raise Stopped('no test matches ' + (tests or 'at all'))
     try:
         for old, new in variants:
             with open(target, 'w') as f:
                 f.write(original.replace(old, new))
-            built = run(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(jobs)],
-                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             label = re.sub(r'\s+', ' ', '%s => %s' % (old, new))[:110]
-            if built.returncode:
+            if build_tests():
                 print('doesn\'t build  ' + label)
                 missed.append(label)
                 continue
-            tested = run([os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + tests] if tests else []),
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            print('%-14s %s' % ('noticed' if tested.returncode else 'MISSED', label), flush=True)
-            if not tested.returncode:
+            noticed = run_tests()[0]
+            print('%-14s %s' % ('noticed' if noticed else 'MISSED', label), flush=True)
+            if not noticed:
                 missed.append(label)
     finally:
         with open(target, 'w') as f:

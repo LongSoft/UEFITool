@@ -6,6 +6,7 @@ An item is a dict: path ('0.2.11'), depth, type, subtype, name (the rest of its 
 records (the texts of its record lines), pdata (those joined with '; ', or the parsing-data line of a snapshot
 older than the record lines), info (its info lines) and messages (the texts of its messages).
 """
+import collections
 import gzip
 import os
 import re
@@ -160,6 +161,38 @@ def info_field(items, item, name):
     return None
 
 
+def folded(text):
+    """A message with its GUIDs, hex values and numbers taken out, apart from the number of the message itself"""
+    text = re.sub(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}', 'GUID', text)
+    return re.sub(r'\b[0-9A-F]+h\b|(?<![A-Z]-)\b\d+\b', 'N', text)
+
+
+def review_key(line):
+    """What a removed and an added line have in common when the line only moved: an item's type and name, a
+    message without its numbers, or the parse status. None for the lines that belong to an item"""
+    if line.startswith('parse='):
+        return line.split(' ')[0]
+    m = re.match(r'^\[(?:[0-9.]+|-)\] (.*)$', line)
+    if not m:
+        return None
+    fields = m.group(1).split(' | ')
+    return folded(m.group(1)) if ':' in fields[0] else ' | '.join(fields[:2]).strip()
+
+
+def unpaired(diff):
+    """(what went away, what is new) of a snapshot's unified diff, counted by review_key: items and messages
+    without a counterpart among the added lines, and messages and parse statuses without one among the removed"""
+    removed, added = collections.Counter(), collections.Counter()
+    for line in diff.split('\n'):
+        if line[:1] not in ('+', '-') or line.startswith(('+++', '---')):
+            continue
+        key = review_key(line[1:])
+        if key is not None:
+            (removed if line[0] == '-' else added)[key] += 1
+    news = added - removed
+    return dict(removed - added), {k: n for k, n in news.items() if ':' in k.split(' | ')[0] or k[:6] == 'parse='}
+
+
 def line_kind(line):
     """What a snapshot line is, for counting the lines a change adds or removes: an item line by its type, a
     message by its function and its text with numbers, hex values and GUIDs taken out, an info line by its key"""
@@ -168,8 +201,7 @@ def line_kind(line):
     if m and ':' not in m.group(2).split(' | ')[0]:
         return 'item ' + m.group(2).split(' | ')[0].replace(' / ', '/').strip()
     if m:
-        text = re.sub(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}', 'GUID', m.group(2))
-        return 'message ' + re.sub(r'\b[0-9A-F]+h\b|\b\d+\b', 'N', text)[:100]
+        return 'message ' + folded(m.group(2))[:100]
     stripped = line.strip()
     if stripped.startswith('| '):
         return 'info ' + stripped[2:].split(':', 1)[0][:60]

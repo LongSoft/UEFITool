@@ -162,8 +162,8 @@ class Land(Repository):
     def test_all_steps_run_and_the_sources_are_free_after_the_builds(self):
         self.land()
         self.assertIn('READY TO LAND', self.out)
-        self.assertEqual(self.calls, ['format', 'lint', 'selftest', 'build', 'unit', 'check', 'ctest', 'ctest',
-                                      'cli', 'audit', 'compare'])
+        self.assertEqual(self.calls, ['format', 'lint', 'audit', 'selftest', 'build', 'unit', 'check', 'ctest',
+                                      'ctest', 'cli', 'compare'])
         self.assertLess(self.out.index('unit --only wasm'), self.out.index('BUILDS DONE'))
 
     def test_a_changed_image_keeps_the_branch_from_landing_but_the_rest_still_runs(self):
@@ -184,10 +184,13 @@ class Land(Repository):
 
 class Mutate(Repository):
     """The stand-in for the tests notices a variant of "one", and nothing else"""
+    matching = 3
+
     def run_tool(self, cmd, **kw):
         text = self.read('common/one.cpp')
         failed = 'broken' in text if cmd[0] == 'cmake' else 'int one = 1;' not in text
-        return subprocess.CompletedProcess(cmd, int(failed), b'')
+        out = b'[doctest] test cases: %3d |' % self.matching
+        return subprocess.CompletedProcess(cmd, int(failed), b'' if cmd[0] == 'cmake' else out)
 
     def mutate(self, *variants):
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -201,6 +204,19 @@ class Mutate(Repository):
         self.assertEqual(missed, ['limit = 5 => limit = 6', 'limit = 5 => broken'])
         self.assertIn('noticed', out)
         self.assertEqual(self.read('common/one.cpp'), 'int one = 1;\nint limit = 5;\n')
+
+    def test_the_tests_must_exist_and_pass_before_anything_is_broken(self):
+        # Without a test every variant counts as missed, and with one that always fails every variant as noticed
+        self.write('common/one.cpp', 'int one = 1;\nint limit = 5;\n')
+        self.matching = 0
+        with self.assertRaises(steps.Stopped) as stopped:
+            self.mutate('limit = 5=>limit = 6')
+        self.assertIn('no test', str(stopped.exception))
+        self.matching = 3
+        self.write('common/one.cpp', 'int one = 7;\nint limit = 5;\n')
+        with self.assertRaises(steps.Stopped) as stopped:
+            self.mutate('limit = 5=>limit = 6')
+        self.assertIn('before anything is broken', str(stopped.exception))
 
     def test_a_place_must_be_there_once(self):
         for variant in ('absent=>x', 'n=>m', 'no arrow'):
