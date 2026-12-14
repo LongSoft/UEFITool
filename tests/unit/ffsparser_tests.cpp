@@ -661,6 +661,45 @@ static UByteArray phoenixImage(const std::string & maps)
     return toBytes(std::string(0x1000, '\xFF') + topVolume(files));
 }
 
+// An Intel microcode update of the given data and total size with a right checksum, then FFh up to 1000h and an
+// empty volume
+static UByteArray microcodeImage(const UINT32 dataSize, const UINT32 totalSize)
+{
+    std::string update(totalSize, '\0');
+    put(update, 0, 1, 4);
+    put(update, 8, 0x2020, 2);
+    update[10] = 0x15;
+    update[11] = 0x06;
+    put(update, 12, 0x000906A3, 4);
+    put(update, 20, 1, 4);
+    put(update, 28, dataSize, 4);
+    put(update, 32, totalSize, 4);
+    for (size_t i = 48; i < 48 + dataSize; i++)
+        update[i] = (char)(i * 7);
+    UINT32 sum = 0;
+    for (size_t i = 0; i < update.size(); i += 4)
+        sum += (UINT32)((UINT8)update[i]
+                        | ((UINT8)update[i + 1] << 8)
+                        | ((UINT8)update[i + 2] << 16)
+                        | ((UINT32)(UINT8)update[i + 3] << 24));
+    put(update, 16, (UINT32)(0 - sum), 4);
+    return toBytes(update + std::string(0x1000 - update.size(), '\xFF') + ffsVolume(std::vector<std::string>()));
+}
+
+TEST_CASE("An Intel microcode update's total size is a multiple of 400h")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(microcodeImage(0x3D0, 0x400)) == U_SUCCESS);
+    CHECK(countItems(model, Types::IntelMicrocode) == 1);
+
+    // A block that looks like an update of 40h bytes is none
+    TreeModel smallModel;
+    FfsParser smallParser(&smallModel);
+    REQUIRE(smallParser.parse(microcodeImage(0x10, 0x40)) == U_SUCCESS);
+    CHECK(countItems(smallModel, Types::IntelMicrocode) == 0);
+}
+
 TEST_CASE("Phoenix hash file ranges count from the flash image the flash map sizes")
 {
     // A stray signature with no entries is no map

@@ -38,7 +38,7 @@ typedef struct INTEL_MICROCODE_HEADER_ {
     // Sane values are less than 0x1000000
     UINT32 TotalSize; // Specifies the total size of the microcode update in bytes.
     // It is the summation of the header size, the encrypted data size and the size of the optional extended signature table.
-    // This value is always a multiple of 1024 according to the spec, but Intel already breached it several times.
+    // This value is always a multiple of 1024 according to the spec, and the parser takes no other size.
     // Sane values are less than 0x1000000
     UINT32 MetadataSize;      // Reserved in Microcode headers
     UINT32 UpdateRevisionMin; // Minimum required version for OS Kernel Late Loading
