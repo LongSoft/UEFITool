@@ -112,7 +112,7 @@ UString FfsParser::getSecurityInfo() const
 
 std::vector<std::pair<UString, UByteArray>> FfsParser::getPublicKeys() const
 {
-    return fitParser->getPublicKeys();
+    return bootGuardKeys;
 }
 
 // Malformed PSP tables can point at one another in loops and long chains, and nest PSP files in one another,
@@ -1961,13 +1961,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                          UString("BPDT store parsing failed with error ") + errorCodeToUString(result), index);
             }
         }
-        else if (itemType == Types::IntelAcm || itemType == Types::BootGuardManifest) {
-            const UByteArray component = data.mid(itemOffset, itemSize);
-            result = itemType == Types::IntelAcm
-                ? parseIntelAcm(component, headerSize + itemOffset, index)
-                : parseBootGuardManifest(component, headerSize + itemOffset, index);
+        else if (itemType == Types::BootGuardManifest) {
+            const UByteArray manifest = data.mid(itemOffset, itemSize);
+            result = parseBootGuardManifest(manifest, headerSize + itemOffset, index);
             if (result)
-                addPadding(model, headerSize + itemOffset, component, index);
+                addPadding(model, headerSize + itemOffset, manifest, index);
         }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
@@ -2794,35 +2792,6 @@ void FfsParser::splitExecutableAtFit()
     splitExecutable(index, tables);
 }
 
-// The size of the ACM at the given offset, or 0 if there is none. Its header has no signature, so its type, vendor
-// and version have to be known, and its sizes have to fit into each other
-static UINT32 intelAcmSize(const UByteArray & data, const UINT32 offset)
-{
-    const ByteReader reader(data);
-    INTEL_ACM_HEADER header;
-    if (!reader.read(offset, header)
-        || header.ModuleType != INTEL_ACM_MODULE_TYPE
-        || header.ModuleVendor != INTEL_ACM_VENDOR
-        || (header.ModuleSubtype != INTEL_ACM_SUBTYPE_TXT
-            && header.ModuleSubtype != INTEL_ACM_SUBTYPE_STARTUP
-            && header.ModuleSubtype != INTEL_ACM_SUBTYPE_BOOT_GUARD)
-        || (header.HeaderVersion != INTEL_ACM_HEADER_VERSION_0_0
-            && header.HeaderVersion != INTEL_ACM_HEADER_VERSION_3_0
-            && header.HeaderVersion != INTEL_ACM_HEADER_VERSION_4_0
-            && header.HeaderVersion != INTEL_ACM_HEADER_VERSION_5_4)) {
-        return 0;
-    }
-    const UINT64 headerSize = (UINT64)header.HeaderSize * sizeof(UINT32);
-    const UINT64 moduleSize = (UINT64)header.ModuleSize * sizeof(UINT32);
-    if (header.KeySize == 0
-        || headerSize < sizeof(INTEL_ACM_HEADER) + 2 * (UINT64)header.KeySize * sizeof(UINT32)
-        || moduleSize < headerSize + (UINT64)header.ScratchSpaceSize * sizeof(UINT32)
-        || !reader.fits(offset, moduleSize)) {
-        return 0;
-    }
-    return (UINT32)moduleSize;
-}
-
 // An element of a Boot Policy, with its offset in the manifest
 struct BootPolicyElement {
     UINT64 signature;
@@ -2938,28 +2907,6 @@ static bool nextFileIsUnaligned(const UByteArray & volumeBody, const UINT32 file
         && readValidFileHeader(reader, fileOffset, header)
         && readValidFileHeader(reader, fileEnd, header)
         && !readValidFileHeader(reader, aligned, header);
-}
-
-// The items of the components show their main fields only, the Security tab tells the rest of those the FIT lists
-USTATUS FfsParser::parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent)
-{
-    INTEL_ACM_HEADER header;
-    if (!ByteReader(acm).read(0, header))
-        return U_INVALID_ACM;
-
-    const UINT8 subtype = header.ModuleSubtype == INTEL_ACM_SUBTYPE_TXT ? Subtypes::TxtAcm
-        : header.ModuleSubtype == INTEL_ACM_SUBTYPE_STARTUP             ? Subtypes::StartupAcm
-                                                                        : Subtypes::BootGuardAcm;
-    const UString info =
-        usprintf("Header version: %08Xh\nChipset ID: %04Xh\nFlags: %04Xh\nDate: %02X.%02X.%04X\n"
-                 "ACM SVN: %04Xh\nSE SVN: %04Xh\nEntry point: %08Xh",
-                 header.HeaderVersion, header.ChipsetId, header.Flags, header.DateDay, header.DateMonth,
-                 header.DateYear, header.AcmSvn, header.SeSvn, header.EntryPoint);
-    const UINT32 headerSize = header.HeaderSize * (UINT32)sizeof(UINT32);
-    model->addItem(localOffset, Types::IntelAcm, subtype, itemSubtypeToUString(Types::IntelAcm, subtype) + " ACM",
-                   UString(), info, acm.left(headerSize), acm.mid(headerSize), UByteArray(),
-                   fixedStateInRawArea(model, parent), parent);
-    return U_SUCCESS;
 }
 
 static UString keyManifestInfo(const UINT8 version, const UINT8 kmVersion, const UINT8 kmSvn, const UINT8 kmId)
@@ -3223,18 +3170,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.type = Types::BootGuardManifest;
             item.size = manifestSize;
             item.alternativeSize = manifestSize;
-            item.offset = offset;
-            break;
-        }
-        else if ((signature & 0xFFFF) == INTEL_ACM_MODULE_TYPE
-                 && (signature >> 16) <= INTEL_ACM_SUBTYPE_BOOT_GUARD) {
-            const UINT32 acmSize = intelAcmSize(data, offset);
-            if (acmSize == 0)
-                continue;
-
-            item.type = Types::IntelAcm;
-            item.size = acmSize;
-            item.alternativeSize = acmSize;
             item.offset = offset;
             break;
         }

@@ -48,6 +48,7 @@
 #include "insyde/insyde_software_list.h"
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
+#include "intel/intel_acm.h"
 #include "intel/intel_fsp.h"
 #include "intel/intel_microcode.h"
 #include "intel/intel_pfr.h"
@@ -218,6 +219,8 @@ static const RawAreaFormat formatTable[] = {
       huaweiControllerFirmwareSize, parseHuaweiControllerFirmware },
     { INTEL_MICROCODE_HEADER_VERSION_1, WHOLE_VALUE, 0, Types::IntelMicrocode, 0,
       intelMicrocodeSize, parseIntelMicrocode },
+    { INTEL_ACM_MODULE_TYPE, 0xFFFF, 0, Types::IntelAcm, 0, // The type is a UINT16
+      intelAcmSize, parseIntelAcm },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));

@@ -26,6 +26,7 @@ void ParserContext::reset(const UByteArray & image)
     openedImage = image;
     imageState = ImageState();
     securityInfo = "";
+    bootGuardKeys.clear();
     pfrRootKeyHash = UByteArray();
     pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();

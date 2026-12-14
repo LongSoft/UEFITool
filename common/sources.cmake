@@ -66,7 +66,9 @@ SET(COMMON_SOURCES
  formats/insyde/insyde_software_list.cpp
  formats/insyde/insyde_stored_file.cpp
  formats/insyde/insyde_version_table.cpp
+ formats/intel/intel_acm.cpp
  formats/intel/intel_bios_info.cpp
+ formats/intel/intel_boot_guard.cpp
  formats/intel/intel_fsp.cpp
  formats/intel/intel_key_signature.cpp
  formats/intel/intel_microcode.cpp
@@ -118,7 +120,6 @@ SET(COMMON_SOURCES
  generated/kaitai_intel_acbp_v2.cpp
  generated/kaitai_intel_keym_v1.cpp
  generated/kaitai_intel_keym_v2.cpp
- generated/kaitai_intel_acm.cpp
  kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c

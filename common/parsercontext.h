@@ -134,6 +134,9 @@ struct ParserContext : public MessageSource {
     UByteArray openedImage;
     ImageState imageState;
     UString securityInfo; // The text of the Security tab
+    // The public keys of Boot Guard as PEM texts, each with the part it belongs to: ACM, Key Manifest or Boot
+    // Policy
+    std::vector<std::pair<UString, UByteArray>> bootGuardKeys;
     // The hash of the root key of Intel PFR in Boot Guard's key manifest, empty without one
     UByteArray pfrRootKeyHash;
     UINT16 pfrRootKeyHashAlgorithm;

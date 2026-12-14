@@ -118,46 +118,6 @@ typedef struct INTEL_FIT_ENTRY_ {
 // ChecksumValid bit must be 0
 // Size is not used, should be set to 0
 // Version must be 0x0100
-#define INTEL_ACM_HARDCODED_RSA_EXPONENT 0x10001
-#define INTEL_ACM_OLD_RSA_EXPONENT       0x11
-// The offset of the module's size, in dwords, in its header
-#define INTEL_ACM_MODULE_SIZE_OFFSET 0x18
-
-#define INTEL_ACM_MODULE_TYPE        0x0002
-#define INTEL_ACM_SUBTYPE_TXT        0x0000
-#define INTEL_ACM_SUBTYPE_STARTUP    0x0001
-#define INTEL_ACM_SUBTYPE_BOOT_GUARD 0x0003
-#define INTEL_ACM_VENDOR             0x8086
-#define INTEL_ACM_HEADER_VERSION_0_0 0x00000000
-#define INTEL_ACM_HEADER_VERSION_3_0 0x00030000
-#define INTEL_ACM_HEADER_VERSION_4_0 0x00040000
-#define INTEL_ACM_HEADER_VERSION_5_4 0x00050004
-
-// The start of an ACM header, the RSA key and signature follow it, each of KeySize. All sizes count dwords
-typedef struct INTEL_ACM_HEADER_ {
-    UINT16 ModuleType;
-    UINT16 ModuleSubtype;
-    UINT32 HeaderSize;
-    UINT32 HeaderVersion;
-    UINT16 ChipsetId;
-    UINT16 Flags;
-    UINT32 ModuleVendor;
-    UINT8 DateDay;   // BCD
-    UINT8 DateMonth; // BCD
-    UINT16 DateYear; // BCD
-    UINT32 ModuleSize;
-    UINT16 AcmSvn;
-    UINT16 SeSvn;
-    UINT32 CodeControlFlags;
-    UINT32 ErrorEntryPoint;
-    UINT32 GdtMax;
-    UINT32 GdtBase;
-    UINT32 SegmentSel;
-    UINT32 EntryPoint;
-    UINT8 Reserved[64];
-    UINT32 KeySize;
-    UINT32 ScratchSpaceSize;
-} INTEL_ACM_HEADER;
 
 //
 // Boot Guard Key Manifest (0x0B) and Boot Policy (0x0C)

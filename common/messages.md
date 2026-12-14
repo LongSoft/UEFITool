@@ -47,8 +47,8 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMD | $IMD directories | below |
 | UCODE | Intel microcode | [intel_microcode.md](formats/intel/intel_microcode.md) |
 | FIT | The firmware interface table | below |
-| ACM | Intel authenticated code modules | below |
-| BG | What Boot Guard's ACM and manifests share | below |
+| ACM | Intel authenticated code modules | [intel_acm.md](formats/intel/intel_acm.md) |
+| BG | What Boot Guard's ACM and manifests share | [intel_boot_guard.md](formats/intel/intel_boot_guard.md) |
 | KM | Boot Guard key manifests | below |
 | BP | Boot Guard boot policies | below |
 | PBP | Platform boot policies | below |
@@ -376,26 +376,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FIT-012 | info | FIT table candidate found, too small to contain real FIT |  |
 | FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that the pointer of a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor uses, and the quickest way to it |
-
-## ACM: Intel authenticated code modules
-
-| Number | Level | Message |
-|---|---|---|
-| ACM-001 | warning | Intel ACM with unknown header version ... found |
-| ACM-002 | warning | Intel ACM with unknown subtype ... found |
-| ACM-003 | error | Unable to parse the lists of the ACM information table |
-| ACM-004 | error | Intel ACM header of version ... is too small for its XMSS key and signature |
-| ACM-005 | error | Unable to parse ACM |
-
-## BG: what Boot Guard's ACM and manifests share
-
-| Number | Level | Message |
-|---|---|---|
-| BG-001 | info | Startup ACM found, but KeyManifest is not |
-| BG-002 | warning | Startup ACM and Key Manifest found, Boot Policy is not |
-| BG-003 | error | Boot Guard ... signature is invalid, opened image may refuse to boot |
-| BG-004 | error | Boot Policy key hash stored in Key Manifest differs from the hash of the public key stored in Boot Policy |
-| BG-005 | warning | Opened image uses a leaked Boot Guard ... key (...), rendering its Boot Guard useless |
 
 ## KM: Boot Guard key manifests
 

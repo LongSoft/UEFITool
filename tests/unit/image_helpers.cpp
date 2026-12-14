@@ -24,6 +24,7 @@
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/peimage.h"
+#include "../../common/resolver.h"
 #include "../../common/types.h"
 #include "../../common/third-party/zlib/zlib.h"
 
@@ -845,4 +846,44 @@ std::string keyManifestV2()
     put(manifest, 32, TCG_HASH_ALGORITHM_ID_SHA256, 2);
     put(manifest, 34, SHA256_HASH_SIZE, 2);
     return manifest + keySignatureV2();
+}
+
+UModelIndex fitEntry(const TreeModel & model, const int number)
+{
+    return model.index(number - 1, 0, firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable));
+}
+
+std::string fitEntryInfo(const TreeModel & model, const int number)
+{
+    return str(model.info(fitEntry(model, number))) + "\n";
+}
+
+UModelIndex fitTarget(const TreeModel & model, const int number)
+{
+    const UModelIndex entry = fitEntry(model, number);
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, entry);
+    ReferenceTarget target;
+    if (references.size() != 1 || !resolveReference(&model, entry, references[0], target))
+        return UModelIndex();
+    return target.item;
+}
+
+std::string acmV3(const UINT32 moduleDwords, const size_t length)
+{
+    std::string acm(length, '\0');
+    put(acm, 0, 2, 2);
+    put(acm, 2, 1, 2);
+    put(acm, 4, ACM_V3_HEADER_DWORDS, 4);
+    put(acm, 8, 0x30000, 4);
+    put(acm, 0x10, 0x8086, 4);
+    put(acm, 0x18, moduleDwords, 4);
+    put(acm, 0x78, 0x60, 4);
+    return acm;
+}
+
+UByteArray componentImage(const std::string & component)
+{
+    const std::string data(8, '\x3C');
+    return toBytes(
+        topVolume(std::vector<std::string>(1, ffsFile(0x47, EFI_FV_FILETYPE_RAW, data + component + data))));
 }

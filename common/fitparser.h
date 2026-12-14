@@ -23,6 +23,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "messages.h"
 #include "treemodel.h"
 #include "intel_fit.h"
+#include "formats/intel/intel_boot_guard.h"
 #include "iteminfo.h"
 #include "ffsparser.h"
 
@@ -41,9 +42,6 @@ public:
           bgKmHashAlgorithm(0)
     { }
     ~FitParser() { }
-
-    // The Boot Guard public keys as PEM texts, each with its kind: ACM, Key Manifest or Boot Policy
-    std::vector<std::pair<UString, UByteArray>> getPublicKeys() const { return publicKeys; }
 
     // FIT parsing
     USTATUS parseFit(const UModelIndex & index);
@@ -90,7 +88,6 @@ private:
     UByteArray bgBpKey;
     // The SHA-384 hash of the checked Key Manifest's public key, modulus then exponent
     UByteArray bgKmKeyHashSha384;
-    std::vector<std::pair<UString, UByteArray>> publicKeys;
     // A region the checked Boot Policy's PMDA lists, whose tag names the OEM FIT entries that point at it
     struct PmdaRegion {
         UINT32 address;
@@ -114,8 +111,6 @@ private:
     void verifyBootGuardChain();
     bool isEmptyFitArea(const char* kind, const UByteArray & item, const UINT32 localOffset,
                         const UINT32 entrySize, const UModelIndex & parent, ItemInfo & info);
-    USTATUS parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent,
-                             ItemInfo & info, UINT32 & realSize);
     USTATUS parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
                                               const UModelIndex & parent, ItemInfo & info, UINT32 & realSize);
     USTATUS parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
@@ -125,15 +120,13 @@ private:
     bool parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent);
     USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                              const UModelIndex & parent, ItemInfo & info, UINT32 & realSize);
-    void checkManifestSignature(const UString & manifest, const UINT8 mechanism, const UINT32 localOffset,
+    void checkManifestSignature(const BootGuardPart & manifest, const UINT8 mechanism, const UINT32 localOffset,
                                 const UByteArray & signedData, const UINT16 scheme, const UINT16 hashAlgorithm,
                                 const std::string & modulus, const UINT32 exponent, const std::string & signature,
                                 const UModelIndex & index, UString & info);
-    void addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
+    void addEccKeySignature(const BootGuardPart & manifest, const std::string & qx, const std::string & qy,
                             const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
                             const std::string & s, const UModelIndex & index, UString & info);
     void checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UModelIndex & bootPolicy);
-    void addComponentInfo(const UModelIndex & index, const UString & line);
-    void addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index, UString & info);
 };
 #endif // FITPARSER_H

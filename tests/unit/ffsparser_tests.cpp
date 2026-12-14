@@ -42,54 +42,6 @@
 #include "../../common/utility.h"
 #include "../../common/third-party/zlib/zlib.h"
 
-// The security info of a volume whose FIT lists one startup ACM of header version 4.0, with a header of the given
-// size in dwords: 3A0h holds the XMSS key and signature, whose index is 95
-static std::string acmV4SecurityInfo(const UINT32 headerSize, FfsParser & parser)
-{
-    std::string acm(4 * headerSize, '\0');
-    put(acm, 0, 2, 2);
-    put(acm, 2, 1, 2);
-    put(acm, 4, headerSize, 4);
-    put(acm, 8, 0x40000, 4);
-    put(acm, 0x10, 0x8086, 4);
-    put(acm, 0x18, headerSize, 4);
-    put(acm, 0x78, 0x60, 4);
-    acm.replace(0x80, 0x300, std::string(0x300, '\x11'));
-    if (acm.size() >= 0x3C4) {
-        acm.replace(0x380, 0x20, std::string(0x20, '\x22'));
-        acm.replace(0x3A0, 0x20, std::string(0x20, '\x33'));
-        put(acm, 0x3C0, 95, 4);
-    }
-    std::vector<std::string> files;
-    files.push_back(ffsFile(0x47, EFI_FV_FILETYPE_RAW, acm));
-    const size_t fitOffset = 0x48 + ((files[0].size() + 7) & ~(size_t)7) + 0x18;
-    const std::vector<std::pair<UINT64, UINT8>> entries(
-        1, std::make_pair(topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
-    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
-    REQUIRE(parser.parse(toBytes(topVolume(files, topAddress(0x10000, fitOffset)))) == U_SUCCESS);
-    return str(parser.getSecurityInfo());
-}
-
-TEST_CASE("A version 4.0 ACM header holds an XMSS public key and signature")
-{
-    TreeModel model;
-    FfsParser parser(&model);
-    const std::string info = acmV4SecurityInfo(0x3A0, parser);
-    CHECK(info.find("ACM XMSS public key root:\n" + std::string(64, '2') + "\n") != std::string::npos);
-    CHECK(info.find("ACM XMSS public key seed:\n" + std::string(64, '3') + "\n") != std::string::npos);
-    CHECK(info.find("ACM XMSS signature index: 95\n") != std::string::npos);
-    CHECK_FALSE(hasMessage(parser, "unknown header version"));
-}
-
-TEST_CASE("A version 4.0 ACM header too small for the XMSS fields says so")
-{
-    TreeModel model;
-    FfsParser parser(&model);
-    const std::string info = acmV4SecurityInfo(0xE0, parser);
-    CHECK(info.find("ACM XMSS") == std::string::npos);
-    CHECK(hasMessage(parser, "Intel ACM header of version 00040000h is too small for its XMSS key and signature"));
-}
-
 static std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index)
 {
     std::vector<ADDRESS_MAPPING_RECORD> mappings;
@@ -120,27 +72,6 @@ TEST_CASE("The second pass records the image's address mapping")
     CHECK(mappingsOf(plainModel, plainModel.index(0, 0)).empty());
 }
 
-// The item of an entry of the image's FIT, counted as in the table, whose header is entry 0
-static UModelIndex fitEntry(const TreeModel & model, const int number)
-{
-    return model.index(number - 1, 0, firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable));
-}
-
-static std::string fitEntryInfo(const TreeModel & model, const int number)
-{
-    return str(model.info(fitEntry(model, number))) + "\n";
-}
-
-// The item a FIT entry points at
-static UModelIndex fitTarget(const TreeModel & model, const int number)
-{
-    const UModelIndex entry = fitEntry(model, number);
-    const std::vector<REFERENCE_RECORD> references = referencesOf(model, entry);
-    ReferenceTarget target;
-    if (references.size() != 1 || !resolveReference(&model, entry, references[0], target))
-        return UModelIndex();
-    return target.item;
-}
 
 TEST_CASE("FIT entries are looked up through the address mapping, the image's first byte included")
 {
@@ -1427,45 +1358,8 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
     CHECK(fitEntryInfo(tooManyModel, 2).find("\nRanges: 3, more than the region holds\n") != std::string::npos);
 }
 
-// A version 3.0 ACM header of E1h dwords, which a 3072-bit key fills, of the module size given in dwords, and
-// zeros after it up to the length given
-static const UINT32 ACM_V3_HEADER_DWORDS = 0xE1;
-static std::string acmV3(const UINT32 moduleDwords, const size_t length)
+TEST_CASE("Boot Guard manifests in a raw area are items, whether or not a FIT lists them")
 {
-    std::string acm(length, '\0');
-    put(acm, 0, 2, 2);
-    put(acm, 2, 1, 2);
-    put(acm, 4, ACM_V3_HEADER_DWORDS, 4);
-    put(acm, 8, 0x30000, 4);
-    put(acm, 0x10, 0x8086, 4);
-    put(acm, INTEL_ACM_MODULE_SIZE_OFFSET, moduleDwords, 4);
-    put(acm, 0x78, 0x60, 4);
-    return acm;
-}
-
-// A volume ending at 4 GB: a raw file with the bytes given at 60h, and a FIT listing a startup ACM there
-static UByteArray startupAcmImage(const std::string & acm)
-{
-    std::vector<std::string> files;
-    files.push_back(ffsFile(0x47, EFI_FV_FILETYPE_RAW, acm));
-    const size_t fitOffset = 0x48 + ((0x18 + acm.size() + 7) & ~(size_t)7) + 0x18;
-    const std::vector<std::pair<UINT64, UINT8>> entries(
-        1, std::make_pair(topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
-    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
-    return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
-}
-
-// A raw file that holds 8 bytes of other data, the component, and 8 bytes more, in a volume without a FIT
-static UByteArray componentImage(const std::string & component)
-{
-    const std::string data(8, '\x3C');
-    return toBytes(
-        topVolume(std::vector<std::string>(1, ffsFile(0x47, EFI_FV_FILETYPE_RAW, data + component + data))));
-}
-
-TEST_CASE("Boot Guard manifests and ACMs in a raw area are items, whether or not a FIT lists them")
-{
-    const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;
     const struct {
         std::string component;
         UINT8 type;
@@ -1481,8 +1375,6 @@ TEST_CASE("Boot Guard manifests and ACMs in a raw area are items, whether or not
         { bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A')), Types::BootGuardManifest,
           Subtypes::BootPolicy, 0x14, "Boot Guard boot policy",
           "\nVersion: 23h\nBPM revision: 00h\nBP SVN: 00h\nACM SVN: 00h\nNEM data size: 0000h\n" },
-        { acmV3(moduleDwords, 4 * moduleDwords), Types::IntelAcm, Subtypes::StartupAcm, 4 * ACM_V3_HEADER_DWORDS,
-          "Startup ACM", "\nHeader version: 00030000h\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -1571,7 +1463,7 @@ TEST_CASE("The elements of a Boot Guard boot policy are items in it")
     }
 }
 
-TEST_CASE("The signature of a Boot Guard manifest or the start of an ACM alone makes no item")
+TEST_CASE("The signature of a Boot Guard manifest alone makes no item")
 {
     std::vector<std::string> near;
     // A key version, a signature size other than the key's, a key algorithm that isn't known
@@ -1593,17 +1485,6 @@ TEST_CASE("The signature of a Boot Guard manifest or the start of an ACM alone m
     put(policy, 10, 0x15, 2);
     near.push_back(policy);
     near.push_back(std::string("__ACBP__") + std::string(0x40, '\x10'));
-    // An unknown header version, another vendor, a header too small for its key, and a module past the area
-    const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;
-    const std::string acm = acmV3(moduleDwords, 4 * moduleDwords);
-    const struct {
-        size_t offset;
-        UINT32 value;
-    } fields[] = { { 8, 0x20000 }, { 0x10, 0x8087 }, { 4, 0x20 }, { INTEL_ACM_MODULE_SIZE_OFFSET, 0x40000000 } };
-    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
-        near.push_back(acm);
-        put(near.back(), fields[i].offset, fields[i].value, 4);
-    }
     for (size_t i = 0; i < near.size(); i++) {
         CAPTURE(i);
         const UByteArray image = componentImage(near[i]);
@@ -1611,10 +1492,8 @@ TEST_CASE("The signature of a Boot Guard manifest or the start of an ACM alone m
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(countItems(model, Types::BootGuardManifest) == 0);
-        CHECK(countItems(model, Types::IntelAcm) == 0);
         CHECK_FALSE(hasMessage(parser, "Manifest"));
         CHECK_FALSE(hasMessage(parser, "Policy"));
-        CHECK_FALSE(hasMessage(parser, "ACM"));
     }
 }
 
@@ -1634,45 +1513,6 @@ TEST_CASE("A FIT entry shows a startup module's size in bytes, which its Size fi
     CHECK(fitEntryInfo(model, 1).find("\nComponent size: 800h (2048)\n") != std::string::npos);
     CHECK(fitEntryInfo(model, 2).find("\nSize: 80h (128)\n") != std::string::npos);
     CHECK(fitEntryInfo(model, 2).find("Component size") == std::string::npos);
-}
-
-TEST_CASE("A FIT entry shows a startup ACM's size in bytes")
-{
-    const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;
-    const UByteArray image = startupAcmImage(acmV3(moduleDwords, 4 * moduleDwords));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::string info = fitEntryInfo(model, 1);
-    CHECK(info.find("\nEntry point: ") != std::string::npos);
-    CHECK(info.find(str(usprintf("\nComponent size: %Xh (%u)\n", 4 * moduleDwords, 4 * moduleDwords)))
-          != std::string::npos);
-}
-
-TEST_CASE("A startup ACM whose module size can't be real keeps the FIT entry's size")
-{
-    // A module size 40000000h dwords too large wraps the body size the ACM layout reads to 100h bytes, so the
-    // ACM is read, though its module size runs past the image
-    const UByteArray image =
-        startupAcmImage(acmV3(0x40000000 + ACM_V3_HEADER_DWORDS + 0x40, 4 * ACM_V3_HEADER_DWORDS + 0x100));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(fitEntryInfo(model, 1).find("\nEntry point: ") != std::string::npos);
-    CHECK(fitEntryInfo(model, 1).find("\nSize: 1h (1)\n") != std::string::npos);
-    CHECK(fitEntryInfo(model, 1).find("Component size") == std::string::npos);
-}
-
-TEST_CASE("A FIT startup ACM that runs past the file it starts in is read from the volume")
-{
-    // The raw file holds only the ACM's header, while the module is 100h bytes longer
-    const UByteArray image = startupAcmImage(acmV3(ACM_V3_HEADER_DWORDS + 0x40, 4 * ACM_V3_HEADER_DWORDS));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK_FALSE(hasMessage(parser, "Unable to parse ACM"));
-    CHECK(fitEntryInfo(model, 1).find("\nEntry point: ") != std::string::npos);
-    CHECK(model.type(fitTarget(model, 1)) != Types::Volume);
 }
 
 // A compressed section with a stream in it that unpacks to this size

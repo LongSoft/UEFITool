@@ -24,6 +24,8 @@
 #include "crypto/sm3.h"
 #include "crypto/rsa.h"
 #include "bytereader.h"
+#include "formats/intel/intel_acm.h"
+#include "formats/intel/intel_boot_guard.h"
 #include "formats/intel/intel_microcode.h"
 #include "keydatabase.h"
 
@@ -33,7 +35,6 @@
 #include "generated/kaitai_intel_acbp_v2.h"
 #include "generated/kaitai_intel_keym_v1.h"
 #include "generated/kaitai_intel_keym_v2.h"
-#include "generated/kaitai_intel_acm.h"
 
 #include <algorithm>
 #include <map>
@@ -51,16 +52,6 @@ static bool isHashOfNoData(const UINT16 algorithm, const UByteArray & hash)
     else
         return false;
     return hash == UByteArray(reinterpret_cast<const char*>(noDataHash), hash.size());
-}
-
-// The name of a component as it starts a label: messages write it with two capitals, labels with one
-static UString componentLabel(const UString & kind)
-{
-    if (kind == UString("Key Manifest"))
-        return UString("Key manifest");
-    if (kind == UString("Boot Policy"))
-        return UString("Boot policy");
-    return kind;
 }
 
 // Some v2 Boot Policies store the SM3 of four zero bytes as their SM3 IBB hash, next to hashes of other
@@ -401,7 +392,11 @@ void FitParser::parseFitComponent(const FitTable & table, const UINT32 number, c
         (void)ByteReader(item).read((UINT64)localOffset + INTEL_ACM_MODULE_SIZE_OFFSET, moduleDwords);
         const UINT64 moduleSize = sizeof(UINT32) * (UINT64)moduleDwords;
         const UByteArray acm = bytesHolding(model, component.item, localOffset, moduleSize);
-        (void)parseFitEntryAcm(acm, localOffset, component.item, component.info, component.size);
+        if (showIntelAcm(*ffsParser, acm, localOffset, component.item, component.info, component.size)
+            == U_SUCCESS)
+            bgAcmFound = true;
+        else if (!isEmptyFitArea("ACM", acm, localOffset, component.size, component.item, component.info))
+            ffsParser->msgError(AcmMessages::Unreadable, UString("Unable to parse ACM"), component.item);
         ffsParser->addRecoveryPath(component.item, RecoveryPathReasons::Acm);
         acmIndex = component.item;
     }
@@ -853,211 +848,17 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
 }
 
 // What the checks found is shown on the component's own item as well, next to the few fields that item shows
-void FitParser::addComponentInfo(const UModelIndex & index, const UString & line)
-{
-    if (model->type(index) == Types::IntelAcm || model->type(index) == Types::BootGuardManifest)
-        model->addInfoLine(index, line);
-}
-
-// The chipset, processor and TPM lists of an ACM information table. Their offsets and counts come from the image,
-// so a list that doesn't fit ends the text and sets failed
-static UString acmInfoLists(kaitai_intel_acm_t::info_table_t* table, bool & failed)
-{
-    UString info;
-    try {
-        if (!table->_is_null_chipset_id_list()) {
-            const std::vector<std::unique_ptr<kaitai_intel_acm_t::chipset_id_t>>* ids =
-                table->chipset_id_list()->chipset_ids();
-            info += usprintf("Chipset IDs: %u\n", (UINT32)ids->size());
-            for (size_t i = 0; i < ids->size(); i++) {
-                const kaitai_intel_acm_t::chipset_id_t* id = ids->at(i).get();
-                info += usprintf("Flags: %08Xh, Vendor ID: %04Xh, Device ID: %04Xh, Revision ID: %04Xh\n",
-                                 id->flags(), id->vendor_id(), id->device_id(), id->revision_id());
-            }
-        }
-        if (!table->_is_null_processor_id_list()) {
-            const std::vector<std::unique_ptr<kaitai_intel_acm_t::processor_id_t>>* ids =
-                table->processor_id_list()->processor_ids();
-            info += usprintf("Processor IDs: %u\n", (UINT32)ids->size());
-            for (size_t i = 0; i < ids->size(); i++) {
-                const kaitai_intel_acm_t::processor_id_t* id = ids->at(i).get();
-                info += usprintf("FMS: %08Xh, FMS mask: %08Xh, Platform ID: %016" PRIX64
-                                 "h, Platform mask: %016" PRIX64 "h\n",
-                                 id->fms(), id->fms_mask(), id->platform_id(), id->platform_mask());
-            }
-        }
-        if (!table->_is_null_tpm_info_list()) {
-            const kaitai_intel_acm_t::tpm_info_list_t* tpm = table->tpm_info_list();
-            info += usprintf("TPM capabilities: %08Xh\nTPM algorithms:", tpm->capabilities());
-            for (size_t i = 0; i < tpm->algorithms()->size(); i++)
-                info += UString(" ") + tcgAlgorithmToUString(tpm->algorithms()->at(i));
-            info += "\n";
-        }
-    }
-    catch (...) {
-        failed = true;
-    }
-    return info;
-}
-
-USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent,
-                                    ItemInfo & info, UINT32 & realSize)
-{
-    try {
-        umemstream is(acm.constData(), acm.size());
-        is.seekg(localOffset, is.beg);
-        kaitai::kstream ks(&is);
-        kaitai_intel_acm_t parsed(&ks);
-        kaitai_intel_acm_t::header_t* header = parsed.header();
-
-        // ModuleSize counts dwords, and the FIT table shows sizes in bytes, as for microcode updates. A module
-        // size past the data the ACM is read from can't be real, and the entry's own size stays then
-        const UINT64 moduleSize = (UINT64)header->module_size() * sizeof(UINT32);
-        if ((UINT64)localOffset + moduleSize <= (UINT64)acm.size())
-            realSize = (UINT32)moduleSize;
-
-        // Check header version to be of a known value
-        if (header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V0_0
-            && header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V3_0
-            && header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V4_0
-            && header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
-            ffsParser->msgWarning(
-                AcmMessages::HeaderVersionUnknown,
-                usprintf("Intel ACM with unknown header version %08Xh found", header->header_version()), parent);
-        }
-
-        // Valid ACM found
-        info.hex("Local offset", localOffset, 8);
-        info.hex("Entry point", header->entry_point(), 8);
-        info.hex("ACM SVN", header->acm_svn(), 4);
-        info.text("Date",
-                  usprintf("%02X.%02X.%04X", header->date_day(), header->date_month(), header->date_year()));
-
-        // Populate ACM info
-        UString acmInfo;
-        if (header->module_subtype() == kaitai_intel_acm_t::MODULE_SUBTYPE_TXT) {
-            acmInfo = "TXT ACM ";
-        }
-        else if (header->module_subtype() == kaitai_intel_acm_t::MODULE_SUBTYPE_STARTUP) {
-            acmInfo = "Startup ACM ";
-        }
-        else if (header->module_subtype() == kaitai_intel_acm_t::MODULE_SUBTYPE_BOOT_GUARD) {
-            acmInfo = "BootGuard ACM ";
-        }
-        else {
-            acmInfo = usprintf("Unknown ACM (%04Xh)", header->module_subtype());
-            ffsParser->msgWarning(AcmMessages::SubtypeUnknown,
-                                  usprintf("Intel ACM with unknown subtype %04Xh found", header->module_subtype()),
-                                  parent);
-        }
-
-        acmInfo += usprintf(
-            "found at base %Xh\n"
-            "Module type: %04Xh\n"
-            "Module subtype: %04Xh\n"
-            "Header size: %08Xh\n"
-            "Header version: %08Xh\n"
-            "Chipset ID: %04Xh\n"
-            "Flags: %04Xh\n"
-            "Module vendor: %04Xh\n"
-            "Date: %02X.%02X.%04X\n"
-            "Module size: %08Xh\n"
-            "ACM SVN: %04Xh\n"
-            "SE SVN: %04Xh\n"
-            "Code control flags: %08Xh\n"
-            "Error entry point: %08Xh\n"
-            "GDT max: %08Xh\n"
-            "GDT base: %08Xh\n"
-            "Segment selector: %08Xh\n"
-            "Entry point: %08Xh\n"
-            "Key size: %08Xh\n"
-            "Scratch space size: %08Xh\n",
-            model->base(parent) + localOffset, header->module_type(), header->module_subtype(),
-            header->header_size() * (UINT32)sizeof(UINT32), header->header_version(), header->chipset_id(),
-            header->flags(), header->module_vendor(), header->date_day(), header->date_month(),
-            header->date_year(), header->module_size() * (UINT32)sizeof(UINT32), header->acm_svn(),
-            header->se_svn(), header->code_control_flags(), header->error_entry_point(), header->gdt_max(),
-            header->gdt_base(), header->segment_sel(), header->entry_point(),
-            header->key_size() * (UINT32)sizeof(UINT32), header->scratch_space_size() * (UINT32)sizeof(UINT32));
-
-        // Add the information table, it holds the version of the ACM, which advisories name, and what it runs on
-        kaitai_intel_acm_t::body_t* body = parsed.body();
-        if (body->has_info()) {
-            kaitai_intel_acm_t::info_table_t* table = body->info();
-            const std::string revision = table->acm_revision();
-            acmInfo +=
-                usprintf("ACM information table:\n"
-                         "Chipset ACM type: %02Xh\n"
-                         "Version: %02Xh\n"
-                         "Length: %04Xh\n"
-                         "OS SINIT data version: %08Xh\n"
-                         "Minimal MLE header version: %08Xh\n"
-                         "Capabilities: %08Xh\n"
-                         "ACM version: %02Xh\n"
-                         "ACM revision: %u.%u.%u\n",
-                         table->chipset_acm_type(), table->version(), table->length(),
-                         table->os_sinit_data_version(), table->min_mle_header_version(), table->capabilities(),
-                         table->acm_version(), (UINT8)revision[0], (UINT8)revision[1], (UINT8)revision[2]);
-            bool listsFailed = false;
-            acmInfo += acmInfoLists(table, listsFailed);
-            if (listsFailed)
-                ffsParser->msgError(AcmMessages::InformationTableUnreadable,
-                                    UString("Unable to parse the lists of the ACM information table"), parent);
-        }
-
-        // Add RsaPublicKey
-        const UINT32 exponent =
-            header->_is_null_rsa_exponent() ? INTEL_ACM_HARDCODED_RSA_EXPONENT : header->rsa_exponent();
-        acmInfo += usprintf("ACM RSA public key exponent: %Xh\n", exponent);
-        acmInfo += usprintf("ACM RSA public key:");
-        acmInfo += hexBytes(header->rsa_public_key(), true);
-        acmInfo += "\n";
-        addPublicKey("ACM", rsaPublicKeyPem(header->rsa_public_key(), exponent), parent, acmInfo);
-
-        // Add RsaSignature
-        acmInfo += UString("ACM RSA signature:");
-        acmInfo += hexBytes(header->rsa_signature(), true);
-        acmInfo += "\n";
-
-        // Header versions 4.0 and 5.4 add an XMSS key and signature. The signature's 2692 bytes would take some 84
-        // lines per FIT entry, so only its index is shown
-        if (!header->_is_null_xmss_public_key()) {
-            kaitai_intel_acm_t::xmss_public_key_t* xmssKey = header->xmss_public_key();
-            acmInfo += UString("ACM XMSS public key root:") + hexBytes(xmssKey->root(), true) + UString("\n");
-            acmInfo += UString("ACM XMSS public key seed:") + hexBytes(xmssKey->seed(), true) + UString("\n");
-            acmInfo += usprintf("ACM XMSS signature index: %u\n", header->xmss_signature()->index());
-        }
-        else if (header->header_version() == kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V4_0
-                 || header->header_version() == kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
-            ffsParser->msgError(
-                AcmMessages::TooSmallForXmss,
-                usprintf("Intel ACM header of version %08Xh is too small for its XMSS key and signature",
-                         header->header_version()),
-                parent);
-        }
-
-        ffsParser->securityInfo += acmInfo + "\n";
-        bgAcmFound = true;
-        return U_SUCCESS;
-    }
-    catch (...) {
-        if (!isEmptyFitArea("ACM", acm, localOffset, realSize, parent, info))
-            ffsParser->msgError(AcmMessages::Unreadable, UString("Unable to parse ACM"), parent);
-        return U_INVALID_ACM;
-    }
-}
-
 // The ACM trusts the hashes in a manifest once its signature verifies, so with Boot Guard enabled a manifest with
 // an invalid one stops the boot. It runs on one manifest of each kind only (findManifests says which), as a
 // crafted FIT can point thousands of entries at one. The modulus is little-endian, the signature big-endian.
 // Some manifests are signed with exponent 17, the one older ACMs use, while their key states 10001h
-void FitParser::checkManifestSignature(const UString & manifest, const UINT8 mechanism, const UINT32 localOffset,
-                                       const UByteArray & signedData, const UINT16 scheme,
-                                       const UINT16 hashAlgorithm, const std::string & modulus,
-                                       const UINT32 exponent, const std::string & signature,
-                                       const UModelIndex & index, UString & info)
+void FitParser::checkManifestSignature(const BootGuardPart & manifest, const UINT8 mechanism,
+                                       const UINT32 localOffset, const UByteArray & signedData,
+                                       const UINT16 scheme, const UINT16 hashAlgorithm,
+                                       const std::string & modulus, const UINT32 exponent,
+                                       const std::string & signature, const UModelIndex & index, UString & info)
 {
-    const UString label = componentLabel(manifest);
+    const UString label(manifest.label);
     const std::string key(modulus.rbegin(), modulus.rend());
     const UINT32 exponents[] = { exponent, INTEL_ACM_OLD_RSA_EXPONENT };
     rsa_signature_check check = RSA_SIGNATURE_INVALID;
@@ -1081,10 +882,11 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 mec
     else if (check == RSA_SIGNATURE_INVALID) {
         result = IntegrityResults::Invalid;
         value = UString("invalid");
-        ffsParser->msgError(
-            BootGuardMessages::ManifestSignatureInvalid,
-            UString("Boot Guard ") + manifest + UString(" signature is invalid, opened image may refuse to boot"),
-            index);
+        ffsParser->msgError(BootGuardMessages::ManifestSignatureInvalid,
+                            UString("Boot Guard ")
+                                + UString(manifest.name)
+                                + UString(" signature is invalid, opened image may refuse to boot"),
+                            index);
     }
     else {
         value = UString("not verified, it isn't supported");
@@ -1097,7 +899,7 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 mec
     if (!type.isEmpty())
         line.text("Unsupported type", type);
     info += line.toString();
-    addComponentInfo(index, line.lines());
+    addBootGuardInfo(*ffsParser, index, line.lines());
     ffsParser->addIntegrity(index, mechanism, hashAlgorithm, result, ++ffsParser->integrityGroups,
                             model->base(index) + localOffset, (UINT32)signedData.size());
 }
@@ -1144,8 +946,8 @@ void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UM
             bootPolicy);
     }
     ffsParser->securityInfo += UString("Intel BootGuard chain of trust\n") + line + "\n\n";
-    addComponentInfo(keyManifest, line);
-    addComponentInfo(bootPolicy, line);
+    addBootGuardInfo(*ffsParser, keyManifest, line);
+    addBootGuardInfo(*ffsParser, bootPolicy, line);
 }
 
 // What a hash in a key manifest is for, behind the number in the text
@@ -1231,10 +1033,10 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += usprintf("Key manifest public key:");
         kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
         kmInfo += "\n";
-        addPublicKey(
-            "Key Manifest",
+        kmInfo += addBootGuardPublicKey(
+            *ffsParser, bootGuardKeyManifest,
             rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
-            parent, kmInfo);
+            parent);
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
@@ -1285,7 +1087,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         const UINT64 signedEnd = (UINT64)ks.pos() - 17 - modulus.size() - signature.size();
         if (checkedManifest) {
             const UByteArray signedData = keyManifest.mid(localOffset, (int)(signedEnd - localOffset));
-            checkManifestSignature("Key Manifest", IntegrityMechanisms::KeyManifestSignature, localOffset,
+            checkManifestSignature(bootGuardKeyManifest, IntegrityMechanisms::KeyManifestSignature, localOffset,
                                    signedData, key_signature->sig_scheme(),
                                    key_signature->signature()->hash_algorithm_id(), modulus,
                                    key_signature->public_key()->exponent(), signature, parent, kmInfo);
@@ -1371,7 +1173,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         if (key_signature->is_ecc()) {
             const kaitai_intel_keym_v2_t::public_key_t* key = key_signature->public_key();
             const kaitai_intel_keym_v2_t::signature_t* signature = key_signature->signature();
-            addEccKeySignature("Key Manifest", key->qx(), key->qy(), key_signature->sig_scheme(),
+            addEccKeySignature(bootGuardKeyManifest, key->qx(), key->qy(), key_signature->sig_scheme(),
                                signature->hash_algorithm_id(), signature->r(), signature->s(), parent, kmInfo);
             if (checkedManifest)
                 ffsParser->addIntegrity(
@@ -1388,10 +1190,10 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         kmInfo += usprintf("Key manifest public key:");
         kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
         kmInfo += "\n";
-        addPublicKey(
-            "Key Manifest",
+        kmInfo += addBootGuardPublicKey(
+            *ffsParser, bootGuardKeyManifest,
             rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
-            parent, kmInfo);
+            parent);
 
         // One of those hashes is what's getting written into Field Programmable Fuses
         // Calculate the hashes of public key modulus only
@@ -1438,7 +1240,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
 
         if (checkedManifest) {
             const UByteArray signedData = keyManifest.mid(localOffset, parsed.key_signature_offset());
-            checkManifestSignature("Key Manifest", IntegrityMechanisms::KeyManifestSignature, localOffset,
+            checkManifestSignature(bootGuardKeyManifest, IntegrityMechanisms::KeyManifestSignature, localOffset,
                                    signedData, key_signature->sig_scheme(),
                                    key_signature->signature()->hash_algorithm_id(),
                                    key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),
@@ -1456,48 +1258,18 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
     }
 }
 
-// Keeps the first key of each kind: images have one ACM and one manifest of each kind, while a crafted FIT can
-// point thousands of entries at them. Anyone can sign manifests with a leaked key, and Boot Guard then lets
-// any firmware boot
-void FitParser::addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index,
-                             UString & info)
-{
-    if (pem.isEmpty())
-        return;
-    for (size_t i = 0; i < publicKeys.size(); i++) {
-        if (publicKeys[i].first == kind)
-            return;
-    }
-    publicKeys.push_back(std::pair<UString, UByteArray>(kind, pem));
-
-    const UString leakedKey = leakedKeyLookup(pem);
-    if (!leakedKey.isEmpty()) {
-        const UString label = componentLabel(kind) + UString(" public key is leaked");
-        ItemInfo line;
-        line.phrases(label.toLocal8Bit(), leakedKey);
-        info += line.toString();
-        addComponentInfo(index, line.lines());
-        ffsParser->msgWarning(BootGuardMessages::KeyLeaked,
-                              UString("Opened image uses a leaked Boot Guard ")
-                                  + kind
-                                  + UString(" key (")
-                                  + leakedKey
-                                  + UString("), rendering its Boot Guard useless"),
-                              index);
-    }
-}
-
 // Intel's ECC keys are the coordinates Qx and Qy, which the key hashes in the KM and in the fuses cover as stored,
 // with SM3 on servers. ECDSA and SM2 signatures aren't checked: no image signed with one has turned up to test
 // the check against, and a wrong guess at their layout would call valid images unbootable
-void FitParser::addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
+void FitParser::addEccKeySignature(const BootGuardPart & manifest, const std::string & qx, const std::string & qy,
                                    const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
                                    const std::string & s, const UModelIndex & index, UString & info)
 {
-    const UString label = componentLabel(manifest);
+    const UString label(manifest.label);
     info += label + UString(" public key Qx:") + hexBytes(qx, true) + "\n";
     info += label + UString(" public key Qy:") + hexBytes(qy, true) + "\n";
-    addPublicKey(manifest, eccPublicKeyPem(qx, qy, scheme == TCG_SIGNATURE_SCHEME_ID_SM2), index, info);
+    info += addBootGuardPublicKey(*ffsParser, manifest,
+                                  eccPublicKeyPem(qx, qy, scheme == TCG_SIGNATURE_SCHEME_ID_SM2), index);
 
     const std::string key = qx + qy;
     UINT8 hash[SHA384_HASH_SIZE] = { };
@@ -1743,10 +1515,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 bpInfo += usprintf("Boot policy public key:");
                 bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
                 bpInfo += "\n";
-                addPublicKey("Boot Policy",
-                             rsaPublicKeyPem(key_signature->public_key()->modulus(),
-                                             key_signature->public_key()->exponent()),
-                             parent, bpInfo);
+                bpInfo += addBootGuardPublicKey(*ffsParser, bootGuardBootPolicy,
+                                                rsaPublicKeyPem(key_signature->public_key()->modulus(),
+                                                                key_signature->public_key()->exponent()),
+                                                parent);
 
                 // Calculate and add PubKey hashes
                 UINT8 hash[SHA384_HASH_SIZE];
@@ -1781,8 +1553,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 const UINT64 signedEnd = (UINT64)ks.pos() - 26 - modulus.size() - signature.size();
                 if (checkedManifest) {
                     const UByteArray signedData = bootPolicy.mid(localOffset, (int)(signedEnd - localOffset));
-                    checkManifestSignature("Boot Policy", IntegrityMechanisms::BootPolicySignature, localOffset,
-                                           signedData, key_signature->sig_scheme(),
+                    checkManifestSignature(bootGuardBootPolicy, IntegrityMechanisms::BootPolicySignature,
+                                           localOffset, signedData, key_signature->sig_scheme(),
                                            key_signature->signature()->hash_algorithm_id(), modulus,
                                            key_signature->public_key()->exponent(), signature, parent, bpInfo);
                 }
@@ -2081,7 +1853,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         if (key_signature->is_ecc()) {
             const kaitai_intel_acbp_v2_t::public_key_t* key = key_signature->public_key();
             const kaitai_intel_acbp_v2_t::signature_t* signature = key_signature->signature();
-            addEccKeySignature("Boot Policy", key->qx(), key->qy(), key_signature->sig_scheme(),
+            addEccKeySignature(bootGuardBootPolicy, key->qx(), key->qy(), key_signature->sig_scheme(),
                                signature->hash_algorithm_id(), signature->r(), signature->s(), parent, bpInfo);
             if (checkedManifest) {
                 const std::string coordinates = key->qx() + key->qy();
@@ -2101,10 +1873,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bpInfo += usprintf("Boot policy public key:");
         bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
         bpInfo += "\n";
-        addPublicKey(
-            "Boot Policy",
+        bpInfo += addBootGuardPublicKey(
+            *ffsParser, bootGuardBootPolicy,
             rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
-            parent, bpInfo);
+            parent);
 
         // Calculate and add PubKey hashes
         UINT8 hash[SHA384_HASH_SIZE];
@@ -2134,7 +1906,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bpInfo += "\n";
         if (checkedManifest) {
             const UByteArray signedData = bootPolicy.mid(localOffset, parsed.key_signature_offset());
-            checkManifestSignature("Boot Policy", IntegrityMechanisms::BootPolicySignature, localOffset,
+            checkManifestSignature(bootGuardBootPolicy, IntegrityMechanisms::BootPolicySignature, localOffset,
                                    signedData, key_signature->sig_scheme(),
                                    key_signature->signature()->hash_algorithm_id(),
                                    key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),

@@ -90,7 +90,9 @@ HEADERS += uefitool.h \
  ../common/formats/insyde/insyde_software_list.h \
  ../common/formats/insyde/insyde_stored_file.h \
  ../common/formats/insyde/insyde_version_table.h \
+ ../common/formats/intel/intel_acm.h \
  ../common/formats/intel/intel_bios_info.h \
+ ../common/formats/intel/intel_boot_guard.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_key_signature.h \
  ../common/formats/intel/intel_microcode.h \
@@ -139,7 +141,6 @@ HEADERS += uefitool.h \
  ../common/generated/kaitai_intel_acbp_v2.h \
  ../common/generated/kaitai_intel_keym_v1.h \
  ../common/generated/kaitai_intel_keym_v2.h \
- ../common/generated/kaitai_intel_acm.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
@@ -228,7 +229,9 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/insyde/insyde_software_list.cpp \
  ../common/formats/insyde/insyde_stored_file.cpp \
  ../common/formats/insyde/insyde_version_table.cpp \
+ ../common/formats/intel/intel_acm.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
+ ../common/formats/intel/intel_boot_guard.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_key_signature.cpp \
  ../common/formats/intel/intel_microcode.cpp \
@@ -297,7 +300,6 @@ SOURCES += uefitool_main.cpp \
  ../common/generated/kaitai_intel_acbp_v2.cpp \
  ../common/generated/kaitai_intel_keym_v1.cpp \
  ../common/generated/kaitai_intel_keym_v2.cpp \
- ../common/generated/kaitai_intel_acm.cpp \
  ../common/kaitai/kaitaistream.cpp \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \

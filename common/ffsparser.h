@@ -295,7 +295,6 @@ private:
     void splitExecutableAtBiosInfo(const UModelIndex & index);
     void splitExecutableAtFit();
     USTATUS parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent);
-    USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
                                    const UModelIndex & parent);
     bool parseHpBootBlockSection(const UModelIndex & index);

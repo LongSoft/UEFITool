@@ -218,4 +218,18 @@ std::vector<REFERENCE_RECORD> referencesOf(const TreeModel & model, const UModel
 std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index);
 size_t countIntegrity(const TreeModel & model, const UModelIndex & index);
 
+// The item of an entry of the image's FIT, counted as in the table, whose header is entry 0
+UModelIndex fitEntry(const TreeModel & model, const int number);
+std::string fitEntryInfo(const TreeModel & model, const int number);
+// The item a FIT entry points at
+UModelIndex fitTarget(const TreeModel & model, const int number);
+
+// An ACM header of version 3.0 and E1h dwords, which a 3072-bit key fills, of the module size given in dwords, and
+// zeros after it up to the length given
+const UINT32 ACM_V3_HEADER_DWORDS = 0xE1;
+std::string acmV3(const UINT32 moduleDwords, const size_t length);
+
+// A raw file that holds 8 bytes of other data, the component, and 8 bytes more, in a volume without a FIT
+UByteArray componentImage(const std::string & component);
+
 #endif // IMAGE_HELPERS_H

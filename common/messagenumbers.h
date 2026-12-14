@@ -333,28 +333,6 @@ enum FitMessage {
 };
 }
 
-// Intel authenticated code modules
-namespace AcmMessages {
-enum AcmMessage {
-    HeaderVersionUnknown = MessageFormats::Acm + 1,
-    SubtypeUnknown = MessageFormats::Acm + 2,
-    InformationTableUnreadable = MessageFormats::Acm + 3,
-    TooSmallForXmss = MessageFormats::Acm + 4,
-    Unreadable = MessageFormats::Acm + 5,
-};
-}
-
-// What Boot Guard's ACM and manifests share
-namespace BootGuardMessages {
-enum BootGuardMessage {
-    AcmWithoutKeyManifest = MessageFormats::BootGuard + 1,
-    KeyManifestWithoutBootPolicy = MessageFormats::BootGuard + 2,
-    ManifestSignatureInvalid = MessageFormats::BootGuard + 3,
-    BootPolicyKeyHashDiffers = MessageFormats::BootGuard + 4,
-    KeyLeaked = MessageFormats::BootGuard + 5,
-};
-}
-
 // Boot Guard key manifests
 namespace KeyManifestMessages {
 enum KeyManifestMessage {
