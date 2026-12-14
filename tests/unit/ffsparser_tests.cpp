@@ -2322,6 +2322,47 @@ TEST_CASE("A volume of zero file system GUID is an Apple microcode volume only w
     CHECK(firstOfSubtype(dataModel, Types::Volume, Subtypes::UnknownVolume).isValid());
 }
 
+// A volume of HP's file system GUID with the data given right after its header, the rest FFh
+static std::string hpVolume(const std::string & data)
+{
+    std::string volume = volumeWithDataAt100h(std::string(EFI_HP_FILE_SYSTEM_GUID.constData(), 16), std::string());
+    volume.replace(0x48, data.size(), data);
+    return volume;
+}
+
+// An empty VSS2 store of 100h bytes with the signature given
+static std::string vss2Store(const UByteArray & signature)
+{
+    std::string store(0x100, '\xFF');
+    store.replace(0, 16, std::string(signature.constData(), 16));
+    put(store, 0x10, store.size(), 4);
+    store[0x14] = (char)NVRAM_VSS_VARIABLE_STORE_FORMATTED;
+    store[0x15] = (char)NVRAM_VSS_VARIABLE_STORE_HEALTHY;
+    put(store, 0x16, 0, 6);
+    return store;
+}
+
+TEST_CASE("A volume of HP's file system GUID with a VSS2 store after its header is an NVRAM volume")
+{
+    const UByteArray image = toBytes(hpVolume(vss2Store(NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(firstOfSubtype(model, Types::Volume, Subtypes::NvramVolume).isValid());
+    CHECK(countItems(model, Types::Vss2Store) == 1);
+    CHECK(countItems(model, Types::File) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // Files after the header keep it an FFSv2 volume
+    const UByteArray files = toBytes(hpVolume(ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x10, 'x'))));
+    TreeModel filesModel;
+    FfsParser filesParser(&filesModel);
+    REQUIRE(filesParser.parse(files) == U_SUCCESS);
+    CHECK(firstOfSubtype(filesModel, Types::Volume, Subtypes::Ffs2Volume).isValid());
+    CHECK(countItems(filesModel, Types::File) == 1);
+    CHECK(countItems(filesModel, Types::Vss2Store) == 0);
+}
+
 TEST_CASE("The boot path of an Intel image is a recovery path")
 {
     // The ACM file at 48h, both startup ACM entries pointing into its header, then the FIT file at 160h with

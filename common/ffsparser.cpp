@@ -2175,9 +2175,20 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     bool isAppleMicrocodeVolume = false;
     UINT8 ffsVersion = 0;
 
-    // Check for FFS v2 volume
+    // HP marks its NVRAM volume with its file system GUID too, and that volume holds a VSS2 store right after the
+    // header instead of files
     UByteArray guid = UByteArray(reinterpret_cast<const char*>(&volumeHeader.FileSystemGuid), sizeof(EFI_GUID));
-    if (std::find(FFSv2Volumes.begin(), FFSv2Volumes.end(), guid) != FFSv2Volumes.end()) {
+    const UByteArray storeSignature = volume.mid(headerSize, sizeof(EFI_GUID));
+    VSS2_VARIABLE_STORE_HEADER storeHeader;
+    if (guid == EFI_HP_FILE_SYSTEM_GUID
+        && (storeSignature == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID || storeSignature == NVRAM_VSS2_STORE_GUID)
+        && reader.read(headerSize, storeHeader)
+        && storeHeader.Format == NVRAM_VSS_VARIABLE_STORE_FORMATTED) {
+        isUnknown = false;
+        isNvramVolume = true;
+    }
+    // Check for FFS v2 volume
+    else if (std::find(FFSv2Volumes.begin(), FFSv2Volumes.end(), guid) != FFSv2Volumes.end()) {
         isUnknown = false;
         ffsVersion = 2;
     }
