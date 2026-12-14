@@ -248,19 +248,16 @@ IF(Python3_FOUND)
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../version.py check)
 ENDIF()
 IF(Python3_FOUND AND UEFITOOL_CORPUS)
-  FOREACH(KIND snapshot treecheck)
-    IF(KIND STREQUAL snapshot)
-      SET(GOLDEN ${UEFITOOL_BACKEND})
-    ELSE()
-      SET(GOLDEN ${KIND}-${UEFITOOL_BACKEND})
-    ENDIF()
-    ADD_TEST(NAME ${KIND}_${UEFITOOL_BACKEND}
+  # Full corpus trees of the Qt builds. Every snapshot holds the parser's own tree contract check, and the
+  # plain builds' trees come from their brute-force run below, as a brute-force tree holds the normal one
+  IF(UEFITOOL_BACKEND STREQUAL qt)
+    ADD_TEST(NAME snapshot_qt
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
-              --tool $<TARGET_FILE:uefitool_${KIND}> --backend ${GOLDEN}
-              --work ${CMAKE_CURRENT_BINARY_DIR}/${KIND}-work)
-    SET_TESTS_PROPERTIES(${KIND}_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600
+              --tool $<TARGET_FILE:uefitool_snapshot> --backend qt
+              --work ${CMAKE_CURRENT_BINARY_DIR}/snapshot-work)
+    SET_TESTS_PROPERTIES(snapshot_qt PROPERTIES TIMEOUT 3600
       ENVIRONMENT "UEFITOOL_CORPUS=${UEFITOOL_CORPUS}")
-  ENDFOREACH()
+  ENDIF()
   # Model consistency for views, on the corpus and on the former fuzzer findings
   IF(TARGET uefitool_modeltest)
     FOREACH(SET_NAME corpus fuzzregress crafted)
@@ -299,13 +296,14 @@ IF(Python3_FOUND AND UEFITOOL_CORPUS)
               --work ${CMAKE_CURRENT_BINARY_DIR}/fuzzregress-work)
     SET_TESTS_PROPERTIES(fuzzregress_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600)
   ENDIF()
-  # Brute-force mode: no invariant violations or model failures on any set, and full trees of the crafted images
+  # Brute-force mode: full trees of the corpus and the crafted images, and no invariant violations or model
+  # failures on the former fuzzer findings
   IF(UEFITOOL_BACKEND STREQUAL nonqt)
-    ADD_TEST(NAME bruteforce_treecheck_nonqt
+    ADD_TEST(NAME bruteforce_nonqt
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
-              --tool $<TARGET_FILE:uefitool_treecheck> --tool-arg=--brute-force
-              --backend bruteforce-treecheck-nonqt --work ${CMAKE_CURRENT_BINARY_DIR}/bruteforce-treecheck-work)
-    SET_TESTS_PROPERTIES(bruteforce_treecheck_nonqt PROPERTIES TIMEOUT 3600
+              --tool $<TARGET_FILE:uefitool_snapshot> --tool-arg=--brute-force
+              --backend bruteforce-nonqt --work ${CMAKE_CURRENT_BINARY_DIR}/bruteforce-work)
+    SET_TESTS_PROPERTIES(bruteforce_nonqt PROPERTIES TIMEOUT 3600
       ENVIRONMENT "UEFITOOL_CORPUS=${UEFITOOL_CORPUS}")
     IF(EXISTS ${CRAFTED}/images)
       ADD_TEST(NAME bruteforce_crafted_nonqt
