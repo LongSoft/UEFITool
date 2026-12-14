@@ -59,11 +59,14 @@ USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & dat
         return U_INVALID_PARAMETER;
 
     const UString info =
-        usprintf("Entries: %u\nFirmware version: %u\nUnknown: %Xh\n", CONTROLLER_DIRECTORY_ENTRIES,
-                 fromBigEndian(header.FirmwareVersion), fromBigEndian(header.Unknown));
+        usprintf("Entries: %u\nFirmware version: %X.%X\n", CONTROLLER_DIRECTORY_ENTRIES,
+                 fromBigEndian(header.FirmwareMajorVersion), fromBigEndian(header.FirmwareMinorVersion));
     const UModelIndex index = model->addItem(
         localOffset, Types::ControllerDirectory, Subtypes::MicrochipControllerTable, UString("NFHM directory"),
         UString(), info, data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+    // The place of an entry tells what it leads to
+    static const char* const names[CONTROLLER_DIRECTORY_ENTRIES] = { "Main firmware", "Backup firmware",
+                                                                     "Manifest" };
     for (UINT32 i = 0; i < CONTROLLER_DIRECTORY_ENTRIES; i++) {
         const UINT32 offset = sizeof(header) + i * sizeof(CONTROLLER_DIRECTORY_ENTRY);
         CONTROLLER_DIRECTORY_ENTRY entry;
@@ -75,8 +78,8 @@ USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & dat
             "Data offset: %Xh\nData size: %Xh (%u)\nPFR header offset: %Xh\nPFR header size: %Xh (%u)\n",
             fromBigEndian(entry.Offset), size, size, fromBigEndian(entry.PfrHeaderOffset), headerSize, headerSize);
         model->addItem(offset, Types::ControllerDirectoryEntry, Subtypes::MicrochipControllerTable,
-                       UString("Directory entry"), UString(), entryInfo, data.mid(offset, sizeof(entry)),
-                       UByteArray(), UByteArray(), Fixed, index);
+                       UString(names[i]), UString(), entryInfo, data.mid(offset, sizeof(entry)), UByteArray(),
+                       UByteArray(), Fixed, index);
     }
     return U_SUCCESS;
 }

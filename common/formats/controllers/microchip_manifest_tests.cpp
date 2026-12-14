@@ -104,14 +104,15 @@ TEST_CASE("The directory of a controller's firmware and its manifest are items w
     CHECK(model.base(directory) == 0x1000);
     CHECK(model.headerSize(directory) == 0x10);
     CHECK(model.fullSize(directory) == 0x40);
-    CHECK(str(model.info(directory)).find("Entries: 3\nFirmware version: 16\nUnknown: 53h\n")
-          != std::string::npos);
+    CHECK(str(model.info(directory)).find("Entries: 3\nFirmware version: 10.53\n") != std::string::npos);
     REQUIRE(model.rowCount(directory) == 3);
     const UModelIndex entry = model.index(2, 0, directory);
     CHECK(model.type(entry) == Types::ControllerDirectoryEntry);
     CHECK(str(itemSubtypeToUString(model.type(directory), model.subtype(directory))) == "Microchip");
     CHECK(str(itemSubtypeToUString(model.type(entry), model.subtype(entry))) == "Microchip");
-    CHECK(str(model.name(entry)) == "Directory entry");
+    CHECK(str(model.name(entry)) == "Manifest");
+    CHECK(str(model.name(model.index(0, 0, directory))) == "Main firmware");
+    CHECK(str(model.name(model.index(1, 0, directory))) == "Backup firmware");
     CHECK(model.headerSize(entry) == 0x10);
     CHECK(str(model.info(entry))
               .find("Data offset: 80880h\nData size: 1B6h (438)\nPFR header offset: 0h\nPFR header size: 0h (0)\n")

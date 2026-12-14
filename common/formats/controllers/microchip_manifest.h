@@ -33,8 +33,8 @@ struct ParserContext;
 typedef struct CONTROLLER_DIRECTORY_HEADER_ {
     UINT32 Signature;
     UINT32 Version;
-    UINT32 FirmwareVersion;
-    UINT32 Unknown;
+    UINT32 FirmwareMajorVersion; // The firmware shows both parts of its version as hexadecimal numbers
+    UINT32 FirmwareMinorVersion;
 } CONTROLLER_DIRECTORY_HEADER;
 
 typedef struct CONTROLLER_DIRECTORY_ENTRY_ {
