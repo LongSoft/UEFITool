@@ -269,7 +269,7 @@ typedef struct LAST_SECTION_PADDING_RECORD_ {
     enum { kind = RecordKinds::LastSectionPadding };
 } LAST_SECTION_PADDING_RECORD;
 
-// Added to the item whose bytes hold a digest or signature, once for each range of image bytes it covers: the
+// Added to the item whose bytes hold a hash or signature, once for each range of image bytes it covers: the
 // range as an offset from the start of the image and a size (0 when the check names no range), the TCG hash
 // algorithm, the check and its verdict, and a group number the ranges of one check share
 typedef struct COVERAGE_RECORD_ {

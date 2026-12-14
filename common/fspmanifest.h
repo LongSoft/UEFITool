@@ -34,16 +34,16 @@
 // Real manifests name three components with five hashes each. Data can hold the signature of one at every few
 // bytes, so reading what follows it has to stay cheap
 #define MAX_FSP_COMPONENTS 8
-#define MAX_FSP_DIGESTS    8
+#define MAX_FSP_HASHES     8
 
-struct FspDigest {
+struct FspHash {
     UINT16 algorithm;
-    std::vector<UINT8> hash;
+    std::vector<UINT8> bytes;
 };
 
 struct FspComponent {
     UINT8 number;
-    std::vector<FspDigest> digests;
+    std::vector<FspHash> hashes;
     std::vector<INTEL_FSP_RANGE> ranges;
 };
 

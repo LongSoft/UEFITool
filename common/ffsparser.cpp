@@ -43,9 +43,9 @@
 #include "meparser.h"
 #include "fitparser.h"
 
-#include "digest/sha1.h"
-#include "digest/sha2.h"
-#include "digest/sm3.h"
+#include "crypto/sha1.h"
+#include "crypto/sha2.h"
+#include "crypto/sm3.h"
 
 #include "parserinvariants.h"
 #include "umemstream.h"
@@ -183,7 +183,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     fspManifests.clear();
     controllerKeys.clear();
     signedEneControllers.clear();
-    ibbDigests.clear();
+    ibbHashes.clear();
     lastVtf = UModelIndex();
     x86SecCoreFound = false;
     dxeCore = UModelIndex();
@@ -1161,18 +1161,18 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
 
     // The 16 KB layout hashes the descriptor with SHA-256, over its dwords byte-swapped and with the hash field
-    // set to FFh, and stores the digest byte-reversed. A zero field means the descriptor isn't hashed
+    // set to FFh, and stores the hash byte-reversed. A zero field means the descriptor isn't hashed
     if (resilientLayout) {
         UByteArray hashed(FLASH_DESCRIPTOR_SIZE, '\xFF');
         for (UINT32 i = 0; i < FLASH_DESCRIPTOR_SIZE; i++) {
             if (i < FLASH_DESCRIPTOR_HASH_OFFSET || i >= FLASH_DESCRIPTOR_HASH_OFFSET + FLASH_DESCRIPTOR_HASH_SIZE)
                 hashed[i ^ 3] = intelImage[i];
         }
-        UINT8 digest[SHA256_HASH_SIZE];
-        sha256(hashed.constData(), hashed.size(), digest);
+        UINT8 hash[SHA256_HASH_SIZE];
+        sha256(hashed.constData(), hashed.size(), hash);
         UByteArray expectedHash(FLASH_DESCRIPTOR_HASH_SIZE, '\x00');
         for (UINT32 i = 0; i < FLASH_DESCRIPTOR_HASH_SIZE; i++)
-            expectedHash[i] = (char)digest[FLASH_DESCRIPTOR_HASH_SIZE - 1 - i];
+            expectedHash[i] = (char)hash[FLASH_DESCRIPTOR_HASH_SIZE - 1 - i];
         UByteArray storedHash = intelImage.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
         if (storedHash == UByteArray(FLASH_DESCRIPTOR_HASH_SIZE, '\x00')) {
             info += UString("\nDescriptor hash: not set");
@@ -7292,24 +7292,24 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
     return U_SUCCESS;
 }
 
-// The verdict of a digest the parser computed for a range: not checked for an algorithm it doesn't know
-static UINT8 rangeVerdict(const bool knownAlgorithm, const UByteArray & digest, const PROTECTED_RANGE & range)
+// The verdict of a hash the parser computed for a range: not checked for an algorithm it doesn't know
+static UINT8 rangeVerdict(const bool knownAlgorithm, const UByteArray & hash, const PROTECTED_RANGE & range)
 {
     if (!knownAlgorithm)
         return CoverageVerdicts::NotChecked;
-    return digest == range.Hash ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
+    return hash == range.Hash ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
 }
 
 // A Phoenix hash file can list a range with the hash of as many FFh bytes, though the range isn't empty
 static bool isEmptyRangeHash(const PROTECTED_RANGE & range)
 {
     const UByteArray empty((int)range.Size, '\xFF');
-    UByteArray digest((int)range.Hash.size(), '\x00');
+    UByteArray hash((int)range.Hash.size(), '\x00');
     if (range.AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384)
-        sha384(empty.constData(), empty.size(), digest.data());
+        sha384(empty.constData(), empty.size(), hash.data());
     else
-        sha256(empty.constData(), empty.size(), digest.data());
-    return digest == range.Hash;
+        sha256(empty.constData(), empty.size(), hash.data());
+    return hash == range.Hash;
 }
 
 // The end of a volume's files: where the free space at its end starts, or its full size without one
@@ -7433,7 +7433,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
     }
 
-    // Calculate digests of each IBB set
+    // Calculate hashes of each IBB set
     for (size_t s = 0; bgProtectedRangeFound && s < ibbSets.size(); s++) {
         UByteArray ibbParts;
         for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
@@ -7447,31 +7447,31 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                       TCG_HASH_ALGORITHM_ID_SM3 };
         const UINT32 sizes[] = { SHA1_HASH_SIZE, SHA256_HASH_SIZE, SHA384_HASH_SIZE, SHA512_HASH_SIZE,
                                  SM3_HASH_SIZE };
-        UString computedDigests;
-        // A digest that differs makes the set invalid, one that matches valid; a set with digests of unknown
-        // algorithms only is not checked, and its record names the first digest's algorithm
+        UString computedHashes;
+        // A hash that differs makes the set invalid, one that matches valid; a set with hashes of unknown
+        // algorithms only is not checked, and its record names the first hash's algorithm
         UINT8 verdict = CoverageVerdicts::NotChecked;
         UINT16 verdictAlgorithm = TCG_HASH_ALGORITHM_ID_NULL;
-        for (size_t i = 0; i < ibbDigests.size(); i++) {
-            if (ibbDigests[i].IbbSet == ibbSets[s]) {
-                verdictAlgorithm = ibbDigests[i].AlgorithmId;
+        for (size_t i = 0; i < ibbHashes.size(); i++) {
+            if (ibbHashes[i].IbbSet == ibbSets[s]) {
+                verdictAlgorithm = ibbHashes[i].AlgorithmId;
                 break;
             }
         }
         for (UINT32 a = 0; a < sizeof(algorithms) / sizeof(algorithms[0]); a++) {
-            UINT8 digest[SHA512_HASH_SIZE] = { };
+            UINT8 hash[SHA512_HASH_SIZE] = { };
             if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA1)
-                sha1(ibbParts.constData(), ibbParts.size(), digest);
+                sha1(ibbParts.constData(), ibbParts.size(), hash);
             else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA256)
-                sha256(ibbParts.constData(), ibbParts.size(), digest);
+                sha256(ibbParts.constData(), ibbParts.size(), hash);
             else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA384)
-                sha384(ibbParts.constData(), ibbParts.size(), digest);
+                sha384(ibbParts.constData(), ibbParts.size(), hash);
             else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA512)
-                sha512(ibbParts.constData(), ibbParts.size(), digest);
+                sha512(ibbParts.constData(), ibbParts.size(), hash);
             else
-                sm3(ibbParts.constData(), ibbParts.size(), digest);
-            UByteArray computed(reinterpret_cast<const char*>(digest), sizes[a]);
-            computedDigests += UString("Computed IBB hash")
+                sm3(ibbParts.constData(), ibbParts.size(), hash);
+            UByteArray computed(reinterpret_cast<const char*>(hash), sizes[a]);
+            computedHashes += UString("Computed IBB hash")
                 + set
                 + " ("
                 + hashTypeToUString(algorithms[a])
@@ -7479,12 +7479,12 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 + UString(computed.toHex().toUpper().constData())
                 + "\n";
 
-            // The ACM measures the IBB segments one after another, a digest that differs means a refused boot
+            // The ACM measures the IBB segments one after another, a hash that differs means a refused boot
             // once Boot Guard is enabled in the fuses
-            for (size_t i = 0; i < ibbDigests.size(); i++) {
-                if (ibbDigests[i].IbbSet != ibbSets[s] || ibbDigests[i].AlgorithmId != algorithms[a])
+            for (size_t i = 0; i < ibbHashes.size(); i++) {
+                if (ibbHashes[i].IbbSet != ibbSets[s] || ibbHashes[i].AlgorithmId != algorithms[a])
                     continue;
-                if (ibbDigests[i].Hash != computed) {
+                if (ibbHashes[i].Hash != computed) {
                     msgError(usprintf("%s: Boot Guard IBB ", __FUNCTION__)
                                  + hashTypeToUString(algorithms[a])
                                  + UString(" hash")
@@ -7502,7 +7502,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 }
             }
         }
-        securityInfo += computedDigests + "\n";
+        securityInfo += computedHashes + "\n";
 
         // The segments of the set are one check. A segment listed twice is hashed twice, but its bytes are
         // covered once
@@ -7517,7 +7517,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
     }
 
-    // Calculate digests for vendor-protected ranges
+    // Calculate hashes for vendor-protected ranges
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
         if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB) {
             if (!dxeCore.isValid()) {
@@ -7546,27 +7546,27 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
                         // Calculate the hash
-                        UByteArray digest(SHA512_HASH_SIZE, '\x00');
+                        UByteArray hash(SHA512_HASH_SIZE, '\x00');
                         bool knownAlgorithm = true;
                         if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA1) {
-                            sha1(protectedParts.constData(), protectedParts.size(), digest.data());
-                            digest = digest.left(SHA1_HASH_SIZE);
+                            sha1(protectedParts.constData(), protectedParts.size(), hash.data());
+                            hash = hash.left(SHA1_HASH_SIZE);
                         }
                         else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA256) {
-                            sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                            digest = digest.left(SHA256_HASH_SIZE);
+                            sha256(protectedParts.constData(), protectedParts.size(), hash.data());
+                            hash = hash.left(SHA256_HASH_SIZE);
                         }
                         else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384) {
-                            sha384(protectedParts.constData(), protectedParts.size(), digest.data());
-                            digest = digest.left(SHA384_HASH_SIZE);
+                            sha384(protectedParts.constData(), protectedParts.size(), hash.data());
+                            hash = hash.left(SHA384_HASH_SIZE);
                         }
                         else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA512) {
-                            sha512(protectedParts.constData(), protectedParts.size(), digest.data());
-                            digest = digest.left(SHA512_HASH_SIZE);
+                            sha512(protectedParts.constData(), protectedParts.size(), hash.data());
+                            hash = hash.left(SHA512_HASH_SIZE);
                         }
                         else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SM3) {
-                            sm3(protectedParts.constData(), protectedParts.size(), digest.data());
-                            digest = digest.left(SM3_HASH_SIZE);
+                            sm3(protectedParts.constData(), protectedParts.size(), hash.data());
+                            hash = hash.left(SM3_HASH_SIZE);
                         }
                         else {
                             knownAlgorithm = false;
@@ -7580,7 +7580,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         }
 
                         // Check the hash
-                        if (digest != protectedRanges[i].Hash) {
+                        if (hash != protectedRanges[i].Hash) {
                             msgError(
                                 usprintf(
                                     "%s: post-IBB protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
@@ -7590,7 +7590,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         }
                         addCoverage(protectedRanges[i].Source, CoverageChecks::BootGuardPostIbb,
                                     protectedRanges[i].AlgorithmId,
-                                    rangeVerdict(knownAlgorithm, digest, protectedRanges[i]), ++coverageGroups,
+                                    rangeVerdict(knownAlgorithm, hash, protectedRanges[i]), ++coverageGroups,
                                     protectedRanges[i].Offset, protectedRanges[i].Size);
 
                         markProtectedRange(index, protectedRanges[i]);
@@ -7626,10 +7626,10 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                             continue;
                         protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
-                        UByteArray digest(SHA256_HASH_SIZE, '\x00');
-                        sha256(protectedParts.constData(), protectedParts.size(), digest.data());
+                        UByteArray hash(SHA256_HASH_SIZE, '\x00');
+                        sha256(protectedParts.constData(), protectedParts.size(), hash.data());
 
-                        if (digest != protectedRanges[i].Hash) {
+                        if (hash != protectedRanges[i].Hash) {
                             // The hash covers the volume's files, up to the next 400h. A volume whose files end
                             // elsewhere was changed after the hash was made
                             const UINT32 used = volumeUsedSize(model, dxeRootVolumeIndex);
@@ -7646,7 +7646,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                 model->findByBase(protectedRanges[i].Offset));
                         }
                         addCoverage(protectedRanges[i].Source, CoverageChecks::AmiV1, TCG_HASH_ALGORITHM_ID_SHA256,
-                                    rangeVerdict(true, digest, protectedRanges[i]), ++coverageGroups,
+                                    rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
                                     protectedRanges[i].Offset, protectedRanges[i].Size);
 
                         markProtectedRange(index, protectedRanges[i]);
@@ -7664,10 +7664,10 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
-                UByteArray digest(SHA256_HASH_SIZE, '\x00');
-                sha256(protectedParts.constData(), protectedParts.size(), digest.data());
+                UByteArray hash(SHA256_HASH_SIZE, '\x00');
+                sha256(protectedParts.constData(), protectedParts.size(), hash.data());
 
-                if (digest != protectedRanges[i].Hash) {
+                if (hash != protectedRanges[i].Hash) {
                     msgError(
                         usprintf(
                             "%s: AMI v2 protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
@@ -7676,7 +7676,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         model->findByBase(protectedRanges[i].Offset));
                 }
                 addCoverage(protectedRanges[i].Source, CoverageChecks::AmiV2, TCG_HASH_ALGORITHM_ID_SHA256,
-                            rangeVerdict(true, digest, protectedRanges[i]), ++coverageGroups,
+                            rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
                             protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
@@ -7735,9 +7735,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     }
                 }
 
-                UByteArray digest(SHA256_HASH_SIZE, '\x00');
-                sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                if (!partsOutside && digest != protectedRanges[i].Hash) {
+                UByteArray hash(SHA256_HASH_SIZE, '\x00');
+                sha256(protectedParts.constData(), protectedParts.size(), hash.data());
+                if (!partsOutside && hash != protectedRanges[i].Hash) {
                     msgError(usprintf("%s: AMI v3 protected ranges hash mismatch, opened image may refuse to boot",
                                       __FUNCTION__));
                 }
@@ -7745,7 +7745,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 // The parts are one check, which isn't checked when a part lies outside the image, and only the
                 // parts inside are bytes of the image
                 const UINT8 verdict =
-                    partsOutside ? CoverageVerdicts::NotChecked : rangeVerdict(true, digest, protectedRanges[i]);
+                    partsOutside ? CoverageVerdicts::NotChecked : rangeVerdict(true, hash, protectedRanges[i]);
                 const UINT32 group = ++coverageGroups;
                 for (size_t p = 0; p < parts.size(); p++) {
                     const PROTECTED_RANGE & part = protectedRanges[parts[p]];
@@ -7773,20 +7773,20 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
-                UByteArray digest(SHA384_HASH_SIZE, '\x00');
+                UByteArray hash(SHA384_HASH_SIZE, '\x00');
                 if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384) {
-                    sha384(protectedParts.constData(), protectedParts.size(), digest.data());
+                    sha384(protectedParts.constData(), protectedParts.size(), hash.data());
                 }
                 else {
-                    sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                    digest = digest.left(SHA256_HASH_SIZE);
+                    sha256(protectedParts.constData(), protectedParts.size(), hash.data());
+                    hash = hash.left(SHA256_HASH_SIZE);
                 }
 
                 // Some files list a range twice, the second time with the hash of as many erased bytes. The first
                 // entry proves such a range
                 const std::pair<UINT32, UINT32> place(protectedRanges[i].Offset, protectedRanges[i].Size);
-                const bool emptyHash = digest != protectedRanges[i].Hash && isEmptyRangeHash(protectedRanges[i]);
-                if (digest == protectedRanges[i].Hash) {
+                const bool emptyHash = hash != protectedRanges[i].Hash && isEmptyRangeHash(protectedRanges[i]);
+                if (hash == protectedRanges[i].Hash) {
                     phoenixValidRanges.insert(place);
                 }
                 else if (!emptyHash || phoenixValidRanges.count(place) == 0) {
@@ -7797,7 +7797,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                              model->findByBase(place.first));
                 }
                 addCoverage(protectedRanges[i].Source, CoverageChecks::Phoenix, protectedRanges[i].AlgorithmId,
-                            rangeVerdict(true, digest, protectedRanges[i]), ++coverageGroups,
+                            rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
                             protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
@@ -7814,27 +7814,27 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 // Calculate the hash
-                UByteArray digest(SHA512_HASH_SIZE, '\x00');
+                UByteArray hash(SHA512_HASH_SIZE, '\x00');
                 bool knownAlgorithm = true;
                 if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA1) {
-                    sha1(protectedParts.constData(), protectedParts.size(), digest.data());
-                    digest = digest.left(SHA1_HASH_SIZE);
+                    sha1(protectedParts.constData(), protectedParts.size(), hash.data());
+                    hash = hash.left(SHA1_HASH_SIZE);
                 }
                 else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA256) {
-                    sha256(protectedParts.constData(), protectedParts.size(), digest.data());
-                    digest = digest.left(SHA256_HASH_SIZE);
+                    sha256(protectedParts.constData(), protectedParts.size(), hash.data());
+                    hash = hash.left(SHA256_HASH_SIZE);
                 }
                 else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384) {
-                    sha384(protectedParts.constData(), protectedParts.size(), digest.data());
-                    digest = digest.left(SHA384_HASH_SIZE);
+                    sha384(protectedParts.constData(), protectedParts.size(), hash.data());
+                    hash = hash.left(SHA384_HASH_SIZE);
                 }
                 else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA512) {
-                    sha512(protectedParts.constData(), protectedParts.size(), digest.data());
-                    digest = digest.left(SHA512_HASH_SIZE);
+                    sha512(protectedParts.constData(), protectedParts.size(), hash.data());
+                    hash = hash.left(SHA512_HASH_SIZE);
                 }
                 else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SM3) {
-                    sm3(protectedParts.constData(), protectedParts.size(), digest.data());
-                    digest = digest.left(SM3_HASH_SIZE);
+                    sm3(protectedParts.constData(), protectedParts.size(), hash.data());
+                    hash = hash.left(SM3_HASH_SIZE);
                 }
                 else {
                     knownAlgorithm = false;
@@ -7847,7 +7847,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 }
 
                 // Check the hash
-                if (knownAlgorithm && digest != protectedRanges[i].Hash) {
+                if (knownAlgorithm && hash != protectedRanges[i].Hash) {
                     msgError(
                         usprintf(
                             "%s: Microsoft PMDA protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
@@ -7856,9 +7856,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         model->findByBase(protectedRanges[i].Offset));
                 }
                 addCoverage(protectedRanges[i].Source, CoverageChecks::MicrosoftPmda,
-                            protectedRanges[i].AlgorithmId,
-                            rangeVerdict(knownAlgorithm, digest, protectedRanges[i]), ++coverageGroups,
-                            protectedRanges[i].Offset, protectedRanges[i].Size);
+                            protectedRanges[i].AlgorithmId, rangeVerdict(knownAlgorithm, hash, protectedRanges[i]),
+                            ++coverageGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
             }
@@ -7873,10 +7872,10 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
-                UByteArray digest(SHA256_HASH_SIZE, '\x00');
-                sha256(protectedParts.constData(), protectedParts.size(), digest.data());
+                UByteArray hash(SHA256_HASH_SIZE, '\x00');
+                sha256(protectedParts.constData(), protectedParts.size(), hash.data());
 
-                if (digest != protectedRanges[i].Hash) {
+                if (hash != protectedRanges[i].Hash) {
                     msgError(
                         usprintf(
                             "%s: Insyde protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
@@ -7885,7 +7884,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         model->findByBase(protectedRanges[i].Offset));
                 }
                 addCoverage(protectedRanges[i].Source, CoverageChecks::Insyde, TCG_HASH_ALGORITHM_ID_SHA256,
-                            rangeVerdict(true, digest, protectedRanges[i]), ++coverageGroups,
+                            rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
                             protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
@@ -9454,7 +9453,7 @@ bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_I
     return true;
 }
 
-// Adds the unpacked data of a module to its item, and checks the image hash, given in digest order. It covers the
+// Adds the unpacked data of a module to its item, and checks the image hash, given in hash order. It covers the
 // packed or the unpacked data, and no field tells which. Returns false when it matches neither
 bool FfsParser::addUnpackedMeModule(const UModelIndex & index, const UByteArray & unpacked,
                                     const UByteArray & hash)

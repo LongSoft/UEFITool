@@ -334,7 +334,7 @@ TEST_CASE("Coverage on an item inside compressed data breaks R8")
     CHECK(broken(model) == only("R8-coverage"));
 }
 
-TEST_CASE("A coverage record of size 0 breaks R8 unless it is the OBB digest's")
+TEST_CASE("A coverage record of size 0 breaks R8 unless it is the OBB hash's")
 {
     TreeModel model;
     const UModelIndex root = mappedImage(model);

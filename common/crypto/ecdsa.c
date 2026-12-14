@@ -204,7 +204,7 @@ enum ecdsa_signature_check ecdsa_check_signature(uint32_t size,
     struct modular_modulus p, n;
     struct ecdsa_point g, q, both, sum;
     struct modular_number r, s, u1, u2, zero;
-    uint8_t digest[ECDSA_P384_SIZE];
+    uint8_t leading[ECDSA_P384_SIZE];
     uint32_t bit;
 
     if (size != curve->size)
@@ -222,12 +222,12 @@ enum ecdsa_signature_check ecdsa_check_signature(uint32_t size,
         return ECDSA_SIGNATURE_INVALID;
 
     // The hash counts with its first bytes, as many as the curve has. It can be above n, but not above 2 * n
-    memset(digest, 0, sizeof(digest));
+    memset(leading, 0, sizeof(leading));
     if (hash_size >= size)
-        memcpy(digest, hash, size);
+        memcpy(leading, hash, size);
     else
-        memcpy(digest + (size - hash_size), hash, hash_size);
-    modular_from_bytes(&u1, digest, size);
+        memcpy(leading + (size - hash_size), hash, hash_size);
+    modular_from_bytes(&u1, leading, size);
     memset(&zero, 0, sizeof(zero));
     modular_add(&u1, &u1, &zero, &n);
 

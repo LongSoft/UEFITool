@@ -13,7 +13,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "rsa.h"
 #include "../basetypes.h"
-#include "../digest/sha2.h"
+#include "sha2.h"
 #include "modular.h"
 #include <string.h>
 

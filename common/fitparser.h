@@ -62,7 +62,7 @@ private:
     bool bgAcmFound;
     bool bgKeyManifestFound;
     bool bgBootPolicyFound;
-    // Whether the manifest being parsed is the one the checks run on; the others add no ranges or digests
+    // Whether the manifest being parsed is the one the checks run on; the others add no ranges or hashes
     bool checkedManifest;
     // The hash of the Boot Policy's key the checked Key Manifest holds, and that key as the checked Boot Policy
     // holds it: the modulus, or both coordinates of an ECC key

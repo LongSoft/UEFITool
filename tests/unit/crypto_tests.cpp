@@ -19,7 +19,7 @@
 #include "../../common/basetypes.h"
 #include "../../common/crypto/ecdsa.h"
 #include "../../common/crypto/rsa.h"
-#include "../../common/digest/sha2.h"
+#include "../../common/crypto/sha2.h"
 
 // A 1024-bit key with exponent 65537, and its signatures of "UEFITool RSA test", made for these tests and checked
 // with Go's crypto/rsa. Boot Guard keys are larger, but the check works the same for any size

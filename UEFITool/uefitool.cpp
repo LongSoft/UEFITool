@@ -16,9 +16,9 @@
 #include "ui_uefitool.h"
 
 #include "../common/zlib/zlib.h"
-#include "../common/digest/sha1.h"
-#include "../common/digest/sha2.h"
-#include "../common/digest/sm3.h"
+#include "../common/crypto/sha1.h"
+#include "../common/crypto/sha2.h"
+#include "../common/crypto/sm3.h"
 
 #if QT_VERSION_MAJOR >= 6
 #include <QStyleHints>
@@ -2258,13 +2258,13 @@ void UEFITool::doCrc32(QByteArray data)
 
 void UEFITool::doSha1(QByteArray data)
 {
-    UINT8 digest[SHA1_HASH_SIZE] = { };
+    UINT8 hash[SHA1_HASH_SIZE] = { };
     QString value;
 
     // SHA1
-    sha1(data.constData(), data.size(), digest);
+    sha1(data.constData(), data.size(), hash);
     for (UINT8 i = 0; i < SHA1_HASH_SIZE; i++) {
-        value += usprintf("%02X", digest[i]);
+        value += usprintf("%02X", hash[i]);
     }
 
     clipboard->clear();
@@ -2274,13 +2274,13 @@ void UEFITool::doSha1(QByteArray data)
 
 void UEFITool::doSha256(QByteArray data)
 {
-    UINT8 digest[SHA256_HASH_SIZE] = { };
+    UINT8 hash[SHA256_HASH_SIZE] = { };
     QString value;
 
     // SHA2-256
-    sha256(data.constData(), data.size(), digest);
+    sha256(data.constData(), data.size(), hash);
     for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-        value += usprintf("%02X", digest[i]);
+        value += usprintf("%02X", hash[i]);
     }
 
     clipboard->clear();
@@ -2290,13 +2290,13 @@ void UEFITool::doSha256(QByteArray data)
 
 void UEFITool::doSha384(QByteArray data)
 {
-    UINT8 digest[SHA384_HASH_SIZE] = { };
+    UINT8 hash[SHA384_HASH_SIZE] = { };
     QString value;
 
     // SHA2-384
-    sha384(data.constData(), data.size(), digest);
+    sha384(data.constData(), data.size(), hash);
     for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-        value += usprintf("%02X", digest[i]);
+        value += usprintf("%02X", hash[i]);
     }
 
     clipboard->clear();
@@ -2306,13 +2306,13 @@ void UEFITool::doSha384(QByteArray data)
 
 void UEFITool::doSha512(QByteArray data)
 {
-    UINT8 digest[SHA512_HASH_SIZE] = { };
+    UINT8 hash[SHA512_HASH_SIZE] = { };
     QString value;
 
     // SHA2-512
-    sha512(data.constData(), data.size(), digest);
+    sha512(data.constData(), data.size(), hash);
     for (UINT8 i = 0; i < SHA512_HASH_SIZE; i++) {
-        value += usprintf("%02X", digest[i]);
+        value += usprintf("%02X", hash[i]);
     }
 
     clipboard->clear();
@@ -2322,13 +2322,13 @@ void UEFITool::doSha512(QByteArray data)
 
 void UEFITool::doSm3(QByteArray data)
 {
-    UINT8 digest[SM3_HASH_SIZE] = { };
+    UINT8 hash[SM3_HASH_SIZE] = { };
     QString value;
 
     // SM3
-    sm3(data.constData(), data.size(), digest);
+    sm3(data.constData(), data.size(), hash);
     for (UINT8 i = 0; i < SM3_HASH_SIZE; i++) {
-        value += usprintf("%02X", digest[i]);
+        value += usprintf("%02X", hash[i]);
     }
 
     clipboard->clear();

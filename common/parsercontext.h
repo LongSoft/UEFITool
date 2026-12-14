@@ -36,7 +36,7 @@ typedef struct PROTECTED_RANGE_ {
     UINT8 Type;
     UINT8 IbbSet; // Boot Guard 2 can define several IBBs, the ACM measures each set of segments on its own
     UByteArray Hash;
-    UModelIndex Source; // The item whose bytes hold the digest, which gets the coverage records
+    UModelIndex Source; // The item whose bytes hold the hash, which gets the coverage records
 } PROTECTED_RANGE;
 
 #define PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB       0x01
@@ -98,7 +98,7 @@ struct ParserContext : public MessageSource {
         return false;
     }
     void dropRecord(const UModelIndex & index);
-    // Records a range of image bytes a check covers on the item holding its digest or signature; a digest in
+    // Records a range of image bytes a check covers on the item holding its hash or signature; a hash in
     // decompressed data has no place in the image a builder could update, so it gets none and a message
     void addCoverage(const UModelIndex & source, const UINT8 check, const UINT16 algorithm, const UINT8 verdict,
                      const UINT32 group, const UINT32 offset, const UINT32 size);

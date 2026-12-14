@@ -19,7 +19,7 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../digest/sha2.h"
+#include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
@@ -183,25 +183,24 @@ static std::string attestationManifest(const std::string & certificate,
 
 TEST_CASE("Each measurement in a firmware resilience attestation manifest is an item")
 {
-    const std::string digest(48, '\xA1');
+    const std::string hash(48, '\xA1');
     const std::string raw(32, '\xB2');
     std::vector<std::string> measurements;
-    measurements.push_back(pfrMeasurement(1, 0x01, digest));
+    measurements.push_back(pfrMeasurement(1, 0x01, hash));
     measurements.push_back(pfrMeasurement(4, 0x83, raw));
-    measurements.push_back(pfrMeasurement(5, 0x00, digest + std::string(48, '\xC3'), 2));
+    measurements.push_back(pfrMeasurement(5, 0x00, hash + std::string(48, '\xC3'), 2));
     measurements.push_back(pfrMeasurement(0xFF, 0x84, deviceCertificateInfo()));
     measurements.push_back(pfrMeasurement(6, 0x7E, std::string(0x50, '\xD4')));
     const struct {
         const char* name;
         std::string info;
     } items[] = {
-        { "Mutable firmware",
-          "Index: 1h\nKind: 1h (hash)\nValue size: 30h (48)\nValue: " + str(hexBytes(digest)) },
+        { "Mutable firmware", "Index: 1h\nKind: 1h (hash)\nValue size: 30h (48)\nValue: " + str(hexBytes(hash)) },
         { "Firmware configuration",
           "Index: 4h\nKind: 83h (raw data)\nValue size: 20h (32)\nValue: " + str(hexBytes(raw)) },
         { "Immutable ROM",
           "Index: 5h\nKind: 0h (hash)\nValue size: 30h (48)\nValue: "
-              + str(hexBytes(digest))
+              + str(hexBytes(hash))
               + "\nValue: "
               + str(hexBytes(std::string(48, '\xC3'))) },
         { "Measurement manifest",

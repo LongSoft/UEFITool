@@ -90,10 +90,10 @@ SET(PROJECT_SOURCES
  ../common/Tiano/EfiTianoCompress.c
  ../common/Tiano/EfiTianoCompressLegacy.c
  ../common/ustring.cpp
- ../common/digest/sha1.c
- ../common/digest/sha256.c
- ../common/digest/sha512.c
- ../common/digest/sm3.c
+ ../common/crypto/sha1.c
+ ../common/crypto/sha256.c
+ ../common/crypto/sha512.c
+ ../common/crypto/sm3.c
  ../common/crypto/modular.c
  ../common/crypto/rsa.c
  ../common/crypto/ecdsa.c

@@ -98,7 +98,7 @@ void ParserContext::addCoverage(const UModelIndex & source, const UINT8 check, c
             msgInfo(UString(__FUNCTION__)
                         + UString(": the ")
                         + coverageCheckName(check)
-                        + UString(" digest is held in decompressed data, the bytes it covers are not recorded"),
+                        + UString(" hash is held in decompressed data, the bytes it covers are not recorded"),
                     source);
         return;
     }

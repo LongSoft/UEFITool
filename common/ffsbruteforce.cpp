@@ -61,12 +61,12 @@ USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
         std::make_tuple(lastVtf, x86SecCoreFound, imageBase, addressDiff, fitPointer, pspMaxOffset, pspRomSize,
                         pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories,
                         indexesAddressDiffs, pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo,
-                        protectedRanges, ibbDigests, protectedRegionsBase, dxeCore);
+                        protectedRanges, ibbHashes, protectedRegionsBase, dxeCore);
     bruteForceParseImageBodies();
     bruteForceSearch(root);
     std::tie(lastVtf, x86SecCoreFound, imageBase, addressDiff, fitPointer, pspMaxOffset, pspRomSize, pspSlotBase,
              pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories, indexesAddressDiffs,
-             pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo, protectedRanges, ibbDigests,
+             pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo, protectedRanges, ibbHashes,
              protectedRegionsBase, dxeCore) = saved;
 
     msgInfo(usprintf("%s: brute-force search found %u items", __FUNCTION__, bruteForceFound));

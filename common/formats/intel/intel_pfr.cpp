@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "../../crypto/ecdsa.h"
-#include "../../digest/sha2.h"
+#include "../../crypto/sha2.h"
 #include "../../intel_fit.h"
 #include "../../parsercontext.h"
 #include "../../types.h"

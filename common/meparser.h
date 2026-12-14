@@ -25,7 +25,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsparser.h"
 #include "me.h"
 
-#include "digest/sha2.h"
+#include "crypto/sha2.h"
 
 class MeParser : public MessageSource {
 public:

@@ -235,8 +235,8 @@ private:
     std::vector<UModelIndex> fspManifests;
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
     std::vector<UModelIndex> signedEneControllers;
-    // IBB digests the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
-    std::vector<PROTECTED_RANGE> ibbDigests;
+    // IBB hashes the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
+    std::vector<PROTECTED_RANGE> ibbHashes;
     UINT64 protectedRegionsBase;
     UModelIndex dxeCore;
 

@@ -104,7 +104,7 @@ static UString meManifestInfo(const CPD_MANIFEST_HEADER & header)
                     header.VersionBugfix, header.VersionBuild, header.Reserved1);
 }
 
-// A SHA-256, given in digest order, as an info shows it, with whether the data matches it
+// A SHA-256, given in hash order, as an info shows it, with whether the data matches it
 static UString meHashInfo(const UByteArray & stored, const UByteArray & data, bool & valid)
 {
     UByteArray calculated(SHA256_HASH_SIZE, '\x00');
@@ -131,7 +131,7 @@ static UString meCompressionToUString(const UINT32 flags)
     return usprintf("Unknown %u", compression);
 }
 
-// The hash of a module in digest order
+// The hash of a module in hash order
 static UByteArray meModuleHash(const ME_MODULE_ENTRY & entry)
 {
     UByteArray hash(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
@@ -1517,7 +1517,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
             info += usprintf("\nCode size: %Xh (%u)", partition.codeSize, partition.codeSize);
         }
         else if (partition.entryOffset != 0) {
-            // The entry keeps the partition's SHA-256 byte-reversed, which the info shows in digest order
+            // The entry keeps the partition's SHA-256 byte-reversed, which the info shows in hash order
             ME_UDC_ENTRY entry;
             (void)reader.read(partition.entryOffset, entry);
             UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));

@@ -21,7 +21,7 @@
 #include "bytereader.h"
 #include "crypto/ecdsa.h"
 #include "crypto/rsa.h"
-#include "digest/sha2.h"
+#include "crypto/sha2.h"
 #include "ffsparser.h"
 #include "intel_fit.h"
 #include "peimage.h"

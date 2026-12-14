@@ -18,7 +18,7 @@
 #include <string>
 
 #include "crypto/rsa.h"
-#include "digest/sha2.h"
+#include "crypto/sha2.h"
 #include "ffsparser.h"
 #include "types.h"
 #include "utility.h"
@@ -26,19 +26,19 @@
 static bool readFspHashes(const ByteReader & reader, UINT64 & offset, FspComponent & component)
 {
     INTEL_FSP_HASH_LIST list;
-    if (!reader.read(offset, list) || list.Count > MAX_FSP_DIGESTS)
+    if (!reader.read(offset, list) || list.Count > MAX_FSP_HASHES)
         return false;
     const UINT64 end = offset + list.Size;
     component.number = list.Component;
     offset += sizeof(list);
     for (UINT32 i = 0; i < list.Count; i++) {
-        INTEL_BOOT_GUARD_HASH_HEADER hash;
-        FspDigest digest;
-        if (!reader.read(offset, hash) || !reader.readArray(offset + sizeof(hash), hash.Size, digest.hash))
+        INTEL_BOOT_GUARD_HASH_HEADER header;
+        FspHash hash;
+        if (!reader.read(offset, header) || !reader.readArray(offset + sizeof(header), header.Size, hash.bytes))
             return false;
-        digest.algorithm = hash.Algorithm;
-        component.digests.push_back(digest);
-        offset += sizeof(hash) + hash.Size;
+        hash.algorithm = header.Algorithm;
+        component.hashes.push_back(hash);
+        offset += sizeof(header) + header.Size;
     }
     return offset == end;
 }
@@ -96,11 +96,11 @@ static UString fspComponentInfo(const FspComponent & component)
 {
     const UString name = fspComponentName(component.number);
     UString info;
-    for (size_t i = 0; i < component.digests.size(); i++) {
-        const std::vector<UINT8> & hash = component.digests[i].hash;
+    for (size_t i = 0; i < component.hashes.size(); i++) {
+        const std::vector<UINT8> & hash = component.hashes[i].bytes;
         info += name
             + UString(" hash (")
-            + hashTypeToUString(component.digests[i].algorithm)
+            + hashTypeToUString(component.hashes[i].algorithm)
             + UString("): ")
             + hexBytes(std::string(hash.begin(), hash.end()))
             + UString("\n");
@@ -164,14 +164,14 @@ static UString checkFspSignature(const UByteArray & bytes, const UINT32 keyOffse
 UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress)
 {
     const UString label("FSP-T hash: ");
-    const FspDigest* digest = NULL;
-    for (size_t i = 0; i < component.digests.size() && !digest; i++) {
-        const FspDigest & candidate = component.digests[i];
-        if ((candidate.algorithm == TCG_HASH_ALGORITHM_ID_SHA384 && candidate.hash.size() == SHA384_HASH_SIZE)
-            || (candidate.algorithm == TCG_HASH_ALGORITHM_ID_SHA256 && candidate.hash.size() == SHA256_HASH_SIZE))
-            digest = &candidate;
+    const FspHash* stored = NULL;
+    for (size_t i = 0; i < component.hashes.size() && !stored; i++) {
+        const FspHash & candidate = component.hashes[i];
+        if ((candidate.algorithm == TCG_HASH_ALGORITHM_ID_SHA384 && candidate.bytes.size() == SHA384_HASH_SIZE)
+            || (candidate.algorithm == TCG_HASH_ALGORITHM_ID_SHA256 && candidate.bytes.size() == SHA256_HASH_SIZE))
+            stored = &candidate;
     }
-    if (!digest)
+    if (!stored)
         return label + UString("not verified, its algorithm isn't supported");
 
     // Ranges can name the same data again and again, so together they can't be larger than the image
@@ -194,14 +194,14 @@ UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & c
         return label + UString("not verified, it has no ranges");
 
     UINT8 hash[SHA384_HASH_SIZE];
-    if (digest->algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
+    if (stored->algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
         sha384(data.constData(), (unsigned long)data.size(), hash);
     else
         sha256(data.constData(), (unsigned long)data.size(), hash);
-    const bool valid = memcmp(hash, digest->hash.data(), digest->hash.size()) == 0;
+    const bool valid = memcmp(hash, stored->bytes.data(), stored->bytes.size()) == 0;
     const UINT32 group = ++coverageGroups;
     for (size_t i = 0; i < covered.size(); i++)
-        addCoverage(item, CoverageChecks::FspHash, digest->algorithm,
+        addCoverage(item, CoverageChecks::FspHash, stored->algorithm,
                     valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, group, covered[i].first,
                     covered[i].second);
     if (!valid)

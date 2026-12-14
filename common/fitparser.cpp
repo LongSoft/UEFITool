@@ -18,8 +18,8 @@
 #include "resolver.h"
 #include "types.h"
 #include "utility.h"
-#include "digest/sha2.h"
-#include "digest/sm3.h"
+#include "crypto/sha2.h"
+#include "crypto/sm3.h"
 #include "crypto/rsa.h"
 #include "bytereader.h"
 #include "keydatabase.h"
@@ -35,19 +35,19 @@
 #include <algorithm>
 #include <map>
 
-// Some v2 Boot Policies store the hash of no data as their post-IBB digest, which no range of the image can
+// Some v2 Boot Policies store the hash of no data as their post-IBB hash, which no range of the image can
 // match: they protect no post-IBB range
-static bool isHashOfNoData(const UINT16 algorithm, const UByteArray & digest)
+static bool isHashOfNoData(const UINT16 algorithm, const UByteArray & hash)
 {
     const UINT8 none = 0;
-    UINT8 hash[SHA384_HASH_SIZE] = { };
-    if (algorithm == TCG_HASH_ALGORITHM_ID_SHA256 && digest.size() == SHA256_HASH_SIZE)
-        sha256(&none, 0, hash);
-    else if (algorithm == TCG_HASH_ALGORITHM_ID_SHA384 && digest.size() == SHA384_HASH_SIZE)
-        sha384(&none, 0, hash);
+    UINT8 noDataHash[SHA384_HASH_SIZE] = { };
+    if (algorithm == TCG_HASH_ALGORITHM_ID_SHA256 && hash.size() == SHA256_HASH_SIZE)
+        sha256(&none, 0, noDataHash);
+    else if (algorithm == TCG_HASH_ALGORITHM_ID_SHA384 && hash.size() == SHA384_HASH_SIZE)
+        sha384(&none, 0, noDataHash);
     else
         return false;
-    return digest == UByteArray(reinterpret_cast<const char*>(hash), digest.size());
+    return hash == UByteArray(reinterpret_cast<const char*>(noDataHash), hash.size());
 }
 
 // The name of a component as it starts a label: messages write it with two capitals, labels with one
@@ -60,16 +60,16 @@ static UString componentLabel(const UString & kind)
     return kind;
 }
 
-// Some v2 Boot Policies store the SM3 of four zero bytes as their SM3 IBB digest, next to digests of other
-// algorithms that match the IBB: a placeholder, which the other digests overrule
-static bool isSm3Placeholder(const UINT16 algorithm, const UByteArray & digest)
+// Some v2 Boot Policies store the SM3 of four zero bytes as their SM3 IBB hash, next to hashes of other
+// algorithms that match the IBB: a placeholder, which the other hashes overrule
+static bool isSm3Placeholder(const UINT16 algorithm, const UByteArray & hash)
 {
-    if (algorithm != TCG_HASH_ALGORITHM_ID_SM3 || digest.size() != SM3_HASH_SIZE)
+    if (algorithm != TCG_HASH_ALGORITHM_ID_SM3 || hash.size() != SM3_HASH_SIZE)
         return false;
     const UINT8 zeros[4] = { };
-    UINT8 hash[SM3_HASH_SIZE] = { };
-    sm3(zeros, sizeof(zeros), hash);
-    return digest == UByteArray(reinterpret_cast<const char*>(hash), SM3_HASH_SIZE);
+    UINT8 placeholder[SM3_HASH_SIZE] = { };
+    sm3(zeros, sizeof(zeros), placeholder);
+    return hash == UByteArray(reinterpret_cast<const char*>(placeholder), SM3_HASH_SIZE);
 }
 
 // The FIT entries of one manifest kind: how many there are, and the entry whose manifest the checks run on
@@ -732,8 +732,8 @@ USTATUS FitParser::parseFitEntryFasrManifests(const UByteArray & item, const UIN
     return U_SUCCESS;
 }
 
-// The events of a FASR manifest give its PCR values: each event's digest extends its PCR, but for EV_NO_ACTION
-// events, of which the StartupLocality one sets PCR0's start value. Only SHA-256 digests are known to be used
+// The events of a FASR manifest give its PCR values: each event's hash extends its PCR, but for EV_NO_ACTION
+// events, of which the StartupLocality one sets PCR0's start value. Only SHA-256 hashes are known to be used
 bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent)
 {
     const ByteReader reader(manifest);
@@ -748,34 +748,34 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
     std::map<UINT32, UByteArray> pcrs;
     UINT64 offset = header.EventOffset;
     for (UINT32 i = 0; i < header.EventCount; i++) {
-        UINT32 pcrIndex = 0, eventType = 0, digestCount = 0, eventSize = 0;
+        UINT32 pcrIndex = 0, eventType = 0, hashCount = 0, eventSize = 0;
         UINT16 algorithm = 0;
-        UINT8 digest[SHA256_HASH_SIZE];
+        UINT8 hash[SHA256_HASH_SIZE];
         if (!reader.read(offset, pcrIndex)
             || !reader.read(offset + 4, eventType)
-            || !reader.read(offset + 8, digestCount)
+            || !reader.read(offset + 8, hashCount)
             || !reader.read(offset + 12, algorithm)) {
             msgError(usprintf("%s: event %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
                      parent);
             return false;
         }
-        if (digestCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
-            msgError(usprintf("%s: event %u of the FASR manifest at %Xh has digests other than one SHA-256",
+        if (hashCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
+            msgError(usprintf("%s: event %u of the FASR manifest at %Xh has hashes other than one SHA-256",
                               __FUNCTION__, i, base),
                      parent);
             return false;
         }
-        if (!reader.read(offset + 14, digest)
-            || !reader.read(offset + 14 + sizeof(digest), eventSize)
-            || !reader.fits(offset + 18 + sizeof(digest), eventSize)) {
+        if (!reader.read(offset + 14, hash)
+            || !reader.read(offset + 14 + sizeof(hash), eventSize)
+            || !reader.fits(offset + 18 + sizeof(hash), eventSize)) {
             msgError(usprintf("%s: event %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
                      parent);
             return false;
         }
-        const UByteArray data = manifest.mid((UINT32)(offset + 18 + sizeof(digest)), eventSize);
-        const UByteArray digestBytes(reinterpret_cast<const char*>(digest), sizeof(digest));
+        const UByteArray data = manifest.mid((UINT32)(offset + 18 + sizeof(hash)), eventSize);
+        const UByteArray hashBytes(reinterpret_cast<const char*>(hash), sizeof(hash));
         eventsInfo += usprintf("Event %u: PCR%u, ", i, pcrIndex) + tcgEventTypeToUString(eventType);
-        eventsInfo += UString(", SHA256: ") + hexBytes(std::string(digestBytes.constData(), sizeof(digest)));
+        eventsInfo += UString(", SHA256: ") + hexBytes(std::string(hashBytes.constData(), sizeof(hash)));
         const int locality = eventType == TCG_EV_NO_ACTION ? startupLocality(data) : -1;
         if (locality >= 0) {
             eventsInfo += usprintf(", StartupLocality %d\n", locality);
@@ -789,36 +789,36 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
         if (eventType != TCG_EV_NO_ACTION) {
             if (pcrs.find(pcrIndex) == pcrs.end())
                 pcrs[pcrIndex] = UByteArray(SHA256_HASH_SIZE, '\x00');
-            const UByteArray extended = pcrs[pcrIndex] + digestBytes;
+            const UByteArray extended = pcrs[pcrIndex] + hashBytes;
             UINT8 value[SHA256_HASH_SIZE];
             sha256(extended.constData(), (unsigned long)extended.size(), value);
             pcrs[pcrIndex] = UByteArray(reinterpret_cast<const char*>(value), sizeof(value));
         }
-        offset += 18 + sizeof(digest) + (UINT64)eventSize;
+        offset += 18 + sizeof(hash) + (UINT64)eventSize;
     }
 
     // Each PCR value the manifest holds is compared with the one its events give
     offset = header.PcrOffset;
     for (UINT32 i = 0; i < header.PcrCount; i++) {
-        UINT32 pcrIndex = 0, digestCount = 0;
+        UINT32 pcrIndex = 0, hashCount = 0;
         UINT16 algorithm = 0;
-        UINT8 digest[SHA256_HASH_SIZE];
+        UINT8 hash[SHA256_HASH_SIZE];
         if (!reader.read(offset, pcrIndex)
-            || !reader.read(offset + 4, digestCount)
+            || !reader.read(offset + 4, hashCount)
             || !reader.read(offset + 8, algorithm)
-            || !reader.read(offset + 10, digest)) {
+            || !reader.read(offset + 10, hash)) {
             msgError(
                 usprintf("%s: PCR value %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
                 parent);
             return false;
         }
-        if (digestCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
-            msgError(usprintf("%s: PCR value %u of the FASR manifest at %Xh has digests other than one SHA-256",
+        if (hashCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
+            msgError(usprintf("%s: PCR value %u of the FASR manifest at %Xh has hashes other than one SHA-256",
                               __FUNCTION__, i, base),
                      parent);
             return false;
         }
-        const UByteArray value(reinterpret_cast<const char*>(digest), sizeof(digest));
+        const UByteArray value(reinterpret_cast<const char*>(hash), sizeof(hash));
         manifestInfo += usprintf("PCR%u (SHA256): ", pcrIndex) + hexBytes(std::string(value.constData(), 32));
         const UByteArray replayed = pcrs.count(pcrIndex) ? pcrs[pcrIndex] : UByteArray(SHA256_HASH_SIZE, '\x00');
         if (replayed == value) {
@@ -831,7 +831,7 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
                               __FUNCTION__, pcrIndex, base),
                      parent);
         }
-        offset += 10 + sizeof(digest);
+        offset += 10 + sizeof(hash);
     }
 
     securityInfo += manifestInfo + eventsInfo;
@@ -1536,13 +1536,14 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     UString("IBB hash (") + hashTypeToUString(ibbs_body->ibb_hash()->hash_algorithm_id()) + "): ";
                 bpInfo += hexBytes(ibbs_body->ibb_hash()->hash(), false, ibbs_body->ibb_hash()->len_hash());
                 bpInfo += "\n";
-                const std::string ibbHash = ibbs_body->ibb_hash()->hash();
-                PROTECTED_RANGE ibbDigest = { };
-                ibbDigest.AlgorithmId = ibbs_body->ibb_hash()->hash_algorithm_id();
-                const size_t ibbHashSize = std::min((size_t)ibbs_body->ibb_hash()->len_hash(), ibbHash.size());
-                ibbDigest.Hash = UByteArray(ibbHash.data(), (int)ibbHashSize);
+                const std::string ibbHashBytes = ibbs_body->ibb_hash()->hash();
+                PROTECTED_RANGE ibbHash = { };
+                ibbHash.AlgorithmId = ibbs_body->ibb_hash()->hash_algorithm_id();
+                const size_t ibbHashSize =
+                    std::min((size_t)ibbs_body->ibb_hash()->len_hash(), ibbHashBytes.size());
+                ibbHash.Hash = UByteArray(ibbHashBytes.data(), (int)ibbHashSize);
                 if (checkedManifest)
-                    ffsParser->ibbDigests.push_back(ibbDigest);
+                    ffsParser->ibbHashes.push_back(ibbHash);
 
                 // Check for non-empty IbbSegments
                 if (ibbs_body->num_ibb_segments() == 0) {
@@ -1627,7 +1628,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n", current_element->base(),
                                                current_element->size());
 
-                            // Add hash. The v1 hash field is 32 bytes long, and a shorter digest like SHA-1 fills
+                            // Add hash. The v1 hash field is 32 bytes long, and a shorter hash like SHA-1 fills
                             // only the start of it, as the length field states
                             const std::string hashBytes = current_element->hash()->hash();
                             const size_t hashSize =
@@ -1778,8 +1779,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                    "DMA protection base 1: %016" PRIX64 "h\n"
                                    "DMA protection limit 1: %016" PRIX64 "h\n"
                                    "IBB entry point: %08Xh\n"
-                                   "IBB digests size: %02Xh\n"
-                                   "IBB digest count: %02Xh\n"
+                                   "IBB hashes size: %02Xh\n"
+                                   "IBB hash count: %02Xh\n"
                                    "IBB segment count: %02Xh\n",
                                    ibbs_body->set_number(), ibbs_body->pbet_value(), ibbs_body->flags(),
                                    ibbs_body->mch_bar(), ibbs_body->vtd_bar(), ibbs_body->dma_protection_base0(),
@@ -1808,7 +1809,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             ffsParser->protectedRanges.push_back(range);
                     }
 
-                    // Add PostIbbDigest
+                    // Add PostIbbHash
                     bpInfo += UString("Post-IBB hash (")
                         + hashTypeToUString(ibbs_body->post_ibb_digest()->hash_algorithm_id())
                         + "): ";
@@ -1833,7 +1834,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     // Add ObbHash protected range
                     UByteArray obbHash(ibbs_body->obb_digest()->hash().data(),
                                        ibbs_body->obb_digest()->len_hash());
-                    // An empty digest, as policies with the NULL algorithm hold, checks nothing
+                    // An empty hash, as policies with the NULL algorithm hold, checks nothing
                     if (!obbHash.isEmpty() && getPaddingType(obbHash) == Subtypes::DataPadding) {
                         PROTECTED_RANGE range = { };
                         range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB;
@@ -1849,10 +1850,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     }
                 }
 
-                // Check for non-empty IbbDigests
+                // Check for non-empty IbbHashes
                 if (ibbs_body->num_ibb_digests() == 0) {
                     bpInfo += UString("IBB hashes: N/A\n");
-                    msgError(usprintf("%s: Boot Policy without IBB digests", __FUNCTION__), parent);
+                    msgError(usprintf("%s: Boot Policy without IBB hashes", __FUNCTION__), parent);
                 }
                 else {
                     bpInfo += UString("IBB hashes:\n");
@@ -1861,14 +1862,14 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         const std::string hash = current_hash->hash();
                         bpInfo += hashTypeToUString(current_hash->hash_algorithm_id()) + ": ";
                         bpInfo += hexBytes(hash, false, current_hash->len_hash());
-                        PROTECTED_RANGE ibbDigest = { };
-                        ibbDigest.AlgorithmId = current_hash->hash_algorithm_id();
-                        ibbDigest.IbbSet = ibbs_body->set_number();
-                        ibbDigest.Hash = UByteArray(hash.data(), (int)hash.size());
-                        const bool placeholder = isSm3Placeholder(ibbDigest.AlgorithmId, ibbDigest.Hash);
+                        PROTECTED_RANGE ibbHash = { };
+                        ibbHash.AlgorithmId = current_hash->hash_algorithm_id();
+                        ibbHash.IbbSet = ibbs_body->set_number();
+                        ibbHash.Hash = UByteArray(hash.data(), (int)hash.size());
+                        const bool placeholder = isSm3Placeholder(ibbHash.AlgorithmId, ibbHash.Hash);
                         bpInfo += placeholder ? ", a placeholder, not verified\n" : "\n";
                         if (checkedManifest && !placeholder)
-                            ffsParser->ibbDigests.push_back(ibbDigest);
+                            ffsParser->ibbHashes.push_back(ibbHash);
                     }
                 }
 

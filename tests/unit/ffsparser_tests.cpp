@@ -22,8 +22,8 @@
 #include "../../common/acpi.h"
 #include "../../common/bytereader.h"
 #include "../../common/descriptor.h"
-#include "../../common/digest/sha2.h"
-#include "../../common/digest/sm3.h"
+#include "../../common/crypto/sha2.h"
+#include "../../common/crypto/sm3.h"
 #include "../../common/embeddeddata.h"
 #include "../../common/peimage.h"
 #include "../../common/ffs.h"
@@ -361,9 +361,9 @@ static std::string amiHashFile(const std::string & entries, const bool compresse
 static std::vector<std::string> amiV2HashedFiles(const bool compressed)
 {
     const std::string data(16, 'x');
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(data.data(), (unsigned long)data.size(), digest);
-    const std::string good(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE);
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), hash);
+    const std::string good(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
     const std::string entries = hashEntry(good, topAddress(0x10000, 0x60), 0x10)
         + hashEntry(std::string(SHA256_HASH_SIZE, '\x5A'), topAddress(0x10000, 0x60), 0x10);
     std::vector<std::string> files;
@@ -403,7 +403,7 @@ TEST_CASE("A hash file in decompressed data records no coverage and says so")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
     CHECK(countCoverage(model, model.index(0, 0)) == 0);
-    CHECK(messageCount(parser, "the AMI v2 digest is held in decompressed data") == 1);
+    CHECK(messageCount(parser, "the AMI v2 hash is held in decompressed data") == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -413,9 +413,9 @@ TEST_CASE("The AMI hash files of other volumes are read in the v2 layout")
                                  PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2 };
     for (size_t g = 0; g < sizeof(guids) / sizeof(guids[0]); g++) {
         const std::string data(16, 'x');
-        UINT8 digest[SHA256_HASH_SIZE];
-        sha256(data.data(), (unsigned long)data.size(), digest);
-        const std::string entries = hashEntry(std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE),
+        UINT8 hash[SHA256_HASH_SIZE];
+        sha256(data.data(), (unsigned long)data.size(), hash);
+        const std::string entries = hashEntry(std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE),
                                               topAddress(0x10000, 0x60), 0x10)
             + hashEntry(std::string(SHA256_HASH_SIZE, '\x5A'), topAddress(0x10000, 0x60), 0x10);
         std::vector<std::string> files;
@@ -488,9 +488,9 @@ TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end
 {
     // The hash, three segment bases and sizes, the nested volume's base and size, and 16 bytes of FFh
     const std::string data(16, 'x');
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(data.data(), (unsigned long)data.size(), digest);
-    std::string hashFile = std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE)
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), hash);
+    std::string hashFile = std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)
         + std::string(32, '\0')
         + std::string(16, '\xFF');
     put(hashFile, 32, topAddress(0x10000, 0x60), 4);
@@ -536,15 +536,15 @@ static std::vector<std::string> phoenixFiles(const std::string & maps, const boo
                                              const UINT32 dataOffset = 0x60)
 {
     const std::string data(16, 'x');
-    UINT8 digest[SHA384_HASH_SIZE];
+    UINT8 hash[SHA384_HASH_SIZE];
     if (sha384Entry)
-        sha384(data.data(), (unsigned long)data.size(), digest);
+        sha384(data.data(), (unsigned long)data.size(), hash);
     else
-        sha256(data.data(), (unsigned long)data.size(), digest);
+        sha256(data.data(), (unsigned long)data.size(), hash);
     std::string table = std::string("$HASHTBL") + std::string(4, '\0');
     put(table, 8, 1, 4);
     table += hashEntry(
-        std::string(reinterpret_cast<const char*>(digest), sha384Entry ? SHA384_HASH_SIZE : SHA256_HASH_SIZE),
+        std::string(reinterpret_cast<const char*>(hash), sha384Entry ? SHA384_HASH_SIZE : SHA256_HASH_SIZE),
         dataOffset, 0x10);
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
@@ -769,13 +769,13 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         CAPTURE(sha384Entries);
         // The second entry holds the hash of 10h bytes of FFh, which its range isn't
         const std::string empty(0x10, '\xFF');
-        UINT8 digest[SHA384_HASH_SIZE];
+        UINT8 hash[SHA384_HASH_SIZE];
         if (sha384Entries)
-            sha384(empty.data(), (unsigned long)empty.size(), digest);
+            sha384(empty.data(), (unsigned long)empty.size(), hash);
         else
-            sha256(empty.data(), (unsigned long)empty.size(), digest);
+            sha256(empty.data(), (unsigned long)empty.size(), hash);
         const size_t hashSize = sha384Entries ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
-        const std::string emptyHash(reinterpret_cast<const char*>(digest), hashSize);
+        const std::string emptyHash(reinterpret_cast<const char*>(hash), hashSize);
         const UINT32 tableSize = (UINT32)(12 + 2 * (hashSize + 8));
 
         const UByteArray image = toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash, 0x50));
@@ -866,9 +866,9 @@ TEST_CASE("Two AMI v3 hash files are checked apart")
 {
     // A hash file and its backup copy, each with one segment over the data file
     const std::string data(16, 'x');
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(data.data(), (unsigned long)data.size(), digest);
-    std::string hashFile = std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE)
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), hash);
+    std::string hashFile = std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)
         + std::string(32, '\0')
         + std::string(16, '\xFF');
     put(hashFile, 32, topAddress(0x10000, 0x60), 4);
@@ -892,10 +892,9 @@ TEST_CASE("Two AMI v3 hash files are checked apart")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// A Boot Guard v1 Boot Policy of one IBBS element: no post-IBB digest, the SHA-256 digest of the IBB, and the
+// A Boot Guard v1 Boot Policy of one IBBS element: no post-IBB hash, the SHA-256 hash of the IBB, and the
 // IBB segments, each an address and a size
-static std::string bootPolicy(const std::string & ibbDigest,
-                              const std::vector<std::pair<UINT32, UINT32>> & segments)
+static std::string bootPolicy(const std::string & ibbHash, const std::vector<std::pair<UINT32, UINT32>> & segments)
 {
     std::string policy = std::string("__ACBP__") + std::string(8, '\0');
     policy[8] = 0x10;
@@ -905,7 +904,7 @@ static std::string bootPolicy(const std::string & ibbDigest,
     put(ibbs, 56, TCG_HASH_ALGORITHM_ID_SHA256, 2);
     put(ibbs, 96, TCG_HASH_ALGORITHM_ID_SHA256, 2);
     put(ibbs, 98, SHA256_HASH_SIZE, 2);
-    ibbs.replace(100, SHA256_HASH_SIZE, ibbDigest);
+    ibbs.replace(100, SHA256_HASH_SIZE, ibbHash);
     ibbs[132] = (char)segments.size();
     for (size_t i = 0; i < segments.size(); i++) {
         put(ibbs, 133 + 12 * i + 4, segments[i].first, 4);
@@ -938,28 +937,28 @@ static std::string keySignatureV2()
 typedef std::vector<std::pair<UINT16, std::string>> HashList;
 typedef std::vector<std::pair<UINT32, UINT32>> SegmentList;
 
-// A Boot Guard v2 Boot Policy of an IBBS element with the given post-IBB digest, IBB digests (algorithm, bytes)
+// A Boot Guard v2 Boot Policy of an IBBS element with the given post-IBB hash, IBB hashes (algorithm, bytes)
 // and IBB segments (address, size), a PMSG element and a 2048-bit key signature that doesn't verify
-static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbDigest,
-                                const HashList & ibbDigests = HashList(),
+static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbHash,
+                                const HashList & ibbHashes = HashList(),
                                 const SegmentList & segments = SegmentList(),
                                 const std::string & elements = std::string())
 {
     std::string ibbs = std::string("__IBBS__") + std::string(4 + 48, '\0');
     ibbs[8] = 0x20;
-    ibbs += std::string(4, '\0') + postIbbDigest + std::string(4 + 2 + 2, '\0');
+    ibbs += std::string(4, '\0') + postIbbHash + std::string(4 + 2 + 2, '\0');
     put(ibbs, 12 + 48, postIbbAlgorithm, 2);
-    put(ibbs, 12 + 48 + 2, postIbbDigest.size(), 2);
-    std::string digests;
-    for (size_t i = 0; i < ibbDigests.size(); i++) {
-        std::string digest(4, '\0');
-        put(digest, 0, ibbDigests[i].first, 2);
-        put(digest, 2, ibbDigests[i].second.size(), 2);
-        digests += digest + ibbDigests[i].second;
+    put(ibbs, 12 + 48 + 2, postIbbHash.size(), 2);
+    std::string hashes;
+    for (size_t i = 0; i < ibbHashes.size(); i++) {
+        std::string hash(4, '\0');
+        put(hash, 0, ibbHashes[i].first, 2);
+        put(hash, 2, ibbHashes[i].second.size(), 2);
+        hashes += hash + ibbHashes[i].second;
     }
-    put(ibbs, ibbs.size() - 4, digests.size(), 2);
-    put(ibbs, ibbs.size() - 2, ibbDigests.size(), 2);
-    ibbs += digests + std::string(4 + 3 + 1, '\0');
+    put(ibbs, ibbs.size() - 4, hashes.size(), 2);
+    put(ibbs, ibbs.size() - 2, ibbHashes.size(), 2);
+    ibbs += hashes + std::string(4 + 3 + 1, '\0');
     ibbs[ibbs.size() - 1] = (char)segments.size();
     for (size_t i = 0; i < segments.size(); i++) {
         std::string segment(12, '\0');
@@ -980,7 +979,7 @@ static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string
 }
 
 // A Boot Guard v2 PMDA element of version 3 that lists one region, by tag, address and size, with a SHA-256
-// digest that doesn't match it
+// hash that doesn't match it
 static std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size)
 {
     std::string entry(16 + 4, '\0');
@@ -1002,16 +1001,16 @@ static std::string pmdaElement(const std::string & tag, const UINT32 address, co
 }
 
 // A Boot Policy whose IBB lists the 16 body bytes of the data file at 48h the given number of times, with the
-// right digest of them or a wrong one
+// right hash of them or a wrong one
 static std::string ibbPolicy(const size_t listed, const bool right)
 {
     std::string ibb;
     for (size_t i = 0; i < listed; i++)
         ibb += std::string(16, 'x');
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(ibb.data(), (unsigned long)ibb.size(), digest);
+    UINT8 computed[SHA256_HASH_SIZE];
+    sha256(ibb.data(), (unsigned long)ibb.size(), computed);
     const std::string hash =
-        right ? std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE) : std::string(32, '\x5A');
+        right ? std::string(reinterpret_cast<const char*>(computed), SHA256_HASH_SIZE) : std::string(32, '\x5A');
     return bootPolicy(
         hash,
         std::vector<std::pair<UINT32, UINT32>>(listed, std::make_pair(topAddress(0x10000, 0x60), (UINT32)0x10)));
@@ -1262,7 +1261,7 @@ TEST_CASE("Two copies of one Boot Policy the FIT lists are checked once")
 
 TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
 {
-    // Which one the ACM and CSME take is theirs to decide, so neither the wrong digest nor the right one counts
+    // Which one the ACM and CSME take is theirs to decide, so neither the wrong hash nor the right one counts
     std::vector<std::string> policies;
     policies.push_back(ibbPolicy(1, false));
     policies.push_back(ibbPolicy(1, true));
@@ -1285,7 +1284,7 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
 
 TEST_CASE("A segment a Boot Policy lists twice is one coverage record")
 {
-    // The ACM hashes the segment twice, so the digest covers its bytes twice over
+    // The ACM hashes the segment twice, so the hash covers its bytes twice over
     const UByteArray image =
         bootPolicyImage(std::vector<std::string>(1, ibbPolicy(2, true)), std::vector<size_t>(1, 0));
     TreeModel model;
@@ -1302,17 +1301,17 @@ TEST_CASE("A segment a Boot Policy lists twice is one coverage record")
 }
 
 // A version 2 Boot Policy whose IBB is the 16 body bytes of the data file at 60h, with their right SHA-256
-// digest and the given SM3 digest
-static UByteArray sm3PolicyImage(const std::string & sm3Digest)
+// hash and the given SM3 hash
+static UByteArray sm3PolicyImage(const std::string & sm3Hash)
 {
     const std::string ibb(16, 'x');
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(ibb.data(), (unsigned long)ibb.size(), digest);
-    HashList digests;
-    digests.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SHA256,
-                                     std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE)));
-    digests.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SM3, sm3Digest));
-    const std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_NULL, std::string(), digests,
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(ibb.data(), (unsigned long)ibb.size(), hash);
+    HashList hashes;
+    hashes.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SHA256,
+                                    std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)));
+    hashes.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SM3, sm3Hash));
+    const std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_NULL, std::string(), hashes,
                                             SegmentList(1, std::make_pair(topAddress(0x10000, 0x60), 0x10u)));
     return bootPolicyImage(std::vector<std::string>(1, policy), std::vector<size_t>(1, 0));
 }
@@ -1329,7 +1328,7 @@ static std::vector<UINT8> ibbVerdicts(const TreeModel & model)
     return verdicts;
 }
 
-TEST_CASE("An SM3 IBB digest of four zero bytes is a placeholder the other digests overrule")
+TEST_CASE("An SM3 IBB hash of four zero bytes is a placeholder the other hashes overrule")
 {
     const UINT8 zeros[4] = { };
     UINT8 placeholder[SM3_HASH_SIZE];
@@ -1344,7 +1343,7 @@ TEST_CASE("An SM3 IBB digest of four zero bytes is a placeholder the other diges
     CHECK(parser.getSecurityInfo().contains("SM3: AFCC870F"));
     CHECK(parser.getSecurityInfo().contains(", a placeholder, not verified"));
 
-    // Any other wrong SM3 digest is a mismatch
+    // Any other wrong SM3 hash is a mismatch
     TreeModel otherModel;
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(sm3PolicyImage(std::string(SM3_HASH_SIZE, 'Z'))) == U_SUCCESS);
@@ -1352,7 +1351,7 @@ TEST_CASE("An SM3 IBB digest of four zero bytes is a placeholder the other diges
     CHECK(hasMessage(otherParser, "Boot Guard IBB SM3 hash mismatch"));
 }
 
-TEST_CASE("A version 2 post-IBB digest of no data protects no range")
+TEST_CASE("A version 2 post-IBB hash of no data protects no range")
 {
     UINT8 empty[SHA384_HASH_SIZE];
     const UINT8 none = 0;
@@ -1369,7 +1368,7 @@ TEST_CASE("A version 2 post-IBB digest of no data protects no range")
     CHECK_FALSE(hasMessage(parser, "post-IBB"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 
-    // Any other digest stands for a range, which this image has no DXE volume to check
+    // Any other hash stands for a range, which this image has no DXE volume to check
     const UByteArray other = bootPolicyImage(
         std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, std::string(48, 'Z'))),
         std::vector<size_t>(1, 0));
@@ -1419,17 +1418,17 @@ TEST_CASE("An OEM FIT entry is named after the PMDA region at its address and si
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// A PCR value extended by a SHA-256 digest
-static std::string extendSha256(const std::string & pcr, const std::string & digest)
+// A PCR value extended by a SHA-256 hash
+static std::string extendSha256(const std::string & pcr, const std::string & hash)
 {
-    const std::string both = pcr + digest;
+    const std::string both = pcr + hash;
     std::string value(SHA256_HASH_SIZE, '\0');
     sha256(both.data(), (unsigned long)both.size(), &value[0]);
     return value;
 }
 
-// A TCG_PCR_EVENT2 with one SHA-256 digest
-static std::string tcgEvent(const UINT32 pcr, const UINT32 type, const std::string & digest,
+// A TCG_PCR_EVENT2 with one SHA-256 hash
+static std::string tcgEvent(const UINT32 pcr, const UINT32 type, const std::string & hash,
                             const std::string & data)
 {
     std::string event(14, '\0');
@@ -1439,7 +1438,7 @@ static std::string tcgEvent(const UINT32 pcr, const UINT32 type, const std::stri
     put(event, 12, TCG_HASH_ALGORITHM_ID_SHA256, 2);
     std::string size(4, '\0');
     put(size, 0, data.size(), 4);
-    return event + digest + size + data;
+    return event + hash + size + data;
 }
 
 // A FASR manifest whose events start PCR0 at locality 3 and extend it by a version and a separator, and extend
@@ -1835,9 +1834,9 @@ static UByteArray platformBootPolicyImage(const std::string & keyHash)
 TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest's public key")
 {
     const std::string key = std::string(256, '\xC3') + std::string("\x01\x00\x01\x00", 4);
-    UINT8 digest[SHA384_HASH_SIZE];
-    sha384(key.data(), (unsigned long)key.size(), digest);
-    const std::string keyHash(reinterpret_cast<const char*>(digest), SHA384_HASH_SIZE);
+    UINT8 hash[SHA384_HASH_SIZE];
+    sha384(key.data(), (unsigned long)key.size(), hash);
+    const std::string keyHash(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
 
     const UByteArray image = platformBootPolicyImage(keyHash);
     TreeModel model;
@@ -1882,9 +1881,9 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
 {
     // The hash covers the modulus of keySignatureV2's key alone
     const std::string modulus(256, '\xC3');
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(modulus.data(), (unsigned long)modulus.size(), digest);
-    const std::string hash(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE);
+    UINT8 computed[SHA256_HASH_SIZE];
+    sha256(modulus.data(), (unsigned long)modulus.size(), computed);
+    const std::string hash(reinterpret_cast<const char*>(computed), SHA256_HASH_SIZE);
 
     const std::string policyV1 =
         bootPolicy(std::string(32, '\x5A'), SegmentList()) + std::string("__PMSG__\x10") + keySignatureV2();
@@ -5774,10 +5773,10 @@ static std::string udcEntry(const std::string & name, const UINT32 offset, const
     entry.replace(0, 4, "$UDC");
     put(entry, 0x04, 0x44 / 4, 4);
     entry.replace(0x08, 4, name);
-    UINT8 digest[32];
-    sha256(partition.data(), (unsigned long)partition.size(), digest);
+    UINT8 hash[32];
+    sha256(partition.data(), (unsigned long)partition.size(), hash);
     for (size_t i = 0; i < 32; i++)
-        entry[0x0C + i] = (char)digest[31 - i];
+        entry[0x0C + i] = (char)hash[31 - i];
     entry.replace(0x2C, 4, name);
     put(entry, 0x3C, offset, 4);
     put(entry, 0x40, partition.size(), 4);
@@ -6340,15 +6339,15 @@ static std::string unpackedCseModule()
     return padTo(data, 0x300, '\0');
 }
 
-// A digest of the size given, in the reversed byte order module metadata keeps it in
-static std::string reversedDigest(const std::string & data, const size_t size)
+// A hash of the size given, in the reversed byte order module metadata keeps it in
+static std::string reversedHash(const std::string & data, const size_t size)
 {
-    UINT8 digest[SHA384_HASH_SIZE];
+    UINT8 hash[SHA384_HASH_SIZE];
     if (size == SHA256_HASH_SIZE)
-        sha256(data.data(), (unsigned long)data.size(), digest);
+        sha256(data.data(), (unsigned long)data.size(), hash);
     else
-        sha384(data.data(), (unsigned long)data.size(), digest);
-    const std::string ordered(reinterpret_cast<const char*>(digest), size);
+        sha384(data.data(), (unsigned long)data.size(), hash);
+    const std::string ordered(reinterpret_cast<const char*>(hash), size);
     return std::string(ordered.rbegin(), ordered.rend());
 }
 
@@ -6408,15 +6407,15 @@ static UModelIndex parseCseModule(const std::string & file, TreeModel & model, s
 
 TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
 {
-    // The image hash covers the module's packed or its unpacked data, and only the digests tell which
+    // The image hash covers the module's packed or its unpacked data, and only the hashes tell which
     const std::string packed = cseModule();
     const std::string unpacked = unpackedCseModule();
     const struct {
         std::string hash;
         const char* verdict;
-    } cases[] = { { reversedDigest(unpacked, SHA384_HASH_SIZE), ", valid for the uncompressed data" },
-                  { reversedDigest(unpacked, SHA256_HASH_SIZE), ", valid for the uncompressed data" },
-                  { reversedDigest(packed, SHA256_HASH_SIZE), ", valid for the compressed data" } };
+    } cases[] = { { reversedHash(unpacked, SHA384_HASH_SIZE), ", valid for the uncompressed data" },
+                  { reversedHash(unpacked, SHA256_HASH_SIZE), ", valid for the uncompressed data" },
+                  { reversedHash(packed, SHA256_HASH_SIZE), ", valid for the compressed data" } };
     for (size_t i = 0; i < 3; i++) {
         TreeModel model;
         std::vector<std::string> messages;
@@ -6445,7 +6444,7 @@ static std::string meModuleEntry(const std::string & name, const std::string & u
     std::string entry(entrySize, '\0');
     entry.replace(0x00, 4, "$MME");
     entry.replace(0x04, name.size(), name);
-    entry.replace(0x14, SHA256_HASH_SIZE, reversedDigest(unpacked, SHA256_HASH_SIZE));
+    entry.replace(0x14, SHA256_HASH_SIZE, reversedHash(unpacked, SHA256_HASH_SIZE));
     put(entry, 0x34, 0x20040000, 4);
     put(entry, 0x38, offset, 4);
     put(entry, 0x3C, unpacked.size(), 4);
@@ -6509,7 +6508,7 @@ static std::string meCodePartition(const bool txe)
     put(partition, sizesOffset + 0x08, 0x1000 - manifestSize, 4);
     put(partition, sizesOffset + 0x0C, manifestSize, 4);
     put(partition, sizesOffset + 0x10, 0x1000, 4);
-    const std::string hash = reversedDigest(partition.substr(manifestSize), SHA256_HASH_SIZE);
+    const std::string hash = reversedHash(partition.substr(manifestSize), SHA256_HASH_SIZE);
     partition.replace(sizesOffset + 0x14, hash.size(), std::string(hash.rbegin(), hash.rend()));
     put(partition, sizesOffset + 0x3C, 0x10001, 4);
     return partition;
@@ -6792,7 +6791,7 @@ TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn'
     TreeModel otherModel;
     messages.clear();
     module = parseCseModule(
-        cseModuleFile(other, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, reversedDigest(other, SHA256_HASH_SIZE)),
+        cseModuleFile(other, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, reversedHash(other, SHA256_HASH_SIZE)),
         otherModel, messages);
     REQUIRE(module.isValid());
     CHECK(otherModel.hasEmptyUncompressedData(module));
@@ -6802,7 +6801,7 @@ TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn'
 
 TEST_CASE("Encrypted, erased and uncompressed modules of a CSE partition stay as they are")
 {
-    const std::string hash = reversedDigest(unpackedCseModule(), SHA256_HASH_SIZE);
+    const std::string hash = reversedHash(unpackedCseModule(), SHA256_HASH_SIZE);
     const std::string files[] = {
         cseModuleFile(cseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 1, hash),
         cseModuleFile(std::string(0x100, '\xFF'), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, hash),
@@ -6868,7 +6867,7 @@ static std::string cseHuffmanFile(const std::string & module, const bool me11, c
                                   const UINT16 minor, const bool metadata, const UINT32 size = 0x2000,
                                   const UINT8 encryption = 0)
 {
-    const std::string hash = reversedDigest(unpackedHuffmanModule(me11), SHA256_HASH_SIZE);
+    const std::string hash = reversedHash(unpackedHuffmanModule(me11), SHA256_HASH_SIZE);
     std::string file = cseModuleFile(module, CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN, encryption, hash)
         + std::string(0x2000, '\xFF');
     put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, VersionMajor), major, 2);
@@ -12554,9 +12553,9 @@ static std::string dellHashRecord(const UINT32 page, const UINT32 offset, const 
     put(record, 20, 0U - (lastPageSize << 12), 4);
     if (me)
         record.replace(12, 8, std::string("\x0F\0\0\0\x29\0\x6E\x08", 8));
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(hashed.data(), (unsigned long)hashed.size(), digest);
-    return record + std::string(reinterpret_cast<const char*>(digest), sizeof(digest));
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(hashed.data(), (unsigned long)hashed.size(), hash);
+    return record + std::string(reinterpret_cast<const char*>(hash), sizeof(hash));
 }
 
 // The table of 1000h bytes with its signature in front

@@ -66,10 +66,10 @@ HEADERS += uefitool.h \
  ../common/ustring.h \
  ../common/ubytearray.h \
  ../common/umemstream.h \
- ../common/digest/sha1.h \
- ../common/digest/sha2.h \
+ ../common/crypto/sha1.h \
+ ../common/crypto/sha2.h \
  ../common/csehuffman/csehuffmantables.h \
- ../common/digest/sm3.h \
+ ../common/crypto/sm3.h \
  ../common/crypto/modular.h \
  ../common/crypto/rsa.h \
  ../common/crypto/ecdsa.h \
@@ -175,10 +175,10 @@ SOURCES += uefitool_main.cpp \
  ../common/Tiano/EfiTianoCompress.c \
  ../common/Tiano/EfiTianoCompressLegacy.c \
  ../common/ustring.cpp \
- ../common/digest/sha1.c \
- ../common/digest/sha256.c \
- ../common/digest/sha512.c \
- ../common/digest/sm3.c \
+ ../common/crypto/sha1.c \
+ ../common/crypto/sha256.c \
+ ../common/crypto/sha512.c \
+ ../common/crypto/sm3.c \
  ../common/crypto/modular.c \
  ../common/crypto/rsa.c \
  ../common/crypto/ecdsa.c \

@@ -40,7 +40,7 @@
 //    x86 side starts. Data decompressed later goes wherever memory is free, so nothing in it can be pinned.
 // R7 A reference field lies within its item's bytes, and the reference is marked not found exactly when it
 //    leads to no item, so the builder knows which references it must update.
-// R8 Coverage lies on items in the image and covers bytes of the image; only the OBB digest, whose range the
+// R8 Coverage lies on items in the image and covers bytes of the image; only the OBB hash, whose range the
 //    policy doesn't name, has a record of size 0, at offset 0.
 struct InvariantViolation {
     UString rule;
