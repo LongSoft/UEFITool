@@ -66,6 +66,7 @@
 #include "misc/fasr_manifest.h"
 #include "misc/pictures.h"
 #include "sony/sony_picture.h"
+#include "uefi/uefi_image_descriptor.h"
 #include "uefi/uefi_nsdb.h"
 #include "uefi/uefi_option_rom.h"
 #include "uefi/uefi_pcd_database.h"
@@ -144,6 +145,8 @@ static const RawAreaFormat formatTable[] = {
       optionRomSize, parseOptionRom },
     { INTEL_FSP_INFO_SIGNATURE, WHOLE_VALUE, 0, Types::FspInfoHeader, 0,
       intelFspInfoSize, parseIntelFspInfo },
+    { UEFI_IMAGE_DESCRIPTOR_SIGNATURE, WHOLE_VALUE, 0, Types::ImageDescriptor, 0,
+      uefiImageDescriptorSize, parseUefiImageDescriptor },
     { PCD_DATABASE_VALUE, WHOLE_VALUE, 0, Types::PcdDatabase, 0,
       pcdDatabaseSize, parsePcdDatabase },
     { NSDB_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::NsdbStore, 0,

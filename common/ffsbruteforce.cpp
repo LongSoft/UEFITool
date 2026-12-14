@@ -467,7 +467,8 @@ static bool cutsRawArea(const UINT8 type)
         case Types::InsydeSoftwareList:
         case Types::InsydeVersionTable:
         case Types::PcdDatabase:
-        case Types::FspInfoHeader:      return true;
+        case Types::FspInfoHeader:
+        case Types::ImageDescriptor:    return true;
         default:                        return false;
     }
 }

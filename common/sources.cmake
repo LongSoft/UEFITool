@@ -90,6 +90,7 @@ SET(COMMON_SOURCES
  formats/phoenix/phoenix_volume.cpp
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_build_path.cpp
+ formats/uefi/uefi_image_descriptor.cpp
  formats/uefi/uefi_nsdb.cpp
  formats/uefi/uefi_option_rom.cpp
  formats/uefi/uefi_pcd_database.cpp

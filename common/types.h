@@ -194,6 +194,9 @@ enum ItemTypes {
     PcdToken,
     // The header of a component of Intel's firmware support package
     FspInfoHeader,
+
+    // What an update of the firmware is matched against
+    ImageDescriptor,
 };
 }
 

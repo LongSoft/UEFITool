@@ -1786,6 +1786,7 @@ static bool isMovableInRawArea(const UINT8 type)
         case Types::FasrManifest:
         case Types::FspManifest:
         case Types::FspInfoHeader:
+        case Types::ImageDescriptor:
         case Types::NsdbStore:
         case Types::PcdDatabase:          return true;
         default:                       return false;
