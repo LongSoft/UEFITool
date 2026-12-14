@@ -20,6 +20,7 @@
 #include "../../common/bytereader.h"
 #include "../../common/descriptor.h"
 #include "../../common/digest/sha2.h"
+#include "../../common/digest/sm3.h"
 #include "../../common/peimage.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
@@ -744,15 +745,37 @@ static std::string bootPolicy(const std::string & ibbDigest,
     return policy + ibbs;
 }
 
-// A Boot Guard v2 Boot Policy of an IBBS element with the given post-IBB digest and no IBB digest or segment,
-// a PMSG element and a 2048-bit key signature that doesn't verify
-static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbDigest)
+typedef std::vector<std::pair<UINT16, std::string>> HashList;
+typedef std::vector<std::pair<UINT32, UINT32>> SegmentList;
+
+// A Boot Guard v2 Boot Policy of an IBBS element with the given post-IBB digest, IBB digests (algorithm, bytes)
+// and IBB segments (address, size), a PMSG element and a 2048-bit key signature that doesn't verify
+static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbDigest,
+                                const HashList & ibbDigests = HashList(),
+                                const SegmentList & segments = SegmentList())
 {
     std::string ibbs = std::string("__IBBS__") + std::string(4 + 48, '\0');
     ibbs[8] = 0x20;
-    ibbs += std::string(4, '\0') + postIbbDigest + std::string(4 + 2 + 2 + 4 + 3 + 1, '\0');
+    ibbs += std::string(4, '\0') + postIbbDigest + std::string(4 + 2 + 2, '\0');
     put(ibbs, 12 + 48, postIbbAlgorithm, 2);
     put(ibbs, 12 + 48 + 2, postIbbDigest.size(), 2);
+    std::string digests;
+    for (size_t i = 0; i < ibbDigests.size(); i++) {
+        std::string digest(4, '\0');
+        put(digest, 0, ibbDigests[i].first, 2);
+        put(digest, 2, ibbDigests[i].second.size(), 2);
+        digests += digest + ibbDigests[i].second;
+    }
+    put(ibbs, ibbs.size() - 4, digests.size(), 2);
+    put(ibbs, ibbs.size() - 2, ibbDigests.size(), 2);
+    ibbs += digests + std::string(4 + 3 + 1, '\0');
+    ibbs[ibbs.size() - 1] = (char)segments.size();
+    for (size_t i = 0; i < segments.size(); i++) {
+        std::string segment(12, '\0');
+        put(segment, 4, segments[i].first, 4);
+        put(segment, 8, segments[i].second, 4);
+        ibbs += segment;
+    }
     put(ibbs, 10, ibbs.size(), 2);
     std::string pmsg = std::string("__PMSG__") + std::string(4, '\0');
     pmsg[8] = 0x20;
@@ -893,6 +916,58 @@ TEST_CASE("A segment a Boot Policy lists twice is one coverage record")
     CHECK(coverage[0].size == 0x10);
     CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// A version 2 Boot Policy whose IBB is the 16 body bytes of the data file at 60h, with their right SHA-256
+// digest and the given SM3 digest
+static UByteArray sm3PolicyImage(const std::string & sm3Digest)
+{
+    const std::string ibb(16, 'x');
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(ibb.data(), (unsigned long)ibb.size(), digest);
+    HashList digests;
+    digests.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SHA256,
+                                     std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE)));
+    digests.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SM3, sm3Digest));
+    const std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_NULL, std::string(), digests,
+                                            SegmentList(1, std::make_pair(topAddress(0x10000, 0x60), 0x10u)));
+    return bootPolicyImage(std::vector<std::string>(1, policy), std::vector<size_t>(1, 0));
+}
+
+// The verdicts of the IBB coverage records of the Boot Policy file
+static std::vector<UINT8> ibbVerdicts(const TreeModel & model)
+{
+    const std::vector<COVERAGE_RECORD> coverage =
+        coverageOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
+    std::vector<UINT8> verdicts;
+    for (size_t i = 0; i < coverage.size(); i++) {
+        if (coverage[i].check == CoverageChecks::BootGuardIbb)
+            verdicts.push_back(coverage[i].verdict);
+    }
+    return verdicts;
+}
+
+TEST_CASE("An SM3 IBB digest of four zero bytes is a placeholder the other digests overrule")
+{
+    const UINT8 zeros[4] = { };
+    UINT8 placeholder[SM3_HASH_SIZE];
+    sm3(zeros, sizeof(zeros), placeholder);
+    const UByteArray image =
+        sm3PolicyImage(std::string(reinterpret_cast<const char*>(placeholder), SM3_HASH_SIZE));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ibbVerdicts(model) == std::vector<UINT8>(1, CoverageVerdicts::Valid));
+    CHECK_FALSE(hasMessage(parser, "Boot Guard IBB SM3 hash mismatch"));
+    CHECK(parser.getSecurityInfo().contains("SM3: AFCC870F"));
+    CHECK(parser.getSecurityInfo().contains(", a placeholder, not checked"));
+
+    // Any other wrong SM3 digest is a mismatch
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    REQUIRE(otherParser.parse(sm3PolicyImage(std::string(SM3_HASH_SIZE, 'Z'))) == U_SUCCESS);
+    CHECK(ibbVerdicts(otherModel) == std::vector<UINT8>(1, CoverageVerdicts::Invalid));
+    CHECK(hasMessage(otherParser, "Boot Guard IBB SM3 hash mismatch"));
 }
 
 TEST_CASE("A version 2 post-IBB digest of no data protects no range")

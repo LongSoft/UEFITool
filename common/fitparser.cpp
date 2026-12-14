@@ -64,6 +64,18 @@ static bool isHashOfNoData(const UINT16 algorithm, const UByteArray & digest)
     return digest == UByteArray(reinterpret_cast<const char*>(hash), digest.size());
 }
 
+// Some v2 Boot Policies store the SM3 of four zero bytes as their SM3 IBB digest, next to digests of other
+// algorithms that match the IBB: a placeholder, which the other digests overrule
+static bool isSm3Placeholder(const UINT16 algorithm, const UByteArray & digest)
+{
+    if (algorithm != TCG_HASH_ALGORITHM_ID_SM3 || digest.size() != SM3_HASH_SIZE)
+        return false;
+    const UINT8 zeros[4] = { };
+    UINT8 hash[SM3_HASH_SIZE] = { };
+    sm3(zeros, sizeof(zeros), hash);
+    return digest == UByteArray(reinterpret_cast<const char*>(hash), SM3_HASH_SIZE);
+}
+
 // The FIT entries of one manifest kind: how many there are, and the entry whose manifest the checks run on
 struct FitManifests {
     UINT32 count;
@@ -1357,12 +1369,13 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         const std::string hash = current_hash->hash();
                         bpInfo += hashTypeToUString(current_hash->hash_algorithm_id()) + ": ";
                         bpInfo += hexBytes(hash, false, current_hash->len_hash());
-                        bpInfo += "\n";
                         PROTECTED_RANGE ibbDigest = { };
                         ibbDigest.AlgorithmId = current_hash->hash_algorithm_id();
                         ibbDigest.IbbSet = ibbs_body->set_number();
                         ibbDigest.Hash = UByteArray(hash.data(), (int)hash.size());
-                        if (checkedManifest)
+                        const bool placeholder = isSm3Placeholder(ibbDigest.AlgorithmId, ibbDigest.Hash);
+                        bpInfo += placeholder ? ", a placeholder, not checked\n" : "\n";
+                        if (checkedManifest && !placeholder)
                             ffsParser->ibbDigests.push_back(ibbDigest);
                     }
                 }
