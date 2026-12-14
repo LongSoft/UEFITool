@@ -98,6 +98,7 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0xC27518: return UString("Macronix MX77L12850F");
         case 0xC27519: return UString("Macronix MX77L25650F");
         case 0xC2751A: return UString("Macronix MX77L51250F");
+        case 0xC27539: return UString("Macronix MX77U25650F");
         case 0xC29517: return UString("Macronix MX25L64");
 
         // Micron
