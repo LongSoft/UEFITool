@@ -107,6 +107,14 @@ typedef struct PSP_FILE_SPEC_ {
     UINT64 dest;  // BIOS only
 } PSP_FILE_SPEC;
 
+// AMD embedded firmware structure, to add to the tree once the files of its directories are added
+typedef struct AMD_EFS_ITEM_ {
+    UINT32 offset;
+    UINT32 endOffset;
+    UINT64 maxPspOffset;
+    UString strippedBy; // The directory table inside the structure that ends it, if there is one
+} AMD_EFS_ITEM;
+
 // AMD PSP file to add to the tree, now or once the volume it is in is parsed
 typedef struct PSP_FILE_ITEM_ {
     UINT32 offset;
@@ -444,7 +452,11 @@ private:
                               const Subtypes::DirectorySubtypes expected, const UModelIndex & parent,
                               UModelIndex & index, const bool probe = false);
     USTATUS pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset, const UModelIndex & parent,
-                                UModelIndex & index, const bool probe = false);
+                                UModelIndex & index);
+    USTATUS pspParseEFSDirectories(const UByteArray & amdImage, const UINT32 offset, const UModelIndex & parent,
+                                   UModelIndex & index, AMD_EFS_ITEM & efs, const bool probe = false);
+    void pspAddListedFiles(const UByteArray & amdImage, const UModelIndex & index);
+    void pspAddEFSTable(const UByteArray & amdImage, const AMD_EFS_ITEM & efs, const UModelIndex & index);
     USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
                           UModelIndex & index, const bool wholeBody = false);
     bool amdRomAt(const UByteArray & image, const UINT32 efsOffset);

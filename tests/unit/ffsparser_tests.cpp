@@ -6580,6 +6580,51 @@ TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads th
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The directories of every firmware entry table of an AMD ROM come before the files of the first one")
+{
+    // The first table's BIOS directory calls everything from A00000h on the BIOS binary, the second table's
+    // directories lie in there
+    const UINT32 imageAddress = 0xFF000000;
+    std::string bytes(0x1000000, '\xFF');
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, 0x600000, 4);
+    put(entry, 8, imageAddress + 0xA00000, 8);
+    put(entry, 16, 0x9D00000, 8);
+    bytes.replace(0xFFFFF0, 3, "\x90\x90\xE9");
+    const std::string psp = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string bios = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry));
+    const std::string secondPsp = amdDirectory(
+        AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+        std::vector<std::string>(1, pspEntry(AMD_FW_PSP_SMU_FIRMWARE, 0x800, imageAddress + 0xC02000)));
+    bytes.replace(0x21000, psp.size(), psp);
+    bytes.replace(0x22000, bios.size(), bios);
+    bytes.replace(0xC00000, secondPsp.size(), secondPsp);
+    bytes.replace(0xC02000, 0x800, std::string(0x800, 'p'));
+    const UINT32 tables[] = { AMD_EMBEDDED_FIRMWARE_OFFSET, 0x820000 };
+    const UINT32 directories[] = { 0x21000, 0xC00000 };
+    for (int i = 0; i < 2; i++) {
+        put(bytes, tables[i], AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+        put(bytes, tables[i] + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + directories[i], 4);
+    }
+    put(bytes, tables[0] + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex found = model.findByBase(0xC00000);
+    CHECK(model.type(found) == Types::DirectoryTable);
+    CHECK(model.text(found) == UString("FET PSP"));
+    CHECK(itemNamed(model, UString("SMU firmware")).isValid());
+    CHECK(messageCount(parser, "directory table at offset C00000h is inside") == 0);
+    UINT32 entryTables = 0;
+    for (int i = 0; i < 2; i++)
+        entryTables += model.name(model.findByBase(tables[i])) == UString("Firmware entry table") ? 1 : 0;
+    CHECK(entryTables == 2);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 // A 256 KB AMD image at FFFC0000h whose structure names a PSP directory at 21000h and a BIOS directory at 22000h,
 // with copies of both at 24000h and 25000h. A volume at 30000h holds HP's ROM layout file, naming the region at
 // 21000h and one at 24000h of the given size

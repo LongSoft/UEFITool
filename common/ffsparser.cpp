@@ -11391,8 +11391,11 @@ static UINT32 pspFileParts(const ByteReader & reader, const UINT32 offset, const
     return end <= size ? (UINT32)end : 0;
 }
 
-USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset,
-                                       const UModelIndex & parent, UModelIndex & index, const bool probe)
+// Parses the directories an embedded firmware structure points to. Their files are only listed, because files of
+// one structure can cover directories of another one in the same ROM
+USTATUS FfsParser::pspParseEFSDirectories(const UByteArray & amdImage, const UINT32 offset,
+                                          const UModelIndex & parent, UModelIndex & index, AMD_EFS_ITEM & efs,
+                                          const bool probe)
 {
     if ((UINT64)offset + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) > (UINT64)amdImage.size())
         return U_INVALID_FLASH_DESCRIPTOR;
@@ -11402,13 +11405,9 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
     if (!reader.read(offset, fetSignature) || fetSignature != AMD_EMBEDDED_FIRMWARE_SIGNATURE)
         return U_INVALID_FLASH_DESCRIPTOR;
 
-    pspFilesList.clear();
-
     // The structure has directory and firmware pointers up to 40h and SPI settings after them. It is cut short
     // by the end of the image, or by a directory table it points to that starts inside it.
-    const UINT32 fetHdrSize = sizeof(AMD_EMBEDDED_FIRMWARE::Signature);
     const UINT32 fetFullSize = sizeof(AMD_EMBEDDED_FIRMWARE);
-    const UINT32 fetSpiSettingsOffset = 0x40;
     UINT32 fetSize = (UINT32)std::min((UINT64)fetFullSize, (UINT64)amdImage.size() - offset);
     fetSize &= ~(UINT32)(sizeof(UINT32) - 1);
     if (fetSize <= offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory)) {
@@ -11575,209 +11574,241 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
         pspParseHpCopies(amdImage, hpBankRegions, fetDirectories, index);
 
     if (!probe) {
-        // Sort files by offset, then larger size, BIOS before PSP directory, parent's base and flags. The specs
-        // hold strings, so they are sorted as objects, and equal ones keep the order of their directories.
-        std::stable_sort(pspFilesList.begin(), pspFilesList.end(),
-                         [](const PSP_FILE_SPEC & a, const PSP_FILE_SPEC & b) {
-                             if (a.offset != b.offset)
-                                 return a.offset < b.offset;
-                             if (a.size != b.size)
-                                 return a.size > b.size;
-                             if (a.dir != b.dir)
-                                 return a.dir > b.dir;
-                             if (a.parent != b.parent)
-                                 return a.parent < b.parent;
-                             return a.flags < b.flags;
-                         });
-        // Group identical binaries with same offset and size, drop with same parents
-        UINT32 prevParentBase, prevOffset, prevSize;
-        prevParentBase = prevOffset = prevSize = UINT32_MAX;
-        std::vector<std::vector<PSP_FILE_SPEC*>> quantiList;
-        for (auto & f : pspFilesList) {
-            if (prevParentBase == f.parent)
-                continue;
-            prevParentBase = f.parent;
-            if (prevOffset != f.offset || prevSize != f.size)
-                quantiList.push_back(std::vector<PSP_FILE_SPEC*>());
-            prevOffset = f.offset;
-            prevSize = f.size;
-            quantiList.back().push_back(&f);
-        }
-        // This complicated logic is only to get informed
-        // about duplicated binaries properties are identical or not
-        for (const auto & qf : quantiList) {
-            int nameDiff, typeDiff, subDiff, instDiff, romDiff, dirDiff, wrDiff, flagsDiff, rstDiff, cpyDiff,
-                roDiff, compDiff, regDiff, destDiff;
-            bool first = true;
-            PSP_FILE_SPEC ref;
-            for (const auto* f : qf) {
-                if (first) {
-                    ref = *f;
-                    nameDiff = typeDiff = subDiff = instDiff = romDiff = dirDiff = wrDiff = flagsDiff = rstDiff =
-                        cpyDiff = roDiff = compDiff = regDiff = destDiff = 0;
-                    first = false;
-                }
-                else {
-                    nameDiff += ref.name == f->name ? 0 : 1;
-                    typeDiff += ref.type == f->type ? 0 : 1;
-                    subDiff += ref.sub == f->sub ? 0 : 1;
-                    instDiff += ref.inst == f->inst ? 0 : 1;
-                    romDiff += ref.rom == f->rom ? 0 : 1;
-                    dirDiff += ref.dir == f->dir ? 0 : 1;
-                    wrDiff += ref.wr == f->wr ? 0 : 1;
-                    flagsDiff += ref.flags == f->flags ? 0 : 1;
-                    if (f->dir) {
-                        rstDiff += ref.rst == f->rst ? 0 : 1;
-                        cpyDiff += ref.cpy == f->cpy ? 0 : 1;
-                        roDiff += ref.ro == f->ro ? 0 : 1;
-                        compDiff += ref.comp == f->comp ? 0 : 1;
-                        regDiff += ref.reg == f->reg ? 0 : 1;
-                        destDiff += ref.dest == f->dest ? 0 : 1;
-                    }
-                }
-            }
-            UString nameStr = nameDiff ? "Different types from multiple parents" : ref.name;
-            if ((subDiff || ref.sub || instDiff || ref.inst) && !(subDiff && instDiff)) {
-                nameStr += " ("
-                    + UString(subDiff ? "*" : usprintf("%X", ref.sub))
-                    + ":"
-                    + UString(instDiff ? "*" : usprintf("%01X", ref.inst))
-                    + ")";
-            }
-            if (ref.size == 0 || ref.size == UINT32_MAX) {
-                msg(usprintf("%s: skipping %s directory regular file with no size: ", __FUNCTION__,
-                             dirDiff ? "PSP/BIOS" : (ref.dir ? "BIOS" : "PSP"))
-                        + nameStr,
-                    model->findByBase(ref.parent, index));
-                continue;
-            }
-            UString typeStr = "Type: " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
-            typeStr += dirDiff ? " (different directories types)"
-                               : usprintf(" (%s directory file)", ref.dir ? "BIOS" : "PSP");
-            const UString subStr = "Subprogram: " + UString(subDiff ? "*" : usprintf("%02Xh", ref.sub));
-            const UString instStr = "Instance: " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
-            const UString romStr = "ROM ID: " + UString(romDiff ? "*" : usprintf("%01Xh", ref.rom));
-            const UString wrStr = "Writable: " + UString(wrDiff ? "*" : ref.wr ? "Yes" : "No");
-            const UString flagsStr = "Flags: " + UString(flagsDiff ? "*" : usprintf("%04Xh", ref.flags));
-            UString infoStr = typeStr + "\n" + subStr + "\n" + instStr + "\n" + romStr + "\n" + wrStr + "\n";
-            if (!dirDiff && ref.dir) {
-                const UString rstStr = "Reset image: " + UString(rstDiff ? "*" : ref.rst ? "Yes" : "No");
-                const UString cpyStr = "Copy image: " + UString(cpyDiff ? "*" : ref.cpy ? "Yes" : "No");
-                const UString roStr = "Read only: " + UString(roDiff ? "*" : ref.ro ? "Yes" : "No");
-                const UString compStr = "Compressed: " + UString(compDiff ? "*" : ref.comp ? "Yes" : "No");
-                const UString regStr = "Region type: " + UString(regDiff ? "*" : usprintf("%02Xh", ref.reg));
-                const UString destStr =
-                    "Destination: " + UString(destDiff ? "*" : usprintf("%" PRIX64 "h", ref.dest));
-                infoStr += rstStr
-                    + "\n"
-                    + cpyStr
-                    + "\n"
-                    + roStr
-                    + "\n"
-                    + compStr
-                    + "\n"
-                    + flagsStr
-                    + "\n"
-                    + regStr
-                    + "\n"
-                    + destStr
-                    + "\n";
-            }
-            else
-                infoStr += flagsStr + "\n";
-            UString textStr = "Type " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
-            if (subDiff || ref.sub)
-                textStr += ", Subprogram " + UString(subDiff ? "*" : usprintf("%Xh", ref.sub));
-            if (instDiff || ref.inst)
-                textStr += ", Instance " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
-            first = true;
-            const UINT8 subtype =
-                dirDiff ? Subtypes::AnyDirectory : (ref.dir ? Subtypes::BIOSDirectory : Subtypes::PSPDirectory);
-            for (const auto* f : qf) {
-                UINT32 fileSize = f->size;
-                UString entrySizeInfo;
-                const bool hasHeader =
-                    f->size >= AMD_PSP_FILE_HEADER_SIZE && reader.fits(f->offset, AMD_PSP_FILE_HEADER_SIZE);
-                if (f->type == AMD_BIOS_BIN && f->comp) {
-                    // A compressed BIOS binary has a header with the size of the data after it,
-                    // its entry states the uncompressed size
-                    UINT32 dataSize = 0;
-                    if (hasHeader)
-                        (void)reader.read((UINT64)f->offset + 0x14, dataSize);
-                    if (dataSize > 0 && dataSize <= f->size - AMD_PSP_FILE_HEADER_SIZE)
-                        fileSize = AMD_PSP_FILE_HEADER_SIZE + dataSize;
-                }
-                else if (hasHeader) {
-                    AMD_PSP_FILE_HEADER header;
-                    std::vector<AMD_PSP_FILE_PART> parts;
-                    const UINT32 partsEnd = pspFileParts(reader, f->offset, f->size, parts);
-                    if (partsEnd != 0)
-                        fileSize = partsEnd;
-                    else if (reader.read(f->offset, header))
-                        fileSize = pspFileSize(header, f->size);
-                }
-                if (fileSize != f->size)
-                    entrySizeInfo = usprintf("Entry size: %Xh (%u)\n", f->size, f->size);
-
-                // Preprocess special file types
-                UByteArray uncompressed;
-                bool compressed = false;
-                if (first) {
-                    first = false;
-                    if (f->type == AMD_BIOS_BIN && f->comp) {
-                        // Entries naming one destination are a fact: the data's items keep their addresses
-                        if (f->dir && !dirDiff && !destDiff)
-                            pspBiosImages.push_back(std::make_pair(offsetToBase(index, f->offset), f->dest));
-                        result = decompressBios(amdImage.mid(f->offset, fileSize), uncompressed);
-                        if (result == U_SUCCESS) {
-                            compressed = true;
-                            infoStr += usprintf("Compression algorithm: Zlib\nDecompressed size: %Xh (%u)\n",
-                                                (UINT32)uncompressed.size(), (UINT32)uncompressed.size());
-                        }
-                        else {
-                            infoStr += "Compression algorithm: unknown\n";
-                            msg(usprintf("%s: decompression failed with error: ", __FUNCTION__)
-                                    + errorCodeToUString(result),
-                                model->findByBase(f->parent, index));
-                        }
-                    }
-                }
-                const PSP_FILE_ITEM file = { f->offset,  fileSize,     f->parent, f->type, f->dir != 0,
-                                             compressed, uncompressed, nameStr,   textStr, infoStr + entrySizeInfo,
-                                             subtype };
-
-                // A file in a volume is added once the volume is parsed, into the item that holds it
-                if (inAmdVolume(file.offset, file.size)) {
-                    pspDeferredFiles.push_back(file);
-                    continue;
-                }
-                UModelIndex fileIndex;
-                pspAddFile(amdImage, file, index, fileIndex);
-            }
-        }
-        fetSize = endOffset - offset;
-        UString fetInfo = usprintf("Maximum PSP offset: %" PRIX64 "h\n", pspMaxOffset - 1);
-        if (fetSize < fetFullSize && !fetStrippedBy.isEmpty())
-            fetInfo += "Stripped by " + fetStrippedBy + "\n";
-        if (fetSize > fetSpiSettingsOffset) {
-            fetInfo += "SPI settings:";
-            for (UINT32 i = fetSpiSettingsOffset; i < fetSize; i++)
-                fetInfo += usprintf(" %02X", (UINT8)amdImage.at(offset + i));
-            fetInfo += "\n";
-        }
-        insertByRange(offset, Types::DirectoryTable, Subtypes::FirmwareEntryTable, "Firmware entry table",
-                      UString(), fetInfo, fetHdrSize, fetSize - fetHdrSize, 0, index, childIndex);
-        UINT32 efsGeneration = 0;
-        if (fetSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry)
-            && reader.read(offset + offsetof(AMD_EMBEDDED_FIRMWARE, EFS_Generation), efsGeneration))
-            msg(usprintf("%s: EFS generation is %Xh", __FUNCTION__, efsGeneration), childIndex);
-        else
-            msg(usprintf("%s: ancient FET without EFS generation", __FUNCTION__), childIndex);
+        efs.offset = offset;
+        efs.endOffset = endOffset;
+        efs.maxPspOffset = pspMaxOffset;
+        efs.strippedBy = fetStrippedBy;
     }
-
     return U_SUCCESS;
 }
 
+// Adds the files the directories parsed so far list
+void FfsParser::pspAddListedFiles(const UByteArray & amdImage, const UModelIndex & index)
+{
+    const ByteReader reader(amdImage);
+    USTATUS result;
+    // Sort files by offset, then larger size, BIOS before PSP directory, parent's base and flags. The specs
+    // hold strings, so they are sorted as objects, and equal ones keep the order of their directories.
+    std::stable_sort(pspFilesList.begin(), pspFilesList.end(),
+                     [](const PSP_FILE_SPEC & a, const PSP_FILE_SPEC & b) {
+                         if (a.offset != b.offset)
+                             return a.offset < b.offset;
+                         if (a.size != b.size)
+                             return a.size > b.size;
+                         if (a.dir != b.dir)
+                             return a.dir > b.dir;
+                         if (a.parent != b.parent)
+                             return a.parent < b.parent;
+                         return a.flags < b.flags;
+                     });
+    // Group identical binaries with same offset and size, drop with same parents
+    UINT32 prevParentBase, prevOffset, prevSize;
+    prevParentBase = prevOffset = prevSize = UINT32_MAX;
+    std::vector<std::vector<PSP_FILE_SPEC*>> quantiList;
+    for (auto & f : pspFilesList) {
+        if (prevParentBase == f.parent)
+            continue;
+        prevParentBase = f.parent;
+        if (prevOffset != f.offset || prevSize != f.size)
+            quantiList.push_back(std::vector<PSP_FILE_SPEC*>());
+        prevOffset = f.offset;
+        prevSize = f.size;
+        quantiList.back().push_back(&f);
+    }
+    // This complicated logic is only to get informed
+    // about duplicated binaries properties are identical or not
+    for (const auto & qf : quantiList) {
+        int nameDiff, typeDiff, subDiff, instDiff, romDiff, dirDiff, wrDiff, flagsDiff, rstDiff, cpyDiff, roDiff,
+            compDiff, regDiff, destDiff;
+        bool first = true;
+        PSP_FILE_SPEC ref;
+        for (const auto* f : qf) {
+            if (first) {
+                ref = *f;
+                nameDiff = typeDiff = subDiff = instDiff = romDiff = dirDiff = wrDiff = flagsDiff = rstDiff =
+                    cpyDiff = roDiff = compDiff = regDiff = destDiff = 0;
+                first = false;
+            }
+            else {
+                nameDiff += ref.name == f->name ? 0 : 1;
+                typeDiff += ref.type == f->type ? 0 : 1;
+                subDiff += ref.sub == f->sub ? 0 : 1;
+                instDiff += ref.inst == f->inst ? 0 : 1;
+                romDiff += ref.rom == f->rom ? 0 : 1;
+                dirDiff += ref.dir == f->dir ? 0 : 1;
+                wrDiff += ref.wr == f->wr ? 0 : 1;
+                flagsDiff += ref.flags == f->flags ? 0 : 1;
+                if (f->dir) {
+                    rstDiff += ref.rst == f->rst ? 0 : 1;
+                    cpyDiff += ref.cpy == f->cpy ? 0 : 1;
+                    roDiff += ref.ro == f->ro ? 0 : 1;
+                    compDiff += ref.comp == f->comp ? 0 : 1;
+                    regDiff += ref.reg == f->reg ? 0 : 1;
+                    destDiff += ref.dest == f->dest ? 0 : 1;
+                }
+            }
+        }
+        UString nameStr = nameDiff ? "Different types from multiple parents" : ref.name;
+        if ((subDiff || ref.sub || instDiff || ref.inst) && !(subDiff && instDiff)) {
+            nameStr += " ("
+                + UString(subDiff ? "*" : usprintf("%X", ref.sub))
+                + ":"
+                + UString(instDiff ? "*" : usprintf("%01X", ref.inst))
+                + ")";
+        }
+        if (ref.size == 0 || ref.size == UINT32_MAX) {
+            msg(usprintf("%s: skipping %s directory regular file with no size: ", __FUNCTION__,
+                         dirDiff ? "PSP/BIOS" : (ref.dir ? "BIOS" : "PSP"))
+                    + nameStr,
+                model->findByBase(ref.parent, index));
+            continue;
+        }
+        UString typeStr = "Type: " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
+        typeStr += dirDiff ? " (different directories types)"
+                           : usprintf(" (%s directory file)", ref.dir ? "BIOS" : "PSP");
+        const UString subStr = "Subprogram: " + UString(subDiff ? "*" : usprintf("%02Xh", ref.sub));
+        const UString instStr = "Instance: " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
+        const UString romStr = "ROM ID: " + UString(romDiff ? "*" : usprintf("%01Xh", ref.rom));
+        const UString wrStr = "Writable: " + UString(wrDiff ? "*" : ref.wr ? "Yes" : "No");
+        const UString flagsStr = "Flags: " + UString(flagsDiff ? "*" : usprintf("%04Xh", ref.flags));
+        UString infoStr = typeStr + "\n" + subStr + "\n" + instStr + "\n" + romStr + "\n" + wrStr + "\n";
+        if (!dirDiff && ref.dir) {
+            const UString rstStr = "Reset image: " + UString(rstDiff ? "*" : ref.rst ? "Yes" : "No");
+            const UString cpyStr = "Copy image: " + UString(cpyDiff ? "*" : ref.cpy ? "Yes" : "No");
+            const UString roStr = "Read only: " + UString(roDiff ? "*" : ref.ro ? "Yes" : "No");
+            const UString compStr = "Compressed: " + UString(compDiff ? "*" : ref.comp ? "Yes" : "No");
+            const UString regStr = "Region type: " + UString(regDiff ? "*" : usprintf("%02Xh", ref.reg));
+            const UString destStr = "Destination: " + UString(destDiff ? "*" : usprintf("%" PRIX64 "h", ref.dest));
+            infoStr += rstStr
+                + "\n"
+                + cpyStr
+                + "\n"
+                + roStr
+                + "\n"
+                + compStr
+                + "\n"
+                + flagsStr
+                + "\n"
+                + regStr
+                + "\n"
+                + destStr
+                + "\n";
+        }
+        else
+            infoStr += flagsStr + "\n";
+        UString textStr = "Type " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
+        if (subDiff || ref.sub)
+            textStr += ", Subprogram " + UString(subDiff ? "*" : usprintf("%Xh", ref.sub));
+        if (instDiff || ref.inst)
+            textStr += ", Instance " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
+        first = true;
+        const UINT8 subtype =
+            dirDiff ? Subtypes::AnyDirectory : (ref.dir ? Subtypes::BIOSDirectory : Subtypes::PSPDirectory);
+        for (const auto* f : qf) {
+            UINT32 fileSize = f->size;
+            UString entrySizeInfo;
+            const bool hasHeader =
+                f->size >= AMD_PSP_FILE_HEADER_SIZE && reader.fits(f->offset, AMD_PSP_FILE_HEADER_SIZE);
+            if (f->type == AMD_BIOS_BIN && f->comp) {
+                // A compressed BIOS binary has a header with the size of the data after it,
+                // its entry states the uncompressed size
+                UINT32 dataSize = 0;
+                if (hasHeader)
+                    (void)reader.read((UINT64)f->offset + 0x14, dataSize);
+                if (dataSize > 0 && dataSize <= f->size - AMD_PSP_FILE_HEADER_SIZE)
+                    fileSize = AMD_PSP_FILE_HEADER_SIZE + dataSize;
+            }
+            else if (hasHeader) {
+                AMD_PSP_FILE_HEADER header;
+                std::vector<AMD_PSP_FILE_PART> parts;
+                const UINT32 partsEnd = pspFileParts(reader, f->offset, f->size, parts);
+                if (partsEnd != 0)
+                    fileSize = partsEnd;
+                else if (reader.read(f->offset, header))
+                    fileSize = pspFileSize(header, f->size);
+            }
+            if (fileSize != f->size)
+                entrySizeInfo = usprintf("Entry size: %Xh (%u)\n", f->size, f->size);
+
+            // Preprocess special file types
+            UByteArray uncompressed;
+            bool compressed = false;
+            if (first) {
+                first = false;
+                if (f->type == AMD_BIOS_BIN && f->comp) {
+                    // Entries naming one destination are a fact: the data's items keep their addresses
+                    if (f->dir && !dirDiff && !destDiff)
+                        pspBiosImages.push_back(std::make_pair(offsetToBase(index, f->offset), f->dest));
+                    result = decompressBios(amdImage.mid(f->offset, fileSize), uncompressed);
+                    if (result == U_SUCCESS) {
+                        compressed = true;
+                        infoStr += usprintf("Compression algorithm: Zlib\nDecompressed size: %Xh (%u)\n",
+                                            (UINT32)uncompressed.size(), (UINT32)uncompressed.size());
+                    }
+                    else {
+                        infoStr += "Compression algorithm: unknown\n";
+                        msg(usprintf("%s: decompression failed with error: ", __FUNCTION__)
+                                + errorCodeToUString(result),
+                            model->findByBase(f->parent, index));
+                    }
+                }
+            }
+            const PSP_FILE_ITEM file = { f->offset,  fileSize,     f->parent, f->type, f->dir != 0,
+                                         compressed, uncompressed, nameStr,   textStr, infoStr + entrySizeInfo,
+                                         subtype };
+
+            // A file in a volume is added once the volume is parsed, into the item that holds it
+            if (inAmdVolume(file.offset, file.size)) {
+                pspDeferredFiles.push_back(file);
+                continue;
+            }
+            UModelIndex fileIndex;
+            pspAddFile(amdImage, file, index, fileIndex);
+        }
+    }
+}
+
+// Adds the item of an embedded firmware structure whose directories are parsed
+void FfsParser::pspAddEFSTable(const UByteArray & amdImage, const AMD_EFS_ITEM & efs, const UModelIndex & index)
+{
+    const UINT32 fetHdrSize = sizeof(AMD_EMBEDDED_FIRMWARE::Signature);
+    const UINT32 fetFullSize = sizeof(AMD_EMBEDDED_FIRMWARE);
+    const UINT32 fetSpiSettingsOffset = 0x40;
+    const UINT32 offset = efs.offset;
+    const UINT32 fetSize = efs.endOffset - offset;
+    UString fetInfo = usprintf("Maximum PSP offset: %" PRIX64 "h\n", efs.maxPspOffset - 1);
+    if (fetSize < fetFullSize && !efs.strippedBy.isEmpty())
+        fetInfo += "Stripped by " + efs.strippedBy + "\n";
+    if (fetSize > fetSpiSettingsOffset) {
+        fetInfo += "SPI settings:";
+        for (UINT32 i = fetSpiSettingsOffset; i < fetSize; i++)
+            fetInfo += usprintf(" %02X", (UINT8)amdImage.at(offset + i));
+        fetInfo += "\n";
+    }
+    UModelIndex childIndex;
+    insertByRange(offset, Types::DirectoryTable, Subtypes::FirmwareEntryTable, "Firmware entry table", UString(),
+                  fetInfo, fetHdrSize, fetSize - fetHdrSize, 0, index, childIndex);
+    UINT32 efsGeneration = 0;
+    if (fetSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry)
+        && ByteReader(amdImage).read(offset + offsetof(AMD_EMBEDDED_FIRMWARE, EFS_Generation), efsGeneration))
+        msg(usprintf("%s: EFS generation is %Xh", __FUNCTION__, efsGeneration), childIndex);
+    else
+        msg(usprintf("%s: ancient FET without EFS generation", __FUNCTION__), childIndex);
+}
+
+// Parses an embedded firmware structure with its directories and their files
+USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset,
+                                       const UModelIndex & parent, UModelIndex & index)
+{
+    AMD_EFS_ITEM efs = AMD_EFS_ITEM();
+    pspFilesList.clear();
+    const USTATUS result = pspParseEFSDirectories(amdImage, offset, parent, index, efs);
+    if (result != U_SUCCESS)
+        return result;
+    pspAddListedFiles(amdImage, index);
+    pspAddEFSTable(amdImage, efs, index);
+    return U_SUCCESS;
+}
 
 const UINT32 FfsParser::amdEfsOffsets[8] = { 0x20000,  0xFA0000, 0xF20000, 0xE20000,
                                              0xC20000, 0x820000, 0x120000, 0x1000 };
@@ -11791,8 +11822,10 @@ bool FfsParser::amdRomAt(const UByteArray & image, const UINT32 efsOffset)
     pspMaxOffset = 0;
     pspOutOfRange = 0;
     pspProbedDirectories.clear();
+    pspFilesList.clear();
     UModelIndex efsIndex;
-    return pspParseEFStructure(image, efsOffset, UModelIndex(), efsIndex, true) == U_SUCCESS;
+    AMD_EFS_ITEM efs = AMD_EFS_ITEM();
+    return pspParseEFSDirectories(image, efsOffset, UModelIndex(), efsIndex, efs, true) == U_SUCCESS;
 }
 
 // A whole body, a raw file or section that brute-force mode tries as an image, starts where its ROM does, so an
@@ -11859,8 +11892,10 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
         pspMaxOffset = 0;
         pspOutOfRange = 0;
         pspProbedDirectories.clear();
+        pspFilesList.clear();
+        AMD_EFS_ITEM efs = AMD_EFS_ITEM();
         return U_SUCCESS
-            == pspParseEFStructure(amdImage.mid(start, span), efsOffset, UModelIndex(), efsIndex, true);
+            == pspParseEFSDirectories(amdImage.mid(start, span), efsOffset, UModelIndex(), efsIndex, efs, true);
     };
     for (size_t k = 0; k < structures.size(); k++) {
         const UINT32 efs = structures[k];
@@ -11976,14 +12011,24 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
         }
         findAmdVolumes(bankImage, bankIndex);
         pspDeferredFiles.clear();
+        pspFilesList.clear();
+        std::vector<AMD_EFS_ITEM> parsedStructures;
         for (size_t k = 0; k < roms[i].efs.size(); k++) {
-            if (U_SUCCESS != pspParseEFStructure(bankImage, roms[i].efs[k] - roms[i].start, bankIndex, efsIndex)) {
+            const UINT32 efsOffset = roms[i].efs[k] - roms[i].start;
+            AMD_EFS_ITEM efs = AMD_EFS_ITEM();
+            if (U_SUCCESS == pspParseEFSDirectories(bankImage, efsOffset, bankIndex, efsIndex, efs)) {
+                parsedStructures.push_back(efs);
+            }
+            else {
                 msg(usprintf("%s: embedded firmware structure at offset %Xh was not fully parsed", __FUNCTION__,
-                             roms[i].efs[k] - roms[i].start)
+                             efsOffset)
                         + (banks ? usprintf(" (bank %u)", (UINT32)i) : UString()),
                     bankIndex);
             }
         }
+        pspAddListedFiles(bankImage, bankIndex);
+        for (size_t k = 0; k < parsedStructures.size(); k++)
+            pspAddEFSTable(bankImage, parsedStructures[k], bankIndex);
 
         // Volumes and everything else of the bank no PSP structure covers are found between them,
         // then the PSP files inside volumes are added
