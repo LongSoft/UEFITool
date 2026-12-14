@@ -12425,7 +12425,7 @@ TEST_CASE("Sony's picture data at the end of a volume has a checksum")
     }
 }
 
-TEST_CASE("Insyde's software list shows its product and keeps the unpacked list")
+TEST_CASE("Insyde's software list shows its product and has the unpacked list in it")
 {
     // "software list " eight times
     const std::string packed("\x5D\x00\x00\x80\x00\x70\x00\x00\x00\x00\x00\x00\x00\x00\x39\x9B\xC8\xF7\xBA"
@@ -12472,8 +12472,13 @@ TEST_CASE("Insyde's software list shows its product and keeps the unpacked list"
                         "Compression algorithm: LZMA\n")
               != std::string::npos);
         CHECK(model.uncompressedData(index).size() == (i == 0 ? 112 : 0));
-        if (i == 0)
-            CHECK(model.uncompressedData(index).left(14) == toBytes("software list "));
+        REQUIRE(model.rowCount(index) == (i == 0 ? 1 : 0));
+        if (i == 0) {
+            const UModelIndex child = model.index(0, 0, index);
+            CHECK(model.type(child) == Types::Padding);
+            CHECK(model.body(child) == model.uncompressedData(index));
+            CHECK(model.body(child).left(14) == toBytes("software list "));
+        }
     }
 }
 

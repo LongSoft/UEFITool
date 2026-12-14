@@ -1326,8 +1326,9 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     if (end != 0 && end < (UINT32)data.size())
         addPadding(model, end, data.mid(end), index);
     if (!item.unpacked.isEmpty()) {
-        model->setUncompressedData(index, item.unpacked);
-        model->setCompressed(index, true);
+        setUnpackedData(model, index, item.unpacked);
+        if (canUnpackVendorData(index))
+            parseUnpackedVendorData(index);
     }
     switch (item.contents) {
         case RawAreaContents:       parseRawArea(index); break;
