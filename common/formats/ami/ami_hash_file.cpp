@@ -18,6 +18,7 @@
 #include <string>
 
 #include "../../bytereader.h"
+#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../protectedranges.h"
@@ -209,12 +210,45 @@ static void verifyV1(ParserContext & context, const UModelIndex & root, PROTECTE
     keepRangeResult(context, root, range, IntegrityMechanisms::AmiV1, result);
 }
 
-static void verifyV2(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
+// Firmware keeps a backup of its boot block at a lower address. Its range has the size of the boot block's, in
+// the same hash file or in the one of the second boot block. Whether the boot block that this range would be the
+// backup of is valid
+static bool isBackupOfValidBlock(const ParserContext & context, const PROTECTED_RANGE & range)
 {
+    // The boot block is the topmost range of this size, so one more hash decides it, however many ranges there are
+    PROTECTED_RANGE block = range;
+    for (size_t i = 0; i < context.protectedRanges.size(); i++) {
+        const PROTECTED_RANGE & other = context.protectedRanges[i];
+        if (other.Type == range.Type && other.Size == range.Size && other.Offset > block.Offset)
+            block = other;
+    }
+    if (block.Offset == range.Offset)
+        return false;
+    placeRange(context, block);
+    const bool isInImage = (UINT64)block.Offset + block.Size <= (UINT64)context.openedImage.size();
+    return isInImage && verifyRange(context, block) == IntegrityResults::Valid;
+}
+
+static void verifyV2(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & addressedRange)
+{
+    PROTECTED_RANGE range = addressedRange;
     placeRange(context, range);
     if (!isRangeInImage(context, root, range, "AMI v2"))
         return;
     const UINT8 result = verifyRange(context, range);
+    if (result == IntegrityResults::Invalid && isBackupOfValidBlock(context, addressedRange)) {
+        // The backup starts with a volume. Without one the range holds other data, which no hash protects
+        UINT32 signature = 0;
+        const bool isPresent =
+            ByteReader(context.openedImage).read((UINT64)range.Offset + EFI_FV_SIGNATURE_OFFSET, signature)
+            && signature == EFI_FV_SIGNATURE;
+        const char* const state = isPresent ? "hash invalid" : "not in the image";
+        context.model->addInfoLine(range.Source,
+                                   usprintf("Boot block backup at %08Xh: %s", addressedRange.Offset, state));
+        if (isPresent)
+            keepRangeResult(context, root, range, IntegrityMechanisms::AmiV2, result);
+        return;
+    }
     if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::AmiV2HashInvalid, rangeMismatchText("AMI v2", range),
                          context.model->findByBase(range.Offset));

@@ -73,6 +73,10 @@ The numbers are listed in `../../messages.md`, as all formats with protected ran
 ## Decisions
 
 - **A range outside of the image makes version 3 unverified, not invalid.** The hash covers bytes that aren't there.
+- **The range of the boot block's backup is no error in version 2.** It has the size of the boot block's range and a lower
+  address. The firmware seems to keep the backup only during an update, so other data can stand there. When the hash of the
+  boot block is valid, the info of the hash file says that the backup isn't in the image, or that its hash is invalid if a
+  volume starts there.
 - **A wrong hash of version 1 says where the files of the volume end**, if that isn't the end of the range. Such a volume was
   changed after the hash was made.
 

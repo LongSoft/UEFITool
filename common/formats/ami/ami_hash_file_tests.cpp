@@ -194,6 +194,75 @@ TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A volume that could be the backup of a boot block, and one below 4 GB with the boot block, which is a data file
+// here, and the hash file. It has a range for the boot block and one for the backup at the given offset
+static UByteArray imageWithBackupRange(const size_t backup, const bool bootBlockIsValid, const bool oneFile)
+{
+    const std::string data(0x100, 'x');
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), hash);
+    const std::string wrong(SHA256_HASH_SIZE, '\x5A');
+    const std::string good(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
+    const std::string bootBlockHash = bootBlockIsValid ? good : wrong;
+    const std::string main = hashEntry(bootBlockHash, topAddress(0x20000, 0x10060), (UINT32)data.size());
+    const std::string other = hashEntry(wrong, topAddress(0x20000, backup), (UINT32)data.size());
+    const std::string unused(sizeof(AMI_HASH_FILE_RANGE), '\xFF');
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    if (oneFile) {
+        files.push_back(amiHashFile(main + other, false));
+    }
+    else {
+        files.push_back(amiHashFile(other + unused, false));
+        files.push_back(amiHashFile(main + unused, false));
+    }
+    return toBytes(ffsVolume(std::vector<std::string>(), 0x10000) + topVolume(files));
+}
+
+TEST_CASE("The range of the boot block's backup is no error as long as the boot block is valid")
+{
+    for (int oneFile = 0; oneFile < 2; oneFile++) {
+        CAPTURE(oneFile);
+        // The boot block's record is in the same file, or in the next one
+        const size_t others = oneFile ? 1 : 0;
+        // Where the backup isn't, the bytes belong to something else, and there is nothing to protect or to check
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = imageWithBackupRange(0x4000, true, oneFile != 0);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex section = model.index(0, 0, model.index(1, 0, model.index(1, 0, model.index(0, 0))));
+        CHECK(str(model.info(section)).find("\nBoot block backup at FFFE4000h: not in the image")
+              != std::string::npos);
+        CHECK(integrityOf(model, section).size() == others);
+        CHECK_FALSE(hasMessage(parser, "hash mismatch"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+
+        // A volume starts at the other range
+        TreeModel presentModel;
+        FfsParser presentParser(&presentModel);
+        const UByteArray present = imageWithBackupRange(0, true, oneFile != 0);
+        REQUIRE(presentParser.parse(present) == U_SUCCESS);
+        const UModelIndex presentSection =
+            presentModel.index(0, 0, presentModel.index(1, 0, presentModel.index(1, 0, presentModel.index(0, 0))));
+        CHECK(str(presentModel.info(presentSection)).find("\nBoot block backup at FFFE0000h: hash invalid")
+              != std::string::npos);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(presentModel, presentSection);
+        REQUIRE(integrity.size() == others + 1);
+        CHECK(integrity.back().result == IntegrityResults::Invalid);
+        CHECK_FALSE(hasMessage(presentParser, "hash mismatch"));
+    }
+}
+
+TEST_CASE("With a wrong hash of the boot block, its backup's range is an error as well")
+{
+    const UByteArray image = imageWithBackupRange(0x4000, false, true);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(parser, "AMI v2 protected range [10060h:10160h] hash mismatch"));
+    CHECK(hasMessage(parser, "AMI v2 protected range [4000h:4100h] hash mismatch"));
+}
+
 TEST_CASE("Two AMI v3 hash files are checked apart")
 {
     // A hash file and its backup copy, each with one segment over the data file

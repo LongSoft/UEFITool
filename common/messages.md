@@ -155,7 +155,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | RANGE-008 | warning | Can't determine DXE volume offset, AMI v1 protected range hash can't be verified | no DXE core in the image |
 | RANGE-009 | warning | Can't determine DXE volume offset, AMI v1 protected range hash can't be verified | the DXE core is in no volume |
 | RANGE-010 | error | AMI v1 protected range [...:...] hash mismatch, opened image may refuse to boot |  |
-| RANGE-011 | error | AMI v2 protected range [...:...] hash mismatch, opened image may refuse to boot |  |
+| RANGE-011 | error | AMI v2 protected range [...:...] hash mismatch, opened image may refuse to boot | not for the backup of a valid boot block, which the info of the hash file tells about |
 | RANGE-012 | error | AMI v3 protected ranges hash mismatch, opened image may refuse to boot | leads to the hash file |
 | RANGE-013 | error | Phoenix protected range [...] hash mismatch, opened image may refuse to boot |  |
 | RANGE-014 | warning | Microsoft PMDA protected range [...:...] uses unknown hash algorithm ... |  |
