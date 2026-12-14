@@ -618,6 +618,78 @@ static UINT64 infineonFlashSize(const ByteReader & reader, const UINT32 offset)
     return infineonFlash(reader, offset, flash) ? flash.size : 0;
 }
 
+static UINT64 tiFirmwareSize(const ByteReader & reader, const UINT32 offset)
+{
+    TI_FIRMWARE_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Signature2 != TI_FIRMWARE_SIGNATURE2
+        || header.CodeOffset < TI_FIRMWARE_MIN_CODE_OFFSET
+        || header.CodeOffset > TI_FIRMWARE_MAX_CODE_OFFSET
+        || header.CodeSize < TI_FIRMWARE_MIN_CODE_SIZE
+        || header.CodeSize > TI_FIRMWARE_MAX_CODE_SIZE)
+        return 0;
+    return (UINT64)header.CodeOffset + header.CodeSize;
+}
+
+static bool readTiConfiguration(const ByteReader & reader, const UINT64 offset, const UINT16 size,
+                                TI_CONFIGURATION & configuration)
+{
+    return size == TI_CONFIGURATION_SIZE
+        && reader.read(offset, configuration)
+        && configuration.Zero == 0
+        && configuration.Signature == TI_CONFIGURATION_SIGNATURE;
+}
+
+static UINT64 tiConfigSize(const ByteReader & reader, const UINT32 offset)
+{
+    TI_CONFIGURATION_HEADER header;
+    TI_CONFIGURATION configuration;
+    const UINT32 dataOffset = offsetof(TI_CONFIGURATION_HEADER, Configuration);
+    if (!reader.read(offset, header)
+        || !readTiConfiguration(reader, (UINT64)offset + dataOffset, header.Block.Size, configuration))
+        return 0;
+    return (UINT64)dataOffset + header.Block.Size + SHA256_HASH_SIZE;
+}
+
+// The offsets of the numbered blocks behind the first one, and where the last of them ends. Returns false if they
+// aren't the stated number of data blocks and a configuration
+static bool tiBlocks(const ByteReader & reader, const UINT32 offset, std::vector<UINT32> & blocks, UINT64 & end)
+{
+    TI_BLOCKS_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Block.Number == 0
+        || header.Block.Number > TI_MAX_BLOCKS
+        || header.Block.Size <= sizeof(header.Hash))
+        return false;
+    end = (UINT64)offset + offsetof(TI_BLOCKS_HEADER, Hash) + header.Block.Size;
+    TI_BLOCK_HEADER block;
+    for (UINT32 number = 1; number <= (UINT32)header.Block.Number + 1; number++) {
+        if (!reader.read(end, block) || block.Number != number || block.Size == 0)
+            return false;
+        blocks.push_back((UINT32)end);
+        end += sizeof(block) + block.Size;
+    }
+    TI_CONFIGURATION configuration;
+    return reader.fits(offset, end - offset)
+        && readTiConfiguration(reader, blocks.back() + sizeof(block), block.Size, configuration);
+}
+
+// Some firmware has a hash of all of it at the end, other firmware has something else there
+static UINT64 tiBlocksSize(const ByteReader & reader, const UINT32 offset)
+{
+    std::vector<UINT32> blocks;
+    UINT64 end = 0;
+    if (!tiBlocks(reader, offset, blocks, end))
+        return 0;
+    std::vector<char> firmware, hash;
+    if (reader.readArray(offset, end - offset, firmware)
+        && reader.readArray(end, SHA256_HASH_SIZE, hash)
+        && std::string(hash.begin(), hash.end())
+            == sha2Hash(std::string(firmware.begin(), firmware.end()), SHA256_HASH_SIZE))
+        end += SHA256_HASH_SIZE;
+    return end - offset;
+}
+
 // The text at the offset up to the first byte that isn't printable, without spaces around it, or an empty string
 // if it is too short to tell anything
 static UString printableText(const UByteArray & data, const UINT32 offset, const UINT32 maxSize)
@@ -1017,6 +1089,102 @@ static void describeInfineonFlash(const UByteArray & firmware, CONTROLLER_FIRMWA
     }
 }
 
+static void describeTiFirmware(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    TI_FIRMWARE_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    item.subtype = Subtypes::UsbcControllerFirmware;
+    item.name = UString("Texas Instruments USB-C controller firmware");
+    item.text =
+        usprintf("%04X.%02X.%02X", header.Version >> 16, (header.Version >> 8) & 0xFF, header.Version & 0xFF);
+    item.info = UString("Version: ")
+        + item.text
+        + usprintf("\nCode offset: %Xh\nCode size: %Xh (%u)\n", header.CodeOffset, header.CodeSize,
+                   header.CodeSize);
+}
+
+// The vendors whose configurations are known
+static UString usbVendorText(const UINT16 id)
+{
+    switch (id) {
+        case 0x03F0: return UString(" (HP)");
+        case 0x0451: return UString(" (Texas Instruments)");
+        case 0x17EF: return UString(" (Lenovo)");
+    }
+    return UString();
+}
+
+// The main fields of the configuration in the data of a block, and whether its hash is right
+static UString tiConfigurationInfo(const UByteArray & data, bool & valid)
+{
+    TI_CONFIGURATION configuration;
+    (void)ByteReader(data).read(0, configuration);
+    const std::string hash(reinterpret_cast<const char*>(configuration.Hash), sizeof(configuration.Hash));
+    valid = hash == sha2Hash(byteString(data.mid(offsetof(TI_CONFIGURATION, Signature))), SHA256_HASH_SIZE);
+    return usprintf("USB vendor ID: %04Xh", configuration.UsbVendorId)
+        + usbVendorText(configuration.UsbVendorId)
+        + usprintf("\nUSB product ID: %04Xh\nConfiguration hash: %s\n", configuration.UsbProductId,
+                   valid ? "valid" : "invalid");
+}
+
+static void describeTiConfig(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const UINT32 blockSize = (UINT32)firmware.size() - SHA256_HASH_SIZE;
+    const UINT32 dataOffset = offsetof(TI_CONFIGURATION_HEADER, Configuration);
+    const bool blockValid =
+        byteString(firmware.mid(blockSize)) == sha2Hash(byteString(firmware.left(blockSize)), SHA256_HASH_SIZE);
+    bool valid = false;
+    item.subtype = Subtypes::UsbcControllerFirmware;
+    item.name = UString("Texas Instruments USB-C controller configuration");
+    item.info = tiConfigurationInfo(firmware.mid(dataOffset, blockSize - dataOffset), valid)
+        + usprintf("Block hash: %s\n", blockValid ? "valid" : "invalid");
+    if (!valid || !blockValid)
+        item.errors.push_back(UString("hash is invalid"));
+}
+
+static void describeTiBlocks(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ByteReader reader(firmware);
+    std::vector<UINT32> blocks;
+    UINT64 end = 0;
+    (void)tiBlocks(reader, 0, blocks, end);
+    TI_BLOCKS_HEADER header;
+    (void)reader.read(0, header);
+    const std::string headerData = byteString(firmware.mid(sizeof(header), blocks[0] - (UINT32)sizeof(header)));
+    const std::string hash(reinterpret_cast<const char*>(header.Hash), sizeof(header.Hash));
+    const bool headerValid = hash == sha2Hash(headerData, SHA256_HASH_SIZE);
+    item.subtype = Subtypes::UsbcControllerFirmware;
+    item.name = UString("Texas Instruments USB-C controller firmware");
+    item.info = usprintf("Number of data blocks: %u\nHeader hash: %s\n", header.Block.Number,
+                         headerValid ? "valid" : "invalid");
+    if (!headerValid)
+        item.errors.push_back(UString("header hash is invalid"));
+
+    const CONTROLLER_FIRMWARE_PART first = { 0, blocks[0], UString("Firmware header"), UString(), UString() };
+    item.parts.push_back(first);
+    for (size_t i = 0; i < blocks.size(); i++) {
+        TI_BLOCK_HEADER block;
+        (void)reader.read(blocks[i], block);
+        const bool last = i + 1 == blocks.size();
+        CONTROLLER_FIRMWARE_PART part = { blocks[i], (UINT32)sizeof(block) + block.Size,
+                                          UString(last ? "Configuration block" : "Firmware block"), UString(),
+                                          usprintf("Number: %u\nData size: %Xh (%u)\n", block.Number, block.Size,
+                                                   block.Size) };
+        if (last) {
+            bool valid = false;
+            part.info += tiConfigurationInfo(firmware.mid(blocks[i] + sizeof(block), block.Size), valid);
+            if (!valid)
+                item.errors.push_back(UString("configuration hash is invalid"));
+        }
+        item.parts.push_back(part);
+    }
+    if (end < (UINT64)firmware.size()) {
+        const CONTROLLER_FIRMWARE_PART part = { (UINT32)end, SHA256_HASH_SIZE, UString("Hash"), UString(),
+                                                UString("Hash of the firmware: valid\n") };
+        item.parts.push_back(part);
+    }
+}
+
 // A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
 // stands, how the size is found, and what the item shows. HP's layouts have a parser of their own, which adds
 // items below them
@@ -1048,6 +1216,9 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { INFINEON_FIRMWARE_SIGNATURE,    0xFFFFFFFF, 0x1800,             infineonFlashSize,  describeInfineonFlash },
     { INFINEON_FIRMWARE_SIGNATURE,    0xFFFFFFFF, 0x200,              infineonFlashSize,  describeInfineonFlash },
     { INFINEON_FIRMWARE_SIGNATURE,    0xFFFFFFFF, 4,                  infineonSize,       describeInfineon },
+    { TI_FIRMWARE_SIGNATURE,          0xFFFFFFFF, 0,                  tiFirmwareSize,     describeTiFirmware },
+    { TI_BLOCKS_SIGNATURE,            0xFFFFFFFF, 0,                  tiBlocksSize,       describeTiBlocks },
+    { TI_CONFIGURATION_SIGNATURE,     0xFFFFFFFF, 0,                  tiConfigSize,       describeTiConfig },
 };
 // clang-format on
 
@@ -1141,19 +1312,45 @@ void FfsParser::checkEneSignatures()
     }
 }
 
+// The layout of the firmware at the offset itself, which the raw area search knows only by the value inside
+static const ControllerFirmwareLayout* layoutOfFirmwareAt(const ByteReader & reader, const UINT32 offset,
+                                                          UINT64 & size)
+{
+    for (size_t i = 0; i < sizeof(controllerFirmwareLayouts) / sizeof(controllerFirmwareLayouts[0]); i++) {
+        const UINT64 valueOffset = (UINT64)offset + controllerFirmwareLayouts[i].valueOffset;
+        UINT32 value = 0;
+        if (!reader.read(valueOffset, value))
+            continue;
+        const ControllerFirmwareLayout* layout =
+            controllerFirmwareLayout(reader, offset, (UINT32)valueOffset, value, size);
+        if (layout)
+            return layout;
+    }
+    return NULL;
+}
+
+// A part can hold firmware and configurations of the other controllers on the board, one behind the other
+void FfsParser::parseHpControllerPart(const UByteArray & data, const UModelIndex & part)
+{
+    const ByteReader reader(data);
+    const UINT32 headerSize = sizeof(HP_CONTROLLER_PART_HEADER);
+    UINT32 offset = 0;
+    UINT64 size = 0;
+    for (const ControllerFirmwareLayout* layout = layoutOfFirmwareAt(reader, offset, size);
+         layout && layout->describe && size != OPEN_END; layout = layoutOfFirmwareAt(reader, offset, size)) {
+        if (parseControllerFirmware(data.mid(offset, (UINT32)size), headerSize + offset, part) != U_SUCCESS)
+            break;
+        offset += (UINT32)size;
+    }
+    if (offset != 0 && offset < (UINT32)data.size())
+        addPadding(model, headerSize + offset, data.mid(offset), part);
+}
+
 USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                            const UModelIndex & parent)
 {
-    // Found once already, but the search knows only the place and the size
-    const ByteReader reader(firmware);
-    const ControllerFirmwareLayout* layout = NULL;
-    for (size_t i = 0; !layout && i < sizeof(controllerFirmwareLayouts) / sizeof(controllerFirmwareLayouts[0]);
-         i++) {
-        UINT32 value = 0;
-        UINT64 size = 0;
-        if (reader.read(controllerFirmwareLayouts[i].valueOffset, value))
-            layout = controllerFirmwareLayout(reader, 0, controllerFirmwareLayouts[i].valueOffset, value, size);
-    }
+    UINT64 size = 0;
+    const ControllerFirmwareLayout* layout = layoutOfFirmwareAt(ByteReader(firmware), 0, size);
     if (!layout)
         return U_INVALID_PARAMETER;
     if (!layout->describe)
@@ -1212,12 +1409,14 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
                            firmware.left(headerSize), firmware.mid(headerSize), UByteArray(), fixed, parent);
         HP_CONTROLLER_PART_HEADER part;
         for (UINT64 offset = headerSize; reader.read(offset, part); offset = (UINT64)part.Offset + part.Size) {
-            model->addItem((UINT32)offset, Types::ControllerFirmware, Subtypes::HpControllerPart,
-                           hpControllerPartTag(part.Tag), UString(),
-                           usprintf("Tag: %08Xh\nData offset: %Xh\nData size: %Xh (%u)", part.Tag, part.Offset,
-                                    part.Size, part.Size),
-                           firmware.mid((UINT32)offset, sizeof(part)), firmware.mid(part.Offset, part.Size),
-                           UByteArray(), fixed, index);
+            const UByteArray data = firmware.mid(part.Offset, part.Size);
+            const UModelIndex partIndex =
+                model->addItem((UINT32)offset, Types::ControllerFirmware, Subtypes::HpControllerPart,
+                               hpControllerPartTag(part.Tag), UString(),
+                               usprintf("Tag: %08Xh\nData offset: %Xh\nData size: %Xh (%u)", part.Tag, part.Offset,
+                                        part.Size, part.Size),
+                               firmware.mid((UINT32)offset, sizeof(part)), data, UByteArray(), fixed, index);
+            parseHpControllerPart(data, partIndex);
         }
         return U_SUCCESS;
     }

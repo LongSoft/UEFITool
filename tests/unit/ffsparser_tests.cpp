@@ -9408,6 +9408,189 @@ TEST_CASE("Cypress USB-C controller firmware ends behind its last valid row")
     }
 }
 
+// The data of a block with the configuration of Texas Instruments' USB-C controllers: a hash and what it covers
+static std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId)
+{
+    std::string data(0x7DC, '\0');
+    put(data, 0, 0xACEA0003, 4);
+    put(data, 6, vendorId, 2);
+    put(data, 8, productId, 2);
+    put(data, 0x100, 0x12345678, 4);
+    std::string hash(SHA256_HASH_SIZE, '\0');
+    sha256(data.data(), (unsigned long)data.size(), &hash[0]);
+    return std::string(4, '\0') + hash + data;
+}
+
+static std::string tiBlockHeader(const UINT16 number, const UINT16 size)
+{
+    std::string header(8, '\0');
+    put(header, 0, number, 2);
+    put(header, 2, size, 2);
+    put(header, 4, 100, 2);
+    put(header, 6, 0x77, 2);
+    return header;
+}
+
+TEST_CASE("Texas Instruments USB-C controller firmware ends behind its code")
+{
+    const UINT32 codeSizes[] = { 0x300, 0x100001, 0x300, 0xFF }; // The third has another second signature
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string firmware(0x480 + 0x300, '\x5A');
+        put(firmware, 0, 0xACE00001, 4);
+        put(firmware, 4, i == 2 ? 0xFFFFFFFF : 0xFFFFFFFE, 4);
+        put(firmware, 8, 0x480, 4);
+        put(firmware, 12, codeSizes[i], 4);
+        put(firmware, 0x34, 0xF7071005, 4);
+        const UByteArray image =
+            imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 0 ? 1 : 0));
+        if (i != 0)
+            continue;
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        CHECK(str(model.name(item)) == "Texas Instruments USB-C controller firmware");
+        CHECK(str(model.text(item)) == "F707.10.05");
+        CHECK(model.base(item) == 0x41);
+        CHECK(model.bodySize(item) == firmware.size());
+        CHECK(str(model.info(item)).find("Version: F707.10.05\nCode offset: 480h\nCode size: 300h (768)")
+              != std::string::npos);
+    }
+}
+
+TEST_CASE("A configuration of Texas Instruments USB-C controllers is an item, and its hashes are checked")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string block =
+            std::string("\x03\0\xEA\xAC", 4) + tiBlockHeader(12, 0x800) + tiConfiguration(0x17EF, 0xA5D7);
+        std::string hash(SHA256_HASH_SIZE, '\0');
+        sha256(block.data(), (unsigned long)block.size(), &hash[0]);
+        block += hash;
+        if (i == 1)
+            block[0x200] ^= 1; // Covered by both hashes
+        else if (i == 2)
+            block[0x820] ^= 1; // In the second hash
+        else if (i == 3)
+            block[0x30] ^= 1; // The signature of the configuration itself
+        const UByteArray image =
+            imageWithControllerFirmware(std::string(0x41, '\x11') + block + std::string(0x20, '\x22'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 3 ? 0 : 1));
+        if (i == 3)
+            continue;
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(str(model.name(item)) == "Texas Instruments USB-C controller configuration");
+        CHECK(model.bodySize(item) == 0x82C);
+        const std::string info = str(model.info(item));
+        CHECK(info.find("USB vendor ID: 17EFh (Lenovo)\nUSB product ID: A5D7h\n") != std::string::npos);
+        CHECK(info.find(i == 1       ? "Configuration hash: invalid\nBlock hash: invalid"
+                            : i == 2 ? "Configuration hash: valid\nBlock hash: invalid"
+                                     : "Configuration hash: valid\nBlock hash: valid")
+              != std::string::npos);
+        CHECK(hasMessage(parser, "Texas Instruments USB-C controller configuration hash is invalid") == (i != 0));
+    }
+}
+
+TEST_CASE(
+    "Texas Instruments USB-C controller firmware in blocks ends behind its configuration and a hash of it all")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string data(0x7E0, '\x44');
+        std::string hash(SHA256_HASH_SIZE, '\0');
+        sha256(data.data(), (unsigned long)data.size(), &hash[0]);
+        std::string firmware = std::string("\x03\0\xEF\xAC", 4) + tiBlockHeader(2, 0x800) + hash + data;
+        firmware += tiBlockHeader(1, 0x400) + std::string(0x400, '\x55');
+        firmware += tiBlockHeader(i == 3 ? 3 : 2, 0x300) + std::string(0x300, '\x66');
+        firmware += tiBlockHeader(3, 0x800) + tiConfiguration(0x03F0, 0);
+        sha256(firmware.data(), (unsigned long)firmware.size(), &hash[0]);
+        if (i == 1)
+            firmware += std::string(0x20, '\x22'); // Not a hash
+        else
+            firmware += hash;
+        if (i == 2)
+            firmware[0x100] ^= 1; // In the header, which makes the hash at the end something else as well
+        const UByteArray image =
+            imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        if (i == 3) {
+            CHECK(countItems(model, Types::ControllerFirmware) == 0);
+            continue;
+        }
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(item.isValid());
+        CHECK(str(model.name(item)) == "Texas Instruments USB-C controller firmware");
+        CHECK(model.bodySize(item) == firmware.size() - (i == 0 ? 0 : SHA256_HASH_SIZE));
+        CHECK(str(model.info(item))
+                  .find(std::string("Number of data blocks: 2\nHeader hash: ") + (i == 2 ? "invalid" : "valid"))
+              != std::string::npos);
+        CHECK(hasMessage(parser, "Texas Instruments USB-C controller firmware header hash is invalid")
+              == (i == 2));
+        REQUIRE(model.rowCount(item) == (i == 0 ? 5 : 4));
+        CHECK(str(model.name(model.index(0, 0, item))) == "Firmware header");
+        CHECK(str(model.name(model.index(1, 0, item))) == "Firmware block");
+        CHECK(str(model.info(model.index(2, 0, item))).find("Number: 2\nData size: 300h (768)")
+              != std::string::npos);
+        const UModelIndex configuration = model.index(3, 0, item);
+        CHECK(str(model.name(configuration)) == "Configuration block");
+        CHECK(str(model.info(configuration))
+                  .find("Number: 3\nData size: 800h (2048)\nUSB vendor ID: 03F0h (HP)\nUSB product ID: 0000h\n"
+                        "Configuration hash: valid")
+              != std::string::npos);
+        if (i == 0)
+            CHECK(str(model.name(model.index(4, 0, item))) == "Hash");
+    }
+}
+
+TEST_CASE("Known controller firmware at the start of a part of HP controller firmware is an item in it")
+{
+    std::string block = std::string("\x03\0\xEA\xAC", 4) + tiBlockHeader(12, 0x800) + tiConfiguration(0x03F0, 0);
+    std::string hash(SHA256_HASH_SIZE, '\0');
+    sha256(block.data(), (unsigned long)block.size(), &hash[0]);
+    block += hash;
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const std::string data = (i == 2 ? std::string(4, '\x11') : std::string())
+            + block
+            + block
+            + (i == 1 ? std::string(5, '\x22') : std::string());
+        std::string parts(20, '\0');
+        put(parts, 0, 0x4C4F4144, 4);
+        put(parts, 4, 1, 4);
+        put(parts, 8, 0x54445054, 4); // "TDPT"
+        put(parts, 12, parts.size(), 4);
+        put(parts, 16, data.size(), 4);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + parts + data);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex list = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(list.isValid());
+        REQUIRE(model.subtype(list) == Subtypes::HpControllerParts);
+        const UModelIndex part = model.index(0, 0, list);
+        CHECK(str(model.name(part)) == "TDPT");
+        REQUIRE(model.rowCount(part) == (i == 0 ? 2 : i == 1 ? 3 : 0));
+        if (i == 2)
+            continue;
+        CHECK(str(model.name(model.index(1, 0, part))) == "Texas Instruments USB-C controller configuration");
+        CHECK(model.offset(model.index(1, 0, part)) == 12 + block.size());
+        if (i == 1)
+            CHECK(model.type(model.index(2, 0, part)) == Types::Padding);
+    }
+}
+
 // The footer of Infineon USB-C controller firmware
 static std::string infineonFooter(const UINT32 start, const UINT32 size, const UINT32 index)
 {

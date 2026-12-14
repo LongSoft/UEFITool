@@ -285,6 +285,59 @@ typedef struct INFINEON_FIRMWARE_FOOTER_ {
 #define INFINEON_FLASH_FIRST_FOOTER  0x80 // From the end of the flash
 #define INFINEON_FLASH_SECOND_FOOTER 0x180
 
+// Firmware of Texas Instruments' USB-C controllers is one block of code, or for newer controllers a chain of
+// blocks the last of which is the configuration. The configuration also comes alone, with a header of its own
+#define TI_FIRMWARE_SIGNATURE       0xACE00001UL
+#define TI_FIRMWARE_SIGNATURE2      0xFFFFFFFEUL
+#define TI_FIRMWARE_MIN_CODE_OFFSET 0x80
+#define TI_FIRMWARE_MAX_CODE_OFFSET 0x10000
+#define TI_FIRMWARE_MIN_CODE_SIZE   0x100
+#define TI_FIRMWARE_MAX_CODE_SIZE   0x100000
+#define TI_BLOCKS_SIGNATURE         0xACEF0003UL
+#define TI_MAX_BLOCKS               64 // Real firmware has 11 and the configuration
+#define TI_CONFIGURATION_SIGNATURE  0xACEA0003UL
+#define TI_CONFIGURATION_SIZE       0x800
+
+typedef struct TI_FIRMWARE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Signature2;
+    UINT32 CodeOffset;
+    UINT32 CodeSize;
+    UINT32 Unknown[9];
+    UINT32 Version;
+} TI_FIRMWARE_HEADER;
+
+typedef struct TI_BLOCK_HEADER_ {
+    UINT16 Number;
+    UINT16 Size;
+    UINT16 Timeout;
+    UINT16 Address;
+} TI_BLOCK_HEADER;
+
+// The first block of a chain. Its number is how many blocks of data follow, and the hash covers the rest of it
+typedef struct TI_BLOCKS_HEADER_ {
+    UINT32 Signature;
+    TI_BLOCK_HEADER Block;
+    UINT8 Hash[SHA256_HASH_SIZE];
+} TI_BLOCKS_HEADER;
+
+// The start of the data of a configuration block. The hash covers the data from the signature on
+typedef struct TI_CONFIGURATION_ {
+    UINT32 Zero;
+    UINT8 Hash[SHA256_HASH_SIZE];
+    UINT32 Signature;
+    UINT16 Unknown;
+    UINT16 UsbVendorId;
+    UINT16 UsbProductId;
+} TI_CONFIGURATION;
+
+// A configuration alone, with a hash of the whole block behind it
+typedef struct TI_CONFIGURATION_HEADER_ {
+    UINT32 Signature;
+    TI_BLOCK_HEADER Block;
+    TI_CONFIGURATION Configuration;
+} TI_CONFIGURATION_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -339,7 +392,10 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case ENE_HEADER_SIGNATURE:
         case KEYBOARD_CONTROLLER_SIGNATURE:
         case INSYDE_KEYBOARD_SIGNATURE:
-        case INFINEON_FIRMWARE_SIGNATURE:    return true;
+        case INFINEON_FIRMWARE_SIGNATURE:
+        case TI_FIRMWARE_SIGNATURE:
+        case TI_BLOCKS_SIGNATURE:
+        case TI_CONFIGURATION_SIGNATURE:     return true;
         default:
             return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2
                 || (value & 0x00FFFFFF) == CYPRESS_ROW_START;

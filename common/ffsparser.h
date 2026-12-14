@@ -407,6 +407,7 @@ private:
     bool splitHpRange(std::vector<HP_RANGE> & ranges) const;
     bool findHpRangeTableKey(const std::string & signature, const UByteArray & data, const UINT32 version,
                              std::string & key, UString & place) const;
+    void parseHpControllerPart(const UByteArray & data, const UModelIndex & part);
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
