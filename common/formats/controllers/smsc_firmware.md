@@ -9,7 +9,7 @@ controllers is [Microchip's](microchip_firmware.md). Older controllers have [a f
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
+| `EmbeddedControllerFirmware` | `SmscControllerFirmware` | Embedded controller firmware, SMSC |
 
 ## Where it is
 
@@ -18,8 +18,8 @@ In images without a descriptor, in front of the volumes.
 ## Example
 
 ```
-Name                       Type                  Subtype               Text
-SMSC controller firmware   Controller firmware   Embedded controller   MEC1322
+Name                       Type                           Subtype   Text
+SMSC controller firmware   Embedded controller firmware   SMSC      MEC1322
 ```
 
 Its info:

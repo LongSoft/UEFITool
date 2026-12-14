@@ -10,7 +10,7 @@ The firmware of Infineon's USB-C controllers. Infineon bought Cypress, whose old
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `UsbcControllerFirmware` | Controller firmware, USB-C controller |
+| `UsbcControllerFirmware` | `InfineonControllerFirmware` | USB-C controller firmware, Infineon |
 
 ## Where it is
 
@@ -19,13 +19,13 @@ In AMD images, between other data, and in a raw section of a file that updates t
 ## Example
 
 ```
-Name                                     Type                  Subtype
-Infineon USB-C controller flash          Controller firmware   USB-C controller
-    Boot code                            Controller firmware   USB-C controller
-    Infineon USB-C controller firmware   Controller firmware   USB-C controller
-    Padding                              Padding               Empty (00h)
-    Infineon USB-C controller firmware   Controller firmware   USB-C controller
-    Padding                              Padding               Empty (00h)
+Name                                     Type                        Subtype
+Infineon USB-C controller flash          USB-C controller firmware   Infineon
+    Boot code                            USB-C controller firmware   Infineon
+    Infineon USB-C controller firmware   USB-C controller firmware   Infineon
+    Padding                              Padding                     Empty (00h)
+    Infineon USB-C controller firmware   USB-C controller firmware   Infineon
+    Padding                              Padding                     Empty (00h)
 ```
 
 The info of a firmware:

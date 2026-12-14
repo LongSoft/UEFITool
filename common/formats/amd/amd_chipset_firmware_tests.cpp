@@ -70,12 +70,13 @@ TEST_CASE("AMD IMC firmware is found by the marker in it")
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (i < 2 ? 1 : 0));
+        const int items = i < 2 ? 1 : 0;
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == items);
         CHECK(hasMessage(parser, "AMD IMC firmware checksum is invalid") == (i == 1));
         if (i >= 2)
             continue;
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
         CHECK(str(model.name(item)) == "AMD IMC firmware");
         CHECK(str(model.text(item)) == "KABINI 1.0.3");
         CHECK(model.base(item) == 0x41);
@@ -104,12 +105,13 @@ TEST_CASE("AMD Promontory firmware is checked by its size, chip and checksum")
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (i < 3 ? 1 : 0));
+        const int items = i < 3 ? 1 : 0;
+        REQUIRE(countItems(model, Types::ChipsetFirmware) == items);
         CHECK(hasMessage(parser, "AMD Promontory firmware checksum is invalid") == (i == 2));
         if (i >= 3)
             continue;
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::ChipsetControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::ChipsetFirmware);
+        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
         CHECK(str(model.name(item)) == "AMD Promontory firmware");
         CHECK(str(model.text(item)) == (i == 1 ? "3328A" : "3306B"));
         CHECK(model.bodySize(item) == firmware.size());
@@ -149,11 +151,12 @@ TEST_CASE("AMD xHCI firmware is one part, or 8000h bytes of another part and tha
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (cases[i].size != 0 ? 1 : 0));
+        const int items = cases[i].size != 0 ? 1 : 0;
+        REQUIRE(countItems(model, Types::UsbControllerFirmware) == items);
         if (cases[i].size == 0)
             continue;
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::UsbControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::UsbControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
         CHECK(str(model.name(item)) == "AMD xHCI firmware");
         CHECK(model.bodySize(item) == cases[i].size);
         CHECK(model.base(item) == 0x41 + cases[i].data.size() - cases[i].size);

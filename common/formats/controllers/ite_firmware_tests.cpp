@@ -60,9 +60,9 @@ TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next
             TreeModel model;
             FfsParser parser(&model);
             REQUIRE(parser.parse(image) == U_SUCCESS);
-            REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
-            const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-            CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+            REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 1);
+            const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
+            CHECK(model.subtype(item) == Subtypes::IteControllerFirmware);
             CHECK(model.name(item) == UString("ITE controller firmware"));
             CHECK(model.text(item) == UString("ITE EC-V14.4"));
             CHECK(str(model.info(item)).find("Firmware name: ITE EC-V14.4\nSize: not stated in the firmware")
@@ -82,12 +82,12 @@ TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 2);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         CHECK(model.bodySize(item) == first.size());
         CHECK(model.text(item).isEmpty());
         const UModelIndex next = model.index(item.row() + 1, 0, item.parent());
-        CHECK(model.type(next) == Types::ControllerFirmware);
+        CHECK(model.type(next) == Types::EmbeddedControllerFirmware);
         CHECK(model.text(next) == UString("ITE8380-EC-V1.43"));
         CHECK(model.base(next) == first.size());
         CHECK(model.bodySize(next) == 0x9000);
@@ -103,7 +103,7 @@ TEST_CASE("The blank rest of ITE controller firmware in front of a volume isn't 
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
     REQUIRE(item.isValid());
     CHECK(model.bodySize(item) == firmware.size());
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -127,8 +127,8 @@ TEST_CASE("The header of newer ITE controller firmware gives its size, and the o
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
-    const UModelIndex first = firstItem(model, Types::ControllerFirmware);
+    REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 2);
+    const UModelIndex first = firstItem(model, Types::EmbeddedControllerFirmware);
     CHECK(model.subtype(first) == Subtypes::ControllerFirmwareLoader);
     CHECK(model.text(first) == UString("ITELA1S-SB-V0.0720250312-NBD2"));
     CHECK(model.bodySize(first) == 0x2000);
@@ -165,7 +165,7 @@ TEST_CASE(
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(countItems(model, Types::EmbeddedControllerFirmware) == 0);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -176,9 +176,9 @@ TEST_CASE("The name of ITE controller firmware tells that the chip is a Super I/
     FfsParser parser(&model);
     const std::string firmware = iteFirmware("IT863X-ESIO-ITE Tech. Inc.", 0x8000);
     REQUIRE(parser.parse(imageWithControllerFirmware(std::string(0x1000, '\xFF') + firmware)) == U_SUCCESS);
-    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    const UModelIndex item = firstItem(model, Types::SuperIoFirmware);
     REQUIRE(item.isValid());
-    CHECK(model.subtype(item) == Subtypes::SuperIoControllerFirmware);
+    CHECK(model.subtype(item) == Subtypes::IteControllerFirmware);
     CHECK(model.text(item) == UString("IT863X-ESIO-ITE Tech. Inc."));
 }
 
@@ -201,10 +201,11 @@ TEST_CASE("ITE controller firmware doesn't end at other firmware inside its code
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::ControllerFirmware) == i + 1);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(countItems(model, Types::EmbeddedControllerFirmware) == 1);
+        CHECK(countItems(model, Types::UsbcControllerFirmware) == i);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         REQUIRE(item.isValid());
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::IteControllerFirmware);
         CHECK(model.bodySize(item) == code.size());
     }
 }

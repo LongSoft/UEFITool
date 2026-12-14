@@ -127,7 +127,8 @@ USTATUS parseSmscKeyboardFirmware(ParserContext & context, const UByteArray & da
     SMSC_KEYBOARD_HEADER header;
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("SMSC keyboard controller firmware", Subtypes::KeyboardControllerFirmware);
+    ControllerFirmwareInfo item("SMSC keyboard controller firmware", Types::KeyboardControllerFirmware,
+                                Subtypes::SmscControllerFirmware);
     item.headerSize = SMSC_KEYBOARD_CODE_OFFSET;
     if (findText(data, SMSC_KEYBOARD_CHIP) >= 0) {
         item.text = UString(SMSC_KEYBOARD_CHIP);

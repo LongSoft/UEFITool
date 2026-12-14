@@ -14,9 +14,9 @@ They share nothing but the place they come from.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
-| `ControllerFirmware` | `UsbControllerFirmware` | Controller firmware, USB controller |
-| `ControllerFirmware` | `ChipsetControllerFirmware` | Controller firmware, Chipset |
+| `EmbeddedControllerFirmware` | `AmdControllerFirmware` | Embedded controller firmware, AMD |
+| `UsbControllerFirmware` | `AmdControllerFirmware` | USB controller firmware, AMD |
+| `ChipsetFirmware` | `AmdControllerFirmware` | Chipset firmware, AMD |
 
 ## Where it is
 
@@ -27,10 +27,10 @@ They share nothing but the place they come from.
 ## Example
 
 ```
-Name                      Type                  Subtype               Text
-AMD IMC firmware          Controller firmware   Embedded controller   KABINI 1.0.3
-AMD xHCI firmware         Controller firmware   USB controller
-AMD Promontory firmware   Controller firmware   Chipset               3308A
+Name                      Type                           Subtype   Text
+AMD IMC firmware          Embedded controller firmware   AMD       KABINI 1.0.3
+AMD xHCI firmware         USB controller firmware        AMD
+AMD Promontory firmware   Chipset firmware               AMD       3308A
 ```
 
 The info of the last one:

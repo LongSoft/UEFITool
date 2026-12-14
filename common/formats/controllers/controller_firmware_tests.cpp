@@ -35,9 +35,9 @@ TEST_CASE("The texts in SMSC controller firmware tell its kind, chip and compile
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
     REQUIRE(item.isValid());
-    CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+    CHECK(model.subtype(item) == Subtypes::SmscControllerFirmware);
     CHECK(model.text(item) == UString("MEC1322"));
     CHECK(str(model.info(item))
               .find("Flags: 020300h\nKind: Embedded controller\n"
@@ -46,3 +46,28 @@ TEST_CASE("The texts in SMSC controller firmware tell its kind, chip and compile
 }
 
 TEST_SUITE_END();
+
+TEST_CASE("Every kind of controller has an item type of its own, and its maker is the subtype")
+{
+    const struct {
+        UINT8 type;
+        const char* name;
+    } kinds[] = {
+        { Types::ControllerFirmware, "Controller firmware" },
+        { Types::EmbeddedControllerFirmware, "Embedded controller firmware" },
+        { Types::SuperIoFirmware, "Super I/O firmware" },
+        { Types::KeyboardControllerFirmware, "Keyboard controller firmware" },
+        { Types::UsbControllerFirmware, "USB controller firmware" },
+        { Types::UsbcControllerFirmware, "USB-C controller firmware" },
+        { Types::ChipsetFirmware, "Chipset firmware" },
+    };
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        CAPTURE(i);
+        CHECK(isControllerFirmware(kinds[i].type));
+        CHECK(str(itemTypeToUString(kinds[i].type)) == kinds[i].name);
+        CHECK(str(itemSubtypeToUString(kinds[i].type, Subtypes::IteControllerFirmware)) == "ITE");
+        CHECK(str(itemSubtypeToUString(kinds[i].type, Subtypes::ControllerFirmwareLoader)) == "Loader");
+    }
+    CHECK(!isControllerFirmware(Types::ControllerDirectory));
+    CHECK(!isControllerFirmware(Types::Padding));
+}

@@ -33,8 +33,9 @@ struct ParserContext;
 
 // What an item of controller firmware shows besides its bytes
 struct ControllerFirmwareInfo {
-    ControllerFirmwareInfo(const char* itemName, const UINT8 itemSubtype)
+    ControllerFirmwareInfo(const char* itemName, const UINT8 itemType, const UINT8 itemSubtype)
         : name(itemName),
+          type(itemType),
           subtype(itemSubtype),
           headerSize(0),
           tailSize(0)
@@ -49,7 +50,8 @@ struct ControllerFirmwareInfo {
     void addKey(const char* label, const std::string & bytes);
 
     UString name;
-    UINT8 subtype;
+    UINT8 type;    // The kind of controller
+    UINT8 subtype; // Its maker, or which piece it is
     UString text;
     ItemInfo info;
     ItemInfo results; // Of the hashes and signatures, shown behind the info
@@ -63,6 +65,9 @@ struct ControllerFirmwareInfo {
 // Adds the item with its messages and its part of the Security tab
 UModelIndex addControllerFirmware(ParserContext & context, const UByteArray & firmware, const UINT32 localOffset,
                                   const UModelIndex & parent, const ControllerFirmwareInfo & item);
+
+// Whether items of the type are firmware of a controller, of whatever kind
+bool isControllerFirmware(const UINT8 type);
 
 // Where the text starts in the data, or -1
 int findText(const UByteArray & data, const char* text, const int from = 0);
@@ -84,13 +89,13 @@ struct ControllerKind {
     UString chipVendor;
 };
 ControllerKind controllerKind(const UByteArray & code);
-UINT8 controllerKindSubtype(const ControllerKind & kind, const UINT8 otherwise);
+UINT8 controllerKindType(const ControllerKind & kind, const UINT8 otherwise);
 ItemInfo controllerKindInfo(const ControllerKind & kind);
 
 // The date the compiler left in the code, or an empty string
 UString controllerCompileDate(const UByteArray & code);
 
-// Adds the kind, the chip and the compile date to an item. Its subtype stays as it is when no text tells the kind
+// Adds the kind, the chip and the compile date to an item. Its type stays as it is when no text tells the kind
 void describeControllerCode(const UByteArray & code, ControllerFirmwareInfo & item);
 
 // Verifies a little-endian RSA signature with the exponent 10001h. Those with a 2048-bit key are made with PKCS#1

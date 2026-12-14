@@ -54,12 +54,13 @@ TEST_CASE("Cypress USB-C controller firmware ends behind its last valid row")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 3 ? 0 : 1));
+        const int items = i == 3 ? 0 : 1;
+        REQUIRE(countItems(model, Types::UsbcControllerFirmware) == items);
         CHECK(ParserInvariants(&model).verify(image).empty());
         if (i == 3)
             continue;
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::CypressControllerFirmware);
         CHECK(model.name(item) == UString("Cypress USB-C controller firmware"));
         CHECK(model.base(item) == 0x40);
         CHECK(model.bodySize(item) == (i == 2 ? 6 + 2 * 0x89 + 2 : firmware.size()));

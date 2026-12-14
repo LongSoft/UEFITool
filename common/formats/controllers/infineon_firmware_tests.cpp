@@ -64,12 +64,13 @@ TEST_CASE("Infineon USB-C controller firmware ends with its footer")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 1 ? 0 : 1));
+        const int items = i == 1 ? 0 : 1;
+        REQUIRE(countItems(model, Types::UsbcControllerFirmware) == items);
         CHECK(ParserInvariants(&model).verify(image).empty());
         if (i == 1)
             continue;
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::InfineonControllerFirmware);
         CHECK(model.name(item) == UString("Infineon USB-C controller firmware"));
         CHECK(model.text(item).isEmpty());
         CHECK(model.base(item) == before.size());
@@ -96,7 +97,7 @@ TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
     REQUIRE(item.isValid());
     CHECK(model.name(item) == UString("Infineon USB-C controller flash"));
     CHECK(model.text(item).isEmpty());

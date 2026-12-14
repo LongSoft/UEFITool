@@ -10,8 +10,8 @@ same fields as [SMSC's](smsc_firmware.md).
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
-| `ControllerFirmware` | `SuperIoControllerFirmware` | Controller firmware, Super I/O |
+| `EmbeddedControllerFirmware` | `MicrochipControllerFirmware` | Embedded controller firmware, Microchip |
+| `SuperIoFirmware` | `MicrochipControllerFirmware` | Super I/O firmware, Microchip |
 
 ## Where it is
 
@@ -20,8 +20,8 @@ In the EC region, in AMD images, in the ROM hole files of AMI firmware, and in b
 ## Example
 
 ```
-Name                            Type                  Subtype
-Microchip controller firmware   Controller firmware   Embedded controller
+Name                            Type                           Subtype
+Microchip controller firmware   Embedded controller firmware   Microchip
 ```
 
 Its info:

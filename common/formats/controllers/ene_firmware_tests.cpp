@@ -73,9 +73,9 @@ TEST_CASE("ENE controller firmware is an item whose size follows from the chip f
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EneControllerFirmware);
         CHECK(model.name(item) == UString("ENE controller firmware"));
         CHECK(model.text(item) == UString(haru ? "ENE Haru" : cases[i].family));
         CHECK(model.base(item) == 0x1000);
@@ -107,7 +107,7 @@ TEST_CASE("What only looks like ENE controller firmware stays padding")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(countItems(model, Types::EmbeddedControllerFirmware) == 0);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -129,8 +129,8 @@ TEST_CASE("MSI's signature of ENE controller firmware is checked with the key in
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         CHECK(model.bodySize(item) == 0x27F00);
         CHECK(model.tailSize(item) == 0x100);
         const char* const results[] = { "Signature: valid", "Signature: invalid",

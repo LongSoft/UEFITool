@@ -56,7 +56,8 @@ static void describeImcText(const UByteArray & firmware, ControllerFirmwareInfo 
 USTATUS parseAmdImcFirmware(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                             const UModelIndex & parent)
 {
-    ControllerFirmwareInfo item("AMD IMC firmware", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("AMD IMC firmware", Types::EmbeddedControllerFirmware,
+                                Subtypes::AmdControllerFirmware);
     describeImcText(data, item);
     const bool valid = (UINT8)sumOfBytes(data) == 0;
     item.info.result("Checksum", valid);
@@ -112,7 +113,8 @@ static USTATUS addXhciFirmware(ParserContext & context, const UByteArray & data,
     if (!readXhciHeader(ByteReader(data), headerOffset, header))
         return U_INVALID_PARAMETER;
     const UINT32 partCount = headerOffset == 0 ? 1 : 2;
-    ControllerFirmwareInfo item("AMD xHCI firmware", Subtypes::UsbControllerFirmware);
+    ControllerFirmwareInfo item("AMD xHCI firmware", Types::UsbControllerFirmware,
+                                Subtypes::AmdControllerFirmware);
     item.info.number("Number of parts", partCount);
     item.info.size("Code size", header.CodeSize);
     addControllerFirmware(context, data, localOffset, parent, item);
@@ -151,7 +153,8 @@ USTATUS parseAmdPromontoryFirmware(ParserContext & context, const UByteArray & d
     AMD_PROMONTORY_HEADER header;
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("AMD Promontory firmware", Subtypes::ChipsetControllerFirmware);
+    ControllerFirmwareInfo item("AMD Promontory firmware", Types::ChipsetFirmware,
+                                Subtypes::AmdControllerFirmware);
     item.text = fieldText(header.Chip, sizeof(header.Chip));
     item.info.text("Chip", item.text);
     const bool isDate = isBcd(header.Date[0], 0x00, 0x99)

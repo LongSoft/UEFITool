@@ -9,7 +9,7 @@ The firmware of the controllers in ASUS's handhelds. It comes in parts, each of 
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `UnknownControllerFirmware` | Controller firmware, Unknown |
+| `ControllerFirmware` | `AsusControllerFirmware` | Controller firmware, ASUS |
 
 ## Where it is
 
@@ -19,9 +19,9 @@ In the body of an update capsule, in front of the BIOS.
 
 ```
 Name                       Type                  Subtype   Text
-ASUS controller firmware   Controller firmware   Unknown   KTLR
-ASUS controller firmware   Controller firmware   Unknown   6953
-ASUS controller firmware   Controller firmware   Unknown   5911
+ASUS controller firmware   Controller firmware   ASUS      KTLR
+ASUS controller firmware   Controller firmware   ASUS      6953
+ASUS controller firmware   Controller firmware   ASUS      5911
 ```
 
 The info of the first one:

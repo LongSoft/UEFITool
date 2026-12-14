@@ -10,7 +10,7 @@ The firmware of SMSC's keyboard controllers in older laptops of HP and Samsung. 
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `KeyboardControllerFirmware` | Controller firmware, Keyboard controller |
+| `KeyboardControllerFirmware` | `SmscControllerFirmware` | Keyboard controller firmware, SMSC |
 
 ## Where it is
 
@@ -19,9 +19,9 @@ In the BIOS region or in front of the volumes, and in raw sections of files.
 ## Example
 
 ```
-Name                                Type                  Subtype               Text
-SMSC keyboard controller firmware   Controller firmware   Keyboard controller
-SMSC keyboard controller firmware   Controller firmware   Keyboard controller   patek
+Name                                Type                           Subtype   Text
+SMSC keyboard controller firmware   Keyboard controller firmware   SMSC
+SMSC keyboard controller firmware   Keyboard controller firmware   SMSC      patek
 ```
 
 The info of the second one, which is HP's main firmware:

@@ -8,7 +8,7 @@ The firmware of ENE's embedded controllers, with a signature of MSI's in some la
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
+| `EmbeddedControllerFirmware` | `EneControllerFirmware` | Embedded controller firmware, ENE |
 
 ## Where it is
 
@@ -17,8 +17,8 @@ In the BIOS region or the EC region, in AMD images and in raw sections.
 ## Example
 
 ```
-Name                      Type                  Subtype               Text
-ENE controller firmware   Controller firmware   Embedded controller   954x
+Name                      Type                           Subtype   Text
+ENE controller firmware   Embedded controller firmware   ENE       954x
 ```
 
 Its info:

@@ -97,11 +97,11 @@ TEST_CASE("The parts of ASUS controller firmware have a signature, a checksum or
             firmware[cases[i].damage] ^= 1;
         TreeModel model;
         FfsParser parser(&model);
-        const UModelIndex item = parseOneController(model, parser, firmware);
+        const UModelIndex item = parseOneController(model, parser, firmware, Types::ControllerFirmware);
         REQUIRE(item.isValid() == cases[i].item);
         if (!cases[i].item)
             continue;
-        CHECK(model.subtype(item) == Subtypes::UnknownControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::AsusControllerFirmware);
         CHECK(str(model.name(item)) == "ASUS controller firmware");
         CHECK(str(model.text(item)) == part);
         CHECK(model.headerSize(item) == 0x20);

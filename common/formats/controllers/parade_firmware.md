@@ -8,7 +8,7 @@ The firmware of Parade's retimers, the chips that refresh the signals of a USB4 
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `UsbcControllerFirmware` | Controller firmware, USB-C controller |
+| `UsbcControllerFirmware` | `ParadeControllerFirmware` | USB-C controller firmware, Parade |
 
 ## Where it is
 
@@ -17,8 +17,8 @@ In AMD images, between other data, mostly at a page boundary. Some images have i
 ## Example
 
 ```
-Name                           Type                  Subtype            Text
-Parade USB4 retimer firmware   Controller firmware   USB-C controller   PS8830
+Name                           Type                        Subtype   Text
+Parade USB4 retimer firmware   USB-C controller firmware   Parade    PS8830
 ```
 
 Its info:

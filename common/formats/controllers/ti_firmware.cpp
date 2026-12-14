@@ -46,7 +46,8 @@ USTATUS parseTiFirmware(ParserContext & context, const UByteArray & data, const 
     TI_FIRMWARE_HEADER header;
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("TI USB-C controller firmware", Subtypes::UsbcControllerFirmware);
+    ControllerFirmwareInfo item("TI USB-C controller firmware", Types::UsbcControllerFirmware,
+                                Subtypes::TiControllerFirmware);
     item.text =
         usprintf("%04X.%02X.%02X", header.Version >> 16, (header.Version >> 8) & 0xFF, header.Version & 0xFF);
     item.info.text("Version", item.text);
@@ -114,7 +115,8 @@ USTATUS parseTiConfiguration(ParserContext & context, const UByteArray & data, c
     const UINT32 dataOffset = offsetof(TI_CONFIGURATION_HEADER, Configuration);
     if ((UINT32)data.size() != dataOffset + TI_CONFIGURATION_SIZE + SHA256_HASH_SIZE)
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("TI USB-C controller configuration", Subtypes::UsbcControllerFirmware);
+    ControllerFirmwareInfo item("TI USB-C controller configuration", Types::UsbcControllerFirmware,
+                                Subtypes::TiControllerFirmware);
     const bool valid = describeConfiguration(data.mid(dataOffset, TI_CONFIGURATION_SIZE), item.info);
     const UINT32 blockSize = dataOffset + TI_CONFIGURATION_SIZE;
     const bool blockValid = data.mid(blockSize) == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data.left(blockSize));
@@ -171,7 +173,8 @@ USTATUS parseTiChain(ParserContext & context, const UByteArray & data, const UIN
     TI_CHAIN_HEADER header;
     if (!findBlocks(reader, 0, blocks, end) || !reader.read(0, header))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("TI USB-C controller firmware", Subtypes::UsbcControllerFirmware);
+    ControllerFirmwareInfo item("TI USB-C controller firmware", Types::UsbcControllerFirmware,
+                                Subtypes::TiControllerFirmware);
     item.info.number("Number of data blocks", header.Block.Number);
     const UByteArray stored = data.mid(offsetof(TI_CHAIN_HEADER, Hash), SHA256_HASH_SIZE);
     const UByteArray hashed = data.mid(sizeof(header), blocks[0] - (UINT32)sizeof(header));

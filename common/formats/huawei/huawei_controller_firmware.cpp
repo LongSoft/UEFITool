@@ -45,7 +45,8 @@ USTATUS parseHuaweiAreaTable(ParserContext & context, const UByteArray & data, c
     const UINT32 hashOffset = offsetof(HUAWEI_AREA_TABLE, Hash);
     const bool valid =
         data.mid(hashOffset, SHA256_HASH_SIZE) == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data.left(hashOffset));
-    ControllerFirmwareInfo item("Huawei controller area table", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("Huawei controller area table", Types::EmbeddedControllerFirmware,
+                                Subtypes::HuaweiControllerFirmware);
     item.headerSize = sizeof(table);
     item.info.hex("Distance between copies", table.CopyDistance);
     item.info.result("Hash", valid);
@@ -109,7 +110,8 @@ USTATUS parseHuaweiControllerFirmware(ParserContext & context, const UByteArray 
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
     const UByteArray code = data.mid(sizeof(header));
-    ControllerFirmwareInfo item("Huawei controller firmware", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("Huawei controller firmware", Types::EmbeddedControllerFirmware,
+                                Subtypes::HuaweiControllerFirmware);
     item.headerSize = sizeof(header);
     describeControllerCode(code, item);
     item.info.size("Firmware size", (UINT32)code.size());

@@ -83,7 +83,8 @@ USTATUS parseInfineonFirmware(ParserContext & context, const UByteArray & data, 
     const UINT64 size = (UINT64)data.size();
     if (size < sizeof(footer) || !ByteReader(data).read(size - sizeof(footer), footer))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("Infineon USB-C controller firmware", Subtypes::UsbcControllerFirmware);
+    ControllerFirmwareInfo item("Infineon USB-C controller firmware", Types::UsbcControllerFirmware,
+                                Subtypes::InfineonControllerFirmware);
     item.tailSize = sizeof(footer);
     addFooterInfo(item.info, data, sizeof(UINT32), footer);
     addControllerFirmware(context, data, localOffset, parent, item);
@@ -134,7 +135,8 @@ USTATUS parseInfineonFlash(ParserContext & context, const UByteArray & data, con
     InfineonFlash flash;
     if (!findFlash(ByteReader(data), 0, flash))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("Infineon USB-C controller flash", Subtypes::UsbcControllerFirmware);
+    ControllerFirmwareInfo item("Infineon USB-C controller flash", Types::UsbcControllerFirmware,
+                                Subtypes::InfineonControllerFirmware);
     const UINT32 vendorOffset = flash.second.Start + (UINT32)offsetof(INFINEON_FIRMWARE_HEADER, Vendor);
     item.info.text("Vendor", printableText(data, vendorOffset, sizeof(INFINEON_FIRMWARE_HEADER::Vendor)));
     item.tailSize = INFINEON_FLASH_SECOND_FOOTER;
@@ -142,8 +144,8 @@ USTATUS parseInfineonFlash(ParserContext & context, const UByteArray & data, con
 
     TreeModel* model = context.model;
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    model->addItem(0, Types::ControllerFirmware, item.subtype, UString("Boot code"), UString(), UString(),
-                   UByteArray(), data.left(flash.first.Start), UByteArray(), fixed, index);
+    model->addItem(0, item.type, item.subtype, UString("Boot code"), UString(), UString(), UByteArray(),
+                   data.left(flash.first.Start), UByteArray(), fixed, index);
     UINT32 partsEnd = flash.first.Start;
     const INFINEON_FIRMWARE_FOOTER* const footers[] = { &flash.first, &flash.second };
     for (size_t i = 0; i < 2; i++) {
@@ -152,9 +154,9 @@ USTATUS parseInfineonFlash(ParserContext & context, const UByteArray & data, con
             addPadding(model, partsEnd, data.mid(partsEnd, footer.Start - partsEnd), index);
         ItemInfo info;
         addFooterInfo(info, data, footer.Start, footer);
-        model->addItem(footer.Start, Types::ControllerFirmware, item.subtype,
-                       UString("Infineon USB-C controller firmware"), UString(), info.toString(), UByteArray(),
-                       data.mid(footer.Start, footer.Size), UByteArray(), fixed, index);
+        model->addItem(footer.Start, item.type, item.subtype, UString("Infineon USB-C controller firmware"),
+                       UString(), info.toString(), UByteArray(), data.mid(footer.Start, footer.Size), UByteArray(),
+                       fixed, index);
         partsEnd = footer.Start + footer.Size;
     }
     const UINT32 bodySize = flash.size - INFINEON_FLASH_SECOND_FOOTER;

@@ -9,8 +9,8 @@ sources for them.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
-| `ControllerFirmware` | `SuperIoControllerFirmware` | Controller firmware, Super I/O |
+| `EmbeddedControllerFirmware` | `NuvotonControllerFirmware` | Embedded controller firmware, Nuvoton |
+| `SuperIoFirmware` | `NuvotonControllerFirmware` | Super I/O firmware, Nuvoton |
 
 ## Where it is
 
@@ -19,8 +19,8 @@ In the EC region, in the BIOS region and in AMD images.
 ## Example
 
 ```
-Name                          Type                  Subtype               Text
-Nuvoton controller firmware   Controller firmware   Embedded controller   sakura-3.0.4-34ebc93
+Name                          Type                           Subtype   Text
+Nuvoton controller firmware   Embedded controller firmware   Nuvoton   sakura-3.0.4-34ebc93
 ```
 
 Its info:

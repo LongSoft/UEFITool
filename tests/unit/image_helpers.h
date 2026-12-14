@@ -186,7 +186,8 @@ std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId);
 
 std::string tiBlockHeader(const UINT16 number, const UINT16 size);
 // An image with a piece of controller firmware between other data, and its item when there is one
-UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std::string & firmware);
+UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std::string & firmware,
+                               const UINT8 type);
 std::string sha2(const std::string & data, const bool large);
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());

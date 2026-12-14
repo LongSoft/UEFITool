@@ -85,7 +85,8 @@ USTATUS parseEneFirmware(ParserContext & context, const UByteArray & data, const
     ENE_HARU_HEADER haru;
     if (!reader.read(ENE_HEADER_OFFSET, header) || !reader.read(0, haru))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("ENE controller firmware", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("ENE controller firmware", Types::EmbeddedControllerFirmware,
+                                Subtypes::EneControllerFirmware);
     if (isHaru(haru)) {
         item.text = UString(ENE_HARU_NAME);
         item.info.text("Firmware name", item.text);

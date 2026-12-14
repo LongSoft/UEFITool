@@ -43,11 +43,12 @@ TEST_CASE("TI USB-C controller firmware ends behind its code")
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 0 ? 1 : 0));
+        const int items = i == 0 ? 1 : 0;
+        REQUIRE(countItems(model, Types::UsbcControllerFirmware) == items);
         if (i != 0)
             continue;
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::TiControllerFirmware);
         CHECK(str(model.name(item)) == "TI USB-C controller firmware");
         CHECK(str(model.text(item)) == "F707.10.05");
         CHECK(model.base(item) == 0x41);
@@ -78,10 +79,11 @@ TEST_CASE("A configuration of TI USB-C controllers is an item, and its hashes ar
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (i == 3 ? 0 : 1));
+        const int items = i == 3 ? 0 : 1;
+        REQUIRE(countItems(model, Types::UsbcControllerFirmware) == items);
         if (i == 3)
             continue;
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
         CHECK(str(model.name(item)) == "TI USB-C controller configuration");
         CHECK(model.bodySize(item) == 0x82C);
         const std::string info = str(model.info(item));
@@ -119,10 +121,10 @@ TEST_CASE("TI USB-C controller firmware in blocks is one item up to its configur
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         if (i == 3) {
-            CHECK(countItems(model, Types::ControllerFirmware) == 0);
+            CHECK(countItems(model, Types::UsbcControllerFirmware) == 0);
             continue;
         }
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
         REQUIRE(item.isValid());
         CHECK(str(model.name(item)) == "TI USB-C controller firmware");
         CHECK(model.bodySize(item) == firmware.size() - (i == 0 ? 0 : SHA256_HASH_SIZE));

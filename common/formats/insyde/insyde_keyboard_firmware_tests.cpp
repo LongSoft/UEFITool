@@ -72,9 +72,10 @@ TEST_CASE("Keyboard controller firmware is an item with the size its header stat
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::KeyboardControllerFirmware);
+        REQUIRE(countItems(model, Types::KeyboardControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::KeyboardControllerFirmware);
+        const UINT8 maker = insyde ? Subtypes::InsydeControllerFirmware : Subtypes::UnknownControllerFirmware;
+        CHECK(model.subtype(item) == maker);
         CHECK(model.name(item) == UString("Keyboard controller firmware"));
         CHECK(model.text(item) == UString(insyde ? "0W.02ML.01.05" : ""));
         CHECK(model.base(item) == 0x40);
@@ -104,10 +105,10 @@ TEST_CASE("The second block of Insyde's keyboard controller firmware is an item 
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
-        const UModelIndex before = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(countItems(model, Types::KeyboardControllerFirmware) == 2);
+        const UModelIndex before = firstItem(model, Types::KeyboardControllerFirmware);
         const UModelIndex item = model.index(before.row() + 1, 0, before.parent());
-        CHECK(model.subtype(item) == Subtypes::KeyboardControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::InsydeControllerFirmware);
         CHECK(model.name(item) == UString("Keyboard controller firmware"));
         CHECK(model.text(item).isEmpty());
         CHECK(str(model.info(item)).find("Vendor: Insyde\n") != std::string::npos);
@@ -139,7 +140,7 @@ TEST_CASE("The ID of keyboard controller firmware alone makes no item")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(countItems(model, Types::KeyboardControllerFirmware) == 0);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

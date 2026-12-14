@@ -9,7 +9,7 @@ The firmware of the embedded controller in Huawei's laptops, and the table in fr
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
+| `EmbeddedControllerFirmware` | `HuaweiControllerFirmware` | Embedded controller firmware, Huawei |
 
 ## Where it is
 
@@ -18,11 +18,11 @@ In the BIOS region in front of the volumes: the table, then one or two copies of
 ## Example
 
 ```
-Name                           Type                  Subtype
-Huawei controller area table   Controller firmware   Embedded controller
-Huawei controller firmware     Controller firmware   Embedded controller
-Padding                        Padding               Empty (FFh)
-Huawei controller firmware     Controller firmware   Embedded controller
+Name                           Type                           Subtype
+Huawei controller area table   Embedded controller firmware   Huawei
+Huawei controller firmware     Embedded controller firmware   Huawei
+Padding                        Padding                        Empty (FFh)
+Huawei controller firmware     Embedded controller firmware   Huawei
 ```
 
 The info of the firmware:

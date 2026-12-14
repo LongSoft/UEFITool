@@ -8,7 +8,7 @@ The firmware of Texas Instruments' USB-C controllers, and the configurations tha
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `UsbcControllerFirmware` | Controller firmware, USB-C controller |
+| `UsbcControllerFirmware` | `TiControllerFirmware` | USB-C controller firmware, TI |
 
 ## Where it is
 
@@ -18,9 +18,9 @@ The firmware of Texas Instruments' USB-C controllers, and the configurations tha
 ## Example
 
 ```
-Name                                Type                  Subtype            Text
-TI USB-C controller firmware        Controller firmware   USB-C controller   F509.04.DE
-TI USB-C controller configuration   Controller firmware   USB-C controller
+Name                                Type                        Subtype   Text
+TI USB-C controller firmware        USB-C controller firmware   TI        F509.04.DE
+TI USB-C controller configuration   USB-C controller firmware   TI
 ```
 
 The info of firmware in one block:

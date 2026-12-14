@@ -88,7 +88,7 @@ static UINT32 findNextItem(RawAreaSearch & search, const UINT32 offset, const UI
         if (search.context.findNextRawAreaItem(placeSearch, searchOffset, next) != U_SUCCESS)
             return dataSize;
         const bool isAligned = (next.offset - offset) % ITE_FIRMWARE_ALIGNMENT == 0;
-        if (next.type != Types::ControllerFirmware || isAligned || i == ITE_MAX_INNER_FIRMWARE)
+        if (!isControllerFirmware(next.type) || isAligned || i == ITE_MAX_INNER_FIRMWARE)
             return next.offset;
         searchOffset = next.offset + next.size;
     }
@@ -144,12 +144,13 @@ USTATUS parseIteFirmware(ParserContext & context, const UByteArray & data, const
     const bool hasHeader = readCodeHeader(reader, marker, header);
     const UINT32 nameOffset = marker + (UINT32)sizeof(ITE_MARKER);
     const UINT32 nameSize = hasHeader ? ITE_NAME_SIZE : ITE_LONG_NAME_SIZE;
-    ControllerFirmwareInfo item("ITE controller firmware", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("ITE controller firmware", Types::EmbeddedControllerFirmware,
+                                Subtypes::IteControllerFirmware);
     item.text = printableText(data, nameOffset, nameSize);
     if (!item.text.isEmpty())
         item.info.text("Firmware name", item.text);
     if (findText(data.mid(nameOffset, ITE_NAME_SIZE), ITE_SUPER_IO_NAME) >= 0)
-        item.subtype = Subtypes::SuperIoControllerFirmware;
+        item.type = Types::SuperIoFirmware;
 
     if (!hasHeader) {
         item.info.text("Size", "not stated in the firmware");

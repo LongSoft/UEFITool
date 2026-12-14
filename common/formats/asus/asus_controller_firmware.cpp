@@ -105,7 +105,8 @@ USTATUS parseAsusControllerFirmware(ParserContext & context, const UByteArray & 
     ASUS_CONTROLLER_HEADER header;
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("ASUS controller firmware", Subtypes::UnknownControllerFirmware);
+    ControllerFirmwareInfo item("ASUS controller firmware", Types::ControllerFirmware,
+                                Subtypes::AsusControllerFirmware);
     item.text = fieldText(data.constData(), sizeof(header.Signature));
     item.headerSize = sizeof(header);
     item.tailSize = tailSize(header.Signature);

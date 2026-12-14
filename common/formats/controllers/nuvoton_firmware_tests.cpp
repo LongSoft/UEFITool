@@ -86,12 +86,12 @@ TEST_CASE("Nuvoton controller firmware has one of two headers, and its checksums
             firmware[cases[i].damage] ^= 1;
         TreeModel model;
         FfsParser parser(&model);
-        const UModelIndex item = parseOneController(model, parser, firmware);
+        const UModelIndex item = parseOneController(model, parser, firmware, Types::EmbeddedControllerFirmware);
         REQUIRE(item.isValid() == cases[i].item);
         CHECK(hasMessage(parser, "Nuvoton controller firmware checksum is invalid") == (i == 1));
         if (!cases[i].item)
             continue;
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::NuvotonControllerFirmware);
         CHECK(str(model.name(item)) == "Nuvoton controller firmware");
         CHECK(str(model.text(item)) == (cases[i].type == 0x54E1 ? "azalea_v3.4.113376-ec:55046b,os" : ""));
         CHECK(model.headerSize(item) == header.size());

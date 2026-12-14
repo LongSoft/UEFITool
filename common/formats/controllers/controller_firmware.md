@@ -25,18 +25,26 @@ its own. This one is about what those formats share.
   signatures. `controller_firmware_tests.cpp` has the tests.
 - **Items:** the parsers of the makers add them with `addControllerFirmware`.
 
-| Item type | Subtype | Shown as |
-|-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
-| `ControllerFirmware` | `SuperIoControllerFirmware` | Controller firmware, Super I/O |
-| `ControllerFirmware` | `KeyboardControllerFirmware` | Controller firmware, Keyboard controller |
-| `ControllerFirmware` | `UsbControllerFirmware` | Controller firmware, USB controller |
-| `ControllerFirmware` | `UsbcControllerFirmware` | Controller firmware, USB-C controller |
-| `ControllerFirmware` | `ChipsetControllerFirmware` | Controller firmware, Chipset |
-| `ControllerFirmware` | `ControllerFirmwareLoader` | Controller firmware, Loader |
-| `ControllerFirmware` | `ControllerFirmwareParts` | Controller firmware, Parts |
-| `ControllerFirmware` | `ControllerFirmwarePart` | Controller firmware, Part |
-| `ControllerFirmware` | `UnknownControllerFirmware` | Controller firmware, Unknown |
+The kind of controller is the item type, and its maker the subtype, such as `SmscControllerFirmware`:
+
+| Item type | Shown as |
+|-----------|----------|
+| `EmbeddedControllerFirmware` | Embedded controller firmware |
+| `SuperIoFirmware` | Super I/O firmware |
+| `KeyboardControllerFirmware` | Keyboard controller firmware |
+| `UsbControllerFirmware` | USB controller firmware |
+| `UsbcControllerFirmware` | USB-C controller firmware |
+| `ChipsetFirmware` | Chipset firmware |
+| `ControllerFirmware` | Controller firmware, when nothing tells the kind |
+
+Some subtypes aren't makers:
+
+| Subtype | Shown as | What it is |
+|---------|----------|------------|
+| `UnknownControllerFirmware` | Unknown | nothing tells the maker |
+| `ControllerFirmwareLoader` | Loader | code that starts the firmware |
+| `ControllerFirmwareParts` | Parts | a list of parts next to the firmware |
+| `ControllerFirmwarePart` | Part | one of them |
 
 ## Where it is
 
@@ -47,8 +55,8 @@ that updates the controller.
 ## Example
 
 ```
-Name                       Type                  Subtype               Text
-SMSC controller firmware   Controller firmware   Embedded controller   MEC1322
+Name                       Type                           Subtype   Text
+SMSC controller firmware   Embedded controller firmware   SMSC      MEC1322
 ```
 
 ## Layout

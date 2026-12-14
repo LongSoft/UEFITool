@@ -780,7 +780,7 @@ TEST_CASE("A firmware resilience block tells where the controller's firmware has
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 1);
         REQUIRE(countItems(model, Types::PfrBlock) == 2);
         const std::string line = "Root key hash: found in the controller firmware at 3000h\n";
         const UModelIndex first = firstItem(model, Types::PfrBlock);

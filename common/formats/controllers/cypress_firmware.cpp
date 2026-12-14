@@ -97,7 +97,8 @@ USTATUS parseCypressFirmware(ParserContext & context, const UByteArray & data, c
     if (!reader.read(0, header))
         return U_INVALID_PARAMETER;
     const CypressRows rows = cypressRows(reader, 0);
-    ControllerFirmwareInfo item("Cypress USB-C controller firmware", Subtypes::UsbcControllerFirmware);
+    ControllerFirmwareInfo item("Cypress USB-C controller firmware", Types::UsbcControllerFirmware,
+                                Subtypes::CypressControllerFirmware);
     item.info.hex("Silicon ID", bigEndian32(header.SiliconId), 8);
     item.info.number("Number of rows", rows.count);
     item.info.hex("First row", rows.first);

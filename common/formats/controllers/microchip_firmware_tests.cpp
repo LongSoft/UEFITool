@@ -128,10 +128,10 @@ TEST_CASE("Microchip controller firmware is an item whose hashes are checked")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         const bool encrypted = (expected.flags & 0x80) != 0;
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::MicrochipControllerFirmware);
         CHECK(model.name(item) == UString("Microchip controller firmware"));
         CHECK(model.text(item).isEmpty());
         CHECK(str(model.info(item))
@@ -173,7 +173,7 @@ TEST_CASE("A changed byte of Microchip controller firmware makes its hash or che
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         REQUIRE(item.isValid());
         const std::string info = str(model.info(item));
         CHECK(info.find(i == 0         ? ", invalid, should be "
@@ -217,7 +217,7 @@ TEST_CASE("The signatures of Microchip controller firmware are verified with the
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         REQUIRE(item.isValid());
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
         CHECK(hasMessage(parser, "Microchip controller firmware header signature is invalid") == cases[i].header);
@@ -240,7 +240,7 @@ TEST_CASE("The start of Microchip controller firmware stays padding when the res
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(countItems(model, Types::EmbeddedControllerFirmware) == 0);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

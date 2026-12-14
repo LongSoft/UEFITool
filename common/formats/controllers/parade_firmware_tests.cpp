@@ -44,11 +44,11 @@ TEST_CASE("Parade retimer firmware is found by the texts behind its code")
             firmware[0x703D] = 'X'; // Another chip
         TreeModel model;
         FfsParser parser(&model);
-        const UModelIndex item = parseOneController(model, parser, firmware);
+        const UModelIndex item = parseOneController(model, parser, firmware, Types::UsbcControllerFirmware);
         REQUIRE(item.isValid() == (i == 0));
         if (i != 0)
             continue;
-        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::ParadeControllerFirmware);
         CHECK(str(model.name(item)) == "Parade USB4 retimer firmware");
         CHECK(str(model.text(item)) == "PS8830");
         CHECK(model.bodySize(item) == 0xE000);

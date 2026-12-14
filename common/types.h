@@ -90,7 +90,7 @@ enum ItemTypes {
     MePartition,
     IntelAcm,
     BootGuardManifest,
-    // Firmware of an embedded controller, which vendors keep next to the BIOS
+    // Firmware of a controller whose kind nothing tells, see the types of the known kinds below
     ControllerFirmware,
     // A signed block of Intel's platform firmware resilience
     PfrBlock,
@@ -119,6 +119,13 @@ enum ItemTypes {
     // A list of the parts of the flash for the BIOS itself, and one of those parts
     BiosInfoTable,
     BiosInfoEntry,
+    // Firmware of the controllers on the board, which vendors keep next to the BIOS
+    EmbeddedControllerFirmware,
+    SuperIoFirmware,
+    KeyboardControllerFirmware,
+    UsbControllerFirmware,
+    UsbcControllerFirmware,
+    ChipsetFirmware,
 };
 }
 
@@ -383,14 +390,24 @@ enum BootGuardManifestSubtypes {
     FspManifest,
 };
 
+// The maker of the controller or of its firmware. The last four are for firmware of unknown makers, and for the
+// pieces that some makers keep next to the firmware
 enum ControllerFirmwareSubtypes {
-    UnknownControllerFirmware = 20,
-    EmbeddedControllerFirmware,
-    SuperIoControllerFirmware,
-    KeyboardControllerFirmware,
-    UsbControllerFirmware,
-    UsbcControllerFirmware,
-    ChipsetControllerFirmware,
+    SmscControllerFirmware = 20,
+    MicrochipControllerFirmware,
+    IteControllerFirmware,
+    EneControllerFirmware,
+    NuvotonControllerFirmware,
+    AmdControllerFirmware,
+    HuaweiControllerFirmware,
+    HpControllerFirmware,
+    InsydeControllerFirmware,
+    AsusControllerFirmware,
+    CypressControllerFirmware,
+    InfineonControllerFirmware,
+    TiControllerFirmware,
+    ParadeControllerFirmware,
+    UnknownControllerFirmware = 202,
     ControllerFirmwareLoader,
     ControllerFirmwareParts,
     ControllerFirmwarePart,

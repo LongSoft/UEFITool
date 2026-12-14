@@ -10,7 +10,8 @@ format.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `KeyboardControllerFirmware` | Controller firmware, Keyboard controller |
+| `KeyboardControllerFirmware` | `InsydeControllerFirmware` | Keyboard controller firmware, Insyde |
+| `KeyboardControllerFirmware` | `UnknownControllerFirmware` | Keyboard controller firmware, Unknown: without the copyright of Insyde |
 
 ## Where it is
 
@@ -19,9 +20,9 @@ In the BIOS region or in front of the volumes of other images. The second block 
 ## Example
 
 ```
-Name                           Type                  Subtype               Text
-Keyboard controller firmware   Controller firmware   Keyboard controller   0W.02ML.01.05
-Keyboard controller firmware   Controller firmware   Keyboard controller
+Name                           Type                           Subtype   Text
+Keyboard controller firmware   Keyboard controller firmware   Insyde    0W.02ML.01.05
+Keyboard controller firmware   Keyboard controller firmware   Insyde
 ```
 
 The info of the first block:

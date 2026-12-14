@@ -87,7 +87,7 @@ TEST_CASE("HP controller firmware in non-UEFI data is an item, and its signature
         REQUIRE(parser.parse(image) == U_SUCCESS);
         REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::UnknownControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::HpControllerFirmware);
         CHECK(model.name(item) == UString("HP controller firmware"));
         CHECK(model.base(item) == 0x100);
         CHECK(model.headerSize(item) == 0x330);
@@ -114,26 +114,24 @@ TEST_CASE("The texts in HP controller firmware tell its kind, chip, version and 
     const struct {
         std::string code;
         UINT32 version;
-        UINT8 subtype;
+        UINT8 type;
         const char* text;
         const char* info;
     } cases[] = {
-        { "SIO FW version: %X.%X.%X", 0x00090826, Subtypes::SuperIoControllerFirmware, "9.8.26",
+        { "SIO FW version: %X.%X.%X", 0x00090826, Types::SuperIoFirmware, "9.8.26",
           "Kind: Super I/O\nVersion: 9.8.26 (00090826h)\nLoad address" },
-        { "ThreadX version\nFW version: NPCD324H", 0x00142700, Subtypes::SuperIoControllerFirmware,
-          "14.27.0, NPCD324H",
+        { "ThreadX version\nFW version: NPCD324H", 0x00142700, Types::SuperIoFirmware, "14.27.0, NPCD324H",
           "Kind: Super I/O\nChip: Nuvoton NPCD324H\nVersion: 14.27.0 (00142700h)\nOperating system: ThreadX\n" },
-        { "EC Battery **** NPCX4MNX RESET ****" + date, 0x00161D00, Subtypes::EmbeddedControllerFirmware,
+        { "EC Battery **** NPCX4MNX RESET ****" + date, 0x00161D00, Types::EmbeddedControllerFirmware,
           "16.1D.00, NPCX4MNX",
           "Kind: Embedded controller\nChip: Nuvoton NPCX4MNX\nVersion: 16.1D.00 (00161D00h)\n"
           "Compile date: Jul 14 2026\n" },
         // The controller's code can hold the firmware of other chips, and the date of a library isn't its own
         { "EC Battery FW version: LPC55S16 Jul 14 2026" + std::string(1, '\0') + "fblib Compile Date:%s", 0,
-          Subtypes::EmbeddedControllerFirmware, "",
-          "Kind: Embedded controller\nVersion: 00000000h\nLoad address" },
-        { "devices/LPC55S16/drivers", 0, Subtypes::UnknownControllerFirmware, "LPC55S16",
+          Types::EmbeddedControllerFirmware, "", "Kind: Embedded controller\nVersion: 00000000h\nLoad address" },
+        { "devices/LPC55S16/drivers", 0, Types::ControllerFirmware, "LPC55S16",
           "Chip: NXP LPC55S16\nVersion: 00000000h\nLoad address" },
-        { "Jul 14 2O26" + std::string(1, '\0') + "\nCompile Date:%s", 0, Subtypes::UnknownControllerFirmware, "",
+        { "Jul 14 2O26" + std::string(1, '\0') + "\nCompile Date:%s", 0, Types::ControllerFirmware, "",
           "Type: 01F14444h\nVersion: 00000000h\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -145,9 +143,9 @@ TEST_CASE("The texts in HP controller firmware tell its kind, chip, version and 
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        const UModelIndex item = firstItem(model, cases[i].type);
         REQUIRE(item.isValid());
-        CHECK(model.subtype(item) == cases[i].subtype);
+        CHECK(model.subtype(item) == Subtypes::HpControllerFirmware);
         CHECK(str(model.text(item)) == cases[i].text);
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
     }
@@ -179,7 +177,7 @@ TEST_CASE("The loader and the parts of HP controller firmware are items next to 
                         "Entry point: 100D2010h\n")
               != std::string::npos);
         const UModelIndex block = model.index(1, 0, loader.parent());
-        CHECK(model.subtype(block) == Subtypes::UnknownControllerFirmware);
+        CHECK(model.subtype(block) == Subtypes::HpControllerFirmware);
         CHECK(model.headerSize(block) == 0x2C60);
         CHECK(model.bodySize(block) == 0x340);
         const std::string security = str(parser.getSecurityInfo());
@@ -213,7 +211,7 @@ TEST_CASE("The parts inside the code area of HP controller firmware split it")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex block = firstItem(model, Types::ControllerFirmware);
     REQUIRE(block.isValid());
-    CHECK(model.subtype(block) == Subtypes::ControllerFirmwareParts);
+    CHECK(model.subtype(block) == Subtypes::HpControllerFirmware);
     REQUIRE(model.rowCount(block) == 3);
     CHECK(model.text(block).isEmpty());
     CHECK(str(model.info(block)).find("Type: 01F14444h\nKind: Parts only\nVersion: ") != std::string::npos);

@@ -43,12 +43,12 @@ TEST_CASE("The area table in front of Huawei controller firmware is an item with
             table[4] = 'i'; // In the signature
         TreeModel model;
         FfsParser parser(&model);
-        const UModelIndex item = parseOneController(model, parser, table);
+        const UModelIndex item = parseOneController(model, parser, table, Types::EmbeddedControllerFirmware);
         REQUIRE(item.isValid() == (i < 2));
         CHECK(hasMessage(parser, "Huawei controller area table hash is invalid") == (i == 1));
         if (i == 2)
             continue;
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::HuaweiControllerFirmware);
         CHECK(str(model.name(item)) == "Huawei controller area table");
         CHECK(model.headerSize(item) == 0x64);
         CHECK(model.fullSize(item) == 0x1000);
@@ -94,11 +94,11 @@ TEST_CASE("Huawei controller firmware has two hashes, or two signatures when it 
             firmware[cases[i].damage] ^= 0x40;
         TreeModel model;
         FfsParser parser(&model);
-        const UModelIndex item = parseOneController(model, parser, firmware);
+        const UModelIndex item = parseOneController(model, parser, firmware, Types::EmbeddedControllerFirmware);
         REQUIRE(item.isValid() == cases[i].item);
         if (!cases[i].item)
             continue;
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::HuaweiControllerFirmware);
         CHECK(str(model.name(item)) == "Huawei controller firmware");
         CHECK(model.headerSize(item) == 0x83C);
         CHECK(model.fullSize(item) == firmware.size());

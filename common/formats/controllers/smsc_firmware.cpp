@@ -47,7 +47,8 @@ USTATUS parseSmscFirmware(ParserContext & context, const UByteArray & data, cons
         return U_INVALID_PARAMETER;
     const UINT32 codeSize = (UINT32)header.CodeBlocks * SMSC_CODE_BLOCK_SIZE;
     const UByteArray code = data.mid(sizeof(header), codeSize);
-    ControllerFirmwareInfo item("SMSC controller firmware", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("SMSC controller firmware", Types::EmbeddedControllerFirmware,
+                                Subtypes::SmscControllerFirmware);
     item.headerSize = sizeof(header);
     item.tailSize = SMSC_KEY_SIZE;
     item.info.number("Header version", header.Version);

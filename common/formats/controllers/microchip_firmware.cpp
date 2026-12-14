@@ -214,7 +214,8 @@ USTATUS parseMicrochipFirmware(ParserContext & context, const UByteArray & data,
     const UByteArray code = data.mid(layout.codeOffset, layout.codeSize);
     const UByteArray tail = data.mid(layout.codeOffset + layout.codeSize);
     const char* const encrypted = layout.encrypted ? "yes" : "no";
-    ControllerFirmwareInfo item("Microchip controller firmware", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("Microchip controller firmware", Types::EmbeddedControllerFirmware,
+                                Subtypes::MicrochipControllerFirmware);
     item.headerSize = layout.codeOffset;
     item.tailSize = layout.tailSize;
     item.info.number("Header version", header.Version);

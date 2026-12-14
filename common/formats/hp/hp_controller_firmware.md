@@ -11,9 +11,9 @@ first and verifies the BIOS, so its key also signs [HP's range tables](hp_range_
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
-| `ControllerFirmware` | `SuperIoControllerFirmware` | Controller firmware, Super I/O |
-| `ControllerFirmware` | `UnknownControllerFirmware` | Controller firmware, Unknown |
+| `EmbeddedControllerFirmware` | `HpControllerFirmware` | Embedded controller firmware, HP |
+| `SuperIoFirmware` | `HpControllerFirmware` | Super I/O firmware, HP |
+| `ControllerFirmware` | `HpControllerFirmware` | Controller firmware, HP |
 | `ControllerFirmware` | `ControllerFirmwareLoader` | Controller firmware, Loader |
 | `ControllerFirmware` | `ControllerFirmwareParts` | Controller firmware, Parts |
 | `ControllerFirmware` | `ControllerFirmwarePart` | Controller firmware, Part |
@@ -26,12 +26,12 @@ signed block. The parts follow the block, or lie in its code area.
 ## Example
 
 ```
-Name                     Type                  Subtype               Text
-HP controller loader     Controller firmware   Loader                HP EpSC 24 L1 FW v14.00.00.00
-HP controller firmware   Controller firmware   Embedded controller   07.52.00
-HP controller parts      Controller firmware   Parts
-  DICT                   Controller firmware   Part
-  TDPT                   Controller firmware   Part
+Name                     Type                           Subtype   Text
+HP controller loader     Controller firmware            Loader    HP EpSC 24 L1 FW v14.00.00.00
+HP controller firmware   Embedded controller firmware   HP        07.52.00
+HP controller parts      Controller firmware            Parts
+  DICT                   Controller firmware            Part
+  TDPT                   Controller firmware            Part
 ```
 
 The info of a signed block:
@@ -90,8 +90,8 @@ CTRL-002, listed in `messages.md`.
 ## Decisions
 
 - **The signature of the key isn't verified**, because the key that made it isn't in the block.
-- **The kind comes from the texts in the code**, as the type doesn't tell it. A block with nothing but parts has the subtype
-  Parts.
+- **The kind comes from the texts in the code**, as the type in the block doesn't tell it. A block with nothing but
+  parts says so in its info.
 - **The version is written as HP does it**: as in 9.8.26 for a Super I/O, and as in 07.52.00 for an embedded controller.
 
 ## Not done yet

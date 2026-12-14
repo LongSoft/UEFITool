@@ -28,10 +28,12 @@
 // Only the copyright tells whose firmware it is
 #define INSYDE_COPYRIGHT_TEXT "Insyde Software Corp."
 
-static void describeVendor(const UByteArray & firmware, ItemInfo & info)
+static void describeVendor(const UByteArray & firmware, ControllerFirmwareInfo & item)
 {
-    if (findText(firmware, INSYDE_COPYRIGHT_TEXT) >= 0)
-        info.text("Vendor", "Insyde");
+    if (findText(firmware, INSYDE_COPYRIGHT_TEXT) < 0)
+        return;
+    item.subtype = Subtypes::InsydeControllerFirmware;
+    item.info.text("Vendor", "Insyde");
 }
 
 UINT32 keyboardFirmwareSize(RawAreaSearch & search, const UINT32 offset)
@@ -68,9 +70,10 @@ USTATUS parseKeyboardFirmware(ParserContext & context, const UByteArray & data, 
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
     const UByteArray code = data.mid(sizeof(header));
-    ControllerFirmwareInfo item("Keyboard controller firmware", Subtypes::KeyboardControllerFirmware);
+    ControllerFirmwareInfo item("Keyboard controller firmware", Types::KeyboardControllerFirmware,
+                                Subtypes::UnknownControllerFirmware);
     item.headerSize = sizeof(header);
-    describeVendor(data, item.info);
+    describeVendor(data, item);
     describeProject(header, data, item);
     const UINT32 computed = sumOfBytes(code);
     item.info.hex("Header ID", header.Signature);
@@ -124,8 +127,9 @@ USTATUS parseInsydeKeyboardBlock(ParserContext & context, const UByteArray & dat
         return U_INVALID_PARAMETER;
     const UINT32 start = offsetof(INSYDE_KEYBOARD_HEADER, Zero);
     const bool valid = (UINT8)sumOfBytes(data.mid(start, header.Size - start)) == 0;
-    ControllerFirmwareInfo item("Keyboard controller firmware", Subtypes::KeyboardControllerFirmware);
-    describeVendor(data, item.info);
+    ControllerFirmwareInfo item("Keyboard controller firmware", Types::KeyboardControllerFirmware,
+                                Subtypes::UnknownControllerFirmware);
+    describeVendor(data, item);
     item.info.size("Checked size", header.Size);
     item.info.result("Checksum", valid);
     if (!valid)

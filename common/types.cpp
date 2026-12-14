@@ -118,6 +118,12 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ControllerBiosVersion:     return UString("Controller BIOS version");
         case Types::BiosInfoTable:             return UString("BIOS info table");
         case Types::BiosInfoEntry:             return UString("BIOS info entry");
+        case Types::EmbeddedControllerFirmware: return UString("Embedded controller firmware");
+        case Types::SuperIoFirmware:            return UString("Super I/O firmware");
+        case Types::KeyboardControllerFirmware: return UString("Keyboard controller firmware");
+        case Types::UsbControllerFirmware:      return UString("USB controller firmware");
+        case Types::UsbcControllerFirmware:     return UString("USB-C controller firmware");
+        case Types::ChipsetFirmware:            return UString("Chipset firmware");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -332,26 +338,32 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             // clang-format on
             break;
         case Types::ControllerFirmware:
-            if (subtype == Subtypes::UnknownControllerFirmware)
-                return UString("Unknown");
-            else if (subtype == Subtypes::EmbeddedControllerFirmware)
-                return UString("Embedded controller");
-            else if (subtype == Subtypes::SuperIoControllerFirmware)
-                return UString("Super I/O");
-            else if (subtype == Subtypes::KeyboardControllerFirmware)
-                return UString("Keyboard controller");
-            else if (subtype == Subtypes::UsbControllerFirmware)
-                return UString("USB controller");
-            else if (subtype == Subtypes::UsbcControllerFirmware)
-                return UString("USB-C controller");
-            else if (subtype == Subtypes::ChipsetControllerFirmware)
-                return UString("Chipset");
-            else if (subtype == Subtypes::ControllerFirmwareLoader)
-                return UString("Loader");
-            else if (subtype == Subtypes::ControllerFirmwareParts)
-                return UString("Parts");
-            else if (subtype == Subtypes::ControllerFirmwarePart)
-                return UString("Part");
+        case Types::EmbeddedControllerFirmware:
+        case Types::SuperIoFirmware:
+        case Types::KeyboardControllerFirmware:
+        case Types::UsbControllerFirmware:
+        case Types::UsbcControllerFirmware:
+        case Types::ChipsetFirmware:
+            switch (subtype) {
+                case Subtypes::SmscControllerFirmware:      return UString("SMSC");
+                case Subtypes::MicrochipControllerFirmware: return UString("Microchip");
+                case Subtypes::IteControllerFirmware:       return UString("ITE");
+                case Subtypes::EneControllerFirmware:       return UString("ENE");
+                case Subtypes::NuvotonControllerFirmware:   return UString("Nuvoton");
+                case Subtypes::AmdControllerFirmware:       return UString("AMD");
+                case Subtypes::HuaweiControllerFirmware:    return UString("Huawei");
+                case Subtypes::HpControllerFirmware:        return UString("HP");
+                case Subtypes::InsydeControllerFirmware:    return UString("Insyde");
+                case Subtypes::AsusControllerFirmware:      return UString("ASUS");
+                case Subtypes::CypressControllerFirmware:   return UString("Cypress");
+                case Subtypes::InfineonControllerFirmware:  return UString("Infineon");
+                case Subtypes::TiControllerFirmware:        return UString("TI");
+                case Subtypes::ParadeControllerFirmware:    return UString("Parade");
+                case Subtypes::UnknownControllerFirmware:   return UString("Unknown");
+                case Subtypes::ControllerFirmwareLoader:    return UString("Loader");
+                case Subtypes::ControllerFirmwareParts:     return UString("Parts");
+                case Subtypes::ControllerFirmwarePart:      return UString("Part");
+            }
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

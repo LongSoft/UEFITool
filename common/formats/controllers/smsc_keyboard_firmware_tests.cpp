@@ -55,9 +55,9 @@ TEST_CASE("The two blocks of SMSC keyboard controller firmware in HP laptops are
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
-    const UModelIndex first = firstItem(model, Types::ControllerFirmware);
-    CHECK(model.subtype(first) == Subtypes::KeyboardControllerFirmware);
+    REQUIRE(countItems(model, Types::KeyboardControllerFirmware) == 2);
+    const UModelIndex first = firstItem(model, Types::KeyboardControllerFirmware);
+    CHECK(model.subtype(first) == Subtypes::SmscControllerFirmware);
     CHECK(model.name(first) == UString("SMSC keyboard controller firmware"));
     CHECK(model.text(first).isEmpty());
     CHECK(model.base(first) == 0x100);
@@ -83,9 +83,9 @@ TEST_CASE("SMSC keyboard controller firmware in Samsung laptops takes 64 KB")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
-    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-    CHECK(model.subtype(item) == Subtypes::KeyboardControllerFirmware);
+    REQUIRE(countItems(model, Types::KeyboardControllerFirmware) == 1);
+    const UModelIndex item = firstItem(model, Types::KeyboardControllerFirmware);
+    CHECK(model.subtype(item) == Subtypes::SmscControllerFirmware);
     CHECK(model.name(item) == UString("SMSC keyboard controller firmware"));
     CHECK(model.text(item) == UString("MEC5004"));
     CHECK(model.headerSize(item) == 4);
@@ -112,7 +112,7 @@ TEST_CASE("SMSC keyboard controller firmware stays padding when its sum or the r
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(countItems(model, Types::KeyboardControllerFirmware) == 0);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

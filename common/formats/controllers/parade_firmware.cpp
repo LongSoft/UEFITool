@@ -43,7 +43,8 @@ USTATUS parseParadeFirmware(ParserContext & context, const UByteArray & data, co
     if (!ByteReader(data).read(PARADE_TEXT_OFFSET, texts))
         return U_INVALID_PARAMETER;
     const std::string project(texts.Project, sizeof(texts.Project));
-    ControllerFirmwareInfo item("Parade USB4 retimer firmware", Subtypes::UsbcControllerFirmware);
+    ControllerFirmwareInfo item("Parade USB4 retimer firmware", Types::UsbcControllerFirmware,
+                                Subtypes::ParadeControllerFirmware);
     item.text = fieldText(project.data(), std::min(project.find(' '), project.size()));
     item.info.text("Chip", item.text);
     item.info.text("Customer", fieldText(texts.Customer, sizeof(texts.Customer)));

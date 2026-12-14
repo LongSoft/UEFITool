@@ -182,7 +182,7 @@ static void parsePart(ParserContext & context, const UByteArray & data, const UM
     RawAreaItem item;
     const UINT32 headerSize = sizeof(HP_CONTROLLER_PART_HEADER);
     UINT32 offset = 0;
-    while (rawAreaFormats.startAt(search, offset, item) && item.type == Types::ControllerFirmware) {
+    while (rawAreaFormats.startAt(search, offset, item) && isControllerFirmware(item.type)) {
         if (item.format->parse(context, data.mid(offset, item.size), headerSize + offset, part) != U_SUCCESS)
             break;
         offset += item.size;
@@ -262,11 +262,9 @@ static void describeBlock(const HpControllerBlock & block, const UByteArray & co
     const bool isPartsOnly = !isController && kind.chip.isEmpty() && hasParts;
     item.info.hex("Type", block.type, 8);
     item.info.add(controllerKindInfo(kind));
-    item.subtype = controllerKindSubtype(kind, item.subtype);
-    if (isPartsOnly) {
-        item.subtype = Subtypes::ControllerFirmwareParts;
+    item.type = controllerKindType(kind, item.type);
+    if (isPartsOnly)
         item.info.text("Kind", "Parts only");
-    }
     describeVersion(block.table.Version, kind, item);
     if (!kind.chip.isEmpty()) {
         if (!item.text.isEmpty())
@@ -305,7 +303,8 @@ USTATUS parseHpControllerFirmware(ParserContext & context, const UByteArray & da
         return U_INVALID_PARAMETER;
     const HpControllerLayout & layout = *block.layout;
     const HpInnerParts parts = findInnerParts(reader, layout.codeOffset);
-    ControllerFirmwareInfo item("HP controller firmware", Subtypes::UnknownControllerFirmware);
+    ControllerFirmwareInfo item("HP controller firmware", Types::ControllerFirmware,
+                                Subtypes::HpControllerFirmware);
     item.headerSize = layout.codeOffset;
     describeBlock(block, data.mid(layout.codeOffset), parts.size != 0, item);
 

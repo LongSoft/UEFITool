@@ -45,11 +45,10 @@ UModelIndex addControllerFirmware(ParserContext & context, const UByteArray & fi
 {
     TreeModel* model = context.model;
     const UINT32 bodySize = (UINT32)firmware.size() - item.headerSize - item.tailSize;
-    const UModelIndex index =
-        model->addItem(localOffset, Types::ControllerFirmware, item.subtype, item.name, item.text,
-                       item.info.toString() + item.results.toString(), firmware.left(item.headerSize),
-                       firmware.mid(item.headerSize, bodySize), firmware.mid(item.headerSize + bodySize),
-                       fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index = model->addItem(
+        localOffset, item.type, item.subtype, item.name, item.text, item.info.toString() + item.results.toString(),
+        firmware.left(item.headerSize), firmware.mid(item.headerSize, bodySize),
+        firmware.mid(item.headerSize + bodySize), fixedStateInRawArea(model, parent), parent);
     if (!item.publicKey.empty())
         context.addControllerKey(item.publicKey, index);
     if (model->inImage(index))
@@ -62,6 +61,20 @@ UModelIndex addControllerFirmware(ParserContext & context, const UByteArray & fi
     for (size_t i = 0; i < item.errors.size(); i++)
         context.msgError(item.errors[i].number, item.name + UString(" ") + item.errors[i].text, index);
     return index;
+}
+
+bool isControllerFirmware(const UINT8 type)
+{
+    switch (type) {
+        case Types::ControllerFirmware:
+        case Types::EmbeddedControllerFirmware:
+        case Types::SuperIoFirmware:
+        case Types::KeyboardControllerFirmware:
+        case Types::UsbControllerFirmware:
+        case Types::UsbcControllerFirmware:
+        case Types::ChipsetFirmware:            return true;
+        default:                                return false;
+    }
 }
 
 int findText(const UByteArray & data, const char* text, const int from)
@@ -109,12 +122,12 @@ ControllerKind controllerKind(const UByteArray & code)
     return kind;
 }
 
-UINT8 controllerKindSubtype(const ControllerKind & kind, const UINT8 otherwise)
+UINT8 controllerKindType(const ControllerKind & kind, const UINT8 otherwise)
 {
     if (kind.superIo)
-        return Subtypes::SuperIoControllerFirmware;
+        return Types::SuperIoFirmware;
     if (kind.embeddedController)
-        return Subtypes::EmbeddedControllerFirmware;
+        return Types::EmbeddedControllerFirmware;
     return otherwise;
 }
 
@@ -168,7 +181,7 @@ UString controllerCompileDate(const UByteArray & code)
 void describeControllerCode(const UByteArray & code, ControllerFirmwareInfo & item)
 {
     const ControllerKind kind = controllerKind(code);
-    item.subtype = controllerKindSubtype(kind, item.subtype);
+    item.type = controllerKindType(kind, item.type);
     item.text = kind.chip;
     item.info.add(controllerKindInfo(kind));
     const UString compileDate = controllerCompileDate(code);

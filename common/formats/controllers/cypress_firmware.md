@@ -9,7 +9,7 @@ another. Infineon bought Cypress, and newer controllers have firmware in [Infine
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `UsbcControllerFirmware` | Controller firmware, USB-C controller |
+| `UsbcControllerFirmware` | `CypressControllerFirmware` | USB-C controller firmware, Cypress |
 
 ## Where it is
 
@@ -18,8 +18,8 @@ In AMD images, at page boundaries between blank areas, often several times.
 ## Example
 
 ```
-Name                                Type                  Subtype
-Cypress USB-C controller firmware   Controller firmware   USB-C controller
+Name                                Type                        Subtype
+Cypress USB-C controller firmware   USB-C controller firmware   Cypress
 ```
 
 Its info:

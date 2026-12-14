@@ -113,7 +113,8 @@ USTATUS parseNuvotonFirmware(ParserContext & context, const UByteArray & data, c
     NUVOTON_NEW_HEADER newHeader;
     if (!reader.read(0, header) || !reader.read(0, newHeader))
         return U_INVALID_PARAMETER;
-    ControllerFirmwareInfo item("Nuvoton controller firmware", Subtypes::EmbeddedControllerFirmware);
+    ControllerFirmwareInfo item("Nuvoton controller firmware", Types::EmbeddedControllerFirmware,
+                                Subtypes::NuvotonControllerFirmware);
     if (!isFirstHeader(header)) {
         item.headerSize = newHeaderSize(newHeader);
         describeHeader(newHeader.LoadAddress, newHeader.EntryPoint, newHeader.CodeSize, item.info);

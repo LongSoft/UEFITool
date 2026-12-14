@@ -629,13 +629,14 @@ std::string tiBlockHeader(const UINT16 number, const UINT16 size)
     return header;
 }
 
-UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std::string & firmware)
+UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std::string & firmware,
+                               const UINT8 type)
 {
     const UByteArray image =
         imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(ParserInvariants(&model).verify(image).empty());
-    return firstItem(model, Types::ControllerFirmware);
+    return firstItem(model, type);
 }
 
 std::string sha2(const std::string & data, const bool large)

@@ -38,9 +38,9 @@ TEST_CASE("SMSC controller firmware is an item, and the signature of its payload
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
-        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::SmscControllerFirmware);
         CHECK(model.name(item) == UString("SMSC controller firmware"));
         CHECK(model.base(item) == 0x100);
         CHECK(model.headerSize(item) == 0x240);
@@ -78,7 +78,7 @@ TEST_CASE("The start of SMSC controller firmware stays padding when the rest doe
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(countItems(model, Types::EmbeddedControllerFirmware) == 0);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

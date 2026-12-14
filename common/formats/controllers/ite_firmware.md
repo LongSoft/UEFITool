@@ -8,9 +8,9 @@ The firmware of ITE's embedded controllers and Super I/O chips, the most common 
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `ControllerFirmware` | `EmbeddedControllerFirmware` | Controller firmware, Embedded controller |
-| `ControllerFirmware` | `SuperIoControllerFirmware` | Controller firmware, Super I/O |
-| `ControllerFirmware` | `ControllerFirmwareLoader` | Controller firmware, Loader |
+| `EmbeddedControllerFirmware` | `IteControllerFirmware` | Embedded controller firmware, ITE |
+| `SuperIoFirmware` | `IteControllerFirmware` | Super I/O firmware, ITE |
+| `EmbeddedControllerFirmware` | `ControllerFirmwareLoader` | Embedded controller firmware, Loader |
 
 ## Where it is
 
@@ -19,8 +19,8 @@ In the BIOS region or the EC region, in AMD images and in raw sections, mostly a
 ## Example
 
 ```
-Name                      Type                  Subtype               Text
-ITE controller firmware   Controller firmware   Embedded controller   ITE8380-EC-V1.43
+Name                      Type                           Subtype   Text
+ITE controller firmware   Embedded controller firmware   ITE       ITE8380-EC-V1.43
 ```
 
 Its info:

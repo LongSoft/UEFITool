@@ -7310,7 +7310,7 @@ TEST_CASE("The items in an AMI ROM hole file are shown")
     const UModelIndex volume = model.index(0, 0, file);
     CHECK(model.type(volume) == Types::Volume);
     CHECK(model.type(model.index(1, 0, file)) == Types::Padding);
-    CHECK(model.subtype(model.index(2, 0, file)) == Subtypes::EmbeddedControllerFirmware);
+    CHECK(model.type(model.index(2, 0, file)) == Types::EmbeddedControllerFirmware);
     const std::vector<PIN_RECORD> pins = pinsOf(model, file);
     REQUIRE(pins.size() == 1);
     CHECK(pins[0].reason == PinReasons::RomHole);
