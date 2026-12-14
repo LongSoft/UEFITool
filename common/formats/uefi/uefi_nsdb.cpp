@@ -15,7 +15,6 @@
 #include "uefi_nsdb.h"
 
 #include <algorithm>
-#include <map>
 #include <vector>
 
 #include "../../bytereader.h"
@@ -31,6 +30,58 @@
 // changes, so a small image could take gigabytes of text
 #define NSDB_MAX_NAME_LENGTH 64
 
+UINT32 settingsStoreSize(const ByteReader & reader, const UINT64 offset)
+{
+    VSS2_VARIABLE_STORE_HEADER store;
+    if (!reader.read(offset, store) || store.Size < sizeof(store) || !reader.fits(offset, store.Size))
+        return 0;
+    const UByteArray guid(reinterpret_cast<const char*>(&store.Signature), sizeof(store.Signature));
+    const bool isKnown = guid == NVRAM_FDC_STORE_GUID || guid == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID;
+    return isKnown ? store.Size : 0;
+}
+
+// The NVRAM parser takes its stores for ones at a fixed place, but default settings are only a copy to start from,
+// so the items above them can still move
+UModelIndex parseSettingsStore(ParserContext & context, const UModelIndex & settings)
+{
+    const std::vector<ParserContext::AncestorState> states = context.saveAncestorStates(settings);
+    context.parseNvramStores(settings);
+    context.restoreAncestorStates(states);
+    return context.model->index(0, 0, settings);
+}
+
+// The last item of the store that starts at the offset or before it. The items are in the order of their offsets
+static UModelIndex storeItemAt(const TreeModel* model, const UModelIndex & store, const UINT32 offset)
+{
+    int first = 0;
+    int last = store.isValid() ? model->rowCount(store) : 0;
+    while (first < last) {
+        const int middle = first + (last - first) / 2;
+        if (model->offset(model->index(middle, 0, store)) <= offset)
+            first = middle + 1;
+        else
+            last = middle;
+    }
+    return first > 0 ? model->index(first - 1, 0, store) : UModelIndex();
+}
+
+UString settingsChangeText(const TreeModel* model, const UModelIndex & store, const UINT32 offset,
+                           const UINT32 value)
+{
+    const UString change = usprintf("%Xh: %02Xh", offset, value);
+    const UModelIndex variable = storeItemAt(model, store, offset);
+    if (!variable.isValid() || model->text(variable).isEmpty())
+        return change;
+    const UINT32 dataStart = model->offset(variable) + model->headerSize(variable);
+    if (offset < dataStart || offset - dataStart >= model->bodySize(variable))
+        return change;
+
+    UString name = model->text(variable);
+    if (name.length() > NSDB_MAX_NAME_LENGTH)
+        name = name.left(NSDB_MAX_NAME_LENGTH) + UString("...");
+    return change + UString(" (") + name + usprintf(", offset %Xh)", offset - dataStart);
+}
+
 // The sizes have to be the same and fit, and the first record has to hold a variable store of its size. The other
 // records are checked when they are parsed
 UINT32 nsdbStoreSize(RawAreaSearch & search, const UINT32 offset)
@@ -42,70 +93,25 @@ UINT32 nsdbStoreSize(RawAreaSearch & search, const UINT32 offset)
 
     const UINT64 recordOffset = (UINT64)offset + sizeof(header);
     NSDB_RECORD_HEADER record;
-    VSS2_VARIABLE_STORE_HEADER settings;
     if (!reader.read(recordOffset, record)
         || record.HeaderSize != NSDB_RECORD_HEADER_SIZE
         || (UINT64)sizeof(header) + record.DataSize > header.Length)
         return 0;
-    if (!reader.read(recordOffset + sizeof(record), settings)
-        || (UINT64)settings.Size + sizeof(record) != record.DataSize)
-        return 0;
-    const UByteArray guid(reinterpret_cast<const char*>(&settings.Signature), sizeof(settings.Signature));
-    const bool isKnown = guid == NVRAM_FDC_STORE_GUID || guid == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID;
-    return isKnown ? header.Length : 0;
+    const UINT64 storeSize = settingsStoreSize(reader, recordOffset + sizeof(record));
+    return storeSize != 0 && storeSize + sizeof(record) == record.DataSize ? header.Length : 0;
 }
 
-// A variable of the first record: the size of its data, and its name for the changes that quote it
-struct NsdbVariable {
-    UINT32 size;
-    UString name;
-};
-
-// The variables by the offset their data starts at in the variable store
-typedef std::map<UINT32, NsdbVariable> NsdbVariables;
-
-// The changes of a record as a line each: the offset in the store, the new byte, and the variable whose data holds
-// the offset
-static UString changesText(const UByteArray & data, const NsdbVariables & variables)
+// The changes of a record as a line each
+static UString changesText(const TreeModel* model, const UModelIndex & store, const UByteArray & data)
 {
     UString text;
     const ByteReader reader(data);
     UINT32 change = 0;
     for (UINT32 i = 0; reader.read(i, change); i += sizeof(change)) {
         const UINT32 offset = change & NSDB_CHANGE_OFFSET_MASK;
-        text += UString("\n") + usprintf("%Xh: %02Xh", offset, change >> NSDB_CHANGE_VALUE_SHIFT);
-        NsdbVariables::const_iterator variable = variables.upper_bound(offset);
-        if (variable == variables.begin())
-            continue;
-        --variable;
-        const UINT32 dataOffset = offset - variable->first;
-        if (dataOffset < variable->second.size)
-            text += UString(" (") + variable->second.name + usprintf(", offset %Xh)", dataOffset);
+        text += UString("\n") + settingsChangeText(model, store, offset, change >> NSDB_CHANGE_VALUE_SHIFT);
     }
     return text;
-}
-
-// Parses the variable store in the first record. The NVRAM parser takes its stores for ones at a fixed place, but
-// this one is only a copy to start from, so the items above it can still move
-static NsdbVariables parseVariables(ParserContext & context, const UModelIndex & recordIndex)
-{
-    const TreeModel* model = context.model;
-    const std::vector<ParserContext::AncestorState> states = context.saveAncestorStates(recordIndex);
-    context.parseNvramStores(recordIndex);
-    context.restoreAncestorStates(states);
-
-    NsdbVariables variables;
-    const UModelIndex store = model->index(0, 0, recordIndex);
-    for (int i = 0; store.isValid() && i < model->rowCount(store); i++) {
-        const UModelIndex index = model->index(i, 0, store);
-        if (model->type(index) != Types::VssEntry || model->text(index).isEmpty())
-            continue;
-        NsdbVariable variable = { model->bodySize(index), model->text(index) };
-        if (variable.name.length() > NSDB_MAX_NAME_LENGTH)
-            variable.name = variable.name.left(NSDB_MAX_NAME_LENGTH) + UString("...");
-        variables[model->offset(index) + model->headerSize(index)] = variable;
-    }
-    return variables;
 }
 
 // The size of the record at the offset, or 0 if there is none. All but the first one hold changes
@@ -151,7 +157,7 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
                        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), fixed, parent);
     offsets.push_back(end);
 
-    NsdbVariables variables;
+    UModelIndex store;
     for (size_t i = 0; i + 1 < offsets.size(); i++) {
         const UINT32 offset = offsets[i];
         NSDB_RECORD_HEADER record;
@@ -165,7 +171,7 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
         UString changes;
         if (i > 0) {
             recordInfo.number("Changes", body.size() / sizeof(UINT32));
-            changes = changesText(body, variables);
+            changes = changesText(model, store, body);
         }
         const UModelIndex recordIndex =
             model->addItem(offset, Types::NsdbEntry, 0, name, UString(), recordInfo.lines() + changes,
@@ -174,7 +180,7 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
         if (offsets[i + 1] > recordEnd)
             model->setAlignmentBytes(recordIndex, data.mid(recordEnd, offsets[i + 1] - recordEnd));
         if (i == 0)
-            variables = parseVariables(context, recordIndex);
+            store = parseSettingsStore(context, recordIndex);
     }
 
     if (end < (UINT32)data.size()) {

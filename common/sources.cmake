@@ -105,6 +105,7 @@ SET(COMMON_SOURCES
  formats/uefi/uefi_fmp_capsule.cpp
  formats/uefi/uefi_ftw.cpp
  formats/uefi/uefi_image_descriptor.cpp
+ formats/uefi/uefi_default_settings.cpp
  formats/uefi/uefi_nsdb.cpp
  formats/uefi/uefi_option_rom.cpp
  formats/uefi/uefi_pcd_database.cpp

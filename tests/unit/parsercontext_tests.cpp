@@ -19,6 +19,7 @@ struct TestContext : public ParserContext {
     explicit TestContext(TreeModel* treeModel) : ParserContext(treeModel) { }
     USTATUS parseRawArea(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
     USTATUS findNextRawAreaItem(RawAreaSearch &, const UINT32, RawAreaItem &) { return U_ITEM_NOT_FOUND; }
+    USTATUS parseSections(const UByteArray &, const UModelIndex &, const bool, const UINT32) { return U_SUCCESS; }
     USTATUS parseFile(const UByteArray &, const UINT32, const UModelIndex &) { return U_SUCCESS; }
     void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
     void parseNvramStores(const UModelIndex &) { }

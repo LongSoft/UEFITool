@@ -94,6 +94,16 @@ TEST_CASE("An NSDB store outside of files is fixed at its place in the image")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("An NSDB store whose first record has no variables is none")
+{
+    const UByteArray image =
+        nsdbImage(nsdbStore(nsdbRecord(0, 0, std::string()) + nsdbRecord(1, 0, std::string())));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::NsdbStore) == 0);
+}
+
 TEST_CASE("The changes of an NSDB record repeat only the start of a long variable name")
 {
     const std::string name(100, 'A');

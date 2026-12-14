@@ -470,12 +470,16 @@ static bool cutsRawArea(const UINT8 type)
         case Types::FspInfoHeader:
         case Types::ImageDescriptor:
         case Types::AmiFirmwareId:
-        case Types::BiosId:             return true;
+        case Types::BiosId:
+        case Types::VssStore:
+        case Types::Vss2Store:
+        case Types::FdcStore:
+        case Types::DellDvarStore:      return true;
         default:                        return false;
     }
 }
 
-// The normal parse takes pictures, option ROMs, video BIOS tables and vendor data wherever they are in a raw area,
+// The normal parse takes pictures, option ROMs, variable stores and vendor data wherever they are in a raw area,
 // with padding around them. That cuts a file or an NVAR store which only the search finds, so where there is one,
 // the normal items stay, marked for removal, and one padding with all their data follows them for the search
 void FfsParser::bruteForceJoinCutAreas(const UModelIndex & index)

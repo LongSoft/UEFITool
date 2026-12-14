@@ -130,6 +130,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::AmiMicrocodeTable:          return UString("Microcode patch description table");
         case Types::AmiFirmwareId:              return UString("AMI firmware ID");
         case Types::BiosId:                     return UString("BIOS ID");
+        case Types::DefaultSettings:            return UString("Default settings");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
         case Types::InsydeBlock:                return UString("Insyde block");

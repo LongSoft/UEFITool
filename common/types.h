@@ -210,6 +210,9 @@ enum ItemTypes {
 
     // The text by which Intel's platform code names a BIOS: its board, version and build time
     BiosId,
+
+    // Default settings for one or more boards, in the form with a section for each
+    DefaultSettings,
 };
 }
 

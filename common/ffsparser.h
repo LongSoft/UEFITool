@@ -254,7 +254,7 @@ private:
     USTATUS parseVolumeNonUefiData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & index);
 
     USTATUS parseSections(const UByteArray & sections, const UModelIndex & index, const bool probe = false,
-                          const UINT32 areaOffset = 0);
+                          const UINT32 areaOffset = 0) override;
     USTATUS parseCommonSectionHeader(const UByteArray & section, const UINT32 localOffset,
                                      const UModelIndex & parent, UModelIndex & index, const bool probe = false);
     USTATUS parseCompressedSectionHeader(const UByteArray & section, const UINT32 localOffset,

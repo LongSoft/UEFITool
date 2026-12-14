@@ -20,6 +20,7 @@
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
+class ByteReader;
 struct ParserContext;
 struct RawAreaSearch;
 
@@ -65,5 +66,13 @@ typedef struct NSDB_RECORD_HEADER_ {
 UINT32 nsdbStoreSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                        const UModelIndex & parent);
+
+// For both forms of default settings: the size of the variable store at the offset, or 0 if there is none
+UINT32 settingsStoreSize(const ByteReader & reader, const UINT64 offset);
+// Parses the variable store at the start of an item's body and returns its item
+UModelIndex parseSettingsStore(ParserContext & context, const UModelIndex & settings);
+// A change to the byte at an offset of the store, with the variable it belongs to
+UString settingsChangeText(const TreeModel* model, const UModelIndex & store, const UINT32 offset,
+                           const UINT32 value);
 
 #endif // UEFI_NSDB_H
