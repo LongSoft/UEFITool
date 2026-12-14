@@ -11,9 +11,11 @@ flash images behind controller firmware) and bu2/ (BIOSUtilities over what x/ ho
   unpack ROOT...                       unpack every sample directory that has dl/ and no x/ yet
   collect ROOT... --out LIST [--exclude LIST...]   images not yet in the corpus, one path per line
   check LIST                           parse each with the plain, sanitizer and Qt builds of the harness;
-                                       marks files the parser finds no firmware in, lists leaked-key messages
+                                       marks files the parser finds no firmware in and text files, which
+                                       curate leaves out, lists leaked-key messages
                                        and the formats whose support waits for a real image (WANTED)
-  pick LIST                            copy into the corpus downloads as <source>-<number>-<label>-<file>
+  pick LIST [--again]                  copy into the corpus downloads as <source>-<number>-<label>-<file>; a file
+                                       that was excluded is named with the reason, and --again brings it back
   tag TAG DESCRIPTION                  add a source tag to the corpus's meta/projects.json
   curate                               rebuild the corpus images, keep every old name, record new baselines
   rehint                               recompute the hints in every manifest after a change of unpack.py's
@@ -36,6 +38,7 @@ sys.path.insert(0, os.path.dirname(HARNESS))
 import snapread  # noqa: E402  (the harness skill's snapshot reader)
 sys.path.insert(0, SCRIPTS)
 import surface_capsule  # noqa: E402
+import unpack  # noqa: E402
 ARCHIVES = ('.zip', '.rar', '.7z', '.gz', '.tgz', '.tar', '.cab', '.bz2', '.xz')
 # Formats whose support waits for a first real image (AGENTS.md, real samples first), found by what the
 # parser writes about them today; check names each one an image holds, so the find reaches the user
@@ -487,6 +490,7 @@ def check_one(path):
     res['root'] = m.group(1).strip() if m else '-'
     res['nofw'], res['messages'], res['leaked'] = snapshot_facts(r.stdout if r else '')
     res['wanted'] = wanted_formats(r.stdout if r else '')
+    res['text'] = unpack.is_text(path)
     return path, res
 
 
@@ -510,14 +514,16 @@ def cmd_check(a):
     bad = 0
     env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')
     os.environ.update(env)
-    nofw = wanted = 0
+    nofw = wanted = texts = 0
     with ThreadPoolExecutor(a.jobs) as pool:
         for path, r in pool.map(check_one, paths):
             failed = r['viol'] != 0 or r['asan'] != 'ok' or r['qt'] != 0 or r['time'] > 30
             bad += failed
             nofw += r['nofw'] and not failed
+            texts += r['text']
+            state = 'BAD ' if failed else 'NOFW' if r['nofw'] else 'TEXT' if r['text'] else 'ok  '
             print('%s parse=%s viol=%d asan=%s qt=%d time=%.1f msgs=%d root=%-14s %s' % (
-                'BAD ' if failed else 'NOFW' if r['nofw'] else 'ok  ', r['parse'], r['viol'], r['asan'][:60],
+                state, r['parse'], r['viol'], r['asan'][:60],
                 r['qt'], r['time'], r['messages'], r['root'][:14], path), flush=True)
             for message in r['leaked']:
                 print('     ' + message[:200])
@@ -525,6 +531,8 @@ def cmd_check(a):
                 print('     wanted: ' + name)
             wanted += bool(r['wanted'])
     print('%d checked, %d bad, %d with no firmware found (not to be picked)' % (len(paths), bad, nofw))
+    if texts:
+        print('text files, such as hex records, which curate leaves out: %d' % texts)
     if wanted:
         print('%d with a format whose support waits for a real image: tell the user' % wanted)
 
@@ -538,13 +546,25 @@ def short_name(name, limit=110):
 
 
 def cmd_pick(a):
-    """The sample directory name gives the source tag and the number, ROOT/<source>-<number>-<label>/..."""
+    """The sample directory name gives the source tag and the number, ROOT/<source>-<number>-<label>/... A file
+    that exclude.json names is left out with its reason, or comes back with --again"""
+    excluded_path = os.path.join(CORPUS, 'exclude.json')
+    excluded = read_json(excluded_path) if os.path.exists(excluded_path) else {}
+    paths = []
+    for path in read_list(a.list):
+        digest = sha256(path)
+        if digest in excluded and not a.again:
+            print('left out, %s: %s' % (excluded[digest], path))
+            continue
+        if excluded.pop(digest, None):
+            write_json(excluded_path, excluded)
+        paths.append(path)
     dest = os.path.join(CORPUS, 'downloads', 'projects-picked')
     os.makedirs(dest, exist_ok=True)
     sources_path = os.path.join(CORPUS, 'meta', 'projects-picked-sources.json')
     sources = read_json(sources_path) if os.path.exists(sources_path) else []
     names = {n for n, _ in sources}
-    for path in read_list(a.list):
+    for path in paths:
         sample = next(part for part in path.split(os.sep) if re.match(r'^[a-z]+-\d+-', part))
         tag, issue = re.match(r'^([a-z]+)-(\d+)-', sample).groups()
         # The sample folder's label goes into the name: unpackers name every output of a package alike
@@ -595,8 +615,6 @@ def cmd_curate(a):
 
 
 def cmd_rehint(a):
-    sys.path.insert(0, SCRIPTS)
-    import unpack
     meta = os.path.join(CORPUS, 'meta')
     for name in sorted(f for f in os.listdir(meta) if f.startswith('manifest_') and f.endswith('.json')):
         manifest = read_json(os.path.join(meta, name))
@@ -621,7 +639,7 @@ def main():
     s = sub.add_parser('collect'); s.add_argument('roots', nargs='+'); s.add_argument('--out', required=True)
     s.add_argument('--exclude', nargs='*', default=[])
     s = sub.add_parser('check'); s.add_argument('list'); s.add_argument('--jobs', type=int, default=4)
-    s = sub.add_parser('pick'); s.add_argument('list')
+    s = sub.add_parser('pick'); s.add_argument('list'); s.add_argument('--again', action='store_true')
     sub.add_parser('curate')
     sub.add_parser('rehint')
     a = p.parse_args()

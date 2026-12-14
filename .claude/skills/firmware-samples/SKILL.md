@@ -70,11 +70,18 @@ path per line. The corpus layout is in `references/corpus.md`.
    partition: all are firmware to pick. Each line counts the image's messages, and the leaked-key messages
    follow it.
    A `wanted:` line names a format whose support waits for a real image: pick the image, and tell the user.
+   A `TEXT` line is a text file, such as hex records with a capsule header, which curate leaves out.
+
+   Read the messages of the good ones as well: an error on an undamaged vendor image, or an offset that can't be,
+   is more often a mistake of the parser than of the image.
 5. **Pick:** `samples.py pick ROOT/candidates.txt`. It copies the files to
    `~/UEFITool-corpus/downloads/projects-picked/` as `<source>-<number>-<label>-<file>`, after its sample
    folder, and records where each came from in `meta/projects-picked-sources.json`.
    - Pick only the images: `collect` keeps ELF files (Qualcomm XBL images are ELF), so a Linux package's
      tools show up as candidates. Write the paths to keep into a list of their own.
+   - A file on the corpus's exclusion list is left out, with the reason. Read it again when the parser has learned
+     something since: a container that was replaced by the image in it is a sample of the container today. `pick
+     --again` brings such a file back.
    - A new source tag needs an entry in the corpus's `meta/projects.json`: `samples.py tag TAG DESCRIPTION`.
 6. **Curate:** `samples.py curate`. It rebuilds the manifest and `images/`, then checks every old name still
    holds the same file; otherwise it restores `images/` and stops. Then it records baselines for the new

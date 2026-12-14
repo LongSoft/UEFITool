@@ -371,12 +371,42 @@ class Files(unittest.TestCase):
         listing = os.path.join(self.dir, 'list.txt')
         samples.write_list(listing, [source])
         with contextlib.redirect_stdout(io.StringIO()):
-            samples.cmd_pick(argparse.Namespace(list=listing))
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
         corpus = os.environ['UEFITOOL_CORPUS']
         picked = os.path.join(corpus, 'downloads', 'projects-picked', 'source-12-board-odd_name_1_.bin')
         self.assertTrue(os.path.exists(picked))
         recorded = samples.read_json(os.path.join(corpus, 'meta', 'projects-picked-sources.json'))
         self.assertEqual(recorded, [['source-12-board-odd_name_1_.bin', source]])
+
+    def test_pick_leaves_out_an_excluded_file_and_says_why(self):
+        # Curating leaves such a file out without a word, so the image was missing with no reason in sight
+        paths = [os.path.join(self.dir, 'source-14-board', 'x', name) for name in ('tool.bin', 'image.bin')]
+        for path in paths:
+            write(path, path.encode())
+        corpus = os.environ['UEFITOOL_CORPUS']
+        excluded = os.path.join(corpus, 'exclude.json')
+        samples.write_json(excluded, {samples.sha256(paths[0]): 'a flashing tool'})
+        sources = os.path.join(corpus, 'meta', 'projects-picked-sources.json')
+        self.addCleanup(os.remove, excluded)
+        self.addCleanup(os.remove, sources)
+        listing = os.path.join(self.dir, 'list.txt')
+        samples.write_list(listing, paths)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+        self.assertIn('left out, a flashing tool: ' + paths[0], out.getvalue())
+        self.assertEqual([n for n, _ in samples.read_json(sources)], ['source-14-board-image.bin'])
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_pick(argparse.Namespace(list=listing, again=True))
+        self.assertEqual(samples.read_json(excluded), {})
+        self.assertIn('source-14-board-tool.bin', [n for n, _ in samples.read_json(sources)])
+
+    def test_text_is_no_image(self):
+        for data, expected in ((b'Intel HEX records\r\n' * 9, True), (b'', False), (b'\xFF' * 99, False),
+                               (b'text ' * 18 + b'\0' * 10, False)):
+            path = os.path.join(self.dir, 'file')
+            write(path, data)
+            self.assertEqual(samples.unpack.is_text(path), expected, data[:9])
 
     def test_pick_keeps_the_extension_of_a_long_name(self):
         # A name cut at its end lost ".cab", and the cabinet then went in as an image
@@ -385,7 +415,7 @@ class Files(unittest.TestCase):
         listing = os.path.join(self.dir, 'list.txt')
         samples.write_list(listing, [source])
         with contextlib.redirect_stdout(io.StringIO()):
-            samples.cmd_pick(argparse.Namespace(list=listing))
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
         corpus = os.environ['UEFITOOL_CORPUS']
         sources = os.path.join(corpus, 'meta', 'projects-picked-sources.json')
         self.addCleanup(os.remove, sources)  # the corpus folder is shared with the other pick test

@@ -9,6 +9,9 @@ strong signature, and their records name the source and the number.
 """
 import json, os, re, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from unpack import is_text  # noqa: E402
+
 root = sys.argv[1]
 issues = {i['number']: i for i in json.load(open(os.path.join(root, 'meta', 'issues_all.json')))}
 # The sources images were picked from; meta/projects/<tag>.json can hold the titles of a source's numbers
@@ -37,9 +40,7 @@ def is_excluded(path, sha):
         head = f.read(1 << 20)
     if head[:4] in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xca\xfe\xba\xbe') or head[:8] == b'BOMStore':
         return True
-    if head and sum(1 for b in head if b in b'\t\r\n' or 32 <= b < 127) / len(head) > 0.95:
-        return True  # text over the first 1 MB (0xFF-filled flash must not count as text)
-    return False
+    return is_text(path)
 
 # Fuzzer crash reproducers (Binarly PR #463, #477 PoC) are malformed on purpose: crash regressions, not real images
 CRASH_ISSUES = {463, 477}

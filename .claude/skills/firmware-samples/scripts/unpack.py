@@ -129,6 +129,12 @@ START_HINTS = {
     b'\x62\x70\xe0\x3b\x51\x1d\xd2\x45\x83\x2b\xf0\x93\x25\x7e\xd4\x61': 'toshiba_capsule',
 }
 
+def is_text(path):
+    """Whether the first 1 MB is text. Blank flash isn't: its FFh bytes don't count as text"""
+    with open(path, 'rb') as f:
+        head = f.read(1 << 20)
+    return bool(head) and sum(1 for b in head if b in b'\t\r\n' or 32 <= b < 127) / len(head) > 0.95
+
 def hints(path):
     found = set()
     with open(path, 'rb') as f:
