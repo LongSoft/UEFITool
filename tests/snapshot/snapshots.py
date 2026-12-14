@@ -21,6 +21,9 @@ def parse_args():
     p.add_argument('--modeltest-work',
                    help='also check the Qt model test of the same parse (the tool\'s --modeltest output) '
                         'against the modeltest-qt baselines, with this scratch directory')
+    p.add_argument('--snapshots',
+                   help='record: take the snapshots that a check left in this directory, and parse only the '
+                        'images it has none of')
     p.add_argument('--class', dest='classes', action='append',
                    help='only this corpus.json class (firmware, unknown, crash-regression); repeatable')
     p.add_argument('--filter', help='only image names matching this regular expression')
@@ -94,6 +97,10 @@ def diff_stats(diff_path):
 def process(a, images_dir, name):
     """One run of the tool on an image, and a result for each of its outputs"""
     outs = [os.path.join(work, 'new', name + '.snap') for _, _, work, _ in a.outputs]
+    kept = os.path.join(a.snapshots, name + '.snap') if a.snapshots and a.command == 'record' else None
+    if kept and len(outs) == 1 and os.path.exists(kept):
+        shutil.copyfile(kept, outs[0])
+        return [compare(a, name, outs[0], a.golden, None, 0)]
     rc, why, dt = run_tool(a, os.path.join(images_dir, name), outs)
     if rc != 0 or not all(os.path.exists(out) for out in outs):
         return [dict(name=name, status='failed', detail=why, seconds=dt) for _ in outs]

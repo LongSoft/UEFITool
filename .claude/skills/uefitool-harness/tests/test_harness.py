@@ -388,6 +388,22 @@ class ModelTestWithSnapshot(unittest.TestCase):
         self.assertEqual((self.status('w'), self.status('m')), (['same'], ['changed']))
         self.assertIn('modeltest-qt check: 1 images', r.stdout)
 
+    def test_record_takes_the_snapshots_of_a_check_and_parses_only_the_other_images(self):
+        with open(os.path.join(self.corpus, 'images', 'y'), 'wb') as f:
+            f.write(b'image')
+        kept = os.path.join(self.root, 'check', 'new')
+        os.makedirs(kept)
+        with open(os.path.join(kept, 'x.snap'), 'w') as f:
+            f.write('# of the check\n')
+        r = harness.run([sys.executable, '-I', harness.SNAPSHOTS_PY, 'record', '--tool', self.tool, '--corpus',
+                         self.corpus, '--work', os.path.join(self.root, 'w'), '--snapshots', kept])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for name, text in (('x', '# of the check\n'), ('y', '# snapshot\n')):
+            with gzip.open(os.path.join(self.corpus, 'snapshots', 'nonqt', name + '.snap.gz'), 'rt') as f:
+                self.assertEqual(f.read(), text)
+        # A second recording from the same check finds its snapshots again
+        self.assertTrue(os.path.exists(os.path.join(kept, 'x.snap')))
+
 
 class BuildProblems(unittest.TestCase):
     def test_each_warning_counts_once_and_errors_stay_apart(self):

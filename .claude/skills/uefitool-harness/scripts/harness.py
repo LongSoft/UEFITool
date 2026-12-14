@@ -1346,13 +1346,15 @@ def cmd_record(a):
     if not names and not a.all:
         sys.exit('no names to record, give names, --from-work or --all')
     # What was reviewed is what the check's own build printed, so that build may record after the sources moved on
-    if not a.from_work or not same_tool(a.from_work, a.backends.split(',')):
+    reviewed = a.from_work and same_tool(a.from_work, a.backends.split(','))
+    if not reviewed:
         require_current(a.backends.split(','), a.as_built)
+    kept = ['--snapshots', os.path.join(a.from_work, 'new')] if reviewed else []
     bad = []
     for backend in a.backends.split(','):
         r = run([sys.executable, '-I', SNAPSHOTS_PY, 'record', '--tool', tool_path(backend), '--corpus', root,
                  '--backend', backend, '--work', os.path.join(a.work, 'record-' + backend), '--jobs', '4',
-                 '--timeout', '600'] + tool_options(backend) + names)
+                 '--timeout', '600'] + kept + tool_options(backend) + names)
         print('%-26s %s' % (backend, ((r.stdout + r.stderr).strip().splitlines() or ['no output'])[-1]))
         if not full_snapshots(backend):
             # A violation or model failure is a bug to fix, recording it would make every later check accept it
