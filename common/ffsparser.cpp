@@ -3428,24 +3428,26 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
         // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort. Its
         // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else
         else {
+            const UINT32 tagSize = amdMicrocodeTagSize(reader, offset);
+            const UINT64 headerOffset = (UINT64)offset + tagSize;
             UINT16 loaderId = 0;
             AMD_MICROCODE_HEADER ucodeHeader;
-            if (!reader.read(offset + offsetof(AMD_MICROCODE_HEADER, LoaderID), loaderId)
+            if (!reader.read(headerOffset + offsetof(AMD_MICROCODE_HEADER, LoaderID), loaderId)
                 || (loaderId >> 8) != 0x80
-                || !reader.read(offset, ucodeHeader)
+                || !reader.read(headerOffset, ucodeHeader)
                 || FALSE == amdMicrocodeHeaderValid(&ucodeHeader)) {
                 continue;
             }
 
             UINT32 microcodeLen = amdMicrocodeGetSize(&ucodeHeader);
             // A microcode can't be smaller than its own header, parseAmdMicrocodeHeader() would reject it anyway
-            if (microcodeLen < sizeof(AMD_MICROCODE_HEADER) || restSize < microcodeLen) {
+            if (microcodeLen < sizeof(AMD_MICROCODE_HEADER) || restSize < (UINT64)tagSize + microcodeLen) {
                 continue;
             }
 
             item.type = Types::AmdMicrocode;
-            item.size = microcodeLen;
-            item.alternativeSize = microcodeLen;
+            item.size = tagSize + microcodeLen;
+            item.alternativeSize = item.size;
             item.offset = offset;
             break;
         }
@@ -7258,14 +7260,16 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex & index)
     UINT32 paddingOffset = 0;
     const ByteReader reader(body);
     for (UINT32 offset = 0; offset <= dataSize - sizeof(AMD_MICROCODE_HEADER); offset++) {
+        const UINT32 tagSize = amdMicrocodeTagSize(reader, offset);
         AMD_MICROCODE_HEADER ucodeHeader;
-        if (!reader.read(offset, ucodeHeader) || !amdMicrocodeHeaderValid(&ucodeHeader)) {
+        if (!reader.read((UINT64)offset + tagSize, ucodeHeader) || !amdMicrocodeHeaderValid(&ucodeHeader)) {
             continue;
         }
-        const UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
-        if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || microcodeSize > dataSize - offset) {
+        UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
+        if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || (UINT64)tagSize + microcodeSize > dataSize - offset) {
             continue;
         }
+        microcodeSize += tagSize;
 
         if (offset > paddingOffset) {
             UByteArray padding = body.mid(paddingOffset, offset - paddingOffset);
@@ -7295,8 +7299,10 @@ USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const U
                                            const UModelIndex & parent, UModelIndex & index)
 {
     // We have enough data to fit the header
+    const ByteReader reader(microcode);
+    const UINT32 tagSize = amdMicrocodeTagSize(reader, 0);
     AMD_MICROCODE_HEADER ucodeHeader;
-    if (!ByteReader(microcode).read(0, ucodeHeader)) {
+    if (!reader.read(tagSize, ucodeHeader)) {
         return U_INVALID_MICROCODE;
     }
 
@@ -7306,20 +7312,25 @@ USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const U
 
     // We have enough data to fit the whole TotalSize, and the microcode isn't smaller than its own header
     UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
-    if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || (UINT32)microcode.size() < microcodeSize) {
+    if (microcodeSize < sizeof(AMD_MICROCODE_HEADER)
+        || (UINT64)microcode.size() < (UINT64)tagSize + microcodeSize) {
         return U_INVALID_MICROCODE;
     }
 
     // Add info
-    UString name("AMD microcode");
-    UString info =
-        usprintf("Date: %02X.%02X.%04x\nCPU signature: %08Xh\nRevision: %08Xh", amdMicrocodeGetDay(&ucodeHeader),
-                 amdMicrocodeGetMonth(&ucodeHeader), amdMicrocodeGetYear(&ucodeHeader),
-                 ucodeHeader.ProcessorSignature, ucodeHeader.UpdateRevision);
+    ItemInfo info;
+    info.text("Date",
+              usprintf("%02X.%02X.%04x", amdMicrocodeGetDay(&ucodeHeader), amdMicrocodeGetMonth(&ucodeHeader),
+                       amdMicrocodeGetYear(&ucodeHeader)));
+    info.hex("CPU signature", ucodeHeader.ProcessorSignature, 8);
+    info.hex("Revision", ucodeHeader.UpdateRevision, 8);
+    if (tagSize != 0)
+        info.text("Tag", AMD_MICROCODE_TAG);
 
     // Add tree item
-    index = model->addItem(localOffset, Types::AmdMicrocode, 0, name, UString(), info, UByteArray(),
-                           microcode.left(microcodeSize), UByteArray(), Fixed, parent);
+    index = model->addItem(localOffset, Types::AmdMicrocode, 0, UString("AMD microcode"), UString(), info.lines(),
+                           microcode.left(tagSize), microcode.mid(tagSize, microcodeSize), UByteArray(), Fixed,
+                           parent);
 
     // No need to parse the body further for now
     return U_SUCCESS;

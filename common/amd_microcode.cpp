@@ -1,6 +1,8 @@
 #include "amd_microcode.h"
 #include "basetypes.h"
 
+#include <cstring>
+
 UINT32 amdMicrocodeGetDataSize(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
     if (ucodeHeader->LoaderID >= 0x8005) {
@@ -100,4 +102,11 @@ UINT8 amdMicrocodeGetDay(const AMD_MICROCODE_HEADER* ucodeHeader)
     }
 
     return ucodeHeader->DateDay;
+}
+
+UINT32 amdMicrocodeTagSize(const ByteReader & reader, const UINT64 offset)
+{
+    UINT8 tag[AMD_MICROCODE_TAG_SIZE];
+    const bool isTag = reader.read(offset, tag) && memcmp(tag, AMD_MICROCODE_TAG, sizeof(tag)) == 0;
+    return isTag ? AMD_MICROCODE_TAG_SIZE : 0;
 }

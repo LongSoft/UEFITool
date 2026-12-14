@@ -2,7 +2,12 @@
 #define AMD_MICROCODE_H
 
 #include "basetypes.h"
+#include "bytereader.h"
 #include "ubytearray.h"
+
+// Some firmware has this tag right in front of each microcode
+#define AMD_MICROCODE_TAG      "$UCODEVS"
+#define AMD_MICROCODE_TAG_SIZE 8
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -35,6 +40,8 @@ UINT32 amdMicrocodeGetCpuId(const AMD_MICROCODE_HEADER* ucodeHeader);
 UINT16 amdMicrocodeGetYear(const AMD_MICROCODE_HEADER* ucodeHeader);
 UINT8 amdMicrocodeGetMonth(const AMD_MICROCODE_HEADER* ucodeHeader);
 UINT8 amdMicrocodeGetDay(const AMD_MICROCODE_HEADER* ucodeHeader);
+// The size of the tag at the offset, 0 if there is none
+UINT32 amdMicrocodeTagSize(const ByteReader & reader, const UINT64 offset);
 
 #pragma pack(pop)
 
