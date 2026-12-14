@@ -547,9 +547,10 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
         return;
     }
 
-    // Process child items, but take a FIT as a whole
+    // Process child items, but take a FIT as a whole. Unpacked data has no address that a FIT pointer could hold
     const bool fitItem = isFitTable(model, index);
-    for (int i = 0; i < model->rowCount(index) && !fitItem; i++) {
+    const bool hasAddresses = !model->compressed(index);
+    for (int i = 0; i < model->rowCount(index) && !fitItem && hasAddresses; i++) {
         findFitRecursive(index.model()->index(i, 0, index), found, fitOffset);
 
         if (found.isValid()) {

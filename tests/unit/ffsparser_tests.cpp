@@ -390,6 +390,34 @@ TEST_CASE("The FIT pointer and the FIT entries are references to their items")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// LZMA data of a raw section that holds a FIT signature, as the code of modules that look for the FIT does
+static const char compressedFitSignature[] =
+    "\x5D\x00\x00\x01\x00\x44\x00\x00\x00\x00\x00\x00\x00\x00\x22\x00\x2C\x32\x62\x1F\xAB\xB8\x12\xF7"
+    "\x01\x41\xC0\x83\x66\x92\x52\xF7\x12\x28\x8C\x9E\xF3\x3B\xEF\x42\x2A\x76\x39\x03\x35\x93\x4B\x97"
+    "\xCB\x80\x30\x98\xEC\xCF\xB6\x19\xC4\xE7\xB2\x3F\xB1\xAE\xD5\x66\xEF\x55\x2E\x5F\xE3\x67\xB4\x4E"
+    "\xDA\x64\x78\x68\x62\x13\x04\x0C\x2A\x69\xA6\xFF\xF4\xDD\x80\x00";
+
+TEST_CASE("A FIT signature in packed data is no candidate for the FIT")
+{
+    // Unpacked data has no address that a FIT pointer could hold. The same signature in a raw file has one
+    const std::string signature = "_FIT_   " + std::string(0x38, 'x');
+    const std::string files[] = {
+        ffsFile(0x46, EFI_FV_FILETYPE_FREEFORM,
+                lzmaSection(std::string(compressedFitSignature, sizeof(compressedFitSignature) - 1))),
+        ffsFile(0x46, EFI_FV_FILETYPE_RAW, signature)
+    };
+    for (size_t i = 0; i < 2; i++) {
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(topVolume(std::vector<std::string>(1, files[i])))) == U_SUCCESS);
+        CHECK(hasMessage(parser, "FIT table candidate found") == (i == 1));
+        bool unpacked = false;
+        for (int j = 0; i == 0 && j < model.rowCount(model.index(0, 0)); j++)
+            unpacked = unpacked || countItems(model, Types::Section, model.index(j, 0, model.index(0, 0))) == 2;
+        CHECK(unpacked == (i == 0));
+    }
+}
+
 TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and says so")
 {
     // Below the image, above 4 GB, an unused entry, and a placeholder; the FIT file is at 48h
