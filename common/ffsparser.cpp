@@ -8190,10 +8190,10 @@ static UINT64 amdPhysicalOffset(const UINT32 address, const UINT32 romSize)
     return (address > 0xFF000000 && romSize > 0x1000000) ? (address & 0xFFFFFF) : (address & (romSize - 1));
 }
 
-// Resolves the location of a directory entry: the address mode of its
-// directory applies, unless it is relative to the directory or slot, then the mode of the entry does. Physical
-// addresses are masked to the ROM size, or to 16 MB when above FF000000h in a bigger ROM, mapped in 16 MB windows.
-// A slot starts at the PSP directory of an A/B recovery partition, the AMD tool takes 0 outside of one.
+// Resolves the location of a directory entry: the mode of its directory applies, unless it is relative to the
+// directory or slot, then the entry's does. A flash offset of FF000000h or more is physical. Physical addresses
+// are masked to the ROM size, or to 16 MB above FF000000h in a bigger ROM, mapped in 16 MB windows. A slot
+// starts at the PSP directory of an A/B recovery partition, the AMD tool takes 0 outside of one.
 UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOffset, const UINT32 slotBase,
                                 const UINT8 dirMode, const UINT32 size, const AMD_ADDRESS_ADDRESSMODE & location)
 {
@@ -8206,7 +8206,9 @@ UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOff
     UINT8 mode = dirMode;
     if (mode == AMD_ADDR_REL_TABLE || mode == AMD_ADDR_REL_SLOT)
         mode = entryMode;
-    else if (mode == AMD_ADDR_REL_BIOS && entryMode == AMD_ADDR_PHYSICAL && address >= 0xFF000000)
+    // No flash is large enough to hold an offset of FF000000h or more, so such an address is physical, whatever
+    // mode the directory or the entry gives
+    if (mode == AMD_ADDR_REL_BIOS && address >= 0xFF000000)
         mode = AMD_ADDR_PHYSICAL;
 
     UINT64 addr;

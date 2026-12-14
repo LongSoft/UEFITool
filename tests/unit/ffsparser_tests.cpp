@@ -856,6 +856,35 @@ TEST_CASE("A version 1 AMD directory header is 16 bytes, whatever bits 23:20 of 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("An AMD location in flash offset mode at FF000000h or above is a physical address")
+{
+    // The directory leaves the mode to its entries, and the entry says flash offset but gives the physical
+    // address of its file, as BIOS directories of some images do for their APOB data
+    const UINT32 imageAddress = 0xFFFC0000;
+    std::string bytes(0x40000, '\xFF');
+    std::string entry(16, '\0');
+    entry[0] = (char)AMD_FW_PSP_SMU_FIRMWARE;
+    put(entry, 4, 0x100, 4);
+    put(entry, 8, (1ULL << 62) | (imageAddress + 0x24000), 8);
+    const std::string directory =
+        amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>(1, entry), 0x40000000);
+    bytes.replace(0x21000, directory.size(), directory);
+    bytes.replace(0x24000, 0x100, std::string(0x100, 'p'));
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+        imageAddress + 0x21000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    CHECK_FALSE(hasMessage(parser, "invalid location"));
+    const UModelIndex file = firstItem(model, Types::PspFile);
+    REQUIRE(file.isValid());
+    CHECK(model.base(file) == 0x24000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 // A TE image section with the given image base and stripped size, a base relocation directory of the given size,
 // and some code after the header
 static std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize)
