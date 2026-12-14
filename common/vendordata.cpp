@@ -909,7 +909,7 @@ static void describeFujitsuPacked(const UByteArray & data, VENDOR_DATA_INFO & it
     item.subtype = Subtypes::FujitsuVendorData;
     item.name = UString("Fujitsu packed data");
     item.headerSize = sizeof(header);
-    item.info = usprintf("Number of pieces: %u\nUnpacked size: %Xh (%u)\n", header.PieceCount, header.UnpackedSize,
+    item.info = usprintf("Number of pieces: %u\nUnpacked size: %Xh (%u)", header.PieceCount, header.UnpackedSize,
                          header.UnpackedSize);
     item.contents = FujitsuPackedContents;
 }
@@ -946,19 +946,15 @@ bool FfsParser::canUnpackVendorData(const UModelIndex & index)
     return unpackedBlocks++ < MAX_UNPACKED_VENDOR_DATA;
 }
 
-// Adds the unpacked data of a block or section as an item below it
-UModelIndex FfsParser::addUnpackedVendorData(const UByteArray & unpacked, const UModelIndex & index,
-                                             const UINT8 subtype)
+static void setUnpackedData(TreeModel* model, const UModelIndex & index, const UByteArray & unpacked)
 {
     model->setUncompressedData(index, unpacked);
     model->setCompressed(index, true);
-    return model->addItem(model->headerSize(index), Types::VendorData, subtype, UString("Unpacked data"),
-                          UString(), UString(), UByteArray(), unpacked, UByteArray(), Movable, index);
 }
 
 // The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.
 // Returns whether the section is such a one
-bool FfsParser::parseHpBootBlockSection(const UByteArray & unpacked, const UModelIndex & index)
+bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
 {
     const UModelIndex block = model->parent(model->parent(index));
     if (!block.isValid()
@@ -966,11 +962,11 @@ bool FfsParser::parseHpBootBlockSection(const UByteArray & unpacked, const UMode
         || model->subtype(block) != Subtypes::HpVendorData)
         return false;
     if (canUnpackVendorData(index))
-        parseRawArea(addUnpackedVendorData(unpacked, index, Subtypes::HpVendorData));
+        parseRawArea(index);
     return true;
 }
 
-// Unpacks Fujitsu's packed data into an item below it, and searches that like other raw data
+// Unpacks Fujitsu's packed data and searches it like other raw data, or tells in the info what it is
 void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & index)
 {
     if (!canUnpackVendorData(index))
@@ -980,19 +976,14 @@ void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & 
         msgError(usprintf("%s: Fujitsu packed data can't be unpacked", __FUNCTION__), index);
         return;
     }
-    const UModelIndex dataIndex = addUnpackedVendorData(unpacked, index, Subtypes::FujitsuVendorData);
+    setUnpackedData(model, index, unpacked);
     const UByteArray signature(FUJITSU_FLASH_SETTINGS, sizeof(FUJITSU_FLASH_SETTINGS) - 1);
-    if (unpacked.mid(8, signature.size()) == signature) {
-        model->setText(dataIndex, UString("Insyde flash tool settings"));
-        model->addInfo(dataIndex, UString("Contents: Insyde flash tool settings"));
-    }
-    else if (parsePeImageSectionBody(dataIndex, true) == U_SUCCESS) {
-        model->setText(dataIndex, UString("PE32 image"));
-        model->addInfo(dataIndex, UString("Contents: PE32 image"));
-    }
-    else {
-        parseRawArea(dataIndex);
-    }
+    if (unpacked.mid(8, signature.size()) == signature)
+        model->addInfo(index, UString("Contents: Insyde flash tool settings\n"), false);
+    else if (parsePeImageSectionBody(index, true) == U_SUCCESS)
+        model->addInfo(index, UString("Contents: PE32 image\n"), false);
+    else
+        parseRawArea(index);
 }
 
 // Parses the files or the packed volumes of HP's boot block backup. What follows them is blank
@@ -1014,7 +1005,8 @@ void FfsParser::parseHpBootBlock(const UByteArray & data, const UModelIndex & in
             return;
         }
         model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
-        parseRawArea(addUnpackedVendorData(unpacked, index, Subtypes::HpVendorData));
+        setUnpackedData(model, index, unpacked);
+        parseRawArea(index);
         return;
     }
 

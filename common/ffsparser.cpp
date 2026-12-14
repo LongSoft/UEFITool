@@ -5704,7 +5704,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
     model->addRecord(index, bodyRecord);
 
     // Parse decompressed data
-    if (parseHpBootBlockSection(decompressed, index))
+    if (parseHpBootBlockSection(index))
         return U_SUCCESS;
     return parseSections(decompressed, index);
 }
@@ -5869,7 +5869,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         return U_SUCCESS;
     }
 
-    if (model->compressed(index) && parseHpBootBlockSection(processed, index))
+    if (model->compressed(index) && parseHpBootBlockSection(index))
         return U_SUCCESS;
     return parseSections(processed, index, false);
 }
@@ -6257,7 +6257,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         return U_INVALID_PARAMETER;
 
     // Get section body
-    UByteArray body = model->body(index);
+    UByteArray body = model->wholeBody(index);
     const bool scrambled = isScrambledPeImage(body);
     if (scrambled)
         unscramble(reinterpret_cast<UINT8*>(body.data()), (size_t)body.size());

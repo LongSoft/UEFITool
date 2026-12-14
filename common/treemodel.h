@@ -172,7 +172,7 @@ public:
     void setAction(const UModelIndex & index, const UINT8 action);
 
     UINT32 base(const UModelIndex & index) const;
-    // The bytes an item's children lie in when they aren't packed: its body, or the whole of its data when that is
+    // The bytes an item's children lie in: its body, or its unpacked data, or the whole of its data when that is
     // split over two places of the image
     UByteArray wholeBody(const UModelIndex & index) const;
     // The places in the image of an item's bytes, as base and size: two for an item across the cut of split data

@@ -5441,7 +5441,7 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
     const Case cases[] = {
         { hpBootBlock("$FVBBSIG", files, 0x1000), true, 2, 1, 3 },
         { hpBootBlock("HP BB BFR OK", files, 0x2000), true, 2, 1, 3 },
-        { hpBootBlock("$FVBBSIG", lzma, 0x2000), true, 1, 2, 1 },
+        { hpBootBlock("$FVBBSIG", lzma, 0x2000), true, 1, 2, 2 },
         { hpBootBlock("$FVBBSIG", std::string(), 0x1000), true, 0, 1, 0 },
         { hpBootBlock("$FVBBSIG", packed, 0x1000), true, 2, 2, 2 },
         { hpBootBlock("$FVBBSIG", damaged, 0x1000), false, 0, 1, 0 },
@@ -5474,6 +5474,14 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
         CHECK((info.find("Marker: HP BB BFR OK") != std::string::npos) == (i == 1));
         CHECK(!hasMessage(parser, "unaligned file"));
         CHECK(hasMessage(parser, "parseSections") == (i < 2));
+        // What was packed lies right below the item that held it
+        CHECK(countItems(model, Types::VendorData) == 1);
+        if (i == 2 || i == 4) {
+            const UModelIndex packedItem = i == 2 ? item : model.index(0, 0, model.index(0, 0, item));
+            REQUIRE(model.rowCount(packedItem) == 2);
+            CHECK(model.type(model.index(0, 0, packedItem)) == Types::Padding);
+            CHECK(model.type(model.index(1, 0, packedItem)) == Types::Volume);
+        }
     }
 }
 
@@ -5573,10 +5581,78 @@ TEST_CASE("Packed data of Fujitsu is unpacked and searched like other raw data")
         REQUIRE(model.rowCount(item) == (cases[i].unpacked ? 1 : 0));
         if (!cases[i].unpacked)
             continue;
-        const UModelIndex data = model.index(0, 0, item);
-        CHECK(str(model.name(data)) == "Unpacked data");
-        CHECK(model.fullSize(data) == 0x10800);
-        CHECK(model.type(model.index(0, 0, data)) == Types::Volume);
+        CHECK(model.uncompressedData(item).size() == 0x10800);
+        CHECK(model.type(model.index(0, 0, item)) == Types::Volume);
+    }
+}
+
+// A stream of EFI 1.1 compression that holds the data as it is: one block, whose code for every byte is the byte
+static std::string efiStream(const std::string & data)
+{
+    const struct {
+        UINT32 bits;
+        UINT32 value;
+    } start[] = { { 16, (UINT32)data.size() }, // The number of codes in the block
+                  { 5, 0 },
+                  { 5, 10 },  // All code lengths are 8
+                  { 9, 256 }, // The number of codes with a length
+                  { 4, 0 },
+                  { 4, 0 } }; // No positions
+    std::vector<bool> bits;
+    for (size_t i = 0; i < sizeof(start) / sizeof(start[0]); i++) {
+        for (UINT32 bit = start[i].bits; bit-- > 0;)
+            bits.push_back(((start[i].value >> bit) & 1) != 0);
+    }
+    for (size_t i = 0; i < data.size(); i++) {
+        for (UINT32 bit = 8; bit-- > 0;)
+            bits.push_back((((UINT8)data[i] >> bit) & 1) != 0);
+    }
+    std::string stream(8 + bits.size() / 8 + 4, '\0');
+    put(stream, 0, stream.size() - 8, 4);
+    put(stream, 4, data.size(), 4);
+    for (size_t i = 0; i < bits.size(); i++) {
+        if (bits[i])
+            stream[8 + i / 8] = (char)((UINT8)stream[8 + i / 8] | (0x80 >> (i % 8)));
+    }
+    return stream;
+}
+
+TEST_CASE("What is known of the contents of Fujitsu's packed data is in its info")
+{
+    const std::string section = pe32Section(0, 0x2022, 0);
+    const struct {
+        std::string data;
+        const char* info;
+    } cases[] = {
+        { std::string(8, '\0') + "$_IFLASH_INI_IMG" + std::string(0x40, 'i'),
+          "Contents: Insyde flash tool settings\nNumber of pieces: 1\nUnpacked size: 58h (88)" },
+        { section.substr(sizeof(EFI_COMMON_SECTION_HEADER)),
+          "Contents: PE32 image\nNumber of pieces: 1\nUnpacked size: 148h (328)\nDOS signature: 5A4Dh" }
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string stream = efiStream(cases[i].data);
+        std::string block(20, '\0');
+        put(block, 0, 1, 4);
+        put(block, 4, cases[i].data.size(), 4);
+        put(block, 8, block.size() + stream.size(), 4);
+        put(block, 12, cases[i].data.size(), 4);
+        put(block, 16, stream.size(), 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF')
+                                         + block
+                                         + stream
+                                         + std::string(0x100, '\xFF')
+                                         + ffsVolume(std::vector<std::string>()));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::VendorData);
+        REQUIRE(item.isValid());
+        CHECK(model.uncompressedData(item) == toBytes(cases[i].data));
+        CHECK(model.rowCount(item) == 0);
+        CHECK(str(model.text(item)) == "");
+        CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
     }
 }
 

@@ -429,8 +429,7 @@ private:
     void parseFujitsuPacked(const UByteArray & data, const UModelIndex & index);
     void parseHpBootBlock(const UByteArray & data, const UModelIndex & index);
     bool canUnpackVendorData(const UModelIndex & index);
-    bool parseHpBootBlockSection(const UByteArray & unpacked, const UModelIndex & index);
-    UModelIndex addUnpackedVendorData(const UByteArray & unpacked, const UModelIndex & index, const UINT8 subtype);
+    bool parseHpBootBlockSection(const UModelIndex & index);
     void checkFspManifests();
     UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,

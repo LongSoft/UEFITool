@@ -192,9 +192,7 @@ UINT32 TreeModel::base(const UModelIndex & current) const
 
 UByteArray TreeModel::wholeBody(const UModelIndex & index) const
 {
-    SPLIT_ITEM_RECORD splitRecord = { };
-    return type(index) == Types::CpdPartition && record(index, splitRecord) ? uncompressedData(index)
-                                                                            : body(index);
+    return hasEmptyUncompressedData(index) ? body(index) : uncompressedData(index);
 }
 
 std::vector<std::pair<UINT32, UINT32>> TreeModel::imageRanges(const UModelIndex & index) const
