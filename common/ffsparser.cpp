@@ -10458,11 +10458,15 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
 
     // Two types mean one thing in a metadata partition and another in a manifest
     const bool inMetadata = model->subtype(index) == Subtypes::MetadataCpdPartition;
-    // An ME region has a LOCL partition for each language and a WCOD one for each wireless chip, and from ME 11 on
-    // only the instance ID in the manifest tells them apart
-    const UModelIndex partition = model->findParentOfType(index, Types::FptPartition);
+    // A table can have several partitions of these names, such as a LOCL for each language, and from ME 11 on only
+    // the instance ID in the manifest tells them apart
+    const UModelIndex partition = index.parent();
     const UString partitionName = model->name(partition);
-    bool needsInstance = !inMetadata && (partitionName == UString("LOCL") || partitionName == UString("WCOD"));
+    bool needsInstance = !inMetadata
+        && (partitionName == UString("LOCL")
+            || partitionName == UString("WCOD")
+            || partitionName == UString("PCOD")
+            || partitionName == UString("DCOD"));
     UByteArray body = model->body(index);
     const ByteReader reader(body);
     UINT32 offset = 0;

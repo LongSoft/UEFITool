@@ -6461,6 +6461,39 @@ TEST_CASE("A code partition of an ME partition table that starts with a BPDT sho
     CHECK(countItems(versionModel, Types::BpdtStore) == 0);
 }
 
+TEST_CASE("The instance ID of a PCOD or DCOD partition of a BPDT is its Text, others repeat their name there")
+{
+    const struct {
+        UINT32 type;
+        const char* code;
+        const char* name;
+        const char* text;
+    } cases[] = {
+        { BPDT_ENTRY_TYPE_PCOD, "PCOD", "PCOD", "Instance 8102h" },
+        { BPDT_ENTRY_TYPE_DCOD, "DCOD", "DCOD", "Instance 8102h" },
+        { BPDT_ENTRY_TYPE_NFTP, "NFTP", "Main", "Main" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string code = codePartition(cases[i].code, 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x1000, 0x1000);
+        put(code,
+            0x40 + sizeof(CPD_MANIFEST_HEADER) + 0x10 + offsetof(CPD_EXT_IFWI_PARTITION_MANIFEST, InstanceId),
+            0x8102, 4);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000) + bpdtPartition(code);
+        file.replace(0x30, 4, "EPP1");
+        put(file, 0x3C, 0x2000, 4);
+        put(file, 0x1018, cases[i].type, 4);
+        TreeModel model;
+        REQUIRE(regionItems(file, model).size() == 3);
+        const UModelIndex epp = model.index(2, 0, model.index(0, 0));
+        REQUIRE(model.rowCount(epp) == 3);
+        const UModelIndex partition = model.index(2, 0, epp);
+        CHECK(str(model.name(partition)) == cases[i].name);
+        CHECK(str(model.text(partition)) == cases[i].text);
+        CHECK((str(model.info(partition)).find("\nInstance ID: 8102h") != std::string::npos) == (i < 2));
+    }
+}
+
 TEST_CASE("A partition table whose tool version was never written says so")
 {
     const UINT8 headerVersions[] = { 0x20, FPT_HEADER_VERSION_21 };
