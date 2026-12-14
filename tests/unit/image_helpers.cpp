@@ -20,6 +20,7 @@
 #include "../../common/descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/intel_fit.h"
+#include "../../common/peimage.h"
 #include "../../common/types.h"
 
 void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
@@ -215,6 +216,32 @@ const char* manifestKeyModulus =
 
 const char* ecdsaTestKey = "11A40665B6796E72B6D8098492861109DEEAD00C60F18AFF7CDECEEC07BAA5B8"
                            "D517E562332D88B19AE6F309430EA9F73CE920BABDB13C03891E2AFF6E08FF2E";
+
+std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize)
+{
+    const size_t peOffset = 0x40;
+    const size_t fileHeader = peOffset + 4;
+    const size_t optionalHeader = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER);
+    std::string pe(optionalHeader + sizeof(EFI_IMAGE_OPTIONAL_HEADER32), '\0');
+    put(pe, 0, EFI_IMAGE_DOS_SIGNATURE, 2);
+    put(pe, offsetof(EFI_IMAGE_DOS_HEADER, e_lfanew), peOffset, 4);
+    put(pe, peOffset, EFI_IMAGE_PE_SIGNATURE, 4);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, Machine), EFI_IMAGE_FILE_MACHINE_I386, 2);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, SizeOfOptionalHeader),
+        sizeof(EFI_IMAGE_OPTIONAL_HEADER32), 2);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, Characteristics), characteristics, 2);
+    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Magic), EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC, 2);
+    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, ImageBase), imageBase, 4);
+    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, NumberOfRvaAndSizes),
+        EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES, 4);
+    put(pe,
+        optionalHeader
+            + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, DataDirectory)
+            + EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC * sizeof(EFI_IMAGE_DATA_DIRECTORY)
+            + 4,
+        relocationsSize, 4);
+    return ffsSection(EFI_SECTION_PE32, pe + std::string(16, '\xC3'));
+}
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)
 {

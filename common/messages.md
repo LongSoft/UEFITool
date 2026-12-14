@@ -77,7 +77,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | LENV | Lenovo LENV stores | below |
 | SYSF | Apple SysF stores | below |
 | SONY | Sony pictures | [sony_picture.md](formats/sony/sony_picture.md) |
-| FUJ | Fujitsu's packed data | below |
+| FUJ | Fujitsu's packed data | [fujitsu_packed.md](formats/fujitsu/fujitsu_packed.md) |
 | CTRL | Firmware of controllers | below |
 | MCHP | Manifests of Microchip controllers | [microchip_manifest.md](formats/controllers/microchip_manifest.md) |
 
@@ -702,12 +702,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | Number | Level | Message |
 |---|---|---|
 | SYSF-001 | error | Apple SysF store candidate at offset ... can't be parsed: ... |
-
-## FUJ: Fujitsu's packed data
-
-| Number | Level | Message |
-|---|---|---|
-| FUJ-001 | error | Fujitsu packed data can't be unpacked |
 
 ## CTRL: firmware of controllers
 

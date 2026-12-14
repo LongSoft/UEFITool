@@ -54,12 +54,16 @@ static std::string lzmaSection(const std::string & compressed)
 // LZMA data with the header EDK2 uses, decompressing to a firmware volume image section that holds an FFSv2
 // volume of 1000h bytes with one raw file: GUID 51515151-5151-5151-5151-515151515151, attributes 04h (fixed),
 // a body of 16 bytes of 'x'
-static const char compressedFixedFile[] =
-    "\x5D\x00\x00\x01\x00\x04\x10\x00\x00\x00\x00\x00\x00\x00\x02\x04\x82\x22\xAB\x62\x64\xBE\x4D\xE3"
-    "\xA4\x08\x8D\xF8\x22\xA1\xEC\x72\xA7\x63\xD8\x85\xF1\xB3\xAC\xA9\x3D\xB2\xF8\xB6\xA7\x4A\x16\xA0"
-    "\x68\x1F\xDC\x2C\xFE\x20\x85\xDF\xD7\x08\xEC\x1B\x19\x4A\xE6\xC1\x0C\xE0\xAD\x9C\xF2\xC1\x9C\xCC"
-    "\x45\x23\xA7\xCE\xA4\x58\x9D\x26\x37\x10\x01\x6A\x2F\x56\xC3\x24\xE9\xA0\x47\x8E\x44\xF1\x14\x2B"
-    "\xBC\xAF\xD9\x27\x0D\xDE\xFF\xFB\x04\xE4\x00";
+static std::string compressedFixedFile()
+{
+    static const char bytes[] =
+        "\x5D\x00\x00\x01\x00\x04\x10\x00\x00\x00\x00\x00\x00\x00\x02\x04\x82\x22\xAB\x62\x64\xBE\x4D\xE3"
+        "\xA4\x08\x8D\xF8\x22\xA1\xEC\x72\xA7\x63\xD8\x85\xF1\xB3\xAC\xA9\x3D\xB2\xF8\xB6\xA7\x4A\x16\xA0"
+        "\x68\x1F\xDC\x2C\xFE\x20\x85\xDF\xD7\x08\xEC\x1B\x19\x4A\xE6\xC1\x0C\xE0\xAD\x9C\xF2\xC1\x9C\xCC"
+        "\x45\x23\xA7\xCE\xA4\x58\x9D\x26\x37\x10\x01\x6A\x2F\x56\xC3\x24\xE9\xA0\x47\x8E\x44\xF1\x14\x2B"
+        "\xBC\xAF\xD9\x27\x0D\xDE\xFF\xFB\x04\xE4\x00";
+    return std::string(bytes, sizeof(bytes) - 1);
+}
 
 // The security info of a volume whose FIT lists one startup ACM of header version 4.0, with a header of the given
 // size in dwords: 3A0h holds the XMSS key and signature, whose index is 95
@@ -2180,8 +2184,7 @@ TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decom
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x'), FFS_ATTRIB_FIXED));
     files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, std::string(16, 'y')));
-    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_FREEFORM,
-                            lzmaSection(std::string(compressedFixedFile, sizeof(compressedFixedFile) - 1))));
+    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_FREEFORM, lzmaSection(compressedFixedFile())));
     const UByteArray image = toBytes(ffsVolume(files));
 
     TreeModel model;
@@ -3151,34 +3154,6 @@ static std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, 
     put(te, offsetof(EFI_IMAGE_TE_HEADER, ImageBase), imageBase, 8);
     put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory) + 4, relocationsSize, 4);
     return ffsSection(EFI_SECTION_TE, te + std::string(16, '\xC3'));
-}
-
-// A PE32 image section with the given image base and characteristics, a base relocation directory of the given
-// size, and some code after the headers
-static std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize)
-{
-    const size_t peOffset = 0x40;
-    const size_t fileHeader = peOffset + 4;
-    const size_t optionalHeader = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER);
-    std::string pe(optionalHeader + sizeof(EFI_IMAGE_OPTIONAL_HEADER32), '\0');
-    put(pe, 0, EFI_IMAGE_DOS_SIGNATURE, 2);
-    put(pe, offsetof(EFI_IMAGE_DOS_HEADER, e_lfanew), peOffset, 4);
-    put(pe, peOffset, EFI_IMAGE_PE_SIGNATURE, 4);
-    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, Machine), EFI_IMAGE_FILE_MACHINE_I386, 2);
-    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, SizeOfOptionalHeader),
-        sizeof(EFI_IMAGE_OPTIONAL_HEADER32), 2);
-    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, Characteristics), characteristics, 2);
-    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Magic), EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC, 2);
-    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, ImageBase), imageBase, 4);
-    put(pe, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, NumberOfRvaAndSizes),
-        EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES, 4);
-    put(pe,
-        optionalHeader
-            + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, DataDirectory)
-            + EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC * sizeof(EFI_IMAGE_DATA_DIRECTORY)
-            + 4,
-        relocationsSize, 4);
-    return ffsSection(EFI_SECTION_PE32, pe + std::string(16, '\xC3'));
 }
 
 // Scrambles a PE image the way some vendors hide one: the DOS signature is erased, then each byte is inverted and
@@ -4974,7 +4949,7 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
         ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, "abc") + ffsFile(0x52, EFI_FV_FILETYPE_FREEFORM, "defgh");
     std::string damaged = files;
     damaged[1] ^= 1;
-    const std::string lzma(compressedFixedFile, sizeof(compressedFixedFile) - 1);
+    const std::string lzma = compressedFixedFile();
     // A section with an area of the flash instead of sections: 20h other bytes, then a volume with a file
     std::string area(5, '\0');
     put(area, 0, 0x220, 4);
@@ -5308,157 +5283,6 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
                              "RSA signature 1:")
                != std::string::npos)
               == cases[i].key);
-    }
-}
-
-// An FFSv2 volume of 10800h bytes with the file of compressedFixedFile, in two pieces of Tiano compression
-static const char* compressedVolumePieces[] = {
-    "9D0000000000010001345454E03B33FEFF9C81D7A8D0A44895DA376874AE7805F5280EFA95AF011068746B8B9131B927"
-    "DE35BC5CFC62004A289789CF673D3BBA6BE5C38F6D5DE345596FBF6DD663EF3C591879F96CD96BFBBFAB68BFAD515C47"
-    "A95188000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-    "0000000000000000000000000000000000001FC000",
-    "0D00000000080000000928044BFC75E74700100C00",
-};
-
-TEST_CASE("Packed data of Fujitsu is unpacked and searched like other raw data")
-{
-    struct Case {
-        int damage; // Where a bit is changed, or -1
-        bool found;
-        bool unpacked;
-    };
-    const Case cases[] = {
-        { -1, true, true },     { 0x00, false, false }, // The number of pieces
-        { 0x04, false, false },                         // The size of all of them when unpacked
-        { 0x08, false, false },                         // The size of the block
-        { 0x10, false, false },                         // The size of the first piece
-        { 0x20, true, false },                          // Its data
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        const std::string first = bytesOfHex(compressedVolumePieces[0]);
-        const std::string second = bytesOfHex(compressedVolumePieces[1]);
-        std::string block(12, '\0');
-        put(block, 0, 2, 4);
-        put(block, 4, 0x10800, 4);
-        std::string sizes(8, '\0');
-        put(sizes, 0, 0x10000, 4);
-        put(sizes, 4, first.size(), 4);
-        block += sizes + first;
-        put(sizes, 0, 0x800, 4);
-        put(sizes, 4, second.size(), 4);
-        block += sizes + second;
-        put(block, 8, block.size(), 4);
-        if (cases[i].damage >= 0)
-            block[cases[i].damage] ^= 1;
-        TreeModel model;
-        FfsParser parser(&model);
-        const UByteArray image = toBytes(std::string(0x40, '\xFF')
-                                         + block
-                                         + std::string(0x100, '\xFF')
-                                         + ffsVolume(std::vector<std::string>()));
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex item = firstItem(model, Types::VendorData);
-        REQUIRE(item.isValid() == cases[i].found);
-        CHECK(hasMessage(parser, "Fujitsu packed data can't be unpacked")
-              == (cases[i].found && !cases[i].unpacked));
-        CHECK(countItems(model, Types::File) == (cases[i].unpacked ? 1 : 0));
-        if (!cases[i].found)
-            continue;
-        CHECK(model.subtype(item) == Subtypes::FujitsuVendorData);
-        CHECK(str(model.name(item)) == "Fujitsu packed data");
-        CHECK(model.base(item) == 0x40);
-        CHECK(model.fullSize(item) == block.size());
-        CHECK(str(model.info(item)).find("Number of pieces: 2\nUnpacked size: 10800h (67584)")
-              != std::string::npos);
-        REQUIRE(model.rowCount(item) == (cases[i].unpacked ? 1 : 0));
-        if (!cases[i].unpacked)
-            continue;
-        CHECK(model.uncompressedData(item).size() == 0x10800);
-        CHECK(model.type(model.index(0, 0, item)) == Types::Volume);
-    }
-}
-
-// A stream of EFI 1.1 compression that holds the data as it is: one block, whose code for every byte is the byte
-static std::string efiStream(const std::string & data)
-{
-    const struct {
-        UINT32 bits;
-        UINT32 value;
-    } start[] = { { 16, (UINT32)data.size() }, // The number of codes in the block
-                  { 5, 0 },
-                  { 5, 10 },  // All code lengths are 8
-                  { 9, 256 }, // The number of codes with a length
-                  { 4, 0 },
-                  { 4, 0 } }; // No positions
-    std::vector<bool> bits;
-    for (size_t i = 0; i < sizeof(start) / sizeof(start[0]); i++) {
-        for (UINT32 bit = start[i].bits; bit-- > 0;)
-            bits.push_back(((start[i].value >> bit) & 1) != 0);
-    }
-    for (size_t i = 0; i < data.size(); i++) {
-        for (UINT32 bit = 8; bit-- > 0;)
-            bits.push_back((((UINT8)data[i] >> bit) & 1) != 0);
-    }
-    std::string stream(8 + bits.size() / 8 + 4, '\0');
-    put(stream, 0, stream.size() - 8, 4);
-    put(stream, 4, data.size(), 4);
-    for (size_t i = 0; i < bits.size(); i++) {
-        if (bits[i])
-            stream[8 + i / 8] = (char)((UINT8)stream[8 + i / 8] | (0x80 >> (i % 8)));
-    }
-    return stream;
-}
-
-TEST_CASE("Fujitsu's packed data holds a PE32 image, or a padding if nothing is known in it")
-{
-    const std::string section = pe32Section(0, 0x2022, 0);
-    const struct {
-        std::string data;
-        const char* info;
-        UINT8 type;
-    } cases[] = {
-        { std::string(8, '\0') + "$_IFLASH_INI_IMG" + std::string(0x40, 'i'),
-          "Contents: Insyde flash tool settings\nNumber of pieces: 1\nUnpacked size: 58h (88)", Types::Padding },
-        { section.substr(sizeof(EFI_COMMON_SECTION_HEADER)), "Number of pieces: 1\nUnpacked size: 148h (328)",
-          Types::ExecutableImage },
-        { std::string(0x80, 'x'), "Number of pieces: 1\nUnpacked size: 80h (128)", Types::Padding },
-        { "MZ" + std::string(0x80, 'x'), "Number of pieces: 1\nUnpacked size: 82h (130)", Types::Padding }
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        const std::string stream = efiStream(cases[i].data);
-        std::string block(20, '\0');
-        put(block, 0, 1, 4);
-        put(block, 4, cases[i].data.size(), 4);
-        put(block, 8, block.size() + stream.size(), 4);
-        put(block, 12, cases[i].data.size(), 4);
-        put(block, 16, stream.size(), 4);
-        TreeModel model;
-        FfsParser parser(&model);
-        const UByteArray image = toBytes(std::string(0x40, '\xFF')
-                                         + block
-                                         + stream
-                                         + std::string(0x100, '\xFF')
-                                         + ffsVolume(std::vector<std::string>()));
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex item = firstItem(model, Types::VendorData);
-        REQUIRE(item.isValid());
-        CHECK(model.uncompressedData(item) == toBytes(cases[i].data));
-        CHECK(str(model.text(item)) == "");
-        CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
-        CHECK(str(model.info(item)).find("DOS signature") == std::string::npos);
-        REQUIRE(model.rowCount(item) == 1);
-        const UModelIndex child = model.index(0, 0, item);
-        REQUIRE(model.type(child) == cases[i].type);
-        CHECK(model.body(child) == toBytes(cases[i].data));
-        if (cases[i].type == Types::Padding)
-            continue;
-        CHECK(str(model.name(child)) == "PE32 image");
-        CHECK(model.subtype(child) == Subtypes::Pe32ExecutableImage);
-        CHECK(str(model.info(child)).find("\nDOS signature: 5A4Dh\n") != std::string::npos);
     }
 }
 

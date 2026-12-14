@@ -18,6 +18,7 @@
 #include "ami/ami_rom_layout.h"
 #include "asus/asus_backup_store.h"
 #include "controllers/microchip_manifest.h"
+#include "fujitsu/fujitsu_packed.h"
 #include "hp/hp_flash_log.h"
 #include "hp/hp_version_block.h"
 #include "insyde/insyde_blocks.h"
@@ -36,6 +37,9 @@
 // clang-format off
 static const RawAreaFormat formatTable[] = {
     // Value, its mask and offset, item type, alignment, size, parse
+    // Other formats start with the small numbers of Fujitsu's too, so it goes in front of them
+    { FUJITSU_PACKED_VALUE, FUJITSU_PACKED_VALUE_MASK, 0, Types::VendorData, 0,
+      fujitsuPackedSize, parseFujitsuPacked },
     { AMI_ROM_LAYOUT_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
       amiRomLayoutSize, parseAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,

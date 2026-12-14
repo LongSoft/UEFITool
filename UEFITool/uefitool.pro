@@ -61,6 +61,7 @@ HEADERS += uefitool.h \
  ../common/formats/ami/ami_rom_layout.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/controllers/microchip_manifest.h \
+ ../common/formats/fujitsu/fujitsu_packed.h \
  ../common/formats/hp/hp_flash_log.h \
  ../common/formats/hp/hp_version_block.h \
  ../common/formats/insyde/insyde_blocks.h \
@@ -165,6 +166,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
+ ../common/formats/fujitsu/fujitsu_packed.cpp \
  ../common/formats/hp/hp_flash_log.cpp \
  ../common/formats/hp/hp_version_block.cpp \
  ../common/formats/insyde/insyde_blocks.cpp \

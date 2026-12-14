@@ -26,10 +26,6 @@
 #include "../../utility.h"
 #include "../formats.h"
 
-// Real images have one hash. Each one is looked up among the items next to it, and a crafted image can hold
-// thousands
-#define MAX_VERIFIED_FILES 16
-
 // A name is printable ASCII in UTF-16, with a zero only at its end
 static bool isFileName(const std::vector<UINT16> & name)
 {
@@ -122,6 +118,6 @@ static void verifyCapsuleHash(ParserContext & context, const UModelIndex & hashF
 void verifyInsydeStoredFiles(ParserContext & context)
 {
     const std::vector<UModelIndex> & files = context.itemsToVerify[ItemLists::InsydeStoredHashes];
-    for (size_t i = 0; i < files.size() && i < MAX_VERIFIED_FILES; i++)
+    for (size_t i = 0; i < files.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyCapsuleHash(context, files[i]);
 }

@@ -258,6 +258,7 @@ private:
     USTATUS parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                             UModelIndex & index);
     USTATUS parseFileBody(const UModelIndex & index);
+    USTATUS parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent) override;
     USTATUS parseSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent,
                                UModelIndex & index, const bool probe = false);
     USTATUS parseSectionBody(const UModelIndex & index);
@@ -314,6 +315,7 @@ private:
     USTATUS parseTeImageSectionBody(const UModelIndex & index, const bool probe = false);
     UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
     void parseExecutableImage(const UModelIndex & index);
+    void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
     void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
@@ -350,7 +352,6 @@ private:
     void checkHpBootBlock(const UModelIndex & index, const UModelIndex & item);
     void addHpSignedRange(const UModelIndex & index, const UModelIndex & item, const UINT32 offset,
                           const UINT32 size, const bool valid);
-    void parseFujitsuPacked(const UByteArray & data, const UModelIndex & index);
     void parseHpBootBlock(const UByteArray & data, const UModelIndex & index);
     bool parseHpBootBlockSection(const UModelIndex & index);
     void checkFspManifests();

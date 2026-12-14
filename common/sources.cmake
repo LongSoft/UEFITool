@@ -36,6 +36,7 @@ SET(COMMON_SOURCES
  formats/asus/asus_backup_store.cpp
  formats/controllers/microchip_manifest.cpp
  formats/formats.cpp
+ formats/fujitsu/fujitsu_packed.cpp
  formats/hp/hp_flash_log.cpp
  formats/hp/hp_version_block.cpp
  formats/insyde/insyde_blocks.cpp

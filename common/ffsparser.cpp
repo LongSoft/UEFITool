@@ -3576,15 +3576,7 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
         UINT32 restSize = dataSize - offset;
-        if (isFujitsuPieceCount(signature) && fujitsuPackedSize(reader, offset) != 0) {
-            // Other formats start with such small numbers too, so this goes in front of them
-            item.type = Types::VendorData;
-            item.size = fujitsuPackedSize(reader, offset);
-            item.alternativeSize = item.size;
-            item.offset = offset;
-            break;
-        }
-        else if (signature == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
+        if (signature == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
             // Check microcode header candidate
             INTEL_MICROCODE_HEADER ucodeHeader;
             if (!reader.read(offset, ucodeHeader) || FALSE == intelMicrocodeHeaderValid(&ucodeHeader)) {
@@ -4629,6 +4621,16 @@ static bool nvarStoreOrErased(const UByteArray & body)
     UINT32 signature = 0;
     return (ByteReader(body).read(0, signature) && signature == NVRAM_NVAR_ENTRY_SIGNATURE)
         || isUniformByte(body, 0xFF);
+}
+
+USTATUS FfsParser::parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent)
+{
+    UModelIndex index;
+    const USTATUS result = parseFileHeader(file, localOffset, parent, index);
+    if (result != U_SUCCESS)
+        return result;
+    (void)parseFileBody(index);
+    return U_SUCCESS;
 }
 
 USTATUS FfsParser::parseFileBody(const UModelIndex & index)
@@ -6505,6 +6507,11 @@ UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32
                           te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
                           UString(te ? "TE image" : "PE32 image"), UString(), UString(), UByteArray(), image,
                           UByteArray(), Movable, parent);
+}
+
+void FfsParser::parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent)
+{
+    parseExecutableImage(addExecutableImage(image, localOffset, parent));
 }
 
 // The image sections' parsers add the info, as they read only the body of an item

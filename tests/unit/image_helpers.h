@@ -87,6 +87,9 @@ std::string bytesOfHex(const char* hex);
 // private keys are published too, so tests can have signatures made with them. Big-endian
 extern const char* manifestKeyModulus;
 extern const char* ecdsaTestKey;
+// A PE32 image section with the given image base and characteristics, a base relocation directory of the given
+// size, and some code after the headers
+std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize);
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 

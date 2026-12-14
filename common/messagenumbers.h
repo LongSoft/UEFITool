@@ -689,13 +689,6 @@ enum SysfMessage {
 };
 }
 
-// Fujitsu's packed data
-namespace FujitsuMessages {
-enum FujitsuMessage {
-    UnpackFailed = MessageFormats::Fujitsu + 1,
-};
-}
-
 // Firmware of controllers
 namespace ControllerMessages {
 enum ControllerMessage {

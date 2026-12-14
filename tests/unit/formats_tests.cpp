@@ -23,6 +23,8 @@ namespace {
 struct TestContext : public ParserContext {
     explicit TestContext(TreeModel* treeModel) : ParserContext(treeModel) { }
     USTATUS parseRawArea(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
+    USTATUS parseFile(const UByteArray &, const UINT32, const UModelIndex &) { return U_SUCCESS; }
+    void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
 };
 
 // Formats that state their size in the byte behind their value, or are told by nothing but a byte of EEh

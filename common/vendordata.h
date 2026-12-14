@@ -141,25 +141,6 @@ typedef struct HP_SIGNATURE_PAGE_SECOND_ {
     char End[7];
 } HP_SIGNATURE_PAGE_SECOND;
 
-// Data in the flash of Fujitsu's laptops, packed in pieces of 64 KB. This header is followed by the pieces, each a
-// header and a stream of Tiano compression. The number of pieces is all there is to find it by
-#define FUJITSU_PACKED_VALUE      1 // For any number of pieces
-#define FUJITSU_PACKED_MAX_PIECES 32
-#define FUJITSU_PACKED_PIECE_SIZE 0x10000
-#define FUJITSU_FLASH_SETTINGS    "$_IFLASH_INI_IMG" // At 8 in the settings of Insyde's flash tool
-
-typedef struct FUJITSU_PACKED_HEADER_ {
-    UINT32 PieceCount;
-    UINT32 UnpackedSize;
-    UINT32 Size; // Of the whole block
-} FUJITSU_PACKED_HEADER;
-
-typedef struct FUJITSU_PACKED_PIECE_ {
-    UINT32 UnpackedSize;
-    UINT32 StreamSize;
-    EFI_TIANO_HEADER Stream; // The start of the stream, which states both sizes too
-} FUJITSU_PACKED_PIECE;
-
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -198,7 +179,6 @@ enum VendorDataChecks {
 enum VendorDataContents {
     NoVendorDataContents,
     RawAreaContents,
-    FujitsuPackedContents,
     HpBootBlockContents,
 };
 
@@ -224,14 +204,6 @@ struct VENDOR_DATA_INFO {
     UINT8 contents = NoVendorDataContents;  // One of VendorDataContents
     UINT8 check;                            // One of VendorDataChecks
 };
-
-inline bool isFujitsuPieceCount(const UINT32 value)
-{
-    return value != 0 && value <= FUJITSU_PACKED_MAX_PIECES;
-}
-
-// The size of Fujitsu's packed data at the offset, or 0
-UINT32 fujitsuPackedSize(const ByteReader & reader, const UINT32 offset);
 
 inline bool isHpCopyTableValue(const UINT32 value)
 {

@@ -98,6 +98,7 @@ enum {
 }
 
 #define MAX_UNPACKED_BLOCKS    16 // Real images hold a few blocks of packed vendor data, crafted ones thousands
+#define MAX_VERIFIED_ITEMS     16 // Of a list whose items take long to verify, for the same reason
 #define MAX_HASHED_IMAGE_SIZES 16 // How often the size of the image is hashed or searched at most
 
 struct ParserContext : public MessageSource {
@@ -129,6 +130,11 @@ struct ParserContext : public MessageSource {
     // Parses the body of an item, or a part of it, as data of any format
     virtual USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                                  const UINT32 areaSize = UINT32_MAX) = 0;
+    // Adds and parses a file that isn't in a volume
+    virtual USTATUS parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent) = 0;
+    // Adds and parses a PE or TE image that isn't in a section
+    virtual void parseExecutable(const UByteArray & image, const UINT32 localOffset,
+                                 const UModelIndex & parent) = 0;
 
     // Keeps an item in one of the ItemLists, which a format goes through once the image is parsed
     void verifyLater(const UINT8 list, const UModelIndex & index);
