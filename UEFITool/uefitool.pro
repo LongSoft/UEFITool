@@ -34,7 +34,6 @@ HEADERS += uefitool.h \
  ../common/acpi.h \
  ../common/controllerfirmware.h \
  ../common/phoenixvolume.h \
- ../common/fspmanifest.h \
  ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
@@ -77,6 +76,8 @@ HEADERS += uefitool.h \
  ../common/formats/insyde/insyde_stored_file.h \
  ../common/formats/insyde/insyde_version_table.h \
  ../common/formats/intel/intel_bios_info.h \
+ ../common/formats/intel/intel_fsp.h \
+ ../common/formats/intel/intel_key_signature.h \
  ../common/formats/intel/intel_pfr.h \
  ../common/formats/intel/intel_vbt.h \
  ../common/formats/lenovo/lenovo_area_table.h \
@@ -169,7 +170,6 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsbruteforce.cpp \
  ../common/controllerfirmware.cpp \
  ../common/phoenixvolume.cpp \
- ../common/fspmanifest.cpp \
  ../common/messages.cpp \
  ../common/iteminfo.cpp \
  ../common/parsercontext.cpp \
@@ -196,6 +196,8 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/insyde/insyde_stored_file.cpp \
  ../common/formats/insyde/insyde_version_table.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
+ ../common/formats/intel/intel_fsp.cpp \
+ ../common/formats/intel/intel_key_signature.cpp \
  ../common/formats/intel/intel_pfr.cpp \
  ../common/formats/intel/intel_vbt.cpp \
  ../common/formats/lenovo/lenovo_area_table.cpp \

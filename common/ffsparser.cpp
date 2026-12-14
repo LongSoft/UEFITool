@@ -39,6 +39,8 @@
 #include "formats/hp/hp_version_block.h"
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_bios_info.h"
+#include "formats/intel/intel_fsp.h"
+#include "formats/intel/intel_key_signature.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
@@ -154,7 +156,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // Reset global parser state
     reset(buffer);
     protectedRanges.clear();
-    fspManifests.clear();
     signedEneControllers.clear();
     ibbHashes.clear();
     bruteForceFound = 0;
@@ -196,7 +197,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         }
         if (!imageState.lastVtf.isValid() && imageState.cutFlashEnd == 0)
             checkUnmappedProtectedRanges(root);
-        checkFspManifests();
+        verifyIntelFspManifests(*this);
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the
@@ -2887,34 +2888,6 @@ static UINT32 intelAcmSize(const UByteArray & data, const UINT32 offset)
     return (UINT32)moduleSize;
 }
 
-// Where the key signature at the given offset ends, or 0 if there is none. The key and the signature made with it
-// have to be of the same size
-static UINT64 bootGuardKeySignatureEnd(const ByteReader & reader, const UINT64 offset)
-{
-    INTEL_BOOT_GUARD_KEY_HEADER key;
-    INTEL_BOOT_GUARD_SIGNATURE_HEADER signature;
-    if (!reader.read(offset, key)
-        || key.Version != INTEL_BOOT_GUARD_KEY_VERSION
-        || key.KeyVersion != INTEL_BOOT_GUARD_KEY_VERSION
-        || (key.KeyAlgorithm != INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA
-            && key.KeyAlgorithm != INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC)
-        || key.KeySize == 0
-        || key.KeySize % 8 != 0) {
-        return 0;
-    }
-    const bool ecc = key.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC;
-    const UINT32 numberSize = key.KeySize / 8;
-    const UINT64 signatureOffset =
-        offset + sizeof(key) + (ecc ? 2 * numberSize : (UINT32)sizeof(UINT32) + numberSize);
-    if (!reader.read(signatureOffset, signature)
-        || signature.Version != INTEL_BOOT_GUARD_KEY_VERSION
-        || signature.KeySize != key.KeySize) {
-        return 0;
-    }
-    const UINT64 end = signatureOffset + sizeof(signature) + (ecc ? 2 * numberSize : numberSize);
-    return reader.fits(offset, end - offset) ? end : 0;
-}
-
 // An element of a Boot Policy, with its offset in the manifest
 struct BootPolicyElement {
     UINT64 signature;
@@ -2989,14 +2962,6 @@ static UINT32 bootGuardManifestSize(const UByteArray & data, const UINT32 offset
     INTEL_BOOT_GUARD_MANIFEST_HEADER header;
     if (!reader.read(offset, header))
         return 0;
-    if (header.Signature == INTEL_FSP_MANIFEST_SIGNATURE) {
-        INTEL_FSP_MANIFEST_HEADER fspHeader;
-        std::vector<FspComponent> components;
-        if (!readFspManifest(reader, offset, fspHeader, components))
-            return 0;
-        const UINT64 end = bootGuardKeySignatureEnd(reader, offset + header.KeySignatureOffset);
-        return end == 0 ? 0 : (UINT32)(end - offset);
-    }
     const bool keyManifest = header.Signature == INTEL_KEY_MANIFEST_SIGNATURE;
     if (!keyManifest && header.Signature != INTEL_BOOT_POLICY_SIGNATURE)
         return 0;
@@ -3020,19 +2985,8 @@ static UINT32 bootGuardManifestSize(const UByteArray & data, const UINT32 offset
         if (bootPolicyV1Elements(reader, offset, elements))
             keySignature = elements.back().offset + INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE;
     }
-    const UINT64 end = keySignature == 0 ? 0 : bootGuardKeySignatureEnd(reader, offset + keySignature);
+    const UINT64 end = keySignature == 0 ? 0 : intelKeySignatureEnd(reader, offset + keySignature);
     return end == 0 ? 0 : (UINT32)(end - offset);
-}
-
-// Whether a manifest is the body of a raw file outside a volume. To the normal parse such files are data, and what
-// one holds stays with it: the brute-force search, which finds the files, would miss one cut into pieces
-static bool isBodyOfStrayFile(const UByteArray & data, const UINT32 offset, const UINT32 size)
-{
-    EFI_FFS_FILE_HEADER header;
-    return offset >= sizeof(header)
-        && readValidFileHeader(ByteReader(data), offset - sizeof(header), header)
-        && header.Type == EFI_FV_FILETYPE_RAW
-        && uint24ToUint32(header.Size) >= sizeof(header) + (UINT64)size;
 }
 
 // Whether the next file starts right at the end of the one before, where the bytes up to the aligned place should
@@ -3153,19 +3107,6 @@ USTATUS FfsParser::parseBootGuardManifest(const UByteArray & manifest, const UIN
         || !reader.read(0, bootPolicyV1)
         || !reader.read(0, bootPolicyV2)) {
         return U_INVALID_PARAMETER;
-    }
-
-    if (header.Signature == INTEL_FSP_MANIFEST_SIGNATURE) {
-        INTEL_FSP_MANIFEST_HEADER fspHeader;
-        if (!reader.read(0, fspHeader))
-            return U_INVALID_PARAMETER;
-        const UModelIndex index = model->addItem(
-            localOffset, Types::BootGuardManifest, Subtypes::FspManifest, UString("Intel FSP boot manifest"),
-            UString(), fspManifestInfo(fspHeader), manifest.left(sizeof(fspHeader)),
-            manifest.mid(sizeof(fspHeader)), UByteArray(), fixedStateInRawArea(model, parent), parent);
-        if (model->inImage(index) && fspManifests.size() < MAX_FSP_MANIFESTS)
-            fspManifests.push_back(index);
-        return U_SUCCESS;
     }
 
     const bool keyManifest = header.Signature == INTEL_KEY_MANIFEST_SIGNATURE;
@@ -3358,10 +3299,9 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             break;
         }
         else if (signature == (UINT32)INTEL_KEY_MANIFEST_SIGNATURE
-                 || signature == (UINT32)INTEL_BOOT_POLICY_SIGNATURE
-                 || signature == (UINT32)INTEL_FSP_MANIFEST_SIGNATURE) {
+                 || signature == (UINT32)INTEL_BOOT_POLICY_SIGNATURE) {
             const UINT32 manifestSize = bootGuardManifestSize(data, offset);
-            if (manifestSize == 0 || isBodyOfStrayFile(data, offset, manifestSize))
+            if (manifestSize == 0 || isBodyOfRawFile(ByteReader(data), offset, manifestSize))
                 continue;
 
             item.type = Types::BootGuardManifest;

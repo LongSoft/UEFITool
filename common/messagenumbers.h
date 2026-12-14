@@ -402,14 +402,6 @@ enum FasrMessage {
 };
 }
 
-// Intel FSP boot manifests
-namespace FspMessages {
-enum FspMessage {
-    FspTHashInvalid = MessageFormats::Fsp + 1,
-    ManifestSignatureInvalid = MessageFormats::Fsp + 2,
-};
-}
-
 // Intel ME regions
 namespace MeMessages {
 enum MeMessage {

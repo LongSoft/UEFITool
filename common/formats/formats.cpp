@@ -33,6 +33,7 @@
 #include "insyde/insyde_software_list.h"
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
+#include "intel/intel_fsp.h"
 #include "intel/intel_pfr.h"
 #include "intel/intel_vbt.h"
 #include "lenovo/lenovo_area_table.h"
@@ -118,6 +119,8 @@ static const RawAreaFormat formatTable[] = {
       nsdbStoreSize, parseNsdbStore },
     { STARTUP_AP_DATA_SIGNATURE, WHOLE_VALUE, 0, Types::StartupApDataEntry, 0,
       startupApDataSize, parseStartupApData },
+    { (UINT32)INTEL_FSP_MANIFEST_SIGNATURE, WHOLE_VALUE, 0, Types::BootGuardManifest, 0,
+      intelFspManifestSize, parseIntelFspManifest },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
       pfrBlockSize, parsePfrBlock },
     { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,

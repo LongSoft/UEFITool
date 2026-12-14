@@ -165,7 +165,6 @@ typedef struct INTEL_ACM_HEADER_ {
 // Each is a header, its data and a key signature. Version 1.0 says nowhere where the key signature is
 #define INTEL_KEY_MANIFEST_SIGNATURE        0x5F5F4D59454B5F5FULL // "__KEYM__"
 #define INTEL_BOOT_POLICY_SIGNATURE         0x5F5F504243415F5FULL // "__ACBP__"
-#define INTEL_FSP_MANIFEST_SIGNATURE        0x5F5F534D42465F5FULL // "__FBMS__"
 #define INTEL_BOOT_POLICY_IBBS_SIGNATURE    0x5F5F534242495F5FULL // "__IBBS__"
 #define INTEL_BOOT_POLICY_TXTS_SIGNATURE    0x5F5F535458545F5FULL // "__TXTS__"
 #define INTEL_BOOT_POLICY_PCDS_SIGNATURE    0x5F5F534443505F5FULL // "__PCDS__"
@@ -173,9 +172,6 @@ typedef struct INTEL_ACM_HEADER_ {
 #define INTEL_BOOT_POLICY_PMDA_SIGNATURE    0x5F5F41444D505F5FULL // "__PMDA__"
 #define INTEL_BOOT_POLICY_PMSG_SIGNATURE    0x5F5F47534D505F5FULL // "__PMSG__"
 #define INTEL_BOOT_GUARD_MANIFEST_VERSION_2 0x20
-#define INTEL_BOOT_GUARD_KEY_VERSION        0x10
-#define INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA  0x0001
-#define INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC  0x0023
 
 typedef struct INTEL_BOOT_GUARD_MANIFEST_HEADER_ {
     UINT64 Signature;
@@ -256,62 +252,6 @@ typedef struct INTEL_BOOT_POLICY_V2_IBBS_ {
     UINT8 PbetValue;
     UINT32 Flags;
 } INTEL_BOOT_POLICY_V2_IBBS;
-
-// A key signature is this, the key, the header of the signature and the signature. An RSA key is an exponent of 4
-// bytes and a modulus of KeySize bits. An ECC key is two numbers of KeySize bits, and so is its signature
-typedef struct INTEL_BOOT_GUARD_KEY_HEADER_ {
-    UINT8 Version;
-    UINT16 KeyAlgorithm;
-    UINT8 KeyVersion;
-    UINT16 KeySize;
-} INTEL_BOOT_GUARD_KEY_HEADER;
-
-typedef struct INTEL_BOOT_GUARD_SIGNATURE_HEADER_ {
-    UINT16 Scheme;
-    UINT8 Version;
-    UINT16 KeySize;
-    UINT16 HashAlgorithm;
-} INTEL_BOOT_GUARD_SIGNATURE_HEADER;
-
-//
-// Boot manifest of Intel's FSP
-//
-// No FIT entry names it. The header is followed by a list of hashes of something that isn't known, bytes that
-// aren't known either with the number of components last, a list of hashes of each component, a list of ranges of
-// each component, and a key signature like those of the manifests above
-#define INTEL_FSP_MANIFEST_VERSION 0x10
-#define INTEL_FSP_COMPONENT_COUNT  5 // Where the number of components is, from the end of the first list
-#define INTEL_FSP_RANGE_NOT_HASHED 0x00010000
-
-typedef struct INTEL_FSP_MANIFEST_HEADER_ {
-    INTEL_BOOT_GUARD_MANIFEST_HEADER Header;
-    UINT16 Build; // The numbers of the FSP version are BCD
-    UINT16 Revision;
-    UINT8 Minor;
-    UINT8 Major;
-} INTEL_FSP_MANIFEST_HEADER;
-
-typedef struct INTEL_FSP_HASH_LIST_ {
-    UINT8 Component;
-    UINT16 Size; // Of the whole list
-    UINT16 Count;
-} INTEL_FSP_HASH_LIST;
-
-typedef struct INTEL_BOOT_GUARD_HASH_HEADER_ {
-    UINT16 Algorithm;
-    UINT16 Size;
-} INTEL_BOOT_GUARD_HASH_HEADER;
-
-typedef struct INTEL_FSP_RANGE_LIST_ {
-    UINT8 Component;
-    UINT8 Count;
-} INTEL_FSP_RANGE_LIST;
-
-typedef struct INTEL_FSP_RANGE_ {
-    UINT32 Flags;
-    UINT32 Base; // An address for the component that runs in place, an offset in the component for the others
-    UINT32 Size;
-} INTEL_FSP_RANGE;
 
 //
 // Platform Boot Policy (0x04)

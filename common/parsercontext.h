@@ -99,6 +99,7 @@ enum {
     HpCopyTables,
     HpRangeTables,
     InsydeStoredHashes,
+    IntelFspManifests,
     ControllerManifests,
     ControllerFirmware, // Where Intel PFR looks for the hash of its root key
 };

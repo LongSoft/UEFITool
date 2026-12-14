@@ -405,6 +405,10 @@ extern VOID uint32ToUint24(UINT32 size, UINT8* ffsSize);
 extern UINT32 uint24ToUint32(const UINT8* ffsSize);
 extern bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS_FILE_HEADER & header);
 
+// Whether data is the body of a raw file outside a volume. To the normal parse such files are data, and what one
+// holds stays with it: the brute-force search, which finds the files, would miss one cut into pieces
+extern bool isBodyOfRawFile(const ByteReader & reader, const UINT32 offset, const UINT32 size);
+
 //*****************************************************************************
 // EFI FFS File Section
 //*****************************************************************************

@@ -29,7 +29,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffs.h"
 #include "records.h"
 #include "fitparser.h"
-#include "fspmanifest.h"
 
 // Region info
 typedef struct REGION_INFO_ {
@@ -163,8 +162,6 @@ private:
     MeParser* meParser;
 
     std::vector<PROTECTED_RANGE> protectedRanges;
-    // The boot manifests of Intel's FSP, checked once the addresses are known
-    std::vector<UModelIndex> fspManifests;
     std::vector<UModelIndex> signedEneControllers;
     // IBB hashes the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
     std::vector<PROTECTED_RANGE> ibbHashes;
@@ -325,8 +322,6 @@ private:
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
     bool parseHpBootBlockSection(const UModelIndex & index);
-    void checkFspManifests();
-    UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
     void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,

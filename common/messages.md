@@ -53,7 +53,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | BP | Boot Guard boot policies | below |
 | PBP | Platform boot policies | below |
 | FASR | FASR manifests | below |
-| FSP | Intel FSP boot manifests | below |
+| FSP | Intel FSP boot manifests | [intel_fsp.md](formats/intel/intel_fsp.md) |
 | PFR | Intel PFR blocks | [intel_pfr.md](formats/intel/intel_pfr.md) |
 | ME | Intel ME regions | below |
 | FPT | The partition table of ME regions | below |
@@ -438,13 +438,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FASR-005 | error | PCR value ... of the FASR manifest at ... doesn't fit in it |  |
 | FASR-006 | error | PCR value ... of the FASR manifest at ... has hashes other than one SHA-256 |  |
 | FASR-007 | error | PCR... of the FASR manifest at ... differs from the value its events give |  |
-
-## FSP: Intel FSP boot manifests
-
-| Number | Level | Message |
-|---|---|---|
-| FSP-001 | error | FSP-T has an invalid hash in the Intel FSP boot manifest |
-| FSP-002 | error | Intel FSP boot manifest signature is invalid |
 
 ## ME: Intel ME regions
 

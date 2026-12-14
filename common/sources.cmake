@@ -11,7 +11,6 @@ SET(COMMON_SOURCES
  ffsparser.cpp
  ffsreport.cpp
  fitparser.cpp
- fspmanifest.cpp
  guiddatabase.cpp
  iteminfo.cpp
  keydatabase.cpp
@@ -52,6 +51,8 @@ SET(COMMON_SOURCES
  formats/insyde/insyde_stored_file.cpp
  formats/insyde/insyde_version_table.cpp
  formats/intel/intel_bios_info.cpp
+ formats/intel/intel_fsp.cpp
+ formats/intel/intel_key_signature.cpp
  formats/intel/intel_pfr.cpp
  formats/intel/intel_vbt.cpp
  formats/lenovo/lenovo_area_table.cpp

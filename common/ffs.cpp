@@ -330,6 +330,15 @@ bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS
     return calculateSum8(reinterpret_cast<const UINT8*>(&summed), sizeof(summed)) == 0;
 }
 
+bool isBodyOfRawFile(const ByteReader & reader, const UINT32 offset, const UINT32 size)
+{
+    EFI_FFS_FILE_HEADER header;
+    return offset >= sizeof(header)
+        && readValidFileHeader(reader, offset - sizeof(header), header)
+        && header.Type == EFI_FV_FILETYPE_RAW
+        && uint24ToUint32(header.Size) >= sizeof(header) + (UINT64)size;
+}
+
 UString guidToUString(const EFI_GUID guid, bool convertToString)
 {
     if (convertToString) {
