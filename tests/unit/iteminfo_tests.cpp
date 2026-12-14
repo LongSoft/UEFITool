@@ -116,8 +116,10 @@ TEST_CASE("Item info names the bits of a value, and shows the ones without a nam
     info.bits("Protection", 0x03, { "read", "write" }, 2);
     info.bits("Protection", 0x00, { "read", "write" }, 2);
     info.bits("Protection", 0x15, { "read", "write" });
+    info.bits("Protection", 0x07, { "read", NULL, "write" });
     CHECK(str(info.toString())
-          == "Protection: 03h (read, write)\nProtection: 00h (none)\nProtection: 15h (read, unknown 14h)\n");
+          == "Protection: 03h (read, write)\nProtection: 00h (none)\nProtection: 15h (read, unknown 14h)\n"
+             "Protection: 7h (read, write, unknown 2h)\n");
 }
 
 TEST_CASE("Item info puts the names of bits below the value when they don't fit on its line")

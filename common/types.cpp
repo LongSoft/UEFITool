@@ -116,6 +116,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ControllerManifest:        return UString("Controller manifest");
         case Types::ControllerRangeList:       return UString("Controller range list");
         case Types::ControllerBiosVersion:     return UString("Controller BIOS version");
+        case Types::BiosInfoTable:             return UString("BIOS info table");
+        case Types::BiosInfoEntry:             return UString("BIOS info entry");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -455,6 +457,19 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::ControllerBiosVersion:
             if (subtype == Subtypes::MicrochipControllerTable)
                 return UString("Microchip");
+            break;
+        case Types::BiosInfoEntry:
+            switch (subtype) {
+                case Subtypes::UnknownBiosInfoEntry:   return UString("Unknown");
+                case Subtypes::IbbBiosInfoEntry:       return UString("IBB");
+                case Subtypes::PostIbbBiosInfoEntry:   return UString("Post-IBB");
+                case Subtypes::NotInFitBiosInfoEntry:  return UString("Not in FIT");
+                case Subtypes::MicrocodeBiosInfoEntry: return UString("Microcode");
+                case Subtypes::AcmBiosInfoEntry:       return UString("ACM");
+                case Subtypes::ManifestBiosInfoEntry:  return UString("Boot Guard manifest");
+                case Subtypes::PolicyBiosInfoEntry:    return UString("Policy");
+                case Subtypes::UnusedBiosInfoEntry:    return UString("Unused");
+            }
             break;
         case Types::ExecutableImage:
             if (subtype == Subtypes::Pe32ExecutableImage)

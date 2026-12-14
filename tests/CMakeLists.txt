@@ -46,6 +46,7 @@ SET(COMMON_SOURCES
  ${COMMON}/parsercontext.cpp
  ${COMMON}/formats/formats.cpp
  ${COMMON}/formats/controllers/microchip_manifest.cpp
+ ${COMMON}/formats/intel/intel_bios_info.cpp
  ${COMMON}/formats/intel/intel_pfr.cpp
  ${COMMON}/hprangetable.cpp
  ${COMMON}/parserinvariants.cpp
@@ -247,6 +248,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/messages_tests.cpp
                unit/iteminfo_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
+               ${COMMON}/formats/intel/intel_bios_info_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(UEFITOOL_TESTS_USE_QT)

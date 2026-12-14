@@ -31,6 +31,7 @@ SET(PROJECT_SOURCES
  ../common/parsercontext.cpp
  ../common/formats/formats.cpp
  ../common/formats/controllers/microchip_manifest.cpp
+ ../common/formats/intel/intel_bios_info.cpp
  ../common/formats/intel/intel_pfr.cpp
  ../common/hprangetable.cpp
  ../common/parserinvariants.cpp

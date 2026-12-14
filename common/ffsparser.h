@@ -381,6 +381,8 @@ private:
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     USTATUS parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseNsdbStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
+    void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
+    void splitExecutableAtBiosInfo(const UModelIndex & index);
     void splitExecutableAtFit();
     USTATUS parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
@@ -614,11 +616,6 @@ private:
                       const UINT8 encoding, const UINT8 purpose = ReferencePurposes::Unnamed);
     void addFoundReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                            const UINT8 encoding, const UINT8 purpose);
-    // References by address found in the first pass resolve only once the image's place in the address space is
-    // known, so they are added after the second pass
-    std::vector<std::pair<UModelIndex, REFERENCE_RECORD>> deferredReferences;
-    void deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
-                        const UINT8 encoding);
     void addDeferredReferences();
     // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
     // anything in the data is parsed

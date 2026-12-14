@@ -116,6 +116,9 @@ enum ItemTypes {
     ControllerManifest,
     ControllerRangeList,
     ControllerBiosVersion,
+    // A list of the parts of the flash for the BIOS itself, and one of those parts
+    BiosInfoTable,
+    BiosInfoEntry,
 };
 }
 
@@ -406,6 +409,19 @@ enum FlashDescriptorSubtypes {
 enum ExecutableImageSubtypes {
     Pe32ExecutableImage = 40,
     TeExecutableImage,
+};
+
+// The initial boot block (IBB) is what the startup ACM verifies, the post-IBB what the IBB verifies
+enum BiosInfoEntrySubtypes {
+    UnknownBiosInfoEntry = 53,
+    IbbBiosInfoEntry = 212,
+    PostIbbBiosInfoEntry,
+    NotInFitBiosInfoEntry,
+    MicrocodeBiosInfoEntry,
+    AcmBiosInfoEntry,
+    ManifestBiosInfoEntry,
+    PolicyBiosInfoEntry,
+    UnusedBiosInfoEntry,
 };
 }
 

@@ -117,7 +117,7 @@ void ItemInfo::bits(const char* label, const UINT64 value, const std::vector<con
     std::vector<UString> values;
     for (size_t i = 0; i < bitNames.size(); i++) {
         const UINT64 bit = 1ULL << i;
-        if ((value & bit) == 0)
+        if ((value & bit) == 0 || bitNames[i] == NULL)
             continue;
         values.push_back(UString(bitNames[i]));
         unknown &= ~bit;

@@ -29,6 +29,7 @@ void ParserContext::reset(const UByteArray & image)
     pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();
     markedProtectedRanges.clear();
+    deferredReferences.clear();
     integrityGroups = 0;
     integrityRefusedSources.clear();
 }
@@ -36,6 +37,17 @@ void ParserContext::reset(const UByteArray & image)
 void ParserContext::verifyLater(const UModelIndex & index)
 {
     itemsToVerify[model->type(index)].push_back(index);
+}
+
+void ParserContext::deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width,
+                                   const UINT64 value, const UINT8 encoding)
+{
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = value;
+    referenceRecord.field = field;
+    referenceRecord.width = width;
+    referenceRecord.encoding = encoding;
+    deferredReferences.push_back(std::make_pair(source, referenceRecord));
 }
 
 void ParserContext::addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail)

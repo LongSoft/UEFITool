@@ -41,7 +41,7 @@ public:
     void named(const char* label, const UINT64 value, const UString & name, const UINT32 digits = 0);
     // Flags: read, write
     void names(const char* label, const std::vector<UString> & values);
-    // Protection: 03h (read, write), with the names of the bits from the lowest one on
+    // Protection: 03h (read, write), with the names of the bits from the lowest one on, NULL for an unknown one
     void bits(const char* label, const UINT64 value, const std::vector<const char*> & bitNames,
               const UINT32 digits = 0);
 

@@ -28,6 +28,7 @@
 #include "controllerfirmware.h"
 #include "embeddeddata.h"
 #include "formats/formats.h"
+#include "formats/intel/intel_bios_info.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -154,7 +155,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     fitPointer = 0;
     fitPointerSource = UModelIndex();
     fitPointerField = 0;
-    deferredReferences.clear();
     indexesAddressDiffs.clear();
     pspFilesList.clear();
     pspBiosImages.clear();
@@ -3173,8 +3173,55 @@ USTATUS FfsParser::parseFitTable(const UByteArray & table, const UINT32 localOff
     return U_SUCCESS;
 }
 
-// Some vendors keep the FIT in the data of an executable, where no parser looks for tables. The FIT pointer leads
-// there, so that the table is an item, between paddings with the rest of the executable
+// No parser looks for tables in the code and data of an executable, but for those known to lie there. They become
+// items between paddings with the rest of the executable. The map has their offsets and sizes
+void FfsParser::splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables)
+{
+    const UINT32 headerSize = model->headerSize(index);
+    const UByteArray body = model->wholeBody(index);
+    UINT32 end = 0;
+    for (std::map<UINT32, UINT32>::const_iterator i = tables.begin(); i != tables.end(); ++i) {
+        // A FIT inside of a BIOS info table, or the other way around, is none
+        if (i->first < end)
+            continue;
+        if (i->first > end)
+            addPadding(model, headerSize + end, body.mid(end, i->first - end), index);
+        const UByteArray table = body.mid(i->first, i->second);
+        if (fitTableSize(table, 0) != 0)
+            (void)parseFitTable(table, headerSize + i->first, index);
+        else
+            parseBiosInfoTable(*this, table, headerSize + i->first, index);
+        end = i->first + i->second;
+    }
+    if (end < (UINT32)body.size())
+        addPadding(model, headerSize + end, body.mid(end), index);
+}
+
+// A module with a BIOS info table can have the FIT next to it
+void FfsParser::splitExecutableAtBiosInfo(const UModelIndex & index)
+{
+    if (!nvramMeFitParsing || model->rowCount(index) != 0)
+        return;
+    const UByteArray body = model->wholeBody(index);
+    std::map<UINT32, UINT32> tables;
+    UINT32 size = 0;
+    for (UINT32 offset = 0; findBiosInfoTable(body, offset, size); offset += size)
+        tables[offset] = size;
+    if (tables.empty())
+        return;
+
+    const UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
+    const UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
+    for (int offset = (int)body.indexOf(fitSignature); offset >= 0;
+         offset = (int)body.indexOf(fitSignature, offset + 1)) {
+        size = fitTableSize(body, (UINT32)offset);
+        if (size != 0)
+            tables[(UINT32)offset] = size;
+    }
+    splitExecutable(index, tables);
+}
+
+// Some vendors keep the FIT in the data of an executable without a BIOS info table. The FIT pointer leads there
 void FfsParser::splitExecutableAtFit()
 {
     const UINT64 fitBase = (UINT64)fitPointer - addressDiff;
@@ -3188,16 +3235,13 @@ void FfsParser::splitExecutableAtFit()
     if (!executable || model->rowCount(index) != 0 || fitBase < (UINT64)model->base(index) + headerSize)
         return;
 
-    const UByteArray body = model->body(index);
     const UINT32 offset = (UINT32)fitBase - model->base(index) - headerSize;
-    const UINT32 size = fitTableSize(body, offset);
+    const UINT32 size = fitTableSize(model->body(index), offset);
     if (size == 0)
         return;
-    if (offset > 0)
-        addPadding(model, headerSize, body.left(offset), index);
-    (void)parseFitTable(body.mid(offset, size), headerSize + offset, index);
-    if (offset + size < (UINT32)body.size())
-        addPadding(model, headerSize + offset + size, body.mid(offset + size), index);
+    std::map<UINT32, UINT32> tables;
+    tables[offset] = size;
+    splitExecutable(index, tables);
 }
 
 // The size of the ACM at the given offset, or 0 if there is none. Its header has no signature, so its type, vendor
@@ -6414,6 +6458,8 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     // Search for AMD Microcode in certain PE images
     searchForAmdMicrocode(index);
 
+    splitExecutableAtBiosInfo(index);
+
     return U_SUCCESS;
 }
 
@@ -6487,6 +6533,8 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
 
     // Search for AMD Microcode in certain TE images
     searchForAmdMicrocode(index);
+
+    splitExecutableAtBiosInfo(index);
 
     return U_SUCCESS;
 }
@@ -7028,17 +7076,6 @@ bool FfsParser::addReference(const UModelIndex & source, const UINT32 field, con
     ReferenceTarget target;
     referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
     return addRecord(source, referenceRecord);
-}
-
-void FfsParser::deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width,
-                               const UINT64 value, const UINT8 encoding)
-{
-    REFERENCE_RECORD referenceRecord = { };
-    referenceRecord.value = value;
-    referenceRecord.field = field;
-    referenceRecord.width = width;
-    referenceRecord.encoding = encoding;
-    deferredReferences.push_back(std::make_pair(source, referenceRecord));
 }
 
 void FfsParser::addDeferredReferences()

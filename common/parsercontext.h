@@ -105,6 +105,11 @@ struct ParserContext : public MessageSource {
         return false;
     }
     void dropRecord(const UModelIndex & index);
+    // References by address found in the first pass resolve only once the image's place in the address space is
+    // known, so they are added to their items after the second pass
+    void deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
+                        const UINT8 encoding);
+    std::vector<std::pair<UModelIndex, REFERENCE_RECORD>> deferredReferences;
     // Records a range of image bytes a check covers on the item holding its hash or signature; a hash in
     // decompressed data has no place in the image a builder could update, so it gets none and a message
     void addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
