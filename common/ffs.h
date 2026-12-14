@@ -668,6 +668,7 @@ typedef struct BPDT_ENTRY_ {
 #define BPDT_ENTRY_TYPE_PCOD        49
 #define BPDT_ENTRY_TYPE_ADSP        50
 #define BPDT_ENTRY_TYPE_SOCC        51
+#define BPDT_ENTRY_TYPE_SOC_ESE     52
 #define BPDT_ENTRY_TYPE_EFWS        53
 #define BPDT_ENTRY_TYPE_SSPH        54
 #define BPDT_ENTRY_TYPE_PMCS        55

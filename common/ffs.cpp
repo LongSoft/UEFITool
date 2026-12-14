@@ -427,6 +427,7 @@ UString bpdtEntryTypeToUString(const UINT16 type)
         case BPDT_ENTRY_TYPE_TCCP:        return UString("TCC");
         case BPDT_ENTRY_TYPE_PSEP:        return UString("PSE");
         case BPDT_ENTRY_TYPE_EFW:         return UString("EFW");
+        case BPDT_ENTRY_TYPE_SOC_ESE:     return UString("SOC ESE Package");
         // Named after the CPD partitions they hold, as found in Intel images
         case BPDT_ENTRY_TYPE_EFWP: return UString("EFWP");
         case BPDT_ENTRY_TYPE_DCOD: return UString("DCOD");

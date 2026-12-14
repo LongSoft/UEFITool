@@ -6724,7 +6724,8 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
                 UModelIndex cpdIndex;
                 parseCpdRegion(partition, 0, partitionIndex, cpdIndex);
             }
-            // An EFW partition, and some of unknown type, hold a BPDT of their own with offsets from their start
+            // EFW and SOC ESE package partitions, and some of unknown type, hold a BPDT of their own with offsets
+            // from their start
             else if (partitions[i].ptEntry.Type != BPDT_ENTRY_TYPE_S_BPDT
                      && (partitionSignature == BPDT_GREEN_SIGNATURE || partitionSignature == BPDT_YELLOW_SIGNATURE)
                      && !nestedTooDeep(partitionIndex)) {
