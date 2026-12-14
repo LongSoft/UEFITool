@@ -19,7 +19,6 @@ HEADERS += uefitool.h \
  hexlineedit.h \
  ffsfinder.h \
  hexspinbox.h \
- ../common/fitparser.h \
  ../common/guiddatabase.h \
  ../common/keydatabase.h \
  ../common/nvram.h \
@@ -48,7 +47,6 @@ HEADERS += uefitool.h \
  ../common/resolver.h \
  ../common/ffsreport.h \
  ../common/treeitem.h \
- ../common/intel_fit.h \
  ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
@@ -94,6 +92,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_acm.h \
  ../common/formats/intel/intel_bios_info.h \
  ../common/formats/intel/intel_boot_guard.h \
+ ../common/formats/intel/intel_fit.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_boot_policy.h \
  ../common/formats/intel/intel_key_manifest.h \
@@ -172,7 +171,6 @@ SOURCES += uefitool_main.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \
  hexspinbox.cpp \
- ../common/fitparser.cpp \
  ../common/guiddatabase.cpp \
  ../common/keydatabase.cpp \
  ../common/nvram.cpp \
@@ -234,6 +232,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_acm.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
  ../common/formats/intel/intel_boot_guard.cpp \
+ ../common/formats/intel/intel_fit.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_boot_policy.cpp \
  ../common/formats/intel/intel_key_manifest.cpp \

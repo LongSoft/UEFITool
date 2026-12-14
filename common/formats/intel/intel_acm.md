@@ -97,7 +97,8 @@ The signatures aren't verified.
 
 ## Not known
 
-What the code does: that of the newer modules is encrypted.
+What the code does. That of the newer modules is encrypted, while the oldest ones have neither encrypted code nor an
+information table.
 
 ## For the image builder
 

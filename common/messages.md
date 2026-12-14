@@ -46,7 +46,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IFD | Intel images and their flash descriptor | below |
 | IMD | $IMD directories | below |
 | UCODE | Intel microcode | [intel_microcode.md](formats/intel/intel_microcode.md) |
-| FIT | The firmware interface table | below |
+| FIT | The firmware interface table | [intel_fit.md](formats/intel/intel_fit.md) |
 | ACM | Intel authenticated code modules | [intel_acm.md](formats/intel/intel_acm.md) |
 | BG | What Boot Guard's ACM and manifests share | [intel_boot_guard.md](formats/intel/intel_boot_guard.md) |
 | KM | Boot Guard key manifests | [intel_key_manifest.md](formats/intel/intel_key_manifest.md) |
@@ -103,7 +103,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | RAW-003 | error | Intel microcode header parsing failed with error ... |  |
 | RAW-004 | error | AMD microcode header parsing failed with error ... |  |
 | RAW-005 | error | BPDT store parsing failed with error ... |  |
-| RAW-006 | error | ... parsing failed with error ... | FIT |
 | RAW-007 | warning | Too many blocks of packed vendor data, the rest isn't searched |  |
 
 ## BRUTE: the brute-force search
@@ -357,25 +356,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 |---|---|---|
 | IMD-001 | error | Properties of $IMD record at ... run past it |
 | IMD-002 | error | $IMD record at ... doesn't fit in the directory |
-
-## FIT: the firmware interface table
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| FIT-001 | warning | ... area at base ... is empty (...) | what an entry points to |
-| FIT-002 | error | Not enough space to contain the whole FIT table |  |
-| FIT-003 | error | FIT header size is 0 |  |
-| FIT-004 | error | Invalid FIT table checksum ..., should be ..., it was calculated with the ChecksumValid bit clear |  |
-| FIT-005 | error | Invalid FIT table checksum ..., should be ... |  |
-| FIT-006 | error | Invalid FIT header type |  |
-| FIT-007 | error | The FIT lists ... Key Manifests where one is allowed |  |
-| FIT-008 | error | The FIT lists ... Boot Policies where one is allowed |  |
-| FIT-009 | error | Second FIT header found, the table is damaged |  |
-| FIT-010 | error | FIT entry #... not found in the image |  |
-| FIT-011 | error | FIT entry #... of type ... points to ..., outside of the opened image |  |
-| FIT-012 | info | FIT table candidate found, too small to contain real FIT |  |
-| FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that the pointer of a second boot block leads to says so in its info instead |
-| FIT-014 | info | FIT found at address ... | the one the processor uses, and the quickest way to it |
 
 ## ME: Intel ME regions
 

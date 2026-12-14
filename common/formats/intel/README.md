@@ -1,17 +1,19 @@
 # Formats of Intel
 
-Formats of Intel's platforms. The parsers of the flash descriptor, the ME and the FIT aren't in this folder yet.
+Formats of Intel's platforms. The parsers of the flash descriptor and the ME aren't in this folder yet.
 
 ## Which format leads to which
 
-- The [FSP boot manifest](intel_fsp.md) covers what the ranges of a Boot Policy leave out, and ends with a
-  [key signature](intel_key_signature.md), as the manifests of Boot Guard do.
-- The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the FIT does.
-- The hash of the key that signs [PFR blocks](intel_pfr.md) can be in the
-  [firmware of a controller](../controllers/controller_firmware.md).
+- The [FIT](intel_fit.md) leads to the microcode, the startup ACM and the manifests of Boot Guard.
+- The [FSP boot manifest](intel_fsp.md) covers what the ranges of a Boot Policy leave out, and ends with a [key
+  signature](intel_key_signature.md), as the manifests of Boot Guard do.
+- The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the
+  [FIT](intel_fit.md) does.
+- The hash of the key that signs [PFR blocks](intel_pfr.md) can be in the [firmware of a
+  controller](../controllers/controller_firmware.md).
 - The startup [ACM](intel_acm.md) starts the chain of [Boot Guard](intel_boot_guard.md), which the FIT leads to. The
-  [key manifest](intel_key_manifest.md) is its next part, and can have the hash of the root key of PFR too. The
-  [boot policy](intel_boot_policy.md) ends it. Platforms without a chipset read the hash that starts the chain from a
+  [key manifest](intel_key_manifest.md) is its next part, and can have the hash of the root key of PFR too. The [boot
+  policy](intel_boot_policy.md) ends it. Platforms without a chipset read the hash that starts the chain from a
   [Platform Boot Policy](intel_platform_boot_policy.md) instead of fuses.
 - [Microcode](intel_microcode.md) is found by the FIT, which has an entry for each update.
 - A video BIOS, which is an [option ROM](../uefi/uefi_option_rom.md), holds a [video BIOS table](intel_vbt.md) too.
@@ -20,6 +22,7 @@ Formats of Intel's platforms. The parsers of the flash descriptor, the ME and th
 
 | Format | What it is |
 |--------|------------|
+| [Firmware interface table](intel_fit.md) | what the processor needs before the BIOS starts |
 | [Intel PFR blocks](intel_pfr.md) | signed blocks of the platform firmware resilience |
 | [Intel FSP boot manifest](intel_fsp.md) | hashes of the parts of the firmware support package |
 | [Intel key signature](intel_key_signature.md) | public key and signature at the end of a manifest |

@@ -24,12 +24,12 @@
 #include "../../bytereader.h"
 #include "../../crypto/ecdsa.h"
 #include "../../crypto/sha2.h"
-#include "../../intel_fit.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "intel_fit.h"
 
 // A range of the flash, with the hash that a manifest has of it. Most ranges of the platform's manifest have none
 struct PfrRange {

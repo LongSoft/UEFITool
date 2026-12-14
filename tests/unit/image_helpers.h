@@ -22,7 +22,7 @@
 
 #include "../../common/basetypes.h"
 #include "../../common/ffsparser.h"
-#include "../../common/intel_fit.h"
+#include "../../common/formats/intel/intel_fit.h"
 #include "../../common/records.h"
 #include "../../common/treemodel.h"
 #include "../../common/ubytearray.h"
@@ -91,6 +91,9 @@ extern const char* ecdsaTestKey;
 // A PE32 image section with the given image base and characteristics, a base relocation directory of the given
 // size, and some code after the headers
 std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize);
+// A TE image section with the given image base and stripped size, a base relocation directory of the given size,
+// and some code after the header
+std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize);
 // A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
 std::string lzmaSection(const std::string & compressed);
 
@@ -204,6 +207,8 @@ UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT
 std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex & index);
 
 bool hasMessage(const FfsParser & parser, const std::string & text);
+// On any item, or on the one given
+size_t countMessages(const FfsParser & parser, const std::string & text, const UModelIndex & index);
 // Whether the data behind the files of a volume isn't known
 bool unknownVolumeData(const FfsParser & parser);
 size_t messageCount(const FfsParser & parser, const std::string & text);
@@ -259,6 +264,13 @@ std::string bootPolicyV1(const std::string & ibbHash, const SegmentList & segmen
 std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbHash,
                          const HashList & ibbHashes = HashList(), const SegmentList & segments = SegmentList(),
                          const std::string & elements = std::string());
+
+// A Boot Policy whose IBB lists the 16 body bytes of the data file at 48h the given number of times, with the
+// right hash of them or a wrong one
+std::string ibbPolicy(const size_t listed, const bool right);
+
+// The records of the IBB on the policy that this entry of the FIT leads to
+std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entry);
 
 // A Boot Guard v2 PMDA element of version 3 that lists one range, by tag, address and size, with a SHA-256 hash
 // that doesn't match it

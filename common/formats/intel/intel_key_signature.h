@@ -49,7 +49,7 @@ typedef struct INTEL_BOOT_GUARD_SIGNATURE_HEADER_ {
 struct IntelKeySignature {
     INTEL_BOOT_GUARD_KEY_HEADER keyHeader;
     UINT32 exponent;        // 0 for an ECC key
-    std::vector<UINT8> key; // Little-endian, like the signature
+    std::vector<UINT8> key; // Little-endian
     INTEL_BOOT_GUARD_SIGNATURE_HEADER signatureHeader;
     std::vector<UINT8> signature;
     UINT64 end; // The offset behind all of it

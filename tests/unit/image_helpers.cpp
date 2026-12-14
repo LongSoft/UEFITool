@@ -20,7 +20,8 @@
 #include "../../common/crypto/sha2.h"
 #include "../../common/descriptor.h"
 #include "../../common/ffs.h"
-#include "../../common/intel_fit.h"
+#include "../../common/formats/intel/intel_boot_guard.h"
+#include "../../common/formats/intel/intel_fit.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/peimage.h"
@@ -246,6 +247,17 @@ std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, co
             + 4,
         relocationsSize, 4);
     return ffsSection(EFI_SECTION_PE32, pe + std::string(16, '\xC3'));
+}
+
+std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize)
+{
+    std::string te(sizeof(EFI_IMAGE_TE_HEADER), '\0');
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, Signature), EFI_IMAGE_TE_SIGNATURE, 2);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, Machine), EFI_IMAGE_FILE_MACHINE_I386, 2);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, StrippedSize), strippedSize, 2);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, ImageBase), imageBase, 8);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory) + 4, relocationsSize, 4);
+    return ffsSection(EFI_SECTION_TE, te + std::string(16, '\xC3'));
 }
 
 std::string lzmaSection(const std::string & compressed)
@@ -724,6 +736,18 @@ bool hasMessage(const FfsParser & parser, const std::string & text)
     return false;
 }
 
+size_t countMessages(const FfsParser & parser, const std::string & text, const UModelIndex & index)
+{
+    size_t count = 0;
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++) {
+        if (str(messages[i].text).find(text) != std::string::npos
+            && (!index.isValid() || messages[i].index == index))
+            count++;
+    }
+    return count;
+}
+
 bool unknownVolumeData(const FfsParser & parser)
 {
     return hasMessage(parser, "Non-UEFI data found in volume free space");
@@ -1000,6 +1024,29 @@ std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & post
     put(header, 10, 0x14, 2);
     put(header, 12, header.size() + ibbs.size() + elements.size() + pmsg.size(), 2);
     return header + ibbs + elements + pmsg + signature;
+}
+
+std::string ibbPolicy(const size_t listed, const bool right)
+{
+    std::string ibb;
+    for (size_t i = 0; i < listed; i++)
+        ibb += std::string(16, 'x');
+    UINT8 computed[SHA256_HASH_SIZE];
+    sha256(ibb.data(), (unsigned long)ibb.size(), computed);
+    const std::string hash =
+        right ? std::string(reinterpret_cast<const char*>(computed), SHA256_HASH_SIZE) : std::string(32, '\x5A');
+    return bootPolicyV1(hash, SegmentList(listed, std::make_pair(topAddress(0x10000, 0x60), (UINT32)0x10)));
+}
+
+std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entry)
+{
+    const std::vector<INTEGRITY_RECORD> all = integrityOf(model, fitTarget(model, entry));
+    std::vector<INTEGRITY_RECORD> records;
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].mechanism == IntegrityMechanisms::BootGuardIbb)
+            records.push_back(all[i]);
+    }
+    return records;
 }
 
 std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size)

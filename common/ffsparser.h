@@ -27,7 +27,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "descriptor.h"
 #include "ffs.h"
 #include "records.h"
-#include "fitparser.h"
 
 // Region info
 typedef struct REGION_INFO_ {
@@ -91,7 +90,6 @@ typedef struct AMD_EFS_ITEM_ {
 // keeps records for the first GUIDs only and leaves room for its other records
 #define MAX_PAD_FILE_GUID_RECORDS 256
 
-class FitParser;
 class NvramParser;
 class MeParser;
 
@@ -152,7 +150,6 @@ public:
     void outputInfo(void);
 
 private:
-    FitParser* fitParser;
     NvramParser* nvramParser;
     MeParser* meParser;
 
@@ -291,7 +288,6 @@ private:
     void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
     void splitExecutableAtBiosInfo(const UModelIndex & index);
     void splitExecutableAtFit();
-    USTATUS parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent);
     bool parseHpBootBlockSection(const UModelIndex & index);
     void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
                           const std::vector<std::pair<UINT32, UString>> & fetDirectories,
@@ -456,15 +452,10 @@ private:
     USTATUS checkImageBases(const UModelIndex & index, const UINT64 diff);
     void findImagesWithBases(const UModelIndex & index, const UINT64 diff, std::vector<UModelIndex> & teImages);
 
-    // Records that an item is on a recovery path, once for each reason; never in an image found in a file
-    void addRecoveryPath(const UModelIndex & index, const UINT8 reason);
     void addPlacementRecords(const UModelIndex & index);
     // Records which volumes with files are copies of each other, and says so in their info
     void findVolumeCopies(const UModelIndex & index);
     void addVolumeCopy(const UModelIndex & volume, const UINT32 base, const bool relocated);
-    // Records a field of the source item that holds a reference, marked not found when it leads to no item
-    bool addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
-                      const UINT8 encoding, const UINT8 purpose = ReferencePurposes::Unnamed);
     void addFoundReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                            const UINT8 encoding, const UINT8 purpose);
     void addDeferredReferences();
@@ -495,7 +486,6 @@ private:
                           const UString text, const UString info, const UINT32 hdrSize, const UINT32 bodySize,
                           const UINT32 tailSize, const UModelIndex & parent, UModelIndex & index);
 
-    friend class FitParser;   // Make FFS parsing routines accessible to FitParser
     friend class NvramParser; // Make FFS parsing routines accessible to NvramParser
     friend class MeParser;    // Make FFS parsing routines accessible to MeParser
 };

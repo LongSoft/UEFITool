@@ -26,7 +26,7 @@
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
-#include "../../common/intel_fit.h"
+#include "../../common/formats/intel/intel_fit.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/utility.h"

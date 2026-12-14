@@ -18,13 +18,13 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/ecdsa.h"
-#include "../../intel_fit.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../formats.h"
+#include "../intel/intel_fit.h"
 #include "controller_firmware.h"
 
 // Where the parts of the firmware stand. Offsets into the tail count from the end of the code

@@ -22,7 +22,6 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
-#include "../../intel_fit.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
@@ -30,6 +29,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../intel/intel_fit.h"
 
 #define DELL_FLASH_SIZE_STEP 0x1000000 // Flashes with a table are a multiple of this
 

@@ -58,7 +58,7 @@ Address: 00000000FFFCD000h
 | 0 | `BIOS_INFO_HEADER` (10h bytes) | `BIOS_INFO_SIGNATURE`, number of entries, a reserved field with 0 |
 | 10h | `BIOS_INFO_ENTRY` (10h bytes) for each entry | type, attributes, version, size, address |
 
-The types are those of the FIT (see `../../intel_fit.h`), but the size is in bytes for all of them. The parts of
+The types are those of the FIT (see [FIT](intel_fit.md)), but the size is in bytes for all of them. The parts of
 the BIOS itself all have type 7, and the attributes tell them apart:
 
 | Bit | Name | What |

@@ -25,7 +25,7 @@ rules for the code; this page has the way a change goes, and the references have
 | set up the corpus or the builds | `references/setup.md` |
 | touch `pspParse*`, `parseAMDImage` or the AMD fuzz target | `references/amd-psp.md` |
 | touch `meparser.cpp`, or the BPDT and CPD parsers | `references/intel-me.md` |
-| touch `fitparser.cpp` | `references/intel-boot-guard.md` |
+| touch the FIT, Boot Guard or protected ranges | `references/intel-boot-guard.md` |
 | touch `nvramparser.cpp` | `references/nvram.md` |
 
 The formats in `common/formats/` have a document of their own next to the code: read that one instead.

@@ -20,11 +20,11 @@
 #include "../../descriptor.h"
 #include "../../ffs.h"
 #include "../../ffsparser.h"
-#include "../../intel_fit.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "hp_boot_block.h"
+#include "../intel/intel_fit.h"
 
 TEST_SUITE_BEGIN("hp_boot_block");
 

@@ -20,7 +20,6 @@
 
 #include "../../bytereader.h"
 #include "../../ffs.h"
-#include "../../intel_fit.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
@@ -29,6 +28,7 @@
 #include "../../utility.h"
 #include "../controllers/controller_firmware.h"
 #include "../formats.h"
+#include "../intel/intel_fit.h"
 
 #define HP_STORE_COUNT        3
 #define HP_BIOS_VERSION_PARTS 3

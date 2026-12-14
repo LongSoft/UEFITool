@@ -27,8 +27,10 @@ The start of a key signature with an RSA key of 3072 bits, and the exponent 1000
 | `INTEL_BOOT_GUARD_SIGNATURE_HEADER` | scheme, version, size of the key, hash algorithm |
 | | the signature |
 
-An RSA key is an exponent of 4 bytes and a modulus. An ECC key is two numbers, and so is its signature. All numbers are
-little-endian.
+An RSA key is an exponent of 4 bytes and a modulus. An ECC key is two numbers, and so is its signature.
+
+All numbers are little-endian, with one exception: the RSA signatures of Boot Guard's manifests are big-endian. That of
+the FSP boot manifest is little-endian as well.
 
 ## How it is found
 

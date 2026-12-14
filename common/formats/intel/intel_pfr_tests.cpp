@@ -26,6 +26,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "intel_boot_guard.h"
 #include "intel_pfr.h"
 
 TEST_SUITE_BEGIN("intel_pfr");

@@ -18,6 +18,7 @@
 
 #include "bytereader.h"
 #include "messagenumbers.h"
+#include "resolver.h"
 #include "types.h"
 #include "utility.h"
 
@@ -121,6 +122,51 @@ void ParserContext::addPin(const UModelIndex & index, const UINT8 reason, const 
     pinRecord.reason = reason;
     pinRecord.detail = detail;
     model->addRecord(index, pinRecord);
+}
+
+// Image parsers run inside files and sections only in brute-force mode, so an item below an image below one of
+// them lies in an image that mode found
+static bool inImageInFile(const TreeModel* model, const UModelIndex & index)
+{
+    bool imageSeen = false;
+    for (UModelIndex above = model->parent(index); above.isValid(); above = model->parent(above)) {
+        const UINT8 type = model->type(above);
+        if (type == Types::Image)
+            imageSeen = true;
+        else if (imageSeen && (type == Types::File || type == Types::Section))
+            return true;
+    }
+    return false;
+}
+
+void ParserContext::addRecoveryPath(const UModelIndex & index, const UINT8 reason)
+{
+    // An image brute-force mode found in a file is not the platform's layout, so nothing in it is on the path
+    if (!index.isValid() || inImageInFile(model, index))
+        return;
+    const std::vector<ItemRecord> recoveryPaths = model->records(index, RecordKinds::RecoveryPath);
+    for (size_t i = 0; i < recoveryPaths.size(); i++) {
+        RECOVERY_PATH_RECORD recoveryPathRecord = { };
+        if (ByteReader(recoveryPaths[i].data).read(0, recoveryPathRecord) && recoveryPathRecord.reason == reason)
+            return;
+    }
+    RECOVERY_PATH_RECORD recoveryPathRecord = { };
+    recoveryPathRecord.reason = reason;
+    (void)addRecord(index, recoveryPathRecord);
+}
+
+bool ParserContext::addReference(const UModelIndex & source, const UINT32 field, const UINT8 width,
+                                 const UINT64 value, const UINT8 encoding, const UINT8 purpose)
+{
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = value;
+    referenceRecord.field = field;
+    referenceRecord.width = width;
+    referenceRecord.encoding = encoding;
+    referenceRecord.purpose = purpose;
+    ReferenceTarget target;
+    referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
+    return addRecord(source, referenceRecord);
 }
 
 void ParserContext::dropRecord(const UModelIndex & index)

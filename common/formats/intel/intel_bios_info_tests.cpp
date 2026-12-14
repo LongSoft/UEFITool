@@ -20,7 +20,6 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffs.h"
 #include "../../ffsparser.h"
-#include "../../intel_fit.h"
 #include "../../parserinvariants.h"
 #include "../../peimage.h"
 #include "../../resolver.h"
@@ -28,6 +27,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "intel_bios_info.h"
+#include "intel_fit.h"
 
 TEST_SUITE_BEGIN("intel_bios_info");
 

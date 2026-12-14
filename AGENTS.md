@@ -16,8 +16,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - images, capsules, Intel descriptors, volumes, files, sections and raw areas;
   - BPDT, CPD and IFWI;
   - the AMD PSP parser (`pspParse*`, `parseAMDImage`).
-- **Format parsers:** `meparser.cpp`, `nvramparser.cpp` (NVAR, VSS, EVSA, FTW, Phoenix, Insyde, Apple stores)
-  and `fitparser.cpp` (FIT, Boot Guard).
+- **Format parsers:** `meparser.cpp` and `nvramparser.cpp` (NVAR, VSS, EVSA, FTW, Phoenix, Insyde, Apple stores).
 - **Small formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:
   - the parser (`.cpp`, `.h`), its tests (`_tests.cpp`) and a document of the format (`.md`);
   - a `README.md` in folders with several formats, which says how they belong together;

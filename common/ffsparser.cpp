@@ -40,6 +40,7 @@
 #include "formats/hp/hp_version_block.h"
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_bios_info.h"
+#include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_key_signature.h"
 #include "formats/intel/intel_microcode.h"
@@ -53,7 +54,6 @@
 #include "formats/uefi/uefi_startup_ap.h"
 #include "guiddatabase.h"
 #include "me.h"
-#include "intel_fit.h"
 #include "iteminfo.h"
 #include "nvram.h"
 #include "peimage.h"
@@ -64,7 +64,6 @@
 
 #include "nvramparser.h"
 #include "meparser.h"
-#include "fitparser.h"
 
 #include "crypto/sha1.h"
 #include "crypto/sha2.h"
@@ -91,7 +90,6 @@ FfsParser::FfsParser(TreeModel* treeModel)
       bruteForceQueued(0),
       bruteForceStopped(false)
 {
-    fitParser = new FitParser(treeModel, this);
     nvramParser = new NvramParser(treeModel, this);
     meParser = new MeParser(treeModel, this);
 }
@@ -101,7 +99,6 @@ FfsParser::~FfsParser()
 {
     delete nvramParser;
     delete meParser;
-    delete fitParser;
 }
 
 // Obtain security info
@@ -1960,15 +1957,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                          UString("BPDT store parsing failed with error ") + errorCodeToUString(result), index);
             }
         }
-        else if (itemType == Types::DirectoryTable) {
-            UByteArray store = data.mid(itemOffset, itemSize);
-            result = parseFitTable(store, headerSize + itemOffset, index);
-            if (result) {
-                msgError(RawAreaMessages::StoreFailed,
-                         UString("FIT parsing failed with error ") + errorCodeToUString(result), index);
-                addPadding(model, headerSize + itemOffset, store, index);
-            }
-        }
         else if (itemType == Types::InsydeFlashDeviceMapStore) {
             try {
                 UByteArray fdm = data.mid(itemOffset, itemSize);
@@ -2648,70 +2636,6 @@ bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
     return TRUE;
 }
 
-// The size of the FIT at the given offset, or 0 if there is none. The signature stands in code that searches for a
-// FIT as well. The checksum proves nothing: real tables have it wrong, or say that they have none
-static UINT32 fitTableSize(const UByteArray & data, const UINT32 offset)
-{
-    const ByteReader reader(data);
-    INTEL_FIT_ENTRY header;
-    std::vector<INTEL_FIT_ENTRY> entries;
-    if (!reader.read(offset, header)
-        || header.Address != INTEL_FIT_SIGNATURE
-        || header.Version != INTEL_FIT_HEADER_VERSION
-        || header.Type != INTEL_FIT_TYPE_HEADER
-        || header.Size < 2
-        || header.Size > INTEL_FIT_MAX_ITEM_ENTRIES
-        || !reader.readArray(offset, header.Size, entries)) {
-        return 0;
-    }
-    // Only the first entry is a header
-    for (size_t i = 1; i < entries.size(); i++) {
-        if (entries[i].Type == INTEL_FIT_TYPE_HEADER)
-            return 0;
-    }
-    return (UINT32)(entries.size() * sizeof(INTEL_FIT_ENTRY));
-}
-
-// The table shows what its bytes say. What its entries lead to is found once the image's place in the address
-// space is known, and is added to the items of the entries then
-USTATUS FfsParser::parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent)
-{
-    std::vector<INTEL_FIT_ENTRY> entries;
-    if (!ByteReader(table).readArray(0, table.size() / sizeof(INTEL_FIT_ENTRY), entries) || entries.empty())
-        return U_INVALID_FIT;
-
-    UString info = usprintf("Entry count: %u\nVersion: %04Xh\nChecksum: %02Xh", (UINT32)entries.size() - 1,
-                            entries[0].Version, entries[0].Checksum);
-    const UINT8 sum = calculateChecksum8(reinterpret_cast<const UINT8*>(table.constData()), (UINT32)table.size());
-    if (!entries[0].ChecksumValid)
-        info += UString(", not used");
-    else if (sum == 0)
-        info += UString(", valid");
-    else
-        info += usprintf(", invalid, should be %02Xh", (UINT8)(entries[0].Checksum + sum));
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index = model->addItem(localOffset, Types::DirectoryTable, Subtypes::FitTable,
-                                             UString("FIT"), UString(), info, table.left(sizeof(INTEL_FIT_ENTRY)),
-                                             table.mid(sizeof(INTEL_FIT_ENTRY)), UByteArray(), fixed, parent);
-    for (size_t i = 1; i < entries.size(); i++) {
-        const INTEL_FIT_ENTRY & entry = entries[i];
-        const UINT32 entryOffset = (UINT32)(i * sizeof(INTEL_FIT_ENTRY));
-        // Version 0 policies hold an index and the I/O ports to reach it in place of the address
-        const bool indexIo = entry.Version == 0
-            && (entry.Type == INTEL_FIT_TYPE_TXT_POLICY || entry.Type == INTEL_FIT_TYPE_TPM_POLICY);
-        info = usprintf("Type: %02Xh\n", (UINT32)entry.Type)
-            + UString(indexIo ? "Index and I/O ports" : "Address")
-            + usprintf(": %016" PRIX64 "h\nSize: %Xh (%u)\nVersion: %04Xh\nChecksum: %02Xh", entry.Address,
-                       (UINT32)entry.Size, (UINT32)entry.Size, entry.Version, entry.Checksum);
-        if (!entry.ChecksumValid)
-            info += UString(", not used");
-        model->addItem(entryOffset, Types::DirectoryTableEntry, Subtypes::FitTable,
-                       fitEntryTypeToUString(entry.Type), UString(), info,
-                       table.mid(entryOffset, sizeof(INTEL_FIT_ENTRY)), UByteArray(), UByteArray(), fixed, index);
-    }
-    return U_SUCCESS;
-}
-
 // No parser looks for tables in the code and data of an executable, but for those known to lie there. They become
 // items between paddings with the rest of the executable. The map has their offsets and sizes
 void FfsParser::splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables)
@@ -2726,8 +2650,9 @@ void FfsParser::splitExecutable(const UModelIndex & index, const std::map<UINT32
         if (i->first > end)
             addPadding(model, headerSize + end, body.mid(end, i->first - end), index);
         const UByteArray table = body.mid(i->first, i->second);
-        if (fitTableSize(table, 0) != 0)
-            (void)parseFitTable(table, headerSize + i->first, index);
+        RawAreaSearch search(*this, table, index);
+        if (intelFitSize(search, 0) != 0)
+            (void)parseIntelFit(*this, table, headerSize + i->first, index);
         else
             parseBiosInfoTable(*this, table, headerSize + i->first, index);
         end = i->first + i->second;
@@ -2751,9 +2676,10 @@ void FfsParser::splitExecutableAtBiosInfo(const UModelIndex & index)
 
     const UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
     const UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
+    RawAreaSearch search(*this, body, index);
     for (int offset = (int)body.indexOf(fitSignature); offset >= 0;
          offset = (int)body.indexOf(fitSignature, offset + 1)) {
-        size = fitTableSize(body, (UINT32)offset);
+        size = intelFitSize(search, (UINT32)offset);
         if (size != 0)
             tables[(UINT32)offset] = size;
     }
@@ -2777,7 +2703,9 @@ void FfsParser::splitExecutableAtFit()
         return;
 
     const UINT32 offset = (UINT32)fitBase - model->base(index) - headerSize;
-    const UINT32 size = fitTableSize(model->body(index), offset);
+    const UByteArray body = model->body(index);
+    RawAreaSearch search(*this, body, index);
+    const UINT32 size = intelFitSize(search, offset);
     if (size == 0)
         return;
     std::map<UINT32, UINT32> tables;
@@ -2912,17 +2840,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.type = Types::BpdtStore;
             item.size = sizeCandidate;
             item.alternativeSize = sizeCandidate;
-            item.offset = offset;
-            break;
-        }
-        else if (signature == (UINT32)INTEL_FIT_SIGNATURE) {
-            const UINT32 fitSize = fitTableSize(data, offset);
-            if (fitSize == 0)
-                continue;
-
-            item.type = Types::DirectoryTable;
-            item.size = fitSize;
-            item.alternativeSize = fitSize;
             item.offset = offset;
             break;
         }
@@ -5591,21 +5508,6 @@ void FfsParser::parseExecutableImage(const UModelIndex & index)
 }
 
 
-// Image parsers run inside files and sections only in brute-force mode, so an item below an image below one of
-// them lies in an image that mode found
-static bool inImageInFile(const TreeModel* model, const UModelIndex & index)
-{
-    bool imageSeen = false;
-    for (UModelIndex above = model->parent(index); above.isValid(); above = model->parent(above)) {
-        const UINT8 type = model->type(above);
-        if (type == Types::Image)
-            imageSeen = true;
-        else if (imageSeen && (type == Types::File || type == Types::Section))
-            return true;
-    }
-    return false;
-}
-
 // The IBB loader partitions below an item, each with its last VTF
 static void findIbbLoaders(const TreeModel* model, const UModelIndex & index,
                            std::vector<std::pair<UModelIndex, UModelIndex>> & loaders)
@@ -5753,9 +5655,9 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     // Parse reset vector data
     parseResetVectorData(imageState.lastVtf);
 
-    // Find and parse FIT
     splitExecutableAtFit();
-    fitParser->parseFit(index);
+    if (nvramMeFitParsing)
+        followIntelFit(*this, index);
 
     // Check protected ranges
     checkProtectedRanges(index);
@@ -5848,22 +5750,6 @@ void FfsParser::addFoundReference(const UModelIndex & source, const UINT32 field
     ReferenceTarget target;
     if (value != 0xFFFFFFFF && resolveReference(model, source, referenceRecord, target))
         (void)addReference(source, field, width, value, encoding, purpose);
-}
-
-void FfsParser::addRecoveryPath(const UModelIndex & index, const UINT8 reason)
-{
-    // An image brute-force mode found in a file is not the platform's layout, so nothing in it is on the path
-    if (!index.isValid() || inImageInFile(model, index))
-        return;
-    const std::vector<ItemRecord> recoveryPaths = model->records(index, RecordKinds::RecoveryPath);
-    for (size_t i = 0; i < recoveryPaths.size(); i++) {
-        RECOVERY_PATH_RECORD recoveryPathRecord = { };
-        if (ByteReader(recoveryPaths[i].data).read(0, recoveryPathRecord) && recoveryPathRecord.reason == reason)
-            return;
-    }
-    RECOVERY_PATH_RECORD recoveryPathRecord = { };
-    recoveryPathRecord.reason = reason;
-    (void)addRecord(index, recoveryPathRecord);
 }
 
 // The AMD directories the PSP reads first: those the embedded firmware structure or a combo directory names
@@ -6073,20 +5959,6 @@ void FfsParser::addVolumeCopy(const UModelIndex & volume, const UINT32 base, con
     if (addRecord(volume, copyRecord))
         model->addInfoLine(volume,
                            usprintf("Copy of the volume at base %Xh%s", base, relocated ? ", relocated" : ""));
-}
-
-bool FfsParser::addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
-                             const UINT8 encoding, const UINT8 purpose)
-{
-    REFERENCE_RECORD referenceRecord = { };
-    referenceRecord.value = value;
-    referenceRecord.field = field;
-    referenceRecord.width = width;
-    referenceRecord.encoding = encoding;
-    referenceRecord.purpose = purpose;
-    ReferenceTarget target;
-    referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
-    return addRecord(source, referenceRecord);
 }
 
 void FfsParser::addDeferredReferences()

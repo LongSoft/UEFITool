@@ -19,10 +19,10 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
-#include "../../intel_fit.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "intel_fit.h"
 #include "intel_key_signature.h"
 #include "intel_fsp.h"
 

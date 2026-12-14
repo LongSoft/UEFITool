@@ -220,6 +220,11 @@ struct ParserContext : public MessageSource {
         return false;
     }
     void dropRecord(const UModelIndex & index);
+    // Records that an item is on a recovery path, once for each reason; never in an image found in a file
+    void addRecoveryPath(const UModelIndex & index, const UINT8 reason);
+    // Records a field of the source item that holds a reference, marked not found when it leads to no item
+    bool addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
+                      const UINT8 encoding, const UINT8 purpose = ReferencePurposes::Unnamed);
     // References by address found in the first pass resolve only once the image's place in the address space is
     // known, so they are added to their items after the second pass
     void deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,

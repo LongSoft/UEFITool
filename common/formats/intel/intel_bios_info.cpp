@@ -16,12 +16,12 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../intel_fit.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "intel_fit.h"
 
 // The size of the table at the offset, or 0 if it only looks like one: code that searches for the table has its
 // signature too
@@ -95,7 +95,7 @@ static UString biosInfoEntryInfo(const BIOS_INFO_ENTRY & entry)
     if (isUnusedEntry(entry))
         info.hex("Type", entry.Type, 2);
     else
-        info.named("Type", entry.Type, fitEntryTypeToUString(entry.Type), 2);
+        info.named("Type", entry.Type, intelFitEntryTypeName(entry.Type), 2);
     info.bits("Attributes", entry.Attributes, attributes, 2);
     info.hex("Version", entry.Version, 4);
     info.size("Size", entry.Size);
@@ -121,9 +121,9 @@ void parseBiosInfoTable(ParserContext & context, const UByteArray & table, const
     for (size_t i = 0; i < entries.size(); i++) {
         const BIOS_INFO_ENTRY & entry = entries[i];
         const UINT32 offset = headerSize + (UINT32)(i * sizeof(entry));
-        UString name = fitEntryTypeToUString(entry.Type);
+        UString name = intelFitEntryTypeName(entry.Type);
         if (isUnusedEntry(entry))
-            name = fitEntryTypeToUString(INTEL_FIT_TYPE_EMPTY);
+            name = intelFitEntryTypeName(INTEL_FIT_TYPE_EMPTY);
         const UModelIndex entryIndex = model->addItem(
             offset, Types::BiosInfoEntry, biosInfoEntrySubtype(entry), name, UString(), biosInfoEntryInfo(entry),
             table.mid(offset, sizeof(entry)), UByteArray(), UByteArray(), fixed, index);

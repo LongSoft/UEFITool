@@ -40,7 +40,6 @@ enum RawAreaMessage {
     IntelMicrocodeFailed = MessageFormats::RawArea + 3,
     AmdMicrocodeFailed = MessageFormats::RawArea + 4,
     BpdtStoreFailed = MessageFormats::RawArea + 5,
-    StoreFailed = MessageFormats::RawArea + 6,
     TooMuchPackedData = MessageFormats::RawArea + 7,
 };
 }
@@ -310,26 +309,6 @@ namespace ImdMessages {
 enum ImdMessage {
     PropertiesTooBig = MessageFormats::Imd + 1,
     RecordTooBig = MessageFormats::Imd + 2,
-};
-}
-
-// The firmware interface table
-namespace FitMessages {
-enum FitMessage {
-    AreaEmpty = MessageFormats::Fit + 1,
-    TableTooBig = MessageFormats::Fit + 2,
-    HeaderSizeZero = MessageFormats::Fit + 3,
-    ChecksumInvalidBitClear = MessageFormats::Fit + 4,
-    ChecksumInvalid = MessageFormats::Fit + 5,
-    HeaderTypeInvalid = MessageFormats::Fit + 6,
-    SeveralKeyManifests = MessageFormats::Fit + 7,
-    SeveralBootPolicies = MessageFormats::Fit + 8,
-    SecondHeader = MessageFormats::Fit + 9,
-    EntryMissing = MessageFormats::Fit + 10,
-    EntryOutsideImage = MessageFormats::Fit + 11,
-    CandidateTooSmall = MessageFormats::Fit + 12,
-    CandidateNotReferenced = MessageFormats::Fit + 13,
-    Found = MessageFormats::Fit + 14,
 };
 }
 

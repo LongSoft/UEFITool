@@ -21,12 +21,12 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/rsa.h"
-#include "../../intel_fit.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../intel/intel_fit.h"
 #include "controller_firmware.h"
 
 UINT32 controllerDirectorySize(RawAreaSearch & search, const UINT32 offset)

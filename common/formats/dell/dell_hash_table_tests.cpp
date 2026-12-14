@@ -19,12 +19,12 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
-#include "../../intel_fit.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "dell_hash_table.h"
+#include "../intel/intel_fit.h"
 
 TEST_SUITE_BEGIN("dell_hash_table");
 

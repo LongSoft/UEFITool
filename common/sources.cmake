@@ -9,7 +9,6 @@ SET(COMMON_SOURCES
  ffsbruteforce.cpp
  ffsparser.cpp
  ffsreport.cpp
- fitparser.cpp
  guiddatabase.cpp
  iteminfo.cpp
  keydatabase.cpp
@@ -70,6 +69,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_acm.cpp
  formats/intel/intel_bios_info.cpp
  formats/intel/intel_boot_guard.cpp
+ formats/intel/intel_fit.cpp
  formats/intel/intel_fsp.cpp
  formats/intel/intel_boot_policy.cpp
  formats/intel/intel_key_manifest.cpp

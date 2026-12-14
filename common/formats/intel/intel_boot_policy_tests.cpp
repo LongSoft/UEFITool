@@ -349,4 +349,20 @@ TEST_CASE("A version 2 post-IBB hash of no data protects no range")
     CHECK(hasMessage(otherParser, "post-IBB protected range hash can't be verified"));
 }
 
+TEST_CASE("A segment a Boot Policy lists twice is one integrity record")
+{
+    // The ACM hashes the segment twice, so the hash covers its bytes twice over
+    const UByteArray image =
+        manifestImage(std::vector<std::string>(1, ibbPolicy(2, true)), std::vector<size_t>(1, 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<INTEGRITY_RECORD> integrity = ibbRecords(model, 1);
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == 0x60);
+    CHECK(integrity[0].size == 0x10);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_SUITE_END();

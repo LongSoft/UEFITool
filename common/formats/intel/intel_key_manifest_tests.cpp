@@ -18,11 +18,11 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
-#include "../../intel_fit.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "intel_fit.h"
 #include "intel_key_manifest.h"
 
 TEST_SUITE_BEGIN("intel_key_manifest");

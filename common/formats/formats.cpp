@@ -51,6 +51,7 @@
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_acm.h"
 #include "intel/intel_boot_policy.h"
+#include "intel/intel_fit.h"
 #include "intel/intel_fsp.h"
 #include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
@@ -141,6 +142,8 @@ static const RawAreaFormat formatTable[] = {
       nsdbStoreSize, parseNsdbStore },
     { STARTUP_AP_DATA_SIGNATURE, WHOLE_VALUE, 0, Types::StartupApDataEntry, 0,
       startupApDataSize, parseStartupApData },
+    { (UINT32)INTEL_FIT_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      intelFitSize, parseIntelFit },
     { (UINT32)INTEL_FSP_MANIFEST_SIGNATURE, WHOLE_VALUE, 0, Types::FspManifest, 0,
       intelFspManifestSize, parseIntelFspManifest },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
