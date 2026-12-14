@@ -68,7 +68,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 typedef struct INTEL_FIT_ENTRY_ {
     UINT64 Address;          // Base address of the component, must be 16-byte aligned
-    UINT32 Size : 24;        // Size of the component, in multiple of 16 bytes
+    UINT32 Size : 24;        // Size of the component, of a startup module in units of 16 bytes
     UINT32 Reserved : 8;     // Reserved, must be set to zero
     UINT16 Version;          // BCD, minor in lower byte, major in upper byte
     UINT8 Type : 7;          // FIT entries must be arranged in ascending order of Type

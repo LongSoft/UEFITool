@@ -2158,6 +2158,30 @@ TEST_CASE("The signature of a Boot Guard manifest or the start of an ACM alone m
     }
 }
 
+TEST_CASE("The FIT table shows a startup module's size in bytes, which its entry counts in units of 16")
+{
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(
+        std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_BIOS_POLICY));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(0x800, 'x')));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, 0x80)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(topVolume(files, topAddress(0x10000, 0x878)))) == U_SUCCESS);
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+    REQUIRE(table.size() == 3);
+    CHECK(table[1].first[1] == UString("00000800h"));
+    CHECK(table[2].first[1] == UString("00000080h"));
+    const UModelIndex fit = firstItem(model, Types::DirectoryTable);
+    REQUIRE(model.rowCount(fit) == 2);
+    const std::string info = str(model.info(model.index(0, 0, fit)));
+    CHECK(info.find("\nSize: 80h (128)\n") != std::string::npos);
+    CHECK((info + "\n").find("\nComponent size: 800h (2048)\n") != std::string::npos);
+    CHECK(str(model.info(model.index(1, 0, fit))).find("Component size") == std::string::npos);
+}
+
 TEST_CASE("The FIT table shows a startup ACM's size in bytes")
 {
     const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;

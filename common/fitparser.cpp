@@ -328,7 +328,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         UString typeName = fitEntryTypeToUString(currentEntry.Type);
         bool namedByTarget = false;
         UString address = usprintf("%016" PRIX64 "h", currentEntry.Address);
-        UINT32 currentEntrySize = currentEntry.Size;
+        // The entry of a startup module counts its size in units of 16 bytes
+        UINT32 currentEntrySize =
+            currentEntry.Type == INTEL_FIT_TYPE_BIOS_STARTUP_MODULE ? currentEntry.Size * 16 : currentEntry.Size;
         // The entry's own item, where the FIT is a table in the tree
         const UModelIndex entryIndex =
             isFitTable(model, fitIndex) ? model->index((int)i - 1, 0, fitIndex) : UModelIndex();
