@@ -11209,20 +11209,25 @@ static std::string insydeLongVersionTable(const bool withEsrt, const bool withEn
     return table;
 }
 
-TEST_CASE("Insyde's version table is an item that ends where its fields do")
+TEST_CASE("Insyde's version table is an item that ends at the blank bytes which align what follows its fields")
 {
     const struct {
         std::string table;
         bool withEsrt;
-    } cases[] = { { insydeVersionTable(), false },
-                  { insydeLongVersionTable(false, false), false },
-                  { insydeLongVersionTable(false, false) + std::string("$PRODEX184\0", 11), false },
-                  { insydeLongVersionTable(false, true), false },
-                  { insydeLongVersionTable(true, true), true } };
+        char filler; // Follows the fields
+        UINT32 size;
+    } cases[] = {
+        { insydeVersionTable(), false, '\xFF', 0x60 },
+        { insydeLongVersionTable(false, false), false, '\xFF', 0x160 },
+        { insydeLongVersionTable(false, false) + std::string("$PRODEX184\0", 11), false, '\xFF', 0x170 },
+        { insydeLongVersionTable(false, true), false, '\xFF', 0x170 },
+        { insydeLongVersionTable(true, true), true, '\xFF', 0x190 },
+        { insydeLongVersionTable(true, true), true, 'x', 0x18B },
+    };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        const UByteArray image =
-            imageWithControllerFirmware(std::string(0x123, '\x11') + cases[i].table + std::string(0x80, '\xFF'));
+        const UByteArray image = imageWithControllerFirmware(
+            std::string(0x123, '\x11') + cases[i].table + std::string(0x80, cases[i].filler));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -11232,7 +11237,7 @@ TEST_CASE("Insyde's version table is an item that ends where its fields do")
         CHECK(model.name(index) == UString("Insyde version table"));
         CHECK(model.text(index) == UString("F.37"));
         CHECK(model.base(index) == 0x123);
-        CHECK(model.fullSize(index) == cases[i].table.size());
+        CHECK(model.fullSize(index) == cases[i].size);
         const std::string info = str(model.info(index));
         CHECK(info.find("Version: F.37\nProduct: SharkBay7\nCore version: CCB.03.52.31.\n"
                         "Build date: 03.04.2014 16:57:25\n")

@@ -57,7 +57,7 @@ static std::string insydeVersionTableBytes(const ByteReader & reader, const UINT
     return std::string(bytes.begin(), bytes.end());
 }
 
-static UINT32 insydeVersionTableSize(const ByteReader & reader, const UINT32 offset)
+static UINT32 insydeVersionFieldsSize(const ByteReader & reader, const UINT32 offset)
 {
     const std::string bytes = insydeVersionTableBytes(reader, offset);
     if (bytes.empty())
@@ -80,6 +80,18 @@ static UINT32 insydeVersionTableSize(const ByteReader & reader, const UINT32 off
             == 0)
         return (UINT32)std::min(bytes.find('\xFF', INSYDE_VERSION_TABLE_COMPILER_END), bytes.size());
     return sizeof(INSYDE_VERSION_TABLE);
+}
+
+// The blank bytes that align what follows the fields belong to the table
+static UINT32 insydeVersionTableSize(const ByteReader & reader, const UINT32 offset)
+{
+    const UINT32 size = insydeVersionFieldsSize(reader, offset);
+    const UINT32 alignedSize = (size + 15) / 16 * 16;
+    std::vector<char> filler;
+    if (!reader.readArray((UINT64)offset + size, alignedSize - size, filler)
+        || (size_t)std::count(filler.begin(), filler.end(), '\xFF') != filler.size())
+        return size;
+    return alignedSize;
 }
 
 static void describeInsydeVersionTable(const UByteArray & data, VENDOR_DATA_INFO & item)
