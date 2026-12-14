@@ -148,13 +148,16 @@ static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UIN
     return ranges;
 }
 
-// A FIT entry can point at the area a manifest would take while the image holds none there, only FFh or 00h.
-// At most 1000h bytes up to the item's end are read, so that many entries pointing at one large area cost little
-static bool emptyManifestArea(const UByteArray & item, const UINT32 offset, UINT32 & emptyByte)
+// A FIT entry can point at the area a manifest would take while the image holds none there, only FFh or 00h. Other
+// data can follow an area shorter than 1000h bytes. No more than that and no byte past the item's end is read, so
+// that many entries pointing at one large area cost little
+static bool emptyManifestArea(const UByteArray & item, const UINT32 offset, const UINT32 entrySize,
+                              UINT32 & emptyByte)
 {
     if (offset >= (UINT32)item.size())
         return false;
-    emptyByte = uniformByte(item.mid(offset, 0x1000));
+    const UINT32 size = (entrySize > 0 && entrySize < 0x1000) ? entrySize : 0x1000;
+    emptyByte = uniformByte(item.mid(offset, size));
     return emptyByte == 0xFF || emptyByte == 0x00;
 }
 
@@ -1025,7 +1028,6 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 cov
 USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
                                                      const UModelIndex & parent, UString & info, UINT32 & realSize)
 {
-    U_UNUSED_PARAMETER(realSize);
 
     // v1
     try {
@@ -1278,7 +1280,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
     }
     catch (...) {
         UINT32 emptyByte = 0;
-        if (emptyManifestArea(keyManifest, localOffset, emptyByte)) {
+        if (emptyManifestArea(keyManifest, localOffset, realSize, emptyByte)) {
             info = usprintf("LocalOffset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
             msg(usprintf("%s: Key Manifest area at base %Xh is empty (%02Xh)", __FUNCTION__,
                          model->base(parent) + localOffset, emptyByte),
@@ -1361,7 +1363,6 @@ void FitParser::addEccKeySignature(const UString & manifest, const std::string &
 USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                                     const UModelIndex & parent, UString & info, UINT32 & realSize)
 {
-    U_UNUSED_PARAMETER(realSize);
 
     // v1
     try {
@@ -1989,7 +1990,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
     }
     catch (...) {
         UINT32 emptyByte = 0;
-        if (emptyManifestArea(bootPolicy, localOffset, emptyByte)) {
+        if (emptyManifestArea(bootPolicy, localOffset, realSize, emptyByte)) {
             info = usprintf("LocalOffset: %08Xh, empty (%02Xh)", localOffset, emptyByte);
             msg(usprintf("%s: Boot Policy area at base %Xh is empty (%02Xh)", __FUNCTION__,
                          model->base(parent) + localOffset, emptyByte),

@@ -1040,9 +1040,11 @@ static std::string ibbPolicy(const size_t listed, const bool right)
 }
 
 // A volume ending at 4 GB: the data file at 48h, a file for each Boot Policy from 70h, then the FIT file, with
-// an entry for each policy number listed. The entries can be of another type
+// an entry for each policy number listed. The entries can be of another type, and of another size than the first
+// policy
 static UByteArray bootPolicyImage(const std::vector<std::string> & policies, const std::vector<size_t> & listed,
-                                  const UINT8 type = INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY)
+                                  const UINT8 type = INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY,
+                                  const UINT32 entrySize = 0)
 {
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
@@ -1056,7 +1058,8 @@ static UByteArray bootPolicyImage(const std::vector<std::string> & policies, con
     std::vector<std::pair<UINT64, UINT8>> entries;
     for (size_t i = 0; i < listed.size(); i++)
         entries.push_back(std::make_pair((UINT64)topAddress(0x10000, bodies[listed[i]]), type));
-    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, (UINT32)policies[0].size())));
+    files.push_back(
+        ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, entrySize ? entrySize : (UINT32)policies[0].size())));
     return toBytes(topVolume(files, topAddress(0x10000, offset + 0x18)));
 }
 
@@ -1089,6 +1092,27 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
             == U_SUCCESS);
     CHECK(hasMessage(otherParser, "unable to parse Key Manifest"));
     CHECK_FALSE(hasMessage(otherParser, "is empty"));
+}
+
+TEST_CASE("The area of a FIT entry shorter than 1000h bytes is empty whatever follows it")
+{
+    const std::vector<size_t> listed(1, 0);
+    const std::vector<std::string> areas(1, std::string(0x200, '\xFF') + std::string(0x100, 'x'));
+    const UINT8 types[] = { INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST, INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY };
+    const char* names[] = { "Key Manifest", "Boot Policy" };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(bootPolicyImage(areas, listed, types[i], 0x200)) == U_SUCCESS);
+        CHECK(hasMessage(parser, (std::string(names[i]) + " area at base 88h is empty (FFh)").c_str()));
+
+        // An entry that covers the other bytes doesn't point at an empty area
+        TreeModel longModel;
+        FfsParser longParser(&longModel);
+        REQUIRE(longParser.parse(bootPolicyImage(areas, listed, types[i], 0x201)) == U_SUCCESS);
+        CHECK(hasMessage(longParser, (std::string("unable to parse ") + names[i]).c_str()));
+    }
 }
 
 TEST_CASE("A FIT listing one Boot Policy twice is wrong, and the policy is checked once")
