@@ -4318,9 +4318,11 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
 
     // Add info
     model->addInfo(index, UString("\nCompression algorithm: ") + compressionTypeToUString(algorithm));
-    if (algorithm == COMPRESSION_ALGORITHM_LZMA || algorithm == COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY) {
+    const bool isLzma = algorithm == COMPRESSION_ALGORITHM_LZMA
+        || algorithm == COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY
+        || algorithm == COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE;
+    if (isLzma)
         model->addInfo(index, usprintf("\nLZMA dictionary size: %Xh", dictionarySize));
-    }
 
     // Set compression data, an item without uncompressed data can't be a compression boundary
     if (algorithm != COMPRESSION_ALGORITHM_NONE && decompressed.isEmpty()) {

@@ -23,6 +23,7 @@
 #include "crypto/sha1.h"
 #include "crypto/sha2.h"
 #include "crypto/sm3.h"
+#include "compression/intel_split_code.h"
 #include "compression/tiano.h"
 #include "third-party/LZMA/LzmaCompress.h"
 #include "third-party/LZMA/LzmaDecompress.h"
@@ -380,7 +381,8 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
 
             // Get info as normal LZMA section
             if (U_SUCCESS != LzmaGetInfo(data, dataSize, &decompressedSize)) {
-                // Get info as Intel legacy LZMA section
+                // Get info as Intel legacy LZMA section. In front of its LZMA header is a copy of the header of
+                // the first section inside
                 data += sizeof(UINT32);
                 dataSize -= sizeof(UINT32);
                 if (U_SUCCESS != LzmaGetInfo(data, dataSize, &decompressedSize)) {
@@ -417,6 +419,9 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
             dictionarySize = readUnaligned(reinterpret_cast<const UINT32*>(data + 1));
             decompressedData = UByteArray(reinterpret_cast<const char*>(decompressed), (int)decompressedSize);
             free(decompressed);
+            if (algorithm == COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY
+                && joinSplitCode(decompressedData, decompressedData))
+                algorithm = COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE;
             return U_SUCCESS;
         }
         case EFI_CUSTOMIZED_COMPRESSION_LZMAF86: {

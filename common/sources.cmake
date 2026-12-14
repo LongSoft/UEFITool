@@ -129,6 +129,7 @@ SET(COMMON_SOURCES
  third-party/LZMA/SDK/C/Bra86.c
  third-party/LZMA/SDK/C/CpuArch.c
  third-party/LZMA/SDK/C/LzmaDec.c
+ compression/intel_split_code.cpp
  compression/tiano.cpp
  crypto/sha1.c
  crypto/sha256.c

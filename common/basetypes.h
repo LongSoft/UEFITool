@@ -120,6 +120,7 @@ typedef ptrdiff_t INTN;
 #define COMPRESSION_ALGORITHM_GZIP              8
 #define COMPRESSION_ALGORITHM_ZLIB              9
 #define COMPRESSION_ALGORITHM_BROTLI            10
+#define COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE   11
 
 // Item create modes
 #define CREATE_MODE_APPEND  0
