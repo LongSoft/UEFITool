@@ -96,6 +96,24 @@ std::string ffsVolume(const std::vector<std::string> & files, const size_t volum
     return header + body + std::string(size - 0x48 - body.size(), '\xFF');
 }
 
+std::string volumeWithDataAt100h(const std::string & guid, const std::string & data)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x2000);
+    volume.replace(0x10, 16, guid);
+    put(volume, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+    volume.replace(0x100, data.size(), data);
+    return volume;
+}
+
+std::string nvramVolume(const std::string & store)
+{
+    return volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), store);
+}
+
 UINT32 topAddress(const size_t size, const size_t offset)
 {
     return (UINT32)(0x100000000ULL - size + offset);

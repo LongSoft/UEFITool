@@ -43,7 +43,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | NVRAM | NVRAM volumes | below |
 | VSS | VSS and VSS2 stores | below |
 | FTW | Fault tolerant write stores | below |
-| SLIC | SLIC public keys and markers | below |
 | IFD | Intel images and their flash descriptor | below |
 | IMD | $IMD directories | below |
 | UCODE | Intel microcode | [intel_microcode.md](formats/intel/intel_microcode.md) |
@@ -324,13 +323,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FTW-002 | error | FTW store candidate at offset ... can't be parsed: it runs past the end of the volume, and its header checksum is invalid |
 | FTW-003 | error | FTW store at offset ... is cut at the end of the volume: its write queue is ... bytes, ... fit |
 | FTW-004 | error | FTW store candidate at offset ... can't be parsed: ... |
-
-## SLIC: SLIC public keys and markers
-
-| Number | Level | Message |
-|---|---|---|
-| SLIC-001 | error | SLIC pubkey candidate at offset ... can't be parsed: ... |
-| SLIC-002 | error | SLIC marker candidate at offset ... can't be parsed: ... |
 
 ## IFD: Intel images and their flash descriptor
 

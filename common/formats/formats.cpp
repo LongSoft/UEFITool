@@ -63,6 +63,7 @@
 #include "lenovo/lenovo_flash_map.h"
 #include "lenovo/lenovo_lenv.h"
 #include "lenovo/lenovo_vpd.h"
+#include "microsoft/microsoft_slic.h"
 #include "misc/fasr_manifest.h"
 #include "misc/pictures.h"
 #include "sony/sony_picture.h"
@@ -252,6 +253,16 @@ static const RawAreaFormat formatTable[] = {
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));
+
+// clang-format off
+static const RawAreaFormat nvramFormatTable[] = {
+    { SLIC_PUBKEY_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
+      slicPubkeySize, parseSlicPubkey },
+    { SLIC_MARKER_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
+      slicMarkerSize, parseSlicMarker },
+};
+// clang-format on
+const RawAreaFormats nvramFormats(nvramFormatTable, sizeof(nvramFormatTable) / sizeof(nvramFormatTable[0]));
 
 RawAreaFormats::RawAreaFormats(const RawAreaFormat* formats, const size_t count)
 {

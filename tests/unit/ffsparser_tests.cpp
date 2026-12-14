@@ -2500,20 +2500,6 @@ static size_t recoveryPathCount(const TreeModel & model, const UModelIndex & ind
     return count;
 }
 
-// A volume of the file system GUID given, its body all FFh but for the data given at 100h
-static std::string volumeWithDataAt100h(const std::string & guid, const std::string & data)
-{
-    std::string volume = ffsVolume(std::vector<std::string>(), 0x2000);
-    volume.replace(0x10, 16, guid);
-    put(volume, 0x32, 0, 2);
-    UINT16 sum = 0;
-    for (size_t i = 0; i < 0x48; i += 2)
-        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
-    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
-    volume.replace(0x100, data.size(), data);
-    return volume;
-}
-
 // The header of an FTW store with the size of the write queue after it. Its checksum is made before it is stored
 // and the state's valid bit cleared, and includes the reserved bits given
 static std::string ftwStoreHeader(const UINT64 queueSize, const size_t queueSizeBytes,

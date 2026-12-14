@@ -276,14 +276,6 @@ enum FtwMessage {
 };
 }
 
-// SLIC public keys and markers
-namespace SlicMessages {
-enum SlicMessage {
-    PubkeyUnreadable = MessageFormats::Slic + 1,
-    MarkerUnreadable = MessageFormats::Slic + 2,
-};
-}
-
 // Intel images and their flash descriptor
 namespace IntelImageMessages {
 enum IntelImageMessage {

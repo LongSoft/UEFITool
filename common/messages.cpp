@@ -36,7 +36,6 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Nvram, "NVRAM" },
     { MessageFormats::Vss, "VSS" },
     { MessageFormats::Ftw, "FTW" },
-    { MessageFormats::Slic, "SLIC" },
     { MessageFormats::IntelImage, "IFD" },
     { MessageFormats::Imd, "IMD" },
     { MessageFormats::Microcode, "UCODE" },

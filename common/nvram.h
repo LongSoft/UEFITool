@@ -374,41 +374,6 @@ extern const UByteArray NVRAM_PHOENIX_FLASH_MAP_EVSA7_GUID;      // 58A90A52-929
 extern const UByteArray NVRAM_PHOENIX_FLASH_MAP_SELF_GUID;       // 8CB71915-531F-4AF5-82BF-A09140817BAA
 
 //
-// SLIC pubkey and marker
-//
-typedef struct OEM_ACTIVATION_PUBKEY_ {
-    UINT32 Type; // 0
-    UINT32 Size; // 0x9C
-    UINT8 KeyType;
-    UINT8 Version;
-    UINT16 Reserved;
-    UINT32 Algorithm;
-    UINT32 Magic; // RSA1 signature
-    UINT32 BitLength;
-    UINT32 Exponent;
-    UINT8 Modulus[128];
-} OEM_ACTIVATION_PUBKEY;
-
-#define OEM_ACTIVATION_PUBKEY_TYPE  0x00000000
-#define OEM_ACTIVATION_PUBKEY_MAGIC 0x31415352 // RSA1
-
-typedef struct OEM_ACTIVATION_MARKER_ {
-    UINT32 Type; // 1
-    UINT32 Size; // 0xB6
-    UINT32 Version;
-    UINT8 OemId[6];
-    UINT8 OemTableId[8];
-    UINT64 WindowsFlag; // WINDOWS signature
-    UINT32 SlicVersion;
-    UINT8 Reserved[16];
-    UINT8 Signature[128];
-} OEM_ACTIVATION_MARKER;
-
-#define OEM_ACTIVATION_MARKER_TYPE          0x00000001
-#define OEM_ACTIVATION_MARKER_WINDOWS_FLAG  0x2053574F444E4957UL // WINDOWS
-#define OEM_ACTIVATION_MARKER_RESERVED_BYTE 0x00
-
-//
 // Phoenix CMDB, no longer used, requires no parsing
 //
 typedef struct PHOENIX_CMDB_HEADER_ {

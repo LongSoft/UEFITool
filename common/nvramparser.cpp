@@ -37,10 +37,9 @@
 #include "generated/kaitai_edk2_vss2.h"
 #include "generated/kaitai_edk2_ftw.h"
 #include "generated/kaitai_insyde_fdc.h"
-#include "generated/kaitai_ms_slic_pubkey.h"
-#include "generated/kaitai_ms_slic_marker.h"
 #include "generated/kaitai_phoenix_flm.h"
 #include "generated/kaitai_phoenix_evsa.h"
+#include "formats/formats.h"
 
 #ifndef MIN
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
@@ -551,6 +550,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
         }
         previousStoreEndOffset = candidateOffset;
     };
+    RawAreaSearch search(*ffsParser, volumeBody, index);
+    RawAreaItem found;
     // Declared once and cleared for every offset, as constructing them for every byte of the volume is slow
     UString name, text, info;
     UByteArray header, body;
@@ -1604,111 +1605,17 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                                 index);
         }
     not_cmdb:
-        // SLIC PubKey
-        try {
-            OEM_ACTIVATION_PUBKEY storeHeader;
-            if (!reader.read(storeOffset, storeHeader)) {
-                // No need to parse further, the rest of the volume is too small
-                goto not_pubkey;
-            }
-            // Perform initial sanity check
-            if (storeHeader.Magic != OEM_ACTIVATION_PUBKEY_MAGIC
-                || storeHeader.Type != OEM_ACTIVATION_PUBKEY_TYPE
-                || storeHeader.Size != sizeof(OEM_ACTIVATION_PUBKEY)) {
-                // No need to parse further, not a SLIC PubKey
-                goto not_pubkey;
-            }
-            UINT32 storeSize = sizeof(OEM_ACTIVATION_PUBKEY);
-
-            umemstream is(volumeBody.constData() + storeOffset, storeSize);
-            kaitai::kstream ks(&is);
-            kaitai_ms_slic_pubkey_t parsed(&ks);
-
-            // SLIC PubKey at current offset parsed correctly
-            // Check if we need to add a padding before it
+        // The stores with a parser of their own
+        if (nvramFormats.find(search, storeOffset, storeOffset, found)) {
             flushOuterPadding(storeOffset);
-
-            // Construct header
-            header = volumeBody.mid(storeOffset, storeSize);
-
-            // Add info
-            name = UString("SLIC pubkey");
-            info = usprintf(
-                "Type: 0h\nKey type: %02Xh\nVersion: %02Xh\nAlgorithm: %08Xh\nMagic: RSA1\nBit length: %08Xh\nExponent: %08Xh",
-                parsed.key_type(), parsed.version(), parsed.algorithm(), parsed.bit_length(), parsed.exponent());
-
-            // Add tree item
-            model->addItem(localOffset + storeOffset, Types::SlicData, Subtypes::PubkeySlicData, name, UString(),
-                           info, header, UByteArray(), UByteArray(), Fixed, index);
-
-            storeOffset += storeSize - 1;
-            previousStoreEndOffset = storeOffset + 1;
-            continue;
-        }
-        catch (...) {
-            ffsParser->msgError(SlicMessages::PubkeyUnreadable,
-                                usprintf("SLIC pubkey candidate at offset %Xh can't be parsed: %s",
-                                         localOffset + storeOffset, exceptionReason().c_str()),
-                                index);
-        }
-    not_pubkey:
-        // SLIC marker
-        try {
-            OEM_ACTIVATION_MARKER storeHeader;
-            if (!reader.read(storeOffset, storeHeader)) {
-                // No need to parse further, the rest of the volume is too small
-                goto not_marker;
+            const UByteArray store = volumeBody.mid(storeOffset, found.size);
+            if (found.format->parse(*ffsParser, store, localOffset + storeOffset, index) == U_SUCCESS) {
+                storeOffset += found.size - 1;
+                previousStoreEndOffset = storeOffset + 1;
+                continue;
             }
-            // Perform initial sanity check
-            if (storeHeader.WindowsFlag != OEM_ACTIVATION_MARKER_WINDOWS_FLAG
-                || storeHeader.Type != OEM_ACTIVATION_MARKER_TYPE
-                || storeHeader.Size != sizeof(OEM_ACTIVATION_MARKER)) {
-                // No need to parse further, not a SLIC marker
-                goto not_marker;
-            }
-            // Check reserved bytes
-            for (UINT8 i = 0; i < sizeof(storeHeader.Reserved); i++) {
-                if (storeHeader.Reserved[i] != OEM_ACTIVATION_MARKER_RESERVED_BYTE) {
-                    // No need to parse further, not a SLIC marker
-                    goto not_marker;
-                }
-            }
-            UINT32 storeSize = sizeof(OEM_ACTIVATION_MARKER);
-
-            umemstream is(volumeBody.constData() + storeOffset, storeSize);
-            kaitai::kstream ks(&is);
-            kaitai_ms_slic_marker_t parsed(&ks);
-
-            // SLIC marker at current offset parsed correctly
-            // Check if we need to add a padding before it
-            flushOuterPadding(storeOffset);
-
-            // Construct header
-            header = volumeBody.mid(storeOffset, storeSize);
-
-            // Add info
-            name = UString("SLIC marker");
-            info = usprintf("Type: 1h\nVersion: %08Xh\nOEM ID: ", parsed.version())
-                + uFromLatin1(parsed.oem_id().c_str(), parsed.oem_id().size())
-                + UString("\nOEM table ID: ")
-                + uFromLatin1(parsed.oem_table_id().c_str(), parsed.oem_table_id().size())
-                + usprintf("\nWindows flag: WINDOWS \nSLIC version: %08Xh", parsed.slic_version());
-
-            // Add tree item
-            model->addItem(localOffset + storeOffset, Types::SlicData, Subtypes::MarkerSlicData, name, UString(),
-                           info, header, UByteArray(), UByteArray(), Fixed, index);
-
-            storeOffset += storeSize - 1;
-            previousStoreEndOffset = storeOffset + 1;
-            continue;
         }
-        catch (...) {
-            ffsParser->msgError(SlicMessages::MarkerUnreadable,
-                                usprintf("SLIC marker candidate at offset %Xh can't be parsed: %s",
-                                         localOffset + storeOffset, exceptionReason().c_str()),
-                                index);
-        }
-    not_marker:
+
         // Intel uCode
         try {
             INTEL_MICROCODE_HEADER ucodeHeader;

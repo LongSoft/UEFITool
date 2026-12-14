@@ -52,7 +52,6 @@ enum MessageFormat {
     Nvram = 14 * MESSAGES_PER_FORMAT,
     Vss = 15 * MESSAGES_PER_FORMAT,
     Ftw = 16 * MESSAGES_PER_FORMAT,
-    Slic = 17 * MESSAGES_PER_FORMAT,
     IntelImage = 18 * MESSAGES_PER_FORMAT,
     Imd = 19 * MESSAGES_PER_FORMAT,
     Microcode = 20 * MESSAGES_PER_FORMAT,

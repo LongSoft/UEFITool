@@ -44,6 +44,10 @@ std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & 
 // An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps, of the given size or
 // with some free space
 std::string ffsVolume(const std::vector<std::string> & files, const size_t volumeSize = 0);
+// A volume of the file system GUID given, its body all FFh but for the data given at 100h
+std::string volumeWithDataAt100h(const std::string & guid, const std::string & data);
+// An NVRAM volume with the store given at 100h
+std::string nvramVolume(const std::string & store);
 
 // The physical address of an offset in a volume of the given size that ends at 4 GB
 UINT32 topAddress(const size_t size, const size_t offset);

@@ -94,5 +94,7 @@ private:
 };
 
 extern const RawAreaFormats rawAreaFormats;
+// The stores of NVRAM volumes
+extern const RawAreaFormats nvramFormats;
 
 #endif // FORMATS_H

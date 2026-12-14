@@ -106,6 +106,7 @@ HEADERS += uefitool.h \
  ../common/formats/lenovo/lenovo_flash_map.h \
  ../common/formats/lenovo/lenovo_lenv.h \
  ../common/formats/lenovo/lenovo_vpd.h \
+ ../common/formats/microsoft/microsoft_slic.h \
  ../common/formats/misc/fasr_manifest.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/msi/msi_data.h \
@@ -143,8 +144,6 @@ HEADERS += uefitool.h \
  ../common/generated/kaitai_edk2_ftw.h \
  ../common/generated/kaitai_insyde_fdc.h \
  ../common/generated/kaitai_insyde_fdm.h \
- ../common/generated/kaitai_ms_slic_marker.h \
- ../common/generated/kaitai_ms_slic_pubkey.h \
  ../common/generated/kaitai_phoenix_flm.h \
  ../common/generated/kaitai_phoenix_evsa.h \
  ../common/kaitai/kaitaistream.h \
@@ -252,6 +251,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_flash_map.cpp \
  ../common/formats/lenovo/lenovo_lenv.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
+ ../common/formats/microsoft/microsoft_slic.cpp \
  ../common/formats/misc/fasr_manifest.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/msi/msi_data.cpp \
@@ -309,8 +309,6 @@ SOURCES += uefitool_main.cpp \
  ../common/generated/kaitai_edk2_ftw.cpp \
  ../common/generated/kaitai_insyde_fdc.cpp \
  ../common/generated/kaitai_insyde_fdm.cpp \
- ../common/generated/kaitai_ms_slic_marker.cpp \
- ../common/generated/kaitai_ms_slic_pubkey.cpp \
  ../common/generated/kaitai_phoenix_flm.cpp \
  ../common/generated/kaitai_phoenix_evsa.cpp \
  ../common/kaitai/kaitaistream.cpp \

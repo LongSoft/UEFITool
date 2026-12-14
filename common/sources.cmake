@@ -83,6 +83,7 @@ SET(COMMON_SOURCES
  formats/lenovo/lenovo_flash_map.cpp
  formats/lenovo/lenovo_lenv.cpp
  formats/lenovo/lenovo_vpd.cpp
+ formats/microsoft/microsoft_slic.cpp
  formats/misc/fasr_manifest.cpp
  formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
@@ -123,8 +124,6 @@ SET(COMMON_SOURCES
  generated/kaitai_edk2_ftw.cpp
  generated/kaitai_insyde_fdc.cpp
  generated/kaitai_insyde_fdm.cpp
- generated/kaitai_ms_slic_marker.cpp
- generated/kaitai_ms_slic_pubkey.cpp
  generated/kaitai_phoenix_flm.cpp
  generated/kaitai_phoenix_evsa.cpp
  kaitai/kaitaistream.cpp
