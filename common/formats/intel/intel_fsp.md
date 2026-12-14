@@ -12,8 +12,8 @@ and then only this manifest covers it.
 
 ## Where it is
 
-In the boot block, outside of any volume. No FIT entry names it. An image with several copies of the boot block has one in
-each copy.
+In the boot block, outside of any volume. An image with several copies of the boot block has one in each copy. Newer
+images have an entry for it in the [FIT](intel_fit.md), of type 0Dh. That entry can also lead to blank room for a manifest.
 
 ## Example
 
@@ -62,6 +62,7 @@ manifest that is the body of a raw file stays with that file.
 |--------|-------|---------|---------|
 | FSP-001 | error | FSP-T has an invalid hash in the Intel FSP boot manifest | FSP-T or its hash was changed |
 | FSP-002 | error | Intel FSP boot manifest signature is invalid | The manifest was changed |
+| FSP-003 | error | Unable to parse FSP Boot Manifest | the FIT leads to something else, or the manifest is damaged |
 
 ## Decisions
 

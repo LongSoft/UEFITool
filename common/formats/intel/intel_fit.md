@@ -75,6 +75,7 @@ place of the size, itself included. Its checksum makes the sum of all bytes of t
 | 09h | a policy of the BIOS |
 | 0Bh | the [key manifest](intel_key_manifest.md) of Boot Guard |
 | 0Ch | the [boot policy](intel_boot_policy.md) of Boot Guard |
+| 0Dh | the [FSP boot manifest](intel_fsp.md) |
 | 30h to 70h | whatever the platform manufacturer wants |
 | 7Fh | nothing, the entry isn't used |
 

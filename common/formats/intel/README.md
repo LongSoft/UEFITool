@@ -4,7 +4,7 @@ Formats of Intel's platforms. The parsers of the flash descriptor and the ME are
 
 ## Which format leads to which
 
-- The [FIT](intel_fit.md) leads to the microcode, the startup ACM and the manifests of Boot Guard.
+- The [FIT](intel_fit.md) leads to the microcode, the startup ACM, the manifests of Boot Guard and the FSP boot manifest.
 - The [FSP boot manifest](intel_fsp.md) covers what the ranges of a Boot Policy leave out, and ends with a [key
   signature](intel_key_signature.md), as the manifests of Boot Guard do.
 - The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the

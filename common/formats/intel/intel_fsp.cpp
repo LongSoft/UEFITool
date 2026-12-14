@@ -125,12 +125,16 @@ UINT32 intelFspManifestSize(RawAreaSearch & search, const UINT32 offset)
     return isBodyOfRawFile(search.reader, offset, size) ? 0 : size;
 }
 
+static UString versionText(const INTEL_FSP_MANIFEST_HEADER & header)
+{
+    return usprintf("%02X.%02X.%04X.%04X", header.Major, header.Minor, header.Revision, header.Build);
+}
+
 static ItemInfo manifestInfo(const INTEL_FSP_MANIFEST_HEADER & header)
 {
     ItemInfo info;
     info.hex("Version", header.Header.Version, 2);
-    info.text("FSP version",
-              usprintf("%02X.%02X.%04X.%04X", header.Major, header.Minor, header.Revision, header.Build));
+    info.text("FSP version", versionText(header));
     return info;
 }
 
@@ -147,6 +151,17 @@ USTATUS parseIntelFspManifest(ParserContext & context, const UByteArray & data, 
                        UByteArray(), fixedStateInRawArea(model, parent), parent);
     if (model->inImage(index))
         context.verifyLater(ItemLists::IntelFspManifests, index);
+    return U_SUCCESS;
+}
+
+USTATUS showIntelFspManifest(const UByteArray & data, const UINT32 offset, ItemInfo & info)
+{
+    FspManifest manifest;
+    if (!readManifest(ByteReader(data), offset, manifest))
+        return U_INVALID_PARAMETER;
+    info.hex("Local offset", offset, 8);
+    info.hex("Manifest version", manifest.header.Header.Version, 2);
+    info.text("FSP version", versionText(manifest.header));
     return U_SUCCESS;
 }
 

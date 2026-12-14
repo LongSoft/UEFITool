@@ -21,6 +21,7 @@
 #include "../../ubytearray.h"
 #include "intel_boot_guard.h"
 
+class ItemInfo;
 struct ParserContext;
 struct RawAreaSearch;
 
@@ -28,6 +29,7 @@ namespace FspMessages {
 enum FspMessage {
     FspTHashInvalid = MessageFormats::Fsp + 1,
     ManifestSignatureInvalid = MessageFormats::Fsp + 2,
+    ManifestUnreadable = MessageFormats::Fsp + 3,
 };
 }
 
@@ -84,6 +86,9 @@ typedef struct INTEL_FSP_RANGE_ {
 UINT32 intelFspManifestSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseIntelFspManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                               const UModelIndex & parent);
+
+// The main fields of the manifest at the offset, for the entry of the FIT that leads to it
+USTATUS showIntelFspManifest(const UByteArray & data, const UINT32 offset, ItemInfo & info);
 
 // Verifies the signature of each manifest and the hash of FSP-T, once the addresses are known
 void verifyIntelFspManifests(ParserContext & context);

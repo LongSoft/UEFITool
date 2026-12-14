@@ -29,6 +29,7 @@
 #include "intel_acm.h"
 #include "intel_boot_guard.h"
 #include "intel_boot_policy.h"
+#include "intel_fsp.h"
 #include "intel_key_manifest.h"
 #include "intel_microcode.h"
 #include "intel_platform_boot_policy.h"
@@ -83,6 +84,7 @@ UString intelFitEntryTypeName(const UINT8 type)
         case INTEL_FIT_TYPE_TXT_POLICY:                 return UString("TXT Policy");
         case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:    return UString("BootGuard Key Manifest");
         case INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY:     return UString("BootGuard Boot Policy");
+        case INTEL_FIT_TYPE_FSP_BOOT_MANIFEST:          return UString("FSP Boot Manifest");
         case INTEL_FIT_TYPE_CSE_SECURE_BOOT:            return UString("CSE SecureBoot Settings");
         case INTEL_FIT_TYPE_VAB_PROVISIONING_TABLE:     return UString("VAB Provisioning Table");
         case INTEL_FIT_TYPE_VAB_KEY_MANIFEST:           return UString("VAB Key Manifest");
@@ -449,6 +451,17 @@ static void followPlatformBootPolicy(ParserContext & context, const UByteArray &
     }
 }
 
+// The manifest is an item of its own, which has the results of its checks
+static void followFspManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                              FitComponent & component)
+{
+    if (showIntelFspManifest(data, localOffset, component.info) != U_SUCCESS
+        && !isEmptyArea(context, "FSP Boot Manifest", data, localOffset, component)) {
+        context.msgError(FspMessages::ManifestUnreadable, UString("Unable to parse FSP Boot Manifest"),
+                         component.item);
+    }
+}
+
 // A platform manufacturer's own types tell nothing, so the bytes have to prove what an entry leads to
 static void followOemEntry(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                            FitComponent & component)
@@ -498,6 +511,7 @@ static void followComponent(ParserContext & context, const FitTable & table, con
         case INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY:
             followPlatformBootPolicy(context, data, localOffset, component);
             break;
+        case INTEL_FIT_TYPE_FSP_BOOT_MANIFEST: followFspManifest(context, data, localOffset, component); break;
         default:
             if (INTEL_FIT_TYPE_IS_OEM(type))
                 followOemEntry(context, data, localOffset, component);

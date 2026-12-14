@@ -23,8 +23,8 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "intel_fit.h"
-#include "intel_key_signature.h"
 #include "intel_fsp.h"
+#include "intel_key_signature.h"
 
 TEST_SUITE_BEGIN("intel_fsp");
 
@@ -161,6 +161,46 @@ TEST_CASE("Intel's FSP boot manifest is an item with its signature and the hash 
         CHECK(security.find(results) != std::string::npos);
         CHECK(hasMessage(parser, "FSP boot manifest signature is invalid") == cases[i].signatureMessage);
         CHECK(hasMessage(parser, "FSP-T has an invalid hash") == cases[i].hashMessage);
+    }
+}
+
+TEST_CASE("A FIT entry leads to the FSP boot manifest, or says that its area is empty or damaged")
+{
+    const std::string page(0x1000, 'T');
+    const std::string manifest = fspManifest(page);
+    std::string damaged = manifest;
+    damaged[0x15] = (char)(damaged[0x15] + 1); // The size of the first list
+    const std::string blank(manifest.size(), '\xFF');
+    const struct {
+        std::string manifest;
+        const char* info;
+        const char* message;
+        UINT8 level;
+    } cases[] = {
+        { manifest, "\nLocal offset: 00000000h\nManifest version: 10h\nFSP version: 02.11.0026.1431\n", NULL, 0 },
+        { blank, "\nLocal offset: 00000000h\nArea: empty (FFh)\n",
+          "FSP Boot Manifest area at base 0h is empty (FFh)", MessageLevels::Warning },
+        { damaged, NULL, "Unable to parse FSP Boot Manifest", MessageLevels::Error },
+    };
+    const size_t size = 0x3000;
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        1, std::make_pair((UINT64)topAddress(size, 0), (UINT8)INTEL_FIT_TYPE_FSP_BOOT_MANIFEST));
+    const std::vector<std::string> files(1, ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const std::string volume = topVolume(files, topAddress(size, 0x2060), 0x1000);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image =
+            toBytes(cases[i].manifest + std::string(0x1000 - manifest.size(), '\xFF') + page + volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(model.name(fitEntry(model, 1)) == UString("FSP Boot Manifest"));
+        if (cases[i].info != NULL)
+            CHECK((fitEntryInfo(model, 1) + "\n").find(cases[i].info) != std::string::npos);
+        CHECK(hasMessage(parser, "FSP Boot Manifest") == (cases[i].message != NULL));
+        if (cases[i].message != NULL)
+            CHECK(messageLevel(parser, cases[i].message) == cases[i].level);
     }
 }
 
