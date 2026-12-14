@@ -13058,7 +13058,9 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         }
         CHECK(model.type(model.index(count, 0, table)) == Types::Padding);
         const UModelIndex tableData = model.index(count + 1, 0, table);
-        CHECK(str(model.name(tableData)) == "Dell hash table data");
+        CHECK(str(model.name(tableData)) == "Dell page ECC table");
+        CHECK(str(model.info(tableData)).find(str(usprintf("Page count: %d\nEntry size: 34h (52)", count)))
+              != std::string::npos);
         CHECK(model.subtype(tableData) == Subtypes::DellVendorData);
         CHECK(model.offset(tableData) == 0x610);
         CHECK(model.fullSize(tableData) == 0xA30);
@@ -13070,6 +13072,74 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK((firstInfo.find("ME version: ") != std::string::npos) == isMeRange);
         if (!isMeRange)
             CHECK(firstInfo.find("Range offset: FFA000h\nRange size: 1000h (4096)\nHash: ") != std::string::npos);
+    }
+}
+
+// An entry of Dell's page ECC table for a page with a single byte that isn't zero, which has one set bit: the
+// XOR of the blocks of 20h bytes, a parity bit for each of them, and the sum of the 32-bit words
+static std::string dellPageEcc(const size_t offset, const UINT8 value)
+{
+    std::string entry(0x34, '\0');
+    entry[offset % 0x20] = (char)value;
+    entry[0x20 + offset / 0x20 / 8] = (char)(1 << offset / 0x20 % 8);
+    entry[0x30 + offset % 4] = (char)value;
+    return entry;
+}
+
+TEST_CASE("Dell's page ECC table tells which pages of a range with a wrong hash differ")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(1, 1, 8));
+    const std::string first = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string last = topVolume(std::vector<std::string>(), 0, 0x1000);
+    std::string pages(0x2000, '\0');
+    pages[0x0021] = '\x01';
+    pages[0x1FFF] = '\x80';
+    const std::string entries = dellPageEcc(0x21, 0x01) + dellPageEcc(0xFFF, 0x80);
+    const std::string bios = dellHashRecord(1, 0x6000, pages);
+    const std::string me = dellHashRecord(1, 0x6000, std::string(0x1000, 'x'), true, 0x48);
+    const struct {
+        std::string record;
+        std::string entries;
+        size_t changed[2]; // Offsets of changed bytes of the pages, or 0
+        const char* info;  // The end of the info
+    } cases[] = {
+        { bios, entries, { 0, 0 }, "\nHash check: passed\n" },
+        { bios, entries, { 0x1400, 0 }, "\nHash check: failed\nPages that differ: 1 of 2, first at 7000h\n" },
+        { bios, entries, { 0x1400, 0x10 }, "\nHash check: failed\nPages that differ: 2 of 2, first at 6000h\n" },
+        // A range of a single page
+        { me, entries, { 0x47, 0 }, "\nHash check: failed, the image has other ME data\n" },
+        // Entries that were made for other data than the hash
+        { dellHashRecord(1, 0x6000, std::string(0x2000, 'x')),
+          entries,
+          { 0, 0 },
+          "\nHash check: failed\nPages that differ: 0 of 2\n" },
+        // The entry of the last page ends behind the table
+        { dellHashRecord(0x31, 0x6000, pages), entries, { 0x1400, 0 }, "\nHash check: failed\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string table = dellHashTable(dellHashRecord(0, 0x1000, first) + cases[i].record);
+        const size_t entriesOffset = 0x610 + 0x34;
+        table.replace(entriesOffset, cases[i].entries.size(), cases[i].entries);
+        std::string changed = pages;
+        for (size_t j = 0; j < 2; j++) {
+            if (cases[i].changed[j] != 0)
+                changed[cases[i].changed[j]] ^= 0x10;
+        }
+        const std::vector<std::pair<UINT32, std::string>> blocks(1, std::make_pair(0xFC0, table));
+        const UByteArray image = toBytes(intelDescriptor(regions) + first + dellVolume(blocks) + changed + last);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        REQUIRE(item.isValid());
+        const std::string info = str(model.info(model.index(1, 0, item)));
+        const std::string end = cases[i].info;
+        CHECK(info.substr(info.size() - std::min(info.size(), end.size())) == end);
+        CHECK(str(parser.getSecurityInfo()).find(end) != std::string::npos);
     }
 }
 

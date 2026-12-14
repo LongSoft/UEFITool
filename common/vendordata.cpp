@@ -855,8 +855,8 @@ static UINT32 dellHashTableSize(const ByteReader & reader, const UINT32 offset)
     if (!reader.read((UINT64)offset + DELL_SIGNATURE_SIZE, header)
         || header.Signature2 != DELL_HASH_TABLE_SIGNATURE2
         || header.HeaderSize != DELL_HASH_TABLE_HEADER_SIZE
-        || header.DataOffset < header.HeaderSize
-        || header.DataOffset > DELL_PAGE_SIZE
+        || header.EccOffset < header.HeaderSize
+        || header.EccOffset > DELL_PAGE_SIZE
         || header.Size < DELL_PAGE_SIZE
         || header.Size % DELL_PAGE_SIZE != 0
         || !reader.fits((UINT64)offset + DELL_SIGNATURE_SIZE, header.Size))
@@ -904,7 +904,7 @@ static std::vector<DELL_HASH_RECORD> dellHashRecords(const ByteReader & reader)
     if (!reader.read(DELL_SIGNATURE_SIZE, header))
         return records;
     DELL_HASH_RECORD record;
-    for (UINT64 offset = header.HeaderSize; offset + sizeof(record) <= header.DataOffset;
+    for (UINT64 offset = header.HeaderSize; offset + sizeof(record) <= header.EccOffset;
          offset += sizeof(record)) {
         if (!reader.read(DELL_SIGNATURE_SIZE + offset, record)
             || record.PageCount == 0
@@ -927,9 +927,11 @@ static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & it
     item.check = DellHashCheck;
     const std::vector<DELL_HASH_RECORD> records = dellHashRecords(reader);
     item.info = usprintf("Version: %u\nRange count: %u\n", header.Version, (UINT32)records.size());
+    UINT32 pageCount = 0;
     for (size_t i = 0; i < records.size(); i++) {
         const DELL_HASH_RECORD & record = records[i];
         const UINT32 size = record.PageCount * DELL_PAGE_SIZE;
+        pageCount += record.PageCount;
         VENDOR_DATA_ENTRY entry;
         entry.offset = item.headerSize + (UINT32)(i * sizeof(record));
         entry.size = sizeof(record);
@@ -947,10 +949,12 @@ static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & it
         entry.dataSubtype = 0;
         item.entries.push_back(entry);
     }
-    if (header.DataOffset < header.Size) {
-        const VENDOR_DATA_ENTRY rest = { DELL_SIGNATURE_SIZE + header.DataOffset, header.Size - header.DataOffset,
-                                         UString("Dell hash table data"), UString(), Subtypes::DellVendorData };
-        item.entries.push_back(rest);
+    if (header.EccOffset < header.Size) {
+        const UString info = usprintf("Page count: %u\nEntry size: %Xh (%u)\n", pageCount,
+                                      (UINT32)sizeof(DELL_PAGE_ECC), (UINT32)sizeof(DELL_PAGE_ECC));
+        const VENDOR_DATA_ENTRY ecc = { DELL_SIGNATURE_SIZE + header.EccOffset, header.Size - header.EccOffset,
+                                        UString("Dell page ECC table"), info, Subtypes::DellVendorData };
+        item.entries.push_back(ecc);
     }
 }
 
@@ -1548,6 +1552,56 @@ static UINT8 dellRangeVerdict(const UByteArray & image, const INT64 flashStart, 
     return memcmp(hash, record.Hash, sizeof(hash)) == 0 ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
 }
 
+static DELL_PAGE_ECC dellPageEcc(const UByteArray & data)
+{
+    UINT8 page[DELL_PAGE_SIZE] = { };
+    memcpy(page, data.constData(), std::min((size_t)data.size(), sizeof(page)));
+    DELL_PAGE_ECC ecc = { };
+    for (UINT32 i = 0; i < DELL_PAGE_SIZE; i += DELL_ECC_BLOCK_SIZE) {
+        UINT8 bits = 0;
+        for (UINT32 j = 0; j < DELL_ECC_BLOCK_SIZE; j++) {
+            const UINT8 byte = page[i + j];
+            ecc.BlockXor[j] ^= byte;
+            ecc.Sum += (UINT32)byte << j % 4 * 8;
+            bits ^= byte;
+        }
+        bits ^= bits >> 4;
+        bits ^= bits >> 2;
+        bits ^= bits >> 1;
+        const UINT32 block = i / DELL_ECC_BLOCK_SIZE;
+        ecc.Parity[block / 8] |= (bits & 1) << block % 8;
+    }
+    return ecc;
+}
+
+// Which pages of a range with a wrong hash differ from the ones the table was made for. Says nothing when the
+// range is a single page, or when the table doesn't hold the entries of all pages
+static UString dellChangedPages(const UByteArray & table, const UByteArray & image, const INT64 flashStart,
+                                const DELL_HASH_RECORD & record)
+{
+    const ByteReader reader(table);
+    DELL_HASH_TABLE_HEADER header;
+    if (record.PageCount == 1 || !reader.read(DELL_SIGNATURE_SIZE, header))
+        return UString();
+    const UByteArray range = image.mid((UINT32)(flashStart + record.FlashOffset), dellHashedSize(record));
+    UINT32 changed = 0;
+    UINT32 first = 0;
+    for (UINT32 i = 0; i < record.PageCount; i++) {
+        DELL_PAGE_ECC ecc;
+        const UINT64 entry = (UINT64)record.FirstPage + i;
+        if (!reader.read(DELL_SIGNATURE_SIZE + header.EccOffset + entry * sizeof(ecc), ecc))
+            return UString();
+        const DELL_PAGE_ECC found = dellPageEcc(range.mid(i * DELL_PAGE_SIZE, DELL_PAGE_SIZE));
+        if (memcmp(&found, &ecc, sizeof(ecc)) == 0)
+            continue;
+        if (changed++ == 0)
+            first = record.FlashOffset + i * DELL_PAGE_SIZE;
+    }
+    return usprintf("Pages that differ: %u of %u", changed, record.PageCount)
+        + (changed == 0 ? UString() : usprintf(", first at %Xh", first))
+        + UString("\n");
+}
+
 // The ranges of the ME are the header of its region, its partition table and its boot partition, and the table was
 // made for one version of them. An image can have another one, so only a wrong hash of a BIOS range is an error
 void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
@@ -1616,6 +1670,8 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         else if (!valid)
             result = UString("not checked, the image doesn't hold the range");
         result = UString("Hash check: ") + result + UString("\n");
+        if (invalid && !otherPlace)
+            result += dellChangedPages(bytes, openedImage, flashStart, record);
         const UModelIndex entry = model->index((int)j, 0, item);
         model->addInfoLine(entry, result);
 

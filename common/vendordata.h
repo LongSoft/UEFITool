@@ -235,7 +235,7 @@ extern const UINT8 dellPublicKey[DELL_PUBLIC_KEY_SIZE];
 bool isDellSignatureValid(const UByteArray & data, const UINT8* key);
 
 // Dell's table of flash ranges with their hashes, "ECCMBIST". The records end with one of zeros or at the offset
-// of data that isn't known. A table without records is only this header, without a signature
+// of the page ECC table. A table without records is only this header, without a signature
 #define DELL_HASH_TABLE_SIGNATURE   0x4D434345UL // ECCM
 #define DELL_HASH_TABLE_SIGNATURE2  0x54534942UL // BIST
 #define DELL_HASH_TABLE_HEADER_SIZE 0x20
@@ -246,7 +246,7 @@ typedef struct DELL_HASH_TABLE_HEADER_ {
     UINT32 Version;
     UINT32 Size;
     UINT32 HeaderSize; // 8 bytes of zeros more than this structure
-    UINT32 DataOffset;
+    UINT32 EccOffset;
 } DELL_HASH_TABLE_HEADER;
 
 typedef struct DELL_HASH_RECORD_ {
@@ -257,6 +257,16 @@ typedef struct DELL_HASH_RECORD_ {
     UINT32 LastPage;     // 100000h less the hashed bytes of the last page, in the upper 20 bits
     UINT8 Hash[0x20]; // SHA-256
 } DELL_HASH_RECORD;
+
+// An entry of the page ECC table, one for each page of all records. It is enough to find and undo a change of a
+// single block of 20h bytes in the page. What isn't hashed of a page counts as zeros
+#define DELL_ECC_BLOCK_SIZE 0x20
+
+typedef struct DELL_PAGE_ECC_ {
+    UINT8 BlockXor[DELL_ECC_BLOCK_SIZE];
+    UINT8 Parity[DELL_PAGE_SIZE / DELL_ECC_BLOCK_SIZE / 8]; // a bit for each block, the lowest ones first
+    UINT32 Sum;                                             // of the 32-bit words
+} DELL_PAGE_ECC;
 
 // A block of Dell's whose content isn't known. Zeros follow its data up to the end of the page
 #define DELL_SIST_SIGNATURE 0x54534953UL // SIST
