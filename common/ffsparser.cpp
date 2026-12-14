@@ -3489,6 +3489,14 @@ UINT32 FfsParser::getSectionSize(const UByteArray & file, const UINT32 sectionOf
     return 0;
 }
 
+// A body that starts with an NVAR entry, or is erased, as an NVAR store file holds
+static bool nvarStoreOrErased(const UByteArray & body)
+{
+    UINT32 signature = 0;
+    return (ByteReader(body).read(0, signature) && signature == NVRAM_NVAR_ENTRY_SIGNATURE)
+        || isUniformByte(body, 0xFF);
+}
+
 USTATUS FfsParser::parseFileBody(const UModelIndex & index)
 {
     // Sanity check
@@ -3507,8 +3515,9 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
     if (model->subtype(index) == EFI_FV_FILETYPE_RAW || model->subtype(index) == EFI_FV_FILETYPE_ALL) {
         UByteArray fileGuid = UByteArray(model->header(index).constData(), sizeof(EFI_GUID));
 
-        // Parse NVAR store
-        if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID) {
+        // Parse NVAR store. A file of its GUID holding something else, such as a DVAR store after erased bytes,
+        // is parsed as other raw files
+        if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
             model->setText(index, UString("NVAR store"));
             return nvramParser->parseNvarStore(index);
         }

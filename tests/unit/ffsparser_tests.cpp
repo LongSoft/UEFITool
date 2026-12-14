@@ -3675,6 +3675,35 @@ static UINT32 itemSize(const TreeModel & model, const UModelIndex & index)
     return (UINT32)(model.header(index).size() + model.body(index).size() + model.tail(index).size());
 }
 
+TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased bytes is parsed as a raw file")
+{
+    // A DVAR store of 100h bytes without entries: its size and flags are kept inverted
+    std::string dvar = std::string("DVAR") + std::string(4, '\0') + std::string(0xF8, '\xFF');
+    put(dvar, 4, 0xFFFFFFFF - 0x100, 4);
+    std::vector<std::string> files(1,
+                                   ffsFileWithGuid(std::string(NVRAM_NVAR_STORE_FILE_GUID.constData(), 16),
+                                                   EFI_FV_FILETYPE_RAW, std::string(0x100, '\xFF') + dvar));
+    const UByteArray image = toBytes(ffsVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::DellDvarStore) == 1);
+    CHECK_FALSE(hasMessage(parser, "can't be parsed as NVAR variable store"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // An erased store is still an empty NVAR store
+    std::vector<std::string> empty(1,
+                                   ffsFileWithGuid(std::string(NVRAM_NVAR_STORE_FILE_GUID.constData(), 16),
+                                                   EFI_FV_FILETYPE_RAW, std::string(0x200, '\xFF')));
+    TreeModel emptyModel;
+    FfsParser emptyParser(&emptyModel);
+    REQUIRE(emptyParser.parse(toBytes(ffsVolume(empty))) == U_SUCCESS);
+    const UModelIndex store = firstItem(emptyModel, Types::File);
+    REQUIRE(store.isValid());
+    CHECK(emptyModel.text(store) == UString("NVAR store"));
+    CHECK_FALSE(hasMessage(emptyParser, "NVAR"));
+}
+
 TEST_CASE("A volume in an NVRAM volume takes the length its header gives")
 {
     const UByteArray image = toBytes(volumeInNvramVolume(0x1000));
