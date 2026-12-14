@@ -115,6 +115,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ControllerDirectoryEntry:  return UString("Controller directory entry");
         case Types::ControllerManifest:        return UString("Controller manifest");
         case Types::ControllerRangeList:       return UString("Controller range list");
+        case Types::ControllerBiosVersion:     return UString("Controller BIOS version");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -439,6 +440,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::ControllerDirectoryEntry:
         case Types::ControllerManifest:
         case Types::ControllerRangeList:
+        case Types::ControllerBiosVersion:
             if (subtype == Subtypes::MicrochipControllerTable)
                 return UString("Microchip");
             break;

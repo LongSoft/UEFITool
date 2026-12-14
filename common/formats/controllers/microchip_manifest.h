@@ -68,20 +68,35 @@ typedef struct CONTROLLER_RANGE_LIST_HEADER_ {
     UINT32 SignatureEnd;
 } CONTROLLER_RANGE_LIST_HEADER;
 
+// A page with the version of the BIOS, for the controller to compare with the one it keeps. Zeros fill the rest of
+// the page
+#define CONTROLLER_BIOS_VERSION_SIGNATURE 0x49564753UL // SGVI
+#define CONTROLLER_BIOS_VERSION_PAGE_SIZE 0x1000
+#define CONTROLLER_ROLLBACK_VERSION_DOT   17 // Where the dot in front of the two digits stands in the version
+
+typedef struct CONTROLLER_BIOS_VERSION_HEADER_ {
+    UINT32 Signature;
+    char Version[21];  // Ends with a zero
+    char BuildTime[7]; // Six digits and a zero
+} CONTROLLER_BIOS_VERSION_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
 #define MAX_VERIFIED_CONTROLLER_MANIFESTS    16
 #define MAX_CONTROLLER_MANIFEST_HASHED_SIZES 4 // How often the size of the image is hashed at most
 
-// The sizes of both at an offset, or 0 if there is none
+// The sizes of the data at an offset, or 0 if there is none
 UINT32 controllerDirectorySize(const ByteReader & reader, const UINT32 offset);
 UINT32 controllerManifestSize(const ByteReader & reader, const UINT32 offset);
+UINT32 controllerBiosVersionSize(const ByteReader & reader, const UINT32 offset);
 
 USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                  const UModelIndex & parent);
 USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                 const UModelIndex & parent);
+USTATUS parseControllerBiosVersion(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                                   const UModelIndex & parent);
 
 // Verifies the signatures of the flash ranges, once the address of the image is known
 void verifyControllerManifests(ParserContext & context, const UModelIndex & root);

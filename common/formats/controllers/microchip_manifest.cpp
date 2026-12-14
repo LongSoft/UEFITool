@@ -171,6 +171,55 @@ USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data
     return U_SUCCESS;
 }
 
+static bool isDigit(const char c)
+{
+    return c >= '0' && c <= '9';
+}
+
+UINT32 controllerBiosVersionSize(const ByteReader & reader, const UINT32 offset)
+{
+    CONTROLLER_BIOS_VERSION_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Signature != CONTROLLER_BIOS_VERSION_SIGNATURE
+        || !reader.fits(offset, CONTROLLER_BIOS_VERSION_PAGE_SIZE))
+        return 0;
+    size_t length = 0;
+    while (length < sizeof(header.Version) && header.Version[length] > ' ' && header.Version[length] < 0x7F)
+        length++;
+    if (length == 0 || length == sizeof(header.Version) || header.Version[length] != 0)
+        return 0;
+    const size_t digits = sizeof(header.BuildTime) - 1;
+    for (size_t i = 0; i < digits; i++) {
+        if (!isDigit(header.BuildTime[i]))
+            return 0;
+    }
+    return header.BuildTime[digits] == 0 ? CONTROLLER_BIOS_VERSION_PAGE_SIZE : 0;
+}
+
+USTATUS parseControllerBiosVersion(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                                   const UModelIndex & parent)
+{
+    const ByteReader reader(data);
+    CONTROLLER_BIOS_VERSION_HEADER header;
+    if (!reader.read(0, header))
+        return U_INVALID_PARAMETER;
+
+    const UString version(header.Version);
+    UString info = UString("BIOS version: ") + version + UString("\n");
+    const char* rollback = header.Version + CONTROLLER_ROLLBACK_VERSION_DOT;
+    if (version.length() == sizeof(header.Version) - 1
+        && rollback[0] == '.'
+        && isDigit(rollback[1])
+        && isDigit(rollback[2]))
+        info += usprintf("Rollback version: %u\n", (rollback[1] - '0') * 10 + (rollback[2] - '0'));
+    const char* time = header.BuildTime;
+    info += usprintf("Build time: %c%c:%c%c:%c%c\n", time[0], time[1], time[2], time[3], time[4], time[5]);
+    context.model->addItem(localOffset, Types::ControllerBiosVersion, Subtypes::MicrochipControllerTable,
+                           UString("SGVI BIOS version"), version, info, data.left(sizeof(header)),
+                           data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+    return U_SUCCESS;
+}
+
 // The modulus of an RSA-2048 key in the form of PKCS#1, whose exponent is 65537, or an empty string for others
 static std::string rsaModulus(const UByteArray & key)
 {

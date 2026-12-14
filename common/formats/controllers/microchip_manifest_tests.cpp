@@ -233,4 +233,70 @@ TEST_CASE("Data that only starts like a controller's directory or manifest stays
     }
 }
 
+// A page with the version of the BIOS, 20h bytes and zeros up to its end
+static std::string biosVersionPage(const std::string & version, const std::string & time)
+{
+    std::string page = "SGVI" + version;
+    page.resize(0x19);
+    page += time;
+    page.resize(0x1000);
+    return page;
+}
+
+TEST_CASE("The page with the BIOS version for a controller is an item")
+{
+    std::string image = controllerFlash(controllerManifest());
+    image.replace(0x6000, 0x1000, biosVersionPage("A01XYZ.123.250131.07", "142536"));
+    const UByteArray data = toBytes(image);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(data) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(data).empty());
+
+    const UModelIndex page = firstItem(model, Types::ControllerBiosVersion);
+    REQUIRE(page.isValid());
+    CHECK(str(itemTypeToUString(model.type(page))) == "Controller BIOS version");
+    CHECK(str(itemSubtypeToUString(model.type(page), model.subtype(page))) == "Microchip");
+    CHECK(str(model.name(page)) == "SGVI BIOS version");
+    CHECK(str(model.text(page)) == "A01XYZ.123.250131.07");
+    CHECK(model.base(page) == 0x6000);
+    CHECK(model.headerSize(page) == 0x20);
+    CHECK(model.fullSize(page) == 0x1000);
+    CHECK(str(model.info(page))
+              .find("BIOS version: A01XYZ.123.250131.07\nRollback version: 7\nBuild time: 14:25:36\n")
+          != std::string::npos);
+}
+
+TEST_CASE("A BIOS version without a number at its end has no rollback version")
+{
+    std::string image = controllerFlash(controllerManifest());
+    image.replace(0x6000, 0x1000, biosVersionPage("A01XYZ", "142536"));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex page = firstItem(model, Types::ControllerBiosVersion);
+    REQUIRE(page.isValid());
+    CHECK(str(model.info(page)).find("BIOS version: A01XYZ\nBuild time: 14:25:36\n") != std::string::npos);
+}
+
+TEST_CASE("Data that only starts like a BIOS version for a controller stays padding")
+{
+    const std::string pages[] = {
+        biosVersionPage("", "142536"),
+        biosVersionPage("A01XYZ.123\x01", "142536"),
+        biosVersionPage("A01XYZ.123.250131.07X", "142536"), // No zero at its end
+        biosVersionPage("A01XYZ.123.250131.07", "14253"),
+        biosVersionPage("A01XYZ.123.250131.07", "1425367"),
+    };
+    for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++) {
+        CAPTURE(i);
+        std::string image = controllerFlash(controllerManifest());
+        image.replace(0x6000, 0x1000, pages[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        CHECK(countItems(model, Types::ControllerBiosVersion) == 0);
+    }
+}
+
 TEST_SUITE_END();

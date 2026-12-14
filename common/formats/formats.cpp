@@ -27,6 +27,8 @@ const RawAreaFormat rawAreaFormats[] = {
       controllerDirectorySize, parseControllerDirectory, NULL, false },
     { CONTROLLER_MANIFEST_SIGNATURE, Types::ControllerManifest, 0,
       controllerManifestSize, parseControllerManifest, verifyControllerManifests, true },
+    { CONTROLLER_BIOS_VERSION_SIGNATURE, Types::ControllerBiosVersion, 0,
+      controllerBiosVersionSize, parseControllerBiosVersion, NULL, false },
 };
 // clang-format on
 const size_t rawAreaFormatCount = sizeof(rawAreaFormats) / sizeof(rawAreaFormats[0]);
