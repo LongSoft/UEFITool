@@ -4930,6 +4930,51 @@ TEST_CASE("An ME region without a version in FTPR and RBEP takes the one of its 
     CHECK(str(model.info(model.index(0, 0))).find("Version: 6.2.50.1062") != std::string::npos);
 }
 
+// A BPDT with one entry, for a code partition of the size given at 1000h
+static std::string bpdtPartition(const std::string & partition)
+{
+    std::string data(0x1000, '\xFF');
+    data.replace(0, sizeof(BPDT_HEADER) + sizeof(BPDT_ENTRY),
+                 std::string(sizeof(BPDT_HEADER) + sizeof(BPDT_ENTRY), '\0'));
+    put(data, 0x00, BPDT_GREEN_SIGNATURE, 4);
+    put(data, 0x04, 1, 2);
+    put(data, 0x06, BPDT_HEADER_VERSION_2, 1);
+    put(data, 0x18, BPDT_ENTRY_TYPE_NFTP, 4);
+    put(data, 0x1C, 0x1000, 4);
+    put(data, 0x20, partition.size(), 4);
+    return data + partition;
+}
+
+TEST_CASE("A code partition of an ME partition table that starts with a BPDT shows the partitions of that table")
+{
+    const std::string code = codePartition("NFTP", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x1000, 0x1000);
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000) + bpdtPartition(code);
+    file.replace(0x30, 4, "EPP1");
+    put(file, 0x3C, 0x2000, 4);
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 3);
+    CHECK(items[2] == "EPP1 1000h 2000h");
+    const UModelIndex epp = model.index(2, 0, model.index(0, 0));
+    REQUIRE(model.rowCount(epp) == 3);
+    CHECK(model.type(model.index(0, 0, epp)) == Types::BpdtStore);
+    CHECK(model.type(model.index(1, 0, epp)) == Types::Padding);
+    CHECK(model.type(model.index(2, 0, epp)) == Types::BpdtPartition);
+    CHECK(countItems(model, Types::CpdStore) == 1);
+
+    // Only a code partition is searched for one, and only a header of a known version is taken
+    std::string data = file;
+    data[0x30 + 0x1C] = 1;
+    TreeModel dataModel;
+    (void)regionItems(data, dataModel);
+    CHECK(countItems(dataModel, Types::BpdtStore) == 0);
+    std::string version = file;
+    version[0x1006] = 3;
+    TreeModel versionModel;
+    (void)regionItems(version, versionModel);
+    CHECK(countItems(versionModel, Types::BpdtStore) == 0);
+}
+
 TEST_CASE("Bytes behind the last partition of an ME partition table without a size that fits stay padding")
 {
     // A partition running past the end of the file, one whose manifest gives no size, and one shorter than its

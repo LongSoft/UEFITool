@@ -54,6 +54,15 @@ static bool fptEntryValid(const FPT_HEADER_ENTRY & entry)
     return entry.Offset != 0 && entry.Offset != 0xFFFFFFFF && entry.Size != 0 && entry.EntryValid != 0xFF;
 }
 
+// Code partitions of newer update images can hold boot partitions, with a BPDT at the start that lists them
+static bool startsWithBpdt(const UByteArray & partition)
+{
+    BPDT_HEADER header;
+    return ByteReader(partition).read(0, header)
+        && (header.Signature == BPDT_GREEN_SIGNATURE || header.Signature == BPDT_YELLOW_SIGNATURE)
+        && (header.HeaderVersion == BPDT_HEADER_VERSION_1 || header.HeaderVersion == BPDT_HEADER_VERSION_2);
+}
+
 // The manifest an ME 6 to 10 code partition starts with, all of it in the data, and its partition name
 static bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEADER & header,
                          UByteArray & name)
@@ -250,9 +259,9 @@ USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
     return parseIfwi17Region(model->body(index), index, ptIndex, version);
 }
 
-// Adds an FPT partition, with the CPD of a code partition parsed over its first cpdSize bytes
+// Adds an FPT partition, and the CPD or BPDT of a code partition in its first ownSize bytes
 UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry,
-                                      const UINT32 cpdSize, const UINT32 offset, const UModelIndex & parent,
+                                      const UINT32 ownSize, const UINT32 offset, const UModelIndex & parent,
                                       UString & meVersion, const bool unlisted)
 {
     UByteArray partition = region.mid(entry.Offset, entry.Size);
@@ -268,9 +277,15 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
     }
 
     // Parse code partition contents
-    if (cpdSize > 0 && fptPartitionHasCpd(region, entry)) {
+    const UByteArray contents = partition.left(ownSize);
+    if (ownSize > 0 && fptPartitionHasCpd(region, entry)) {
         UModelIndex cpdIndex;
-        ffsParser->parseCpdRegion(partition.left(cpdSize), 0, index, cpdIndex);
+        ffsParser->parseCpdRegion(contents, 0, index, cpdIndex);
+    }
+    else if (entry.Type == 0 && startsWithBpdt(contents)) {
+        UModelIndex bpdtIndex;
+        UString bpdtVersion;
+        ffsParser->parseBpdtRegion(contents, 0, 0, index, bpdtIndex, bpdtVersion);
     }
     return index;
 }
@@ -543,8 +558,8 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
                 continue;
             }
 
-            // Without a CPD of its own, the start of the partition before the nested ones becomes a padding
-            if (ownSize > 0 && !fptPartitionHasCpd(region, partitions[i].ptEntry)) {
+            // Without contents of its own, the start of the partition before the nested ones becomes a padding
+            if (ownSize > 0 && model->rowCount(partitionIndex) == 0) {
                 addPadding(model, 0, region.mid(start, ownSize), partitionIndex);
             }
             UINT32 end = ownSize;
