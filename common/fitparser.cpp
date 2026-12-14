@@ -35,6 +35,7 @@
 #include "generated/intel_acm.h"
 
 #include <algorithm>
+#include <map>
 
 // Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
 // byte fields by value, so pass the field once. A hash can state more bytes than it has.
@@ -351,11 +352,21 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
 
                     default:
                         if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type)) {
+                            // FASR manifests are told by their signature
+                            UString manifestInfo;
+                            if (parseFitEntryFasrManifests(item, localOffset, itemIndex, manifestInfo)
+                                == U_SUCCESS) {
+                                typeName = UString("FASR manifest");
+                                namedByTarget = true;
+                                info = usprintf("Type: %02Xh, ", (UINT32)currentEntry.Type) + manifestInfo;
+                            }
                             // A platform manufacturer can give microcode updates a type of its own, which the
                             // processor's load from the FIT skips. Only a whole update that sums to zero is one
                             UString microcodeInfo;
                             UINT32 microcodeSize = 0;
-                            if (parseFitEntryMicrocode(item, localOffset, itemIndex, microcodeInfo, microcodeSize)
+                            if (!namedByTarget
+                                && parseFitEntryMicrocode(item, localOffset, itemIndex, microcodeInfo,
+                                                          microcodeSize)
                                     == U_SUCCESS
                                 && microcodeSize > 0) {
                                 const UByteArray update = item.mid(localOffset, microcodeSize);
@@ -588,6 +599,177 @@ USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, co
 
     securityInfo += policyInfo + "\n";
     return U_SUCCESS;
+}
+
+static UString tcgEventTypeToUString(const UINT32 type)
+{
+    switch (type) {
+        case TCG_EV_NO_ACTION:                  return UString("EV_NO_ACTION");
+        case TCG_EV_SEPARATOR:                  return UString("EV_SEPARATOR");
+        case TCG_EV_S_CRTM_CONTENTS:            return UString("EV_S_CRTM_CONTENTS");
+        case TCG_EV_S_CRTM_VERSION:             return UString("EV_S_CRTM_VERSION");
+        case TCG_EV_EFI_PLATFORM_FIRMWARE_BLOB: return UString("EV_EFI_PLATFORM_FIRMWARE_BLOB");
+    }
+    return usprintf("event type %08Xh", type);
+}
+
+// The locality an EV_NO_ACTION event's data starts PCR0 at, or -1 when the data isn't a StartupLocality one
+static int startupLocality(const UByteArray & data)
+{
+    const char signature[] = "StartupLocality";
+    if (data.size() != sizeof(signature) + 1 || memcmp(data.constData(), signature, sizeof(signature)) != 0)
+        return -1;
+    return (UINT8)data.at(sizeof(signature));
+}
+
+// The data of an event as text when it is a string, which FASR manifests use to name what an event measures
+static UString tcgEventData(const UByteArray & data)
+{
+    if (data.size() < 2 || data.at(data.size() - 1) != 0)
+        return usprintf("data %Xh bytes", (UINT32)data.size());
+    for (int i = 0; i < data.size() - 1; i++) {
+        if ((UINT8)data.at(i) < 0x20 || (UINT8)data.at(i) > 0x7E)
+            return usprintf("data %Xh bytes", (UINT32)data.size());
+    }
+    return uFromLatin1(data.constData(), data.size() - 1);
+}
+
+USTATUS FitParser::parseFitEntryFasrManifests(const UByteArray & item, const UINT32 localOffset,
+                                              const UModelIndex & parent, UString & info)
+{
+    const ByteReader reader(item);
+    FASR_MANIFEST_HEADER header;
+    if (!reader.read(localOffset, header) || header.Signature != FASR_MANIFEST_SIGNATURE)
+        return U_INVALID_PARAMETER;
+
+    // Each manifest ends with its signature, and the next one starts right after it
+    UINT64 start = localOffset;
+    UINT32 manifests = 0;
+    UINT32 signatureSize = 0;
+    while (reader.read(start, header) && header.Signature == FASR_MANIFEST_SIGNATURE) {
+        if (header.SignatureOffset < sizeof(header)
+            || !reader.read(start + header.SignatureOffset, signatureSize)
+            || !reader.fits(start + header.SignatureOffset + sizeof(signatureSize), signatureSize)) {
+            msg(usprintf("%s: FASR manifest at %Xh doesn't fit in its item", __FUNCTION__,
+                         model->base(parent) + (UINT32)start),
+                parent);
+            break;
+        }
+        const UByteArray manifest = item.mid((UINT32)start, header.SignatureOffset);
+        if (!parseFasrManifest(manifest, model->base(parent) + (UINT32)start, parent))
+            break;
+        securityInfo += usprintf("Signature size: %Xh\n\n", signatureSize);
+        manifests++;
+        start += (UINT64)header.SignatureOffset + sizeof(signatureSize) + signatureSize;
+    }
+
+    info = usprintf("LocalOffset: %08Xh, Manifests: %u", localOffset, manifests);
+    return U_SUCCESS;
+}
+
+// The events of a FASR manifest give its PCR values: each event's digest extends its PCR, but for EV_NO_ACTION
+// events, of which the StartupLocality one sets PCR0's start value. Only SHA-256 digests are known to be used
+bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent)
+{
+    const ByteReader reader(manifest);
+    FASR_MANIFEST_HEADER header;
+    (void)reader.read(0, header);
+    UString manifestInfo = usprintf("FASR manifest found at base %Xh\nVersion: %Xh\n", base, header.Version);
+    manifestInfo +=
+        usprintf("Build time: %04u-%02u-%02u %02u:%02u:%02u\n", header.BuildTime.Year, header.BuildTime.Month,
+                 header.BuildTime.Day, header.BuildTime.Hour, header.BuildTime.Minute, header.BuildTime.Second);
+
+    UString eventsInfo;
+    std::map<UINT32, UByteArray> pcrs;
+    UINT64 offset = header.EventOffset;
+    for (UINT32 i = 0; i < header.EventCount; i++) {
+        UINT32 pcrIndex = 0, eventType = 0, digestCount = 0, eventSize = 0;
+        UINT16 algorithm = 0;
+        UINT8 digest[SHA256_HASH_SIZE];
+        if (!reader.read(offset, pcrIndex)
+            || !reader.read(offset + 4, eventType)
+            || !reader.read(offset + 8, digestCount)
+            || !reader.read(offset + 12, algorithm)) {
+            msg(usprintf("%s: event %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
+                parent);
+            return false;
+        }
+        if (digestCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
+            msg(usprintf("%s: event %u of the FASR manifest at %Xh has digests other than one SHA-256",
+                         __FUNCTION__, i, base),
+                parent);
+            return false;
+        }
+        if (!reader.read(offset + 14, digest)
+            || !reader.read(offset + 14 + sizeof(digest), eventSize)
+            || !reader.fits(offset + 18 + sizeof(digest), eventSize)) {
+            msg(usprintf("%s: event %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
+                parent);
+            return false;
+        }
+        const UByteArray data = manifest.mid((UINT32)(offset + 18 + sizeof(digest)), eventSize);
+        const UByteArray digestBytes(reinterpret_cast<const char*>(digest), sizeof(digest));
+        eventsInfo += usprintf("Event %u: PCR%u, ", i, pcrIndex) + tcgEventTypeToUString(eventType);
+        eventsInfo += UString(", SHA256: ") + hexBytes(std::string(digestBytes.constData(), sizeof(digest)));
+        const int locality = eventType == TCG_EV_NO_ACTION ? startupLocality(data) : -1;
+        if (locality >= 0) {
+            eventsInfo += usprintf(", StartupLocality %d\n", locality);
+            UByteArray start(SHA256_HASH_SIZE, '\x00');
+            start[SHA256_HASH_SIZE - 1] = (char)locality;
+            pcrs[pcrIndex] = start;
+        }
+        else {
+            eventsInfo += UString(", ") + tcgEventData(data) + UString("\n");
+        }
+        if (eventType != TCG_EV_NO_ACTION) {
+            if (pcrs.find(pcrIndex) == pcrs.end())
+                pcrs[pcrIndex] = UByteArray(SHA256_HASH_SIZE, '\x00');
+            const UByteArray extended = pcrs[pcrIndex] + digestBytes;
+            UINT8 value[SHA256_HASH_SIZE];
+            sha256(extended.constData(), (unsigned long)extended.size(), value);
+            pcrs[pcrIndex] = UByteArray(reinterpret_cast<const char*>(value), sizeof(value));
+        }
+        offset += 18 + sizeof(digest) + (UINT64)eventSize;
+    }
+
+    // Each PCR value the manifest holds is compared with the one its events give
+    offset = header.PcrOffset;
+    for (UINT32 i = 0; i < header.PcrCount; i++) {
+        UINT32 pcrIndex = 0, digestCount = 0;
+        UINT16 algorithm = 0;
+        UINT8 digest[SHA256_HASH_SIZE];
+        if (!reader.read(offset, pcrIndex)
+            || !reader.read(offset + 4, digestCount)
+            || !reader.read(offset + 8, algorithm)
+            || !reader.read(offset + 10, digest)) {
+            msg(usprintf("%s: PCR value %u of the FASR manifest at %Xh doesn't fit in it", __FUNCTION__, i, base),
+                parent);
+            return false;
+        }
+        if (digestCount != 1 || algorithm != TCG_HASH_ALGORITHM_ID_SHA256) {
+            msg(usprintf("%s: PCR value %u of the FASR manifest at %Xh has digests other than one SHA-256",
+                         __FUNCTION__, i, base),
+                parent);
+            return false;
+        }
+        const UByteArray value(reinterpret_cast<const char*>(digest), sizeof(digest));
+        manifestInfo += usprintf("PCR%u (SHA256): ", pcrIndex) + hexBytes(std::string(value.constData(), 32));
+        const UByteArray replayed = pcrs.count(pcrIndex) ? pcrs[pcrIndex] : UByteArray(SHA256_HASH_SIZE, '\x00');
+        if (replayed == value) {
+            manifestInfo += UString(", matches its events\n");
+        }
+        else {
+            manifestInfo += UString(", its events give ");
+            manifestInfo += hexBytes(std::string(replayed.constData(), replayed.size())) + UString("\n");
+            msg(usprintf("%s: PCR%u of the FASR manifest at %Xh differs from the value its events give",
+                         __FUNCTION__, pcrIndex, base),
+                parent);
+        }
+        offset += 10 + sizeof(digest);
+    }
+
+    securityInfo += manifestInfo + eventsInfo;
+    return true;
 }
 
 // The chipset, processor and TPM lists of an ACM information table. Their offsets and counts come from the image,

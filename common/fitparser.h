@@ -99,6 +99,9 @@ private:
                                               const UModelIndex & parent, UString & info, UINT32 & realSize);
     USTATUS parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
                                             const UModelIndex & parent, UString & info, UByteArray & keyHash);
+    USTATUS parseFitEntryFasrManifests(const UByteArray & item, const UINT32 localOffset,
+                                       const UModelIndex & parent, UString & info);
+    bool parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent);
     USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                              const UModelIndex & parent, UString & info, UINT32 & realSize);
     void checkManifestSignature(const UString & manifest, const UINT8 coverageCheck, const UINT32 localOffset,
