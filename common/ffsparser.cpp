@@ -4906,6 +4906,13 @@ USTATUS FfsParser::parseAcpiTable(const UByteArray & table, const UINT32 localOf
         || !acpiSignatureValid(header.Signature))
         return U_INVALID_IMAGE;
 
+    // A store that begins with a signature and its length twice, such as NSDB, is no table, which has its
+    // revision, checksum and OEM ID there. Empty IDs say nothing, as many tables leave them to the installer
+    UINT32 secondLength = 0;
+    if (ByteReader(table).read(offsetof(EFI_ACPI_DESCRIPTION_HEADER, Revision), secondLength)
+        && secondLength == header.Length)
+        return U_INVALID_IMAGE;
+
     // FACS shares only the signature and length with the common header, so all of it is body
     const UString signature = paddedString(header.Signature, sizeof(header.Signature));
     const bool facs = (signature == UString("FACS"));

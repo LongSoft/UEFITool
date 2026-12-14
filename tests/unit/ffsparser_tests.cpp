@@ -2729,6 +2729,28 @@ TEST_CASE("The brute-force search takes no text for an ACPI table")
     CHECK(countItems(model, Types::AcpiTable) == 2);
 }
 
+TEST_CASE("A raw file that repeats its length after the signature holds no ACPI table")
+{
+    const std::string revision("\x01\x00\x00\x00", 4);
+    const std::string table = acpiTable("SSDT", 0x140, 2, "OEMID TABLE_ID", revision, "INTL", revision);
+    // Tables built from C leave the IDs, revisions and checksum to the installer
+    std::string unfilled("WSMT");
+    unfilled.resize(0x140, '\0');
+    put(unfilled, 4, 0x140, 4);
+    put(unfilled, 8, 1, 1);
+    std::string store("NSDB");
+    store.resize(0x140, '\0');
+    put(store, 4, 0x140, 4);
+    put(store, 8, 0x140, 4);
+
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.parse(toBytes(
+        ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_RAW, table), ffsFile(0x22, EFI_FV_FILETYPE_RAW, unfilled),
+                    ffsFile(0x33, EFI_FV_FILETYPE_RAW, store) })));
+    CHECK(countItems(model, Types::AcpiTable) == 2);
+}
+
 TEST_CASE("Brute-force mode parses a raw file holding an image normally, then marks those items for removal")
 {
     const std::string file = ffsFile(0x74, EFI_FV_FILETYPE_RAW, intelImage(false));
