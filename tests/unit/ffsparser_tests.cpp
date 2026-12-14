@@ -1808,6 +1808,83 @@ TEST_CASE("Startup AP data in a padding file is an item of its own, with the dat
     }
 }
 
+TEST_CASE("The address of the reset vector in a padding file has a name, if nothing else stands behind it")
+{
+    const std::string address("\xF0\xFF\xFF\xFF\0\0\0\0", 8);
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const std::string bodies[] = { address + std::string(0x50, '\xFF'),
+                                       address + std::string(0x4F, '\xFF') + "x",
+                                       "\xE0" + address.substr(1) + std::string(0x50, '\xFF') };
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, bodies[i]))));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(hasMessage(parser, "non-UEFI data found in padding file") == (i > 0));
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(file.isValid());
+        CHECK(model.name(file)
+              == UString(i == 0 ? "Reset vector address padding file" : "Non-empty padding file"));
+        if (i > 0)
+            continue;
+        REQUIRE(model.rowCount(file) == 2);
+        const UModelIndex data = model.index(0, 0, file);
+        CHECK(model.type(data) == Types::Padding);
+        CHECK(model.name(data) == UString("Reset vector address"));
+        CHECK(model.body(data) == toBytes(address));
+        CHECK(str(model.info(data)).find("Address: FFFFFFF0h") != std::string::npos);
+        CHECK(model.type(model.index(1, 0, file)) == Types::FreeSpace);
+    }
+}
+
+TEST_CASE("Startup code for a swap of the top 64 KB blocks has a name")
+{
+    // It stands 64 KB and 80h bytes before the end of the volume and has the jump of the reset vector at 70h
+    std::string code(0x80, '\x90');
+    code.replace(0, 15, std::string("\x66\x2E\x0F\x01\x16\xE1\xFF\x0F\x20\xC0\x0C\x01\x0F\x22\xC0", 15));
+    code[0x70] = '\xE9';
+    std::string noJump = code;
+    noJump[0x70] = '\x90';
+    std::string noSwitch = code;
+    noSwitch[7] = '\x90';
+    const struct {
+        std::string code;
+        UINT32 distance; // From the start of the code to the end of the volume
+        bool known;
+    } cases[] = {
+        { code, 0x10080, true }, { code, 0x10070, false }, { noJump, 0x10080, false }, { noSwitch, 0x10080, false }
+    };
+    const UINT32 volumeSize = 0x20000;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string before(volumeSize - cases[i].distance - 0x48 - 0x18, '\xFF');
+        const UByteArray image = toBytes(ffsVolume(
+            std::vector<std::string>(
+                1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, before + cases[i].code + std::string(0x100, '\xFF'))),
+            volumeSize));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(hasMessage(parser, "non-UEFI data found in padding file") == !cases[i].known);
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(file.isValid());
+        CHECK(model.name(file)
+              == UString(cases[i].known ? "Top swap startup code padding file" : "Non-empty padding file"));
+        if (!cases[i].known)
+            continue;
+        REQUIRE(model.rowCount(file) == 3);
+        const UModelIndex data = model.index(1, 0, file);
+        CHECK(model.type(data) == Types::Padding);
+        CHECK(model.name(data) == UString("Top swap startup code"));
+        CHECK(model.body(data) == toBytes(code));
+        CHECK(str(model.info(data)).find("Top swap block size: 10000h (65536)") != std::string::npos);
+        CHECK(model.type(model.index(2, 0, file)) == Types::FreeSpace);
+    }
+}
+
 TEST_CASE("Startup AP data is found behind other data too, but not in the header of a volume")
 {
     // The vector can also stand in the first 16 bytes of a volume, which its header keeps for it. The vector's

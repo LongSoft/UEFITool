@@ -4486,6 +4486,45 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
     return parseSections(model->body(index), index);
 }
 
+// Data of the startup code that some firmware puts into a padding file, with nothing behind it
+struct PAD_FILE_DATA {
+    UINT32 size;
+    const char* name;
+    UString info;
+};
+
+// Finds out if the data of a padding file, which ends distance bytes before the end of its volume, is such data
+static bool isStartupCodeData(const UByteArray & data, const UINT64 distance, const UINT8 emptyByte,
+                              PAD_FILE_DATA & found)
+{
+    const ByteReader reader(data);
+    UINT64 address = 0;
+    if (!reader.read(0, address))
+        return false;
+    if (address == RESET_VECTOR_ADDRESS) {
+        found.size = sizeof(address);
+        found.name = "Reset vector address";
+        found.info = usprintf("Address: %08Xh", (UINT32)address);
+    }
+    else {
+        UINT8 jump = 0;
+        if (distance + (UINT64)data.size() != TOP_SWAP_STARTUP_BLOCK_SIZE + TOP_SWAP_STARTUP_CODE_SIZE
+            || !reader.read(TOP_SWAP_STARTUP_CODE_JUMP_OFFSET, jump)
+            || (jump != 0xE9 && jump != 0xEB)
+            || !reader.fits(0, TOP_SWAP_STARTUP_CODE_SIZE)
+            || data.left(TOP_SWAP_STARTUP_CODE_SIZE)
+                    .indexOf(UByteArray(TOP_SWAP_STARTUP_CODE_PROTECTED_MODE,
+                                        TOP_SWAP_STARTUP_CODE_PROTECTED_MODE_SIZE))
+                < 0)
+            return false;
+        found.size = TOP_SWAP_STARTUP_CODE_SIZE;
+        found.name = "Top swap startup code";
+        found.info =
+            usprintf("Top swap block size: %Xh (%u)", TOP_SWAP_STARTUP_BLOCK_SIZE, TOP_SWAP_STARTUP_BLOCK_SIZE);
+    }
+    return isUniformByte(data.mid(found.size), emptyByte);
+}
+
 USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
 {
     // Sanity check
@@ -4541,6 +4580,20 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
 
         // The data is found as an item of the raw area, as are the FIT and the components it lists behind it
         return parseRawArea(index, nonEmptyByteOffset);
+    }
+
+    const UINT64 fileEnd = (UINT64)model->offset(index) + headerSize + size;
+    const UINT64 volumeSize = model->fullSize(model->parent(index));
+    PAD_FILE_DATA found;
+    if (fileEnd <= volumeSize && isStartupCodeData(padding, volumeSize - fileEnd, emptyByte, found)) {
+        model->setName(index, UString(found.name) + UString(" padding file"));
+        const UINT32 dataOffset = headerSize + nonEmptyByteOffset;
+        model->addItem(dataOffset, Types::Padding, Subtypes::DataPadding, UString(found.name), UString(),
+                       found.info, UByteArray(), padding.left(found.size), UByteArray(), Fixed, index);
+        if ((UINT32)padding.size() > found.size)
+            model->addItem(dataOffset + found.size, Types::FreeSpace, 0, UString("Free space"), UString(),
+                           UString(), UByteArray(), padding.mid(found.size), UByteArray(), Movable, index);
+        return U_SUCCESS;
     }
     else { // Not a data array
         // Add tree item

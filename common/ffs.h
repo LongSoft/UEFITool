@@ -578,6 +578,16 @@ typedef struct POSTCODE_SECTION_ {
 extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_64K;
 extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_128K;
 
+// Other data of the startup code in padding files. The first is the address of the reset vector as 64 bits. The
+// second is code for the block that comes to the top of the address space when the top two 64 KB blocks are
+// swapped: it has a jump where the reset vector is then, and sets the lowest bit of CR0 for protected mode
+#define RESET_VECTOR_ADDRESS                      0xFFFFFFF0UL
+#define TOP_SWAP_STARTUP_BLOCK_SIZE               0x10000
+#define TOP_SWAP_STARTUP_CODE_SIZE                0x80
+#define TOP_SWAP_STARTUP_CODE_JUMP_OFFSET         0x70
+#define TOP_SWAP_STARTUP_CODE_PROTECTED_MODE      "\x0F\x20\xC0\x0C\x01\x0F\x22\xC0"
+#define TOP_SWAP_STARTUP_CODE_PROTECTED_MODE_SIZE 8
+
 //*****************************************************************************
 // X86 Reset Vector Data
 //*****************************************************************************
