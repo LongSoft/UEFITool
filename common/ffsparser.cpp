@@ -565,6 +565,33 @@ static bool isIfwi17MeRegion(const UByteArray & region)
         && signature == FPT_HEADER_SIGNATURE;
 }
 
+// Strings in ACPI headers and $IMD directories are fixed-size fields padded with spaces or zeros, so they end at
+// the first zero and lose trailing spaces, and a byte that isn't printable is shown as a dot
+static UString paddedString(const CHAR8* chars, const UINT32 size)
+{
+    std::string str;
+    for (UINT32 i = 0; i < size && chars[i] != 0; i++)
+        str += (chars[i] >= 0x20 && chars[i] < 0x7F) ? chars[i] : '.';
+    str.erase(str.find_last_not_of(' ') + 1);
+    return UString(str.c_str());
+}
+
+// Region 2 holds an $IMD image directory instead of ME firmware on server flash without a PCH. The directory's
+// CRC-32 tells it from data that only starts with the signature
+static bool isImdRegion(const UByteArray & region)
+{
+    IMD_HEADER header;
+    if (!ByteReader(region).read(0, header)
+        || header.Signature != IMD_SIGNATURE
+        || header.Size < sizeof(IMD_HEADER)
+        || header.Size > (UINT32)region.size())
+        return false;
+    const Bytef* bytes = reinterpret_cast<const Bytef*>(region.constData());
+    uLong crc = crc32(0, bytes, offsetof(IMD_HEADER, Crc32));
+    crc = crc32(crc, bytes + sizeof(IMD_HEADER), header.Size - sizeof(IMD_HEADER));
+    return (UINT32)crc == header.Crc32;
+}
+
 // Region 10 holds the Innovation Engine on servers, and on Lunar Lake and later the OSSE: an IFWI 1.7 layout
 // whose data partition is empty and whose boot partitions start with a BPDT
 static bool isOsseRegion(const UByteArray & region)
@@ -681,6 +708,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         }
         else {
             me.data = intelImage.mid(me.offset, me.length);
+            if (isImdRegion(me.data))
+                me.type = Subtypes::ImdRegion;
             regions.push_back(me);
         }
     }
@@ -1172,6 +1201,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             case Subtypes::OsseRegion:
                 result = parseOsseRegion(region.data, region.offset, index, regionIndex);
                 break;
+            case Subtypes::ImdRegion:
+                result = parseImdRegion(region.data, region.offset, index, regionIndex);
+                break;
             case Subtypes::GbeRegion:
                 result = parseGbeRegion(region.data, region.offset, index, regionIndex);
                 break;
@@ -1287,6 +1319,70 @@ USTATUS FfsParser::parseOsseRegion(const UByteArray & osse, const UINT32 localOf
     index = model->addItem(localOffset, Types::Region, Subtypes::OsseRegion, UString("OSSE region"), UString(),
                            UString(), UByteArray(), osse, UByteArray(), Fixed, parent);
     meParser->parseOsseRegionBody(index);
+    return U_SUCCESS;
+}
+
+// The properties that fill an $IMD record from offset to end: a key and a value, each a length byte and that many
+// bytes. Nothing tells the values' types, so they are shown as bytes
+static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 end, UString & text)
+{
+    const ByteReader reader(imd);
+    while (offset < end) {
+        UINT8 keyLength = 0;
+        UINT8 valueLength = 0;
+        if (!reader.read(offset, keyLength)
+            || (UINT64)offset + 1 + keyLength >= end
+            || !reader.read(offset + 1 + keyLength, valueLength)
+            || (UINT64)offset + 2 + keyLength + valueLength > end)
+            return false;
+        text += UString(", ") + paddedString(imd.constData() + offset + 1, keyLength) + UString(":");
+        for (UINT32 i = 0; i < valueLength; i++)
+            text += usprintf(" %02X", (UINT8)imd.at(offset + 2 + keyLength + i));
+        offset += 2 + keyLength + valueLength;
+    }
+    return true;
+}
+
+USTATUS FfsParser::parseImdRegion(const UByteArray & imd, const UINT32 localOffset, const UModelIndex & parent,
+                                  UModelIndex & index)
+{
+    // The region was told by its header and CRC-32, so the header is there and the directory lies in the region
+    const ByteReader reader(imd);
+    IMD_HEADER header;
+    if (!reader.read(0, header))
+        return U_INVALID_REGION;
+
+    // The records name no offsets or sizes, so they stay in the region's info. One that doesn't fit ends the list
+    UString records;
+    UINT32 count = 0;
+    std::vector<UString> errors;
+    UINT32 offset = sizeof(IMD_HEADER);
+    while (offset < header.Size) {
+        IMD_RECORD record;
+        if (header.Size - offset < sizeof(IMD_RECORD)
+            || !reader.read(offset, record)
+            || record.Length < sizeof(IMD_RECORD)
+            || record.Length > header.Size - offset) {
+            errors.push_back(
+                usprintf("%s: $IMD record at %Xh doesn't fit in the directory", __FUNCTION__, offset));
+            break;
+        }
+        records += UString("\n") + paddedString(record.Name, sizeof(record.Name));
+        records +=
+            usprintf(": type %u, version %u.%u.%u.%u, value %Xh, unknown %Xh", record.Type, record.Version[0],
+                     record.Version[1], record.Version[2], record.Version[3], record.Value, record.Unknown);
+        if (!imdProperties(imd, offset + sizeof(IMD_RECORD), offset + record.Length, records))
+            errors.push_back(usprintf("%s: properties of $IMD record at %Xh run past it", __FUNCTION__, offset));
+        offset += record.Length;
+        count++;
+    }
+
+    UString info = usprintf("Directory size: %Xh\nUnknown: %Xh\nCRC32: %08Xh, valid\nRecords: %u", header.Size,
+                            header.Unknown, header.Crc32, count);
+    index = model->addItem(localOffset, Types::Region, Subtypes::ImdRegion, UString("IMD region"), UString(),
+                           info + records, UByteArray(), imd, UByteArray(), Fixed, parent);
+    for (size_t i = 0; i < errors.size(); i++)
+        msg(errors[i], index);
     return U_SUCCESS;
 }
 
@@ -4506,17 +4602,6 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
 }
 
 
-// ACPI header strings are fixed-size fields padded with spaces or zeros, so they end at the first zero and lose
-// trailing spaces, and a byte that isn't printable is shown as a dot
-static UString acpiString(const CHAR8* chars, const UINT32 size)
-{
-    std::string str;
-    for (UINT32 i = 0; i < size && chars[i] != 0; i++)
-        str += (chars[i] >= 0x20 && chars[i] < 0x7F) ? chars[i] : '.';
-    str.erase(str.find_last_not_of(' ') + 1);
-    return UString(str.c_str());
-}
-
 // Adds the ACPI table that fills a raw section as the section's child
 USTATUS FfsParser::parseAcpiTableBody(const UModelIndex & index)
 {
@@ -4535,7 +4620,7 @@ USTATUS FfsParser::parseAcpiTable(const UByteArray & table, const UINT32 localOf
         return U_INVALID_IMAGE;
 
     // FACS shares only the signature and length with the common header, so all of it is body
-    const UString signature = acpiString(header.Signature, sizeof(header.Signature));
+    const UString signature = paddedString(header.Signature, sizeof(header.Signature));
     const bool facs = (signature == UString("FACS"));
     const UINT32 headerSize = facs ? 0 : sizeof(EFI_ACPI_DESCRIPTION_HEADER);
     UINT8 subtype = Subtypes::DataAcpiTable;
@@ -4548,7 +4633,7 @@ USTATUS FfsParser::parseAcpiTable(const UByteArray & table, const UINT32 localOf
     UString info = UString("Signature: ") + signature;
     if (!facs) {
         // The OEM table ID tells apart the many SSDTs of an image, so the text shows it too
-        const UString oemTableId = acpiString(header.OemTableId, sizeof(header.OemTableId));
+        const UString oemTableId = paddedString(header.OemTableId, sizeof(header.OemTableId));
         if (!oemTableId.isEmpty())
             text += UString(" ") + oemTableId;
 
@@ -4561,10 +4646,10 @@ USTATUS FfsParser::parseAcpiTable(const UByteArray & table, const UINT32 localOf
                 + usprintf(", should be %02Xh", (UINT8)(header.Checksum - sum));
         else
             info += UString(", valid");
-        info += UString("\nOEM ID: ") + acpiString(header.OemId, sizeof(header.OemId));
+        info += UString("\nOEM ID: ") + paddedString(header.OemId, sizeof(header.OemId));
         info += UString("\nOEM table ID: ") + oemTableId;
         info += usprintf("\nOEM revision: %08Xh", header.OemRevision);
-        info += UString("\nCreator ID: ") + acpiString(header.CreatorId, sizeof(header.CreatorId));
+        info += UString("\nCreator ID: ") + paddedString(header.CreatorId, sizeof(header.CreatorId));
         info += usprintf("\nCreator revision: %08Xh", header.CreatorRevision);
     }
 

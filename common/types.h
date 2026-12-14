@@ -136,6 +136,8 @@ enum RegionSubtypes {
     // boot instead of DevExp2 and IE
     PaddingRegion,
     EseRegion,
+    // Region 2 when it holds an $IMD image directory instead of ME firmware, on server flash without a PCH
+    ImdRegion,
 };
 
 // AMD directory regions, after room for more Intel descriptor regions

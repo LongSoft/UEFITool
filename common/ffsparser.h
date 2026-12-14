@@ -294,6 +294,8 @@ private:
                           UModelIndex & index);
     USTATUS parseOsseRegion(const UByteArray & osse, const UINT32 localOffset, const UModelIndex & parent,
                             UModelIndex & index);
+    USTATUS parseImdRegion(const UByteArray & imd, const UINT32 localOffset, const UModelIndex & parent,
+                           UModelIndex & index);
     USTATUS parseBiosRegion(const UByteArray & bios, const UINT32 localOffset, const UModelIndex & parent,
                             UModelIndex & index);
     USTATUS parsePdrRegion(const UByteArray & pdr, const UINT32 localOffset, const UModelIndex & parent,

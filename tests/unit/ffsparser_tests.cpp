@@ -1769,6 +1769,104 @@ TEST_CASE("The descriptor and ME regions are recovery paths")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// An $IMD record of the given name, version 5.9.69.0 and value, followed by its properties
+static std::string imdRecord(const std::string & name, const UINT16 value, const std::string & properties = "")
+{
+    std::string record(sizeof(IMD_RECORD), '\0');
+    put(record, 0, 2, 1);
+    put(record, 1, record.size() + properties.size(), 2);
+    record.replace(3, name.size(), name);
+    put(record, 0x23, 5, 2);
+    put(record, 0x25, 9, 2);
+    put(record, 0x27, 69, 2);
+    put(record, 0x2D, value, 2);
+    return record + properties;
+}
+
+static std::string imdProperty(const std::string & key, const std::string & value)
+{
+    return std::string(1, (char)key.size()) + key + std::string(1, (char)value.size()) + value;
+}
+
+// An $IMD directory of the given records with its CRC-32, at the start of region 2 of the Intel image above
+static std::string imdImage(const std::vector<std::string> & records)
+{
+    std::string directory(sizeof(IMD_HEADER), '\0');
+    put(directory, 0, IMD_SIGNATURE, 4);
+    for (size_t i = 0; i < records.size(); i++)
+        directory += records[i];
+    put(directory, 4, directory.size(), 4);
+    const Bytef* bytes = reinterpret_cast<const Bytef*>(directory.data());
+    uLong crc = crc32(0, bytes, 12);
+    crc = crc32(crc, bytes + sizeof(IMD_HEADER), (uInt)(directory.size() - sizeof(IMD_HEADER)));
+    put(directory, 12, crc, 4);
+    std::string image = intelImage(false);
+    image.replace(0x1000, 0x1000, directory + std::string(0x1000 - directory.size(), '\xFF'));
+    return image;
+}
+
+TEST_CASE("Region 2 holding an $IMD directory is an IMD region that lists its records")
+{
+    std::vector<std::string> records;
+    records.push_back(imdRecord("layout", 0));
+    records.push_back(
+        imdRecord("bios", 0x1E, imdProperty("cpu_id", std::string(1, '\0')) + imdProperty("platform_id", "\x95")));
+    const UByteArray image = toBytes(imdImage(records));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex region = model.index(1, 0, model.index(0, 0));
+    REQUIRE(model.subtype(region) == Subtypes::ImdRegion);
+    CHECK(str(model.name(region)) == "IMD region");
+    const std::string info = str(model.info(region));
+    CHECK(info.find("Directory size: 85h\n") != std::string::npos);
+    CHECK(info.find("\nRecords: 2"
+                    "\nlayout: type 2, version 5.9.69.0, value 0h, unknown 0h"
+                    "\nbios: type 2, version 5.9.69.0, value 1Eh, unknown 0h, cpu_id: 00, platform_id: 95")
+          != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "ME region"));
+    CHECK(recoveryPathCount(model, region, RecoveryPathReasons::MeRegion) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An $IMD directory whose CRC-32 is wrong leaves region 2 an ME region")
+{
+    std::string bytes = imdImage(std::vector<std::string>(1, imdRecord("layout", 0)));
+    bytes[0x100C] ^= 1;
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+    CHECK(model.subtype(model.index(1, 0, model.index(0, 0))) == Subtypes::MeRegion);
+}
+
+TEST_CASE("An $IMD record that runs past the directory ends the list and says so")
+{
+    std::string record = imdRecord("layout", 0);
+    put(record, 1, 0x100, 2);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(imdImage(std::vector<std::string>(1, record)))) == U_SUCCESS);
+    const UModelIndex region = model.index(1, 0, model.index(0, 0));
+    REQUIRE(model.subtype(region) == Subtypes::ImdRegion);
+    CHECK(str(model.info(region)).find("\nRecords: 0") != std::string::npos);
+    CHECK(hasMessage(parser, "$IMD record at 10h doesn't fit in the directory"));
+}
+
+TEST_CASE("$IMD properties that run past their record are reported, and the record is still listed")
+{
+    // The value's length byte says two bytes, but only one is left in the record
+    std::string properties = imdProperty("cpu_id", std::string(2, '\0'));
+    properties.resize(properties.size() - 1);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(imdImage(std::vector<std::string>(1, imdRecord("bios", 0x1E, properties)))))
+            == U_SUCCESS);
+    const std::string info = str(model.info(model.index(1, 0, model.index(0, 0))));
+    CHECK(info.find("\nRecords: 1\nbios: type 2, version 5.9.69.0, value 1Eh, unknown 0h") != std::string::npos);
+    CHECK(info.find("cpu_id") == std::string::npos);
+    CHECK(hasMessage(parser, "properties of $IMD record at 10h run past it"));
+}
+
 TEST_CASE("An AMD image's entry table and first-level directories are recovery paths")
 {
     const std::string bytes = amdImageWithCompressedBios(0x9BFFFE0, false);

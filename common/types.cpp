@@ -38,6 +38,7 @@ UString regionTypeToUString(const UINT8 type)
         case Subtypes::OsseRegion:       return UString("OSSE");
         case Subtypes::PaddingRegion:    return UString("Padding");
         case Subtypes::EseRegion:        return UString("ESE");
+        case Subtypes::ImdRegion:        return UString("IMD");
     };
 
     return usprintf("Unknown %02Xh", type);
