@@ -49,7 +49,7 @@ Nothing in its bytes marks it, so the entry of the FIT alone leads to it. It has
 ## Not known
 
 - The first 12 bytes of the `BTGC` element.
-- All other elements. They are shown with their signature and size.
+- All other elements, such as `NACC`. They are shown with their signature and size.
 
 ## For the image builder
 

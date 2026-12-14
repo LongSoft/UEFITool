@@ -56,12 +56,21 @@ static bool readBtgc(const IntelPlatformBootPolicyElement & element, INTEL_PLATF
     return true;
 }
 
+// The signatures are four letters each
+static UString elementName(const UINT32 signature)
+{
+    const UString letters = fieldText(reinterpret_cast<const char*>(&signature), sizeof(signature));
+    if (letters.size() == (int)sizeof(signature))
+        return letters;
+    return usprintf("%08Xh", signature);
+}
+
 static void addElement(const IntelPlatformBootPolicyElement & element, ItemInfo & text, UByteArray & keyHash)
 {
     const UINT32 size = (UINT32)element.data.size();
     INTEL_PLATFORM_BOOT_POLICY_BTGC btgc;
     if (!readBtgc(element, btgc)) {
-        text.text("Element", usprintf("%08Xh, data size %Xh", element.signature, size));
+        text.text("Element", elementName(element.signature) + usprintf(", data size %Xh", size));
         return;
     }
     const std::string unknown(reinterpret_cast<const char*>(btgc.Unknown), sizeof(btgc.Unknown));

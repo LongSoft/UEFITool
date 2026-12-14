@@ -102,16 +102,17 @@ TEST_CASE("The key hash of a Platform Boot Policy is compared with the key of th
 
 TEST_CASE("Other elements of a Platform Boot Policy are shown with their signatures and sizes")
 {
-    const std::string other = element("WXYZ", std::string(0x10, '\x5A'));
+    const std::string other = element("WXYZ", std::string(0x10, '\x5A')) + element("AB\x01\x02", std::string());
     const std::string empty = element("BTGC", std::string());
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(policyImage(platformBootPolicy(other + empty))) == U_SUCCESS);
     const std::string info = str(parser.getSecurityInfo());
-    CHECK(info.find("\nTotal size: 34h\nElement: 5A595857h, data size 10h\nElement: 43475442h, data size 0h\n")
+    CHECK(info.find("\nTotal size: 3Ch\nElement: WXYZ, data size 10h\nElement: 02014241h, data size 0h\n"
+                    "Element: BTGC, data size 0h\n")
           != std::string::npos);
     // Without a key hash nothing is compared
-    CHECK(fitEntryInfo(model, 1).find("\nTotal size: 34h (52)") != std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("\nTotal size: 3Ch (60)") != std::string::npos);
     CHECK(fitEntryInfo(model, 1).find("Key hash") == std::string::npos);
     CHECK_FALSE(hasMessage(parser, "Platform Boot Policy"));
 }
@@ -125,8 +126,8 @@ TEST_CASE("An element that runs past its Platform Boot Policy is an error, and t
     REQUIRE(parser.parse(policyImage(platformBootPolicy(element("WXYZ", "1234") + cut))) == U_SUCCESS);
     CHECK(messageLevel(parser, "Platform Boot Policy element at 20h runs past the policy")
           == MessageLevels::Error);
-    CHECK(parser.getSecurityInfo().contains("Element: 5A595857h, data size 4h"));
-    CHECK_FALSE(parser.getSecurityInfo().contains("Element: 44434241h"));
+    CHECK(parser.getSecurityInfo().contains("Element: WXYZ, data size 4h"));
+    CHECK_FALSE(parser.getSecurityInfo().contains("Element: ABCD"));
 }
 
 TEST_CASE("A Platform Boot Policy has to fit in its item and can't have countless elements")
