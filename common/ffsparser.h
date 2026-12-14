@@ -34,6 +34,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 typedef struct REGION_INFO_ {
     UINT32 offset = 0;
     UINT32 length = 0;
+    UINT32 missing = 0; // bytes past the end of the image
     UINT8 type = 0;
     UByteArray data;
     friend bool operator<(const struct REGION_INFO_ & lhs, const struct REGION_INFO_ & rhs)
@@ -218,6 +219,10 @@ private:
     bool x86SecCoreFound;
     UINT32 imageBase;
     UINT64 addressDiff;
+    // Set when the descriptor of an Intel image puts a region past the end of the image. When that is the BIOS
+    // region, its end is the end of the flash, counted from the start of the opened image
+    bool intelImageIsCut;
+    UINT64 cutFlashEnd;
     UINT32 fitPointer;
     // The item holding the FIT pointer and the pointer's offset in its bytes, for the reference to the FIT
     UModelIndex fitPointerSource;
@@ -602,6 +607,7 @@ private:
 
     USTATUS parseResetVectorData(const UModelIndex & vtf);
     bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;
+    bool lastVtfLeadsToFit() const;
     void mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf);
     UINT64 itemAddress(const UModelIndex & index) const;
 

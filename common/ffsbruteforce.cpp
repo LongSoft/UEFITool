@@ -870,7 +870,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         const USTATUS scratchResult = vendor == 0
             ? scratchParser.parseIntelImage(body, 0, UModelIndex(), scratchIndex)
             : scratchParser.parseAMDImage(body, 0, UModelIndex(), scratchIndex, true);
-        if (scratchResult != U_SUCCESS)
+        if (scratchResult != U_SUCCESS || scratchParser.intelImageIsCut)
             continue;
 
         const USTATUS result = parseNestedImage(vendor == 1, body, model->headerSize(index), index, imageIndex);
@@ -910,7 +910,7 @@ USTATUS FfsParser::parseNestedImage(const bool amd, const UByteArray & image, co
 }
 
 // An Intel image ends with its last region, which the image parser finds in a scratch tree over the rest of the
-// data. The parser rejects regions past the end of its data, so an image cut short isn't found
+// data. An image with regions past the end of that data isn't found
 bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset,
                                        BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
@@ -921,7 +921,8 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
     TreeModel scratchModel;
     FfsParser scratchParser(&scratchModel);
     UModelIndex imageIndex;
-    if (scratchParser.parseIntelImage(data.mid(offset), 0, UModelIndex(), imageIndex) != U_SUCCESS)
+    if (scratchParser.parseIntelImage(data.mid(offset), 0, UModelIndex(), imageIndex) != U_SUCCESS
+        || scratchParser.intelImageIsCut)
         return false;
     UINT32 size = 0;
     for (int row = 0; row < scratchModel.rowCount(imageIndex); row++) {

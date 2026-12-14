@@ -3448,6 +3448,130 @@ TEST_CASE("An ME region of no known layout is reported as one, though its IFWI o
     CHECK_FALSE(hasMessage(parser, "too small to fit IFWI"));
 }
 
+// The name, offset and size of each item in an Intel image, with what its info says is missing at the end
+static std::vector<std::string> imageItems(const std::string & bytes, FfsParser & parser, TreeModel & model)
+{
+    CHECK(parser.parse(toBytes(bytes)) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(toBytes(bytes)).empty());
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.subtype(root) == Subtypes::IntelImage);
+    std::vector<std::string> items;
+    for (int row = 0; row < model.rowCount(root); row++) {
+        const UModelIndex item = model.index(row, 0, root);
+        std::string line = str(model.name(item) + usprintf(" %Xh %Xh", model.offset(item), model.fullSize(item)));
+        const std::string info = str(model.info(item));
+        const size_t missing = info.find("Missing at the end: ");
+        if (missing != std::string::npos)
+            line += ", missing " + info.substr(missing + 20, info.find('\n', missing) - missing - 20);
+        items.push_back(line);
+    }
+    return items;
+}
+
+TEST_CASE("An Intel image of which only a part is in the file shows the regions that are there")
+{
+    // The ME region is in blocks 1 and 2, the BIOS region in blocks 3 to 6 and region 13 in blocks 7 and 8
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 2));
+    regions.push_back(region(1, 3, 6));
+    regions.push_back(region(13, 7, 8));
+    const std::string whole = intelDescriptor(regions)
+        + std::string(0x2000, '\x5A')
+        + ffsVolume(std::vector<std::string>(), 0x4000)
+        + std::string(0x2000, '\x5A');
+    const struct {
+        size_t size;
+        const char* items;
+        size_t messages;
+    } cases[] = {
+        { 0x9000,
+          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|Reserved1 region 7000h 2000h|",
+          0 },
+        { 0x8000,
+          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|"
+          "Reserved1 region 7000h 1000h, missing 1000h (4096)|",
+          1 },
+        { 0x7000, "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|", 1 },
+        { 0x4800,
+          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 1800h, missing 2800h (10240)|", 2 },
+        { 0x3000, "Descriptor region 0h 1000h|ME region 1000h 2000h|", 2 },
+        { 0x2000, "Descriptor region 0h 1000h|ME region 1000h 1000h, missing 1000h (4096)|", 3 },
+        { 0x1000, "Descriptor region 0h 1000h|", 3 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::vector<std::string> items = imageItems(whole.substr(0, cases[i].size), parser, model);
+        std::string all;
+        for (size_t k = 0; k < items.size(); k++)
+            all += items[k] + "|";
+        CHECK(all == cases[i].items);
+        CHECK(messageCount(parser, "region is located outside of the opened image") == cases[i].messages);
+    }
+}
+
+TEST_CASE("The flash of an Intel image without the end of its BIOS region still ends at 4 GB")
+{
+    // The BIOS region is in blocks 2 to 5, and the file ends after block 3 with a volume that has a VTF of its
+    // own, which isn't the one the processor starts from
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 5));
+    const std::string bytes =
+        intelDescriptor(regions) + std::string(0x1000, '\x5A') + topVolume(std::vector<std::string>(), 0, 0x2000);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+    const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+    REQUIRE(mappings.size() == 1);
+    CHECK(mappings[0].addressDiff == 0x100000000ULL - 0x6000);
+    CHECK(parser.getAddressDiff() == 0x100000000ULL - 0x6000);
+}
+
+TEST_CASE("A cut Intel image whose last VTF leads to a FIT is mapped by that VTF")
+{
+    // A dump that lacks bytes near its start ends with the real VTF, and the descriptor puts the flash end past it
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 5));
+    const std::vector<std::string> files(
+        1, ffsFile(0x63, EFI_FV_FILETYPE_RAW, fitTable(std::vector<std::pair<UINT64, UINT8>>())));
+    const size_t fitOffset = topVolume(files, 0, 0x2000).find("_FIT_");
+    const std::string bytes = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + topVolume(files, (UINT32)(0x100000000ULL - 0x2000 + fitOffset), 0x2000);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+    CHECK(parser.getAddressDiff() == 0x100000000ULL - 0x4000);
+    CHECK(parser.getFitTable().size() > 0);
+}
+
+TEST_CASE("A descriptor with a BIOS region as long as the image is Gigabyte's only if that region starts at 0")
+{
+    // Gigabyte's descriptor gives the BIOS region the whole flash, and it starts where the ME region ends
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 0, 3));
+    const std::string contents = std::string(0x1000, '\x5A') + ffsVolume(std::vector<std::string>(), 0x2000);
+    TreeModel model;
+    FfsParser parser(&model);
+    std::vector<std::string> items = imageItems(intelDescriptor(regions) + contents, parser, model);
+    REQUIRE(items.size() == 3);
+    CHECK(items[2] == "BIOS region 2000h 2000h");
+
+    // The first of two chips can be as long as the BIOS region in the second one
+    regions[1] = region(1, 4, 7);
+    TreeModel halfModel;
+    FfsParser halfParser(&halfModel);
+    items = imageItems(intelDescriptor(regions) + contents, halfParser, halfModel);
+    REQUIRE(items.size() == 3);
+    CHECK(items[2] == "Padding 2000h 2000h");
+    CHECK(messageCount(halfParser, "BIOS region is located outside of the opened image") == 1);
+}
+
 static size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason,
                        const UINT8 detail = 0)
 {
@@ -3909,6 +4033,18 @@ TEST_CASE("An Intel image found by the brute-force search gets no recovery paths
     CHECK(regionRecords(model, found, RecordKinds::RecoveryPath) == 0);
     CHECK(pinCount(model, firstItem(model, Types::Volume), PinReasons::LocatedByAddress) == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The brute-force search finds no Intel image that is only partly in its data")
+{
+    const std::string cut = intelImage(false).substr(0, 0x3800);
+    const UByteArray image =
+        toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x74, EFI_FV_FILETYPE_RAW, cut)), 0x6000));
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(firstItem(model, Types::Image, firstItem(model, Types::File)).isValid());
 }
 
 // The records of one kind on the items at or below index

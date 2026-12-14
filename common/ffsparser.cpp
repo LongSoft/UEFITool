@@ -57,6 +57,8 @@ FfsParser::FfsParser(TreeModel* treeModel)
     : model(treeModel),
       imageBase(0),
       addressDiff(0x100000000ULL),
+      intelImageIsCut(false),
+      cutFlashEnd(0),
       pspMaxOffset(0),
       pspRomSize(0x1000000),
       pspSlotBase(0),
@@ -162,6 +164,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     openedImage = buffer;
     imageBase = 0;
     addressDiff = 0x100000000ULL;
+    intelImageIsCut = false;
+    cutFlashEnd = 0;
     fitPointer = 0;
     fitPointerSource = UModelIndex();
     fitPointerField = 0;
@@ -198,7 +202,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
-        if (lastVtf.isValid()) {
+        if (lastVtf.isValid() || cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
             result = performSecondPass(root);
@@ -209,7 +213,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         else if (x86SecCoreFound) {
             msg(usprintf("%s: not a single Volume Top File is found, the image may be corrupted", __FUNCTION__));
         }
-        if (!lastVtf.isValid())
+        if (!lastVtf.isValid() && cutFlashEnd == 0)
             checkUnmappedProtectedRanges(root);
     }
 
@@ -845,11 +849,33 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             && (UINT32)(descriptorMap.MasterBase - descriptorMap.RegionBase) * 0x10 >= 16 * sizeof(UINT32)))
         descriptorVersion = 2;
 
+    // Takes a region's data from the image. One of two flash chips, or a dump cut short, holds only a part of the
+    // regions, so the part of one that is there stays, and one wholly past the end of the image is left out
+    const char* function = __FUNCTION__;
+    auto takeRegion = [&](REGION_INFO & region) -> bool {
+        const UINT32 imageSize = (UINT32)intelImage.size();
+        if (region.offset + region.length > imageSize) {
+            msg(usprintf("%s: ", function)
+                    + itemSubtypeToUString(Types::Region, region.type)
+                    + UString(
+                        " region is located outside of the opened image. If your system uses dual-chip storage, please append another part to the opened image"),
+                index);
+            intelImageIsCut = true;
+            if (region.offset >= imageSize)
+                return false;
+            region.missing = region.offset + region.length - imageSize;
+            region.length -= region.missing;
+        }
+        region.data = intelImage.mid(region.offset, region.length);
+        return true;
+    };
+
     // Regions
     std::vector<REGION_INFO> regions;
 
     // ME region
     REGION_INFO me;
+    UINT32 meEnd = 0;
     me.type = Subtypes::MeRegion;
     me.offset = 0;
     me.length = 0;
@@ -858,17 +884,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     if (regionSection.MeLimit && regionSection.MeLimit >= regionSection.MeBase) {
         me.offset = calculateRegionOffset(regionSection.MeBase);
         me.length = calculateRegionSize(regionSection.MeBase, regionSection.MeLimit);
-        if ((UINT32)intelImage.size() < me.offset + me.length) {
-            msg(usprintf("%s: ", __FUNCTION__)
-                    + itemSubtypeToUString(Types::Region, me.type)
-                    + UString(
-                        " region is located outside of the opened image. If your system uses dual-chip storage, please append another part to the opened image"),
-                index);
-            if ((UINT32)intelImage.size() > me.offset)
-                return U_TRUNCATED_IMAGE;
-        }
-        else {
-            me.data = intelImage.mid(me.offset, me.length);
+        meEnd = me.offset + me.length;
+        if (takeRegion(me)) {
             if (isImdRegion(me.data))
                 me.type = Subtypes::ImdRegion;
             regions.push_back(me);
@@ -877,40 +894,28 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
     // BIOS region
     bool biosRegionEmpty = false;
+    UINT64 flashEnd = 0;
     if (regionSection.BiosLimit && regionSection.BiosLimit >= regionSection.BiosBase) {
         REGION_INFO bios;
         bios.type = Subtypes::BiosRegion;
         bios.offset = calculateRegionOffset(regionSection.BiosBase);
         bios.length = calculateRegionSize(regionSection.BiosBase, regionSection.BiosLimit);
 
-        // Check for Gigabyte specific descriptor map
-        if (bios.length == (UINT32)intelImage.size()) {
+        // Gigabyte's descriptor gives the BIOS region the whole flash, and it starts where the ME region ends
+        if (bios.offset == 0 && bios.length == (UINT32)intelImage.size()) {
             if (!me.offset) {
                 msg(usprintf("%s: can't determine BIOS region start from Gigabyte-specific descriptor",
                              __FUNCTION__));
                 return U_INVALID_FLASH_DESCRIPTOR;
             }
-            // Use ME region end as BIOS region offset
-            bios.offset = me.offset + me.length;
+            bios.offset = std::min(meEnd, (UINT32)intelImage.size());
             bios.length = (UINT32)intelImage.size() - bios.offset;
         }
 
-        if ((UINT32)intelImage.size() < bios.offset + bios.length) {
-            msg(usprintf("%s: ", __FUNCTION__)
-                    + itemSubtypeToUString(Types::Region, bios.type)
-                    + UString(
-                        " region is located outside of the opened image. If your system uses dual-chip storage, please append another part to the opened image"),
-                index);
-            return U_TRUNCATED_IMAGE;
-        }
-
-        if ((UINT32)intelImage.size() > bios.offset) {
-            bios.data = intelImage.mid(bios.offset, bios.length);
+        biosRegionEmpty = bios.length == 0;
+        flashEnd = (UINT64)bios.offset + bios.length;
+        if (!biosRegionEmpty && takeRegion(bios))
             regions.push_back(bios);
-        }
-        else {
-            biosRegionEmpty = true;
-        }
     }
     else {
         msg(usprintf("%s: descriptor parsing failed, BIOS region not found in descriptor", __FUNCTION__));
@@ -934,30 +939,12 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             region.type = i;
             region.offset = calculateRegionOffset(regionBase);
             region.length = calculateRegionSize(regionBase, regionLimit);
-            if (region.length != 0) {
-                if ((UINT32)intelImage.size() < region.offset + region.length) {
-                    msg(usprintf("%s: ", __FUNCTION__)
-                            + itemSubtypeToUString(Types::Region, region.type)
-                            + UString(
-                                " region is located outside of the opened image. If your system uses dual-chip storage, please append another part to the opened image"),
-                        index);
-                    return U_TRUNCATED_IMAGE;
-                }
-
-                if ((UINT32)intelImage.size() > region.offset) {
-                    region.data = intelImage.mid(region.offset, region.length);
-                    if (region.type == Subtypes::IeRegion && isOsseRegion(region.data))
-                        region.type = Subtypes::OsseRegion;
-                    regions.push_back(region);
-                }
+            if (region.length != 0 && takeRegion(region)) {
+                if (region.type == Subtypes::IeRegion && isOsseRegion(region.data))
+                    region.type = Subtypes::OsseRegion;
+                regions.push_back(region);
             }
         }
-    }
-
-    // Regions can not be empty here
-    if (regions.empty()) {
-        msg(usprintf("%s: descriptor parsing failed, no regions found", __FUNCTION__));
-        return U_INVALID_FLASH_DESCRIPTOR;
     }
 
     // Sort regions in ascending order
@@ -967,9 +954,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // space, and 64 KB on some server boards. Older descriptors leave the entry zero for 4 KB
     UINT32 descriptorRegionSize = FLASH_DESCRIPTOR_SIZE;
     const UINT32 descriptorEntrySize = calculateRegionSize(0, regionSection.DescriptorLimit);
+    const UINT32 firstRegionOffset = regions.empty() ? (UINT32)intelImage.size() : regions.front().offset;
     if (regionSection.DescriptorBase == 0
         && descriptorEntrySize > descriptorRegionSize
-        && descriptorEntrySize <= regions.front().offset)
+        && descriptorEntrySize <= firstRegionOffset)
         descriptorRegionSize = descriptorEntrySize;
 
     // The 16 KB layout names regions 9 and 10 padding and ESE recovery boot. Lunar Lake and later keep the OSSE
@@ -989,7 +977,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Check for intersections and paddings between regions
     REGION_INFO region;
     // Check intersection with the descriptor
-    if (regions.front().offset < descriptorRegionSize) {
+    if (firstRegionOffset < descriptorRegionSize) {
         msg(usprintf("%s: ", __FUNCTION__)
                 + itemSubtypeToUString(Types::Region, regions.front().type)
                 + UString(" region has intersection with flash descriptor"),
@@ -997,9 +985,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     // Check for padding between descriptor and the first region
-    else if (regions.front().offset > descriptorRegionSize) {
+    else if (firstRegionOffset > descriptorRegionSize) {
         region.offset = descriptorRegionSize;
-        region.length = regions.front().offset - descriptorRegionSize;
+        region.length = firstRegionOffset - descriptorRegionSize;
         region.data = intelImage.mid(region.offset, region.length);
         region.type = getPaddingType(region.data);
         regions.insert(regions.begin(), region);
@@ -1029,7 +1017,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         }
     }
     // Check for padding after the last region
-    if ((UINT64)regions.back().offset + (UINT64)regions.back().length < (UINT64)intelImage.size()) {
+    if (!regions.empty()
+        && (UINT64)regions.back().offset + (UINT64)regions.back().length < (UINT64)intelImage.size()) {
         region.offset = regions.back().offset + regions.back().length;
         region.length = (UINT32)(intelImage.size() - region.offset);
         region.data = intelImage.mid(region.offset, region.length);
@@ -1077,6 +1066,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
     // Set image base
     imageBase = model->base(parent) + localOffset;
+    if (flashEnd > (UINT64)intelImage.size())
+        cutFlashEnd = imageBase + flashEnd;
 
     // Add Intel image tree item
     index = model->addItem(localOffset, Types::Image, Subtypes::IntelImage, name, UString(), info, UByteArray(),
@@ -1426,6 +1417,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                 msg(usprintf("%s: region of unknown type found", __FUNCTION__), index);
                 result = U_INVALID_FLASH_DESCRIPTOR;
         }
+        if (region.missing != 0)
+            model->addInfoLine(regionIndex,
+                               usprintf("Missing at the end: %Xh (%u)", region.missing, region.missing));
         // Store the first failed result as a final result
         if (!parseResult && result) {
             parseResult = result;
@@ -6033,7 +6027,7 @@ void FfsParser::mapIbbLoader(const UModelIndex & partition, const UModelIndex & 
 USTATUS FfsParser::performSecondPass(const UModelIndex & index)
 {
     // Sanity check
-    if (!index.isValid() || !lastVtf.isValid())
+    if (!index.isValid() || (!lastVtf.isValid() && cutFlashEnd == 0))
         return U_INVALID_PARAMETER;
 
     // The CSE of Apollo Lake and Gemini Lake loads the startup code from the flash itself: an IBB loader partition
@@ -6045,6 +6039,19 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
         for (size_t i = 0; i < loaders.size(); i++)
             mapIbbLoader(loaders[i].first, loaders[i].second);
         checkHpRangeTables(index);
+        return U_SUCCESS;
+    }
+
+    // In an image without the end of its BIOS region, the last VTF is most likely not the one the processor starts
+    // from. The flash still ends at 4 GB, and the descriptor tells where that is. A VTF that leads to a FIT knows
+    // better, as bytes can be missing anywhere in a dump
+    if (cutFlashEnd != 0 && !lastVtfLeadsToFit()) {
+        addressDiff = 0x100000000ULL - cutFlashEnd;
+        ADDRESS_MAPPING_RECORD mappingRecord = { };
+        mappingRecord.addressDiff = addressDiff;
+        model->addRecord(index, mappingRecord);
+        checkProtectedRanges(index);
+        checkImageBases(index, addressDiff);
         return U_SUCCESS;
     }
 
@@ -6137,6 +6144,18 @@ bool FfsParser::fitSignatureAt(const UINT32 address, const UINT64 diff) const
     return address >= diff
         && ByteReader(openedImage).read(address - diff, signature)
         && signature == INTEL_FIT_SIGNATURE;
+}
+
+// With the last VTF ending at 4 GB, the FIT pointer at its end leads to a FIT
+bool FfsParser::lastVtfLeadsToFit() const
+{
+    if (!lastVtf.isValid() || model->compressed(lastVtf))
+        return false;
+    const UByteArray body = model->body(lastVtf);
+    UINT32 pointer = 0;
+    return body.size() >= INTEL_FIT_POINTER_OFFSET
+        && ByteReader(body).read(body.size() - INTEL_FIT_POINTER_OFFSET, pointer)
+        && fitSignatureAt(pointer, 0x100000000ULL - model->base(lastVtf) - model->fullSize(lastVtf));
 }
 
 USTATUS FfsParser::parseResetVectorData(const UModelIndex & vtf)
