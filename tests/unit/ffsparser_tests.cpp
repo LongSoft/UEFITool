@@ -11872,7 +11872,7 @@ TEST_CASE("Infineon USB-C controller firmware ends with its footer")
     }
 }
 
-TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares and their footers")
+TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares and ends with their footers")
 {
     std::string block(0x20000, '\0');
     block.replace(0, 0x100, std::string(0x100, '\x20'));
@@ -11892,21 +11892,25 @@ TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares
     CHECK(model.text(item).isEmpty());
     CHECK(str(model.info(item)).find("Vendor: Framework") != std::string::npos);
     CHECK(model.base(item) == 0x1000);
-    CHECK(model.bodySize(item) == 0x20000);
-    const char* const names[] = { "Boot code", "Infineon USB-C controller firmware",
-                                  "Padding",   "Infineon USB-C controller firmware",
-                                  "Padding",   "Infineon firmware footer",
-                                  "Padding",   "Infineon firmware footer",
-                                  "Padding" };
-    REQUIRE(model.rowCount(item) == 9);
-    for (int i = 0; i < 9; i++)
+    CHECK(model.bodySize(item) == 0x20000 - 0x180);
+    CHECK(model.tailSize(item) == 0x180);
+    const char* const names[] = { "Boot code", "Infineon USB-C controller firmware", "Padding",
+                                  "Infineon USB-C controller firmware", "Padding" };
+    REQUIRE(model.rowCount(item) == 5);
+    for (int i = 0; i < 5; i++)
         CHECK(model.name(model.index(i, 0, item)) == UString(names[i]));
     CHECK(model.bodySize(model.index(0, 0, item)) == 0x200);
     CHECK(model.bodySize(model.index(3, 0, item)) == 0x13A34);
     CHECK(model.text(model.index(3, 0, item)).isEmpty());
-    CHECK(str(model.info(model.index(3, 0, item))).find("Vendor: Framework") != std::string::npos);
-    CHECK(model.base(model.index(5, 0, item)) == 0x1000 + 0x20000 - 0x180);
-    CHECK(str(model.info(model.index(5, 0, item))).find("Start address: 6700h\n") != std::string::npos);
+    // Each firmware has the fields of its own footer
+    CHECK(str(model.info(model.index(1, 0, item)))
+              .find("Vendor: Infineon\nStart address: 200h\nCode size: 5E38h (24120)\n"
+                    "Firmware size: 6338h (25400)\nFirmware index: 0")
+          != std::string::npos);
+    CHECK(str(model.info(model.index(3, 0, item)))
+              .find("Vendor: Framework\nStart address: 6700h\nCode size: 13534h (79156)\n"
+                    "Firmware size: 13A34h (80436)\nFirmware index: 1")
+          != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

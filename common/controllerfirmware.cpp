@@ -1060,23 +1060,17 @@ static void describeInfineonFlash(const UByteArray & firmware, CONTROLLER_FIRMWA
     item.subtype = Subtypes::UsbcControllerFirmware;
     item.name = UString("Infineon USB-C controller flash");
     item.info = UString("Vendor: ") + vendor + UString("\n");
+    item.tailSize = INFINEON_FLASH_SECOND_FOOTER;
 
     const CONTROLLER_FIRMWARE_PART bootCode = { 0, flash.first.Start, UString("Boot code"), UString(), UString() };
     item.parts.push_back(bootCode);
     const INFINEON_FIRMWARE_FOOTER* const footers[] = { &flash.first, &flash.second };
     for (size_t i = 0; i < 2; i++) {
         const UString partVendor = infineonVendor(firmware, footers[i]->Start);
-        const CONTROLLER_FIRMWARE_PART part = { footers[i]->Start, footers[i]->Size,
-                                                UString("Infineon USB-C controller firmware"), UString(),
-                                                UString("Vendor: ") + partVendor + UString("\n") };
-        item.parts.push_back(part);
-    }
-    const UINT32 places[] = { flash.size - INFINEON_FLASH_SECOND_FOOTER,
-                              flash.size - INFINEON_FLASH_FIRST_FOOTER };
-    for (size_t i = 0; i < 2; i++) {
-        const CONTROLLER_FIRMWARE_PART part = { places[i], (UINT32)sizeof(INFINEON_FIRMWARE_FOOTER),
-                                                UString("Infineon firmware footer"), UString(),
-                                                infineonFooterInfo(*footers[1 - i]) };
+        const CONTROLLER_FIRMWARE_PART part = {
+            footers[i]->Start, footers[i]->Size, UString("Infineon USB-C controller firmware"), UString(),
+            UString("Vendor: ") + partVendor + UString("\n") + infineonFooterInfo(*footers[i])
+        };
         item.parts.push_back(part);
     }
 }
@@ -1782,8 +1776,9 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
                        UByteArray(), firmware.mid(part.offset, part.size), UByteArray(), fixed, index);
         partsEnd = part.offset + part.size;
     }
-    if (partsEnd != 0 && partsEnd < (UINT32)firmware.size())
-        addPadding(model, partsEnd, firmware.mid(partsEnd), index);
+    const UINT32 bodyEnd = item.headerSize + bodySize;
+    if (partsEnd != 0 && partsEnd < bodyEnd)
+        addPadding(model, partsEnd, firmware.mid(partsEnd, bodyEnd - partsEnd), index);
     if (!item.publicKey.empty())
         addControllerKey(item.publicKey, index);
     if (item.checkedLater)
