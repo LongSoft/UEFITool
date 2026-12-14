@@ -1019,6 +1019,28 @@ TEST_CASE("A signed PSP file no directory lists is an item")
     }
 }
 
+TEST_CASE("A raw file that begins with its size holds no section")
+{
+    // The size reads as the header of a section of type 00h, which no section has
+    const std::string inner = ffsVolume(std::vector<std::string>(1, ffsFile(0x22, EFI_FV_FILETYPE_RAW, "inner")));
+    for (int holdsVolume = 0; holdsVolume < 2; holdsVolume++) {
+        CAPTURE(holdsVolume);
+        std::string data = std::string(16, 'x');
+        if (holdsVolume)
+            data += inner;
+        put(data, 0, data.size(), 4);
+        const std::string file = ffsFile(0x53, EFI_FV_FILETYPE_RAW, data);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x2000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::Section) == 0);
+        CHECK_FALSE(hasMessage(parser, "unknown type"));
+        CHECK(countItems(model, Types::Volume) == 1 + holdsVolume);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A signed PSP file in a volume of an AMD image stays in its file")
 {
     std::string bytes = amdImageWithPspFile(pspFileWithHeader("listed", true, true), 0x1000);

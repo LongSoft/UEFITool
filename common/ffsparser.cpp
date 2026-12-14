@@ -3654,6 +3654,10 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
         return U_INVALID_SECTION;
     }
 
+    // No section has type 00h, but a size at the start of other data reads as the header of one
+    if (probe && sectionHeader.Type == EFI_SECTION_ALL)
+        return U_INVALID_SECTION;
+
     switch (sectionHeader.Type) {
         // Special
         case EFI_SECTION_COMPRESSION:
