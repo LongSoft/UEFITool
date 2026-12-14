@@ -2681,6 +2681,13 @@ TEST_CASE("TE images of a volume all linked for one other place of it are counte
     CHECK_FALSE(te.pinned(0));
 }
 
+TEST_CASE("The only two TE images of a volume are both linked for another place of it")
+{
+    const TeVolume te(std::vector<TeImage>(2, teImage(0x18000)));
+    CHECK(te.messages("both TE images of the volume are linked for it to lie at FFFF8000h, not FFFE0000h") == 1);
+    CHECK(te.messages("checkImageBases") == 1);
+}
+
 TEST_CASE("TE images linked by their original image bases share a distance whatever their stripped sizes")
 {
     std::vector<TeImage> images(3, teImage(0x18000));

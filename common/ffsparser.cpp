@@ -5792,8 +5792,9 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
         if (together && commonDistance != 0 && !commonSwap) {
             const size_t total = volumes[v].second.size();
             const UINT32 address = (UINT32)(diff + model->base(volumes[v].first));
-            const UString images = common.images == total ? usprintf("all %u", common.images)
-                                                          : usprintf("%u of %u", common.images, (UINT32)total);
+            const UString images = common.images != total ? usprintf("%u of %u", common.images, (UINT32)total)
+                : total == 2                              ? UString("both")
+                                                          : usprintf("all %u", common.images);
             const UString atZero =
                 total > linked.size() ? usprintf(" (%u at 0)", (UINT32)(total - linked.size())) : UString();
             msg(usprintf("%s: ", __FUNCTION__)
