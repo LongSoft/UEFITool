@@ -153,6 +153,8 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/parsercontext_tests.cpp
                unit/iteminfo_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
+               ${COMMON}/formats/insyde/insyde_dmi_store_tests.cpp
+               ${COMMON}/formats/insyde/insyde_version_table_tests.cpp
                ${COMMON}/formats/intel/intel_bios_info_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)

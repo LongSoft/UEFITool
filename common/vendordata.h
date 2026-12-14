@@ -27,53 +27,6 @@
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
-// Insyde's version table. Every field has a "$" in front of it. Newer tables go on behind a blank space with
-// fields that are found by their names, and state their size in front of the last one
-#define INSYDE_VERSION_TABLE_SIGNATURE     0x44564224UL // $BVD
-#define INSYDE_VERSION_TABLE_MAX_SIZE      0x400
-#define INSYDE_VERSION_TABLE_RANGES        "$BME$"
-#define INSYDE_VERSION_TABLE_RANGES_OFFSET 0x12F
-#define INSYDE_VERSION_TABLE_COMPILER      "$_MSC_VER="
-#define INSYDE_VERSION_TABLE_COMPILER_END  0x15B
-#define INSYDE_VERSION_TABLE_ESRT          "$ESRT"
-#define INSYDE_VERSION_TABLE_END           "$ENDOFBVDT"
-
-typedef struct INSYDE_VERSION_TABLE_ {
-    char Signature[5];
-    char Separator;
-    UINT8 Date[3]; // BCD: year, month, day
-    char Separator2;
-    UINT8 Time[3]; // BCD: hour, minute, second
-    char Separator3;
-    char Version[24];
-    char Separator4;
-    char Product[25];
-    char Separator5; // Part of the product's name in a few tables, which have no core version
-    char CoreVersion[31];
-} INSYDE_VERSION_TABLE;
-
-typedef struct INSYDE_VERSION_TABLE_ESRT_FIELD_ {
-    UINT32 Version;
-    EFI_GUID Guid;
-} INSYDE_VERSION_TABLE_ESRT_FIELD;
-
-// Insyde's store of changes to the SMBIOS tables, such as serial numbers. A record names a field by the type of
-// its structure and the offset in it. A new value is a new record, and the old one is marked as replaced
-#define INSYDE_DMI_STORE_SIGNATURE 0x494D4424UL // $DMI
-#define INSYDE_DMI_STORE_SIZE      0x1000
-#define INSYDE_DMI_RECORD_VALID    0xFF
-#define INSYDE_DMI_RECORD_REPLACED 0x00
-#define INSYDE_DMI_SYSTEM          0x01 // The SMBIOS structure of the system, with its UUID at 08h
-#define INSYDE_DMI_SYSTEM_UUID     0x08
-#define INSYDE_DMI_OEM_STRINGS     0x0B
-
-typedef struct INSYDE_DMI_RECORD_ {
-    UINT8 StructureType; // FFh behind the last record
-    UINT8 FieldOffset;
-    UINT8 State;
-    UINT16 Size; // With this header
-} INSYDE_DMI_RECORD;
-
 // Insyde's list of the software parts in the firmware. Behind the header stand the vendor, the product and the
 // version, each a size byte and a text with a zero at its end, then a uSWID header, which ends this one. uSWID is
 // an open format for such lists, and its data are CBOR records
@@ -451,7 +404,6 @@ enum VendorDataContents {
     RawAreaContents,
     FujitsuPackedContents,
     HpBootBlockContents,
-    InsydeDmiContents,
 };
 
 // An entry of a table, which becomes an item in it
@@ -498,8 +450,6 @@ inline bool isHpCopyTableValue(const UINT32 value)
 inline bool isVendorDataValue(const UINT32 value)
 {
     switch (value) {
-        case INSYDE_VERSION_TABLE_SIGNATURE:
-        case INSYDE_DMI_STORE_SIGNATURE:
         case LENOVO_VPD_SIGNATURE:
         case LENOVO_FLASH_MAP_SIGNATURE:
         case LENOVO_AREA_TABLE_SIGNATURE:

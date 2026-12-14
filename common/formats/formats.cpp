@@ -16,6 +16,8 @@
 
 #include "../types.h"
 #include "controllers/microchip_manifest.h"
+#include "insyde/insyde_dmi_store.h"
+#include "insyde/insyde_version_table.h"
 #include "intel/intel_pfr.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
@@ -23,6 +25,10 @@
 // clang-format off
 static const RawAreaFormat formatTable[] = {
     // Value, its mask and offset, item type, alignment, size, parse
+    { INSYDE_DMI_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      insydeDmiStoreSize, parseInsydeDmiStore },
+    { INSYDE_VERSION_TABLE_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      insydeVersionTableSize, parseInsydeVersionTable },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
       pfrBlockSize, parsePfrBlock },
     { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,

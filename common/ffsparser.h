@@ -352,7 +352,6 @@ private:
     void checkHpBootBlock(const UModelIndex & index, const UModelIndex & item);
     void addHpSignedRange(const UModelIndex & index, const UModelIndex & item, const UINT32 offset,
                           const UINT32 size, const bool valid);
-    void parseInsydeDmiStore(const UByteArray & data, const UModelIndex & index);
     void parseFujitsuPacked(const UByteArray & data, const UModelIndex & index);
     void parseHpBootBlock(const UByteArray & data, const UModelIndex & index);
     bool canUnpackVendorData(const UModelIndex & index);
