@@ -1183,6 +1183,14 @@ void MeParser::parseMeCodePartition(const UByteArray & partition, const UModelIn
                        manifest);
         offset += entrySize;
 
+        // Partitions of one name come once for each language or chip, and the name of their one module tells
+        // which: LOCL_FR in a LOCL partition
+        if (header.Reserved1 == 1
+            && (partitionName == UByteArray("LOCL", 4) || partitionName == UByteArray("WCOD", 4))) {
+            model->setText(index, meModuleName(entry));
+            model->addInfoLine(index, UString("Module name: ") + meModuleName(entry));
+        }
+
         if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_HUFFMAN) {
             const ME_CODE_PART part = { entry.Offset, entry.PackedSize != 0 ? entry.PackedSize : entry.CodeSize,
                                         Subtypes::CodeMeModule, entry };

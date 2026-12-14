@@ -6890,6 +6890,38 @@ TEST_CASE("A code partition of TXE 1 and 2 shows its modules")
     }
 }
 
+TEST_CASE("The name of the one module in a LOCL or WCOD partition of ME 6 to 10 is its Text")
+{
+    const struct {
+        const char* partition;
+        const char* module;
+        UINT32 modules;
+        const char* text;
+    } cases[] = {
+        { "LOCL", "LOCL_FR", 1, "LOCL_FR" },
+        { "WCOD", "WCOD_PUMA", 1, "WCOD_PUMA" },
+        { "LOCL", "LOCL_FR", 2, "" },
+        { "IGRT", "IGRT_BUP", 1, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string partition = meCodePartition(true);
+        if (cases[i].modules == 1)
+            partition.replace(0x290 + 0x80, 0x80, std::string(0x80, '\xFF'));
+        put(partition, 0x20, cases[i].modules, 4);
+        partition.replace(0x284, 4, cases[i].partition);
+        partition.replace(0x294, 16, (cases[i].module + std::string(16, '\0')).substr(0, 16));
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex index = parseMeCodePartition(partition, model, messages);
+        REQUIRE(index.isValid());
+        CHECK(messages.empty());
+        CHECK(str(model.text(index)) == cases[i].text);
+        const std::string line = std::string("\nModule name: ") + cases[i].module;
+        CHECK((str(model.info(index)).find(line) != std::string::npos) == (i < 2));
+    }
+}
+
 TEST_CASE("Damaged modules of an ME code partition get a message, erased ones don't")
 {
     // A changed byte in the stored module
