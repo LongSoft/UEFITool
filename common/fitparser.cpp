@@ -224,7 +224,8 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT
     if (ffsParser->fitPointerSource.isValid()) {
         (void)ffsParser->addReference(ffsParser->fitPointerSource, ffsParser->fitPointerField, 4,
-                                      ffsParser->fitPointer, ReferenceEncodings::PhysicalAddress);
+                                      ffsParser->fitPointer, ReferenceEncodings::PhysicalAddress,
+                                      ReferencePurposes::FitPointer);
     }
 
     // The FIT is an array of entries, the first of which is the header with the number of entries

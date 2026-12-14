@@ -89,6 +89,34 @@ bool resolveBiosRegionAddress(const TreeModel* model, const UModelIndex & from, 
     return false;
 }
 
+// The address of a byte of an item, through the same mapping as above
+static bool physicalAddress(const TreeModel* model, const UModelIndex & item, const UINT32 offset,
+                            UINT64 & address)
+{
+    for (UModelIndex index = item; index.isValid(); index = index.parent()) {
+        if (!model->inImage(index))
+            return false;
+        ADDRESS_MAPPING_RECORD mappingRecord;
+        if (!model->record(index, mappingRecord))
+            continue;
+        address = mappingRecord.addressDiff + (model->base(item) - model->base(index)) + offset;
+        return address < 0x100000000ULL;
+    }
+    return false;
+}
+
+// The processor starts in the last 64 KB below 4 GB in 16-bit mode, so a jump there wraps around at their end
+static bool resolveRelativeJump(const TreeModel* model, const UModelIndex & source,
+                                const REFERENCE_RECORD & reference, ReferenceTarget & target)
+{
+    UINT64 address = 0;
+    if (!physicalAddress(model, source, reference.field, address))
+        return false;
+    const UINT64 distance = reference.width == 1 ? (UINT64)(INT64)(INT8)reference.value : reference.value;
+    address = 0xFFFF0000ULL | ((address + reference.width + distance) & 0xFFFF);
+    return resolvePhysicalAddress(model, source, address, target);
+}
+
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target)
 {
@@ -99,6 +127,74 @@ bool resolveReference(const TreeModel* model, const UModelIndex & source, const 
             return resolveAmdPhysicalAddress(model, source, reference.value, target);
         case ReferenceEncodings::BiosRegionAddress:
             return resolveBiosRegionAddress(model, source, reference.value, target);
+        case ReferenceEncodings::RelativeJump: return resolveRelativeJump(model, source, reference, target);
+        case ReferenceEncodings::StartupPage:
+            return reference.value > 0
+                && reference.value <= 0xFF
+                && resolvePhysicalAddress(model, source, 0xFFF00000ULL + (reference.value << 12), target);
         default: return false;
     }
+}
+
+static const char* referencePurposeName(const UINT8 purpose)
+{
+    switch (purpose) {
+        case ReferencePurposes::ResetVector:       return "Reset vector: ";
+        case ReferencePurposes::FitPointer:        return "FIT pointer: ";
+        case ReferencePurposes::PeiCoreEntryPoint: return "PEI core entry point: ";
+        case ReferencePurposes::BootVolume:        return "Boot volume: ";
+        case ReferencePurposes::ApStartupCode:     return "AP startup code: ";
+    }
+    return "";
+}
+
+static ReferencedItem namedItem(const TreeModel* model, const UModelIndex & item, const UINT8 purpose)
+{
+    ReferencedItem referenced;
+    referenced.item = item;
+    referenced.text = UString(referencePurposeName(purpose)) + model->name(item);
+    const UModelIndex file = model->findParentOfType(item, Types::File);
+    if (file.isValid() && !model->text(file).isEmpty())
+        referenced.text += UString(" in ") + model->text(file);
+    return referenced;
+}
+
+// Every link names the distance to the next entry of its chain, which is always further down in the store
+static UModelIndex lastNvarEntry(const TreeModel* model, const UModelIndex & link)
+{
+    NVAR_ENTRY_RECORD entryRecord;
+    if (model->type(link) != Types::NvarEntry
+        || model->subtype(link) != Subtypes::LinkNvarEntry
+        || !model->record(link, entryRecord))
+        return UModelIndex();
+    const UModelIndex store = model->parent(link);
+    UINT64 nextOffset = (UINT64)model->offset(link) + entryRecord.next;
+    for (int i = link.row() + 1; i < model->rowCount(store); i++) {
+        const UModelIndex entry = model->index(i, 0, store);
+        if (model->offset(entry) != nextOffset || !model->record(entry, entryRecord))
+            continue;
+        if (entryRecord.next == 0xFFFFFF)
+            return entry;
+        nextOffset += entryRecord.next;
+    }
+    return UModelIndex();
+}
+
+std::vector<ReferencedItem> referencedItems(const TreeModel* model, const UModelIndex & source)
+{
+    std::vector<ReferencedItem> items;
+    if (!source.isValid())
+        return items;
+    const UModelIndex lastEntry = lastNvarEntry(model, source);
+    if (lastEntry.isValid())
+        items.push_back(namedItem(model, lastEntry, ReferencePurposes::Unnamed));
+    const std::vector<ItemRecord> references = model->records(source, RecordKinds::Reference);
+    for (size_t i = 0; i < references.size(); i++) {
+        REFERENCE_RECORD referenceRecord;
+        ReferenceTarget target;
+        if (ByteReader(references[i].data).read(0, referenceRecord)
+            && resolveReference(model, source, referenceRecord, target))
+            items.push_back(namedItem(model, target.item, referenceRecord.purpose));
+    }
+    return items;
 }

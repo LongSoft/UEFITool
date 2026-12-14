@@ -114,9 +114,21 @@ enum : UINT8 { Valid = 1, Invalid = 2, NotChecked = 3 };
 // How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
 // or 8 bytes. AmdPhysicalAddress is one the PSP reads the flash at, in the AMD ROM holding the item: the BIOS
 // runs at other addresses than the flash is read at there. BiosRegionAddress counts as if the BIOS region with
-// the item ended at 4 GB, though only a part of the region has addresses
+// RelativeJump is the distance of a 16-bit jump near the top of the address space, 1 or 2 bytes wide, counted from
+// the byte behind it. StartupPage is the number of a 4 KB page in the last megabyte below 4 GB
 namespace ReferenceEncodings {
-enum : UINT8 { PhysicalAddress = 1, AmdPhysicalAddress = 2, BiosRegionAddress = 3 };
+enum : UINT8 {
+    PhysicalAddress = 1,
+    AmdPhysicalAddress = 2,
+    BiosRegionAddress = 3,
+    RelativeJump = 4,
+    StartupPage = 5
+};
+}
+
+// What a reference is for, when its item has several
+namespace ReferencePurposes {
+enum : UINT8 { Unnamed, ResetVector, FitPointer, PeiCoreEntryPoint, BootVolume, ApStartupCode };
 }
 
 // Gaps between fields are explicit reserved fields, so a record has no indeterminate bytes,
@@ -283,15 +295,15 @@ typedef struct COVERAGE_RECORD_ {
 } COVERAGE_RECORD;
 
 // A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
-// the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, and whether the
-// parser found no item at the target. A builder that moves the target writes the field anew
+// the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, what it is for, and
+// whether the parser found no item at the target. A builder that moves the target writes the field anew
 typedef struct REFERENCE_RECORD_ {
     UINT64   value;
     UINT32   field;
     UINT8    width;
     UINT8    encoding;
     BOOLEAN  notFound;
-    UINT8    reserved;
+    UINT8    purpose;
     enum { kind = RecordKinds::Reference };
 } REFERENCE_RECORD;
 

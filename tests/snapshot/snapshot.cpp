@@ -162,8 +162,28 @@ static std::string referenceEncodingName(const UINT8 encoding)
         return "amd-physical-address";
     if (encoding == ReferenceEncodings::BiosRegionAddress)
         return "bios-region-address";
+    if (encoding == ReferenceEncodings::RelativeJump)
+        return "relative-jump";
+    if (encoding == ReferenceEncodings::StartupPage)
+        return "startup-page";
     std::ostringstream o;
     o << (unsigned)encoding;
+    return o.str();
+}
+
+// Nothing for a reference without a purpose, which most are
+static std::string referencePurposeName(const UINT8 purpose)
+{
+    switch (purpose) {
+        case ReferencePurposes::Unnamed:           return std::string();
+        case ReferencePurposes::ResetVector:       return " purpose=reset-vector";
+        case ReferencePurposes::FitPointer:        return " purpose=fit-pointer";
+        case ReferencePurposes::PeiCoreEntryPoint: return " purpose=pei-core-entry-point";
+        case ReferencePurposes::BootVolume:        return " purpose=boot-volume";
+        case ReferencePurposes::ApStartupCode:     return " purpose=ap-startup-code";
+    }
+    std::ostringstream o;
+    o << " purpose=" << (unsigned)purpose;
     return o.str();
 }
 
@@ -369,6 +389,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
             << hex(reference.value)
             << " notFound="
             << (unsigned)reference.notFound
+            << referencePurposeName(reference.purpose)
             << " target=";
         ReferenceTarget target;
         if (resolveReference(&model, index, reference, target))

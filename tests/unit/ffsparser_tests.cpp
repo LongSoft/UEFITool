@@ -5966,6 +5966,59 @@ static std::vector<std::string> regionItems(const std::string & file, TreeModel 
     return items;
 }
 
+TEST_CASE("The volume top file points at the startup code, the PEI core and the boot volume")
+{
+    const size_t size = 0x10000;
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_PEI_CORE, pe32Section(0, 0, 0)));
+    const struct {
+        const char* resetVector;
+        UINT32 peiCore;
+        UINT32 startupPage;
+        UINT32 bootVolume;
+        const char* expected; // The purposes and addresses of the references
+    } cases[] = {
+        { "\x90\x90\xE9\x9B\xFF", 0xFFFF0070, 0xF0, 0xFFFF0000,
+          "Reset vector FFFFFF90h, PEI core entry point FFFF0070h, Boot volume FFFF0000h, "
+          "AP startup code FFFF0000h, " },
+        { "\x0F\x09\xE9\x9B\xFF", 0, 0, 0, "Reset vector FFFFFF90h, " },
+        { "\x90\x90\xEB\xB5\x90", 0, 0, 0, "Reset vector FFFFFFA9h, " },
+        // Nothing jumps, and the rest isn't set
+        { "\x90\x90\x90\x90\x90", 0xFFFFFFFF, 0x12345678, 0xFFFFFFFF, "" },
+        // All of it leads out of the image
+        { "\xEA\x5B\xE0\x00\xF0", 0xFFF00070, 0x0F, 0xFFF00000, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image = topVolume(files, 0, size);
+        image.replace(size - 0x10, 5, cases[i].resetVector, 5);
+        put(image, size - 0x20, cases[i].peiCore, 4);
+        put(image, size - 8, cases[i].startupPage, 4);
+        put(image, size - 4, cases[i].bootVolume, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+        UModelIndex vtf = model.findByBase((UINT32)size - 1);
+        while (vtf.isValid() && model.type(vtf) != Types::File)
+            vtf = model.parent(vtf);
+        REQUIRE(vtf.isValid());
+        const std::vector<ReferencedItem> items = referencedItems(&model, vtf);
+        const std::vector<REFERENCE_RECORD> references = referencesOf(model, vtf);
+        REQUIRE(items.size() == references.size());
+        std::string found;
+        for (size_t j = 0; j < items.size(); j++) {
+            ReferenceTarget target;
+            REQUIRE(resolveReference(&model, vtf, references[j], target));
+            CHECK((target.item == items[j].item));
+            const std::string text = str(items[j].text);
+            found += text.substr(0, text.find(':'))
+                + str(usprintf(" %08Xh, ", topAddress(size, model.base(target.item) + target.offset)));
+        }
+        CHECK(found == cases[i].expected);
+    }
+}
+
 TEST_CASE("A FIT inside of an executable is a table between paddings with the rest of the executable")
 {
     // The tables start at 100h of the volume, and lie in the executable of the file at 48h

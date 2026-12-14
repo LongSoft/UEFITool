@@ -12,6 +12,9 @@
  Hand-built trees with an address mapping, and the items physical addresses resolve to.
  */
 
+#include <string>
+#include <vector>
+
 #include "unit_tests.h"
 #include "../../common/records.h"
 #include "../../common/resolver.h"
@@ -79,4 +82,107 @@ TEST_CASE("A reference resolves by its encoding")
 
     referenceRecord.encoding = 0;
     CHECK_FALSE(resolveReference(&model, child, referenceRecord, target));
+}
+
+TEST_CASE("Jumps and startup pages resolve next to the top of the address space")
+{
+    // The image ends at 4 GB, and its last item holds the last 100h bytes
+    TreeModel model;
+    const UModelIndex root = add(model, 0, 0x10000, UModelIndex());
+    (void)add(model, 0xE000, 0x1000, root);
+    const UModelIndex vtf = add(model, 0xFF00, 0x100, root);
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    mappingRecord.addressDiff = 0xFFFF0000;
+    REQUIRE(model.addRecord(root, mappingRecord));
+    const struct {
+        UINT8 encoding;
+        UINT8 width;
+        UINT64 value;
+        UINT32 field;
+        bool found;
+        UINT32 base; // Of the target
+    } cases[] = {
+        { ReferenceEncodings::RelativeJump, 2, 0xE80D, 0xF1, true, 0xE800 }, // Back by 17F3h
+        { ReferenceEncodings::RelativeJump, 2, 0x0005, 0xF1, true, 0xFFF8 },
+        { ReferenceEncodings::RelativeJump, 1, 0xB5, 0xF3, true, 0xFFA9 },
+        { ReferenceEncodings::StartupPage, 4, 0xFE, 0xF8, true, 0xE000 },
+        { ReferenceEncodings::StartupPage, 4, 0xEF, 0xF8, false, 0 },
+        { ReferenceEncodings::StartupPage, 4, 0x1FE, 0xF8, false, 0 },
+        { ReferenceEncodings::StartupPage, 4, 0, 0xF8, false, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        REFERENCE_RECORD referenceRecord = { };
+        referenceRecord.value = cases[i].value;
+        referenceRecord.field = cases[i].field;
+        referenceRecord.width = cases[i].width;
+        referenceRecord.encoding = cases[i].encoding;
+        ReferenceTarget target;
+        REQUIRE(resolveReference(&model, vtf, referenceRecord, target) == cases[i].found);
+        if (cases[i].found)
+            CHECK(model.base(target.item) + target.offset == cases[i].base);
+    }
+}
+
+TEST_CASE("The items an item points at are listed with their names")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, 0x10000, UModelIndex());
+    const UModelIndex source = add(model, 0, 0x1000, root);
+    const UModelIndex target = add(model, 0x1000, 0x1000, root);
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    mappingRecord.addressDiff = 0xFFFF0000;
+    REQUIRE(model.addRecord(root, mappingRecord));
+    CHECK(referencedItems(&model, UModelIndex()).empty());
+    CHECK(referencedItems(&model, source).empty());
+
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = 0xFFFF1004;
+    referenceRecord.width = 4;
+    referenceRecord.encoding = ReferenceEncodings::PhysicalAddress;
+    REQUIRE(model.addRecord(source, referenceRecord));
+    std::vector<ReferencedItem> items = referencedItems(&model, source);
+    REQUIRE(items.size() == 1);
+    CHECK(items[0].item == target);
+    CHECK(str(items[0].text) == "item");
+
+    // Nothing in the image is at the second address
+    referenceRecord.field = 4;
+    referenceRecord.value = 0xFED00000;
+    REQUIRE(model.addRecord(source, referenceRecord));
+    referenceRecord.field = 8;
+    referenceRecord.value = 0xFFFF1000;
+    referenceRecord.purpose = ReferencePurposes::BootVolume;
+    REQUIRE(model.addRecord(source, referenceRecord));
+    items = referencedItems(&model, source);
+    REQUIRE(items.size() == 2);
+    CHECK(str(items[1].text) == "Boot volume: item");
+}
+
+TEST_CASE("An NVAR link leads to the last entry of its chain")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, 0x1000, UModelIndex());
+    UModelIndex entries[4];
+    for (UINT32 i = 0; i < 4; i++)
+        entries[i] =
+            model.addItem(i * 0x100, Types::NvarEntry, i == 3 ? Subtypes::DataNvarEntry : Subtypes::LinkNvarEntry,
+                          UString("Setup"), UString(), UString(), UByteArray(), UByteArray((size_t)0x100, '\0'),
+                          UByteArray(), Fixed, root);
+    // The second entry is of another variable, and leads to no entry
+    const UINT32 next[] = { 0x200, 0x80, 0x100, 0xFFFFFF };
+    for (size_t i = 0; i < 4; i++) {
+        NVAR_ENTRY_RECORD entryRecord = { };
+        entryRecord.next = next[i];
+        REQUIRE(model.addRecord(entries[i], entryRecord));
+    }
+    for (size_t i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const std::vector<ReferencedItem> items = referencedItems(&model, entries[i]);
+        REQUIRE(items.size() == (i == 0 || i == 2 ? 1 : 0));
+        if (!items.empty()) {
+            CHECK(items[0].item == entries[3]);
+            CHECK(str(items[0].text) == "Setup");
+        }
+    }
 }

@@ -46,4 +46,15 @@ bool resolveBiosRegionAddress(const TreeModel* model, const UModelIndex & from, 
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target);
 
+// An item that another one points at, with the text that names it in a menu: what the reference is for, the item
+// and the file it lies in
+struct ReferencedItem {
+    UModelIndex item;
+    UString text;
+};
+
+// The items the references of an item lead to, without those that lead nowhere. A link in an NVAR store leads to
+// the last entry of its chain, which has the data
+std::vector<ReferencedItem> referencedItems(const TreeModel* model, const UModelIndex & source);
+
 #endif // RESOLVER_H

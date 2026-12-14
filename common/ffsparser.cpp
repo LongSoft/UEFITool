@@ -6734,7 +6734,41 @@ USTATUS FfsParser::parseResetVectorData(const UModelIndex & vtf)
                             resetVectorData.ApStartupSegment, resetVectorData.BootFvBaseAddress);
 
     model->addInfo(vtf, info);
+
+    // The first instruction jumps to the startup code, behind two NOPs or a WBINVD at most
+    const UINT32 resetField = (UINT32)(data.size() - sizeof(X86_RESET_VECTOR_DATA));
+    const bool skipped = (reset[0] == 0x90 && reset[1] == 0x90) || (reset[0] == 0x0F && reset[1] == 0x09);
+    const UINT32 jump = skipped ? 2 : 0;
+    const UINT8 jumpWidth = reset[jump] == 0xE9 ? 2 : reset[jump] == 0xEB ? 1 : 0;
+    const UINT32 distance = jumpWidth == 2 ? reset[jump + 1] | reset[jump + 2] << 8 : reset[jump + 1];
+    if (jumpWidth != 0)
+        addFoundReference(vtf, resetField + offsetof(X86_RESET_VECTOR_DATA, ResetVector) + jump + 1, jumpWidth,
+                          distance, ReferenceEncodings::RelativeJump, ReferencePurposes::ResetVector);
+    addFoundReference(vtf, resetField + offsetof(X86_RESET_VECTOR_DATA, PeiCoreEntryPoint), sizeof(UINT32),
+                      resetVectorData.PeiCoreEntryPoint, ReferenceEncodings::PhysicalAddress,
+                      ReferencePurposes::PeiCoreEntryPoint);
+    addFoundReference(vtf, resetField + offsetof(X86_RESET_VECTOR_DATA, BootFvBaseAddress), sizeof(UINT32),
+                      resetVectorData.BootFvBaseAddress, ReferenceEncodings::PhysicalAddress,
+                      ReferencePurposes::BootVolume);
+    addFoundReference(vtf, resetField + offsetof(X86_RESET_VECTOR_DATA, ApStartupSegment), sizeof(UINT32),
+                      resetVectorData.ApStartupSegment, ReferenceEncodings::StartupPage,
+                      ReferencePurposes::ApStartupCode);
     return U_SUCCESS;
+}
+
+// Older firmware has code or text where others have these fields, so a field is a reference only if it leads to an
+// item. A field of FFh bytes isn't set, though the last byte below 4 GB has that address
+void FfsParser::addFoundReference(const UModelIndex & source, const UINT32 field, const UINT8 width,
+                                  const UINT64 value, const UINT8 encoding, const UINT8 purpose)
+{
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = value;
+    referenceRecord.field = field;
+    referenceRecord.width = width;
+    referenceRecord.encoding = encoding;
+    ReferenceTarget target;
+    if (value != 0xFFFFFFFF && resolveReference(model, source, referenceRecord, target))
+        (void)addReference(source, field, width, value, encoding, purpose);
 }
 
 void FfsParser::addRecoveryPath(const UModelIndex & index, const UINT8 reason)
@@ -6962,13 +6996,14 @@ void FfsParser::addVolumeCopy(const UModelIndex & volume, const UINT32 base, con
 }
 
 bool FfsParser::addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
-                             const UINT8 encoding)
+                             const UINT8 encoding, const UINT8 purpose)
 {
     REFERENCE_RECORD referenceRecord = { };
     referenceRecord.value = value;
     referenceRecord.field = field;
     referenceRecord.width = width;
     referenceRecord.encoding = encoding;
+    referenceRecord.purpose = purpose;
     ReferenceTarget target;
     referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
     return addRecord(source, referenceRecord);
