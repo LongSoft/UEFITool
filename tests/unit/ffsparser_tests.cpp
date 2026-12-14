@@ -3627,6 +3627,174 @@ TEST_CASE("Bytes behind the last partition of an ME partition table without a si
     }
 }
 
+// A CSE module in its LZMA layout, 13 bytes of LZMA header and three zero bytes before the stream, and the 300h
+// bytes it unpacks to: 32 numbered lines, then zeros
+static const char compressedCseModule[] =
+    "\x36\x00\x00\x01\x00\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x21\x94\xC5\x04\x68\x1A\xD6"
+    "\x47\x5B\x4A\x1D\x43\x0E\xFA\x10\x46\xD8\xDF\x6E\x33\x32\x83\x3C\x9F\xC4\xDE\xF0\x21\x5A\xDE\x03"
+    "\x12\x15\xE1\x93\xD6\xF3\x04\xE6\xCB\x70\x39\xA8\x70\xAC\x80\x1F\xF7\xB4\xBE\x8C\xD8\xD2\xD5\xCC"
+    "\x46\x79\x24\x8F\x7A\xB3\x67\x3C\xD9\xFB\x24\xBA\x28\xD5\x58\x84\xAB\x3E\xE5\xCD\x37\xE6\xA6\xE6"
+    "\xC4\x73\x8A\xA5\x47\x2A\x2C\x77\x99\x7E\x53\xD4\x91\xFE\x11\x9F\xFF\xF3\x45\x9C\x00";
+
+static std::string cseModule()
+{
+    return std::string(compressedCseModule, sizeof(compressedCseModule) - 1);
+}
+
+static std::string unpackedCseModule()
+{
+    std::string data;
+    for (UINT32 i = 0; i < 32; i++)
+        data += str(usprintf("CSE module line %02u\n", i));
+    return padTo(data, 0x300, '\0');
+}
+
+// A digest of the size given, in the reversed byte order module metadata keeps it in
+static std::string reversedDigest(const std::string & data, const size_t size)
+{
+    UINT8 digest[SHA384_HASH_SIZE];
+    if (size == SHA256_HASH_SIZE)
+        sha256(data.data(), (unsigned long)data.size(), digest);
+    else
+        sha384(data.data(), (unsigned long)data.size(), digest);
+    const std::string ordered(reinterpret_cast<const char*>(digest), size);
+    return std::string(ordered.rbegin(), ordered.rend());
+}
+
+// A file holding one CSE partition of a manifest, the metadata of a module and the module itself at 200h. The
+// metadata holds the module attributes given, with an uncompressed size of 300h
+static std::string cseModuleFile(const std::string & module, const UINT8 compression, const UINT8 encryption,
+                                 const std::string & hash)
+{
+    const char* const names[] = { "TEST.man", "kernel.met", "kernel" };
+    const size_t offsets[] = { 0x60, 0x100, 0x200 };
+    const size_t sizes[] = { sizeof(CPD_MANIFEST_HEADER), sizeof(CPD_EXT_MODULE_ATTRIBUTES) + hash.size(),
+                             module.size() };
+    std::string file(0x1000, '\xFF');
+    file.replace(0, 0x200, std::string(0x200, '\0'));
+    file.replace(0x00, 4, "$CPD");
+    put(file, 0x04, 3, 4);
+    put(file, 0x08, 2, 1);
+    put(file, 0x09, 1, 1);
+    put(file, 0x0A, 0x14, 1);
+    file.replace(0x0C, 4, "TEST");
+    for (size_t i = 0; i < 3; i++) {
+        file.replace(0x14 + 24 * i, std::string(names[i]).size(), names[i]);
+        put(file, 0x14 + 24 * i + 12, offsets[i], 4);
+        put(file, 0x14 + 24 * i + 16, sizes[i], 4);
+    }
+    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, HeaderLength), sizeof(CPD_MANIFEST_HEADER) / 4, 4);
+    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, HeaderId), ME_MANIFEST_HEADER_ID, 4);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, ExtensionType), CPD_EXT_TYPE_MODULE_ATTRIBUTES, 4);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, ExtensionLength), sizes[1], 4);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressionType), compression, 1);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, Encryption), encryption, 1);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, UncompressedSize), 0x300, 4);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressedSize), module.size(), 4);
+    file.replace(0x100 + sizeof(CPD_EXT_MODULE_ATTRIBUTES), hash.size(), hash);
+    file.replace(0x200, module.size(), module);
+    return file;
+}
+
+// Parses such a file and returns the module's item and the messages
+static UModelIndex parseCseModule(const std::string & file, TreeModel & model, std::vector<std::string> & messages)
+{
+    const UByteArray image = toBytes(file);
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const std::vector<std::pair<UString, UModelIndex>> found = parser.getMessages();
+    for (size_t i = 0; i < found.size(); i++)
+        messages.push_back(str(found[i].first));
+    const UModelIndex root = model.index(0, 0);
+    for (int row = 0; row < model.rowCount(root); row++) {
+        const UModelIndex item = model.index(row, 0, root);
+        if (model.subtype(item) == Subtypes::CodeCpdPartition)
+            return item;
+    }
+    return UModelIndex();
+}
+
+TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
+{
+    // The image hash covers the module's packed or its unpacked data, and only the digests tell which
+    const std::string packed = cseModule();
+    const std::string unpacked = unpackedCseModule();
+    const struct {
+        std::string hash;
+        const char* verdict;
+    } cases[] = { { reversedDigest(unpacked, SHA384_HASH_SIZE), ", valid for the uncompressed data" },
+                  { reversedDigest(unpacked, SHA256_HASH_SIZE), ", valid for the uncompressed data" },
+                  { reversedDigest(packed, SHA256_HASH_SIZE), ", valid for the compressed data" } };
+    for (size_t i = 0; i < 3; i++) {
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex module = parseCseModule(
+            cseModuleFile(packed, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, cases[i].hash), model, messages);
+        REQUIRE(module.isValid());
+        CHECK(messages.empty());
+        CHECK(model.body(module) == toBytes(packed));
+        const std::string info = str(model.info(module));
+        CHECK(info.find("Compression algorithm: LZMA\nLZMA dictionary size: 10000h") != std::string::npos);
+        CHECK(info.find(cases[i].verdict) != std::string::npos);
+
+        REQUIRE(model.rowCount(module) == 1);
+        const UModelIndex data = model.index(0, 0, module);
+        CHECK(model.type(data) == Types::CpdPartition);
+        CHECK(model.subtype(data) == Subtypes::CodeCpdPartition);
+        CHECK(str(model.name(data)) == "kernel");
+        CHECK(str(model.text(data)) == "Uncompressed");
+        CHECK(model.compressed(data));
+        CHECK(model.body(data) == toBytes(unpacked));
+    }
+}
+
+TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn't unpack gets a message")
+{
+    TreeModel model;
+    std::vector<std::string> messages;
+    UModelIndex module = parseCseModule(
+        cseModuleFile(cseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, std::string(SHA256_HASH_SIZE, 'h')),
+        model, messages);
+    REQUIRE(module.isValid());
+    CHECK(model.rowCount(module) == 1);
+    CHECK(str(model.info(module)).find(", invalid, should be ") != std::string::npos);
+    REQUIRE(messages.size() == 1);
+    CHECK(messages[0].find("image hash") != std::string::npos);
+
+    // Without the three zero bytes after the LZMA header this isn't the layout CSE modules use
+    std::string other = cseModule();
+    other[13] = 1;
+    TreeModel otherModel;
+    messages.clear();
+    module = parseCseModule(
+        cseModuleFile(other, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, reversedDigest(other, SHA256_HASH_SIZE)),
+        otherModel, messages);
+    REQUIRE(module.isValid());
+    CHECK(otherModel.rowCount(module) == 0);
+    REQUIRE(messages.size() == 1);
+    CHECK(messages[0].find("decompression failed") != std::string::npos);
+}
+
+TEST_CASE("Encrypted, erased and uncompressed modules of a CSE partition stay as they are")
+{
+    const std::string hash = reversedDigest(unpackedCseModule(), SHA256_HASH_SIZE);
+    const std::string files[] = {
+        cseModuleFile(cseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 1, hash),
+        cseModuleFile(std::string(0x100, '\xFF'), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, hash),
+        cseModuleFile(unpackedCseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_UNCOMPRESSED, 0, hash)
+    };
+    for (size_t i = 0; i < 3; i++) {
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex module = parseCseModule(files[i], model, messages);
+        REQUIRE(module.isValid());
+        CHECK(messages.empty());
+        CHECK(model.rowCount(module) == 0);
+        CHECK_FALSE(model.compressed(module));
+    }
+}
+
 // A boot partition of the named 4000h-byte code partitions from 1000h on, each a volume ending in a volume top
 // file, as a version 2 CPD
 static std::string bootPartition(const std::vector<std::string> & names)

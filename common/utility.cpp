@@ -643,6 +643,23 @@ USTATUS zlibDecompress(const UByteArray & input, UByteArray & output)
     return ret == Z_STREAM_END ? U_SUCCESS : U_ZLIB_DECOMPRESSION_FAILED;
 }
 
+USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize, UByteArray & decompressed)
+{
+    const int gapSize = 3;
+    if (compressed.size() <= (int)LZMA_HEADER_SIZE + gapSize
+        || compressed.mid(LZMA_HEADER_SIZE, gapSize) != UByteArray(gapSize, '\x00'))
+        return U_CUSTOMIZED_DECOMPRESSION_FAILED;
+
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UByteArray efiDecompressed;
+    const USTATUS result =
+        decompress(compressed.left(LZMA_HEADER_SIZE) + compressed.mid(LZMA_HEADER_SIZE + gapSize),
+                   EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, decompressed, efiDecompressed);
+    if (result == U_SUCCESS && algorithm != COMPRESSION_ALGORITHM_LZMA)
+        return U_CUSTOMIZED_DECOMPRESSION_FAILED;
+    return result;
+}
+
 USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)
 {
     output.clear();

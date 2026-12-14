@@ -7590,6 +7590,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         // Parse into data block, find Module Attributes extension, and get compressed size from there
         UINT32 offset = 0;
         UINT32 length = 0xFFFFFFFF; // Special guardian value
+        UByteArray attributes;
 
         if (region.size() <= partitions[i].ptEntry.Offset.Offset) {
             break;
@@ -7605,6 +7606,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                     && extHeader.Length >= sizeof(CPD_EXT_MODULE_ATTRIBUTES)
                     && partitionReader.read(offset, attrHeader)) {
                     length = attrHeader.CompressedSize;
+                    attributes = partition.mid(offset, extHeader.Length);
                 }
                 offset += extHeader.Length;
             }
@@ -7629,6 +7631,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 partitions[j].ptEntry.Length = length; // Believe metadata
             }
             partitions[j].hasMetaData = true;
+            partitions[j].attributes = attributes;
         }
         else {
             msg(usprintf("%s: no code partition", __FUNCTION__), partitions[i].index);
@@ -7850,7 +7853,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                         parseCpdRegion(partition, 0, codeIndex, nestedIndex);
                     }
                 }
-                else {
+                else if (!unpackCpdModule(codeIndex, partitions[i])) {
                     (void)parseRawArea(codeIndex);
                 }
             }
@@ -7868,6 +7871,80 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     }
 
     return U_SUCCESS;
+}
+
+// Adds the unpacked data of a compressed module to its item, and checks the image hash its metadata holds. Returns
+// false for a module left as it is, such as an encrypted one
+bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition)
+{
+    const UByteArray module = model->body(index);
+    CPD_EXT_MODULE_ATTRIBUTES attributes = { };
+    if (!ByteReader(partition.attributes).read(0, attributes)
+        || attributes.CompressionType != CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA
+        || attributes.Encryption != 0
+        || isUniformByte(module, 0xFF)) // Not compressed with LZMA, encrypted or erased
+        return false;
+
+    UByteArray unpacked;
+    UINT32 dictionarySize = 0;
+    const USTATUS result = cseLzmaDecompress(module, dictionarySize, unpacked);
+    UString info = UString("\nCompression algorithm: ")
+        + compressionTypeToUString(COMPRESSION_ALGORITHM_LZMA)
+        + usprintf("\nLZMA dictionary size: %Xh", dictionarySize);
+    if (result) {
+        msg(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
+        return false;
+    }
+    if (unpacked.isEmpty()) {
+        msg(usprintf("%s: decompressed data is empty", __FUNCTION__), index);
+        return false;
+    }
+    const UINT32 unpackedSize = (UINT32)unpacked.size();
+    if (attributes.UncompressedSize != unpackedSize) {
+        msg(usprintf("%s: decompressed size stored in metadata %Xh (%u) differs from actual %Xh (%u)",
+                     __FUNCTION__, attributes.UncompressedSize, attributes.UncompressedSize, unpackedSize,
+                     unpackedSize),
+            index);
+    }
+
+    // The image hash covers the packed or the unpacked data, and no field tells which
+    UByteArray stored = partition.attributes.mid(CpdExtModuleImageHashOffset);
+    std::reverse(stored.begin(), stored.end());
+    if (stored.size() == SHA256_HASH_SIZE || stored.size() == SHA384_HASH_SIZE) {
+        UByteArray packedHash(stored.size(), '\x00');
+        UByteArray unpackedHash(stored.size(), '\x00');
+        if (stored.size() == SHA256_HASH_SIZE) {
+            sha256(module.constData(), module.size(), packedHash.data());
+            sha256(unpacked.constData(), unpacked.size(), unpackedHash.data());
+        }
+        else {
+            sha384(module.constData(), module.size(), packedHash.data());
+            sha384(unpacked.constData(), unpacked.size(), unpackedHash.data());
+        }
+        info += UString("\nImage hash: ") + UString(stored.toHex().constData());
+        if (stored == unpackedHash) {
+            info += UString(", valid for the uncompressed data");
+        }
+        else if (stored == packedHash) {
+            info += UString(", valid for the compressed data");
+        }
+        else {
+            info += UString(", invalid, should be ")
+                + UString(unpackedHash.toHex().constData())
+                + UString(" for the uncompressed or ")
+                + UString(packedHash.toHex().constData())
+                + UString(" for the compressed data");
+            msg(usprintf("%s: module matches its image hash neither compressed nor uncompressed", __FUNCTION__),
+                index);
+        }
+    }
+    model->addInfo(index, info);
+
+    model->setUncompressedData(index, unpacked);
+    model->setCompressed(index, true);
+    model->addItem(0, Types::CpdPartition, Subtypes::CodeCpdPartition, model->name(index), UString("Uncompressed"),
+                   UString(), UByteArray(), unpacked, UByteArray(), Fixed, index);
+    return true;
 }
 
 // Lists the names of the bits set in a flags value, names[0] for bit 0; bits without a name are left out

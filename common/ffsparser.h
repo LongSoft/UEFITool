@@ -56,6 +56,7 @@ typedef struct CPD_PARTITION_INFO_ {
     CPD_ENTRY ptEntry = { };
     UINT8 type = 0;
     bool hasMetaData = false;
+    UByteArray attributes; // The module attributes extension of its metadata
     UModelIndex index;
     friend bool operator<(const struct CPD_PARTITION_INFO_ & lhs, const struct CPD_PARTITION_INFO_ & rhs)
     {
@@ -276,6 +277,7 @@ private:
     USTATUS parseCpdFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                          UModelIndex & index);
     USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
+    bool unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition);
     USTATUS parseCpdExtensionEntries(const UModelIndex & index, const UINT32 type, const bool inMetadata);
 
     bool nestedTooDeep(const UModelIndex & index);
