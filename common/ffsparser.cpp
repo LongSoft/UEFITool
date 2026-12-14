@@ -5330,11 +5330,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
         securityInfo += computedDigests + "\n";
 
-        // The segments of the set are one check
+        // The segments of the set are one check. A segment listed twice is hashed twice, but its bytes are
+        // covered once
         const UINT32 group = ++coverageGroups;
+        std::set<std::pair<UINT32, UINT32>> covered;
         for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
             if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB
-                && protectedRanges[i].IbbSet == ibbSets[s])
+                && protectedRanges[i].IbbSet == ibbSets[s]
+                && covered.insert(std::make_pair(protectedRanges[i].Offset, protectedRanges[i].Size)).second)
                 addCoverage(protectedRanges[i].Source, CoverageChecks::BootGuardIbb, verdictAlgorithm, verdict,
                             group, protectedRanges[i].Offset, protectedRanges[i].Size);
         }

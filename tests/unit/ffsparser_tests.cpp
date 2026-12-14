@@ -641,6 +641,24 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A segment a Boot Policy lists twice is one coverage record")
+{
+    // The ACM hashes the segment twice, so the digest covers its bytes twice over
+    const UByteArray image =
+        bootPolicyImage(std::vector<std::string>(1, ibbPolicy(2, true)), std::vector<size_t>(1, 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<COVERAGE_RECORD> coverage =
+        coverageOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
+    CHECK(coverage.size() == 1);
+    REQUIRE(!coverage.empty());
+    CHECK(coverage[0].offset == 0x60);
+    CHECK(coverage[0].size == 0x10);
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")
 {
     std::vector<std::string> files;
