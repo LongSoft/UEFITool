@@ -40,7 +40,7 @@
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
-#include "../../common/zlib/zlib.h"
+#include "../../common/third-party/zlib/zlib.h"
 
 // The security info of a volume whose FIT lists one startup ACM of header version 4.0, with a header of the given
 // size in dwords: 3A0h holds the XMSS key and signature, whose index is 95

@@ -41,7 +41,7 @@ INCLUDE(CheckCCompilerFlag)
 CHECK_C_COMPILER_FLAG(-fbounds-safety UEFITOOL_HAVE_BOUNDS_SAFETY)
 IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
   SET_SOURCE_FILES_PROPERTIES(
-    ${COMMON}/LZMA/LzmaDecompress.c
+    ${COMMON}/third-party/LZMA/LzmaDecompress.c
     ${COMMON}/crypto/sha1.c ${COMMON}/crypto/sha256.c ${COMMON}/crypto/sha512.c ${COMMON}/crypto/sm3.c
     ${COMMON}/crypto/modular.c
     ${COMMON}/crypto/rsa.c
@@ -70,8 +70,8 @@ IF(UEFITOOL_TESTS_SANITIZE)
   TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
   TARGET_LINK_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
   # The vendored LZMA SDK loads unaligned words on purpose on CPUs that allow it and has no switch to stop that
-  SET_SOURCE_FILES_PROPERTIES(${COMMON}/LZMA/SDK/C/Bra.c ${COMMON}/LZMA/SDK/C/Bra86.c
-                              ${COMMON}/LZMA/SDK/C/CpuArch.c ${COMMON}/LZMA/SDK/C/LzmaDec.c
+  SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/Bra.c ${COMMON}/third-party/LZMA/SDK/C/Bra86.c
+                              ${COMMON}/third-party/LZMA/SDK/C/CpuArch.c ${COMMON}/third-party/LZMA/SDK/C/LzmaDec.c
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=alignment)
 ENDIF()
 

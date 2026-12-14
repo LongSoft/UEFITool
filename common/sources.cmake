@@ -83,23 +83,23 @@ SET(COMMON_SOURCES
  formats/uefi/uefi_nsdb.cpp
  formats/uefi/uefi_option_rom.cpp
  formats/uefi/uefi_startup_ap.cpp
- brotli/common/constants.c
- brotli/common/context.c
- brotli/common/dictionary.c
- brotli/common/platform.c
- brotli/common/shared_dictionary.c
- brotli/common/transform.c
- brotli/dec/bit_reader.c
- brotli/dec/decode.c
- brotli/dec/huffman.c
- brotli/dec/prefix.c
- brotli/dec/state.c
- brotli/dec/static_init.c
- LZMA/LzmaDecompress.c
- LZMA/SDK/C/Bra.c
- LZMA/SDK/C/Bra86.c
- LZMA/SDK/C/CpuArch.c
- LZMA/SDK/C/LzmaDec.c
+ third-party/brotli/common/constants.c
+ third-party/brotli/common/context.c
+ third-party/brotli/common/dictionary.c
+ third-party/brotli/common/platform.c
+ third-party/brotli/common/shared_dictionary.c
+ third-party/brotli/common/transform.c
+ third-party/brotli/dec/bit_reader.c
+ third-party/brotli/dec/decode.c
+ third-party/brotli/dec/huffman.c
+ third-party/brotli/dec/prefix.c
+ third-party/brotli/dec/state.c
+ third-party/brotli/dec/static_init.c
+ third-party/LZMA/LzmaDecompress.c
+ third-party/LZMA/SDK/C/Bra.c
+ third-party/LZMA/SDK/C/Bra86.c
+ third-party/LZMA/SDK/C/CpuArch.c
+ third-party/LZMA/SDK/C/LzmaDec.c
  compression/tiano.cpp
  generated/kaitai_ami_nvar.cpp
  generated/kaitai_apple_sysf.cpp
@@ -126,21 +126,21 @@ SET(COMMON_SOURCES
  crypto/modular.c
  crypto/rsa.c
  crypto/ecdsa.c
- zlib/adler32.c
- zlib/compress.c
- zlib/crc32.c
- zlib/deflate.c
- zlib/gzclose.c
- zlib/gzlib.c
- zlib/gzread.c
- zlib/gzwrite.c
- zlib/inflate.c
- zlib/infback.c
- zlib/inftrees.c
- zlib/inffast.c
- zlib/trees.c
- zlib/uncompr.c
- zlib/zutil.c
+ third-party/zlib/adler32.c
+ third-party/zlib/compress.c
+ third-party/zlib/crc32.c
+ third-party/zlib/deflate.c
+ third-party/zlib/gzclose.c
+ third-party/zlib/gzlib.c
+ third-party/zlib/gzread.c
+ third-party/zlib/gzwrite.c
+ third-party/zlib/inflate.c
+ third-party/zlib/infback.c
+ third-party/zlib/inftrees.c
+ third-party/zlib/inffast.c
+ third-party/zlib/trees.c
+ third-party/zlib/uncompr.c
+ third-party/zlib/zutil.c
 )
 
 # The replacements of the Qt types, for builds without Qt
@@ -152,9 +152,9 @@ SET(COMMON_NONQT_SOURCES
 SET(COMMON_BUILDER_SOURCES
  ffsops.cpp
  ffsbuilder.cpp
- LZMA/LzmaCompress.c
- LZMA/SDK/C/LzFind.c
- LZMA/SDK/C/LzmaEnc.c
+ third-party/LZMA/LzmaCompress.c
+ third-party/LZMA/SDK/C/LzFind.c
+ third-party/LZMA/SDK/C/LzmaEnc.c
 )
 
 FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES)

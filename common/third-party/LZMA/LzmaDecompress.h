@@ -14,7 +14,7 @@
 #ifndef LZMADECOMPRESS_H
 #define LZMADECOMPRESS_H
 
-#include "../basetypes.h"
+#include "../../basetypes.h"
 #include "SDK/C/LzmaDec.h"
 #include "SDK/C/Bra.h"
 

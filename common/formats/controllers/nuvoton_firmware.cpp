@@ -21,7 +21,7 @@
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
-#include "../../zlib/zlib.h"
+#include "../../third-party/zlib/zlib.h"
 #include "../formats.h"
 #include "controller_firmware.h"
 

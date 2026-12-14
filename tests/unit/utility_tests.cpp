@@ -21,7 +21,7 @@
 #include "unit_tests.h"
 #include "image_helpers.h"
 #include "../../common/utility.h"
-#include "../../common/zlib/zlib.h"
+#include "../../common/third-party/zlib/zlib.h"
 
 // A zlib stream of this many zero bytes, compressed 1 MB at a time so the input is never in memory
 static UByteArray zlibZeroes(const UINT32 megabytes)

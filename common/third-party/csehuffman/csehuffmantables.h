@@ -76,7 +76,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef CSEHUFFMANTABLES_H
 #define CSEHUFFMANTABLES_H
 
-#include "../basetypes.h"
+#include "../../basetypes.h"
 
 // Huffman codes of CSE modules. ME 11 came with one set of tables and ME 12 with another. The code and data
 // symbols of a set have the same codewords and lengths

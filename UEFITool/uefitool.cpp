@@ -16,7 +16,7 @@
 #include "ui_uefitool.h"
 
 #include "../common/resolver.h"
-#include "../common/zlib/zlib.h"
+#include "../common/third-party/zlib/zlib.h"
 #include "../common/crypto/sha1.h"
 #include "../common/crypto/sha2.h"
 #include "../common/crypto/sm3.h"

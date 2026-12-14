@@ -17,9 +17,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <string>
 #include <vector>
 
-#include "../common/zlib/zlib.h"
+#include "../common/third-party/zlib/zlib.h"
 
-#include "../common/brotli/include/brotli/decode.h"
+#include "../common/third-party/brotli/include/brotli/decode.h"
 
 #include "basetypes.h"
 #include "bytereader.h"

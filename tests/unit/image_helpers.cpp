@@ -25,7 +25,7 @@
 #include "../../common/parserinvariants.h"
 #include "../../common/peimage.h"
 #include "../../common/types.h"
-#include "../../common/zlib/zlib.h"
+#include "../../common/third-party/zlib/zlib.h"
 
 void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
 {

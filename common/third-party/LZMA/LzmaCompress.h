@@ -15,7 +15,7 @@
 #define LZMACOMPRESS_H
 
 #include "SDK/C/7zTypes.h"
-#include "../basetypes.h"
+#include "../../basetypes.h"
 
 #ifdef __cplusplus
 extern "C" {

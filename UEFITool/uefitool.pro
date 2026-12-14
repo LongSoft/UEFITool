@@ -110,15 +110,15 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_startup_ap.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
- ../common/LZMA/LzmaCompress.h \
- ../common/LZMA/LzmaDecompress.h \
+ ../common/third-party/LZMA/LzmaCompress.h \
+ ../common/third-party/LZMA/LzmaDecompress.h \
  ../common/compression/tiano.h \
  ../common/ustring.h \
  ../common/ubytearray.h \
  ../common/umemstream.h \
  ../common/crypto/sha1.h \
  ../common/crypto/sha2.h \
- ../common/csehuffman/csehuffmantables.h \
+ ../common/third-party/csehuffman/csehuffmantables.h \
  ../common/crypto/sm3.h \
  ../common/crypto/modular.h \
  ../common/crypto/rsa.h \
@@ -143,8 +143,8 @@ HEADERS += uefitool.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
- ../common/zlib/zlib.h \
- ../common/zlib/crc32.h \
+ ../common/third-party/zlib/zlib.h \
+ ../common/third-party/zlib/crc32.h \
  ../version.h \
  QHexView/include/QHexView/model/buffer/qhexbuffer.h \
  QHexView/include/QHexView/model/buffer/qdevicebuffer.h \
@@ -251,26 +251,26 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsreport.cpp \
  ../common/treeitem.cpp \
  ../common/treemodel.cpp \
- ../common/brotli/common/constants.c \
- ../common/brotli/common/context.c \
- ../common/brotli/common/dictionary.c \
- ../common/brotli/common/platform.c \
- ../common/brotli/common/shared_dictionary.c \
- ../common/brotli/common/transform.c \
- ../common/brotli/dec/bit_reader.c \
- ../common/brotli/dec/decode.c \
- ../common/brotli/dec/huffman.c \
- ../common/brotli/dec/prefix.c \
- ../common/brotli/dec/state.c \
- ../common/brotli/dec/static_init.c \
- ../common/LZMA/LzmaCompress.c \
- ../common/LZMA/LzmaDecompress.c \
- ../common/LZMA/SDK/C/CpuArch.c \
- ../common/LZMA/SDK/C/Bra.c \
- ../common/LZMA/SDK/C/Bra86.c \
- ../common/LZMA/SDK/C/LzFind.c \
- ../common/LZMA/SDK/C/LzmaDec.c \
- ../common/LZMA/SDK/C/LzmaEnc.c \
+ ../common/third-party/brotli/common/constants.c \
+ ../common/third-party/brotli/common/context.c \
+ ../common/third-party/brotli/common/dictionary.c \
+ ../common/third-party/brotli/common/platform.c \
+ ../common/third-party/brotli/common/shared_dictionary.c \
+ ../common/third-party/brotli/common/transform.c \
+ ../common/third-party/brotli/dec/bit_reader.c \
+ ../common/third-party/brotli/dec/decode.c \
+ ../common/third-party/brotli/dec/huffman.c \
+ ../common/third-party/brotli/dec/prefix.c \
+ ../common/third-party/brotli/dec/state.c \
+ ../common/third-party/brotli/dec/static_init.c \
+ ../common/third-party/LZMA/LzmaCompress.c \
+ ../common/third-party/LZMA/LzmaDecompress.c \
+ ../common/third-party/LZMA/SDK/C/CpuArch.c \
+ ../common/third-party/LZMA/SDK/C/Bra.c \
+ ../common/third-party/LZMA/SDK/C/Bra86.c \
+ ../common/third-party/LZMA/SDK/C/LzFind.c \
+ ../common/third-party/LZMA/SDK/C/LzmaDec.c \
+ ../common/third-party/LZMA/SDK/C/LzmaEnc.c \
  ../common/compression/tiano.cpp \
  ../common/ustring.cpp \
  ../common/crypto/sha1.c \
@@ -298,21 +298,21 @@ SOURCES += uefitool_main.cpp \
  ../common/generated/kaitai_intel_keym_v2.cpp \
  ../common/generated/kaitai_intel_acm.cpp \
  ../common/kaitai/kaitaistream.cpp \
- ../common/zlib/adler32.c \
- ../common/zlib/compress.c \
- ../common/zlib/crc32.c \
- ../common/zlib/deflate.c \
- ../common/zlib/gzclose.c \
- ../common/zlib/gzlib.c \
- ../common/zlib/gzread.c \
- ../common/zlib/gzwrite.c \
- ../common/zlib/inflate.c \
- ../common/zlib/infback.c \
- ../common/zlib/inftrees.c \
- ../common/zlib/inffast.c \
- ../common/zlib/trees.c \
- ../common/zlib/uncompr.c \
- ../common/zlib/zutil.c \
+ ../common/third-party/zlib/adler32.c \
+ ../common/third-party/zlib/compress.c \
+ ../common/third-party/zlib/crc32.c \
+ ../common/third-party/zlib/deflate.c \
+ ../common/third-party/zlib/gzclose.c \
+ ../common/third-party/zlib/gzlib.c \
+ ../common/third-party/zlib/gzread.c \
+ ../common/third-party/zlib/gzwrite.c \
+ ../common/third-party/zlib/inflate.c \
+ ../common/third-party/zlib/infback.c \
+ ../common/third-party/zlib/inftrees.c \
+ ../common/third-party/zlib/inffast.c \
+ ../common/third-party/zlib/trees.c \
+ ../common/third-party/zlib/uncompr.c \
+ ../common/third-party/zlib/zutil.c \
  QHexView/src/model/buffer/qhexbuffer.cpp \
  QHexView/src/model/buffer/qdevicebuffer.cpp \
  QHexView/src/model/buffer/qmemorybuffer.cpp \

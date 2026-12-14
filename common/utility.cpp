@@ -24,9 +24,9 @@
 #include "crypto/sha2.h"
 #include "crypto/sm3.h"
 #include "compression/tiano.h"
-#include "LZMA/LzmaCompress.h"
-#include "LZMA/LzmaDecompress.h"
-#include "csehuffman/csehuffmantables.h"
+#include "third-party/LZMA/LzmaCompress.h"
+#include "third-party/LZMA/LzmaDecompress.h"
+#include "third-party/csehuffman/csehuffmantables.h"
 
 // Returns bytes as string when all bytes are ascii visible, hex representation otherwise
 UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)

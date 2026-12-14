@@ -22,7 +22,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
-#include "../../zlib/zlib.h"
+#include "../../third-party/zlib/zlib.h"
 #include "asus_controller_firmware.h"
 
 TEST_SUITE_BEGIN("asus_controller_firmware");

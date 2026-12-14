@@ -22,7 +22,7 @@
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
-#include "../../zlib/zlib.h"
+#include "../../third-party/zlib/zlib.h"
 #include "../controllers/controller_firmware.h"
 #include "../formats.h"
 

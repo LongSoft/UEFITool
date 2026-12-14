@@ -1,0 +1,69 @@
+# Third-party code
+
+This folder holds the code of other projects that the engine needs. Every library is a copy of a release, so that
+UEFITool builds without anything else installed. The licenses are in `THIRD-PARTY-LICENSES.txt` at the top of the
+repository.
+
+The code here keeps the style of its project: it is neither formatted nor checked by the repository's own rules.
+
+| Folder | Project | Version | Used for |
+|---|---|---|---|
+| `brotli` | [Brotli](https://github.com/google/brotli) | 1.2.1 | Sections compressed with Brotli |
+| `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of Intel ME modules |
+| `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.05 | LZMA and the x86 filter |
+| `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
+| `zlib` | [zlib](https://github.com/madler/zlib) | 1.4 | zlib and GZip data, CRC-32 |
+
+## How changes are marked
+
+A change of ours to a copied file has a comment that begins with `UEFITool:` and says why it is needed, so that a
+search for `UEFITool:` finds them. The changes are also listed below. Two kinds have no marks in the code:
+- the include paths of Brotli, because the same change is made at every place;
+- `LZMA/*.c` and `LZMA/*.h`, which are adapted as a whole.
+
+## Updating a library
+
+1. Compare the folder with the release it was copied from. Nothing but the changes listed here may differ.
+2. Copy the files of the new release over the old ones, only those the folder already has and those they need.
+3. Make the changes below again, unless the new release has them.
+4. Change the version in the table, and the lists of files in `common/sources.cmake`, `common/meson.build` and
+   `UEFITool/uefitool.pro` when files came or went.
+
+An update of a library is a commit of its own.
+
+## brotli
+
+The folders `common`, `dec`, `enc` and `include` of the project's `c` folder. `common/dictionary.bin` and its
+compressed copy, `fuzz` and `tools` are left out. Only `common` and `dec` are built: nothing compresses with Brotli
+yet.
+
+- **Include paths:** the project's `<brotli/...>` includes are relative paths here, so that no build needs an
+  include folder for it.
+- **`common/platform.h`:** `BROTLI_MODEL` is empty on IA-64 and LoongArch, and neither `BROTLI_MODEL` nor
+  `BROTLI_COLD` is defined again when the build defines it. This is upstream's commit
+  [`e230f47`](https://github.com/google/brotli/commit/e230f474b87134e8c6c85b630084c612057f253e), which came after
+  the release.
+
+## csehuffman
+
+`csehuffmantables.h` holds the two Huffman tables of Intel ME modules as C arrays. The tables are the only part that
+was taken, the code that uses them is in `common/utility.cpp`.
+
+## LZMA
+
+`SDK/C` holds the files of the SDK's `C` folder that LZMA and the x86 filter need.
+
+- **`SDK/C/LzmaEnc.h`:** `Z7_ST` is defined, which leaves out the threads of the encoder.
+
+`LzmaDecompress` and `LzmaCompress` are the calls the engine makes. They began as EDK2's `LzmaCustomDecompressLib`
+and BaseTools' `LzmaCompress`, and differ from them in this:
+- **Memory:** the decoder allocates what it needs, so there is no scratch buffer to pass in.
+- **Sizes:** a stream no longer than its header is refused, and so is an unpacked size above 4 GB.
+- **Bounds:** the parameters say how large their buffers are (`common/bounds_safety.h`).
+- **Dictionary size:** the caller of `LzmaCompress` chooses it.
+
+## zlib
+
+The C files of the library, without the project's folders of examples, tests and ports.
+
+- **`gzguts.h`:** it includes `unistd.h` everywhere but on Windows, as macOS needs it.
