@@ -167,6 +167,8 @@ enum DirectoryTableSubtypes {
     NsdbStore,
     // Intel's Firmware Interface Table, the header entry of which is the table's header
     FitTable,
+    // HP's table of signed flash ranges
+    HpRangeTable,
 };
 
 enum PaddingSubtypes {

@@ -15,6 +15,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "basetypes.h"
@@ -27,6 +28,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffs.h"
 #include "records.h"
 #include "fitparser.h"
+#include "hprangetable.h"
 
 // Region info
 typedef struct REGION_INFO_ {
@@ -128,6 +130,7 @@ typedef struct PSP_FILE_ITEM_ {
 #define PROTECTED_RANGE_VENDOR_HASH_AMI_V3         0x07
 #define PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA 0x08
 #define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
+#define PROTECTED_RANGE_VENDOR_SIGNED_HP           0x0A
 
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
@@ -141,6 +144,7 @@ typedef struct PSP_FILE_ITEM_ {
 // could hold millions, each of up to 65535 entries
 #define MAX_PHOENIX_FLASH_MAPS 16
 
+struct HpRangeTable;
 class FitParser;
 class NvramParser;
 class MeParser;
@@ -234,6 +238,9 @@ private:
     UString securityInfo;
 
     std::vector<PROTECTED_RANGE> protectedRanges;
+    // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
+    std::vector<UModelIndex> hpRangeTables;
+    std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
     // IBB digests the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
     std::vector<PROTECTED_RANGE> ibbDigests;
     UINT64 protectedRegionsBase;
@@ -370,6 +377,15 @@ private:
     USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
                                    const UModelIndex & parent);
+    void addControllerKey(const std::string & key, const UModelIndex & index);
+    USTATUS parseHpRangeTable(const UByteArray & bytes, const UINT32 localOffset, const UModelIndex & parent);
+    void checkHpRangeTables(const UModelIndex & index);
+    UString checkHpRangeSignature(const UModelIndex & index, const UModelIndex & item, const HpRangeTable & table,
+                                  const UByteArray & bytes, const UINT32 signature, const std::string & key,
+                                  const UINT64 imageDiff);
+    bool splitHpRange(std::vector<HP_RANGE> & ranges) const;
+    bool findHpRangeTableKey(const std::string & signature, const UByteArray & data, const UINT32 version,
+                             std::string & key, UString & place) const;
     USTATUS parseSmscControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                         const UModelIndex & parent);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,

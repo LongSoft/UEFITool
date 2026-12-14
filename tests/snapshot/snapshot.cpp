@@ -180,6 +180,7 @@ static std::string coverageCheckName(const UINT8 check)
         case CoverageChecks::AmiV3:                return "ami-v3";
         case CoverageChecks::Phoenix:              return "phoenix";
         case CoverageChecks::Insyde:               return "insyde";
+        case CoverageChecks::HpRanges:             return "hp-ranges";
     }
     std::ostringstream o;
     o << (unsigned)check;

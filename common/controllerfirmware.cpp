@@ -19,6 +19,7 @@
 #include "bytereader.h"
 #include "crypto/rsa.h"
 #include "ffsparser.h"
+#include "hprangetable.h"
 #include "intel_fit.h"
 #include "types.h"
 #include "utility.h"
@@ -246,6 +247,17 @@ bool controllerSignatureValid(const std::string & key, const std::string & signa
         == RSA_SIGNATURE_VALID;
 }
 
+// Keeps a public key that the checks of signed ranges may need, once for all copies of the firmware
+void FfsParser::addControllerKey(const std::string & key, const UModelIndex & index)
+{
+    for (size_t i = 0; i < controllerKeys.size(); i++) {
+        if (controllerKeys[i].first == key)
+            return;
+    }
+    if (controllerKeys.size() < MAX_CONTROLLER_PUBLIC_KEYS)
+        controllerKeys.push_back(std::make_pair(key, index));
+}
+
 USTATUS FfsParser::parseSmscControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                                const UModelIndex & parent)
 {
@@ -278,6 +290,7 @@ USTATUS FfsParser::parseSmscControllerFirmware(const UByteArray & firmware, cons
         model->addItem(localOffset, Types::ControllerFirmware, Subtypes::SmscControllerFirmware,
                        UString("SMSC controller firmware"), text, info + check, firmware.left(sizeof(header)),
                        payload, tail, fixedStateInRawArea(model, parent), parent);
+    addControllerKey(key, index);
     securityInfo += usprintf("SMSC controller firmware found at base %Xh\n", model->base(index))
         + info
         + UString("RSA public key:")
@@ -392,6 +405,7 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
                        UString("HP controller firmware"), text, info + check, firmware.left(layout->codeOffset),
                        firmware.mid(layout->codeOffset), UByteArray(), fixed, parent);
 
+    addControllerKey(key, index);
     UString keys = UString("RSA public key:")
         + hexBytes(key, true)
         + UString("\nRSA signature:")

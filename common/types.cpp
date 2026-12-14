@@ -288,6 +288,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout");
             if (subtype == Subtypes::NsdbStore)                    return UString("NSDB store");
             if (subtype == Subtypes::FitTable)                     return UString("FIT");
+            if (subtype == Subtypes::HpRangeTable)                 return UString("HP ranges");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:

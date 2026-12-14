@@ -94,7 +94,8 @@ enum : UINT8 {
     AmiV2 = 8,
     AmiV3 = 9,
     Phoenix = 10,
-    Insyde = 11
+    Insyde = 11,
+    HpRanges = 12
 };
 }
 

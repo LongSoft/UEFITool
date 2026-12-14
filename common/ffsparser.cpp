@@ -174,6 +174,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRegionsBase = 0;
     securityInfo = "";
     protectedRanges.clear();
+    hpRangeTables.clear();
+    controllerKeys.clear();
     ibbDigests.clear();
     lastVtf = UModelIndex();
     x86SecCoreFound = false;
@@ -1827,6 +1829,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         (void)ByteReader(data).read(itemOffset, itemSignature);
         const bool nsdbStore = itemType == Types::DirectoryTable && itemSignature == NSDB_STORE_SIGNATURE;
         const bool fit = itemType == Types::DirectoryTable && itemSignature == (UINT32)INTEL_FIT_SIGNATURE;
+        const bool hpRangeTable = itemType == Types::DirectoryTable && itemSignature == 0;
         onlyMovableItems = onlyMovableItems
             && (nsdbStore || fit || itemType == Types::IntelAcm || itemType == Types::BootGuardManifest);
 
@@ -1980,14 +1983,16 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
-            result = fit    ? parseFitTable(store, headerSize + itemOffset, index)
-                : nsdbStore ? parseNsdbStore(store, headerSize + itemOffset, index)
-                            : parseLenvStore(store, headerSize + itemOffset, index);
+            result = fit       ? parseFitTable(store, headerSize + itemOffset, index)
+                : nsdbStore    ? parseNsdbStore(store, headerSize + itemOffset, index)
+                : hpRangeTable ? parseHpRangeTable(store, headerSize + itemOffset, index)
+                               : parseLenvStore(store, headerSize + itemOffset, index);
             if (result) {
                 msg(usprintf("%s: %s parsing failed with error ", __FUNCTION__,
                              fit ? "FIT"
-                                 : nsdbStore ? "NSDB store"
-                                             : "LENV store")
+                                 : nsdbStore    ? "NSDB store"
+                                 : hpRangeTable ? "HP signed range table"
+                                                : "LENV store")
                         + errorCodeToUString(result),
                     index);
                 addPadding(model, headerSize + itemOffset, store, index);
@@ -3541,6 +3546,13 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemType = Types::StartupApDataEntry;
             nextItemSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
             nextItemAlternativeSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == 0 && hpRangeTableSize(data, offset) != 0) {
+            nextItemType = Types::DirectoryTable;
+            nextItemSize = hpRangeTableSize(data, offset);
+            nextItemAlternativeSize = nextItemSize;
             nextItemOffset = offset;
             break;
         }
@@ -6032,6 +6044,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     if (!loaders.empty()) {
         for (size_t i = 0; i < loaders.size(); i++)
             mapIbbLoader(loaders[i].first, loaders[i].second);
+        checkHpRangeTables(index);
         return U_SUCCESS;
     }
 
@@ -6419,6 +6432,7 @@ static UString coverageCheckName(const UINT8 check)
         case CoverageChecks::AmiV3:                return UString("AMI v3");
         case CoverageChecks::Phoenix:              return UString("Phoenix");
         case CoverageChecks::Insyde:               return UString("Insyde");
+        case CoverageChecks::HpRanges:             return UString("HP signed ranges");
     }
     return usprintf("check %u", (UINT32)check);
 }
@@ -6915,6 +6929,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             index);
         return true;
     };
+
+    // HP's ranges hold the whole BIOS, so they go first and leave the Boot Guard ones their own marking
+    checkHpRangeTables(index);
 
     // Find BG-protected ranges and the IBB sets they belong to
     UByteArray protectedParts;
