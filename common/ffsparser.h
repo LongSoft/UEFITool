@@ -254,7 +254,8 @@ private:
     std::vector<PROTECTED_RANGE> protectedRanges;
     // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
     std::vector<UModelIndex> hpRangeTables;
-    std::vector<UModelIndex> dellHashTables;
+    // Vendor data to check once the image is parsed, with the kind of the check
+    std::vector<std::pair<UModelIndex, UINT8>> vendorChecks;
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
     std::vector<UModelIndex> signedEneControllers;
     // IBB digests the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
@@ -407,7 +408,9 @@ private:
                                       const UModelIndex & parent);
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
-    void checkDellHashTables(const UModelIndex & index);
+    void checkVendorData(const UModelIndex & index);
+    void checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
+    void checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);
@@ -418,7 +421,7 @@ private:
                           const UModelIndex & index);
     // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
     // the size it finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a
-    // broken option ROM or picture covers, so they don't read it again
+    // broken option ROM, picture or HP table covers, so they don't read it again
     USTATUS findNextRawAreaItem(const UModelIndex & index, const UByteArray & data, const UINT32 localOffset,
                                 UINT8 & nextItemType, UINT32 & nextItemOffset, UINT32 & nextItemSize,
                                 UINT32 & nextItemAlternativeSize, const bool placeOnly = false,

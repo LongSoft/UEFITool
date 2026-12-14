@@ -182,7 +182,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     securityInfo = "";
     protectedRanges.clear();
     hpRangeTables.clear();
-    dellHashTables.clear();
+    vendorChecks.clear();
     controllerKeys.clear();
     signedEneControllers.clear();
     ibbDigests.clear();
@@ -207,8 +207,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
-        // These ranges need no addresses, and leave the ones below their own marking
-        checkDellHashTables(root);
+        // These checks need no addresses, and leave the ranges checked below their own marking
+        checkVendorData(root);
         if (lastVtf.isValid() || cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
@@ -3623,6 +3623,20 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemSize = firmware.size;
             nextItemAlternativeSize = firmware.size;
             nextItemOffset = firmware.offset;
+            break;
+        }
+        else if (offset >= *coveredEnd && isHpCopyTableValue(signature)) {
+            UINT32 coveredSize = 0;
+            const UINT32 tableSize = hpCopyTableSize(data, offset, coveredSize);
+            if (tableSize == 0) {
+                *coveredEnd = offset + coveredSize;
+                continue;
+            }
+
+            nextItemType = Types::VendorData;
+            nextItemSize = tableSize;
+            nextItemAlternativeSize = tableSize;
+            nextItemOffset = offset;
             break;
         }
         else if (isVendorDataValue(signature)) {

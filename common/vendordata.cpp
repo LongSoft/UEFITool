@@ -15,6 +15,7 @@
 #include "vendordata.h"
 
 #include <algorithm>
+#include <set>
 #include <string>
 
 #include "bytereader.h"
@@ -495,6 +496,7 @@ static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & it
     item.subtype = Subtypes::DellHashTable;
     item.name = UString("Dell hash table");
     item.headerSize = DELL_SIGNATURE_SIZE + header.HeaderSize;
+    item.check = DellHashCheck;
     item.info = usprintf("Version: %u\nRange count: %u\n", header.Version, (UINT32)dellHashRecords(reader).size())
         + UString(DELL_SIGNATURE_RESULT);
 }
@@ -558,6 +560,137 @@ static void describeDellRecordTable(const UByteArray & data, VENDOR_DATA_INFO & 
         + usprintf("\nRecord offset: %Xh\nRecord count: %u\n", header.RecordOffset, header.RecordCount);
 }
 
+// A place of HP's table, and which of its one-byte or two-byte differences the second copy has there
+struct HP_COPY_PLACE {
+    UINT32 offset;
+    bool twoBytes;
+    UINT8 index;
+};
+
+struct HP_COPY_TABLE {
+    std::vector<UINT8> bytes;
+    std::vector<UINT16> words;
+    std::vector<HP_COPY_PLACE> places;
+    UINT32 copySize;
+    UINT32 size;
+    UINT32 coveredSize; // Up to the last code read, also of a table that isn't valid
+};
+
+static bool readHpCopyTable(const ByteReader & reader, const UINT32 offset, HP_COPY_TABLE & table)
+{
+    table.coveredSize = 0;
+    UINT32 byteCount = 0;
+    UINT32 wordCount = 0;
+    UINT64 at = (UINT64)offset + sizeof(UINT8);
+    if (!reader.read(at, byteCount)
+        || byteCount > HP_COPY_TABLE_MAX_COUNT
+        || !reader.readArray(at + sizeof(byteCount), byteCount, table.bytes))
+        return false;
+    at += sizeof(byteCount) + byteCount;
+    if (!reader.read(at, wordCount)
+        || wordCount > HP_COPY_TABLE_MAX_COUNT
+        || !reader.readArray(at + sizeof(wordCount), wordCount, table.words))
+        return false;
+    at += sizeof(wordCount) + wordCount * sizeof(UINT16);
+
+    // Every difference is one, and has a place
+    std::set<std::pair<bool, UINT8>> unused;
+    for (UINT8 i = 0; i < byteCount; i++)
+        unused.insert(std::make_pair(false, i));
+    for (UINT8 i = 0; i < wordCount; i++)
+        unused.insert(std::make_pair(true, i));
+    if (std::count(table.bytes.begin(), table.bytes.end(), 0) != 0
+        || std::count(table.words.begin(), table.words.end(), 0) != 0)
+        return false;
+
+    UINT64 place = 0;
+    UINT32 distance = 0;
+    const UINT64 end = std::min((UINT64)offset + HP_COPY_TABLE_MAX_SIZE, reader.size());
+    for (;;) {
+        UINT8 code = 0;
+        if (at >= end || !reader.read(at, code))
+            return false;
+        table.coveredSize = (UINT32)(at - offset);
+        at++;
+        if (code == 0xFF)
+            break;
+        HP_COPY_PLACE entry = { 0, (code & 0x10) != 0, (UINT8)(code & 0x0F) };
+        UINT8 distance8 = 0;
+        UINT16 distance16 = 0;
+        switch (code >> 5) {
+            case 0: // The distance is in the code, and the difference is the first one
+                distance = entry.index;
+                entry.index = 0;
+                break;
+            case 1:
+                if (!reader.read(at, distance8))
+                    return false;
+                distance = distance8;
+                at += sizeof(distance8);
+                break;
+            case 2:
+                if (!reader.read(at, distance16))
+                    return false;
+                distance = distance16;
+                at += sizeof(distance16);
+                break;
+            case 3:
+                if (!reader.read(at, distance))
+                    return false;
+                at += sizeof(distance);
+                break;
+            case 4:  break; // The distance is the one of the place before
+            default: return false;
+        }
+        place += distance;
+        if (entry.index >= (entry.twoBytes ? wordCount : byteCount) || place >= HP_COPY_MAX_SIZE)
+            return false;
+        entry.offset = (UINT32)place;
+        table.places.push_back(entry);
+        if (!unused.empty())
+            unused.erase(std::make_pair(entry.twoBytes, entry.index));
+    }
+    if (table.places.size() < HP_COPY_TABLE_MIN_PLACES || place < HP_COPY_MIN_SIZE || !unused.empty())
+        return false;
+
+    // The copy ends with the page of its last place
+    const UINT64 copyEnd = place + (table.places.back().twoBytes ? 2 : 1);
+    table.copySize = (UINT32)((copyEnd + HP_COPY_PAGE_SIZE - 1) / HP_COPY_PAGE_SIZE * HP_COPY_PAGE_SIZE);
+    table.size = (UINT32)(at - offset);
+    return true;
+}
+
+UINT32 hpCopyTableSize(const UByteArray & data, const UINT32 offset, UINT32 & coveredSize)
+{
+    HP_COPY_TABLE table;
+    const bool valid = readHpCopyTable(ByteReader(data), offset, table);
+    coveredSize = table.coveredSize;
+    return valid ? table.size : 0;
+}
+
+static UINT32 hpCopyTableSize(const ByteReader & reader, const UINT32 offset)
+{
+    HP_COPY_TABLE table;
+    return readHpCopyTable(reader, offset, table) ? table.size : 0;
+}
+
+static void describeHpCopyTable(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    HP_COPY_TABLE table;
+    (void)readHpCopyTable(ByteReader(data), 0, table);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::HpVendorData;
+    item.name = UString("HP copy difference table");
+    item.info = usprintf("Copy size: %Xh (%u)\nPlace count: %u\n", table.copySize, table.copySize,
+                         (UINT32)table.places.size());
+    for (size_t i = 0; i < table.bytes.size(); i++)
+        item.info += usprintf("%s%02Xh", i == 0 ? "One-byte differences: " : ", ", table.bytes[i]);
+    for (size_t i = 0; i < table.words.size(); i++)
+        item.info += usprintf("%s%04Xh", i == 0 ? "\nTwo-byte differences: " : ", ", table.words[i]);
+    item.info += UString("\n");
+    item.check = HpCopyCheck;
+}
+
 // A kind of vendor data: the value it is known by and the offset of that value in it, how its size is found, and
 // what the item shows
 struct VendorDataLayout {
@@ -579,6 +712,7 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { INSYDE_HSS_SIGNATURE, 0, insydeHssSize, describeInsydeHss },
     { HP_VERSION_SIGNATURE, 0, hpVersionBlockSize, describeHpVersionBlock },
     { SONY_PICTURE_SIGNATURE, 0, sonyPictureSize, describeSonyPicture },
+    { HP_COPY_TABLE_VALUE, 0, hpCopyTableSize, describeHpCopyTable },
     { DELL_HASH_TABLE_SIGNATURE, DELL_SIGNATURE_SIZE, dellHashTableSize, describeDellHashTable },
     { DELL_HASH_TABLE_SIGNATURE, 0, dellEmptyHashTableSize, describeDellEmptyHashTable },
     { DELL_SIST_SIGNATURE, DELL_SIGNATURE_SIZE, dellSistSize, describeDellSist },
@@ -590,7 +724,8 @@ static bool hasVendorDataLayout(const ByteReader & reader, const UINT32 offset, 
                                 UINT32 & size)
 {
     UINT32 value = 0;
-    if (!reader.read((UINT64)offset + layout.valueOffset, value) || value != layout.value)
+    if (!reader.read((UINT64)offset + layout.valueOffset, value)
+        || (isHpCopyTableValue(value) ? HP_COPY_TABLE_VALUE : value) != layout.value)
         return false;
     size = layout.size(reader, offset);
     return size != 0 && reader.fits(offset, size);
@@ -672,7 +807,7 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     const VendorDataLayout* layout = vendorDataLayout(ByteReader(data), 0, size);
     if (!layout)
         return U_INVALID_PARAMETER;
-    VENDOR_DATA_INFO item;
+    VENDOR_DATA_INFO item = VENDOR_DATA_INFO();
     layout->describe(data, item);
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UModelIndex index =
@@ -691,11 +826,8 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
         model->setUncompressedData(index, item.unpacked);
         model->setCompressed(index, true);
     }
-    if (item.subtype == Subtypes::DellHashTable
-        && item.headerSize != sizeof(DELL_HASH_TABLE_HEADER)
-        && model->inImage(index)
-        && dellHashTables.size() < MAX_DELL_HASH_TABLES)
-        dellHashTables.push_back(index);
+    if (item.check != NoVendorDataCheck && model->inImage(index) && vendorChecks.size() < MAX_CHECKED_VENDOR_DATA)
+        vendorChecks.push_back(std::make_pair(index, item.check));
     if (!item.error.isEmpty())
         msg(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.error, index);
     return U_SUCCESS;
@@ -731,103 +863,209 @@ static bool dellFlashStarts(const TreeModel* model, const UModelIndex & table, c
     return false;
 }
 
-void FfsParser::checkDellHashTables(const UModelIndex & index)
+void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
 {
-    UINT64 sizeLeft = (UINT64)openedImage.size() * MAX_DELL_HASHED_IMAGE_SIZE;
-    for (size_t i = 0; i < dellHashTables.size(); i++) {
-        const UModelIndex item = dellHashTables[i];
-        const UByteArray bytes = model->header(item) + model->body(item);
-        const std::vector<DELL_HASH_RECORD> records = dellHashRecords(ByteReader(bytes));
-        std::vector<INT64> starts;
-        const bool certain = dellFlashStarts(model, item, (UINT32)openedImage.size(), records, starts);
+    const UByteArray bytes = model->header(item) + model->body(item);
+    const std::vector<DELL_HASH_RECORD> records = dellHashRecords(ByteReader(bytes));
+    std::vector<INT64> starts;
+    const bool certain = dellFlashStarts(model, item, (UINT32)openedImage.size(), records, starts);
 
-        // The right place is the one with the most matching hashes. Ranges outside of the image have no verdict
-        std::vector<UINT8> verdicts(records.size(), 0);
-        INT64 flashStart = 0;
-        size_t mostValid = 0;
-        for (size_t j = 0; j < starts.size(); j++) {
-            std::vector<UINT8> found(records.size(), 0);
-            size_t valid = 0;
-            size_t invalid = 0;
-            for (size_t k = 0; k < records.size(); k++) {
-                const INT64 offset = starts[j] + records[k].FlashOffset;
-                const UINT64 size = (UINT64)records[k].PageCount * DELL_PAGE_SIZE;
-                if (!isDellBiosRange(records[k])
-                    || offset < 0
-                    || (UINT64)offset + size > (UINT64)openedImage.size()
-                    || size > sizeLeft)
-                    continue;
-                sizeLeft -= size;
-                UINT8 hash[SHA256_HASH_SIZE];
-                sha256(openedImage.constData() + offset, (size_t)size, hash);
-                const bool matches = memcmp(hash, records[k].Hash, sizeof(hash)) == 0;
-                found[k] = matches ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
-                (matches ? valid : invalid)++;
-            }
-            if (j == 0 || valid > mostValid) {
-                verdicts = found;
-                flashStart = starts[j];
-                mostValid = valid;
-            }
-            if (valid != 0 && invalid == 0)
-                break;
-        }
-        // Without a match nothing tells if the image lies there
-        if (!certain && mostValid == 0)
-            verdicts.assign(records.size(), 0);
-
-        securityInfo += usprintf("Dell hash table found at base %Xh\nECDSA signature:", model->base(item))
-            + hexBytes(std::string(bytes.constData(), DELL_SIGNATURE_SIZE), true)
-            + UString("\n" DELL_SIGNATURE_RESULT);
-        bool checked = false;
-        bool failed = false;
-        for (size_t j = 0; j < records.size(); j++) {
-            const DELL_HASH_RECORD & record = records[j];
-            // A table can name the same ranges at their places in flashes of two sizes
-            bool otherPlace = false;
-            for (size_t k = 0; k < records.size() && verdicts[j] == CoverageVerdicts::Invalid; k++)
-                otherPlace = otherPlace
-                    || (verdicts[k] == CoverageVerdicts::Valid
-                        && memcmp(records[k].Hash, record.Hash, sizeof(record.Hash)) == 0);
-            const bool counts = verdicts[j] != 0 && !otherPlace;
-
-            securityInfo +=
-                usprintf("Flash offset: %08Xh Size: %Xh", record.FlashOffset, record.PageCount * DELL_PAGE_SIZE);
-            if (!isDellBiosRange(record))
-                securityInfo += usprintf(" ME version: %u.%u.%u.%u", record.MeVersion[0], record.MeVersion[1],
-                                         record.MeVersion[2], record.MeVersion[3]);
-            securityInfo += UString("\nHash: ")
-                + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)), false)
-                + UString("\nHash check: ")
-                + UString(!counts                                      ? "not checked"
-                              : verdicts[j] == CoverageVerdicts::Valid ? "passed"
-                                                                       : "failed")
-                + UString("\n");
-            if (!counts)
+    // The right place is the one with the most matching hashes. Ranges outside of the image have no verdict
+    std::vector<UINT8> verdicts(records.size(), 0);
+    INT64 flashStart = 0;
+    size_t mostValid = 0;
+    for (size_t j = 0; j < starts.size(); j++) {
+        std::vector<UINT8> found(records.size(), 0);
+        size_t valid = 0;
+        size_t invalid = 0;
+        for (size_t k = 0; k < records.size(); k++) {
+            const INT64 offset = starts[j] + records[k].FlashOffset;
+            const UINT64 size = (UINT64)records[k].PageCount * DELL_PAGE_SIZE;
+            if (!isDellBiosRange(records[k])
+                || offset < 0
+                || (UINT64)offset + size > (UINT64)openedImage.size()
+                || size > sizeLeft)
                 continue;
+            sizeLeft -= size;
+            UINT8 hash[SHA256_HASH_SIZE];
+            sha256(openedImage.constData() + offset, (size_t)size, hash);
+            const bool matches = memcmp(hash, records[k].Hash, sizeof(hash)) == 0;
+            found[k] = matches ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
+            (matches ? valid : invalid)++;
+        }
+        if (j == 0 || valid > mostValid) {
+            verdicts = found;
+            flashStart = starts[j];
+            mostValid = valid;
+        }
+        if (valid != 0 && invalid == 0)
+            break;
+    }
+    // Without a match nothing tells if the image lies there
+    if (!certain && mostValid == 0)
+        verdicts.assign(records.size(), 0);
 
-            checked = true;
-            PROTECTED_RANGE range = { };
-            range.Offset = (UINT32)(flashStart + record.FlashOffset);
-            range.Size = record.PageCount * DELL_PAGE_SIZE;
-            range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-            range.Type = PROTECTED_RANGE_VENDOR_HASH_DELL;
-            range.Source = item;
-            addCoverage(item, CoverageChecks::DellRanges, range.AlgorithmId, verdicts[j], ++coverageGroups,
-                        range.Offset, range.Size);
-            markProtectedRange(index, range);
-            if (verdicts[j] == CoverageVerdicts::Invalid) {
-                failed = true;
-                msg(usprintf("%s: range at flash offset %Xh in the Dell hash table has an invalid hash",
-                             __FUNCTION__, record.FlashOffset),
-                    item);
+    securityInfo += usprintf("Dell hash table found at base %Xh\nECDSA signature:", model->base(item))
+        + hexBytes(std::string(bytes.constData(), DELL_SIGNATURE_SIZE), true)
+        + UString("\n" DELL_SIGNATURE_RESULT);
+    bool checked = false;
+    bool failed = false;
+    for (size_t j = 0; j < records.size(); j++) {
+        const DELL_HASH_RECORD & record = records[j];
+        // A table can name the same ranges at their places in flashes of two sizes
+        bool otherPlace = false;
+        for (size_t k = 0; k < records.size() && verdicts[j] == CoverageVerdicts::Invalid; k++)
+            otherPlace = otherPlace
+                || (verdicts[k] == CoverageVerdicts::Valid
+                    && memcmp(records[k].Hash, record.Hash, sizeof(record.Hash)) == 0);
+        const bool counts = verdicts[j] != 0 && !otherPlace;
+
+        securityInfo +=
+            usprintf("Flash offset: %08Xh Size: %Xh", record.FlashOffset, record.PageCount * DELL_PAGE_SIZE);
+        if (!isDellBiosRange(record))
+            securityInfo += usprintf(" ME version: %u.%u.%u.%u", record.MeVersion[0], record.MeVersion[1],
+                                     record.MeVersion[2], record.MeVersion[3]);
+        securityInfo += UString("\nHash: ")
+            + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)), false)
+            + UString("\nHash check: ")
+            + UString(!counts                                      ? "not checked"
+                          : verdicts[j] == CoverageVerdicts::Valid ? "passed"
+                                                                   : "failed")
+            + UString("\n");
+        if (!counts)
+            continue;
+
+        checked = true;
+        PROTECTED_RANGE range = { };
+        range.Offset = (UINT32)(flashStart + record.FlashOffset);
+        range.Size = record.PageCount * DELL_PAGE_SIZE;
+        range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
+        range.Type = PROTECTED_RANGE_VENDOR_HASH_DELL;
+        range.Source = item;
+        addCoverage(item, CoverageChecks::DellRanges, range.AlgorithmId, verdicts[j], ++coverageGroups,
+                    range.Offset, range.Size);
+        markProtectedRange(index, range);
+        if (verdicts[j] == CoverageVerdicts::Invalid) {
+            failed = true;
+            msg(usprintf("%s: range at flash offset %Xh in the Dell hash table has an invalid hash", __FUNCTION__,
+                         record.FlashOffset),
+                item);
+        }
+    }
+    const UString result = UString("Range check: ")
+        + UString(!checked     ? "not checked, no range fits the image"
+                      : failed ? "failed"
+                               : "passed");
+    model->addInfoLine(item, result);
+    securityInfo += result + UString("\n\n");
+}
+
+// Whether the second copy has the difference of the place. The copies lie in the image
+static bool hasHpDifference(const UByteArray & image, const HP_COPY_TABLE & table, const HP_COPY_PLACE & place,
+                            const UINT64 first, const UINT64 distance)
+{
+    const ByteReader reader(image);
+    const UINT64 offset = first + place.offset;
+    if (place.twoBytes) {
+        UINT16 a = 0;
+        UINT16 b = 0;
+        return reader.read(offset, a)
+            && reader.read(offset + distance, b)
+            && (UINT16)(b - a) == table.words[place.index];
+    }
+    UINT8 a = 0;
+    UINT8 b = 0;
+    return reader.read(offset, a)
+        && reader.read(offset + distance, b)
+        && (UINT8)(b - a) == table.bytes[place.index];
+}
+
+// The volumes don't tell where the copies are. Addresses in the second differ by its distance from the first, so
+// one of the differences is that distance without its low bits. The start is the page from which most of some
+// places spread over the table have their difference, and at least half of them
+static bool findHpCopies(const UByteArray & image, const HP_COPY_TABLE & table, UINT32 & first, UINT32 & distance)
+{
+    std::vector<HP_COPY_PLACE> samples;
+    const size_t step = std::max((size_t)1, table.places.size() / HP_COPY_SAMPLES);
+    for (size_t i = 0; i < table.places.size() && samples.size() < HP_COPY_SAMPLES; i += step)
+        samples.push_back(table.places[i]);
+    std::set<UINT32> distances;
+    for (size_t i = 0; i < table.bytes.size(); i++)
+        distances.insert((UINT32)table.bytes[i] << 16);
+    for (size_t i = 0; i < table.words.size(); i++)
+        distances.insert((UINT32)table.words[i] << 8);
+
+    size_t most = HP_COPY_SAMPLES / 2 - 1;
+    for (std::set<UINT32>::const_iterator it = distances.begin(); it != distances.end(); ++it) {
+        if (*it < table.copySize || *it % HP_COPY_PAGE_SIZE != 0)
+            continue;
+        const UINT64 size = (UINT64)*it + table.copySize;
+        for (UINT64 start = 0; start + size <= (UINT64)image.size(); start += HP_COPY_PAGE_SIZE) {
+            // A few of them rule out most starts
+            bool any = false;
+            for (size_t i = 0; i < samples.size() && !any; i += 8)
+                any = hasHpDifference(image, table, samples[i], start, *it);
+            size_t right = 0;
+            for (size_t i = 0; i < samples.size() && any; i++)
+                right += hasHpDifference(image, table, samples[i], start, *it) ? 1 : 0;
+            if (right > most) {
+                most = right;
+                first = (UINT32)start;
+                distance = *it;
             }
         }
-        const UString result = UString("Range check: ")
-            + UString(!checked     ? "not checked, no range fits the image"
-                          : failed ? "failed"
-                                   : "passed");
-        model->addInfoLine(item, result);
-        securityInfo += result + UString("\n\n");
+    }
+    return most >= HP_COPY_SAMPLES / 2;
+}
+
+// Old firmware reads some codes of its own table wrongly, so copies that differ are no sign of damage and give no
+// message
+void FfsParser::checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft)
+{
+    HP_COPY_TABLE table;
+    const UByteArray bytes = model->body(item);
+    (void)readHpCopyTable(ByteReader(bytes), 0, table);
+    UINT32 first = 0;
+    UINT32 distance = 0;
+    if (table.copySize > sizeLeft || !findHpCopies(openedImage, table, first, distance)) {
+        model->addInfoLine(item, UString("Copies match: can't be checked, the two copies weren't found"));
+        return;
+    }
+    sizeLeft -= table.copySize;
+
+    const char* copy = openedImage.constData() + first;
+    std::vector<UINT8> expected(copy, copy + table.copySize);
+    for (size_t i = 0; i < table.places.size(); i++) {
+        const HP_COPY_PLACE & place = table.places[i];
+        if (!place.twoBytes) {
+            expected[place.offset] = (UINT8)(expected[place.offset] + table.bytes[place.index]);
+            continue;
+        }
+        const UINT32 value =
+            expected[place.offset] + expected[place.offset + 1] * 0x100UL + table.words[place.index];
+        expected[place.offset] = (UINT8)value;
+        expected[place.offset + 1] = (UINT8)(value >> 8);
+    }
+    UINT32 differing = 0;
+    UINT32 firstDiffering = 0;
+    for (UINT32 i = 0; i < table.copySize; i++) {
+        if (expected[i] != (UINT8)copy[distance + i] && differing++ == 0)
+            firstDiffering = first + i;
+    }
+    model->addInfoLine(item,
+                       differing == 0
+                           ? UString("Copies match: yes")
+                           : usprintf("Copies match: no, %u %s, first at %Xh", differing,
+                                      differing == 1 ? "byte differs" : "bytes differ", firstDiffering));
+}
+
+void FfsParser::checkVendorData(const UModelIndex & index)
+{
+    UINT64 sizeLeft = (UINT64)openedImage.size() * MAX_VENDOR_CHECK_IMAGE_SIZES;
+    for (size_t i = 0; i < vendorChecks.size(); i++) {
+        if (vendorChecks[i].second == DellHashCheck)
+            checkDellHashTable(index, vendorChecks[i].first, sizeLeft);
+        else
+            checkHpCopies(vendorChecks[i].first, sizeLeft);
     }
 }

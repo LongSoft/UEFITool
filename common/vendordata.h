@@ -243,9 +243,34 @@ typedef struct DELL_RECORD_TABLE_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// Real images hold one table. A crafted one could hold thousands, whose records could all cover the whole image
-#define MAX_DELL_HASH_TABLES       16
-#define MAX_DELL_HASHED_IMAGE_SIZE 4 // How often the size of the image is hashed at most
+// HP keeps the boot part of the BIOS twice, with a table of the places where the second copy differs from the
+// first. It has no signature, but starts with a zero byte and the count of its one-byte differences:
+//     UINT8  Zero;
+//     UINT32 ByteCount;
+//     UINT8  Bytes[ByteCount];
+//     UINT32 WordCount;
+//     UINT16 Words[WordCount];
+//     UINT8  Codes[]; // A place each: its distance from the one before and its difference. An FFh ends them
+#define HP_COPY_TABLE_VALUE      0x00000100UL // One such difference. Each more adds as much
+#define HP_COPY_PAGE_SIZE        0x1000
+#define HP_COPY_TABLE_MAX_COUNT  16
+#define HP_COPY_TABLE_MIN_PLACES 200
+#define HP_COPY_TABLE_MAX_SIZE   0x10000
+#define HP_COPY_MIN_SIZE         0x10000 // Other data can read as a table, but then its places are close together
+#define HP_COPY_MAX_SIZE         0x1000000
+#define HP_COPY_SAMPLES          64 // The copies are where at least half of as many places have their difference
+
+// Real images hold one or two tables that are checked. A crafted one could hold thousands, whose ranges could all
+// cover the whole image
+#define MAX_CHECKED_VENDOR_DATA      16
+#define MAX_VENDOR_CHECK_IMAGE_SIZES 4 // How often the size of the image is hashed or compared at most
+
+// What is checked in vendor data once the whole image is parsed
+enum VendorDataChecks {
+    NoVendorDataCheck,
+    DellHashCheck,
+    HpCopyCheck,
+};
 
 // An entry of a table, which becomes an item in it
 struct VENDOR_DATA_ENTRY {
@@ -266,7 +291,15 @@ struct VENDOR_DATA_INFO {
     std::vector<VENDOR_DATA_ENTRY> entries; // In a row, from the end of the header
     UByteArray unpacked;                    // What the body is when it is unpacked
     UString error;                          // A message for the item, behind its name
+    UINT8 check;                            // One of VendorDataChecks
 };
+
+inline bool isHpCopyTableValue(const UINT32 value)
+{
+    return value % HP_COPY_TABLE_VALUE == 0
+        && value != 0
+        && value <= HP_COPY_TABLE_VALUE * HP_COPY_TABLE_MAX_COUNT;
+}
 
 // Whether this value can be the one vendor data is known by. The raw area search asks this at every offset, so it
 // has to be quick
@@ -290,6 +323,10 @@ inline bool isVendorDataValue(const UINT32 value)
     }
     return false;
 }
+
+// The size of HP's table at the offset, or 0 and how much of the data reads as one. Such tables can start in each
+// other in crafted data, so what one that isn't valid covers must not be read again
+UINT32 hpCopyTableSize(const UByteArray & data, const UINT32 offset, UINT32 & coveredSize);
 
 // The size of the vendor data that starts at the offset, or 0 if there is none that fits into the data
 UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset);
