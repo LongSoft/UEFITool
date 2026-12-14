@@ -640,7 +640,8 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
               sha384 },
             { 0x30, "Flash range",
               "Range offset: 2000h\nRange size: 1000h (4096)\n"
-              "Protection: 9Fh (read, write, recovery 1, recovery 2, recovery 3, unknown 80h)\nSHA-256 hash: ",
+              "Protection: 9Fh\n  read\n  write\n  recovery 1\n  recovery 2\n  recovery 3\n  unknown 80h\n"
+              "SHA-256 hash: ",
               sha256 },
             { 0x10, "Flash range",
               "Range offset: 3000h\nRange size: 1000h (4096)\nProtection: 03h (read, write)\n", "" },

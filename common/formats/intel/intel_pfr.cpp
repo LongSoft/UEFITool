@@ -24,6 +24,7 @@
 #include "../../crypto/ecdsa.h"
 #include "../../crypto/sha2.h"
 #include "../../intel_fit.h"
+#include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -59,37 +60,49 @@ static UINT32 readPfrRange(const ByteReader & reader, const UINT32 offset, PfrRa
     return size;
 }
 
-// The names of the bits that are set in a value, those without a name as a number
-static UString pfrBitNames(const UINT32 value, const char* const* names, const UINT32 count)
+static ItemInfo pfrRangeInfo(const PfrRange & range)
 {
-    UString text;
-    for (UINT32 i = 0; i < count; i++) {
-        if (value & (1U << i))
-            text += UString(text.isEmpty() ? "" : ", ") + UString(names[i]);
-    }
-    const UINT32 unknown = value & ~((1U << count) - 1);
-    if (unknown != 0)
-        text += usprintf("%sunknown %Xh", text.isEmpty() ? "" : ", ", unknown);
-    return text.isEmpty() ? UString("none") : text;
+    ItemInfo info;
+    info.hex("Range offset", range.definition.Start);
+    info.size("Range size", range.definition.End - range.definition.Start);
+    info.bits("Protection", range.definition.Protection,
+              { "read", "write", "recovery 1", "recovery 2", "recovery 3" }, 2);
+    const UString hash = hexBytes(std::string(range.hash.begin(), range.hash.end()));
+    if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
+        info.text("SHA-256 hash", hash);
+    else if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
+        info.text("SHA-384 hash", hash);
+    return info;
 }
 
-static UString pfrRangeInfo(const PfrRange & range)
+static ItemInfo pfrSmbusRuleInfo(const PFR_SMBUS_RULE & rule)
 {
-    static const char* const bits[] = { "read", "write", "recovery 1", "recovery 2", "recovery 3" };
-    const UINT32 size = range.definition.End - range.definition.Start;
-    UString info = usprintf("Range offset: %Xh\nRange size: %Xh (%u)\nProtection: %02Xh (", range.definition.Start,
-                            size, size, range.definition.Protection)
-        + pfrBitNames(range.definition.Protection, bits, sizeof(bits) / sizeof(bits[0]))
-        + UString(")\n");
-    if (range.algorithm != 0)
-        info += UString(range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? "SHA-256 hash: " : "SHA-384 hash: ")
-            + hexBytes(std::string(range.hash.begin(), range.hash.end()))
-            + UString("\n");
+    const std::string commands(reinterpret_cast<const char*>(rule.Commands), sizeof(rule.Commands));
+    const std::string allCommands(sizeof(rule.Commands), '\xFF');
+    ItemInfo info;
+    info.number("Bus", rule.Bus);
+    info.number("Rule", rule.Rule);
+    info.hex("Device address", rule.DeviceAddress);
+    if (commands == allCommands)
+        info.text("Allowed commands", UString("all"));
+    else
+        info.text("Allowed commands", hexBytes(commands));
+    return info;
+}
+
+static ItemInfo pfrVolumeCapabilitiesInfo(const PFR_VOLUME_CAPABILITIES & capabilities)
+{
+    ItemInfo info;
+    info.number("Revision", capabilities.Revision);
+    info.hex("Package version", capabilities.PackageVersion);
+    info.hex("Layout ID", capabilities.LayoutId);
+    info.bits("Update action", capabilities.UpdateAction, { "reboot" });
     return info;
 }
 
 // What the item of a definition shows. Returns the size of the definition, or 0 when its type isn't known
-static UINT32 describePfrDefinition(const ByteReader & reader, const UINT32 offset, UString & name, UString & info)
+static UINT32 describePfrDefinition(const ByteReader & reader, const UINT32 offset, UString & name,
+                                    ItemInfo & info)
 {
     PfrRange range;
     PFR_SMBUS_RULE rule;
@@ -103,35 +116,28 @@ static UINT32 describePfrDefinition(const ByteReader & reader, const UINT32 offs
         return rangeSize;
     }
     if (reader.read(offset, rule) && rule.Type == PFR_DEFINITION_SMBUS_RULE) {
-        const std::string commands(reinterpret_cast<const char*>(rule.Commands), sizeof(rule.Commands));
         name = UString("SMBus rule");
-        info = usprintf("Bus: %u\nRule: %u\nDevice address: %Xh\nAllowed commands: ", rule.Bus, rule.Rule,
-                        rule.DeviceAddress)
-            + (commands == std::string(commands.size(), '\xFF') ? UString("all") : hexBytes(commands))
-            + UString("\n");
+        info = pfrSmbusRuleInfo(rule);
         return sizeof(rule);
     }
     if (reader.read(offset, volume) && volume.Type == PFR_DEFINITION_VOLUME_ADDRESS) {
         name = UString("Firmware volume manifest address");
-        info = usprintf("Volume type: %Xh\nManifest offset: %Xh\n", volume.VolumeType, volume.Address);
+        info.hex("Volume type", volume.VolumeType);
+        info.hex("Manifest offset", volume.Address);
         return sizeof(volume);
     }
     if (reader.read(offset, capabilities)
         && capabilities.Type == PFR_DEFINITION_VOLUME_CAPABILITIES
         && capabilities.Size == sizeof(capabilities)) {
-        static const char* const actions[] = { "reboot" };
         name = UString("Firmware volume capabilities");
-        info = usprintf("Revision: %u\nPackage version: %Xh\nLayout ID: %Xh\nUpdate action: %Xh (",
-                        capabilities.Revision, capabilities.PackageVersion, capabilities.LayoutId,
-                        capabilities.UpdateAction)
-            + pfrBitNames(capabilities.UpdateAction, actions, sizeof(actions) / sizeof(actions[0]))
-            + UString(")\n");
+        info = pfrVolumeCapabilitiesInfo(capabilities);
         return sizeof(capabilities);
     }
     if (reader.read(offset, attestation) && attestation.Type == PFR_DEFINITION_ATTESTATION_ADDRESS) {
         name = UString("Attestation firmware manifest address");
-        info = usprintf("Device address: %Xh\nManifest offset: %Xh\nManifest size: %Xh (%u)\n",
-                        attestation.DeviceAddress, attestation.Address, attestation.Size, attestation.Size);
+        info.hex("Device address", attestation.DeviceAddress);
+        info.hex("Manifest offset", attestation.Address);
+        info.size("Manifest size", attestation.Size);
         return sizeof(attestation);
     }
     return 0;
@@ -140,7 +146,11 @@ static UINT32 describePfrDefinition(const ByteReader & reader, const UINT32 offs
 // The size of a number on the curve of a key, or 0 for a curve that isn't known
 static UINT32 pfrNumberSize(const PFR_KEY & key)
 {
-    return key.Curve == PFR_CURVE_P256 ? ECDSA_P256_SIZE : key.Curve == PFR_CURVE_P384 ? ECDSA_P384_SIZE : 0;
+    if (key.Curve == PFR_CURVE_P256)
+        return ECDSA_P256_SIZE;
+    if (key.Curve == PFR_CURVE_P384)
+        return ECDSA_P384_SIZE;
+    return 0;
 }
 
 // The two numbers of a key or a signature, which take the first bytes of their fields
@@ -156,34 +166,37 @@ static bool pfrSignatureValid(const PFR_KEY & key, const PFR_SIGNATURE & signatu
     const std::string publicKey = pfrNumbers(key.X, key.Y, size);
     const std::string numbers = pfrNumbers(signature.R, signature.S, size);
     UINT8 hash[SHA384_HASH_SIZE];
-    if (size == ECDSA_P256_SIZE)
+    UINT32 hashSize = SHA384_HASH_SIZE;
+    if (size == ECDSA_P256_SIZE) {
+        hashSize = SHA256_HASH_SIZE;
         sha256(data.constData(), (size_t)data.size(), hash);
-    else
+    }
+    else {
         sha384(data.constData(), (size_t)data.size(), hash);
-    return ecdsa_check_signature(size, reinterpret_cast<const UINT8*>(publicKey.data()),
-                                 reinterpret_cast<const UINT8*>(numbers.data()), hash,
-                                 size == ECDSA_P256_SIZE ? SHA256_HASH_SIZE : SHA384_HASH_SIZE)
-        == ECDSA_SIGNATURE_VALID;
+    }
+    const auto result = ecdsa_check_signature(size, reinterpret_cast<const UINT8*>(publicKey.data()),
+                                              reinterpret_cast<const UINT8*>(numbers.data()), hash, hashSize);
+    return result == ECDSA_SIGNATURE_VALID;
 }
 
 UINT32 pfrBlockSize(const ByteReader & reader, const UINT32 offset)
 {
     PFR_BLOCK_HEADER blockHeader;
     UINT32 keysSignature = 0;
-    if (!reader.read(offset, blockHeader)
-        || !reader.read((UINT64)offset + PFR_BLOCK_KEYS_OFFSET, keysSignature)
-        || blockHeader.Signature != PFR_BLOCK_SIGNATURE
-        || keysSignature != PFR_BLOCK_KEYS_SIGNATURE
-        || blockHeader.ContentSize == 0
+    if (!reader.read(offset, blockHeader) || !reader.read((UINT64)offset + PFR_BLOCK_KEYS_OFFSET, keysSignature))
+        return 0;
+    if (blockHeader.Signature != PFR_BLOCK_SIGNATURE || keysSignature != PFR_BLOCK_KEYS_SIGNATURE)
+        return 0;
+    if (blockHeader.ContentSize == 0
         || !reader.fits(offset, (UINT64)PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize))
         return 0;
     return PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize;
 }
 
-// The definitions of a manifest, each an item
 static const char pfrReportRequest[] = "This can be something new, please report it together with this image at "
                                        "https://github.com/LongSoft/UEFITool/issues";
 
+// The definitions of a manifest, each an item
 static void parsePfrManifest(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -194,31 +207,43 @@ static void parsePfrManifest(ParserContext & context, const UModelIndex & index)
     UINT32 rangeCount = 0;
     for (UINT32 i = 0; i < MAX_PFR_DEFINITIONS; i++) {
         UString name;
-        UString info;
+        ItemInfo info;
         const UINT32 size = describePfrDefinition(reader, offset, name, info);
         if (size == 0)
             break;
         if (body.at(offset) == PFR_DEFINITION_RANGE)
             rangeCount++;
         model->addItem(headerSize + offset, Types::PfrBlockEntry, Subtypes::DefinitionPfrBlockEntry, name,
-                       UString(), info, body.mid(offset, size), UByteArray(), UByteArray(), Fixed, index);
+                       UString(), info.toString(), body.mid(offset, size), UByteArray(), UByteArray(), Fixed,
+                       index);
         offset += size;
     }
+    ItemInfo count;
+    count.number("Range count", rangeCount);
+    model->addInfoLine(index, count.toString());
+
     const UByteArray rest = body.mid(offset);
-    if (!rest.isEmpty()) {
-        const UModelIndex padding = addPadding(model, headerSize + offset, rest, index);
-        // Blank bytes end the list. A definition has to be known to find the next one behind it
-        if (!isUniformByte(rest, 0xFF))
-            context.msgError(
-                PfrMessages::DefinitionUnreadable,
-                usprintf("Definition of type %Xh in the Intel PFR manifest can't be read, the rest of "
-                         "the manifest is left out. ",
-                         (UINT8)rest.at(0))
-                    + UString(pfrReportRequest),
-                padding);
-    }
-    model->addInfoLine(index, usprintf("Range count: %u\n", rangeCount));
+    if (rest.isEmpty())
+        return;
+    const UModelIndex padding = addPadding(model, headerSize + offset, rest, index);
+    // A definition has to be known to find the next one behind it
+    if (!isUniformByte(rest, PFR_DEFINITIONS_END))
+        context.msgError(PfrMessages::DefinitionUnreadable,
+                         usprintf("Definition of type %Xh in the Intel PFR manifest can't be read, the rest of "
+                                  "the manifest is left out. ",
+                                  (UINT8)rest.at(0))
+                             + UString(pfrReportRequest),
+                         padding);
 }
+
+// The types of ASN.1 values in the data for a certificate
+static const UINT8 ASN1_BOOLEAN = 0x01;
+static const UINT8 ASN1_OCTET_STRING = 0x04;
+static const UINT8 ASN1_SEQUENCE = 0x30;
+// Set in the size of a value when its other bits have the number of bytes that hold the size
+static const UINT8 ASN1_LONG_SIZE = 0x80;
+// The data for a certificate is far smaller than 64 KB, so two bytes hold any size
+static const UINT32 ASN1_MAX_SIZE_BYTES = 2;
 
 // Reads the tag and the size of an ASN.1 value, and moves the offset to its data
 static bool readAsn1Value(const ByteReader & reader, UINT32 & offset, UINT8 & tag, UINT32 & size)
@@ -228,74 +253,83 @@ static bool readAsn1Value(const ByteReader & reader, UINT32 & offset, UINT8 & ta
         return false;
     offset += 2;
     size = sizeByte;
-    if (sizeByte & 0x80) {
-        // The data of a certificate is far smaller than 64 KB, so one or two bytes hold any size
-        const UINT32 count = sizeByte & 0x7F;
-        if (count == 0 || count > 2)
+    if (sizeByte & ASN1_LONG_SIZE) {
+        const UINT32 count = sizeByte & ~ASN1_LONG_SIZE;
+        if (count == 0 || count > ASN1_MAX_SIZE_BYTES)
             return false;
         size = 0;
         for (UINT32 i = 0; i < count; i++) {
             UINT8 byte = 0;
-            if (!reader.read(offset++, byte))
+            if (!reader.read(offset, byte))
                 return false;
+            offset++;
             size = size << 8 | byte;
         }
     }
     return reader.fits(offset, size);
 }
 
+// The fields of TCG's DICE extension
+static const UINT8 DICE_VENDOR = 0x80;
+static const UINT8 DICE_MODEL = 0x81;
+static const UINT8 DICE_VERSION = 0x82;
+static const UINT8 DICE_SVN = 0x83;
+static const UINT8 DICE_FIRMWARE_HASHES = 0xA6;
+
 // What TCG's DICE certificates say about a device: its vendor, model and version, and the hash of its firmware.
-// Returns an empty text for data that is anything else
-static UString deviceCertificateInfo(const UByteArray & data)
+// Returns no lines for data that is anything else
+static ItemInfo deviceCertificateInfo(const UByteArray & data)
 {
     static const char extensionId[] = "\x06\x06\x67\x81\x05\x05\x04\x01";
     static const char sha384Id[] = "\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x02";
     const UINT32 extensionIdSize = sizeof(extensionId) - 1;
     const UINT32 sha384IdSize = sizeof(sha384Id) - 1;
+    const ItemInfo nothing;
     if (data.left(extensionIdSize) != UByteArray(extensionId, extensionIdSize))
-        return UString();
+        return nothing;
 
-    // The extension says whether it is critical, then come a string of bytes and two sequences around the fields
+    // The extension can say whether it is critical, then come a string of bytes and two sequences around the
+    // fields
     const ByteReader reader(data);
     UINT32 offset = extensionIdSize;
     UINT8 tag = 0;
     UINT32 size = 0;
     if (!readAsn1Value(reader, offset, tag, size))
-        return UString();
-    if (tag == 0x01) {
+        return nothing;
+    if (tag == ASN1_BOOLEAN) {
         offset += size;
         if (!readAsn1Value(reader, offset, tag, size))
-            return UString();
+            return nothing;
     }
-    for (UINT32 i = 0; i < 2; i++) {
-        if (tag != (i == 0 ? 0x04 : 0x30) || !readAsn1Value(reader, offset, tag, size))
-            return UString();
-    }
-    if (tag != 0x30)
-        return UString();
+    if (tag != ASN1_OCTET_STRING || !readAsn1Value(reader, offset, tag, size))
+        return nothing;
+    if (tag != ASN1_SEQUENCE || !readAsn1Value(reader, offset, tag, size))
+        return nothing;
+    if (tag != ASN1_SEQUENCE)
+        return nothing;
 
-    UString info;
+    // The hash comes last in its field, behind the sequence with the algorithm and the tag and size of its own
+    const UINT32 hashOffset = 2 + sha384IdSize + 2;
+    ItemInfo info;
     const UINT32 end = offset + size;
     while (offset < end) {
         if (!readAsn1Value(reader, offset, tag, size))
-            return UString();
+            return nothing;
         const UByteArray value = data.mid(offset, size);
         const std::string bytes(value.constData(), (size_t)value.size());
         const UString text = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(bytes.data()), size);
-        if (tag == 0x80)
-            info += UString("Vendor: ") + text + UString("\n");
-        else if (tag == 0x81)
-            info += UString("Model: ") + text + UString("\n");
-        else if (tag == 0x82)
-            info += UString("Version: ") + text + UString("\n");
-        else if (tag == 0x83 && size == 1)
-            info += usprintf("Firmware SVN: %u\n", (UINT8)bytes[0]);
-        else if (tag == 0xA6
-                 && size == 2 + sha384IdSize + 2 + SHA384_HASH_SIZE
+        if (tag == DICE_VENDOR)
+            info.text("Vendor", text);
+        else if (tag == DICE_MODEL)
+            info.text("Model", text);
+        else if (tag == DICE_VERSION)
+            info.text("Version", text);
+        else if (tag == DICE_SVN && size == 1)
+            info.number("Firmware SVN", (UINT8)bytes[0]);
+        else if (tag == DICE_FIRMWARE_HASHES
+                 && size == hashOffset + SHA384_HASH_SIZE
                  && bytes.compare(2, sha384IdSize, sha384Id, sha384IdSize) == 0)
-            info += UString("Firmware SHA-384 hash: ")
-                + hexBytes(bytes.substr(bytes.size() - SHA384_HASH_SIZE))
-                + UString("\n");
+            info.text("Firmware SHA-384 hash", hexBytes(bytes.substr(hashOffset)));
         offset += size;
     }
     return info;
@@ -334,21 +368,27 @@ static UINT32 pfrAttestationHeaderSize(const UByteArray & content)
     return headerSize;
 }
 
-static UString pfrAttestationInfo(const UByteArray & content, const UINT32 headerSize)
+static ItemInfo pfrAttestationInfo(const UByteArray & content, const UINT32 headerSize)
 {
     static const char* const connections[] = { "SMBus", "PCIe", "USB", "KCS", "serial", "I3C" };
+    const UINT32 connectionCount = sizeof(connections) / sizeof(connections[0]);
     const ByteReader reader(content);
     PFR_ATTESTATION_MANIFEST manifest = { };
     UINT8 count = 0;
     (void)reader.read(0, manifest);
     (void)reader.read(headerSize - (UINT32)sizeof(UINT32), count);
-    const bool known =
-        manifest.Connection != 0 && manifest.Connection <= sizeof(connections) / sizeof(connections[0]);
-    return usprintf("Bus: %u\nDevice address: %Xh\nConnection: %Xh (%s)\nKey curve: P-384\n", manifest.Bus,
-                    manifest.DeviceAddress, manifest.Connection,
-                    known ? connections[manifest.Connection - 1] : "unknown")
-        + deviceCertificateInfo(content.mid(sizeof(manifest), manifest.CertificateSize))
-        + usprintf("Measurement count: %u", count);
+    UString connection("unknown");
+    if (manifest.Connection != 0 && manifest.Connection <= connectionCount)
+        connection = UString(connections[manifest.Connection - 1]);
+
+    ItemInfo info;
+    info.number("Bus", manifest.Bus);
+    info.hex("Device address", manifest.DeviceAddress);
+    info.named("Connection", manifest.Connection, connection);
+    info.text("Key curve", UString("P-384"));
+    info.add(deviceCertificateInfo(content.mid(sizeof(manifest), manifest.CertificateSize)));
+    info.number("Measurement count", count);
+    return info;
 }
 
 // The measurements of an attestation manifest, each an item
@@ -358,6 +398,7 @@ static void parsePfrMeasurements(TreeModel* model, const UModelIndex & index, co
                                          "Hardware configuration", "Firmware configuration",
                                          "Measurement manifest",   "Device mode",
                                          "Firmware version",       "Firmware SVN" };
+    const UINT32 kindCount = sizeof(kinds) / sizeof(kinds[0]);
     const UByteArray body = model->body(index);
     const ByteReader reader(body);
     const UINT32 headerSize = model->headerSize(index);
@@ -368,22 +409,24 @@ static void parsePfrMeasurements(TreeModel* model, const UModelIndex & index, co
         if (size == 0)
             break;
         const UINT8 kind = measurement.Kind & ~PFR_MEASUREMENT_RAW_DATA;
-        const UINT32 valueSize = measurement.ValueSize;
-        UString info =
-            usprintf("Index: %Xh\nKind: %Xh (%s)\nValue size: %Xh (%u)\n", measurement.Index, measurement.Kind,
-                     measurement.Kind & PFR_MEASUREMENT_RAW_DATA ? "raw data" : "hash", valueSize, valueSize);
+        const bool isRawData = (measurement.Kind & PFR_MEASUREMENT_RAW_DATA) != 0;
+        const char* valueKind = isRawData ? "raw data" : "hash";
+        const char* name = kind < kindCount ? kinds[kind] : "Unknown measurement";
+
+        ItemInfo info;
+        info.hex("Index", measurement.Index);
+        info.named("Kind", measurement.Kind, UString(valueKind));
+        info.size("Value size", measurement.ValueSize);
         for (UINT32 j = 0; j < measurement.ValueCount; j++) {
-            const UByteArray value = body.mid(offset + sizeof(measurement) + j * valueSize, valueSize);
-            if (valueSize <= MAX_PFR_SHOWN_VALUE_SIZE)
-                info += UString("Value: ")
-                    + hexBytes(std::string(value.constData(), (size_t)value.size()))
-                    + UString("\n");
+            const UINT32 valueOffset = offset + sizeof(measurement) + j * measurement.ValueSize;
+            const UByteArray value = body.mid(valueOffset, measurement.ValueSize);
+            if (measurement.ValueSize <= MAX_PFR_SHOWN_VALUE_SIZE)
+                info.text("Value", hexBytes(std::string(value.constData(), (size_t)value.size())));
             else
-                info += deviceCertificateInfo(value);
+                info.add(deviceCertificateInfo(value));
         }
         model->addItem(headerSize + offset, Types::PfrBlockEntry, Subtypes::MeasurementPfrBlockEntry,
-                       UString(kind < sizeof(kinds) / sizeof(kinds[0]) ? kinds[kind] : "Unknown measurement"),
-                       UString(), info, body.mid(offset, sizeof(measurement)),
+                       UString(name), UString(), info.toString(), body.mid(offset, sizeof(measurement)),
                        body.mid(offset + sizeof(measurement), size - sizeof(measurement)), UByteArray(), Fixed,
                        index);
         offset += size;
@@ -393,11 +436,25 @@ static void parsePfrMeasurements(TreeModel* model, const UModelIndex & index, co
 }
 
 // The result for a content hash, which is left zero when the block doesn't use it
-static UString pfrContentHashResult(const UINT8* stored, const UINT8* calculated, const UINT32 size)
+enum PfrHashResult {
+    PfrHashNotSet,
+    PfrHashValid,
+    PfrHashInvalid,
+};
+
+static PfrHashResult pfrContentHashResult(const UINT8* stored, const UINT8* computed, const UINT32 size)
 {
     if ((UINT32)std::count(stored, stored + size, 0) == size)
-        return UString("not set");
-    return UString(memcmp(stored, calculated, size) == 0 ? "valid" : "invalid");
+        return PfrHashNotSet;
+    return memcmp(stored, computed, size) == 0 ? PfrHashValid : PfrHashInvalid;
+}
+
+static void addPfrHashLine(ItemInfo & info, const char* label, const PfrHashResult result)
+{
+    if (result == PfrHashNotSet)
+        info.text(label, UString("not set"));
+    else
+        info.result(label, result == PfrHashValid);
 }
 
 USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
@@ -430,36 +487,39 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     UINT8 hash384[sizeof(blockHeader.Sha384)];
     sha256(content.constData(), content.size(), hash256);
     sha384(content.constData(), content.size(), hash384);
-    const UString result256 = pfrContentHashResult(blockHeader.Sha256, hash256, sizeof(hash256));
-    const UString result384 = pfrContentHashResult(blockHeader.Sha384, hash384, sizeof(hash384));
+    const PfrHashResult result256 = pfrContentHashResult(blockHeader.Sha256, hash256, sizeof(hash256));
+    const PfrHashResult result384 = pfrContentHashResult(blockHeader.Sha384, hash384, sizeof(hash384));
+    const bool isManifest = platformManifest || volumeManifest;
+    UINT32 attestationSize = 0;
+    if (subtype == Subtypes::AttestationManifestPfrBlock)
+        attestationSize = pfrAttestationHeaderSize(content);
 
     // Get info
-    UString info;
+    ItemInfo info;
     if (subtype != Subtypes::UnknownPfrBlock)
-        info += UString("Content: ") + itemSubtypeToUString(Types::PfrBlock, subtype) + UString("\n");
-    info += usprintf("Content type: %Xh\nContent SHA-256 hash: ", blockHeader.ContentType)
-        + result256
-        + UString("\nContent SHA-384 hash: ")
-        + result384;
-    if (platformManifest || volumeManifest)
-        info +=
-            usprintf("\nSVN: %u\nRevision: %u.%u", manifest.Svn, manifest.MajorRevision, manifest.MinorRevision);
+        info.text("Content", itemSubtypeToUString(Types::PfrBlock, subtype));
+    info.hex("Content type", blockHeader.ContentType);
+    addPfrHashLine(info, "Content SHA-256 hash", result256);
+    addPfrHashLine(info, "Content SHA-384 hash", result384);
+    if (isManifest) {
+        info.number("SVN", manifest.Svn);
+        info.text("Revision", usprintf("%u.%u", manifest.MajorRevision, manifest.MinorRevision));
+    }
     if (volumeManifest)
-        info += usprintf("\nVolume type: %Xh", manifest.VolumeType);
-    const UINT32 attestationSize =
-        subtype == Subtypes::AttestationManifestPfrBlock ? pfrAttestationHeaderSize(content) : 0;
+        info.hex("Volume type", manifest.VolumeType);
     if (attestationSize != 0)
-        info += UString("\n") + pfrAttestationInfo(content, attestationSize);
+        info.add(pfrAttestationInfo(content, attestationSize));
 
     // Add tree item
-    const bool isManifest = platformManifest || volumeManifest;
-    const UINT32 headerSize = PFR_BLOCK_CONTENT_OFFSET + (isManifest ? (UINT32)sizeof(manifest) : attestationSize);
-    const UModelIndex index =
-        model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
-                       block.left(headerSize), block.mid(headerSize), UByteArray(), Fixed, parent);
-    if (result256 == UString("not set") && result384 == UString("not set"))
+    UINT32 headerSize = PFR_BLOCK_CONTENT_OFFSET + attestationSize;
+    if (isManifest)
+        headerSize = PFR_BLOCK_CONTENT_OFFSET + (UINT32)sizeof(manifest);
+    const UModelIndex index = model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"),
+                                             UString(), info.toString(), block.left(headerSize),
+                                             block.mid(headerSize), UByteArray(), Fixed, parent);
+    if (result256 == PfrHashNotSet && result384 == PfrHashNotSet)
         context.msgError(PfrMessages::ContentHashMissing, UString("Intel PFR block has no content hash"), index);
-    if (result256 == UString("invalid") || result384 == UString("invalid"))
+    if (result256 == PfrHashInvalid || result384 == PfrHashInvalid)
         context.msgError(PfrMessages::ContentHashInvalid,
                          UString("Content hash of the Intel PFR block is invalid"), index);
     if (subtype == Subtypes::AttestationManifestPfrBlock && attestationSize == 0)
@@ -495,12 +555,12 @@ static UString pfrKeyText(const UString & label, const std::string & numbers, co
 // Returns false when the keys aren't stored in the known way
 static bool readPfrKeys(const UByteArray & header, PFR_BLOCK_KEYS & keys)
 {
-    return ByteReader(header).read(PFR_BLOCK_KEYS_OFFSET, keys)
-        && keys.RootKey.Tag == PFR_ROOT_KEY_TAG
+    if (!ByteReader(header).read(PFR_BLOCK_KEYS_OFFSET, keys))
+        return false;
+    const bool knownTags = keys.RootKey.Tag == PFR_ROOT_KEY_TAG
         && keys.SigningKey.Tag == PFR_SIGNING_KEY_TAG
-        && keys.HeaderTag == PFR_HEADER_SIGNATURE_TAG
-        && pfrNumberSize(keys.RootKey) != 0
-        && pfrNumberSize(keys.SigningKey) != 0;
+        && keys.HeaderTag == PFR_HEADER_SIGNATURE_TAG;
+    return knownTags && pfrNumberSize(keys.RootKey) != 0 && pfrNumberSize(keys.SigningKey) != 0;
 }
 
 // The root key signs the signing key, which signs the header with the hash of the content
@@ -511,9 +571,10 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
     const UByteArray header = model->header(item);
     PFR_BLOCK_KEYS keys;
     if (!readPfrKeys(header, keys)) {
-        const UString result("Signature: not verified, how the keys are stored isn't known\n");
-        model->addInfoLine(item, result);
-        context.securityInfo += result;
+        ItemInfo result;
+        result.notVerified("Signature", "how the keys are stored isn't known");
+        model->addInfoLine(item, result.toString());
+        context.securityInfo += result.toString();
         return;
     }
 
@@ -534,11 +595,17 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
     context.securityInfo +=
         pfrKeyText(UString("Signing key signature:"),
                    pfrNumbers(keys.SigningKeySignature.R, keys.SigningKeySignature.S, rootSize), base, shownKeys);
-    context.securityInfo +=
-        usprintf("Signing key signature: %s\nStored header signature:", keyValid ? "valid" : "invalid")
-        + hexBytes(pfrNumbers(keys.HeaderSignature.R, keys.HeaderSignature.S, signingSize), true)
-        + usprintf("\nHeader signature: %s\n", headerValid ? "valid" : "invalid");
-    model->addInfoLine(item, usprintf("Signature: %s\n", keyValid && headerValid ? "valid" : "invalid"));
+    ItemInfo keyResult;
+    keyResult.result("Signing key signature", keyValid);
+    ItemInfo headerResult;
+    headerResult.result("Header signature", headerValid);
+    const std::string headerSignature = pfrNumbers(keys.HeaderSignature.R, keys.HeaderSignature.S, signingSize);
+    context.securityInfo += keyResult.toString();
+    context.securityInfo += UString("Stored header signature:") + hexBytes(headerSignature, true) + UString("\n");
+    context.securityInfo += headerResult.toString();
+    ItemInfo result;
+    result.result("Signature", keyValid && headerValid);
+    model->addInfoLine(item, result.toString());
     if (!keyValid)
         context.msgError(PfrMessages::SigningKeySignatureInvalid,
                          UString("Signature of the signing key in the Intel PFR block is invalid"), item);
@@ -618,9 +685,9 @@ struct PfrRangeResults {
     bool flashStartKnown;
 };
 
-static UString pfrUnverifiedReason(const bool flashStartKnown)
+static const char* pfrUnverifiedReason(const bool flashStartKnown)
 {
-    return UString(flashStartKnown ? "the image doesn't hold them" : "the flash start isn't known");
+    return flashStartKnown ? "the image doesn't hold them" : "the flash start isn't known";
 }
 
 // The ranges are places in the flash. A flash descriptor lies at the start of it, and without one the manifests
@@ -648,7 +715,10 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
                                          definition.End, definition.Protection);
         if (range.algorithm == 0)
             continue;
+        results.hashes++;
         const std::string stored(range.hash.begin(), range.hash.end());
+        context.securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n");
+
         const INT64 offset = flashStart.offset + definition.Start;
         const UINT64 size = (UINT64)definition.End - definition.Start;
         const char* reason = NULL; // Why the hash can't be verified
@@ -660,51 +730,63 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
             reason = "the image doesn't hold the range";
         else if (size > sizeLeft)
             reason = "there is too much to hash";
-        bool valid = false;
-        results.hashes++;
-        if (reason == NULL) {
-            sizeLeft -= size;
-            const char* data = openedImage.constData() + (size_t)offset;
-            UINT8 hash[SHA384_HASH_SIZE];
-            if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
-                sha256(data, (size_t)size, hash);
-            else
-                sha384(data, (size_t)size, hash);
-            valid = memcmp(hash, stored.data(), stored.size()) == 0;
-            results.verified++;
-            results.invalid += valid ? 0 : 1;
-            PROTECTED_RANGE protectedRange = { };
-            protectedRange.Offset = (UINT32)offset;
-            protectedRange.Size = (UINT32)size;
-            protectedRange.AlgorithmId = range.algorithm;
-            protectedRange.Type = PROTECTED_RANGE_INTEL_PFR;
-            protectedRange.Source = item;
-            context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm,
-                                 valid ? IntegrityResults::Valid : IntegrityResults::Invalid,
-                                 ++context.integrityGroups, protectedRange.Offset, protectedRange.Size);
-            context.markProtectedRange(root, protectedRange);
+        if (reason != NULL) {
+            ItemInfo line;
+            line.notVerified("Hash", reason);
+            model->addInfoLine(child, line.toString());
+            context.securityInfo += line.toString();
+            continue;
         }
-        const UString result = reason == NULL ? UString(valid ? "Hash: valid\n" : "Hash: invalid\n")
-                                              : usprintf("Hash: not verified, %s\n", reason);
-        model->addInfoLine(child, result);
-        context.securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
-        if (reason == NULL && !valid)
+
+        sizeLeft -= size;
+        const char* data = openedImage.constData() + (size_t)offset;
+        UINT8 hash[SHA384_HASH_SIZE];
+        if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
+            sha256(data, (size_t)size, hash);
+        else
+            sha384(data, (size_t)size, hash);
+        const bool valid = memcmp(hash, stored.data(), stored.size()) == 0;
+        results.verified++;
+        if (!valid)
+            results.invalid++;
+
+        PROTECTED_RANGE protectedRange = { };
+        protectedRange.Offset = (UINT32)offset;
+        protectedRange.Size = (UINT32)size;
+        protectedRange.AlgorithmId = range.algorithm;
+        protectedRange.Type = PROTECTED_RANGE_INTEL_PFR;
+        protectedRange.Source = item;
+        const UINT8 integrity = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+        context.integrityGroups++;
+        context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm, integrity,
+                             context.integrityGroups, protectedRange.Offset, protectedRange.Size);
+        context.markProtectedRange(root, protectedRange);
+
+        ItemInfo line;
+        line.result("Hash", valid);
+        model->addInfoLine(child, line.toString());
+        context.securityInfo += line.toString();
+        if (!valid)
             context.msgError(PfrMessages::RangeHashInvalid,
                              usprintf("Flash range %Xh-%Xh in the Intel PFR block has an invalid hash",
                                       definition.Start, definition.End),
                              child);
     }
 
-    UString result("Flash ranges: ");
-    if (results.hashes == 0)
-        result += UString("not verified, none has a hash");
-    else if (results.verified == 0)
-        result += UString("not verified, ") + pfrUnverifiedReason(results.flashStartKnown);
-    else
-        result += UString(results.invalid != 0 ? "invalid" : "valid");
-    if (results.verified != 0 && results.verified != results.hashes)
-        result += usprintf(", %u not verified", results.hashes - results.verified);
-    model->addInfoLine(item, result + UString("\n"));
+    ItemInfo line;
+    if (results.hashes == 0) {
+        line.notVerified("Flash ranges", "none has a hash");
+    }
+    else if (results.verified == 0) {
+        line.notVerified("Flash ranges", pfrUnverifiedReason(results.flashStartKnown));
+    }
+    else {
+        UString result = results.invalid != 0 ? "invalid" : "valid";
+        if (results.verified != results.hashes)
+            result += usprintf(", %u not verified", results.hashes - results.verified);
+        line.text("Flash ranges", result);
+    }
+    model->addInfoLine(item, line.toString());
     return results;
 }
 
@@ -721,9 +803,10 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_PFR_BLOCKS; i++) {
         const UModelIndex & item = blocks[i];
         const UINT8 subtype = context.model->subtype(item);
-        context.securityInfo += usprintf("Intel PFR block found at base %Xh\nContent: ", context.model->base(item))
-            + itemSubtypeToUString(Types::PfrBlock, subtype)
-            + UString("\n");
+        ItemInfo content;
+        content.text("Content", itemSubtypeToUString(Types::PfrBlock, subtype));
+        context.securityInfo += usprintf("Intel PFR block found at base %Xh\n", context.model->base(item));
+        context.securityInfo += content.toString();
         verifyPfrSignatures(context, item, shownKeys);
         const UByteArray header = context.model->header(item);
         PFR_BLOCK_KEYS keys;
@@ -749,7 +832,7 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
     if (all.hashes != 0 && all.verified == 0)
         context.msgWarning(PfrMessages::RangesNotVerified,
                            UString("Flash ranges of the Intel PFR manifests are not verified, ")
-                               + pfrUnverifiedReason(all.flashStartKnown),
+                               + UString(pfrUnverifiedReason(all.flashStartKnown)),
                            firstManifest);
 }
 
@@ -782,12 +865,15 @@ void verifyPfrRootKeys(ParserContext & context, const UModelIndex &)
         if (results.count(numbers) == 0) {
             const bool known = knownHash && numbers.size() == 2 * ECDSA_P384_SIZE;
             const bool valid = known && pfrRootKeyValid(numbers, context.pfrRootKeyHash);
-            results[numbers] = !known ? UString("Root key hash: not verified, how it is made isn't known\n")
-                : valid               ? UString("Root key hash: valid\n")
-                                      : UString("Root key hash: invalid\n");
+            ItemInfo line;
+            if (known)
+                line.result("Root key hash", valid);
+            else
+                line.notVerified("Root key hash", "how it is made isn't known");
+            results[numbers] = line.toString();
             context.securityInfo +=
                 usprintf("Intel PFR root key of the block at base %Xh\n", model->base(blocks[i]))
-                + results[numbers]
+                + line.toString()
                 + UString("\n");
             if (known && !valid)
                 context.msgError(PfrMessages::RootKeyNotTrusted,

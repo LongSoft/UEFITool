@@ -110,12 +110,13 @@ typedef struct PFR_MANIFEST_HEADER_ {
     UINT32 Size; // of the whole manifest
 } PFR_MANIFEST_HEADER;
 
-// Definitions follow the header of a manifest, each starting with its type. FFh follows the last one
+// Definitions follow the header of a manifest, each starting with its type
 #define PFR_DEFINITION_RANGE               1
 #define PFR_DEFINITION_SMBUS_RULE          2
 #define PFR_DEFINITION_VOLUME_ADDRESS      3
 #define PFR_DEFINITION_VOLUME_CAPABILITIES 4
 #define PFR_DEFINITION_ATTESTATION_ADDRESS 5
+#define PFR_DEFINITIONS_END                0xFF
 
 // A range of the flash. The hashes follow the definition, the SHA-256 one first
 #define PFR_RANGE_HASH_SHA256 1
