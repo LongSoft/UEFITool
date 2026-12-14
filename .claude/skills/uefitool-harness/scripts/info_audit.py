@@ -67,7 +67,7 @@ LONG = 'info line over %d characters' % MAX_INFO_LINE
 ONE_HASH = re.compile(r'^ *[A-Za-z][^:]*: [0-9A-Fa-f]{32,}$')
 DUMP_LINE = re.compile(r'^ *(?:[A-Za-z][^:]*: )?(?:[0-9A-F]{2} )+[0-9A-F]{2}$')
 IMAGE_TEXTS = {'Build', 'Build path', 'Compiler', 'Default text', 'Firmware name', 'Image ID name', 'Module name',
-               'Package version name', 'Text', 'Value', 'Variable', 'Version name', 'Version string',
+               'Package version name', 'Text', 'Value', 'Variable name', 'Version name', 'Version string',
                'Volume name'}
 
 

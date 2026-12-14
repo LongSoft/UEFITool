@@ -234,7 +234,7 @@ TEST_CASE("A PCD database shows its public tokens with their values")
 
         CHECK(model.subtype(model.index(6, 0, database)) == Subtypes::VariablePcdToken);
         const std::string variable = infoOf(model, database, 6);
-        CHECK(holds(variable, "\nVariable: Boot\nVariable GUID: 22222222-2222-2222-2222-222222222222\n"));
+        CHECK(holds(variable, "\nVariable name: Boot\nVariable GUID: 22222222-2222-2222-2222-222222222222\n"));
         CHECK(holds(variable, "\nVariable offset: 8h\n"));
         CHECK(holds(variable, "\nAttributes: ") == (versions[i] != 4));
         CHECK(holds(variable, "\nDefault value: 5h"));

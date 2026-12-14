@@ -356,6 +356,8 @@ static void addVariable(ParserContext & context, const UByteArray & variables, c
     const UByteArray header = variables.mid(offset, variable.headerSize);
     const UByteArray body = variables.mid(offset + variable.headerSize, variable.dataSize);
     ItemInfo info;
+    if (!variable.name.isEmpty())
+        info.text("Variable name", variable.name);
     info.text("Variable GUID", guidToUString(variable.guid, false));
     info.hex("State", variable.state, 2);
     info.hex("Reserved", variable.reserved, 2);

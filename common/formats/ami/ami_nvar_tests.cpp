@@ -101,7 +101,7 @@ TEST_CASE("The entries of a store have the GUIDs at its end")
     CHECK(model.body(setup) == UByteArray("abcd"));
     CHECK(model.headerSize(setup) == sizeof(NVAR_ENTRY_HEADER) + 1 + 6);
     CHECK(contains(model.info(setup),
-                   "\nVariable GUID: 22222222-2222-2222-2222-222222222222\nGUID index: 1\n"
+                   "\nVariable name: Setup\nVariable GUID: 22222222-2222-2222-2222-222222222222\nGUID index: 1\n"
                    "Attributes: 82h (AsciiName, Valid)"));
     const UModelIndex own2 = model.index(1, 0, file);
     CHECK(model.name(own2) == UString("33333333-3333-3333-3333-333333333333"));
@@ -114,6 +114,7 @@ TEST_CASE("The entries of a store have the GUIDs at its end")
     CHECK(model.name(deleted) == UString("Invalid"));
     CHECK(model.body(deleted) == UByteArray("deleted"));
     CHECK_FALSE(contains(model.info(deleted), "GUID"));
+    CHECK_FALSE(contains(model.info(deleted), "Variable name"));
     CHECK(model.type(model.index(4, 0, file)) == Types::FreeSpace);
     const UModelIndex guids = model.index(5, 0, file);
     CHECK(model.type(guids) == Types::NvarGuidStore);
@@ -152,6 +153,7 @@ TEST_CASE("An entry without a name has the one of the entry that links to it")
     const UModelIndex data = model.index(3, 0, file);
     CHECK(model.name(data) == UString("11111111-1111-1111-1111-111111111111"));
     CHECK(model.body(data) == UByteArray("new"));
+    CHECK(contains(model.info(data), "\nVariable name: Boot\nAttributes: "));
     CHECK_FALSE(contains(model.info(data), "GUID"));
     CHECK_FALSE(contains(model.info(data), "Next node"));
     // Counted from the start of the file

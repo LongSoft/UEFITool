@@ -259,10 +259,13 @@ static ItemInfo extendedHeaderInfo(const NvarEntry & entry, const UByteArray & b
     return info;
 }
 
-static UString entryInfo(const NvarStore & store, const NvarEntry & entry, const EFI_GUID* guid)
+static UString entryInfo(const NvarStore & store, const NvarEntry & entry, const UString & name,
+                         const EFI_GUID* guid)
 {
     const UByteArray bytes = store.bytes.mid(entry.offset, entry.size);
     ItemInfo info;
+    if (!name.isEmpty())
+        info.text("Variable name", name);
     if (guid)
         info.text("Variable GUID", guidToUString(*guid, false));
     if (entry.hasGuidIndex)
@@ -334,7 +337,7 @@ static void addEntry(NvarStore & store, const NvarEntry & entry)
     const UByteArray body = store.bytes.mid(entry.offset + entry.headerSize, bodySize);
     const UModelIndex index = model->addItem(
         store.localOffset + entry.offset, Types::NvarEntry, subtype, name, text,
-        entryInfo(store, entry, knownGuid), store.bytes.mid(entry.offset, entry.headerSize), body,
+        entryInfo(store, entry, text, knownGuid), store.bytes.mid(entry.offset, entry.headerSize), body,
         store.bytes.mid(entry.offset + entry.size - entry.extendedSize, entry.extendedSize), Fixed, store.index);
     model->addRecord(index, entryRecord);
     if (isLink(entry))

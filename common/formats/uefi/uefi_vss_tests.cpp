@@ -311,7 +311,9 @@ TEST_CASE("Each kind of variable has a header of its own")
             const std::string name = cases[i].subtype == Subtypes::InvalidVssEntry ? "" : "Ab";
             CHECK(str(model.text(entry)) == name);
             CHECK(str(model.info(entry)).find(cases[i].info) != std::string::npos);
-            CHECK(str(model.info(entry)).find("\nVariable GUID: 4E4E4E4E-4E4E-4E4E-4E4E-4E4E4E4E4E4E\n")
+            // The info names a deleted variable, whose row says "Invalid"
+            CHECK(str(model.info(entry))
+                      .find("\nVariable name: Ab\nVariable GUID: 4E4E4E4E-4E4E-4E4E-4E4E-4E4E4E4E4E4E\n")
                   != std::string::npos);
             CHECK(ParserInvariants(&model).verify(image).empty());
         }

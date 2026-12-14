@@ -49,7 +49,7 @@ Token space: 914AEBE7-4635-459B-AA1C-11E219B03A10
 Token number: 2Ch
 Local token: 433
 Data type: UINT16
-Variable: Timeout
+Variable name: Timeout
 Variable GUID: 8BE4DF61-93CA-11D2-AA0D-00E098032B8C
 Variable offset: 0h
 Attributes: 00000007h (NonVolatile, BootService, Runtime)

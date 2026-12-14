@@ -393,7 +393,7 @@ static bool addVariable(const PcdDatabase & database, const UINT32 entry, const 
         return false;
 
     const UByteArray name = database.data.mid((int)nameOffset, PCD_MAX_SHOWN_TEXT * sizeof(CHAR16));
-    info.text("Variable", uFromUcs2(name.constData(), (size_t)name.size()));
+    info.text("Variable name", uFromUcs2(name.constData(), (size_t)name.size()));
     info.text("Variable GUID", guidToUString(guid, false));
     info.hex("Variable offset", variable.Offset);
     PCD_VARIABLE_ATTRIBUTES attributes;
