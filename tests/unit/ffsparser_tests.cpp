@@ -920,13 +920,15 @@ TEST_CASE("Phoenix hash file entries hold SHA-384 hashes when only that layout p
 
 // A volume of a Phoenix hash file that states the size of its table as its own, so the last 18h bytes of the table
 // lie after it. The table has an entry for the 10h bytes of the data file at 60h, and one holding the hash given
-static std::string phoenixShortFileVolume(const bool sha384Entries, const std::string & secondHash)
+// for as many bytes at the offset given
+static std::string phoenixShortFileVolume(const bool sha384Entries, const std::string & secondHash,
+                                          const UINT32 secondOffset = 0x60)
 {
     std::vector<std::pair<UINT32, UINT32>> areas(1, std::make_pair(0u, 0x10000u));
     std::vector<std::string> files = phoenixFiles(phoenixFlashMap(areas), sha384Entries);
     std::string & file = files[2];
     put(file, sizeof(EFI_FFS_FILE_HEADER) + 8, 2, 4);
-    file += hashEntry(secondHash, 0x60, 0x10);
+    file += hashEntry(secondHash, secondOffset, 0x10);
     const UINT32 tableSize = (UINT32)(file.size() - sizeof(EFI_FFS_FILE_HEADER));
     put(file, 0x14, tableSize, 3);
     file[0x10] = 0;
@@ -952,7 +954,7 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         const std::string emptyHash(reinterpret_cast<const char*>(digest), hashSize);
         const UINT32 tableSize = (UINT32)(12 + 2 * (hashSize + 8));
 
-        const UByteArray image = toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash));
+        const UByteArray image = toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash, 0x50));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -974,7 +976,7 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
         CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
         CHECK(hasMessage(parser,
-                         "Phoenix protected range [60h:70h] isn't empty, but its hash is the one of an "
+                         "Phoenix protected range [50h:60h] isn't empty, but its hash is the one of an "
                          "empty range"));
         CHECK_FALSE(hasMessage(parser, "hash mismatch"));
         CHECK(ParserInvariants(&model).verify(image).empty());
@@ -986,6 +988,12 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
                 == U_SUCCESS);
         CHECK(hasMessage(otherParser, "Phoenix protected range [60h:70h] hash mismatch"));
         CHECK_FALSE(hasMessage(otherParser, "empty range"));
+
+        // The entry before this one proves the range, so it isn't reported
+        TreeModel twiceModel;
+        FfsParser twiceParser(&twiceModel);
+        REQUIRE(twiceParser.parse(toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash))) == U_SUCCESS);
+        CHECK_FALSE(hasMessage(twiceParser, "Phoenix protected range ["));
     }
 }
 

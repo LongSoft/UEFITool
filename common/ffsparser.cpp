@@ -7215,6 +7215,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     UByteArray protectedParts;
     UModelIndex phoenixHashFile;
     INT64 phoenixBase = 0;
+    std::set<std::pair<UINT32, UINT32>> phoenixValidRanges;
     std::vector<UINT8> ibbSets;
     bool bgProtectedRangeFound = false;
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
@@ -7557,6 +7558,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 // The ranges of one hash file are next to each other, so its flash image is found once
                 if (protectedRanges[i].Source != phoenixHashFile) {
                     phoenixHashFile = protectedRanges[i].Source;
+                    phoenixValidRanges.clear();
                     if (!phoenixFlashImageBase(model, phoenixHashFile, phoenixBase))
                         phoenixBase = (INT64)protectedRegionsBase;
                 }
@@ -7575,15 +7577,19 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     digest = digest.left(SHA256_HASH_SIZE);
                 }
 
-                if (digest != protectedRanges[i].Hash) {
-                    const UString range = usprintf("[%Xh:%Xh]", protectedRanges[i].Offset,
-                                                   protectedRanges[i].Offset + protectedRanges[i].Size);
-                    msg(usprintf("%s: Phoenix protected range ", __FUNCTION__)
-                            + range
-                            + (isEmptyRangeHash(protectedRanges[i])
-                                   ? UString(" isn't empty, but its hash is the one of an empty range")
-                                   : UString(" hash mismatch, opened image may refuse to boot")),
-                        model->findByBase(protectedRanges[i].Offset));
+                // Some files list a range twice, the second time with the hash of as many erased bytes. The first
+                // entry proves such a range
+                const std::pair<UINT32, UINT32> place(protectedRanges[i].Offset, protectedRanges[i].Size);
+                const bool emptyHash = digest != protectedRanges[i].Hash && isEmptyRangeHash(protectedRanges[i]);
+                if (digest == protectedRanges[i].Hash) {
+                    phoenixValidRanges.insert(place);
+                }
+                else if (!emptyHash || phoenixValidRanges.count(place) == 0) {
+                    msg(usprintf("%s: Phoenix protected range [%Xh:%Xh]", __FUNCTION__, place.first,
+                                 place.first + place.second)
+                            + UString(emptyHash ? " isn't empty, but its hash is the one of an empty range"
+                                                : " hash mismatch, opened image may refuse to boot"),
+                        model->findByBase(place.first));
                 }
                 addCoverage(protectedRanges[i].Source, CoverageChecks::Phoenix, protectedRanges[i].AlgorithmId,
                             rangeVerdict(true, digest, protectedRanges[i]), ++coverageGroups,
