@@ -27,11 +27,11 @@
 
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
-#include "generated/intel_acbp_v1.h"
-#include "generated/intel_acbp_v2.h"
-#include "generated/intel_keym_v1.h"
-#include "generated/intel_keym_v2.h"
-#include "generated/intel_acm.h"
+#include "generated/kaitai_intel_acbp_v1.h"
+#include "generated/kaitai_intel_acbp_v2.h"
+#include "generated/kaitai_intel_keym_v1.h"
+#include "generated/kaitai_intel_keym_v2.h"
+#include "generated/kaitai_intel_acm.h"
 
 #include <algorithm>
 #include <map>
@@ -848,33 +848,33 @@ void FitParser::addComponentInfo(const UModelIndex & index, const UString & line
 
 // The chipset, processor and TPM lists of an ACM information table. Their offsets and counts come from the image,
 // so a list that doesn't fit ends the text and sets failed
-static UString acmInfoLists(intel_acm_t::info_table_t* table, bool & failed)
+static UString acmInfoLists(kaitai_intel_acm_t::info_table_t* table, bool & failed)
 {
     UString info;
     try {
         if (!table->_is_null_chipset_id_list()) {
-            const std::vector<std::unique_ptr<intel_acm_t::chipset_id_t>>* ids =
+            const std::vector<std::unique_ptr<kaitai_intel_acm_t::chipset_id_t>>* ids =
                 table->chipset_id_list()->chipset_ids();
             info += usprintf("Chipset IDs: %u\n", (UINT32)ids->size());
             for (size_t i = 0; i < ids->size(); i++) {
-                const intel_acm_t::chipset_id_t* id = ids->at(i).get();
+                const kaitai_intel_acm_t::chipset_id_t* id = ids->at(i).get();
                 info += usprintf("Flags: %08Xh, Vendor ID: %04Xh, Device ID: %04Xh, Revision ID: %04Xh\n",
                                  id->flags(), id->vendor_id(), id->device_id(), id->revision_id());
             }
         }
         if (!table->_is_null_processor_id_list()) {
-            const std::vector<std::unique_ptr<intel_acm_t::processor_id_t>>* ids =
+            const std::vector<std::unique_ptr<kaitai_intel_acm_t::processor_id_t>>* ids =
                 table->processor_id_list()->processor_ids();
             info += usprintf("Processor IDs: %u\n", (UINT32)ids->size());
             for (size_t i = 0; i < ids->size(); i++) {
-                const intel_acm_t::processor_id_t* id = ids->at(i).get();
+                const kaitai_intel_acm_t::processor_id_t* id = ids->at(i).get();
                 info += usprintf("FMS: %08Xh, FMS mask: %08Xh, Platform ID: %016" PRIX64
                                  "h, Platform mask: %016" PRIX64 "h\n",
                                  id->fms(), id->fms_mask(), id->platform_id(), id->platform_mask());
             }
         }
         if (!table->_is_null_tpm_info_list()) {
-            const intel_acm_t::tpm_info_list_t* tpm = table->tpm_info_list();
+            const kaitai_intel_acm_t::tpm_info_list_t* tpm = table->tpm_info_list();
             info += usprintf("TPM capabilities: %08Xh\nTPM algorithms:", tpm->capabilities());
             for (size_t i = 0; i < tpm->algorithms()->size(); i++)
                 info += UString(" ") + tcgAlgorithmToUString(tpm->algorithms()->at(i));
@@ -894,8 +894,8 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         umemstream is(acm.constData(), acm.size());
         is.seekg(localOffset, is.beg);
         kaitai::kstream ks(&is);
-        intel_acm_t parsed(&ks);
-        intel_acm_t::header_t* header = parsed.header();
+        kaitai_intel_acm_t parsed(&ks);
+        kaitai_intel_acm_t::header_t* header = parsed.header();
 
         // ModuleSize counts dwords, and the FIT table shows sizes in bytes, as for microcode updates. A module
         // size past the data the ACM is read from can't be real, and the entry's own size stays then
@@ -904,10 +904,10 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
             realSize = (UINT32)moduleSize;
 
         // Check header version to be of a known value
-        if (header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V0_0
-            && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V3_0
-            && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V4_0
-            && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
+        if (header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V0_0
+            && header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V3_0
+            && header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V4_0
+            && header->header_version() != kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
             ffsParser->msgWarning(
                 AcmMessages::HeaderVersionUnknown,
                 usprintf("Intel ACM with unknown header version %08Xh found", header->header_version()), parent);
@@ -922,13 +922,13 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
 
         // Populate ACM info
         UString acmInfo;
-        if (header->module_subtype() == intel_acm_t::MODULE_SUBTYPE_TXT) {
+        if (header->module_subtype() == kaitai_intel_acm_t::MODULE_SUBTYPE_TXT) {
             acmInfo = "TXT ACM ";
         }
-        else if (header->module_subtype() == intel_acm_t::MODULE_SUBTYPE_STARTUP) {
+        else if (header->module_subtype() == kaitai_intel_acm_t::MODULE_SUBTYPE_STARTUP) {
             acmInfo = "Startup ACM ";
         }
-        else if (header->module_subtype() == intel_acm_t::MODULE_SUBTYPE_BOOT_GUARD) {
+        else if (header->module_subtype() == kaitai_intel_acm_t::MODULE_SUBTYPE_BOOT_GUARD) {
             acmInfo = "BootGuard ACM ";
         }
         else {
@@ -968,9 +968,9 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
             header->key_size() * (UINT32)sizeof(UINT32), header->scratch_space_size() * (UINT32)sizeof(UINT32));
 
         // Add the information table, it holds the version of the ACM, which advisories name, and what it runs on
-        intel_acm_t::body_t* body = parsed.body();
+        kaitai_intel_acm_t::body_t* body = parsed.body();
         if (body->has_info()) {
-            intel_acm_t::info_table_t* table = body->info();
+            kaitai_intel_acm_t::info_table_t* table = body->info();
             const std::string revision = table->acm_revision();
             acmInfo +=
                 usprintf("ACM information table:\n"
@@ -1009,13 +1009,13 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         // Header versions 4.0 and 5.4 add an XMSS key and signature. The signature's 2692 bytes would take some 84
         // lines per FIT entry, so only its index is shown
         if (!header->_is_null_xmss_public_key()) {
-            intel_acm_t::xmss_public_key_t* xmssKey = header->xmss_public_key();
+            kaitai_intel_acm_t::xmss_public_key_t* xmssKey = header->xmss_public_key();
             acmInfo += UString("ACM XMSS public key root:") + hexBytes(xmssKey->root(), true) + UString("\n");
             acmInfo += UString("ACM XMSS public key seed:") + hexBytes(xmssKey->seed(), true) + UString("\n");
             acmInfo += usprintf("ACM XMSS signature index: %u\n", header->xmss_signature()->index());
         }
-        else if (header->header_version() == intel_acm_t::KNOWN_HEADER_VERSION_V4_0
-                 || header->header_version() == intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
+        else if (header->header_version() == kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V4_0
+                 || header->header_version() == kaitai_intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
             ffsParser->msgError(
                 AcmMessages::TooSmallForXmss,
                 usprintf("Intel ACM header of version %08Xh is too small for its XMSS key and signature",
@@ -1133,11 +1133,11 @@ void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UM
 static const char* keyManifestUsageName(const UINT64 usage)
 {
     switch (usage) {
-        case intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST: return " (boot policy)";
-        case intel_keym_v2_t::KM_USAGE_FLAGS_FIT_PATCH_MANIFEST:   return " (FIT patch manifest)";
-        case intel_keym_v2_t::KM_USAGE_FLAGS_ACM_MANIFEST:         return " (ACM manifest)";
-        case intel_keym_v2_t::KM_USAGE_FLAGS_SDEV:                 return " (SDEV)";
-        case intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY:         return " (PFR root key)";
+        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST: return " (boot policy)";
+        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_FIT_PATCH_MANIFEST:   return " (FIT patch manifest)";
+        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_ACM_MANIFEST:         return " (ACM manifest)";
+        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_SDEV:                 return " (SDEV)";
+        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY:         return " (PFR root key)";
     }
     return "";
 }
@@ -1175,7 +1175,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         umemstream is(keyManifest.constData(), keyManifest.size());
         is.seekg(localOffset, is.beg);
         kaitai::kstream ks(&is);
-        intel_keym_v1_t parsed(&ks);
+        kaitai_intel_keym_v1_t parsed(&ks);
 
         // Valid KM found
         addKeyManifestInfo(info, localOffset, parsed.version(), parsed.km_version(), parsed.km_svn());
@@ -1200,7 +1200,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         }
 
         // Add Key Signature
-        const intel_keym_v1_t::key_signature_t* key_signature = parsed.key_signature();
+        const kaitai_intel_keym_v1_t::key_signature_t* key_signature = parsed.key_signature();
         kmInfo += usprintf("Key manifest key signature:\n"
                            "Version: %02Xh\n"
                            "Key ID: %04Xh\n"
@@ -1285,8 +1285,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         umemstream is(keyManifest.constData(), keyManifest.size());
         is.seekg(localOffset, is.beg);
         kaitai::kstream ks(&is);
-        intel_keym_v2_t parsed(&ks);
-        intel_keym_v2_t::header_t* header = parsed.header();
+        kaitai_intel_keym_v2_t parsed(&ks);
+        kaitai_intel_keym_v2_t::header_t* header = parsed.header();
 
         // Valid KM found
         addKeyManifestInfo(info, localOffset, header->version(), parsed.km_version(), parsed.km_svn());
@@ -1325,12 +1325,13 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                 kmInfo += "\n";
 
                 if (checkedManifest
-                    && current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
+                    && current_km_hash->usage_flags()
+                        == kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
                     bgKmHash = UByteArray(current_km_hash->hash().data(), current_km_hash->hash().size());
                     bgKmHashAlgorithm = current_km_hash->hash_algorithm_id();
                 }
                 if (checkedManifest
-                    && current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY) {
+                    && current_km_hash->usage_flags() == kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY) {
                     ffsParser->pfrRootKeyHash =
                         UByteArray(current_km_hash->hash().data(), current_km_hash->hash().size());
                     ffsParser->pfrRootKeyHashAlgorithm = current_km_hash->hash_algorithm_id();
@@ -1339,7 +1340,7 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         }
 
         // Add Key Signature
-        intel_keym_v2_t::key_signature_t* key_signature = parsed.key_signature();
+        kaitai_intel_keym_v2_t::key_signature_t* key_signature = parsed.key_signature();
         kmInfo += usprintf("Key manifest key signature:\n"
                            "Version: %02Xh\n"
                            "Key ID: %04Xh\n"
@@ -1349,8 +1350,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The fuses
         // hold the hash of this key, so nothing in the image needs its hashes
         if (key_signature->is_ecc()) {
-            const intel_keym_v2_t::public_key_t* key = key_signature->public_key();
-            const intel_keym_v2_t::signature_t* signature = key_signature->signature();
+            const kaitai_intel_keym_v2_t::public_key_t* key = key_signature->public_key();
+            const kaitai_intel_keym_v2_t::signature_t* signature = key_signature->signature();
             addEccKeySignature("Key Manifest", key->qx(), key->qy(), key_signature->sig_scheme(),
                                signature->hash_algorithm_id(), signature->r(), signature->s(), parent, kmInfo);
             if (checkedManifest)
@@ -1506,7 +1507,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         umemstream is(bootPolicy.constData(), bootPolicy.size());
         is.seekg(localOffset, is.beg);
         kaitai::kstream ks(&is);
-        intel_acbp_v1_t parsed(&ks);
+        kaitai_intel_acbp_v1_t parsed(&ks);
 
         // Valid BPM found
         addBootPolicyInfo(info, localOffset, parsed.version(), parsed.bp_svn(), parsed.acm_svn());
@@ -1534,7 +1535,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
 
             // IBBS
             if (element->_is_null_ibbs_body() == false) {
-                const intel_acbp_v1_t::ibbs_body_t* ibbs_body = element->ibbs_body();
+                const kaitai_intel_acbp_v1_t::ibbs_body_t* ibbs_body = element->ibbs_body();
 
                 // Valid IBBS element found
                 bpInfo += usprintf("Flags: %08Xh\n"
@@ -1609,7 +1610,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n", current_segment->flags(),
                                            current_segment->base(), current_segment->size());
 
-                        if (current_segment->flags() == intel_acbp_v1_t::IBB_SEGMENT_TYPE_IBB
+                        if (current_segment->flags() == kaitai_intel_acbp_v1_t::IBB_SEGMENT_TYPE_IBB
                             && current_segment->base() != 0xFFFFFFFF
                             && current_segment->size() != 0
                             && current_segment->size() != 0xFFFFFFFF) {
@@ -1627,7 +1628,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             }
             // PMDA
             else if (element->_is_null_pmda_body() == false) {
-                intel_acbp_v1_t::pmda_body_t* pmda_body = element->pmda_body();
+                kaitai_intel_acbp_v1_t::pmda_body_t* pmda_body = element->pmda_body();
 
                 // Valid Microsoft PMDA element found
                 bpInfo += usprintf("Total size: %04Xh\n"
@@ -1708,7 +1709,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             }
             // PMSG
             else if (element->_is_null_pmsg_body() == false) {
-                const intel_acbp_v1_t::pmsg_body_t* key_signature = element->pmsg_body();
+                const kaitai_intel_acbp_v1_t::pmsg_body_t* key_signature = element->pmsg_body();
                 bpInfo += usprintf("Boot policy key signature:\n"
                                    "Version: %02Xh\n"
                                    "Key ID: %04Xh\n"
@@ -1780,7 +1781,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         umemstream is(bootPolicy.constData(), bootPolicy.size());
         is.seekg(localOffset, is.beg);
         kaitai::kstream ks(&is);
-        intel_acbp_v2_t parsed(&ks); // This already verified the version to be >= 0x20
+        kaitai_intel_acbp_v2_t parsed(&ks); // This already verified the version to be >= 0x20
         // Valid BPM found
         addBootPolicyInfo(info, localOffset, parsed.version(), parsed.bp_svn(), parsed.acm_svn());
 
@@ -1801,7 +1802,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
 
         bpInfo += UString("Boot policy elements:\n");
         for (const auto & element : *parsed.elements()) {
-            const intel_acbp_v2_t::header_t* element_header = element->header();
+            const kaitai_intel_acbp_v2_t::header_t* element_header = element->header();
 
             UINT64 structure_id = element_header->structure_id();
             const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
@@ -1816,7 +1817,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
 
             // IBBS
             if (element->_is_null_ibbs_body() == false) {
-                const intel_acbp_v2_t::ibbs_body_t* ibbs_body = element->ibbs_body();
+                const kaitai_intel_acbp_v2_t::ibbs_body_t* ibbs_body = element->ibbs_body();
 
                 // Valid IBBS element found
                 bpInfo += usprintf("Set number: %02Xh\n"
@@ -1938,7 +1939,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n", current_segment->flags(),
                                            current_segment->base(), current_segment->size());
 
-                        if (current_segment->flags() == intel_acbp_v2_t::IBB_SEGMENT_TYPE_IBB
+                        if (current_segment->flags() == kaitai_intel_acbp_v2_t::IBB_SEGMENT_TYPE_IBB
                             && current_segment->base() != 0xFFFFFFFF
                             && current_segment->size() != 0
                             && current_segment->size() != 0xFFFFFFFF) {
@@ -1957,7 +1958,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             }
             // PMDA
             else if (element->_is_null_pmda_body() == false) {
-                intel_acbp_v2_t::pmda_body_t* pmda_body = element->pmda_body();
+                kaitai_intel_acbp_v2_t::pmda_body_t* pmda_body = element->pmda_body();
 
                 // Valid Microsoft PMDA element found
                 bpInfo += usprintf("Total size: %04Xh\n"
@@ -2047,7 +2048,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         }
 
         // Add Key Signature
-        intel_acbp_v2_t::key_signature_t* key_signature = parsed.key_signature();
+        kaitai_intel_acbp_v2_t::key_signature_t* key_signature = parsed.key_signature();
         bpInfo += usprintf("Boot policy key signature:\n"
                            "Version: %02Xh\n"
                            "Key ID: %04Xh\n"
@@ -2057,8 +2058,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The Key
         // Manifest holds a hash of this key, which the FIT check compares with these
         if (key_signature->is_ecc()) {
-            const intel_acbp_v2_t::public_key_t* key = key_signature->public_key();
-            const intel_acbp_v2_t::signature_t* signature = key_signature->signature();
+            const kaitai_intel_acbp_v2_t::public_key_t* key = key_signature->public_key();
+            const kaitai_intel_acbp_v2_t::signature_t* signature = key_signature->signature();
             addEccKeySignature("Boot Policy", key->qx(), key->qy(), key_signature->sig_scheme(),
                                signature->hash_algorithm_id(), signature->r(), signature->s(), parent, bpInfo);
             if (checkedManifest) {

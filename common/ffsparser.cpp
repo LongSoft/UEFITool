@@ -54,8 +54,8 @@
 #include "parserinvariants.h"
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
-#include "generated/insyde_fdm.h"
-#include "generated/dell_dvar.h"
+#include "generated/kaitai_insyde_fdm.h"
+#include "generated/kaitai_dell_dvar.h"
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
@@ -2017,7 +2017,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 UByteArray fdm = data.mid(itemOffset, itemSize);
                 umemstream is(fdm.constData(), fdm.size());
                 kaitai::kstream ks(&is);
-                insyde_fdm_t parsed(&ks);
+                kaitai_insyde_fdm_t parsed(&ks);
                 // Entries are parsed lazily, parse them before adding any items, so a failure only adds padding
                 (void)parsed.entries();
                 UINT32 storeSize = (UINT32)fdm.size();
@@ -2169,7 +2169,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 UByteArray dvar = data.mid(itemOffset, itemSize);
                 umemstream is(dvar.constData(), dvar.size());
                 kaitai::kstream ks(&is);
-                dell_dvar_t parsed(&ks);
+                kaitai_dell_dvar_t parsed(&ks);
                 UINT32 storeSize = (UINT32)dvar.size();
 
                 // Construct header and body

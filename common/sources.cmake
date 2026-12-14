@@ -54,23 +54,23 @@ SET(COMMON_SOURCES
  LZMA/SDK/C/CpuArch.c
  LZMA/SDK/C/LzmaDec.c
  Tiano/EfiTianoDecompress.c
- generated/ami_nvar.cpp
- generated/apple_sysf.cpp
- generated/dell_dvar.cpp
- generated/edk2_vss.cpp
- generated/edk2_vss2.cpp
- generated/edk2_ftw.cpp
- generated/insyde_fdc.cpp
- generated/insyde_fdm.cpp
- generated/ms_slic_marker.cpp
- generated/ms_slic_pubkey.cpp
- generated/phoenix_flm.cpp
- generated/phoenix_evsa.cpp
- generated/intel_acbp_v1.cpp
- generated/intel_acbp_v2.cpp
- generated/intel_keym_v1.cpp
- generated/intel_keym_v2.cpp
- generated/intel_acm.cpp
+ generated/kaitai_ami_nvar.cpp
+ generated/kaitai_apple_sysf.cpp
+ generated/kaitai_dell_dvar.cpp
+ generated/kaitai_edk2_vss.cpp
+ generated/kaitai_edk2_vss2.cpp
+ generated/kaitai_edk2_ftw.cpp
+ generated/kaitai_insyde_fdc.cpp
+ generated/kaitai_insyde_fdm.cpp
+ generated/kaitai_ms_slic_marker.cpp
+ generated/kaitai_ms_slic_pubkey.cpp
+ generated/kaitai_phoenix_flm.cpp
+ generated/kaitai_phoenix_evsa.cpp
+ generated/kaitai_intel_acbp_v1.cpp
+ generated/kaitai_intel_acbp_v2.cpp
+ generated/kaitai_intel_keym_v1.cpp
+ generated/kaitai_intel_keym_v2.cpp
+ generated/kaitai_intel_acm.cpp
  kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c

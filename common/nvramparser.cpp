@@ -30,16 +30,16 @@
 
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
-#include "generated/ami_nvar.h"
-#include "generated/apple_sysf.h"
-#include "generated/edk2_vss.h"
-#include "generated/edk2_vss2.h"
-#include "generated/edk2_ftw.h"
-#include "generated/insyde_fdc.h"
-#include "generated/ms_slic_pubkey.h"
-#include "generated/ms_slic_marker.h"
-#include "generated/phoenix_flm.h"
-#include "generated/phoenix_evsa.h"
+#include "generated/kaitai_ami_nvar.h"
+#include "generated/kaitai_apple_sysf.h"
+#include "generated/kaitai_edk2_vss.h"
+#include "generated/kaitai_edk2_vss2.h"
+#include "generated/kaitai_edk2_ftw.h"
+#include "generated/kaitai_insyde_fdc.h"
+#include "generated/kaitai_ms_slic_pubkey.h"
+#include "generated/kaitai_ms_slic_marker.h"
+#include "generated/kaitai_phoenix_flm.h"
+#include "generated/kaitai_phoenix_evsa.h"
 
 #ifndef MIN
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
@@ -81,7 +81,7 @@ static bool unusedStoreHeader(const ByteReader & reader, const UINT32 headerEnd,
 
 // Adds a Phoenix flash map that Kaitai has parsed from the store bytes, with an item for each entry
 static void addPhoenixFlashMap(TreeModel* model, const UByteArray & store, const UINT32 offset,
-                               phoenix_flm_t & parsed, const UModelIndex & parent)
+                               kaitai_phoenix_flm_t & parsed, const UModelIndex & parent)
 {
     const UByteArray header = store.left(sizeof(PHOENIX_FLASH_MAP_HEADER));
     const UByteArray body = store.mid(header.size());
@@ -128,7 +128,7 @@ static bool vss2StoreTrailer(const ByteReader & reader, const UINT32 offset,
 }
 
 // The size of a VSS variable, header, name and data, as the VSS store parser adds it to the tree
-static UINT32 vssVariableSize(edk2_vss_t::vss_variable_t* variable)
+static UINT32 vssVariableSize(kaitai_edk2_vss_t::vss_variable_t* variable)
 {
     if (variable->is_intel_legacy())
         return variable->len_total();
@@ -158,7 +158,7 @@ void NvramParser::parsePhoenixFlashMapVariable(const UModelIndex & index)
     try {
         umemstream is(data.constData(), storeSize);
         kaitai::kstream ks(&is);
-        phoenix_flm_t parsed(&ks);
+        kaitai_phoenix_flm_t parsed(&ks);
         addPhoenixFlashMap(model, data.left(storeSize), headerSize, parsed, index);
         if (storeSize < (UINT32)data.size())
             addPadding(model, headerSize + storeSize, data.mid(storeSize), index);
@@ -199,7 +199,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     try {
         umemstream is(nvar.constData(), nvar.size());
         kaitai::kstream ks(&is);
-        ami_nvar_t parsed(&ks);
+        kaitai_ami_nvar_t parsed(&ks);
 
         UINT16 guidsInStore = 0;
         UINT32 currentEntryIndex = 0;
@@ -613,7 +613,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // Try parsing VSS store candidate
             umemstream is(vss.constData(), vss.size());
             kaitai::kstream ks(&is);
-            edk2_vss_t parsed(&ks);
+            kaitai_edk2_vss_t parsed(&ks);
 
             // Restore original store size, if needed
             if (fdcHeaderSizeOverrideRequired || unsizedStore) {
@@ -849,7 +849,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // Try parsing VSS store candidate
             umemstream is(vss2.constData(), vss2.size());
             kaitai::kstream ks(&is);
-            edk2_vss2_t parsed(&ks);
+            kaitai_edk2_vss2_t parsed(&ks);
 
             // Restore original store size, if needed
             if (fdcHeaderSizeOverrideRequired || hasTrailer) {
@@ -1037,7 +1037,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
-            edk2_ftw_t parsed(&ks);
+            kaitai_edk2_ftw_t parsed(&ks);
 
             // Construct header and calculate its checksum
             header = volumeBody.mid(storeOffset, headerSize);
@@ -1114,7 +1114,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
-            insyde_fdc_t parsed(&ks);
+            kaitai_insyde_fdc_t parsed(&ks);
 
             // Insyde FDC store at current offset parsed correctly
             // Check if we need to add a padding before it
@@ -1163,7 +1163,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
-            apple_sysf_t parsed(&ks);
+            kaitai_apple_sysf_t parsed(&ks);
 
             // Apple SysF/Diag store at current offset parsed correctly
             // Check if we need to add a padding before it
@@ -1278,7 +1278,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
-            phoenix_flm_t parsed(&ks);
+            kaitai_phoenix_flm_t parsed(&ks);
 
             // Phoenix FlashMap store at current offset parsed correctly
             // Check if we need to add a padding before it
@@ -1315,7 +1315,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
-            phoenix_evsa_t parsed(&ks);
+            kaitai_phoenix_evsa_t parsed(&ks);
 
             // Phoenix EVSA store at current offset parsed correctly
             // Check if we need to add a padding before it
@@ -1386,8 +1386,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // GUID entry
                 if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID1
                     || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_GUID2) {
-                    const phoenix_evsa_t::evsa_guid_t* guidEntry =
-                        static_cast<const phoenix_evsa_t::evsa_guid_t*>(entry->body());
+                    const kaitai_phoenix_evsa_t::evsa_guid_t* guidEntry =
+                        static_cast<const kaitai_phoenix_evsa_t::evsa_guid_t*>(entry->body());
                     header = volumeBody.mid(storeOffset + entryOffset, sizeof(EVSA_GUID_ENTRY));
                     body = volumeBody.mid(storeOffset + entryOffset + sizeof(EVSA_GUID_ENTRY),
                                           entry->len_evsa_entry() - header.size());
@@ -1405,8 +1405,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // Name entry
                 else if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_NAME1
                          || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_NAME2) {
-                    const phoenix_evsa_t::evsa_name_t* nameEntry =
-                        static_cast<const phoenix_evsa_t::evsa_name_t*>(entry->body());
+                    const kaitai_phoenix_evsa_t::evsa_name_t* nameEntry =
+                        static_cast<const kaitai_phoenix_evsa_t::evsa_name_t*>(entry->body());
                     header = volumeBody.mid(storeOffset + entryOffset, sizeof(EVSA_NAME_ENTRY));
                     body = volumeBody.mid(storeOffset + entryOffset + sizeof(EVSA_NAME_ENTRY),
                                           entry->len_evsa_entry() - header.size());
@@ -1424,8 +1424,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 else if (entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_DATA1
                          || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_DATA2
                          || entry->entry_type() == NVRAM_EVSA_ENTRY_TYPE_DATA_INVALID) {
-                    phoenix_evsa_t::evsa_data_t* dataEntry =
-                        static_cast<phoenix_evsa_t::evsa_data_t*>(entry->body());
+                    kaitai_phoenix_evsa_t::evsa_data_t* dataEntry =
+                        static_cast<kaitai_phoenix_evsa_t::evsa_data_t*>(entry->body());
                     if (dataEntry->_is_null_len_data_ext()) {
                         header = volumeBody.mid(storeOffset + entryOffset, sizeof(EVSA_DATA_ENTRY));
                         body = volumeBody.mid(storeOffset + entryOffset + sizeof(EVSA_DATA_ENTRY),
@@ -1601,7 +1601,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
-            ms_slic_pubkey_t parsed(&ks);
+            kaitai_ms_slic_pubkey_t parsed(&ks);
 
             // SLIC PubKey at current offset parsed correctly
             // Check if we need to add a padding before it
@@ -1656,7 +1656,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
-            ms_slic_marker_t parsed(&ks);
+            kaitai_ms_slic_marker_t parsed(&ks);
 
             // SLIC marker at current offset parsed correctly
             // Check if we need to add a padding before it

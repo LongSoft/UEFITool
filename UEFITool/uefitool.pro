@@ -77,23 +77,23 @@ HEADERS += uefitool.h \
  ../common/crypto/modular.h \
  ../common/crypto/rsa.h \
  ../common/crypto/ecdsa.h \
- ../common/generated/ami_nvar.h \
- ../common/generated/apple_sysf.h \
- ../common/generated/dell_dvar.h \
- ../common/generated/edk2_vss.h \
- ../common/generated/edk2_vss2.h \
- ../common/generated/edk2_ftw.h \
- ../common/generated/insyde_fdc.h \
- ../common/generated/insyde_fdm.h \
- ../common/generated/ms_slic_marker.h \
- ../common/generated/ms_slic_pubkey.h \
- ../common/generated/phoenix_flm.h \
- ../common/generated/phoenix_evsa.h \
- ../common/generated/intel_acbp_v1.h \
- ../common/generated/intel_acbp_v2.h \
- ../common/generated/intel_keym_v1.h \
- ../common/generated/intel_keym_v2.h \
- ../common/generated/intel_acm.h \
+ ../common/generated/kaitai_ami_nvar.h \
+ ../common/generated/kaitai_apple_sysf.h \
+ ../common/generated/kaitai_dell_dvar.h \
+ ../common/generated/kaitai_edk2_vss.h \
+ ../common/generated/kaitai_edk2_vss2.h \
+ ../common/generated/kaitai_edk2_ftw.h \
+ ../common/generated/kaitai_insyde_fdc.h \
+ ../common/generated/kaitai_insyde_fdm.h \
+ ../common/generated/kaitai_ms_slic_marker.h \
+ ../common/generated/kaitai_ms_slic_pubkey.h \
+ ../common/generated/kaitai_phoenix_flm.h \
+ ../common/generated/kaitai_phoenix_evsa.h \
+ ../common/generated/kaitai_intel_acbp_v1.h \
+ ../common/generated/kaitai_intel_acbp_v2.h \
+ ../common/generated/kaitai_intel_keym_v1.h \
+ ../common/generated/kaitai_intel_keym_v2.h \
+ ../common/generated/kaitai_intel_acm.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
@@ -189,23 +189,23 @@ SOURCES += uefitool_main.cpp \
  ../common/crypto/modular.c \
  ../common/crypto/rsa.c \
  ../common/crypto/ecdsa.c \
- ../common/generated/ami_nvar.cpp \
- ../common/generated/apple_sysf.cpp \
- ../common/generated/dell_dvar.cpp \
- ../common/generated/edk2_vss.cpp \
- ../common/generated/edk2_vss2.cpp \
- ../common/generated/edk2_ftw.cpp \
- ../common/generated/insyde_fdc.cpp \
- ../common/generated/insyde_fdm.cpp \
- ../common/generated/ms_slic_marker.cpp \
- ../common/generated/ms_slic_pubkey.cpp \
- ../common/generated/phoenix_flm.cpp \
- ../common/generated/phoenix_evsa.cpp \
- ../common/generated/intel_acbp_v1.cpp \
- ../common/generated/intel_acbp_v2.cpp \
- ../common/generated/intel_keym_v1.cpp \
- ../common/generated/intel_keym_v2.cpp \
- ../common/generated/intel_acm.cpp \
+ ../common/generated/kaitai_ami_nvar.cpp \
+ ../common/generated/kaitai_apple_sysf.cpp \
+ ../common/generated/kaitai_dell_dvar.cpp \
+ ../common/generated/kaitai_edk2_vss.cpp \
+ ../common/generated/kaitai_edk2_vss2.cpp \
+ ../common/generated/kaitai_edk2_ftw.cpp \
+ ../common/generated/kaitai_insyde_fdc.cpp \
+ ../common/generated/kaitai_insyde_fdm.cpp \
+ ../common/generated/kaitai_ms_slic_marker.cpp \
+ ../common/generated/kaitai_ms_slic_pubkey.cpp \
+ ../common/generated/kaitai_phoenix_flm.cpp \
+ ../common/generated/kaitai_phoenix_evsa.cpp \
+ ../common/generated/kaitai_intel_acbp_v1.cpp \
+ ../common/generated/kaitai_intel_acbp_v2.cpp \
+ ../common/generated/kaitai_intel_keym_v1.cpp \
+ ../common/generated/kaitai_intel_keym_v2.cpp \
+ ../common/generated/kaitai_intel_acm.cpp \
  ../common/kaitai/kaitaistream.cpp \
  ../common/zlib/adler32.c \
  ../common/zlib/compress.c \
