@@ -385,6 +385,35 @@ TEST_CASE("A FIT with more entries than an item holds records for pins the FIT's
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A FIT pointer at the end of the image goes on the item holding all of it")
+{
+    // The volume ends two bytes into the pointer 40h before the image's end: its last two bytes hold the low half,
+    // the data after it the high half. The FIT file is at 70h, its table at 88h
+    const size_t imageSize = 0x10000 + 0x3E;
+    const UINT64 imageEndDiff = 0x100000000ULL - imageSize;
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(imageEndDiff + 0x60, (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    std::string volume = topVolume(files);
+    const UINT32 fitAddress = (UINT32)(imageEndDiff + 0x88);
+    put(volume, volume.size() - 2, fitAddress & 0xFFFF, 2);
+    std::string tail(0x3E, '\x5A');
+    put(tail, 0, fitAddress >> 16, 2);
+    const UByteArray image = toBytes(volume + tail);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(hasMessage(parser, "the image ends at 4 GB"));
+    const UModelIndex root = model.index(0, 0);
+    const std::vector<REFERENCE_RECORD> pointer = referencesOf(model, root);
+    REQUIRE(pointer.size() == 1);
+    CHECK(pointer[0].field == imageSize - INTEL_FIT_POINTER_OFFSET);
+    CHECK(pointer[0].value == fitAddress);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 // A GUIDed section of zlib compressed data, behind the 100h-byte header of AMD's zlib sections
 static std::string zlibSection(const std::string & payload)
 {

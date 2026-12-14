@@ -4789,9 +4789,14 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
                 index);
             addressDiff = imageEndDiff;
             fitPointer = imageEndPointer;
-            // The pointer lies in the deepest item holding the end of the image, or in the root itself
+            // The pointer lies in the deepest item holding all four of its bytes, or in the root itself: the last
+            // volume can end inside it
             const UINT32 pointerBase = (UINT32)openedImage.size() - INTEL_FIT_POINTER_OFFSET;
             fitPointerSource = model->findByBase(pointerBase);
+            while (fitPointerSource.isValid()
+                   && (UINT64)model->base(fitPointerSource) + model->fullSize(fitPointerSource)
+                       < (UINT64)pointerBase + sizeof(UINT32))
+                fitPointerSource = model->parent(fitPointerSource);
             if (!fitPointerSource.isValid())
                 fitPointerSource = index;
             fitPointerField = pointerBase - model->base(fitPointerSource);
