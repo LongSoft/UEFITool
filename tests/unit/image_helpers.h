@@ -105,7 +105,7 @@ int messageLevel(const FfsParser & parser, const std::string & text);
 std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index);
 size_t countPins(const TreeModel & model, const UModelIndex & index = UModelIndex());
 std::vector<REFERENCE_RECORD> referencesOf(const TreeModel & model, const UModelIndex & index);
-std::vector<COVERAGE_RECORD> coverageOf(const TreeModel & model, const UModelIndex & index);
-size_t countCoverage(const TreeModel & model, const UModelIndex & index);
+std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index);
+size_t countIntegrity(const TreeModel & model, const UModelIndex & index);
 
 #endif // IMAGE_HELPERS_H

@@ -7355,12 +7355,12 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
     return U_SUCCESS;
 }
 
-// The verdict of a hash the parser computed for a range: not checked for an algorithm it doesn't know
-static UINT8 rangeVerdict(const bool knownAlgorithm, const UByteArray & hash, const PROTECTED_RANGE & range)
+// The result of a hash the parser computed for a range: not verified for an algorithm it doesn't know
+static UINT8 rangeResult(const bool knownAlgorithm, const UByteArray & hash, const PROTECTED_RANGE & range)
 {
     if (!knownAlgorithm)
-        return CoverageVerdicts::NotChecked;
-    return hash == range.Hash ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
+        return IntegrityResults::NotVerified;
+    return hash == range.Hash ? IntegrityResults::Valid : IntegrityResults::Invalid;
 }
 
 // A Phoenix hash file can list a range with the hash of as many FFh bytes, though the range isn't empty
@@ -7513,11 +7513,11 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         UString computedHashes;
         // A hash that differs makes the set invalid, one that matches valid; a set with hashes of unknown
         // algorithms only is not checked, and its record names the first hash's algorithm
-        UINT8 verdict = CoverageVerdicts::NotChecked;
-        UINT16 verdictAlgorithm = TCG_HASH_ALGORITHM_ID_NULL;
+        UINT8 result = IntegrityResults::NotVerified;
+        UINT16 resultAlgorithm = TCG_HASH_ALGORITHM_ID_NULL;
         for (size_t i = 0; i < ibbHashes.size(); i++) {
             if (ibbHashes[i].IbbSet == ibbSets[s]) {
-                verdictAlgorithm = ibbHashes[i].AlgorithmId;
+                resultAlgorithm = ibbHashes[i].AlgorithmId;
                 break;
             }
         }
@@ -7554,14 +7554,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                  + set
                                  + UString(" mismatch, opened image may refuse to boot"),
                              index);
-                    if (verdict != CoverageVerdicts::Invalid) {
-                        verdict = CoverageVerdicts::Invalid;
-                        verdictAlgorithm = algorithms[a];
+                    if (result != IntegrityResults::Invalid) {
+                        result = IntegrityResults::Invalid;
+                        resultAlgorithm = algorithms[a];
                     }
                 }
-                else if (verdict == CoverageVerdicts::NotChecked) {
-                    verdict = CoverageVerdicts::Valid;
-                    verdictAlgorithm = algorithms[a];
+                else if (result == IntegrityResults::NotVerified) {
+                    result = IntegrityResults::Valid;
+                    resultAlgorithm = algorithms[a];
                 }
             }
         }
@@ -7569,14 +7569,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
         // The segments of the set are one check. A segment listed twice is hashed twice, but its bytes are
         // covered once
-        const UINT32 group = ++coverageGroups;
+        const UINT32 group = ++integrityGroups;
         std::set<std::pair<UINT32, UINT32>> covered;
         for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
             if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB
                 && protectedRanges[i].IbbSet == ibbSets[s]
                 && covered.insert(std::make_pair(protectedRanges[i].Offset, protectedRanges[i].Size)).second)
-                addCoverage(protectedRanges[i].Source, CoverageChecks::BootGuardIbb, verdictAlgorithm, verdict,
-                            group, protectedRanges[i].Offset, protectedRanges[i].Size);
+                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::BootGuardIbb, resultAlgorithm, result,
+                             group, protectedRanges[i].Offset, protectedRanges[i].Size);
         }
     }
 
@@ -7651,10 +7651,10 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                     protectedRanges[i].Offset + protectedRanges[i].Size),
                                 model->findByBase(protectedRanges[i].Offset));
                         }
-                        addCoverage(protectedRanges[i].Source, CoverageChecks::BootGuardPostIbb,
-                                    protectedRanges[i].AlgorithmId,
-                                    rangeVerdict(knownAlgorithm, hash, protectedRanges[i]), ++coverageGroups,
-                                    protectedRanges[i].Offset, protectedRanges[i].Size);
+                        addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::BootGuardPostIbb,
+                                     protectedRanges[i].AlgorithmId,
+                                     rangeResult(knownAlgorithm, hash, protectedRanges[i]), ++integrityGroups,
+                                     protectedRanges[i].Offset, protectedRanges[i].Size);
 
                         markProtectedRange(index, protectedRanges[i]);
                     }
@@ -7708,9 +7708,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                     + usedPart,
                                 model->findByBase(protectedRanges[i].Offset));
                         }
-                        addCoverage(protectedRanges[i].Source, CoverageChecks::AmiV1, TCG_HASH_ALGORITHM_ID_SHA256,
-                                    rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
-                                    protectedRanges[i].Offset, protectedRanges[i].Size);
+                        addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::AmiV1,
+                                     TCG_HASH_ALGORITHM_ID_SHA256, rangeResult(true, hash, protectedRanges[i]),
+                                     ++integrityGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
 
                         markProtectedRange(index, protectedRanges[i]);
                     }
@@ -7738,9 +7738,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                             protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                addCoverage(protectedRanges[i].Source, CoverageChecks::AmiV2, TCG_HASH_ALGORITHM_ID_SHA256,
-                            rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
-                            protectedRanges[i].Offset, protectedRanges[i].Size);
+                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::AmiV2, TCG_HASH_ALGORITHM_ID_SHA256,
+                             rangeResult(true, hash, protectedRanges[i]), ++integrityGroups,
+                             protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
             }
@@ -7807,14 +7807,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                 // The parts are one check, which isn't checked when a part lies outside the image, and only the
                 // parts inside are bytes of the image
-                const UINT8 verdict =
-                    partsOutside ? CoverageVerdicts::NotChecked : rangeVerdict(true, hash, protectedRanges[i]);
-                const UINT32 group = ++coverageGroups;
+                const UINT8 result =
+                    partsOutside ? IntegrityResults::NotVerified : rangeResult(true, hash, protectedRanges[i]);
+                const UINT32 group = ++integrityGroups;
                 for (size_t p = 0; p < parts.size(); p++) {
                     const PROTECTED_RANGE & part = protectedRanges[parts[p]];
                     if ((UINT64)part.Offset + part.Size <= (UINT64)openedImage.size())
-                        addCoverage(part.Source, CoverageChecks::AmiV3, TCG_HASH_ALGORITHM_ID_SHA256, verdict,
-                                    group, part.Offset, part.Size);
+                        addIntegrity(part.Source, IntegrityMechanisms::AmiV3, TCG_HASH_ALGORITHM_ID_SHA256, result,
+                                     group, part.Offset, part.Size);
                 }
             }
             catch (...) {
@@ -7859,9 +7859,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                                      : " hash mismatch, opened image may refuse to boot"),
                              model->findByBase(place.first));
                 }
-                addCoverage(protectedRanges[i].Source, CoverageChecks::Phoenix, protectedRanges[i].AlgorithmId,
-                            rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
-                            protectedRanges[i].Offset, protectedRanges[i].Size);
+                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::Phoenix,
+                             protectedRanges[i].AlgorithmId, rangeResult(true, hash, protectedRanges[i]),
+                             ++integrityGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
             }
@@ -7918,9 +7918,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                             protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                addCoverage(protectedRanges[i].Source, CoverageChecks::MicrosoftPmda,
-                            protectedRanges[i].AlgorithmId, rangeVerdict(knownAlgorithm, hash, protectedRanges[i]),
-                            ++coverageGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
+                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::MicrosoftPmda,
+                             protectedRanges[i].AlgorithmId, rangeResult(knownAlgorithm, hash, protectedRanges[i]),
+                             ++integrityGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
             }
@@ -7946,9 +7946,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                             protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                addCoverage(protectedRanges[i].Source, CoverageChecks::Insyde, TCG_HASH_ALGORITHM_ID_SHA256,
-                            rangeVerdict(true, hash, protectedRanges[i]), ++coverageGroups,
-                            protectedRanges[i].Offset, protectedRanges[i].Size);
+                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::Insyde, TCG_HASH_ALGORITHM_ID_SHA256,
+                             rangeResult(true, hash, protectedRanges[i]), ++integrityGroups,
+                             protectedRanges[i].Offset, protectedRanges[i].Size);
 
                 markProtectedRange(index, protectedRanges[i]);
             }

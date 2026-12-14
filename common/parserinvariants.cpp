@@ -133,10 +133,10 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
         }
     }
 
-    // R5: each kind of record once, each pad file GUID once, no two pins, recovery paths or coverage records
+    // R5: each kind of record once, each pad file GUID once, no two pins, recovery paths or integrity records
     // alike, one reference per field and one copy of a volume per place; R6: pins only on items with fixed
-    // addresses; R7: reference fields in the item, found when they resolve; R8: coverage on items in the image,
-    // of bytes of the image
+    // addresses; R7: reference fields in the item, found when they resolve; R8: integrity records on items in the
+    // image, of bytes of the image
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;
@@ -144,7 +144,7 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
     std::set<std::string> recoveryPaths;
     std::set<UINT32> volumeCopies;
     std::set<UINT32> referenceFields;
-    std::set<std::string> coverage;
+    std::set<std::string> integrity;
     for (size_t i = 0; i < records.size(); i++) {
         const ItemRecord & record = records[i];
         if (record.kind == RecordKinds::PadFileGuid) {
@@ -186,21 +186,22 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
                            + (referenceRecord.notFound ? UString(" marked not found resolves")
                                                        : UString(" leads to no item")));
         }
-        else if (record.kind == RecordKinds::Coverage) {
-            COVERAGE_RECORD coverageRecord = { };
-            if (!ByteReader(record.data).read(0, coverageRecord))
+        else if (record.kind == RecordKinds::Integrity) {
+            INTEGRITY_RECORD integrityRecord = { };
+            if (!ByteReader(record.data).read(0, integrityRecord))
                 continue;
-            if (!coverage.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
-                report("R5-facts", index, "two coverage records alike");
+            if (!integrity.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
+                report("R5-facts", index, "two integrity records alike");
             if (!model->inImage(index))
-                report("R8-coverage", index, "coverage on an item in decompressed data");
-            if ((UINT64)coverageRecord.offset + coverageRecord.size > (UINT64)model->fullSize(model->index(0, 0)))
-                report("R8-coverage", index,
-                       UString("a coverage range runs past the image at ") + hex(coverageRecord.offset));
-            if (coverageRecord.size == 0
-                && (coverageRecord.check != CoverageChecks::BootGuardObb || coverageRecord.offset != 0))
-                report("R8-coverage", index,
-                       UString("a coverage range of size 0 at ") + hex(coverageRecord.offset));
+                report("R8-integrity", index, "integrity record on an item in decompressed data");
+            if ((UINT64)integrityRecord.offset + integrityRecord.size
+                > (UINT64)model->fullSize(model->index(0, 0)))
+                report("R8-integrity", index,
+                       UString("an integrity record runs past the image at ") + hex(integrityRecord.offset));
+            if (integrityRecord.size == 0
+                && (integrityRecord.mechanism != IntegrityMechanisms::BootGuardObb || integrityRecord.offset != 0))
+                report("R8-integrity", index,
+                       UString("an integrity record of size 0 at ") + hex(integrityRecord.offset));
         }
         else {
             kindCounts[record.kind]++;

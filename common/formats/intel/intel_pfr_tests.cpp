@@ -572,7 +572,7 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         size_t changed; // Offset of a changed byte, or 0
         const char* info;
         const char* message; // Or NULL
-        int verdicts[2];     // Of the two hashes
+        int results[2];      // Of the two hashes
     } cases[] = {
         { 0, "Range count: 3\nSignature: valid\nFlash ranges: valid\n", NULL, { 1, 1 } },
         { 0x1010,
@@ -615,16 +615,16 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         REQUIRE(block.isValid());
         CHECK(model.base(block) == 0x3000);
         CHECK(model.headerSize(block) == 0x420);
-        const bool checked = cases[i].verdicts[0] != 0;
+        const bool checked = cases[i].results[0] != 0;
         const std::string sha384 = std::string("Hash: ")
-            + (!checked                                              ? "not verified, the flash start isn't known"
-                   : cases[i].verdicts[0] == CoverageVerdicts::Valid ? "valid"
-                                                                     : "invalid")
+            + (!checked                                             ? "not verified, the flash start isn't known"
+                   : cases[i].results[0] == IntegrityResults::Valid ? "valid"
+                                                                    : "invalid")
             + "\n";
         const std::string sha256 = std::string("Hash: ")
-            + (!checked                                              ? "not verified, the flash start isn't known"
-                   : cases[i].verdicts[1] == CoverageVerdicts::Valid ? "valid"
-                                                                     : "invalid")
+            + (!checked                                             ? "not verified, the flash start isn't known"
+                   : cases[i].results[1] == IntegrityResults::Valid ? "valid"
+                                                                    : "invalid")
             + "\n";
         const struct {
             UINT32 size;
@@ -669,13 +669,13 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
         CHECK(hasMessage(parser, "Intel PFR") == (cases[i].message != NULL));
         CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, block);
-        REQUIRE(coverage.size() == (cases[i].verdicts[0] != 0 ? 2 : 0));
-        for (size_t j = 0; j < coverage.size(); j++) {
-            CHECK(coverage[j].check == CoverageChecks::PfrRanges);
-            CHECK(coverage[j].offset == 0x1000 * (j + 1));
-            CHECK(coverage[j].size == 0x1000);
-            CHECK(coverage[j].verdict == cases[i].verdicts[j]);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, block);
+        REQUIRE(integrity.size() == (cases[i].results[0] != 0 ? 2 : 0));
+        for (size_t j = 0; j < integrity.size(); j++) {
+            CHECK(integrity[j].mechanism == IntegrityMechanisms::PfrRanges);
+            CHECK(integrity[j].offset == 0x1000 * (j + 1));
+            CHECK(integrity[j].size == 0x1000);
+            CHECK(integrity[j].result == cases[i].results[j]);
         }
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("Intel PFR block found at base 3000h\nContent: Platform firmware manifest\n")

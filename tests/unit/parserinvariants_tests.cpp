@@ -282,43 +282,43 @@ TEST_CASE("A reference that resolves although marked not found breaks R7")
     CHECK(broken(unmarked) == only("R7-references"));
 }
 
-// A record of image bytes a check covers
-static COVERAGE_RECORD coverage(const UINT8 check, const UINT32 offset, const UINT32 size)
+// A record of image bytes a hash covers
+static INTEGRITY_RECORD integrity(const UINT8 mechanism, const UINT32 offset, const UINT32 size)
 {
-    COVERAGE_RECORD coverageRecord = { };
-    coverageRecord.offset = offset;
-    coverageRecord.size = size;
-    coverageRecord.group = 1;
-    coverageRecord.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
-    coverageRecord.check = check;
-    coverageRecord.verdict = CoverageVerdicts::Valid;
-    return coverageRecord;
+    INTEGRITY_RECORD integrityRecord = { };
+    integrityRecord.offset = offset;
+    integrityRecord.size = size;
+    integrityRecord.group = 1;
+    integrityRecord.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
+    integrityRecord.mechanism = mechanism;
+    integrityRecord.result = IntegrityResults::Valid;
+    return integrityRecord;
 }
 
-TEST_CASE("Ranges of one check on an item are fine, two coverage records alike break R5")
+TEST_CASE("Ranges of one mechanism on an item are fine, two integrity records alike break R5")
 {
     TreeModel model;
     const UModelIndex first = model.index(0, 0, mappedImage(model));
-    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV3, 0, 4)));
-    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV3, 8, 4)));
+    CHECK(model.addRecord(first, integrity(IntegrityMechanisms::AmiV3, 0, 4)));
+    CHECK(model.addRecord(first, integrity(IntegrityMechanisms::AmiV3, 8, 4)));
     CHECK(broken(model).empty());
 
-    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV3, 8, 4)));
+    CHECK(model.addRecord(first, integrity(IntegrityMechanisms::AmiV3, 8, 4)));
     CHECK(broken(model) == only("R5-facts"));
 }
 
-TEST_CASE("A coverage range past the image breaks R8")
+TEST_CASE("An integrity record past the image breaks R8")
 {
     TreeModel model;
     const UModelIndex first = model.index(0, 0, mappedImage(model));
-    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV2, 8, 8)));
+    CHECK(model.addRecord(first, integrity(IntegrityMechanisms::AmiV2, 8, 8)));
     CHECK(broken(model).empty());
 
-    CHECK(model.addRecord(first, coverage(CoverageChecks::AmiV2, 8, 9)));
-    CHECK(broken(model) == only("R8-coverage"));
+    CHECK(model.addRecord(first, integrity(IntegrityMechanisms::AmiV2, 8, 9)));
+    CHECK(broken(model) == only("R8-integrity"));
 }
 
-TEST_CASE("Coverage on an item inside compressed data breaks R8")
+TEST_CASE("An integrity record on an item inside compressed data breaks R8")
 {
     TreeModel model;
     const UModelIndex root = add(model, 0, image(), UModelIndex());
@@ -327,24 +327,25 @@ TEST_CASE("Coverage on an item inside compressed data breaks R8")
     model.setCompressed(boundary, true);
     model.setUncompressedData(boundary, ba("abcd"));
     const UModelIndex inside = add(model, 0, ba("abcd"), boundary);
-    CHECK(model.addRecord(boundary, coverage(CoverageChecks::Phoenix, 0, 16)));
+    CHECK(model.addRecord(boundary, integrity(IntegrityMechanisms::Phoenix, 0, 16)));
     CHECK(broken(model).empty());
 
-    CHECK(model.addRecord(inside, coverage(CoverageChecks::Phoenix, 0, 16)));
-    CHECK(broken(model) == only("R8-coverage"));
+    CHECK(model.addRecord(inside, integrity(IntegrityMechanisms::Phoenix, 0, 16)));
+    CHECK(broken(model) == only("R8-integrity"));
 }
 
-TEST_CASE("A coverage record of size 0 breaks R8 unless it is the OBB hash's")
+TEST_CASE("An integrity record of size 0 breaks R8 unless it is the OBB hash's")
 {
     TreeModel model;
     const UModelIndex root = mappedImage(model);
-    CHECK(model.addRecord(model.index(0, 0, root), coverage(CoverageChecks::BootGuardObb, 0, 0)));
+    CHECK(model.addRecord(model.index(0, 0, root), integrity(IntegrityMechanisms::BootGuardObb, 0, 0)));
     CHECK(broken(model).empty());
 
-    CHECK(model.addRecord(model.index(1, 0, root), coverage(CoverageChecks::AmiV2, 0, 0)));
-    CHECK(broken(model) == only("R8-coverage"));
+    CHECK(model.addRecord(model.index(1, 0, root), integrity(IntegrityMechanisms::AmiV2, 0, 0)));
+    CHECK(broken(model) == only("R8-integrity"));
 
     TreeModel moved;
-    CHECK(moved.addRecord(moved.index(0, 0, mappedImage(moved)), coverage(CoverageChecks::BootGuardObb, 4, 0)));
-    CHECK(broken(moved) == only("R8-coverage"));
+    CHECK(moved.addRecord(moved.index(0, 0, mappedImage(moved)),
+                          integrity(IntegrityMechanisms::BootGuardObb, 4, 0)));
+    CHECK(broken(moved) == only("R8-integrity"));
 }

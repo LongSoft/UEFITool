@@ -156,13 +156,13 @@ TEST_CASE("The directory of a controller's firmware and its manifest are items w
     const std::string security = str(parser.getSecurityInfo());
     CHECK(security.find("OPFN manifest found at base 2000h\n") != std::string::npos);
     CHECK(security.find("Signature: valid\n") != std::string::npos);
-    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, first);
-    REQUIRE(coverage.size() == 2);
-    CHECK(coverage[0].offset == 0x3000);
-    CHECK(coverage[0].size == 0x1000);
-    CHECK(coverage[0].check == CoverageChecks::ControllerRanges);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
-    CHECK(coverage[1].group == coverage[0].group);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, first);
+    REQUIRE(integrity.size() == 2);
+    CHECK(integrity[0].offset == 0x3000);
+    CHECK(integrity[0].size == 0x1000);
+    CHECK(integrity[0].mechanism == IntegrityMechanisms::ControllerRanges);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK(integrity[1].group == integrity[0].group);
 }
 
 TEST_CASE("The signature of a controller's flash ranges is invalid or tells why it can't be verified")

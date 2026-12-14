@@ -28,8 +28,8 @@ void ParserContext::reset(const UByteArray & image)
     pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();
     markedProtectedRanges.clear();
-    coverageGroups = 0;
-    coverageRefusedSources.clear();
+    integrityGroups = 0;
+    integrityRefusedSources.clear();
 }
 
 void ParserContext::verifyLater(const UModelIndex & index)
@@ -65,53 +65,53 @@ void ParserContext::dropRecord(const UModelIndex & index)
                index);
 }
 
-// The name of a check in messages
-static UString coverageCheckName(const UINT8 check)
+// The name of a mechanism in messages
+static UString integrityMechanismName(const UINT8 mechanism)
 {
-    switch (check) {
-        case CoverageChecks::BootGuardIbb:         return UString("Boot Guard IBB");
-        case CoverageChecks::BootGuardPostIbb:     return UString("Boot Guard post-IBB");
-        case CoverageChecks::BootGuardObb:         return UString("Boot Guard OBB");
-        case CoverageChecks::KeyManifestSignature: return UString("Key Manifest signature");
-        case CoverageChecks::BootPolicySignature:  return UString("Boot Policy signature");
-        case CoverageChecks::MicrosoftPmda:        return UString("Microsoft PMDA");
-        case CoverageChecks::AmiV1:                return UString("AMI v1");
-        case CoverageChecks::AmiV2:                return UString("AMI v2");
-        case CoverageChecks::AmiV3:                return UString("AMI v3");
-        case CoverageChecks::Phoenix:              return UString("Phoenix");
-        case CoverageChecks::Insyde:               return UString("Insyde");
-        case CoverageChecks::HpRanges:             return UString("HP signed ranges");
-        case CoverageChecks::DellRanges:           return UString("Dell hashed ranges");
-        case CoverageChecks::FspManifestSignature: return UString("Intel FSP boot manifest signature");
-        case CoverageChecks::FspHash:              return UString("Intel FSP hash");
-        case CoverageChecks::HpSignature:          return UString("HP signature");
-        case CoverageChecks::PfrRanges:            return UString("Intel PFR flash ranges");
+    switch (mechanism) {
+        case IntegrityMechanisms::BootGuardIbb:         return UString("Boot Guard IBB");
+        case IntegrityMechanisms::BootGuardPostIbb:     return UString("Boot Guard post-IBB");
+        case IntegrityMechanisms::BootGuardObb:         return UString("Boot Guard OBB");
+        case IntegrityMechanisms::KeyManifestSignature: return UString("Key Manifest signature");
+        case IntegrityMechanisms::BootPolicySignature:  return UString("Boot Policy signature");
+        case IntegrityMechanisms::MicrosoftPmda:        return UString("Microsoft PMDA");
+        case IntegrityMechanisms::AmiV1:                return UString("AMI v1");
+        case IntegrityMechanisms::AmiV2:                return UString("AMI v2");
+        case IntegrityMechanisms::AmiV3:                return UString("AMI v3");
+        case IntegrityMechanisms::Phoenix:              return UString("Phoenix");
+        case IntegrityMechanisms::Insyde:               return UString("Insyde");
+        case IntegrityMechanisms::HpRanges:             return UString("HP signed ranges");
+        case IntegrityMechanisms::DellRanges:           return UString("Dell hashed ranges");
+        case IntegrityMechanisms::FspManifestSignature: return UString("Intel FSP boot manifest signature");
+        case IntegrityMechanisms::FspHash:              return UString("Intel FSP hash");
+        case IntegrityMechanisms::HpSignature:          return UString("HP signature");
+        case IntegrityMechanisms::PfrRanges:            return UString("Intel PFR flash ranges");
     }
-    return usprintf("check %u", (UINT32)check);
+    return usprintf("mechanism %u", (UINT32)mechanism);
 }
 
-void ParserContext::addCoverage(const UModelIndex & source, const UINT8 check, const UINT16 algorithm,
-                                const UINT8 verdict, const UINT32 group, const UINT32 offset, const UINT32 size)
+void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
+                                 const UINT8 result, const UINT32 group, const UINT32 offset, const UINT32 size)
 {
     if (!source.isValid())
         return;
     if (!model->inImage(source)) {
-        if (coverageRefusedSources.insert(source.internalPointer()).second)
+        if (integrityRefusedSources.insert(source.internalPointer()).second)
             msgInfo(UString(__FUNCTION__)
                         + UString(": the ")
-                        + coverageCheckName(check)
+                        + integrityMechanismName(mechanism)
                         + UString(" hash is held in decompressed data, the bytes it covers are not recorded"),
                     source);
         return;
     }
-    COVERAGE_RECORD coverageRecord = { };
-    coverageRecord.offset = offset;
-    coverageRecord.size = size;
-    coverageRecord.group = group;
-    coverageRecord.algorithm = algorithm;
-    coverageRecord.check = check;
-    coverageRecord.verdict = verdict;
-    (void)addRecord(source, coverageRecord);
+    INTEGRITY_RECORD integrityRecord = { };
+    integrityRecord.offset = offset;
+    integrityRecord.size = size;
+    integrityRecord.group = group;
+    integrityRecord.algorithm = algorithm;
+    integrityRecord.mechanism = mechanism;
+    integrityRecord.result = result;
+    (void)addRecord(source, integrityRecord);
 }
 
 void ParserContext::markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range)

@@ -218,5 +218,5 @@ range -> signature in the flash -> private key
 
 - A range of the list with a key can't be changed without the private key.
 - The signature itself lies in a range of the other list, so a new signature changes the hash of that range too.
-- **Records:** each range with a verified signature has a `COVERAGE_RECORD` with the check
-  `CoverageChecks::ControllerRanges` (18). The ranges of the list without a key have none.
+- **Records:** each range with a verified signature has an `INTEGRITY_RECORD` with the mechanism
+  `IntegrityMechanisms::ControllerRanges` (18). The ranges of the list without a key have none.

@@ -97,7 +97,7 @@ private:
     bool parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent);
     USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                              const UModelIndex & parent, UString & info, UINT32 & realSize);
-    void checkManifestSignature(const UString & manifest, const UINT8 coverageCheck, const UINT32 localOffset,
+    void checkManifestSignature(const UString & manifest, const UINT8 mechanism, const UINT32 localOffset,
                                 const UByteArray & signedData, const UINT16 scheme, const UINT16 hashAlgorithm,
                                 const std::string & modulus, const UINT32 exponent, const std::string & signature,
                                 const UModelIndex & index, UString & info);

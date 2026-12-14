@@ -380,29 +380,29 @@ TEST_CASE("An AMI v2 hash file records the bytes each of its hashes covers")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
     REQUIRE(model.rowCount(hashFile) == 1);
-    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFile));
-    REQUIRE(coverage.size() == 2);
-    for (size_t i = 0; i < coverage.size(); i++) {
-        CHECK(coverage[i].check == CoverageChecks::AmiV2);
-        CHECK(coverage[i].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
-        CHECK(coverage[i].offset == 0x60);
-        CHECK(coverage[i].size == 0x10);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
+    REQUIRE(integrity.size() == 2);
+    for (size_t i = 0; i < integrity.size(); i++) {
+        CHECK(integrity[i].mechanism == IntegrityMechanisms::AmiV2);
+        CHECK(integrity[i].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+        CHECK(integrity[i].offset == 0x60);
+        CHECK(integrity[i].size == 0x10);
     }
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
-    CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
-    CHECK(coverage[0].group != coverage[1].group);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK(integrity[1].result == IntegrityResults::Invalid);
+    CHECK(integrity[0].group != integrity[1].group);
     CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A hash file in decompressed data records no coverage and says so")
+TEST_CASE("A hash file in decompressed data gets no integrity record and says so")
 {
     const UByteArray image = toBytes(topVolume(amiV2HashedFiles(true)));
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
-    CHECK(countCoverage(model, model.index(0, 0)) == 0);
+    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
     CHECK(messageCount(parser, "the AMI v2 hash is held in decompressed data") == 1);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -428,11 +428,11 @@ TEST_CASE("The AMI hash files of other volumes are read in the v2 layout")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
         CHECK(model.text(hashFile) == UString("AMI v2 protected ranges hash file"));
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFile));
-        REQUIRE(coverage.size() == 2);
-        CHECK(coverage[0].check == CoverageChecks::AmiV2);
-        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
-        CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
+        REQUIRE(integrity.size() == 2);
+        CHECK(integrity[0].mechanism == IntegrityMechanisms::AmiV2);
+        CHECK(integrity[0].result == IntegrityResults::Valid);
+        CHECK(integrity[1].result == IntegrityResults::Invalid);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -480,7 +480,7 @@ TEST_CASE("An AMI hash file of FFh only is not filled in")
     CHECK(model.text(hashFile) == UString("AMI protected ranges hash file, not filled in"));
     CHECK(parser.getSecurityInfo().contains("is not filled in"));
     CHECK_FALSE(parser.getSecurityInfo().contains("Address: FFFFFFFFh"));
-    CHECK(countCoverage(model, model.index(0, 0)) == 0);
+    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -505,12 +505,12 @@ TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex hashFileIndex = model.index(1, 0, firstItem(model, Types::Volume));
     CHECK(model.text(hashFileIndex) == UString("AMI v3 protected ranges hash file"));
-    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFileIndex));
-    REQUIRE(coverage.size() == 1);
-    CHECK(coverage[0].check == CoverageChecks::AmiV3);
-    CHECK(coverage[0].offset == 0x60);
-    CHECK(coverage[0].size == 0x10);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFileIndex));
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].mechanism == IntegrityMechanisms::AmiV3);
+    CHECK(integrity[0].offset == 0x60);
+    CHECK(integrity[0].size == 0x10);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK_FALSE(hasMessage(parser, "AMI v2"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -674,10 +674,10 @@ TEST_CASE("Phoenix hash file ranges count from the flash image the flash map siz
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex hashFile = model.index(2, 0, firstItem(model, Types::Volume));
-    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, hashFile);
-    REQUIRE(coverage.size() == 1);
-    CHECK(coverage[0].offset == 0x1060);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, hashFile);
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == 0x1060);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -689,11 +689,11 @@ TEST_CASE("A Phoenix flash image ends with the last VTF of its container, whatev
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<COVERAGE_RECORD> coverage =
-        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
-    REQUIRE(coverage.size() == 1);
-    CHECK(coverage[0].offset == 0x1060);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    const std::vector<INTEGRITY_RECORD> integrity =
+        integrityOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == 0x1060);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -707,11 +707,11 @@ TEST_CASE("A Phoenix flash image whose start is cut off has its ranges counted f
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<COVERAGE_RECORD> coverage =
-        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
-    REQUIRE(coverage.size() == 1);
-    CHECK(coverage[0].offset == 0x1060);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    const std::vector<INTEGRITY_RECORD> integrity =
+        integrityOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == 0x1060);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 
@@ -720,7 +720,7 @@ TEST_CASE("A Phoenix flash image whose start is cut off has its ranges counted f
     TreeModel cutModel;
     FfsParser cutParser(&cutModel);
     REQUIRE(cutParser.parse(cutImage) == U_SUCCESS);
-    CHECK(coverageOf(cutModel, cutModel.index(2, 0, firstItem(cutModel, Types::Volume))).empty());
+    CHECK(integrityOf(cutModel, cutModel.index(2, 0, firstItem(cutModel, Types::Volume))).empty());
     CHECK(hasMessage(cutParser, "is outside of the opened image, its hash can't be verified"));
     CHECK_FALSE(hasMessage(cutParser, "hash mismatch"));
 }
@@ -732,12 +732,12 @@ TEST_CASE("Phoenix hash file entries hold SHA-384 hashes when only that layout p
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<COVERAGE_RECORD> coverage =
-        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
-    REQUIRE(coverage.size() == 1);
-    CHECK(coverage[0].offset == 0x1060);
-    CHECK(coverage[0].algorithm == TCG_HASH_ALGORITHM_ID_SHA384);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    const std::vector<INTEGRITY_RECORD> integrity =
+        integrityOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == 0x1060);
+    CHECK(integrity[0].algorithm == TCG_HASH_ALGORITHM_ID_SHA384);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -795,10 +795,10 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         REQUIRE(model.rowCount(volume) == 4);
         CHECK(model.type(model.index(3, 0, volume)) == Types::FreeSpace);
 
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, hashFile);
-        REQUIRE(coverage.size() == 2);
-        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
-        CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, hashFile);
+        REQUIRE(integrity.size() == 2);
+        CHECK(integrity[0].result == IntegrityResults::Valid);
+        CHECK(integrity[1].result == IntegrityResults::Invalid);
         CHECK(hasMessage(parser,
                          "Phoenix protected range [50h:60h] isn't empty, but its hash is the one of an "
                          "empty range"));
@@ -835,7 +835,7 @@ TEST_CASE("Phoenix hash file entries whose ranges fit no layout are checked in n
     CHECK(hasMessage(parser,
                      "Phoenix protected ranges hash file entries fit neither the SHA-256 nor the SHA-384 layout, "
                      "no hash is checked"));
-    CHECK(coverageOf(model, model.index(0, 0, firstItem(model, Types::Volume))).empty());
+    CHECK(integrityOf(model, model.index(0, 0, firstItem(model, Types::Volume))).empty());
     CHECK_FALSE(hasMessage(parser, "hash mismatch"));
 
     // A table whose count runs past the end of the file holds no whole layout
@@ -855,10 +855,10 @@ TEST_CASE("Phoenix flash maps that disagree on the flash image size give no base
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(phoenixImage(phoenixFlashMap(whole) + phoenixFlashMap(half))) == U_SUCCESS);
-    const std::vector<COVERAGE_RECORD> coverage =
-        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
-    REQUIRE(coverage.size() == 1);
-    CHECK(coverage[0].offset == 0x60);
+    const std::vector<INTEGRITY_RECORD> integrity =
+        integrityOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == 0x60);
     CHECK(hasMessage(parser, "Phoenix protected range [60h:70h] hash mismatch"));
 }
 
@@ -883,10 +883,10 @@ TEST_CASE("Two AMI v3 hash files are checked apart")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex volume = firstItem(model, Types::Volume);
     for (int f = 1; f <= 2; f++) {
-        const std::vector<COVERAGE_RECORD> coverage =
-            coverageOf(model, model.index(0, 0, model.index(f, 0, volume)));
-        REQUIRE(coverage.size() == 1);
-        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+        const std::vector<INTEGRITY_RECORD> integrity =
+            integrityOf(model, model.index(0, 0, model.index(f, 0, volume)));
+        REQUIRE(integrity.size() == 1);
+        CHECK(integrity[0].result == IntegrityResults::Valid);
     }
     CHECK_FALSE(hasMessage(parser, "AMI v3 protected ranges hash mismatch"));
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -1089,9 +1089,9 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         CHECK(model.fixed(manifest));
         CHECK((str(model.info(manifest)) + "\n").find(std::string("\nKey manifest signature: ") + cases[i].check)
               != std::string::npos);
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, manifest);
-        REQUIRE(coverage.size() == 1);
-        CHECK(coverage[0].verdict == (cases[i].message ? CoverageVerdicts::Invalid : CoverageVerdicts::Valid));
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, manifest);
+        REQUIRE(integrity.size() == 1);
+        CHECK(integrity[0].result == (cases[i].message ? IntegrityResults::Invalid : IntegrityResults::Valid));
     }
 }
 
@@ -1188,14 +1188,14 @@ TEST_CASE("A FIT listing one Boot Policy twice is wrong, and the policy is check
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<COVERAGE_RECORD> coverage =
-        coverageOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
-    CHECK(coverage.size() == 1);
-    REQUIRE(!coverage.empty());
-    CHECK(coverage[0].check == CoverageChecks::BootGuardIbb);
-    CHECK(coverage[0].offset == 0x60);
-    CHECK(coverage[0].size == 0x10);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    const std::vector<INTEGRITY_RECORD> integrity =
+        integrityOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
+    CHECK(integrity.size() == 1);
+    REQUIRE(!integrity.empty());
+    CHECK(integrity[0].mechanism == IntegrityMechanisms::BootGuardIbb);
+    CHECK(integrity[0].offset == 0x60);
+    CHECK(integrity[0].size == 0x10);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK(hasMessage(parser, "the FIT lists 2 Boot Policies where one is allowed"));
     CHECK_FALSE(hasMessage(parser, "they differ"));
     CHECK_FALSE(hasMessage(parser, "hash mismatch"));
@@ -1212,8 +1212,8 @@ TEST_CASE("Two copies of one Boot Policy the FIT lists are checked once")
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex volume = firstItem(model, Types::Volume);
-    CHECK(coverageOf(model, model.index(1, 0, volume)).size() == 1);
-    CHECK(coverageOf(model, model.index(2, 0, volume)).empty());
+    CHECK(integrityOf(model, model.index(1, 0, volume)).size() == 1);
+    CHECK(integrityOf(model, model.index(2, 0, volume)).empty());
     CHECK(hasMessage(parser, "the FIT lists 2 Boot Policies where one is allowed"));
     CHECK_FALSE(hasMessage(parser, "they differ"));
     CHECK_FALSE(hasMessage(parser, "hash mismatch"));
@@ -1234,8 +1234,8 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex volume = firstItem(model, Types::Volume);
-    CHECK(coverageOf(model, model.index(1, 0, volume)).empty());
-    CHECK(coverageOf(model, model.index(2, 0, volume)).empty());
+    CHECK(integrityOf(model, model.index(1, 0, volume)).empty());
+    CHECK(integrityOf(model, model.index(2, 0, volume)).empty());
     CHECK(hasMessage(parser,
                      "the FIT lists 2 Boot Policies where one is allowed, and they differ, so none is "
                      "checked"));
@@ -1243,7 +1243,7 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A segment a Boot Policy lists twice is one coverage record")
+TEST_CASE("A segment a Boot Policy lists twice is one integrity record")
 {
     // The ACM hashes the segment twice, so the hash covers its bytes twice over
     const UByteArray image =
@@ -1251,13 +1251,13 @@ TEST_CASE("A segment a Boot Policy lists twice is one coverage record")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<COVERAGE_RECORD> coverage =
-        coverageOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
-    CHECK(coverage.size() == 1);
-    REQUIRE(!coverage.empty());
-    CHECK(coverage[0].offset == 0x60);
-    CHECK(coverage[0].size == 0x10);
-    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    const std::vector<INTEGRITY_RECORD> integrity =
+        integrityOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
+    CHECK(integrity.size() == 1);
+    REQUIRE(!integrity.empty());
+    CHECK(integrity[0].offset == 0x60);
+    CHECK(integrity[0].size == 0x10);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -1277,16 +1277,16 @@ static UByteArray sm3PolicyImage(const std::string & sm3Hash)
     return bootPolicyImage(std::vector<std::string>(1, policy), std::vector<size_t>(1, 0));
 }
 
-// The verdicts of the IBB coverage records of the Boot Policy
-static std::vector<UINT8> ibbVerdicts(const TreeModel & model)
+// The results of the IBB integrity records of the Boot Policy
+static std::vector<UINT8> ibbResults(const TreeModel & model)
 {
-    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, firstItem(model, Types::BootGuardManifest));
-    std::vector<UINT8> verdicts;
-    for (size_t i = 0; i < coverage.size(); i++) {
-        if (coverage[i].check == CoverageChecks::BootGuardIbb)
-            verdicts.push_back(coverage[i].verdict);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, firstItem(model, Types::BootGuardManifest));
+    std::vector<UINT8> results;
+    for (size_t i = 0; i < integrity.size(); i++) {
+        if (integrity[i].mechanism == IntegrityMechanisms::BootGuardIbb)
+            results.push_back(integrity[i].result);
     }
-    return verdicts;
+    return results;
 }
 
 TEST_CASE("An SM3 IBB hash of four zero bytes is a placeholder the other hashes overrule")
@@ -1299,7 +1299,7 @@ TEST_CASE("An SM3 IBB hash of four zero bytes is a placeholder the other hashes 
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(ibbVerdicts(model) == std::vector<UINT8>(1, CoverageVerdicts::Valid));
+    CHECK(ibbResults(model) == std::vector<UINT8>(1, IntegrityResults::Valid));
     CHECK_FALSE(hasMessage(parser, "Boot Guard IBB SM3 hash mismatch"));
     CHECK(parser.getSecurityInfo().contains("SM3: AFCC870F"));
     CHECK(parser.getSecurityInfo().contains(", a placeholder, not verified"));
@@ -1308,7 +1308,7 @@ TEST_CASE("An SM3 IBB hash of four zero bytes is a placeholder the other hashes 
     TreeModel otherModel;
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(sm3PolicyImage(std::string(SM3_HASH_SIZE, 'Z'))) == U_SUCCESS);
-    CHECK(ibbVerdicts(otherModel) == std::vector<UINT8>(1, CoverageVerdicts::Invalid));
+    CHECK(ibbResults(otherModel) == std::vector<UINT8>(1, IntegrityResults::Invalid));
     CHECK(hasMessage(otherParser, "Boot Guard IBB SM3 hash mismatch"));
 }
 
@@ -2550,11 +2550,11 @@ TEST_CASE("Phoenix hash file ranges are checked without a volume top file, or wi
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(hasMessage(parser, "the last VTF appears inside compressed item") == (withVtf != 0));
-        const std::vector<COVERAGE_RECORD> coverage =
-            coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
-        REQUIRE(coverage.size() == 1);
-        CHECK(coverage[0].offset == 0x1060);
-        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+        const std::vector<INTEGRITY_RECORD> integrity =
+            integrityOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+        REQUIRE(integrity.size() == 1);
+        CHECK(integrity[0].offset == 0x1060);
+        CHECK(integrity[0].result == IntegrityResults::Valid);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -2576,12 +2576,12 @@ TEST_CASE(
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(hasMessage(parser, "protected ranges given by address (2) can't be verified") == (amd == 0));
         const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFile));
-        REQUIRE(coverage.size() == (amd ? 2 : 0));
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
+        REQUIRE(integrity.size() == (amd ? 2 : 0));
         if (amd) {
-            CHECK(coverage[0].offset == 0x30060);
-            CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
-            CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
+            CHECK(integrity[0].offset == 0x30060);
+            CHECK(integrity[0].result == IntegrityResults::Valid);
+            CHECK(integrity[1].result == IntegrityResults::Invalid);
         }
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
@@ -5366,12 +5366,12 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         const bool volumeValid = cases[i].page == volume;
         CHECK(hasMessage(parser, "no volume has the hash that the HP $FVMNSIG page signs")
               == (cases[i].page == noVolume));
-        const std::vector<COVERAGE_RECORD> pageCoverage = coverageOf(model, page);
-        REQUIRE(pageCoverage.size() == (volumeValid ? 1 : 0));
+        const std::vector<INTEGRITY_RECORD> pageIntegrity = integrityOf(model, page);
+        REQUIRE(pageIntegrity.size() == (volumeValid ? 1 : 0));
         if (volumeValid) {
-            CHECK(pageCoverage[0].check == CoverageChecks::HpSignature);
-            CHECK(pageCoverage[0].offset == 0x4000);
-            CHECK(pageCoverage[0].verdict == CoverageVerdicts::Valid);
+            CHECK(pageIntegrity[0].mechanism == IntegrityMechanisms::HpSignature);
+            CHECK(pageIntegrity[0].offset == 0x4000);
+            CHECK(pageIntegrity[0].result == IntegrityResults::Valid);
         }
 
         const UModelIndex item = model.index(page.row() + 1, 0, model.parent(page));
@@ -5383,12 +5383,12 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
                          isBackup ? "signature of the HP boot block backup is invalid"
                                   : "signature of the HP boot block is invalid")
               == failed);
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, item);
-        REQUIRE(coverage.size() == (cases[i].size != 0 ? 1 : 0));
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
+        REQUIRE(integrity.size() == (cases[i].size != 0 ? 1 : 0));
         if (cases[i].size != 0) {
-            CHECK(coverage[0].offset == cases[i].offset);
-            CHECK(coverage[0].size == cases[i].size);
-            CHECK(coverage[0].verdict == (failed ? CoverageVerdicts::Invalid : CoverageVerdicts::Valid));
+            CHECK(integrity[0].offset == cases[i].offset);
+            CHECK(integrity[0].size == cases[i].size);
+            CHECK(integrity[0].result == (failed ? IntegrityResults::Invalid : IntegrityResults::Valid));
         }
         const std::string security = str(parser.getSecurityInfo());
         CHECK((security.find("HP $FVMNSIG page found at base 2000h\n"
@@ -6538,7 +6538,7 @@ TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
     const std::string unpacked = unpackedCseModule();
     const struct {
         std::string hash;
-        const char* verdict;
+        const char* result;
     } cases[] = { { reversedHash(unpacked, SHA384_HASH_SIZE), ", valid for the uncompressed data" },
                   { reversedHash(unpacked, SHA256_HASH_SIZE), ", valid for the uncompressed data" },
                   { reversedHash(packed, SHA256_HASH_SIZE), ", valid for the compressed data" } };
@@ -6555,7 +6555,7 @@ TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
                                      "Uncompressed size: %Xh (%u)",
                                      (UINT32)unpacked.size(), (UINT32)unpacked.size())))
               != std::string::npos);
-        CHECK(info.find(cases[i].verdict) != std::string::npos);
+        CHECK(info.find(cases[i].result) != std::string::npos);
 
         CHECK(model.rowCount(module) == 0);
         CHECK(model.compressed(module));
@@ -9765,15 +9765,15 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         CHECK(hasMessage(parser, "signature 1 of the HP signed range table is invalid") != cases[i].first);
         CHECK(hasMessage(parser, "signature 2 of the HP signed range table is invalid") != cases[i].second);
         if (cases[i].table) {
-            const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, item);
-            REQUIRE(coverage.size() == 10);
+            const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
+            REQUIRE(integrity.size() == 10);
             const UINT32 offsets[] = { 0x3000, 0x4000, 0x4A00, 0x4800, 0x4900 };
-            for (size_t j = 0; j < coverage.size(); j++) {
-                CHECK(coverage[j].check == CoverageChecks::HpRanges);
-                CHECK(coverage[j].group == coverage[j / 5 * 5].group);
-                CHECK(coverage[j].offset == (j == 5 ? 0 : offsets[j % 5]));
+            for (size_t j = 0; j < integrity.size(); j++) {
+                CHECK(integrity[j].mechanism == IntegrityMechanisms::HpRanges);
+                CHECK(integrity[j].group == integrity[j / 5 * 5].group);
+                CHECK(integrity[j].offset == (j == 5 ? 0 : offsets[j % 5]));
                 const bool valid = j < 5 ? cases[i].first : cases[i].second;
-                CHECK(coverage[j].verdict == (valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid));
+                CHECK(integrity[j].result == (valid ? IntegrityResults::Valid : IntegrityResults::Invalid));
             }
             CHECK(str(parser.getSecurityInfo())
                       .find("Public key: in the controller firmware at base 1000h\nSignature 1 covers:\n"
@@ -9826,7 +9826,7 @@ TEST_CASE("HP's signed range table is not verified without a key, and only its r
         checkHpRangeItems(model, item, "Signature 1: not verified, the image doesn't hold the key",
                           "Signature 2: not verified, the image doesn't hold the key");
         CHECK_FALSE(hasMessage(parser, "HP signed range table"));
-        CHECK(coverageOf(model, item).empty());
+        CHECK(integrityOf(model, item).empty());
     }
     SUBCASE("No controller firmware, but the last block of one of the tables is the key")
     {
@@ -9892,7 +9892,7 @@ TEST_CASE("A signed range without the table in front of it isn't in the image, b
                                : "Signature 2: valid")
               != std::string::npos);
         CHECK(hasMessage(parser, "of the HP signed range table is invalid") == (i == 1));
-        CHECK(coverageOf(model, item).size() == (i == 0 ? 5 : 10));
+        CHECK(integrityOf(model, item).size() == (i == 0 ? 5 : 10));
     }
 }
 
@@ -12934,7 +12934,7 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
     const struct {
         std::string record;
         const char* info;
-        UINT32 coverage; // The size of the range that is recorded as checked, or 0
+        UINT32 verifiedSize; // The size of the range with an integrity record, or 0
     } cases[] = {
         { dellHashRecord(1, 0x1000, first, true, 0x48),
           "Range size: 1000h (4096)\nHashed size: 48h (72)\nME version: 15.0.41.2158\nSHA-256 hash: ", 0x48 },
@@ -12976,11 +12976,11 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
             CHECK(str(messages[j].text).find("ME range at flash offset 1000h in") != std::string::npos);
         }
         CHECK(warnings == (mismatch ? 1 : 0));
-        CHECK((info.find("Hash: valid\n") != std::string::npos) == (cases[i].coverage != 0));
-        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, table);
-        REQUIRE(coverage.size() == (cases[i].coverage != 0 ? 2 : 1));
-        if (cases[i].coverage != 0)
-            CHECK(coverage[1].size == cases[i].coverage);
+        CHECK((info.find("Hash: valid\n") != std::string::npos) == (cases[i].verifiedSize != 0));
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, table);
+        REQUIRE(integrity.size() == (cases[i].verifiedSize != 0 ? 2 : 1));
+        if (cases[i].verifiedSize != 0)
+            CHECK(integrity[1].size == cases[i].verifiedSize);
     }
 }
 

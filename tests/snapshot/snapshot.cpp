@@ -187,42 +187,42 @@ static std::string referencePurposeName(const UINT8 purpose)
     return o.str();
 }
 
-// A check or verdict the printer doesn't know prints as its number, so a new one shows in the snapshots
-static std::string coverageCheckName(const UINT8 check)
+// A mechanism or result the printer doesn't know prints as its number, so a new one shows in the snapshots
+static std::string integrityMechanismName(const UINT8 mechanism)
 {
-    switch (check) {
-        case CoverageChecks::BootGuardIbb:         return "boot-guard-ibb";
-        case CoverageChecks::BootGuardPostIbb:     return "boot-guard-post-ibb";
-        case CoverageChecks::BootGuardObb:         return "boot-guard-obb";
-        case CoverageChecks::KeyManifestSignature: return "key-manifest-signature";
-        case CoverageChecks::BootPolicySignature:  return "boot-policy-signature";
-        case CoverageChecks::MicrosoftPmda:        return "microsoft-pmda";
-        case CoverageChecks::AmiV1:                return "ami-v1";
-        case CoverageChecks::AmiV2:                return "ami-v2";
-        case CoverageChecks::AmiV3:                return "ami-v3";
-        case CoverageChecks::Phoenix:              return "phoenix";
-        case CoverageChecks::Insyde:               return "insyde";
-        case CoverageChecks::HpRanges:             return "hp-ranges";
-        case CoverageChecks::DellRanges:           return "dell-ranges";
-        case CoverageChecks::FspManifestSignature: return "fsp-manifest-signature";
-        case CoverageChecks::FspHash:              return "fsp-hash";
-        case CoverageChecks::HpSignature:          return "hp-signature";
-        case CoverageChecks::PfrRanges:            return "pfr-ranges";
+    switch (mechanism) {
+        case IntegrityMechanisms::BootGuardIbb:         return "boot-guard-ibb";
+        case IntegrityMechanisms::BootGuardPostIbb:     return "boot-guard-post-ibb";
+        case IntegrityMechanisms::BootGuardObb:         return "boot-guard-obb";
+        case IntegrityMechanisms::KeyManifestSignature: return "key-manifest-signature";
+        case IntegrityMechanisms::BootPolicySignature:  return "boot-policy-signature";
+        case IntegrityMechanisms::MicrosoftPmda:        return "microsoft-pmda";
+        case IntegrityMechanisms::AmiV1:                return "ami-v1";
+        case IntegrityMechanisms::AmiV2:                return "ami-v2";
+        case IntegrityMechanisms::AmiV3:                return "ami-v3";
+        case IntegrityMechanisms::Phoenix:              return "phoenix";
+        case IntegrityMechanisms::Insyde:               return "insyde";
+        case IntegrityMechanisms::HpRanges:             return "hp-ranges";
+        case IntegrityMechanisms::DellRanges:           return "dell-ranges";
+        case IntegrityMechanisms::FspManifestSignature: return "fsp-manifest-signature";
+        case IntegrityMechanisms::FspHash:              return "fsp-hash";
+        case IntegrityMechanisms::HpSignature:          return "hp-signature";
+        case IntegrityMechanisms::PfrRanges:            return "pfr-ranges";
     }
     std::ostringstream o;
-    o << (unsigned)check;
+    o << (unsigned)mechanism;
     return o.str();
 }
 
-static std::string coverageVerdictName(const UINT8 verdict)
+static std::string integrityResultName(const UINT8 result)
 {
-    switch (verdict) {
-        case CoverageVerdicts::Valid:      return "valid";
-        case CoverageVerdicts::Invalid:    return "invalid";
-        case CoverageVerdicts::NotChecked: return "not-checked";
+    switch (result) {
+        case IntegrityResults::Valid:       return "valid";
+        case IntegrityResults::Invalid:     return "invalid";
+        case IntegrityResults::NotVerified: return "not-verified";
     }
     std::ostringstream o;
-    o << (unsigned)verdict;
+    o << (unsigned)result;
     return o.str();
 }
 
@@ -297,7 +297,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     PAD_FILE_GUID_RECORD padFileGuid;
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
     PIN_RECORD pin;
-    COVERAGE_RECORD coverage;
+    INTEGRITY_RECORD integrity;
     RECOVERY_PATH_RECORD recoveryPath;
     PE32_IMAGE_SECTION_RECORD pe32;
     IMAGE_RELOCATIONS_RECORD relocations;
@@ -401,21 +401,21 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
         o << "pad-file-guid guid=" << guid(padFileGuid.guid) << " count=" << padFileGuid.count;
     else if (decode(record, lastSectionPadding))
         o << "last-section-padding alignment=" << hex(lastSectionPadding.alignment);
-    else if (decode(record, coverage)) {
+    else if (decode(record, integrity)) {
         o
-            << "coverage check="
-            << coverageCheckName(coverage.check)
+            << "integrity mechanism="
+            << integrityMechanismName(integrity.mechanism)
             << " algorithm="
-            << hex(coverage.algorithm)
-            << " verdict="
-            << coverageVerdictName(coverage.verdict)
+            << hex(integrity.algorithm)
+            << " result="
+            << integrityResultName(integrity.result)
             << " group="
-            << coverage.group
+            << integrity.group
             << " range=";
-        if (coverage.size == 0)
+        if (integrity.size == 0)
             o << "unknown";
         else
-            o << hex(coverage.offset) << '+' << hex(coverage.size);
+            o << hex(integrity.offset) << '+' << hex(integrity.size);
     }
     else if (decode(record, pin)) {
         o << "pin reason=" << pinReasonName(pin.reason);

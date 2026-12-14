@@ -1034,11 +1034,11 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
 // an invalid one stops the boot. It runs on one manifest of each kind only (findManifests says which), as a
 // crafted FIT can point thousands of entries at one. The modulus is little-endian, the signature big-endian.
 // Some manifests are signed with exponent 17, the one older ACMs use, while their key states 10001h
-void FitParser::checkManifestSignature(const UString & manifest, const UINT8 coverageCheck,
-                                       const UINT32 localOffset, const UByteArray & signedData,
-                                       const UINT16 scheme, const UINT16 hashAlgorithm,
-                                       const std::string & modulus, const UINT32 exponent,
-                                       const std::string & signature, const UModelIndex & index, UString & info)
+void FitParser::checkManifestSignature(const UString & manifest, const UINT8 mechanism, const UINT32 localOffset,
+                                       const UByteArray & signedData, const UINT16 scheme,
+                                       const UINT16 hashAlgorithm, const std::string & modulus,
+                                       const UINT32 exponent, const std::string & signature,
+                                       const UModelIndex & index, UString & info)
 {
     const UString label = componentLabel(manifest);
     const std::string key(modulus.rbegin(), modulus.rend());
@@ -1052,16 +1052,16 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 cov
                                     scheme, hashAlgorithm, reinterpret_cast<const UINT8*>(signedData.constData()),
                                     (UINT32)signedData.size());
     }
-    UINT8 verdict = CoverageVerdicts::NotChecked;
+    UINT8 result = IntegrityResults::NotVerified;
     UString line = label + UString(" signature: ");
     if (check == RSA_SIGNATURE_VALID) {
-        verdict = CoverageVerdicts::Valid;
+        result = IntegrityResults::Valid;
         line += UString("valid");
         if (usedExponent != exponent)
             line += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
     }
     else if (check == RSA_SIGNATURE_INVALID) {
-        verdict = CoverageVerdicts::Invalid;
+        result = IntegrityResults::Invalid;
         line += UString("invalid");
         msgError(usprintf("%s: Boot Guard ", __FUNCTION__)
                      + manifest
@@ -1075,8 +1075,8 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 cov
     }
     info += line + "\n";
     addComponentInfo(index, line);
-    ffsParser->addCoverage(index, coverageCheck, hashAlgorithm, verdict, ++ffsParser->coverageGroups,
-                           model->base(index) + localOffset, (UINT32)signedData.size());
+    ffsParser->addIntegrity(index, mechanism, hashAlgorithm, result, ++ffsParser->integrityGroups,
+                            model->base(index) + localOffset, (UINT32)signedData.size());
 }
 
 // The fuses vouch for the Key Manifest's key, and the Key Manifest for the Boot Policy's: it holds the hash of
@@ -1239,9 +1239,10 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         const UINT64 signedEnd = (UINT64)ks.pos() - 17 - modulus.size() - signature.size();
         if (checkedManifest) {
             const UByteArray signedData = keyManifest.mid(localOffset, (int)(signedEnd - localOffset));
-            checkManifestSignature("Key Manifest", CoverageChecks::KeyManifestSignature, localOffset, signedData,
-                                   key_signature->sig_scheme(), key_signature->signature()->hash_algorithm_id(),
-                                   modulus, key_signature->public_key()->exponent(), signature, parent, kmInfo);
+            checkManifestSignature("Key Manifest", IntegrityMechanisms::KeyManifestSignature, localOffset,
+                                   signedData, key_signature->sig_scheme(),
+                                   key_signature->signature()->hash_algorithm_id(), modulus,
+                                   key_signature->public_key()->exponent(), signature, parent, kmInfo);
         }
 
         securityInfo += kmInfo + "\n";
@@ -1326,10 +1327,10 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
             addEccKeySignature("Key Manifest", key->qx(), key->qy(), key_signature->sig_scheme(),
                                signature->hash_algorithm_id(), signature->r(), signature->s(), parent, kmInfo);
             if (checkedManifest)
-                ffsParser->addCoverage(parent, CoverageChecks::KeyManifestSignature,
-                                       signature->hash_algorithm_id(), CoverageVerdicts::NotChecked,
-                                       ++ffsParser->coverageGroups, model->base(parent) + localOffset,
-                                       (UINT32)keyManifest.mid(localOffset, parsed.key_signature_offset()).size());
+                ffsParser->addIntegrity(
+                    parent, IntegrityMechanisms::KeyManifestSignature, signature->hash_algorithm_id(),
+                    IntegrityResults::NotVerified, ++ffsParser->integrityGroups, model->base(parent) + localOffset,
+                    (UINT32)keyManifest.mid(localOffset, parsed.key_signature_offset()).size());
             securityInfo += kmInfo + "\n";
             bgKeyManifestFound = true;
             return U_SUCCESS;
@@ -1390,8 +1391,9 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
 
         if (checkedManifest) {
             const UByteArray signedData = keyManifest.mid(localOffset, parsed.key_signature_offset());
-            checkManifestSignature("Key Manifest", CoverageChecks::KeyManifestSignature, localOffset, signedData,
-                                   key_signature->sig_scheme(), key_signature->signature()->hash_algorithm_id(),
+            checkManifestSignature("Key Manifest", IntegrityMechanisms::KeyManifestSignature, localOffset,
+                                   signedData, key_signature->sig_scheme(),
+                                   key_signature->signature()->hash_algorithm_id(),
                                    key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),
                                    key_signature->signature()->signature(), parent, kmInfo);
         }
@@ -1729,7 +1731,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                 const UINT64 signedEnd = (UINT64)ks.pos() - 26 - modulus.size() - signature.size();
                 if (checkedManifest) {
                     const UByteArray signedData = bootPolicy.mid(localOffset, (int)(signedEnd - localOffset));
-                    checkManifestSignature("Boot Policy", CoverageChecks::BootPolicySignature, localOffset,
+                    checkManifestSignature("Boot Policy", IntegrityMechanisms::BootPolicySignature, localOffset,
                                            signedData, key_signature->sig_scheme(),
                                            key_signature->signature()->hash_algorithm_id(), modulus,
                                            key_signature->public_key()->exponent(), signature, parent, bpInfo);
@@ -1866,8 +1868,8 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                             ffsParser->protectedRanges.push_back(range);
 
                         // The policy names no OBB range, and a guessed one would free or block the wrong bytes
-                        ffsParser->addCoverage(parent, CoverageChecks::BootGuardObb, range.AlgorithmId,
-                                               CoverageVerdicts::NotChecked, ++ffsParser->coverageGroups, 0, 0);
+                        ffsParser->addIntegrity(parent, IntegrityMechanisms::BootGuardObb, range.AlgorithmId,
+                                                IntegrityResults::NotVerified, ++ffsParser->integrityGroups, 0, 0);
                     }
                 }
 
@@ -2033,10 +2035,10 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             if (checkedManifest) {
                 const std::string coordinates = key->qx() + key->qy();
                 bgBpKey = UByteArray(coordinates.data(), coordinates.size());
-                ffsParser->addCoverage(parent, CoverageChecks::BootPolicySignature, signature->hash_algorithm_id(),
-                                       CoverageVerdicts::NotChecked, ++ffsParser->coverageGroups,
-                                       model->base(parent) + localOffset,
-                                       (UINT32)bootPolicy.mid(localOffset, parsed.key_signature_offset()).size());
+                ffsParser->addIntegrity(parent, IntegrityMechanisms::BootPolicySignature,
+                                        signature->hash_algorithm_id(), IntegrityResults::NotVerified,
+                                        ++ffsParser->integrityGroups, model->base(parent) + localOffset,
+                                        (UINT32)bootPolicy.mid(localOffset, parsed.key_signature_offset()).size());
             }
             securityInfo += bpInfo + "\n";
             bgBootPolicyFound = true;
@@ -2081,8 +2083,9 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
         bpInfo += "\n";
         if (checkedManifest) {
             const UByteArray signedData = bootPolicy.mid(localOffset, parsed.key_signature_offset());
-            checkManifestSignature("Boot Policy", CoverageChecks::BootPolicySignature, localOffset, signedData,
-                                   key_signature->sig_scheme(), key_signature->signature()->hash_algorithm_id(),
+            checkManifestSignature("Boot Policy", IntegrityMechanisms::BootPolicySignature, localOffset,
+                                   signedData, key_signature->sig_scheme(),
+                                   key_signature->signature()->hash_algorithm_id(),
                                    key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),
                                    key_signature->signature()->signature(), parent, bpInfo);
         }

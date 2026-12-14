@@ -226,7 +226,7 @@ bool FfsParser::parsePhoenixFlash(const UModelIndex & index)
 }
 
 // ", valid" or what the checksum should be, for data that adds up to 0 with it
-static UString checksum8Verdict(const UByteArray & data, const UINT8 checksum)
+static UString checksum8Text(const UByteArray & data, const UINT8 checksum)
 {
     const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
     return sum == 0 ? UString(", valid") : usprintf(", invalid, should be %02Xh", (UINT8)(checksum - sum));
@@ -282,7 +282,7 @@ void FfsParser::parsePhoenixVariables(const UByteArray & range, const UINT32 add
         if (!attributesText.isEmpty())
             variableInfo += UString(" (") + attributesText + UString(")");
         variableInfo += usprintf("\nUnknown: %02Xh\nChecksum: %02Xh", header.Unknown, header.Checksum);
-        variableInfo += checksum8Verdict(variable, header.Checksum);
+        variableInfo += checksum8Text(variable, header.Checksum);
         model->addItem(offset, Types::DirectoryTableEntry, Subtypes::PhoenixVariableStore,
                        uFromUcs2(name.constData(), (size_t)name.size()), UString(), variableInfo,
                        variable.left(header.DataOffset), variable.mid(header.DataOffset), UByteArray(), Fixed,
@@ -324,9 +324,9 @@ void FfsParser::parsePhoenixBlocks(const UByteArray & range, const UINT32 localO
     const UString info = UString("Blocks: ")
         + names
         + usprintf("\nDirectory checksum: %02Xh", header.Checksum)
-        + checksum8Verdict(range.left(header.Size), header.Checksum)
+        + checksum8Text(range.left(header.Size), header.Checksum)
         + usprintf("\nChecksum: %02Xh", checksum)
-        + checksum8Verdict(range, checksum);
+        + checksum8Text(range, checksum);
     model->addItem(localOffset, Types::DirectoryTable, Subtypes::PhoenixBlockDirectory,
                    UString("Phoenix block directory"), UString(), info, range.left(header.Size),
                    range.mid(header.Size), UByteArray(), Fixed, parent);

@@ -346,11 +346,11 @@ static UString verifyControllerRanges(ParserContext & context, const UModelIndex
                                            TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256,
                                            reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size())
         == RSA_SIGNATURE_VALID;
-    const UINT32 group = ++context.coverageGroups;
+    const UINT32 group = ++context.integrityGroups;
     for (size_t i = 0; i < places.size(); i++)
-        context.addCoverage(item, CoverageChecks::ControllerRanges, TCG_HASH_ALGORITHM_ID_SHA256,
-                            valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, group, places[i].first,
-                            places[i].second);
+        context.addIntegrity(item, IntegrityMechanisms::ControllerRanges, TCG_HASH_ALGORITHM_ID_SHA256,
+                             valid ? IntegrityResults::Valid : IntegrityResults::Invalid, group, places[i].first,
+                             places[i].second);
     context.securityInfo += UString("RSA signature:") + hexBytes(signature, true) + UString("\n");
     if (!valid)
         context.msgError(

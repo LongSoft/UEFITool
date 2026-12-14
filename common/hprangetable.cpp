@@ -443,7 +443,7 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
     }
 
     // The addresses as the table gives them, in the order they are hashed in
-    const UINT32 group = ++coverageGroups;
+    const UINT32 group = ++integrityGroups;
     const UINT16 algorithm = signatureSize == 0x100 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
     const UModelIndex rangeIndex = model->index(2 + (int)signature, 0, item);
     securityInfo += usprintf("Signature %u covers:\n", signature + 1);
@@ -452,9 +452,9 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
         securityInfo += usprintf("Address: %08Xh Size: %Xh\n", address, covered[i].Size);
         model->addInfoLine(rangeIndex,
                            usprintf("Signature covers: address %08Xh, size %Xh", address, covered[i].Size));
-        addCoverage(item, CoverageChecks::HpRanges, algorithm,
-                    valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, group, covered[i].Address,
-                    covered[i].Size);
+        addIntegrity(item, IntegrityMechanisms::HpRanges, algorithm,
+                     valid ? IntegrityResults::Valid : IntegrityResults::Invalid, group, covered[i].Address,
+                     covered[i].Size);
         PROTECTED_RANGE range = { };
         range.Offset = covered[i].Address;
         range.Size = covered[i].Size;

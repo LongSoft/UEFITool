@@ -44,7 +44,7 @@ enum : UINT16 {
     SplitItemRest = 52,
     PadFileGuid = 100,
     LastSectionPadding = 101,
-    Coverage = 110,
+    Integrity = 110,
     Reference = 120,
     Pin = 130,
     RecoveryPath = 140
@@ -81,8 +81,8 @@ namespace ImageRelocations {
 enum : UINT8 { None = 0, Present = 1, Stripped = 2 };
 }
 
-// The hash or signature check a coverage record belongs to
-namespace CoverageChecks {
+// The mechanism that protects the bytes of an integrity record: a format with hashes of ranges, or a signature
+namespace IntegrityMechanisms {
 enum : UINT8 {
     BootGuardIbb = 1,
     BootGuardPostIbb = 2,
@@ -105,10 +105,10 @@ enum : UINT8 {
 };
 }
 
-// What a check found. NotChecked stands for an algorithm, key or scheme the parser can't check, which the builder
-// treats as valid, as it can't tell whether the platform accepts it
-namespace CoverageVerdicts {
-enum : UINT8 { Valid = 1, Invalid = 2, NotChecked = 3 };
+// What verifying found. NotVerified stands for an algorithm, key or scheme the parser can't verify, which the
+// builder treats as valid, as it can't tell whether the platform accepts it
+namespace IntegrityResults {
+enum : UINT8 { Valid = 1, Invalid = 2, NotVerified = 3 };
 }
 
 // How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
@@ -282,17 +282,17 @@ typedef struct LAST_SECTION_PADDING_RECORD_ {
 } LAST_SECTION_PADDING_RECORD;
 
 // Added to the item whose bytes hold a hash or signature, once for each range of image bytes it covers: the
-// range as an offset from the start of the image and a size (0 when the check names no range), the TCG hash
-// algorithm, the check and its verdict, and a group number the ranges of one check share
-typedef struct COVERAGE_RECORD_ {
+// range as an offset from the start of the image and a size (0 when no range is named), the TCG hash algorithm,
+// the mechanism, the result, and a group number shared by the ranges that one hash covers
+typedef struct INTEGRITY_RECORD_ {
     UINT32   offset;
     UINT32   size;
     UINT32   group;
     UINT16   algorithm;
-    UINT8    check;
-    UINT8    verdict;
-    enum { kind = RecordKinds::Coverage };
-} COVERAGE_RECORD;
+    UINT8    mechanism;
+    UINT8    result;
+    enum { kind = RecordKinds::Integrity };
+} INTEGRITY_RECORD;
 
 // A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
 // the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, what it is for, and
@@ -347,7 +347,7 @@ static_assert(sizeof(SPLIT_ITEM_RECORD) == 8, "SPLIT_ITEM_RECORD must not have p
 static_assert(sizeof(SPLIT_ITEM_REST_RECORD) == 4, "SPLIT_ITEM_REST_RECORD must not have padding");
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
-static_assert(sizeof(COVERAGE_RECORD) == 16, "COVERAGE_RECORD must not have padding");
+static_assert(sizeof(INTEGRITY_RECORD) == 16, "INTEGRITY_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 16, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 static_assert(sizeof(RECOVERY_PATH_RECORD) == 4, "RECOVERY_PATH_RECORD must not have padding");

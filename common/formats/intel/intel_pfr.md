@@ -229,5 +229,5 @@ range -> its hash in the manifest -> content hashes in the header -> signature o
   definitions of type 3 (volume manifests) and type 5 (attestation manifests). With a manifest at another place,
   the platform manifest would have to be changed and signed again.
 - An update capsule holds copies of the manifests and of the flash, so any change makes it out of date.
-- **Records:** each range with a hash has a `COVERAGE_RECORD` with the check `CoverageChecks::PfrRanges` (17).
+- **Records:** each range with a hash has an `INTEGRITY_RECORD` with the mechanism `IntegrityMechanisms::PfrRanges` (17).
   The content hashes, the signatures and the places of the other manifests have no records yet.

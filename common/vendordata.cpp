@@ -1538,9 +1538,9 @@ void FfsParser::checkDellSignature(const UModelIndex & item)
                  item);
 }
 
-// Compares a range with its hash. Returns the verdict, or 0 when the image doesn't hold the range
-static UINT8 dellRangeVerdict(const UByteArray & image, const INT64 flashStart, const DELL_HASH_RECORD & record,
-                              UINT64 & sizeLeft)
+// Compares a range with its hash. Returns the result, or 0 when the image doesn't hold the range
+static UINT8 dellRangeResult(const UByteArray & image, const INT64 flashStart, const DELL_HASH_RECORD & record,
+                             UINT64 & sizeLeft)
 {
     const INT64 offset = flashStart + record.FlashOffset;
     const UINT64 size = dellHashedSize(record);
@@ -1549,7 +1549,7 @@ static UINT8 dellRangeVerdict(const UByteArray & image, const INT64 flashStart, 
     sizeLeft -= size;
     UINT8 hash[SHA256_HASH_SIZE];
     sha256(image.constData() + offset, (size_t)size, hash);
-    return memcmp(hash, record.Hash, sizeof(hash)) == 0 ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
+    return memcmp(hash, record.Hash, sizeof(hash)) == 0 ? IntegrityResults::Valid : IntegrityResults::Invalid;
 }
 
 static DELL_PAGE_ECC dellPageEcc(const UByteArray & data)
@@ -1612,7 +1612,7 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
     const bool certain = dellFlashStarts(model, item, (UINT32)openedImage.size(), records, starts);
 
     // The right place is the one where most hashes of BIOS ranges match
-    std::vector<UINT8> verdicts(records.size(), 0);
+    std::vector<UINT8> results(records.size(), 0);
     INT64 flashStart = 0;
     size_t mostValid = 0;
     for (size_t j = 0; j < starts.size(); j++) {
@@ -1622,12 +1622,12 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         for (size_t k = 0; k < records.size(); k++) {
             if (!isDellBiosRange(records[k]))
                 continue;
-            found[k] = dellRangeVerdict(openedImage, starts[j], records[k], sizeLeft);
-            valid += found[k] == CoverageVerdicts::Valid;
-            invalid += found[k] == CoverageVerdicts::Invalid;
+            found[k] = dellRangeResult(openedImage, starts[j], records[k], sizeLeft);
+            valid += found[k] == IntegrityResults::Valid;
+            invalid += found[k] == IntegrityResults::Invalid;
         }
         if (j == 0 || valid > mostValid) {
-            verdicts = found;
+            results = found;
             flashStart = starts[j];
             mostValid = valid;
         }
@@ -1638,9 +1638,9 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
     const bool placed = certain || mostValid != 0;
     for (size_t j = 0; j < records.size(); j++) {
         if (!placed)
-            verdicts[j] = 0;
+            results[j] = 0;
         else if (!isDellBiosRange(records[j]))
-            verdicts[j] = dellRangeVerdict(openedImage, flashStart, records[j], sizeLeft);
+            results[j] = dellRangeResult(openedImage, flashStart, records[j], sizeLeft);
     }
 
     checkDellSignature(item);
@@ -1649,13 +1649,13 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
     for (size_t j = 0; j < records.size(); j++) {
         const DELL_HASH_RECORD & record = records[j];
         const bool isBiosRange = isDellBiosRange(record);
-        const bool valid = verdicts[j] == CoverageVerdicts::Valid;
-        const bool invalid = verdicts[j] == CoverageVerdicts::Invalid;
+        const bool valid = results[j] == IntegrityResults::Valid;
+        const bool invalid = results[j] == IntegrityResults::Invalid;
         // A table can name the same ranges at their places in flashes of two sizes
         bool otherPlace = false;
         for (size_t k = 0; k < records.size() && invalid; k++)
             otherPlace = otherPlace
-                || (verdicts[k] == CoverageVerdicts::Valid
+                || (results[k] == IntegrityResults::Valid
                     && memcmp(records[k].Hash, record.Hash, sizeof(record.Hash)) == 0);
 
         UString result("valid");
@@ -1698,8 +1698,8 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
         range.Type = PROTECTED_RANGE_VENDOR_HASH_DELL;
         range.Source = item;
-        addCoverage(item, CoverageChecks::DellRanges, range.AlgorithmId, verdicts[j], ++coverageGroups,
-                    range.Offset, range.Size);
+        addIntegrity(item, IntegrityMechanisms::DellRanges, range.AlgorithmId, results[j], ++integrityGroups,
+                     range.Offset, range.Size);
         markProtectedRange(index, range);
         if (invalid) {
             failed = true;
@@ -1888,8 +1888,8 @@ void FfsParser::addHpSignedRange(const UModelIndex & index, const UModelIndex & 
     range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
     range.Type = PROTECTED_RANGE_VENDOR_SIGNED_HP;
     range.Source = item;
-    addCoverage(item, CoverageChecks::HpSignature, range.AlgorithmId,
-                valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, ++coverageGroups, offset, size);
+    addIntegrity(item, IntegrityMechanisms::HpSignature, range.AlgorithmId,
+                 valid ? IntegrityResults::Valid : IntegrityResults::Invalid, ++integrityGroups, offset, size);
     markProtectedRange(index, range);
 }
 
@@ -1963,12 +1963,12 @@ void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & 
         if (model->type(file) == Types::File)
             end = model->base(file) + model->fullSize(file);
     }
-    COVERAGE_RECORD page;
+    INTEGRITY_RECORD page;
     const bool isBackup = !isBlank(ByteReader(body), 0, (UINT32)body.size());
     if (!isBackup
         && item.row() > 0
         && model->record(model->index(item.row() - 1, 0, parent), page)
-        && page.check == CoverageChecks::HpSignature) {
+        && page.mechanism == IntegrityMechanisms::HpSignature) {
         offset = page.offset + page.size;
         end = std::max(offset, model->base(parent) + model->fullSize(parent));
     }

@@ -120,7 +120,7 @@ static UString fspComponentInfo(const FspComponent & component)
 // The signature covers the manifest up to its key. The header of the signature states the scheme of PKCS#1 v1.5,
 // but the signature is RSASSA-PSS. The key and the signature are little-endian
 static UString checkFspSignature(const UByteArray & bytes, const UINT32 keyOffset, UString & keyInfo,
-                                 UINT16 & algorithm, UINT8 & verdict)
+                                 UINT16 & algorithm, UINT8 & result)
 {
     const UString label("Signature: ");
     const ByteReader reader(bytes);
@@ -129,7 +129,7 @@ static UString checkFspSignature(const UByteArray & bytes, const UINT32 keyOffse
     UINT32 exponent = 0;
     std::vector<char> modulus;
     std::vector<char> signature;
-    verdict = CoverageVerdicts::NotChecked;
+    result = IntegrityResults::NotVerified;
     if (!reader.read(keyOffset, key) || key.KeyAlgorithm != INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA)
         return label + UString("not verified, the key isn't supported");
     const UINT32 keySize = key.KeySize / 8;
@@ -157,7 +157,7 @@ static UString checkFspSignature(const UByteArray & bytes, const UINT32 keyOffse
             + UString("not verified, it isn't supported\nUnsupported type: ")
             + hashTypeToUString(algorithm)
             + usprintf(", %u-bit key", key.KeySize);
-    verdict = check == RSA_SIGNATURE_VALID ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
+    result = check == RSA_SIGNATURE_VALID ? IntegrityResults::Valid : IntegrityResults::Invalid;
     return label + UString(check == RSA_SIGNATURE_VALID ? "valid" : "invalid");
 }
 
@@ -199,11 +199,11 @@ UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & c
     else
         sha256(data.constData(), (unsigned long)data.size(), hash);
     const bool valid = memcmp(hash, stored->bytes.data(), stored->bytes.size()) == 0;
-    const UINT32 group = ++coverageGroups;
+    const UINT32 group = ++integrityGroups;
     for (size_t i = 0; i < covered.size(); i++)
-        addCoverage(item, CoverageChecks::FspHash, stored->algorithm,
-                    valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, group, covered[i].first,
-                    covered[i].second);
+        addIntegrity(item, IntegrityMechanisms::FspHash, stored->algorithm,
+                     valid ? IntegrityResults::Valid : IntegrityResults::Invalid, group, covered[i].first,
+                     covered[i].second);
     if (!valid)
         msgError(usprintf("%s: FSP-T has an invalid hash in the Intel FSP boot manifest", __FUNCTION__), item);
     return label + UString(valid ? "valid" : "invalid");
@@ -227,13 +227,13 @@ void FfsParser::checkFspManifests()
 
         UString keyInfo;
         UINT16 algorithm = 0;
-        UINT8 verdict = 0;
+        UINT8 result = 0;
         const UINT32 keyOffset = header.Header.KeySignatureOffset;
-        UString results = checkFspSignature(bytes, keyOffset, keyInfo, algorithm, verdict);
-        model->addInfoLine(item, results);
-        addCoverage(item, CoverageChecks::FspManifestSignature, algorithm, verdict, ++coverageGroups,
-                    model->base(item), keyOffset);
-        if (verdict == CoverageVerdicts::Invalid)
+        UString lines = checkFspSignature(bytes, keyOffset, keyInfo, algorithm, result);
+        model->addInfoLine(item, lines);
+        addIntegrity(item, IntegrityMechanisms::FspManifestSignature, algorithm, result, ++integrityGroups,
+                     model->base(item), keyOffset);
+        if (result == IntegrityResults::Invalid)
             msgError(usprintf("%s: Intel FSP boot manifest signature is invalid", __FUNCTION__), item);
 
         securityInfo += usprintf("Intel FSP boot manifest found at base %Xh\n", model->base(item))
@@ -243,11 +243,11 @@ void FfsParser::checkFspManifests()
             securityInfo += fspComponentInfo(components[j]);
             if (components[j].number != INTEL_FSP_COMPONENT_T)
                 continue;
-            const UString result = checkFspHash(item, components[j], itemAddress);
-            model->addInfoLine(item, result);
-            results += UString("\n") + result;
+            const UString line = checkFspHash(item, components[j], itemAddress);
+            model->addInfoLine(item, line);
+            lines += UString("\n") + line;
         }
-        securityInfo += keyInfo + results + UString("\n\n");
+        securityInfo += keyInfo + lines + UString("\n\n");
     }
 }
 

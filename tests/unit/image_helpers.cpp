@@ -310,23 +310,23 @@ std::vector<REFERENCE_RECORD> referencesOf(const TreeModel & model, const UModel
     return references;
 }
 
-std::vector<COVERAGE_RECORD> coverageOf(const TreeModel & model, const UModelIndex & index)
+std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index)
 {
-    std::vector<COVERAGE_RECORD> coverage;
-    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Coverage);
+    std::vector<INTEGRITY_RECORD> integrity;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Integrity);
     for (size_t i = 0; i < found.size(); i++) {
-        COVERAGE_RECORD coverageRecord = { };
-        if (ByteReader(found[i].data).read(0, coverageRecord))
-            coverage.push_back(coverageRecord);
+        INTEGRITY_RECORD integrityRecord = { };
+        if (ByteReader(found[i].data).read(0, integrityRecord))
+            integrity.push_back(integrityRecord);
     }
-    return coverage;
+    return integrity;
 }
 
-size_t countCoverage(const TreeModel & model, const UModelIndex & index)
+size_t countIntegrity(const TreeModel & model, const UModelIndex & index)
 {
-    size_t count = model.records(index, RecordKinds::Coverage).size();
+    size_t count = model.records(index, RecordKinds::Integrity).size();
     for (int i = 0; i < model.rowCount(index); i++)
-        count += countCoverage(model, model.index(i, 0, index));
+        count += countIntegrity(model, model.index(i, 0, index));
     return count;
 }
 

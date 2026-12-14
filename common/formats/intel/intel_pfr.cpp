@@ -676,9 +676,9 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
             protectedRange.AlgorithmId = range.algorithm;
             protectedRange.Type = PROTECTED_RANGE_INTEL_PFR;
             protectedRange.Source = item;
-            context.addCoverage(item, CoverageChecks::PfrRanges, range.algorithm,
-                                valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid,
-                                ++context.coverageGroups, protectedRange.Offset, protectedRange.Size);
+            context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm,
+                                 valid ? IntegrityResults::Valid : IntegrityResults::Invalid,
+                                 ++context.integrityGroups, protectedRange.Offset, protectedRange.Size);
             context.markProtectedRange(root, protectedRange);
         }
         const UString result = reason == NULL ? UString(valid ? "Hash: valid\n" : "Hash: invalid\n")
