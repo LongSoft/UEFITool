@@ -203,6 +203,35 @@ TEST_CASE("Variables of a VSS2 store are aligned when nothing follows them direc
     CHECK(model.type(model.index(2, 0, index)) == Types::FreeSpace);
 }
 
+TEST_CASE("Two zeros between the header of a VSS2 store and its first variable belong to the header")
+{
+    const std::string variables = standardVariable("First", "abcd") + standardVariable("Second", "efgh");
+    for (int i = 0; i < 2; i++) {
+        const bool isVss2 = i == 1;
+        CAPTURE(isVss2);
+        const UByteArray image =
+            toBytes(nvramVolume(storeOf(signatureOf(isVss2), std::string(2, '\0') + variables)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex store = firstItem(model, storeTypeOf(isVss2));
+        REQUIRE(store.isValid());
+        // The variables of VSS stores are never aligned
+        const int expectedCount = isVss2 ? 2 : 0;
+        const UINT32 expectedHeaderSize = isVss2 ? 0x1E : 0x10;
+        CHECK(countItems(model, Types::VssEntry) == expectedCount);
+        CHECK(model.headerSize(store) == expectedHeaderSize);
+    }
+    // Other bytes there aren't for alignment
+    const UByteArray image = toBytes(nvramVolume(storeOf(vss2Guid(), "\x01" + std::string(1, '\0') + variables)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::VssEntry) == 0);
+    CHECK(model.headerSize(firstItem(model, Types::Vss2Store)) == 0x1C);
+}
+
 TEST_CASE("The three VSS signatures name their stores")
 {
     const char* const signatures[] = { "$VSS", "$SVS", "$NSS" };

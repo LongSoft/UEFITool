@@ -58,7 +58,7 @@ ItemInfo vssAttributesInfo(const UINT32 attributes)
 struct VssStore {
     bool isVss2;
     UString name;
-    UINT32 headerSize;
+    UINT32 headerSize; // With the zeros that align the first variable
     UINT32 size;
     UINT8 format;
     UINT8 state;
@@ -95,6 +95,21 @@ static bool isVss2Signature(const EFI_GUID & guid)
         || signature == NVRAM_FDC_STORE_GUID;
 }
 
+static bool isVariableAt(const ByteReader & reader, const UINT64 offset)
+{
+    UINT16 startId = 0;
+    return reader.read(offset, startId) && startId == NVRAM_VSS_VARIABLE_START_ID;
+}
+
+// The firmware aligns the variables of VSS2 stores to 4 bytes of their address. Default settings can start 2 bytes
+// off that, and then have two zeros in front of the first variable
+static UINT32 vss2AlignmentSize(const ByteReader & reader, const UINT64 offset)
+{
+    UINT16 alignment = 0;
+    const bool isZero = reader.read(offset, alignment) && alignment == 0;
+    return isZero && isVariableAt(reader, offset + sizeof(alignment)) ? (UINT32)sizeof(alignment) : 0;
+}
+
 // Reads the header of a formatted store of either kind
 static bool readStore(const ByteReader & reader, const UINT32 offset, VssStore & store)
 {
@@ -114,6 +129,7 @@ static bool readStore(const ByteReader & reader, const UINT32 offset, VssStore &
         return false;
     const EFI_GUID signature = vss2Header.Signature;
     takeFields(vss2Header, store);
+    store.headerSize += vss2AlignmentSize(reader, (UINT64)offset + store.headerSize);
     store.name = UString("VSS2 store");
     return store.format == NVRAM_VSS_VARIABLE_STORE_FORMATTED && isVss2Signature(signature);
 }
@@ -135,12 +151,6 @@ struct VssVariable {
     // Of an Apple variable
     UINT32 dataCrc32;
 };
-
-static bool isVariableAt(const ByteReader & reader, const UINT64 offset)
-{
-    UINT16 startId = 0;
-    return reader.read(offset, startId) && startId == NVRAM_VSS_VARIABLE_START_ID;
-}
 
 // An authenticated variable has its monotonic counter where the others have their sizes. The counter can be zero
 // or was never written, and no name and data have such sizes

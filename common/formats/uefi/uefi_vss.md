@@ -37,7 +37,10 @@ VSS2 store                              VSS2 store
 |-|-----------|------------|
 | Starts with | `$VSS`, or Apple's `$SVS` and `$NSS` | one of three GUIDs |
 | Header | `VSS_VARIABLE_STORE_HEADER` | `VSS2_VARIABLE_STORE_HEADER` |
-| Variables | right behind each other | aligned to 4 bytes, but not in stores with default settings |
+| Variables | right behind each other | aligned to 4 bytes of their address, but not in all stores with default settings |
+
+Default settings can have a VSS2 store that starts 2 bytes off such an address. Two zeros align
+its first variable, and belong to the header of the item.
 
 The fields behind the signature are the same. Variables follow the header, and each starts with the bytes `AA 55`. The
 first one without them ends the variables.
