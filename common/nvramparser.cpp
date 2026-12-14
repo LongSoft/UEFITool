@@ -32,7 +32,6 @@
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
 #include "generated/kaitai_ami_nvar.h"
-#include "generated/kaitai_apple_sysf.h"
 #include "generated/kaitai_edk2_vss.h"
 #include "generated/kaitai_edk2_vss2.h"
 #include "generated/kaitai_edk2_ftw.h"
@@ -551,6 +550,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
         previousStoreEndOffset = candidateOffset;
     };
     RawAreaSearch search(*ffsParser, volumeBody, index);
+    search.dataOffset = localOffset;
     RawAreaItem found;
     // Declared once and cleared for every offset, as constructing them for every byte of the volume is slow
     UString name, text, info;
@@ -1165,118 +1165,6 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                                 index);
         }
     not_fdc:
-        // Apple SysF
-        try {
-            APPLE_SYSF_STORE_HEADER storeHeader;
-            if (!reader.read(storeOffset, storeHeader)) {
-                // No need to parse further, the rest of the volume is too small
-                goto not_sysf;
-            }
-            // Perform initial sanity check
-            if (storeHeader.Signature != NVRAM_APPLE_SYSF_STORE_SIGNATURE
-                && storeHeader.Signature != NVRAM_APPLE_DIAG_STORE_SIGNATURE) {
-                // No need to parse further, not a SysF/Diag store
-                goto not_sysf;
-            }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
-
-            umemstream is(volumeBody.constData() + storeOffset, storeSize);
-            kaitai::kstream ks(&is);
-            kaitai_apple_sysf_t parsed(&ks);
-
-            // Apple SysF/Diag store at current offset parsed correctly
-            // Check if we need to add a padding before it
-            flushOuterPadding(storeOffset);
-
-            // Construct header and body
-            header = volumeBody.mid(storeOffset, sizeof(APPLE_SYSF_STORE_HEADER));
-            body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-
-            // Check store checksum
-            UINT32 calculatedCrc =
-                (UINT32)crc32(0, reinterpret_cast<const UINT8*>(volumeBody.constData() + storeOffset),
-                              storeSize - sizeof(UINT32));
-
-            // Add info
-            if (storeHeader.Signature == NVRAM_APPLE_SYSF_STORE_SIGNATURE) {
-                name = UString("Apple SysF store");
-            }
-            else {
-                name = UString("Apple Diag store");
-            }
-            info += usprintf("Unknown: %02Xh\nUnknown1: %08Xh\nCRC32: %08Xh", parsed.unknown(), parsed.unknown1(),
-                             parsed.crc())
-                + (parsed.crc() != calculatedCrc ? usprintf(", invalid, should be %08Xh", calculatedCrc)
-                                                 : UString(", valid"));
-
-            // Add header tree item
-            UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::SysFStore, 0, name,
-                                                     UString(), info, header, body, UByteArray(), Fixed, index);
-
-            // Add variables
-            UINT32 entryOffset = sizeof(APPLE_SYSF_STORE_HEADER);
-            for (const auto & variable : *parsed.body()->variables()) {
-                UINT8 subtype;
-
-                if (variable->invalid_flag()) {
-                    subtype = Subtypes::InvalidSysFEntry;
-                    name = UString("Invalid");
-                }
-                else {
-                    subtype = Subtypes::NormalSysFEntry;
-                    name = uFromLatin1(variable->name().c_str(), variable->name().size());
-                }
-
-                // The parser reads no data length after a name that reads as "EOF", whatever its length is,
-                // so len_data() isn't set then
-                if (variable->_is_null_len_data()) {
-                    header =
-                        volumeBody.mid(storeOffset + entryOffset, sizeof(UINT8) + (UINT32)variable->len_name());
-                    body.clear();
-                }
-                else {
-                    header = volumeBody.mid(storeOffset + entryOffset,
-                                            sizeof(UINT8) + (UINT32)variable->len_name() + sizeof(UINT16));
-                    body = volumeBody.mid(storeOffset + entryOffset + header.size(), (UINT32)variable->len_data());
-                }
-                // Add generic info
-                UINT32 variableSize = (UINT32)header.size() + (UINT32)body.size();
-
-                // Add tree item
-                model->addItem(entryOffset, Types::SysFEntry, subtype, name, UString(), UString(), header, body,
-                               UByteArray(), Fixed, headerIndex);
-
-                entryOffset += variableSize;
-            }
-
-            // Add free space or padding after all variables, if needed
-            if (entryOffset < storeSize) {
-                UByteArray freeSpace = volumeBody.mid(storeOffset + entryOffset, storeSize - entryOffset);
-
-                // Check that remaining unparsed bytes are actually zeroes
-                if (isUniformByte(freeSpace.left(freeSpace.size() - 4),
-                                  0)) { // Free space, 4 last bytes are always CRC32
-                    // Add tree item
-                    model->addItem(entryOffset, Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
-                                   UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
-                }
-                else {
-                    // Add tree item
-                    addPadding(model, entryOffset, freeSpace, headerIndex);
-                }
-            }
-
-            storeOffset += storeSize - 1;
-            previousStoreEndOffset = storeOffset + 1;
-            continue;
-        }
-        catch (...) {
-            ffsParser->msgError(SysfMessages::Unreadable,
-                                usprintf("Apple SysF store candidate at offset %Xh can't be parsed: %s",
-                                         localOffset + storeOffset, exceptionReason().c_str()),
-                                index);
-        }
-    not_sysf:
         // Phoenix Flash Map
         try {
             PHOENIX_FLASH_MAP_HEADER storeHeader;

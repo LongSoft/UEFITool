@@ -30,6 +30,7 @@ SET(COMMON_SOURCES
  formats/ami/ami_hash_file.cpp
  formats/ami/ami_microcode_table.cpp
  formats/ami/ami_rom_layout.cpp
+ formats/apple/apple_sysf.cpp
  formats/asus/asus_backup_store.cpp
  formats/asus/asus_controller_firmware.cpp
  formats/controllers/controller_firmware.cpp
@@ -117,7 +118,6 @@ SET(COMMON_SOURCES
  third-party/LZMA/SDK/C/LzmaDec.c
  compression/tiano.cpp
  generated/kaitai_ami_nvar.cpp
- generated/kaitai_apple_sysf.cpp
  generated/kaitai_dell_dvar.cpp
  generated/kaitai_edk2_vss.cpp
  generated/kaitai_edk2_vss2.cpp

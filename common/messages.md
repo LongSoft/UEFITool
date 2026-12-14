@@ -75,7 +75,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | DVAR | Dell DVAR stores | below |
 | HP | HP tables, signatures and the backup of the boot block | below |
 | LENV | Lenovo LENV stores | [lenovo_lenv.md](formats/lenovo/lenovo_lenv.md) |
-| SYSF | Apple SysF stores | below |
+| SYSF | Apple SysF stores | [apple_sysf.md](formats/apple/apple_sysf.md) |
 | SONY | Sony pictures | [sony_picture.md](formats/sony/sony_picture.md) |
 | FUJ | Fujitsu's packed data | [fujitsu_packed.md](formats/fujitsu/fujitsu_packed.md) |
 | CTRL | Firmware of controllers | below |
@@ -589,12 +589,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | HP-004 | error | HP boot block backup can't be unpacked |
 | HP-005 | error | No volume has the hash that the HP $FVMNSIG page signs |
 | HP-006 | error | Signature of the HP boot block ... is invalid |
-
-## SYSF: Apple SysF stores
-
-| Number | Level | Message |
-|---|---|---|
-| SYSF-001 | error | Apple SysF store candidate at offset ... can't be parsed: ... |
 
 ## CTRL: firmware of controllers
 

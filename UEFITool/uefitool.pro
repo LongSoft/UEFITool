@@ -54,6 +54,7 @@ HEADERS += uefitool.h \
  ../common/formats/ami/ami_hash_file.h \
  ../common/formats/ami/ami_microcode_table.h \
  ../common/formats/ami/ami_rom_layout.h \
+ ../common/formats/apple/apple_sysf.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/asus/asus_controller_firmware.h \
  ../common/formats/controllers/controller_firmware.h \
@@ -137,7 +138,6 @@ HEADERS += uefitool.h \
  ../common/crypto/rsa.h \
  ../common/crypto/ecdsa.h \
  ../common/generated/kaitai_ami_nvar.h \
- ../common/generated/kaitai_apple_sysf.h \
  ../common/generated/kaitai_dell_dvar.h \
  ../common/generated/kaitai_edk2_vss.h \
  ../common/generated/kaitai_edk2_vss2.h \
@@ -199,6 +199,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/ami/ami_hash_file.cpp \
  ../common/formats/ami/ami_microcode_table.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
+ ../common/formats/apple/apple_sysf.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/asus/asus_controller_firmware.cpp \
  ../common/formats/controllers/controller_firmware.cpp \
@@ -302,7 +303,6 @@ SOURCES += uefitool_main.cpp \
  ../common/crypto/rsa.c \
  ../common/crypto/ecdsa.c \
  ../common/generated/kaitai_ami_nvar.cpp \
- ../common/generated/kaitai_apple_sysf.cpp \
  ../common/generated/kaitai_dell_dvar.cpp \
  ../common/generated/kaitai_edk2_vss.cpp \
  ../common/generated/kaitai_edk2_vss2.cpp \

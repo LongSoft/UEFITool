@@ -18,6 +18,7 @@
 #include "amd/amd_chipset_firmware.h"
 #include "ami/ami_microcode_table.h"
 #include "ami/ami_rom_layout.h"
+#include "apple/apple_sysf.h"
 #include "asus/asus_backup_store.h"
 #include "asus/asus_controller_firmware.h"
 #include "controllers/cypress_firmware.h"
@@ -256,6 +257,10 @@ const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(fo
 
 // clang-format off
 static const RawAreaFormat nvramFormatTable[] = {
+    { APPLE_SYSF_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::SysFStore, 0,
+      appleSysfStoreSize, parseAppleSysfStore },
+    { APPLE_DIAG_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::SysFStore, 0,
+      appleSysfStoreSize, parseAppleSysfStore },
     { SLIC_PUBKEY_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
       slicPubkeySize, parseSlicPubkey },
     { SLIC_MARKER_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,

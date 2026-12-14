@@ -240,27 +240,6 @@ typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64_ {
 } EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64;
 
 //
-// Apple System Flags store
-//
-#define NVRAM_APPLE_SYSF_STORE_SIGNATURE 0x73797346 // Fsys
-#define NVRAM_APPLE_DIAG_STORE_SIGNATURE 0x64696147 // Gaid
-typedef struct APPLE_SYSF_STORE_HEADER_ {
-    UINT32 Signature; // Fsys or Gaid signature
-    UINT8 Unknown;    // Still unknown
-    UINT32 Unknown1;  // Still unknown
-    UINT16 Size;      // Size of variable store
-} APPLE_SYSF_STORE_HEADER;
-
-// Apple SysF entry format
-// UINT8 NameLength;
-// CHAR8 Name[];
-// UINT16 DataLength;
-// UINT8 Data[]
-// Store ends with a chunk named "EOF" without data
-// All free bytes in store are zeroed
-// Has CRC32 of the whole store without checksum field at the end
-
-//
 // EVSA store and entries
 //
 

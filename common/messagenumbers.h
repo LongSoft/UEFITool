@@ -563,13 +563,6 @@ enum HpMessage {
 };
 }
 
-// Apple SysF stores
-namespace SysfMessages {
-enum SysfMessage {
-    Unreadable = MessageFormats::Sysf + 1,
-};
-}
-
 // Firmware of controllers
 namespace ControllerMessages {
 enum ControllerMessage {
