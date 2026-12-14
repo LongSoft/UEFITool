@@ -2862,6 +2862,89 @@ static std::string volumeWithDataAt100h(const std::string & guid, const std::str
     return volume;
 }
 
+// An NVRAM volume whose header gives it the length and the block map given, with a valid checksum or one off, and
+// an FFSv2 volume of 4000h bytes with one file that starts inside that length, at the offset given
+static std::string nvramVolumeBeforeFfs(const UINT32 length, const UINT32 blockMapLength, const size_t ffsOffset,
+                                        const bool checksumValid)
+{
+    std::string image =
+        volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), std::string());
+    image.resize(ffsOffset, '\xFF');
+    put(image, 0x20, length, 8);
+    put(image, 0x3C, blockMapLength, 4);
+    put(image, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)image[i] + ((UINT8)image[i + 1] << 8));
+    put(image, 0x32, (UINT16)(0x10000 - sum + (checksumValid ? 0 : 1)), 2);
+    return image + ffsVolume({ ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x10, 'x')) }, 0x4000);
+}
+
+// The sizes of the volumes directly below the image, in order
+static std::vector<UINT32> topVolumeSizes(const std::string & bytes, int & files)
+{
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    files = countItems(model, Types::File);
+    std::vector<UINT32> sizes;
+    const UModelIndex root = model.index(0, 0);
+    for (int i = 0; i < model.rowCount(root); i++) {
+        const UModelIndex index = model.index(i, 0, root);
+        if (model.type(index) == Types::Volume)
+            sizes.push_back((UINT32)(model.header(index).size() + model.body(index).size()));
+    }
+    return sizes;
+}
+
+TEST_CASE("A volume whose block map ends before the next volume ends there, when its length runs into that one")
+{
+    int files = 0;
+    const std::vector<UINT32> sizes = topVolumeSizes(nvramVolumeBeforeFfs(0x5000, 0x2000, 0x3000, true), files);
+    REQUIRE(sizes.size() == 2);
+    CHECK(sizes[0] == 0x2000);
+    CHECK(sizes[1] == 0x4000);
+    CHECK(files == 1);
+}
+
+TEST_CASE("A volume with a wrong header checksum ends at the next volume, when its length runs into that one")
+{
+    int files = 0;
+    std::vector<UINT32> sizes = topVolumeSizes(nvramVolumeBeforeFfs(0x5000, 0x5000, 0x3000, false), files);
+    REQUIRE(sizes.size() == 2);
+    CHECK(sizes[0] == 0x3000);
+    CHECK(sizes[1] == 0x4000);
+    CHECK(files == 1);
+
+    // So it does when its block map is longer than its length
+    sizes = topVolumeSizes(nvramVolumeBeforeFfs(0x5000, 0x6000, 0x3000, false), files);
+    REQUIRE(sizes.size() == 2);
+    CHECK(sizes[0] == 0x3000);
+}
+
+TEST_CASE(
+    "A volume keeps its length over the start of another when its header is sound or the other isn't aligned")
+{
+    int files = 0;
+    std::vector<UINT32> sizes = topVolumeSizes(nvramVolumeBeforeFfs(0x5000, 0x5000, 0x3000, true), files);
+    REQUIRE(!sizes.empty());
+    CHECK(sizes[0] == 0x5000);
+    sizes = topVolumeSizes(nvramVolumeBeforeFfs(0x5000, 0x5000, 0x3010, false), files);
+    REQUIRE(!sizes.empty());
+    CHECK(sizes[0] == 0x5000);
+}
+
+TEST_CASE("A volume keeps its length over the start of another that runs past the end of the data")
+{
+    int files = 0;
+    const std::string image = nvramVolumeBeforeFfs(0x5000, 0x2000, 0x3000, true);
+    const std::vector<UINT32> sizes = topVolumeSizes(image.substr(0, 0x6000), files);
+    REQUIRE(sizes.size() == 1);
+    CHECK(sizes[0] == 0x5000);
+}
+
 TEST_CASE("A volume of zero file system GUID is an Apple microcode volume only with its layout")
 {
     const std::string zero(16, '\0');

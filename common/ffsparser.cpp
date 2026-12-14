@@ -1568,6 +1568,40 @@ bool FfsParser::volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) co
     return false;
 }
 
+// A volume can't hold the start of another that runs past its end. When one does and its header is suspect, as its
+// length and block map differ or its checksum is wrong, it ends where its block map does, or at the other volume.
+// Volumes start on 4 KB boundaries, a signature elsewhere is data that looks like one, and a volume that runs past
+// the end of the data would only become padding
+static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 offset, const UINT32 size,
+                                         const UINT32 blockMapSize)
+{
+    const ByteReader reader(data);
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    if (!reader.read(offset, header)
+        || header.HeaderLength < sizeof(header)
+        || header.HeaderLength % sizeof(UINT16) != 0
+        || (UINT64)offset + header.HeaderLength > (UINT64)data.size())
+        return size;
+    const UByteArray headerBytes = data.mid(offset, header.HeaderLength);
+    if (size == blockMapSize
+        && calculateChecksum16(reinterpret_cast<const UINT16*>(headerBytes.constData()), header.HeaderLength) == 0)
+        return size;
+
+    const UINT64 end = (UINT64)offset + size;
+    EFI_FIRMWARE_VOLUME_HEADER next;
+    for (UINT64 at = (UINT64)offset + 0x1000; at < end && reader.read(at, next); at += 0x1000) {
+        if (next.Signature != EFI_FV_SIGNATURE
+            || (next.Revision != 1 && next.Revision != 2)
+            || next.FvLength >= 0xFFFFFFFFUL
+            || at + next.FvLength <= end
+            || at + next.FvLength > (UINT64)data.size())
+            continue;
+        const UINT32 nextOffset = (UINT32)(at - offset);
+        return blockMapSize >= header.HeaderLength && blockMapSize <= nextOffset ? blockMapSize : nextOffset;
+    }
+    return size;
+}
+
 USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize)
 {
     // Sanity check
@@ -1630,6 +1664,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             addPadding(model, headerSize + paddingOffset, padding, index);
         }
 
+        // A volume whose length runs into the next one must not swallow it
+        const UINT32 headerItemSize = itemSize;
+        if (itemType == Types::Volume)
+            itemSize = volumeSizeBeforeNextVolume(data, itemOffset, itemSize, itemAltSize);
+
         // Check that item is fully present in input. A volume cut short in its free space is parsed as far as
         // it goes, Intel FIT builds IFWI 2.0 images with the last volume cut like that.
         UINT32 cutSize = 0;
@@ -1681,7 +1720,11 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     cutRecord.cutSize = cutSize;
                     model->addRecord(volumeIndex, cutRecord);
                 }
-                if (itemSize + cutSize != itemAltSize)
+                if (itemSize + cutSize != headerItemSize)
+                    msg(usprintf("%s: volume size stored in header %Xh runs into the next volume, taken as %Xh",
+                                 __FUNCTION__, headerItemSize, itemSize),
+                        volumeIndex);
+                else if (itemSize + cutSize != itemAltSize)
                     msg(usprintf(
                             "%s: volume size stored in header %Xh differs from calculated using block map %Xh",
                             __FUNCTION__, itemSize + cutSize, itemAltSize),
