@@ -98,7 +98,7 @@ private slots:
     void hexView();
     void bodyHexView();
     void uncompressedHexView();
-    void goToData();
+    void selectReferencedItem();
 
     void extract(const UINT8 mode);
     void extractAsIs();
@@ -191,6 +191,7 @@ private:
     HexViewDialog* hexViewDialog;
     GoToBaseDialog* goToBaseDialog;
     GoToAddressDialog* goToAddressDialog;
+    QMenu* referencedItemsMenu;
     QClipboard* clipboard;
     QWidget* contextEventWidget;
     QStringList recentFiles;
@@ -221,6 +222,9 @@ private:
     void dragEnterEvent(QDragEnterEvent* event);
     void dropEvent(QDropEvent* event);
     void contextMenuEvent(QContextMenuEvent* event);
+    QMenu* itemMenu(const UINT8 type) const;
+    void fillReferencedItems(const QModelIndex & current);
+    void selectItem(const QModelIndex & index);
     void updateRecentFilesMenu(const QString & fileName = QString());
     bool checkDock(QDockWidget* const dock);
     void showParserMessages();

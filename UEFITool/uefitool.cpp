@@ -15,6 +15,7 @@
 #include "uefitool.h"
 #include "ui_uefitool.h"
 
+#include "../common/resolver.h"
 #include "../common/zlib/zlib.h"
 #include "../common/crypto/sha1.h"
 #include "../common/crypto/sha2.h"
@@ -123,6 +124,7 @@ UEFITool::UEFITool(QWidget* parent)
     searchDialog = new SearchDialog(this);
     hexViewDialog = new HexViewDialog(this);
     goToAddressDialog = new GoToAddressDialog(this);
+    referencedItemsMenu = new QMenu(this);
     goToBaseDialog = new GoToBaseDialog(this);
     findsDelegate = new BruteForceFindsDelegate(this);
     ui->structureTreeView->setItemDelegate(findsDelegate);
@@ -159,7 +161,7 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionAbout, SIGNAL(triggered()), this, SLOT(about()));
     connect(ui->actionAboutQt, SIGNAL(triggered()), this, SLOT(aboutQt()));
     connect(ui->actionQuit, SIGNAL(triggered()), this, SLOT(exit()));
-    connect(ui->actionGoToData, SIGNAL(triggered()), this, SLOT(goToData()));
+    connect(ui->actionSelectReferencedItem, SIGNAL(triggered()), this, SLOT(selectReferencedItem()));
     connect(ui->actionGoToBase, SIGNAL(triggered()), this, SLOT(goToBase()));
     connect(ui->actionGoToAddress, SIGNAL(triggered()), this, SLOT(goToAddress()));
     connect(ui->actionLoadGuidDatabase, SIGNAL(triggered()), this, SLOT(loadGuidDatabase()));
@@ -318,6 +320,7 @@ void UEFITool::init()
     ui->menuSectionActions->setEnabled(false);
     ui->menuStoreActions->setEnabled(false);
     ui->menuEntryActions->setEnabled(false);
+    fillReferencedItems(QModelIndex());
     ui->menuMessageActions->setEnabled(false);
     ui->menuHashActions->setEnabled(false);
     ui->menuHashBodyActions->setEnabled(false);
@@ -468,7 +471,6 @@ void UEFITool::populateUi(const QModelIndex & current)
     }
 
     UINT8 type = model->type(current);
-    UINT8 subtype = model->subtype(current);
 
     // Set info text
     ui->infoEdit->setPlainText(model->info(current));
@@ -482,70 +484,11 @@ void UEFITool::populateUi(const QModelIndex & current)
     enableDock(ui->hexViewDock, true);
 
     // Enable menus
-    ui->menuCapsuleActions->setEnabled(type == Types::Capsule);
-    ui->menuImageActions->setEnabled(type == Types::Image);
-    ui->menuRegionActions->setEnabled(
-        type == Types::Region || type == Types::DirectoryRegion || type == Types::PspFile);
-    ui->menuPaddingActions->setEnabled(type == Types::Padding);
-    ui->menuVolumeActions->setEnabled(type == Types::Volume);
-    ui->menuFileActions->setEnabled(type == Types::File);
-    ui->menuSectionActions->setEnabled(type == Types::Section);
-    ui->menuEntryActions->setEnabled(type == Types::IntelMicrocode
-                                     || type == Types::SlicData
-                                     || type == Types::NvarEntry
-                                     || type == Types::VssEntry
-                                     || type == Types::SysFEntry
-                                     || type == Types::EvsaEntry
-                                     || type == Types::PhoenixFlashMapEntry
-                                     || type == Types::InsydeFlashDeviceMapEntry
-                                     || type == Types::DellDvarEntry
-                                     || type == Types::IfwiHeader
-                                     || type == Types::IfwiPartition
-                                     || type == Types::FptPartition
-                                     || type == Types::MePartition
-                                     || type == Types::FptEntry
-                                     || type == Types::BpdtPartition
-                                     || type == Types::BpdtEntry
-                                     || type == Types::CpdPartition
-                                     || type == Types::CpdEntry
-                                     || type == Types::CpdExtension
-                                     || type == Types::CpdExtensionEntry
-                                     || type == Types::StartupApDataEntry
-                                     || type == Types::IntelAcm
-                                     || type == Types::BootGuardManifest
-                                     || type == Types::BootPolicyElement
-                                     || type == Types::MeModule
-                                     || type == Types::MeManifestEntry
-                                     || type == Types::ControllerFirmware
-                                     || type == Types::PfrBlock
-                                     || type == Types::PfrBlockEntry
-                                     || type == Types::ControllerDirectory
-                                     || type == Types::ControllerDirectoryEntry
-                                     || type == Types::ControllerManifest
-                                     || type == Types::ControllerRangeList
-                                     || type == Types::ControllerBiosVersion
-                                     || type == Types::VendorData
-                                     || type == Types::OptionRom
-                                     || type == Types::VideoBiosTable
-                                     || type == Types::Picture
-                                     || type == Types::AmdMicrocode
-                                     || type == Types::AcpiTable
-                                     || type == Types::FlashDescriptor
-                                     || type == Types::ExecutableImage);
-    ui->menuStoreActions->setEnabled(type == Types::VssStore
-                                     || type == Types::Vss2Store
-                                     || type == Types::FdcStore
-                                     || type == Types::SysFStore
-                                     || type == Types::EvsaStore
-                                     || type == Types::FtwStore
-                                     || type == Types::PhoenixFlashMapStore
-                                     || type == Types::InsydeFlashDeviceMapStore
-                                     || type == Types::DellDvarStore
-                                     || type == Types::NvarGuidStore
-                                     || type == Types::CmdbStore
-                                     || type == Types::FptStore
-                                     || type == Types::BpdtStore
-                                     || type == Types::CpdStore);
+    const QMenu* currentMenu = itemMenu(type);
+    for (QMenu* menu : { ui->menuCapsuleActions, ui->menuImageActions, ui->menuRegionActions,
+                         ui->menuPaddingActions, ui->menuVolumeActions, ui->menuFileActions,
+                         ui->menuSectionActions, ui->menuStoreActions, ui->menuEntryActions })
+        menu->setEnabled(menu == currentMenu);
 
     bool empty = model->hasEmptyHeader(current) && model->hasEmptyBody(current) && model->hasEmptyTail(current);
     ui->menuHashActions->setDisabled(empty);
@@ -557,7 +500,7 @@ void UEFITool::populateUi(const QModelIndex & current)
     ui->actionBodyHexView->setDisabled(model->hasEmptyBody(current));
     ui->actionUncompressedHexView->setDisabled(model->hasEmptyUncompressedData(current));
     ui->actionExtract->setDisabled(empty);
-    ui->actionGoToData->setEnabled(type == Types::NvarEntry && subtype == Subtypes::LinkNvarEntry);
+    fillReferencedItems(current);
     ui->actionCopyItemName->setDisabled(model->name(current).isEmpty());
     ui->actionExpandItemRecursively->setEnabled(model->rowCount(current) > 0);
     ui->actionCollapseItemRecursively->setEnabled(model->rowCount(current) > 0);
@@ -744,9 +687,7 @@ void UEFITool::goToBase()
     UINT32 offset = (UINT32)goToBaseDialog->ui->hexSpinBox->value();
     QModelIndex index = model->findByBase(offset);
     if (index.isValid()) {
-        ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(
-            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        selectItem(index);
     }
 }
 
@@ -799,47 +740,44 @@ void UEFITool::goToAddress()
     }
 
     if (index.isValid()) {
-        ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(
-            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        selectItem(index);
     }
 }
 
-void UEFITool::goToData()
+// With several referenced items, the action becomes a submenu that lists them. Selecting another item fills it
+// anew, so an entry does that once the menu is done with it
+void UEFITool::fillReferencedItems(const QModelIndex & current)
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid()
-        || model->type(index) != Types::NvarEntry
-        || model->subtype(index) != Subtypes::LinkNvarEntry)
-        return;
-
-    // Get parent
-    QModelIndex parent = model->parent(index);
-
-    for (int i = index.row(); i < model->rowCount(parent); i++) {
-        NVAR_ENTRY_RECORD entryRecord;
-        if (!model->record(index, entryRecord))
-            continue;
-
-        UINT32 offset = model->offset(index);
-        if (entryRecord.next == 0xFFFFFF) {
-            ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-            ui->structureTreeView->selectionModel()->select(
-                index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
-        }
-
-        for (int j = i + 1; j < model->rowCount(parent); j++) {
-            QModelIndex currentIndex = parent.model()->index(j, 0, parent);
-
-            if (model->records(currentIndex, RecordKinds::NvarEntry).empty())
-                continue;
-
-            if (model->offset(currentIndex) == offset + entryRecord.next) {
-                index = currentIndex;
-                break;
-            }
-        }
+    const std::vector<ReferencedItem> items = referencedItems(model, current);
+    referencedItemsMenu->clear();
+    for (size_t i = 0; i < items.size(); i++) {
+        const QModelIndex item = items[i].item;
+        QAction* action = referencedItemsMenu->addAction(QString(items[i].text).replace("&", "&&"));
+        connect(action, &QAction::triggered, this, [this, item]() { selectItem(item); }, Qt::QueuedConnection);
     }
+    ui->actionSelectReferencedItem->setEnabled(!items.empty());
+    ui->actionSelectReferencedItem->setMenu(items.size() > 1 ? referencedItemsMenu : nullptr);
+}
+
+void UEFITool::selectReferencedItem()
+{
+    const QList<QAction*> actions = referencedItemsMenu->actions();
+    if (actions.size() == 1) {
+        actions[0]->trigger();
+    }
+    else if (!actions.isEmpty()) {
+        // The shortcut opens the list next to the item
+        const QModelIndexList selected = ui->structureTreeView->selectionModel()->selectedRows();
+        const QRect rect = selected.isEmpty() ? QRect() : ui->structureTreeView->visualRect(selected[0]);
+        referencedItemsMenu->popup(ui->structureTreeView->viewport()->mapToGlobal(rect.bottomLeft()));
+    }
+}
+
+void UEFITool::selectItem(const QModelIndex & index)
+{
+    ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    ui->structureTreeView->selectionModel()->select(
+        index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
 }
 
 void UEFITool::insert(const UINT8 mode)
@@ -1632,9 +1570,7 @@ void UEFITool::scrollTreeView(QListWidgetItem* item)
         ? QModelIndex()
         : model->updatedIndex(reinterpret_cast<const QModelIndex*>(second.constData()));
     if (index.isValid()) {
-        ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(
-            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        selectItem(index);
     }
 }
 
@@ -1648,9 +1584,39 @@ void UEFITool::scrollTreeView(QTableWidgetItem* item)
         ? QModelIndex()
         : model->updatedIndex(reinterpret_cast<const QModelIndex*>(second.constData()));
     if (index.isValid()) {
-        ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-        ui->structureTreeView->selectionModel()->select(
-            index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+        selectItem(index);
+    }
+}
+
+// The menu with the actions for an item of the type, in the menu bar and as its context menu
+QMenu* UEFITool::itemMenu(const UINT8 type) const
+{
+    switch (type) {
+        case Types::Capsule:                   return ui->menuCapsuleActions;
+        case Types::Image:                     return ui->menuImageActions;
+        case Types::Region:
+        case Types::DirectoryRegion:
+        case Types::PspFile:                   return ui->menuRegionActions;
+        case Types::Padding:                   return ui->menuPaddingActions;
+        case Types::Volume:                    return ui->menuVolumeActions;
+        case Types::File:                      return ui->menuFileActions;
+        case Types::Section:                   return ui->menuSectionActions;
+        case Types::VssStore:
+        case Types::Vss2Store:
+        case Types::FdcStore:
+        case Types::SysFStore:
+        case Types::EvsaStore:
+        case Types::FtwStore:
+        case Types::PhoenixFlashMapStore:
+        case Types::InsydeFlashDeviceMapStore:
+        case Types::DellDvarStore:
+        case Types::NvarGuidStore:
+        case Types::CmdbStore:
+        case Types::FptStore:
+        case Types::CpdStore:
+        case Types::BpdtStore:                 return ui->menuStoreActions;
+        case Types::FreeSpace:                 return nullptr; // Nothing to do with it
+        default:                               return ui->menuEntryActions;
     }
 }
 
@@ -1714,42 +1680,19 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         return;
     }
 
-    QMenu* menu = nullptr;
-    switch (model->type(index)) {
-        case Types::Capsule:                   menu = ui->menuCapsuleActions; break;
-        case Types::Image:                     menu = ui->menuImageActions; break;
-        case Types::Region:
-        case Types::DirectoryRegion:
-        case Types::PspFile:                   menu = ui->menuRegionActions; break;
-        case Types::Padding:                   menu = ui->menuPaddingActions; break;
-        case Types::Volume:                    menu = ui->menuVolumeActions; break;
-        case Types::File:                      menu = ui->menuFileActions; break;
-        case Types::Section:                   menu = ui->menuSectionActions; break;
-        case Types::VssStore:
-        case Types::Vss2Store:
-        case Types::FdcStore:
-        case Types::SysFStore:
-        case Types::EvsaStore:
-        case Types::FtwStore:
-        case Types::PhoenixFlashMapStore:
-        case Types::InsydeFlashDeviceMapStore:
-        case Types::DellDvarStore:
-        case Types::NvarGuidStore:
-        case Types::CmdbStore:
-        case Types::FptStore:
-        case Types::CpdStore:
-        case Types::BpdtStore:                 menu = ui->menuStoreActions; break;
-        case Types::FreeSpace:                 break; // No menu needed for FreeSpace item
-        default:                               menu = ui->menuEntryActions; break;
-    }
-
+    QMenu* menu = itemMenu(model->type(index));
     if (menu) {
+        QAction itemSeparator(nullptr);
+        itemSeparator.setSeparator(true);
+        QAction treeSeparator(nullptr);
+        treeSeparator.setSeparator(true);
+        // The referenced items are used often, so they come right after the hex views, before the hashes
         QList<QAction*> actions = menu->actions();
-        QAction* separator = new QAction(nullptr);
-        separator->setSeparator(true);
-        QMenu::exec(actions << separator << ui->actionExpandItemRecursively << ui->actionCollapseItemRecursively,
-                    gp);
-        delete separator;
+        const int hashes = (int)actions.indexOf(ui->menuHashActions->menuAction());
+        actions.insert(hashes, ui->actionSelectReferencedItem);
+        actions.insert(hashes + 1, &itemSeparator);
+        QMenu::exec(
+            actions << &treeSeparator << ui->actionExpandItemRecursively << ui->actionCollapseItemRecursively, gp);
     }
 }
 

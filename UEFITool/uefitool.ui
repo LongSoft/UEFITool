@@ -541,8 +541,6 @@
      <addaction name="menuHashBodyActions"/>
      <addaction name="menuHashUncompressedActions"/>
      <addaction name="separator"/>
-     <addaction name="actionGoToData"/>
-     <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
      <addaction name="separator"/>
@@ -582,6 +580,7 @@
     </widget>
     <addaction name="actionGoToBase"/>
     <addaction name="actionGoToAddress"/>
+    <addaction name="actionSelectReferencedItem"/>
     <addaction name="separator"/>
     <addaction name="actionSearch"/>
     <addaction name="separator"/>
@@ -834,12 +833,12 @@
     <string>Ctrl+Alt+E</string>
    </property>
   </action>
-  <action name="actionGoToData">
+  <action name="actionSelectReferencedItem">
    <property name="enabled">
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>Go &amp;to data</string>
+    <string>Se&amp;lect referenced item</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+T</string>
