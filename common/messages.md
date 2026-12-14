@@ -49,7 +49,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FIT | The firmware interface table | below |
 | ACM | Intel authenticated code modules | [intel_acm.md](formats/intel/intel_acm.md) |
 | BG | What Boot Guard's ACM and manifests share | [intel_boot_guard.md](formats/intel/intel_boot_guard.md) |
-| KM | Boot Guard key manifests | below |
+| KM | Boot Guard key manifests | [intel_key_manifest.md](formats/intel/intel_key_manifest.md) |
 | BP | Boot Guard boot policies | below |
 | PBP | Platform boot policies | below |
 | FASR | FASR manifests | below |
@@ -377,13 +377,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that the pointer of a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor uses, and the quickest way to it |
 
-## KM: Boot Guard key manifests
-
-| Number | Level | Message |
-|---|---|---|
-| KM-001 | error | Key Manifest without KM hashes |
-| KM-002 | error | Unable to parse Key Manifest |
-
 ## BP: Boot Guard boot policies
 
 | Number | Level | Message | Where |
@@ -392,6 +385,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | BP-002 | error | Boot Policy without IBB hashes | version 2 |
 | BP-003 | error | Boot Policy without IBB segments | version 2 |
 | BP-004 | error | Unable to parse Boot Policy |  |
+| BP-005 | error | Unable to parse the key signature of the Boot Policy | the rest of the policy is shown |
 
 ## PBP: platform boot policies
 

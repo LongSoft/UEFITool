@@ -94,6 +94,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_bios_info.h \
  ../common/formats/intel/intel_boot_guard.h \
  ../common/formats/intel/intel_fsp.h \
+ ../common/formats/intel/intel_key_manifest.h \
  ../common/formats/intel/intel_key_signature.h \
  ../common/formats/intel/intel_microcode.h \
  ../common/formats/intel/intel_pfr.h \
@@ -139,8 +140,6 @@ HEADERS += uefitool.h \
  ../common/generated/kaitai_phoenix_evsa.h \
  ../common/generated/kaitai_intel_acbp_v1.h \
  ../common/generated/kaitai_intel_acbp_v2.h \
- ../common/generated/kaitai_intel_keym_v1.h \
- ../common/generated/kaitai_intel_keym_v2.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
@@ -233,6 +232,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
  ../common/formats/intel/intel_boot_guard.cpp \
  ../common/formats/intel/intel_fsp.cpp \
+ ../common/formats/intel/intel_key_manifest.cpp \
  ../common/formats/intel/intel_key_signature.cpp \
  ../common/formats/intel/intel_microcode.cpp \
  ../common/formats/intel/intel_pfr.cpp \
@@ -298,8 +298,6 @@ SOURCES += uefitool_main.cpp \
  ../common/generated/kaitai_phoenix_evsa.cpp \
  ../common/generated/kaitai_intel_acbp_v1.cpp \
  ../common/generated/kaitai_intel_acbp_v2.cpp \
- ../common/generated/kaitai_intel_keym_v1.cpp \
- ../common/generated/kaitai_intel_keym_v2.cpp \
  ../common/kaitai/kaitaistream.cpp \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \

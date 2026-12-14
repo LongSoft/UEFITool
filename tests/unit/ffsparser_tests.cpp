@@ -509,113 +509,13 @@ static std::string ibbPolicy(const size_t listed, const bool right)
         std::vector<std::pair<UINT32, UINT32>>(listed, std::make_pair(topAddress(0x10000, 0x60), (UINT32)0x10)));
 }
 
-// A volume ending at 4 GB: the data file at 48h, a file for each Boot Policy from 70h, then the FIT file, with
-// an entry for each policy number listed. The entries can be of another type, and of another size than the first
-// policy
-static UByteArray bootPolicyImage(const std::vector<std::string> & policies, const std::vector<size_t> & listed,
-                                  const UINT8 type = INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY,
-                                  const UINT32 entrySize = 0)
-{
-    std::vector<std::string> files;
-    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
-    std::vector<size_t> bodies;
-    size_t offset = 0x70;
-    for (size_t i = 0; i < policies.size(); i++) {
-        files.push_back(ffsFile((UINT8)(0x42 + i), EFI_FV_FILETYPE_RAW, policies[i]));
-        bodies.push_back(offset + 0x18);
-        offset += (0x18 + policies[i].size() + 7) & ~(size_t)7;
-    }
-    std::vector<std::pair<UINT64, UINT8>> entries;
-    for (size_t i = 0; i < listed.size(); i++)
-        entries.push_back(std::make_pair((UINT64)topAddress(0x10000, bodies[listed[i]]), type));
-    files.push_back(
-        ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, entrySize ? entrySize : (UINT32)policies[0].size())));
-    return toBytes(topVolume(files, topAddress(0x10000, offset + 0x18)));
-}
-
-// PKCS#1 v1.5 signatures with SHA-256 of the signed bytes of keyManifestV1, made with the key of
-// manifestKeyModulus and the exponents 17 and 65537. Big-endian
-static const char* keyManifestSignature17 =
-    "B4AC777D9A4C62658542D9297521C0793FC52CF20B25648AEC6CEF04FA641558DFA2E75AB69F34F83A2F17D46A52F075"
-    "89BD81E0396F77FC3DA0DBEE7C5741F3CF4459665DD60932CBF6167F79C15B36BFD0F70517223B0E1247E0C5F23EDE14"
-    "FF1AC390AC849F6479EFAE2AF8423B787DCFD255AEBEBCBD89D4077052807BC3454394195766E48CA362A5A50CF73855"
-    "371765EE6FBCCD7FBE5C21989280A4B858C60FDDF6714689BA90E774D5F0D906A5C31FA1D8B190278C0E9CF4058B5740"
-    "BFDF00C7F5831DEF194F27C1B4E57E989D508F552E43F503316B3C07E46BD2FAF94FA2BC188785BF922BDFF880F71B45"
-    "643CFD96F4BA72D8F4FA3328C3787247";
-static const char* keyManifestSignature65537 =
-    "3F5BF027FC6CD441540733A0259E98A8C040CBE6C96BB84D4A52F6BB41BAB56AF9F9C409519DE4FE5F8FD993BED5048D"
-    "EEF335E389781150F25224E992BDB15686CC1270AF3485C81EFB83B6FB6CFF8A5F4DA1D39B1F6E0C085E9B3BC7C3AAC6"
-    "2A6C7831554C4BD997F1267920261C10545DD96E1B2568D1598CAB140339A094FDA7F68B4E3D9D8C68F476C9BB936A21"
-    "EE32FD2C82CE40B81CD78DC1BECE47C93D281CCAE6E48558CE5FBA3DBF3FDC2C0586D7FCD3D596DED24622FBAC4FDA69"
-    "0AA6B924C8AF5D086ED1555AF6C788B2F11E9DD50320E27DA140F53B6C0F0B1DD18DB8AB257E72E6AF5717BDD39ACB8C"
-    "D5D36A305F45E864513A7C36EA13427E";
-
-// A Boot Guard v1 Key Manifest whose key states the exponent 10001h, with the given signature
-static std::string keyManifestV1(const char* signatureHex)
-{
-    const std::string modulus = bytesOfHex(manifestKeyModulus);
-    std::string manifest = std::string("__KEYM__") + std::string(8, '\0') + std::string(SHA256_HASH_SIZE, '\x5A');
-    manifest[8] = 0x10;
-    manifest[9] = 1;
-    manifest[11] = 1;
-    put(manifest, 12, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(manifest, 14, SHA256_HASH_SIZE, 2);
-    std::string key(10, '\0');
-    key[0] = 0x10;
-    put(key, 1, INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA, 2);
-    key[3] = 0x10;
-    put(key, 4, modulus.size() * 8, 2);
-    put(key, 6, 0x10001, 4);
-    std::string signature(7, '\0');
-    put(signature, 0, TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
-    signature[2] = 0x10;
-    put(signature, 3, modulus.size() * 8, 2);
-    put(signature, 5, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    return manifest + key + std::string(modulus.rbegin(), modulus.rend()) + signature + bytesOfHex(signatureHex);
-}
-
-TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its key states 10001h")
-{
-    const std::vector<size_t> listed(1, 0);
-    std::string changed = keyManifestV1(keyManifestSignature17);
-    changed[0x20] = '\x5B';
-    const struct {
-        std::string manifest;
-        const char* check;
-        bool message;
-    } cases[] = {
-        { keyManifestV1(keyManifestSignature17), "valid with exponent 11h\n  the key states 10001h\n", false },
-        { keyManifestV1(keyManifestSignature65537), "valid\n", false },
-        { changed, "invalid\n", true },
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(bootPolicyImage(std::vector<std::string>(1, cases[i].manifest), listed,
-                                             INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
-                == U_SUCCESS);
-        CHECK(str(parser.getSecurityInfo()).find(std::string("Key manifest signature: ") + cases[i].check)
-              != std::string::npos);
-        CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
-        const UModelIndex manifest = fitTarget(model, 1);
-        CHECK(model.type(manifest) == Types::BootGuardManifest);
-        CHECK(model.fixed(manifest));
-        CHECK((str(model.info(manifest)) + "\n").find(std::string("\nKey manifest signature: ") + cases[i].check)
-              != std::string::npos);
-        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, manifest);
-        REQUIRE(integrity.size() == 1);
-        CHECK(integrity[0].result == (cases[i].message ? IntegrityResults::Invalid : IntegrityResults::Valid));
-    }
-}
-
 TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, not a manifest it can't parse")
 {
     const std::vector<size_t> listed(1, 0);
     TreeModel model;
     FfsParser parser(&model);
-    REQUIRE(parser.parse(bootPolicyImage(std::vector<std::string>(1, std::string(0x300, '\xFF')), listed,
-                                         INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
+    REQUIRE(parser.parse(manifestImage(std::vector<std::string>(1, std::string(0x300, '\xFF')), listed,
+                                       INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
             == U_SUCCESS);
     CHECK(hasMessage(parser, "Key Manifest area at base 88h is empty (FFh)"));
     CHECK_FALSE(hasMessage(parser, "Unable to parse Key Manifest"));
@@ -623,7 +523,7 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
 
     TreeModel policyModel;
     FfsParser policyParser(&policyModel);
-    REQUIRE(policyParser.parse(bootPolicyImage(std::vector<std::string>(1, std::string(0x300, '\0')), listed))
+    REQUIRE(policyParser.parse(manifestImage(std::vector<std::string>(1, std::string(0x300, '\0')), listed))
             == U_SUCCESS);
     CHECK(hasMessage(policyParser, "Boot Policy area at base 88h is empty (00h)"));
     CHECK_FALSE(hasMessage(policyParser, "Unable to parse Boot Policy"));
@@ -631,8 +531,8 @@ TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, n
     // Other bytes are still a manifest that can't be parsed
     TreeModel otherModel;
     FfsParser otherParser(&otherModel);
-    REQUIRE(otherParser.parse(bootPolicyImage(std::vector<std::string>(1, std::string(0x300, 'x')), listed,
-                                              INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
+    REQUIRE(otherParser.parse(manifestImage(std::vector<std::string>(1, std::string(0x300, 'x')), listed,
+                                            INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
             == U_SUCCESS);
     CHECK(hasMessage(otherParser, "Unable to parse Key Manifest"));
     CHECK_FALSE(hasMessage(otherParser, "is empty"));
@@ -660,8 +560,8 @@ TEST_CASE("An ACM or Platform Boot Policy entry of a FIT pointing at an empty ar
         CAPTURE(i);
         TreeModel model;
         FfsParser parser(&model);
-        REQUIRE(parser.parse(bootPolicyImage(std::vector<std::string>(1, std::string(0x300, cases[i].byte)),
-                                             listed, cases[i].type))
+        REQUIRE(parser.parse(manifestImage(std::vector<std::string>(1, std::string(0x300, cases[i].byte)), listed,
+                                           cases[i].type))
                 == U_SUCCESS);
         CHECK(hasMessage(parser, cases[i].unparsed) == (cases[i].empty == NULL));
         if (cases[i].empty != NULL)
@@ -680,13 +580,13 @@ TEST_CASE("The area of a FIT entry shorter than 1000h bytes is empty whatever fo
         CAPTURE(i);
         TreeModel model;
         FfsParser parser(&model);
-        REQUIRE(parser.parse(bootPolicyImage(areas, listed, types[i], 0x200)) == U_SUCCESS);
+        REQUIRE(parser.parse(manifestImage(areas, listed, types[i], 0x200)) == U_SUCCESS);
         CHECK(hasMessage(parser, (std::string(names[i]) + " area at base 88h is empty (FFh)").c_str()));
 
         // An entry that covers the other bytes doesn't point at an empty area
         TreeModel longModel;
         FfsParser longParser(&longModel);
-        REQUIRE(longParser.parse(bootPolicyImage(areas, listed, types[i], 0x201)) == U_SUCCESS);
+        REQUIRE(longParser.parse(manifestImage(areas, listed, types[i], 0x201)) == U_SUCCESS);
         CHECK(hasMessage(longParser, (std::string("Unable to parse ") + names[i]).c_str()));
     }
 }
@@ -694,7 +594,7 @@ TEST_CASE("The area of a FIT entry shorter than 1000h bytes is empty whatever fo
 TEST_CASE("A FIT listing one Boot Policy twice is wrong, and the policy is checked once")
 {
     const UByteArray image =
-        bootPolicyImage(std::vector<std::string>(1, ibbPolicy(1, true)), std::vector<size_t>(2, 0));
+        manifestImage(std::vector<std::string>(1, ibbPolicy(1, true)), std::vector<size_t>(2, 0));
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -717,7 +617,7 @@ TEST_CASE("Two copies of one Boot Policy the FIT lists are checked once")
     std::vector<size_t> listed;
     listed.push_back(0);
     listed.push_back(1);
-    const UByteArray image = bootPolicyImage(std::vector<std::string>(2, ibbPolicy(1, true)), listed);
+    const UByteArray image = manifestImage(std::vector<std::string>(2, ibbPolicy(1, true)), listed);
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -739,7 +639,7 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     std::vector<size_t> listed;
     listed.push_back(0);
     listed.push_back(1);
-    const UByteArray image = bootPolicyImage(policies, listed);
+    const UByteArray image = manifestImage(policies, listed);
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -757,7 +657,7 @@ TEST_CASE("A segment a Boot Policy lists twice is one integrity record")
 {
     // The ACM hashes the segment twice, so the hash covers its bytes twice over
     const UByteArray image =
-        bootPolicyImage(std::vector<std::string>(1, ibbPolicy(2, true)), std::vector<size_t>(1, 0));
+        manifestImage(std::vector<std::string>(1, ibbPolicy(2, true)), std::vector<size_t>(1, 0));
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -784,7 +684,7 @@ static UByteArray sm3PolicyImage(const std::string & sm3Hash)
     hashes.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SM3, sm3Hash));
     const std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_NULL, std::string(), hashes,
                                             SegmentList(1, std::make_pair(topAddress(0x10000, 0x60), 0x10u)));
-    return bootPolicyImage(std::vector<std::string>(1, policy), std::vector<size_t>(1, 0));
+    return manifestImage(std::vector<std::string>(1, policy), std::vector<size_t>(1, 0));
 }
 
 // The results of the IBB integrity records of the Boot Policy
@@ -829,8 +729,8 @@ TEST_CASE("A version 2 post-IBB hash of no data protects no range")
     sha384(&none, 0, empty);
     const std::string noData(reinterpret_cast<const char*>(empty), SHA384_HASH_SIZE);
     const UByteArray image =
-        bootPolicyImage(std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, noData)),
-                        std::vector<size_t>(1, 0));
+        manifestImage(std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, noData)),
+                      std::vector<size_t>(1, 0));
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -841,7 +741,7 @@ TEST_CASE("A version 2 post-IBB hash of no data protects no range")
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     // Any other hash stands for a range, which this image has no DXE volume to check
-    const UByteArray other = bootPolicyImage(
+    const UByteArray other = manifestImage(
         std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, std::string(48, 'Z'))),
         std::vector<size_t>(1, 0));
     TreeModel otherModel;
@@ -1292,9 +1192,9 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
     std::string rightV1 = otherV1, rightV2 = otherV2;
     rightV1.replace(16, hash.size(), hash);
     rightV2.replace(36, hash.size(), hash);
-    // A hash algorithm the check doesn't know, and a hash for something else than the Boot Policy
+    // A hash algorithm that isn't known, and a hash for something else than the Boot Policy
     std::string unknown = rightV2, unrelated = rightV2;
-    put(unknown, 32, TCG_HASH_ALGORITHM_ID_SHA512, 2);
+    put(unknown, 32, 0x99, 2);
     put(unrelated, 24, 0x10, 8);
 
     const struct {
@@ -1307,7 +1207,7 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
         { otherV1, policyV1, "invalid\n", true },
         { rightV2, policyV2, "valid\n", false },
         { otherV2, policyV2, "invalid\n", true },
-        { unknown, policyV2, "not verified, SHA512 isn't supported\n", false },
+        { unknown, policyV2, "not verified, Unknown 0099h isn't supported\n", false },
         { unrelated, policyV2, "not verified, the manifest has no hash\n", false },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -1358,7 +1258,29 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
     CHECK(fitEntryInfo(tooManyModel, 2).find("\nRanges: 3, more than the region holds\n") != std::string::npos);
 }
 
-TEST_CASE("Boot Guard manifests in a raw area are items, whether or not a FIT lists them")
+TEST_CASE("A boot policy whose key signature is damaged is an error, and its other parts are shown")
+{
+    const std::string signature = keySignatureV2();
+    std::string damaged[] = {
+        bootPolicy(std::string(32, '\x5A'), SegmentList()) + std::string("__PMSG__\x10") + signature,
+        bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A')),
+    };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        // An algorithm that isn't known
+        put(damaged[i], damaged[i].size() - signature.size() + 1, 2, 2);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(manifestImage(std::vector<std::string>(1, damaged[i]), std::vector<size_t>(1, 0)))
+                == U_SUCCESS);
+        CHECK(messageLevel(parser, "Unable to parse the key signature of the Boot Policy")
+              == MessageLevels::Error);
+        CHECK(str(parser.getSecurityInfo()).find("\nBPM revision: ") != std::string::npos);
+        CHECK(parser.getPublicKeys().empty());
+    }
+}
+
+TEST_CASE("A Boot Guard boot policy in a raw area is an item, whether or not a FIT lists it")
 {
     const struct {
         std::string component;
@@ -1368,10 +1290,6 @@ TEST_CASE("Boot Guard manifests in a raw area are items, whether or not a FIT li
         const char* name;
         const char* info;
     } cases[] = {
-        { keyManifestV1(keyManifestSignature65537), Types::BootGuardManifest, Subtypes::KeyManifest, 0x10,
-          "Boot Guard key manifest", "\nVersion: 10h\nKM version: 01h\nKM SVN: 00h\nKM ID: 01h\n" },
-        { keyManifestV2(), Types::BootGuardManifest, Subtypes::KeyManifest, 0x18, "Boot Guard key manifest",
-          "\nVersion: 21h\nKM version: 01h\nKM SVN: 03h\nKM ID: 01h\n" },
         { bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A')), Types::BootGuardManifest,
           Subtypes::BootPolicy, 0x14, "Boot Guard boot policy",
           "\nVersion: 23h\nBPM revision: 00h\nBP SVN: 00h\nACM SVN: 00h\nNEM data size: 0000h\n" },
@@ -1463,24 +1381,9 @@ TEST_CASE("The elements of a Boot Guard boot policy are items in it")
     }
 }
 
-TEST_CASE("The signature of a Boot Guard manifest alone makes no item")
+TEST_CASE("The signature of a Boot Guard boot policy alone makes no item")
 {
     std::vector<std::string> near;
-    // A key version, a signature size other than the key's, a key algorithm that isn't known
-    const size_t keys[] = { 0x30, keyManifestV2().size() - keySignatureV2().size() };
-    const std::string manifests[] = { keyManifestV1(keyManifestSignature65537), keyManifestV2() };
-    for (size_t i = 0; i < 2; i++) {
-        std::string changed = manifests[i];
-        changed[keys[i] + 3] = 0x20;
-        near.push_back(changed);
-        changed = manifests[i];
-        put(changed, keys[i] + 10 + 256 + 3, 3072, 2);
-        near.push_back(changed);
-        changed = manifests[i];
-        put(changed, keys[i] + 1, 2, 2);
-        near.push_back(changed);
-        near.push_back(manifests[i].substr(0, manifests[i].size() - 0x20));
-    }
     std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
     put(policy, 10, 0x15, 2);
     near.push_back(policy);

@@ -38,8 +38,7 @@ public:
           bgAcmFound(false),
           bgKeyManifestFound(false),
           bgBootPolicyFound(false),
-          checkedManifest(false),
-          bgKmHashAlgorithm(0)
+          checkedManifest(false)
     { }
     ~FitParser() { }
 
@@ -81,13 +80,7 @@ private:
     bool bgBootPolicyFound;
     // Whether the manifest being parsed is the one the checks run on; the others add no ranges or hashes
     bool checkedManifest;
-    // The hash of the Boot Policy's key the checked Key Manifest holds, and that key as the checked Boot Policy
-    // holds it: the modulus, or both coordinates of an ECC key
-    UByteArray bgKmHash;
-    UINT16 bgKmHashAlgorithm;
-    UByteArray bgBpKey;
-    // The SHA-384 hash of the checked Key Manifest's public key, modulus then exponent
-    UByteArray bgKmKeyHashSha384;
+    BootGuardChain chain;
     // A region the checked Boot Policy's PMDA lists, whose tag names the OEM FIT entries that point at it
     struct PmdaRegion {
         UINT32 address;
@@ -111,22 +104,14 @@ private:
     void verifyBootGuardChain();
     bool isEmptyFitArea(const char* kind, const UByteArray & item, const UINT32 localOffset,
                         const UINT32 entrySize, const UModelIndex & parent, ItemInfo & info);
-    USTATUS parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
-                                              const UModelIndex & parent, ItemInfo & info, UINT32 & realSize);
     USTATUS parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
                                             const UModelIndex & parent, ItemInfo & info, UByteArray & keyHash);
     USTATUS parseFitEntryFasrManifests(const UByteArray & item, const UINT32 localOffset,
                                        const UModelIndex & parent, ItemInfo & info);
     bool parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent);
+    UString bootPolicySignatureText(const UByteArray & data, const BootGuardManifest & place,
+                                    const UINT32 signedSize, const UINT32 elementHeaderSize);
     USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                              const UModelIndex & parent, ItemInfo & info, UINT32 & realSize);
-    void checkManifestSignature(const BootGuardPart & manifest, const UINT8 mechanism, const UINT32 localOffset,
-                                const UByteArray & signedData, const UINT16 scheme, const UINT16 hashAlgorithm,
-                                const std::string & modulus, const UINT32 exponent, const std::string & signature,
-                                const UModelIndex & index, UString & info);
-    void addEccKeySignature(const BootGuardPart & manifest, const std::string & qx, const std::string & qy,
-                            const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
-                            const std::string & s, const UModelIndex & index, UString & info);
-    void checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UModelIndex & bootPolicy);
 };
 #endif // FITPARSER_H

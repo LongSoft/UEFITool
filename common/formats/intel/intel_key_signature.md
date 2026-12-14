@@ -49,7 +49,7 @@ None.
 
 ## Not done yet
 
-Boot Guard's own manifests are read by the parser of the FIT, which doesn't use this code yet.
+Signatures of ECC keys aren't verified, see [Boot Guard](intel_boot_guard.md).
 
 ## Not known
 

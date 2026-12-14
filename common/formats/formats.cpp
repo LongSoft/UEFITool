@@ -50,6 +50,7 @@
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_acm.h"
 #include "intel/intel_fsp.h"
+#include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
 #include "intel/intel_pfr.h"
 #include "intel/intel_vbt.h"
@@ -221,6 +222,8 @@ static const RawAreaFormat formatTable[] = {
       intelMicrocodeSize, parseIntelMicrocode },
     { INTEL_ACM_MODULE_TYPE, 0xFFFF, 0, Types::IntelAcm, 0, // The type is a UINT16
       intelAcmSize, parseIntelAcm },
+    { INTEL_KEY_MANIFEST_VALUE, WHOLE_VALUE, 0, Types::BootGuardManifest, 0,
+      intelKeyManifestSize, parseIntelKeyManifest },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));

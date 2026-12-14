@@ -4,11 +4,11 @@ Boot Guard makes sure that the processor starts only a BIOS of the board's manuf
 one vouches for the next:
 
 1. The processor verifies the startup [ACM](intel_acm.md) and runs it.
-2. The ACM verifies the key manifest, whose key has its hash in the fuses of the chipset.
+2. The ACM verifies the [key manifest](intel_key_manifest.md), whose key has its hash in the fuses of the chipset.
 3. The key manifest has the hash of the key that signs the boot policy.
 4. The boot policy has the hashes of the parts of the BIOS that run first.
 
-The FIT leads to all three. The parsers of the two manifests aren't in this folder yet.
+The FIT leads to all three. The parser of the boot policy isn't in this folder yet.
 
 - **Code:** `intel_boot_guard.h` and `intel_boot_guard.cpp` hold what the parsers of these parts have in common,
   `intel_boot_guard_tests.cpp` its tests.
@@ -21,6 +21,14 @@ a damaged FIT can lead to a part thousands of times.
 
 Each of these keys is looked up in the list of leaked keys. Anyone can sign with such a key, so Boot Guard lets any BIOS
 start then. The item and the Security tab say what the key is.
+
+## Signatures
+
+Both manifests end with a [key signature](intel_key_signature.md), which is verified for the manifests that count. RSA
+signatures are verified with the exponent of the key first, then with 17. ECC signatures aren't verified: no image with
+one has turned up, and a wrong check would call a good image broken.
+
+The hash of the boot policy's key in the key manifest is compared with that key. Both items show the result.
 
 ## Messages
 

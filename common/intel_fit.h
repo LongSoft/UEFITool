@@ -14,6 +14,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define INTEL_FIT_H
 
 #include "basetypes.h"
+#include "formats/intel/intel_boot_guard.h"
 #include "ubytearray.h"
 
 // Make sure we use right packing rules
@@ -120,10 +121,9 @@ typedef struct INTEL_FIT_ENTRY_ {
 // Version must be 0x0100
 
 //
-// Boot Guard Key Manifest (0x0B) and Boot Policy (0x0C)
+// Boot Guard Boot Policy (0x0C)
 //
-// Each is a header, its data and a key signature. Version 1.0 says nowhere where the key signature is
-#define INTEL_KEY_MANIFEST_SIGNATURE        0x5F5F4D59454B5F5FULL // "__KEYM__"
+// A header, its data and a key signature. Version 1.0 says nowhere where the key signature is
 #define INTEL_BOOT_POLICY_SIGNATURE         0x5F5F504243415F5FULL // "__ACBP__"
 #define INTEL_BOOT_POLICY_IBBS_SIGNATURE    0x5F5F534242495F5FULL // "__IBBS__"
 #define INTEL_BOOT_POLICY_TXTS_SIGNATURE    0x5F5F535458545F5FULL // "__TXTS__"
@@ -131,36 +131,6 @@ typedef struct INTEL_FIT_ENTRY_ {
 #define INTEL_BOOT_POLICY_PFRS_SIGNATURE    0x5F5F535246505F5FULL // "__PFRS__"
 #define INTEL_BOOT_POLICY_PMDA_SIGNATURE    0x5F5F41444D505F5FULL // "__PMDA__"
 #define INTEL_BOOT_POLICY_PMSG_SIGNATURE    0x5F5F47534D505F5FULL // "__PMSG__"
-#define INTEL_BOOT_GUARD_MANIFEST_VERSION_2 0x20
-
-typedef struct INTEL_BOOT_GUARD_MANIFEST_HEADER_ {
-    UINT64 Signature;
-    UINT8 Version;
-    UINT8 HeaderSpecific;
-    UINT16 TotalSize;          // 0 in a Key Manifest, the size of the header in a Boot Policy
-    UINT16 KeySignatureOffset; // From the start of the manifest
-} INTEL_BOOT_GUARD_MANIFEST_HEADER;
-
-typedef struct INTEL_KEY_MANIFEST_V1_HEADER_ {
-    UINT64 Signature;
-    UINT8 Version;
-    UINT8 KmVersion;
-    UINT8 KmSvn;
-    UINT8 KmId;
-    UINT16 HashAlgorithm;
-    UINT16 HashSize;
-} INTEL_KEY_MANIFEST_V1_HEADER;
-
-typedef struct INTEL_KEY_MANIFEST_V2_HEADER_ {
-    INTEL_BOOT_GUARD_MANIFEST_HEADER Header;
-    UINT8 Reserved[3];
-    UINT8 KmVersion;
-    UINT8 KmSvn;
-    UINT8 KmId;
-    UINT16 FpfHashAlgorithm;
-    UINT16 HashCount;
-} INTEL_KEY_MANIFEST_V2_HEADER;
-
 typedef struct INTEL_BOOT_POLICY_V1_HEADER_ {
     UINT64 Signature;
     UINT8 Version;

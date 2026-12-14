@@ -43,6 +43,10 @@ typedef struct INTEL_BOOT_GUARD_SIGNATURE_HEADER_ {
     UINT16 HashAlgorithm;
 } INTEL_BOOT_GUARD_SIGNATURE_HEADER;
 
+// What a key signature with an RSA key has besides the modulus and the signature
+#define INTEL_RSA_KEY_SIGNATURE_FIELDS                                                                            \
+    (sizeof(INTEL_BOOT_GUARD_KEY_HEADER) + sizeof(UINT32) + sizeof(INTEL_BOOT_GUARD_SIGNATURE_HEADER))
+
 // Restore previous packing rules
 #pragma pack(pop)
 

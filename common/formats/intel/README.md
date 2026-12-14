@@ -1,7 +1,7 @@
 # Formats of Intel
 
-Formats of Intel's platforms. The parsers of the flash descriptor, the ME, the FIT and the manifests of Boot Guard aren't in
-this folder yet.
+Formats of Intel's platforms. The parsers of the flash descriptor, the ME, the FIT and the boot policy of Boot Guard aren't
+in this folder yet.
 
 ## Which format leads to which
 
@@ -10,7 +10,8 @@ this folder yet.
 - The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the FIT does.
 - The hash of the key that signs [PFR blocks](intel_pfr.md) can be in the
   [firmware of a controller](../controllers/controller_firmware.md).
-- The startup [ACM](intel_acm.md) starts the chain of [Boot Guard](intel_boot_guard.md), which the FIT leads to.
+- The startup [ACM](intel_acm.md) starts the chain of [Boot Guard](intel_boot_guard.md), which the FIT leads to. The
+  [key manifest](intel_key_manifest.md) is its next part, and can have the hash of the root key of PFR too.
 - [Microcode](intel_microcode.md) is found by the FIT, which has an entry for each update.
 - A video BIOS, which is an [option ROM](../uefi/uefi_option_rom.md), holds a [video BIOS table](intel_vbt.md) too.
 
@@ -26,3 +27,4 @@ this folder yet.
 | [Intel microcode](intel_microcode.md) | updates of the microcode in the processors |
 | [Intel ACM](intel_acm.md) | signed modules of code, such as the one that starts Boot Guard |
 | [Boot Guard](intel_boot_guard.md) | what its modules and manifests share |
+| [Boot Guard key manifest](intel_key_manifest.md) | hashes of the keys that sign other parts |

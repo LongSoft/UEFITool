@@ -195,6 +195,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/intel/intel_bios_info_tests.cpp
                ${COMMON}/formats/intel/intel_boot_guard_tests.cpp
                ${COMMON}/formats/intel/intel_fsp_tests.cpp
+               ${COMMON}/formats/intel/intel_key_manifest_tests.cpp
                ${COMMON}/formats/intel/intel_key_signature_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp
                ${COMMON}/formats/intel/intel_microcode_tests.cpp

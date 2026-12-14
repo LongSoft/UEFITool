@@ -70,6 +70,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_bios_info.cpp
  formats/intel/intel_boot_guard.cpp
  formats/intel/intel_fsp.cpp
+ formats/intel/intel_key_manifest.cpp
  formats/intel/intel_key_signature.cpp
  formats/intel/intel_microcode.cpp
  formats/intel/intel_pfr.cpp
@@ -118,8 +119,6 @@ SET(COMMON_SOURCES
  generated/kaitai_phoenix_evsa.cpp
  generated/kaitai_intel_acbp_v1.cpp
  generated/kaitai_intel_acbp_v2.cpp
- generated/kaitai_intel_keym_v1.cpp
- generated/kaitai_intel_keym_v2.cpp
  kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c

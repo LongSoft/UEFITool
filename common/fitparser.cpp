@@ -26,6 +26,7 @@
 #include "bytereader.h"
 #include "formats/intel/intel_acm.h"
 #include "formats/intel/intel_boot_guard.h"
+#include "formats/intel/intel_key_manifest.h"
 #include "formats/intel/intel_microcode.h"
 #include "keydatabase.h"
 
@@ -33,8 +34,6 @@
 #include "kaitai/kaitaistream.h"
 #include "generated/kaitai_intel_acbp_v1.h"
 #include "generated/kaitai_intel_acbp_v2.h"
-#include "generated/kaitai_intel_keym_v1.h"
-#include "generated/kaitai_intel_keym_v2.h"
 
 #include <algorithm>
 #include <map>
@@ -251,10 +250,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     bgAcmFound = false;
     bgKeyManifestFound = false;
     bgBootPolicyFound = false;
-    bgKmHash = UByteArray();
-    bgKmHashAlgorithm = 0;
-    bgBpKey = UByteArray();
-    bgKmKeyHashSha384 = UByteArray();
+    chain = BootGuardChain();
     pmdaRegions.clear();
 
     // Check sanity
@@ -401,10 +397,15 @@ void FitParser::parseFitComponent(const FitTable & table, const UINT32 number, c
         acmIndex = component.item;
     }
     else if (type == INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST) {
-        checkedManifest = number == table.checkedKeyManifest;
-        (void)parseFitEntryBootGuardKeyManifest(item, localOffset, component.item, component.info, component.size);
+        const BootGuardManifest place = { component.item, localOffset, number == table.checkedKeyManifest };
+        if (showIntelKeyManifest(*ffsParser, item, place, chain, component.info) == U_SUCCESS)
+            bgKeyManifestFound = true;
+        else if (!isEmptyFitArea("Key Manifest", item, localOffset, component.size, component.item,
+                                 component.info))
+            ffsParser->msgError(KeyManifestMessages::Unreadable, UString("Unable to parse Key Manifest"),
+                                component.item);
         kmIndex = component.item;
-        if (checkedManifest)
+        if (place.checked)
             checkedKmIndex = component.item;
     }
     else if (type == INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY) {
@@ -453,10 +454,10 @@ void FitParser::parseFitOemComponent(const UByteArray & item, const UINT32 local
 // A Platform Boot Policy holds the hash of the key the Key Manifest is signed with
 void FitParser::verifyPolicyKeyHashes(std::vector<FitComponent> & components)
 {
-    for (size_t i = 0; i < components.size() && !bgKmKeyHashSha384.isEmpty(); i++) {
+    for (size_t i = 0; i < components.size() && !chain.manifestKeyHash.isEmpty(); i++) {
         if (components[i].keyHash.isEmpty())
             continue;
-        const bool valid = components[i].keyHash == bgKmKeyHashSha384;
+        const bool valid = components[i].keyHash == chain.manifestKeyHash;
         components[i].info.result("Key hash", valid);
         if (!valid) {
             ffsParser->msgError(
@@ -515,7 +516,7 @@ void FitParser::verifyBootGuardChain()
 {
     const bool bothChecked = checkedKmIndex.isValid() && checkedBpIndex.isValid();
     if (bothChecked && bgKeyManifestFound && bgBootPolicyFound)
-        checkBootPolicyKeyHash(checkedKmIndex, checkedBpIndex);
+        verifyBootPolicyKeyHash(*ffsParser, chain, checkedKmIndex, checkedBpIndex);
 
     if (!bgAcmFound)
         return;
@@ -847,135 +848,8 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
     return true;
 }
 
-// What the checks found is shown on the component's own item as well, next to the few fields that item shows
-// The ACM trusts the hashes in a manifest once its signature verifies, so with Boot Guard enabled a manifest with
-// an invalid one stops the boot. It runs on one manifest of each kind only (findManifests says which), as a
-// crafted FIT can point thousands of entries at one. The modulus is little-endian, the signature big-endian.
-// Some manifests are signed with exponent 17, the one older ACMs use, while their key states 10001h
-void FitParser::checkManifestSignature(const BootGuardPart & manifest, const UINT8 mechanism,
-                                       const UINT32 localOffset, const UByteArray & signedData,
-                                       const UINT16 scheme, const UINT16 hashAlgorithm,
-                                       const std::string & modulus, const UINT32 exponent,
-                                       const std::string & signature, const UModelIndex & index, UString & info)
-{
-    const UString label(manifest.label);
-    const std::string key(modulus.rbegin(), modulus.rend());
-    const UINT32 exponents[] = { exponent, INTEL_ACM_OLD_RSA_EXPONENT };
-    rsa_signature_check check = RSA_SIGNATURE_INVALID;
-    UINT32 usedExponent = exponent;
-    for (size_t i = 0; i < 2 && check == RSA_SIGNATURE_INVALID; i++) {
-        usedExponent = exponents[i];
-        check = rsa_check_signature(reinterpret_cast<const UINT8*>(key.data()), (UINT32)key.size(), usedExponent,
-                                    reinterpret_cast<const UINT8*>(signature.data()), (UINT32)signature.size(),
-                                    scheme, hashAlgorithm, reinterpret_cast<const UINT8*>(signedData.constData()),
-                                    (UINT32)signedData.size());
-    }
-    UINT8 result = IntegrityResults::NotVerified;
-    const UString signatureLabel = label + UString(" signature");
-    UString value("valid");
-    UString type;
-    if (check == RSA_SIGNATURE_VALID) {
-        result = IntegrityResults::Valid;
-        if (usedExponent != exponent)
-            value += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
-    }
-    else if (check == RSA_SIGNATURE_INVALID) {
-        result = IntegrityResults::Invalid;
-        value = UString("invalid");
-        ffsParser->msgError(BootGuardMessages::ManifestSignatureInvalid,
-                            UString("Boot Guard ")
-                                + UString(manifest.name)
-                                + UString(" signature is invalid, opened image may refuse to boot"),
-                            index);
-    }
-    else {
-        value = UString("not verified, it isn't supported");
-        type = usprintf("scheme %04Xh, ", scheme)
-            + hashTypeToUString(hashAlgorithm)
-            + usprintf(", %u-bit key", (UINT32)modulus.size() * 8);
-    }
-    ItemInfo line;
-    line.phrases(signatureLabel.toLocal8Bit(), value);
-    if (!type.isEmpty())
-        line.text("Unsupported type", type);
-    info += line.toString();
-    addBootGuardInfo(*ffsParser, index, line.lines());
-    ffsParser->addIntegrity(index, mechanism, hashAlgorithm, result, ++ffsParser->integrityGroups,
-                            model->base(index) + localOffset, (UINT32)signedData.size());
-}
-
-// The fuses vouch for the Key Manifest's key, and the Key Manifest for the Boot Policy's: it holds the hash of
-// that key's modulus, or of both coordinates of an ECC key. Without this link anyone could sign a Boot Policy, so
-// the Security tab and the items of both manifests tell whether it holds
-void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UModelIndex & bootPolicy)
-{
-    UString line("Boot policy key hash: ");
-    UINT8 hash[SHA384_HASH_SIZE] = { };
-    UINT32 hashSize = 0;
-    if (bgKmHashAlgorithm == TCG_HASH_ALGORITHM_ID_SHA256) {
-        sha256(bgBpKey.constData(), bgBpKey.size(), hash);
-        hashSize = SHA256_HASH_SIZE;
-    }
-    else if (bgKmHashAlgorithm == TCG_HASH_ALGORITHM_ID_SHA384) {
-        sha384(bgBpKey.constData(), bgBpKey.size(), hash);
-        hashSize = SHA384_HASH_SIZE;
-    }
-    else if (bgKmHashAlgorithm == TCG_HASH_ALGORITHM_ID_SM3) {
-        sm3(bgBpKey.constData(), bgBpKey.size(), hash);
-        hashSize = SM3_HASH_SIZE;
-    }
-
-    if (bgKmHash.isEmpty()) {
-        line += UString("not verified, the manifest has no hash");
-    }
-    else if (bgBpKey.isEmpty()) {
-        line += UString("not verified, the policy has no key");
-    }
-    else if (hashSize == 0) {
-        line += UString("not verified, ") + hashTypeToUString(bgKmHashAlgorithm) + UString(" isn't supported");
-    }
-    else if (bgKmHash == UByteArray(reinterpret_cast<const char*>(hash), hashSize)) {
-        line += UString("valid");
-    }
-    else {
-        line += UString("invalid");
-        ffsParser->msgError(
-            BootGuardMessages::BootPolicyKeyHashDiffers,
-            UString("Boot Policy key hash stored in Key Manifest differs from the hash of the public key "
-                    "stored in Boot Policy"),
-            bootPolicy);
-    }
-    ffsParser->securityInfo += UString("Intel BootGuard chain of trust\n") + line + "\n\n";
-    addBootGuardInfo(*ffsParser, keyManifest, line);
-    addBootGuardInfo(*ffsParser, bootPolicy, line);
-}
-
-// What a hash in a key manifest is for, behind the number in the text
-static const char* keyManifestUsageName(const UINT64 usage)
-{
-    switch (usage) {
-        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST: return " (boot policy)";
-        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_FIT_PATCH_MANIFEST:   return " (FIT patch manifest)";
-        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_ACM_MANIFEST:         return " (ACM manifest)";
-        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_SDEV:                 return " (SDEV)";
-        case kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY:         return " (PFR root key)";
-    }
-    return "";
-}
-
-// What the entry of a Key Manifest shows of it. Both layouts of the manifest are tried one after the other, so
-// what the first one left behind goes
-static void addKeyManifestInfo(ItemInfo & info, const UINT32 localOffset, const UINT8 version,
-                               const UINT8 kmVersion, const UINT8 kmSvn)
-{
-    info = ItemInfo();
-    info.hex("Local offset", localOffset, 8);
-    info.hex("Manifest version", version, 2);
-    info.hex("KM version", kmVersion, 2);
-    info.hex("KM SVN", kmSvn, 2);
-}
-
-// The same for the entry of a Boot Policy
+// What the entry of a Boot Policy shows of it. Both layouts of the manifest are tried one after the other, so what
+// the first one left behind goes
 static void addBootPolicyInfo(ItemInfo & info, const UINT32 localOffset, const UINT8 version, const UINT8 bpSvn,
                               const UINT8 acmSvn)
 {
@@ -986,314 +860,35 @@ static void addBootPolicyInfo(ItemInfo & info, const UINT32 localOffset, const U
     info.hex("ACM SVN", acmSvn, 2);
 }
 
-USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
-                                                     const UModelIndex & parent, ItemInfo & info,
-                                                     UINT32 & realSize)
+// The lines about the key signature of a boot policy, and the checks of it. It covers everything in front of it,
+// or in front of the element that holds it
+UString FitParser::bootPolicySignatureText(const UByteArray & data, const BootGuardManifest & place,
+                                           const UINT32 signedSize, const UINT32 elementHeaderSize)
 {
-
-    // v1
-    try {
-        umemstream is(keyManifest.constData(), keyManifest.size());
-        is.seekg(localOffset, is.beg);
-        kaitai::kstream ks(&is);
-        kaitai_intel_keym_v1_t parsed(&ks);
-
-        // Valid KM found
-        addKeyManifestInfo(info, localOffset, parsed.version(), parsed.km_version(), parsed.km_svn());
-
-        // Populate KM info
-        UString kmInfo = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
-                                  "Tag: '__KEYM__'\n"
-                                  "Version: %02Xh\n"
-                                  "KM version: %02Xh\n"
-                                  "KM SVN: %02Xh\n"
-                                  "KM ID: %02Xh\n",
-                                  model->base(parent) + localOffset, parsed.version(), parsed.km_version(),
-                                  parsed.km_svn(), parsed.km_id());
-
-        // Add KM hash
-        kmInfo += UString("KM hash (") + hashTypeToUString(parsed.km_hash()->hash_algorithm_id()) + "): ";
-        kmInfo += hexBytes(parsed.km_hash()->hash(), false, parsed.km_hash()->len_hash());
-        kmInfo += "\n";
-        if (checkedManifest) {
-            bgKmHash = UByteArray(parsed.km_hash()->hash().data(), parsed.km_hash()->hash().size());
-            bgKmHashAlgorithm = parsed.km_hash()->hash_algorithm_id();
-        }
-
-        // Add Key Signature
-        const kaitai_intel_keym_v1_t::key_signature_t* key_signature = parsed.key_signature();
-        kmInfo += usprintf("Key manifest key signature:\n"
-                           "Version: %02Xh\n"
-                           "Key ID: %04Xh\n"
-                           "Signature scheme: %04Xh\n",
-                           key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
-
-        // Add PubKey
-        kmInfo += usprintf("Key manifest public key exponent: %Xh\n", key_signature->public_key()->exponent());
-        kmInfo += usprintf("Key manifest public key:");
-        kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
-        kmInfo += "\n";
-        kmInfo += addBootGuardPublicKey(
-            *ffsParser, bootGuardKeyManifest,
-            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
-            parent);
-
-        // One of those hashes is what's getting written into Field Programmable Fuses
-        // Calculate the hashes of public key modulus only
-        UINT8 hash[SHA384_HASH_SIZE] = { };
-        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
-               hash);
-        kmInfo += usprintf("Key manifest public key hash (modulus only, SHA256): ");
-        for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
-               hash);
-        kmInfo += usprintf("Key manifest public key hash (modulus only, SHA384): ");
-        for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-        // Calculate the hashes of public key modulus + exponent
-        UByteArray dataToHash;
-        dataToHash += UByteArray(key_signature->public_key()->modulus().data(),
-                                 (UINT32)key_signature->public_key()->modulus().length());
-        UINT32 exponent = key_signature->public_key()->exponent();
-        dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
-        sha256(dataToHash.constData(), dataToHash.size(), hash);
-        kmInfo += usprintf("Key manifest public key hash (modulus+exponent, SHA256): ");
-        for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-        sha384(dataToHash.constData(), dataToHash.size(), hash);
-        if (checkedManifest)
-            bgKmKeyHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
-        kmInfo += usprintf("Key manifest public key hash (modulus+exponent, SHA384): ");
-        for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-
-        // Add Signature
-        kmInfo += UString("Key manifest signature:");
-        kmInfo += hexBytes(key_signature->signature()->signature(), true);
-        kmInfo += "\n";
-
-        // The key signature ends the manifest, and the manifest before it is signed
-        const std::string modulus = key_signature->public_key()->modulus();
-        const std::string signature = key_signature->signature()->signature();
-        const UINT64 signedEnd = (UINT64)ks.pos() - 17 - modulus.size() - signature.size();
-        if (checkedManifest) {
-            const UByteArray signedData = keyManifest.mid(localOffset, (int)(signedEnd - localOffset));
-            checkManifestSignature(bootGuardKeyManifest, IntegrityMechanisms::KeyManifestSignature, localOffset,
-                                   signedData, key_signature->sig_scheme(),
-                                   key_signature->signature()->hash_algorithm_id(), modulus,
-                                   key_signature->public_key()->exponent(), signature, parent, kmInfo);
-        }
-
-        ffsParser->securityInfo += kmInfo + "\n";
-        bgKeyManifestFound = true;
-        return U_SUCCESS;
+    IntelKeySignature keySignature;
+    if (!readIntelKeySignature(ByteReader(data), (UINT64)place.offset + signedSize + elementHeaderSize,
+                               keySignature)) {
+        ffsParser->msgError(BootPolicyMessages::KeySignatureUnreadable,
+                            UString("Unable to parse the key signature of the Boot Policy"), place.item);
+        return UString();
     }
-    catch (...) {
-        // Do nothing here, will try parsing as v2 next
+    const BootGuardPart & part = bootGuardBootPolicy;
+    const UByteArray key(reinterpret_cast<const char*>(keySignature.key.data()), (int)keySignature.key.size());
+    if (place.checked)
+        chain.policyKey = key;
+    UString text = bootGuardKeyText(*ffsParser, part, keySignature, place.item);
+    if (keySignature.keyHeader.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA) {
+        text += bootGuardKeyHashLine(part, "", TCG_HASH_ALGORITHM_ID_SHA256, key);
+        text += bootGuardKeyHashLine(part, "", TCG_HASH_ALGORITHM_ID_SHA384, key);
     }
-
-    // v2
-    try {
-        umemstream is(keyManifest.constData(), keyManifest.size());
-        is.seekg(localOffset, is.beg);
-        kaitai::kstream ks(&is);
-        kaitai_intel_keym_v2_t parsed(&ks);
-        kaitai_intel_keym_v2_t::header_t* header = parsed.header();
-
-        // Valid KM found
-        addKeyManifestInfo(info, localOffset, header->version(), parsed.km_version(), parsed.km_svn());
-
-        // Populate KM info
-        UString kmInfo = usprintf("Intel BootGuard Key manifest found at base %Xh\n"
-                                  "Tag: '__KEYM__'\n"
-                                  "Version: %02Xh\n"
-                                  "KM version: %02Xh\n"
-                                  "KM SVN: %02Xh\n"
-                                  "KM ID: %02Xh\n"
-                                  "Key signature offset: %04Xh\n"
-                                  "FPF hash algorithm ID: %04Xh\n"
-                                  "Hash count: %04Xh\n",
-                                  model->base(parent) + localOffset, header->version(), parsed.km_version(),
-                                  parsed.km_svn(), parsed.km_id(), parsed.key_signature_offset(),
-                                  parsed.fpf_hash_algorithm_id(), parsed.num_km_hashes());
-
-        // Add KM hashes
-        if (parsed.num_km_hashes() == 0) {
-            kmInfo += UString("KM hashes: N/A\n");
-            ffsParser->msgError(KeyManifestMessages::WithoutHashes, UString("Key Manifest without KM hashes"),
-                                parent);
-        }
-        else {
-            kmInfo += UString("KM hashes:\n");
-            for (UINT16 i = 0; i < parsed.num_km_hashes(); i++) {
-                const auto & current_km_hash = parsed.km_hashes()->at(i);
-
-                // Add KM hash
-                kmInfo += usprintf("Usage flags: %016" PRIX64 "h%s, ", current_km_hash->usage_flags(),
-                                   keyManifestUsageName(current_km_hash->usage_flags()))
-                    + hashTypeToUString(current_km_hash->hash_algorithm_id())
-                    + ": ";
-                kmInfo += hexBytes(current_km_hash->hash(), false, current_km_hash->len_hash());
-                kmInfo += "\n";
-
-                if (checkedManifest
-                    && current_km_hash->usage_flags()
-                        == kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
-                    bgKmHash = UByteArray(current_km_hash->hash().data(), current_km_hash->hash().size());
-                    bgKmHashAlgorithm = current_km_hash->hash_algorithm_id();
-                }
-                if (checkedManifest
-                    && current_km_hash->usage_flags() == kaitai_intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY) {
-                    ffsParser->pfrRootKeyHash =
-                        UByteArray(current_km_hash->hash().data(), current_km_hash->hash().size());
-                    ffsParser->pfrRootKeyHashAlgorithm = current_km_hash->hash_algorithm_id();
-                }
-            }
-        }
-
-        // Add Key Signature
-        kaitai_intel_keym_v2_t::key_signature_t* key_signature = parsed.key_signature();
-        kmInfo += usprintf("Key manifest key signature:\n"
-                           "Version: %02Xh\n"
-                           "Key ID: %04Xh\n"
-                           "Signature scheme: %04Xh\n",
-                           key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
-
-        // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The fuses
-        // hold the hash of this key, so nothing in the image needs its hashes
-        if (key_signature->is_ecc()) {
-            const kaitai_intel_keym_v2_t::public_key_t* key = key_signature->public_key();
-            const kaitai_intel_keym_v2_t::signature_t* signature = key_signature->signature();
-            addEccKeySignature(bootGuardKeyManifest, key->qx(), key->qy(), key_signature->sig_scheme(),
-                               signature->hash_algorithm_id(), signature->r(), signature->s(), parent, kmInfo);
-            if (checkedManifest)
-                ffsParser->addIntegrity(
-                    parent, IntegrityMechanisms::KeyManifestSignature, signature->hash_algorithm_id(),
-                    IntegrityResults::NotVerified, ++ffsParser->integrityGroups, model->base(parent) + localOffset,
-                    (UINT32)keyManifest.mid(localOffset, parsed.key_signature_offset()).size());
-            ffsParser->securityInfo += kmInfo + "\n";
-            bgKeyManifestFound = true;
-            return U_SUCCESS;
-        }
-
-        // Add PubKey
-        kmInfo += usprintf("Key manifest public key exponent: %Xh\n", key_signature->public_key()->exponent());
-        kmInfo += usprintf("Key manifest public key:");
-        kmInfo += hexBytes(key_signature->public_key()->modulus(), true);
-        kmInfo += "\n";
-        kmInfo += addBootGuardPublicKey(
-            *ffsParser, bootGuardKeyManifest,
-            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
-            parent);
-
-        // One of those hashes is what's getting written into Field Programmable Fuses
-        // Calculate the hashes of public key modulus only
-        UINT8 hash[SHA384_HASH_SIZE] = { };
-        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
-               hash);
-        kmInfo += usprintf("Key manifest public key hash (modulus only, SHA256): ");
-        for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
-               hash);
-        kmInfo += usprintf("Key manifest public key hash (modulus only, SHA384): ");
-        for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-        // Calculate the hashes of public key modulus + exponent
-        UByteArray dataToHash;
-        dataToHash += UByteArray(key_signature->public_key()->modulus().data(),
-                                 key_signature->public_key()->modulus().length());
-        UINT32 exponent = key_signature->public_key()->exponent();
-        dataToHash += UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
-        sha256(dataToHash.constData(), dataToHash.size(), hash);
-        kmInfo += usprintf("Key manifest public key hash (modulus+exponent, SHA256): ");
-        for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-        sha384(dataToHash.constData(), dataToHash.size(), hash);
-        if (checkedManifest)
-            bgKmKeyHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
-        kmInfo += usprintf("Key manifest public key hash (modulus+exponent, SHA384): ");
-        for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-            kmInfo += usprintf("%02X", hash[i]);
-        }
-        kmInfo += "\n";
-
-        // Add Signature
-        kmInfo += UString("Key manifest signature:");
-        kmInfo += hexBytes(key_signature->signature()->signature(), true);
-        kmInfo += "\n";
-
-        if (checkedManifest) {
-            const UByteArray signedData = keyManifest.mid(localOffset, parsed.key_signature_offset());
-            checkManifestSignature(bootGuardKeyManifest, IntegrityMechanisms::KeyManifestSignature, localOffset,
-                                   signedData, key_signature->sig_scheme(),
-                                   key_signature->signature()->hash_algorithm_id(),
-                                   key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),
-                                   key_signature->signature()->signature(), parent, kmInfo);
-        }
-
-        ffsParser->securityInfo += kmInfo + "\n";
-        bgKeyManifestFound = true;
-        return U_SUCCESS;
-    }
-    catch (...) {
-        if (!isEmptyFitArea("Key Manifest", keyManifest, localOffset, realSize, parent, info))
-            ffsParser->msgError(KeyManifestMessages::Unreadable, UString("Unable to parse Key Manifest"), parent);
-        return U_INVALID_BOOT_GUARD_KEY_MANIFEST;
-    }
-}
-
-// Intel's ECC keys are the coordinates Qx and Qy, which the key hashes in the KM and in the fuses cover as stored,
-// with SM3 on servers. ECDSA and SM2 signatures aren't checked: no image signed with one has turned up to test
-// the check against, and a wrong guess at their layout would call valid images unbootable
-void FitParser::addEccKeySignature(const BootGuardPart & manifest, const std::string & qx, const std::string & qy,
-                                   const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
-                                   const std::string & s, const UModelIndex & index, UString & info)
-{
-    const UString label(manifest.label);
-    info += label + UString(" public key Qx:") + hexBytes(qx, true) + "\n";
-    info += label + UString(" public key Qy:") + hexBytes(qy, true) + "\n";
-    info += addBootGuardPublicKey(*ffsParser, manifest,
-                                  eccPublicKeyPem(qx, qy, scheme == TCG_SIGNATURE_SCHEME_ID_SM2), index);
-
-    const std::string key = qx + qy;
-    UINT8 hash[SHA384_HASH_SIZE] = { };
-    sha256(key.data(), (unsigned long)key.size(), hash);
-    const std::string hashSha256(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
-    sha384(key.data(), (unsigned long)key.size(), hash);
-    const std::string hashSha384(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
-    sm3(key.data(), (unsigned long)key.size(), hash);
-    const std::string hashSm3(reinterpret_cast<const char*>(hash), SM3_HASH_SIZE);
-    info += label + UString(" public key hash (Qx+Qy, SHA256): ") + hexBytes(hashSha256) + "\n";
-    info += label + UString(" public key hash (Qx+Qy, SHA384): ") + hexBytes(hashSha384) + "\n";
-    info += label + UString(" public key hash (Qx+Qy, SM3): ") + hexBytes(hashSm3) + "\n";
-
-    info += label + UString(" signature R:") + hexBytes(r, true) + "\n";
-    info += label + UString(" signature S:") + hexBytes(s, true) + "\n";
-    info += label
-        + usprintf(" signature: not verified, it isn't supported\nUnsupported type: scheme %04Xh, ", scheme)
-        + hashTypeToUString(hashAlgorithm)
-        + usprintf(", %u-bit ECC key\n", (UINT32)qx.size() * 8);
+    const UByteArray signedData = data.mid((int)place.offset, (int)signedSize);
+    return text + bootGuardSignatureText(*ffsParser, part, keySignature, signedData, place);
 }
 
 USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                                     const UModelIndex & parent, ItemInfo & info, UINT32 & realSize)
 {
+    const BootGuardManifest place = { parent, localOffset, checkedManifest };
 
     // v1
     try {
@@ -1502,62 +1097,15 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             }
             // PMSG
             else if (element->_is_null_pmsg_body() == false) {
-                const kaitai_intel_acbp_v1_t::pmsg_body_t* key_signature = element->pmsg_body();
-                bpInfo += usprintf("Boot policy key signature:\n"
-                                   "Version: %02Xh\n"
-                                   "Key ID: %04Xh\n"
-                                   "Signature scheme: %04Xh\n",
-                                   key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
-
-                // Add PubKey
-                bpInfo +=
-                    usprintf("Boot policy public key exponent: %Xh\n", key_signature->public_key()->exponent());
-                bpInfo += usprintf("Boot policy public key:");
-                bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
-                bpInfo += "\n";
-                bpInfo += addBootGuardPublicKey(*ffsParser, bootGuardBootPolicy,
-                                                rsaPublicKeyPem(key_signature->public_key()->modulus(),
-                                                                key_signature->public_key()->exponent()),
-                                                parent);
-
-                // Calculate and add PubKey hashes
-                UINT8 hash[SHA384_HASH_SIZE];
-                // SHA256
-                sha256(key_signature->public_key()->modulus().data(),
-                       key_signature->public_key()->modulus().length(), hash);
-                bpInfo += UString("Boot policy public key hash (SHA256): ");
-                for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-                    bpInfo += usprintf("%02X", hash[i]);
-                }
-                bpInfo += "\n";
-                // SHA384
-                sha384(key_signature->public_key()->modulus().data(),
-                       key_signature->public_key()->modulus().length(), hash);
-                bpInfo += UString("Boot policy public key hash (SHA384): ");
-                for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-                    bpInfo += usprintf("%02X", hash[i]);
-                }
-                bpInfo += "\n";
-                if (checkedManifest)
-                    bgBpKey = UByteArray(key_signature->public_key()->modulus().data(),
-                                         key_signature->public_key()->modulus().size());
-
-                // Add Signature
-                bpInfo += UString("Boot policy signature:");
-                bpInfo += hexBytes(key_signature->signature()->signature(), true);
-                bpInfo += "\n";
-
                 // The PMSG element ends the manifest, and the elements before it are signed
-                const std::string modulus = key_signature->public_key()->modulus();
-                const std::string signature = key_signature->signature()->signature();
-                const UINT64 signedEnd = (UINT64)ks.pos() - 26 - modulus.size() - signature.size();
-                if (checkedManifest) {
-                    const UByteArray signedData = bootPolicy.mid(localOffset, (int)(signedEnd - localOffset));
-                    checkManifestSignature(bootGuardBootPolicy, IntegrityMechanisms::BootPolicySignature,
-                                           localOffset, signedData, key_signature->sig_scheme(),
-                                           key_signature->signature()->hash_algorithm_id(), modulus,
-                                           key_signature->public_key()->exponent(), signature, parent, bpInfo);
-                }
+                const kaitai_intel_acbp_v1_t::pmsg_body_t* body = element->pmsg_body();
+                const size_t numbersSize =
+                    body->public_key()->modulus().size() + body->signature()->signature().size();
+                const UINT64 elementSize =
+                    INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE + INTEL_RSA_KEY_SIGNATURE_FIELDS + numbersSize;
+                const UINT32 signedSize = (UINT32)(ks.pos() - elementSize - localOffset);
+                bpInfo += bootPolicySignatureText(bootPolicy, place, signedSize,
+                                                  INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE);
             }
         }
 
@@ -1840,79 +1388,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
             bpInfo += "\n";
         }
 
-        // Add Key Signature
-        kaitai_intel_acbp_v2_t::key_signature_t* key_signature = parsed.key_signature();
-        bpInfo += usprintf("Boot policy key signature:\n"
-                           "Version: %02Xh\n"
-                           "Key ID: %04Xh\n"
-                           "Signature scheme: %04Xh\n",
-                           key_signature->version(), key_signature->key_id(), key_signature->sig_scheme());
-
-        // An ECC key has coordinates in place of the exponent and modulus, and its signature R and S. The Key
-        // Manifest holds a hash of this key, which the FIT check compares with these
-        if (key_signature->is_ecc()) {
-            const kaitai_intel_acbp_v2_t::public_key_t* key = key_signature->public_key();
-            const kaitai_intel_acbp_v2_t::signature_t* signature = key_signature->signature();
-            addEccKeySignature(bootGuardBootPolicy, key->qx(), key->qy(), key_signature->sig_scheme(),
-                               signature->hash_algorithm_id(), signature->r(), signature->s(), parent, bpInfo);
-            if (checkedManifest) {
-                const std::string coordinates = key->qx() + key->qy();
-                bgBpKey = UByteArray(coordinates.data(), coordinates.size());
-                ffsParser->addIntegrity(parent, IntegrityMechanisms::BootPolicySignature,
-                                        signature->hash_algorithm_id(), IntegrityResults::NotVerified,
-                                        ++ffsParser->integrityGroups, model->base(parent) + localOffset,
-                                        (UINT32)bootPolicy.mid(localOffset, parsed.key_signature_offset()).size());
-            }
-            ffsParser->securityInfo += bpInfo + "\n";
-            bgBootPolicyFound = true;
-            return U_SUCCESS;
-        }
-
-        // Add PubKey
-        bpInfo += usprintf("Boot policy public key exponent: %Xh\n", key_signature->public_key()->exponent());
-        bpInfo += usprintf("Boot policy public key:");
-        bpInfo += hexBytes(key_signature->public_key()->modulus(), true);
-        bpInfo += "\n";
-        bpInfo += addBootGuardPublicKey(
-            *ffsParser, bootGuardBootPolicy,
-            rsaPublicKeyPem(key_signature->public_key()->modulus(), key_signature->public_key()->exponent()),
-            parent);
-
-        // Calculate and add PubKey hashes
-        UINT8 hash[SHA384_HASH_SIZE];
-        // SHA256
-        sha256(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
-               hash);
-        bpInfo += UString("Boot policy public key hash (SHA256): ");
-        for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-            bpInfo += usprintf("%02X", hash[i]);
-        }
-        bpInfo += "\n";
-        // SHA384
-        sha384(key_signature->public_key()->modulus().data(), key_signature->public_key()->modulus().length(),
-               hash);
-        bpInfo += UString("Boot policy public key hash (SHA384): ");
-        for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-            bpInfo += usprintf("%02X", hash[i]);
-        }
-        bpInfo += "\n";
-        if (checkedManifest)
-            bgBpKey = UByteArray(key_signature->public_key()->modulus().data(),
-                                 key_signature->public_key()->modulus().size());
-
-        // Add Signature
-        bpInfo += UString("Boot policy signature:");
-        bpInfo += hexBytes(key_signature->signature()->signature(), true);
-        bpInfo += "\n";
-        if (checkedManifest) {
-            const UByteArray signedData = bootPolicy.mid(localOffset, parsed.key_signature_offset());
-            checkManifestSignature(bootGuardBootPolicy, IntegrityMechanisms::BootPolicySignature, localOffset,
-                                   signedData, key_signature->sig_scheme(),
-                                   key_signature->signature()->hash_algorithm_id(),
-                                   key_signature->public_key()->modulus(), key_signature->public_key()->exponent(),
-                                   key_signature->signature()->signature(), parent, bpInfo);
-        }
-
+        bpInfo += bootPolicySignatureText(bootPolicy, place, parsed.key_signature_offset(), 0);
         ffsParser->securityInfo += bpInfo + "\n";
         bgBootPolicyFound = true;
         return U_SUCCESS;

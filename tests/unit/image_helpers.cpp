@@ -887,3 +887,61 @@ UByteArray componentImage(const std::string & component)
     return toBytes(
         topVolume(std::vector<std::string>(1, ffsFile(0x47, EFI_FV_FILETYPE_RAW, data + component + data))));
 }
+
+UByteArray manifestImage(const std::vector<std::string> & manifests, const std::vector<size_t> & listed,
+                         const UINT8 type, const UINT32 entrySize)
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    std::vector<size_t> bodies;
+    size_t offset = 0x70;
+    for (size_t i = 0; i < manifests.size(); i++) {
+        files.push_back(ffsFile((UINT8)(0x42 + i), EFI_FV_FILETYPE_RAW, manifests[i]));
+        bodies.push_back(offset + 0x18);
+        offset += (0x18 + manifests[i].size() + 7) & ~(size_t)7;
+    }
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    for (size_t i = 0; i < listed.size(); i++)
+        entries.push_back(std::make_pair((UINT64)topAddress(0x10000, bodies[listed[i]]), type));
+    const UINT32 size = entrySize ? entrySize : (UINT32)manifests[0].size();
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, size)));
+    return toBytes(topVolume(files, topAddress(0x10000, offset + 0x18)));
+}
+
+const char* const keyManifestSignature17 =
+    "B4AC777D9A4C62658542D9297521C0793FC52CF20B25648AEC6CEF04FA641558DFA2E75AB69F34F83A2F17D46A52F075"
+    "89BD81E0396F77FC3DA0DBEE7C5741F3CF4459665DD60932CBF6167F79C15B36BFD0F70517223B0E1247E0C5F23EDE14"
+    "FF1AC390AC849F6479EFAE2AF8423B787DCFD255AEBEBCBD89D4077052807BC3454394195766E48CA362A5A50CF73855"
+    "371765EE6FBCCD7FBE5C21989280A4B858C60FDDF6714689BA90E774D5F0D906A5C31FA1D8B190278C0E9CF4058B5740"
+    "BFDF00C7F5831DEF194F27C1B4E57E989D508F552E43F503316B3C07E46BD2FAF94FA2BC188785BF922BDFF880F71B45"
+    "643CFD96F4BA72D8F4FA3328C3787247";
+const char* const keyManifestSignature65537 =
+    "3F5BF027FC6CD441540733A0259E98A8C040CBE6C96BB84D4A52F6BB41BAB56AF9F9C409519DE4FE5F8FD993BED5048D"
+    "EEF335E389781150F25224E992BDB15686CC1270AF3485C81EFB83B6FB6CFF8A5F4DA1D39B1F6E0C085E9B3BC7C3AAC6"
+    "2A6C7831554C4BD997F1267920261C10545DD96E1B2568D1598CAB140339A094FDA7F68B4E3D9D8C68F476C9BB936A21"
+    "EE32FD2C82CE40B81CD78DC1BECE47C93D281CCAE6E48558CE5FBA3DBF3FDC2C0586D7FCD3D596DED24622FBAC4FDA69"
+    "0AA6B924C8AF5D086ED1555AF6C788B2F11E9DD50320E27DA140F53B6C0F0B1DD18DB8AB257E72E6AF5717BDD39ACB8C"
+    "D5D36A305F45E864513A7C36EA13427E";
+
+std::string keyManifestV1(const char* signatureHex)
+{
+    const std::string modulus = bytesOfHex(manifestKeyModulus);
+    std::string manifest = std::string("__KEYM__") + std::string(8, '\0') + std::string(SHA256_HASH_SIZE, '\x5A');
+    manifest[8] = 0x10;
+    manifest[9] = 1;
+    manifest[11] = 1;
+    put(manifest, 12, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, 14, SHA256_HASH_SIZE, 2);
+    std::string key(10, '\0');
+    key[0] = 0x10;
+    put(key, 1, INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA, 2);
+    key[3] = 0x10;
+    put(key, 4, modulus.size() * 8, 2);
+    put(key, 6, 0x10001, 4);
+    std::string signature(7, '\0');
+    put(signature, 0, TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
+    signature[2] = 0x10;
+    put(signature, 3, modulus.size() * 8, 2);
+    put(signature, 5, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    return manifest + key + std::string(modulus.rbegin(), modulus.rend()) + signature + bytesOfHex(signatureHex);
+}

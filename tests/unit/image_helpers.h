@@ -22,6 +22,7 @@
 
 #include "../../common/basetypes.h"
 #include "../../common/ffsparser.h"
+#include "../../common/intel_fit.h"
 #include "../../common/records.h"
 #include "../../common/treemodel.h"
 #include "../../common/ubytearray.h"
@@ -231,5 +232,18 @@ std::string acmV3(const UINT32 moduleDwords, const size_t length);
 
 // A raw file that holds 8 bytes of other data, the component, and 8 bytes more, in a volume without a FIT
 UByteArray componentImage(const std::string & component);
+
+// A volume ending at 4 GB: a data file at 48h, a file for each manifest from 70h, then the FIT file, with an entry
+// for each manifest number listed. The entries can be of another type, and of another size than the first manifest
+UByteArray manifestImage(const std::vector<std::string> & manifests, const std::vector<size_t> & listed,
+                         const UINT8 type = INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY, const UINT32 entrySize = 0);
+
+// The PKCS#1 v1.5 signatures with SHA-256 of the signed bytes of keyManifestV1, made with its key and the
+// exponents 17 and 65537. Big-endian
+extern const char* const keyManifestSignature17;
+extern const char* const keyManifestSignature65537;
+
+// A Boot Guard v1 Key Manifest whose key states the exponent 10001h, with the given signature
+std::string keyManifestV1(const char* signatureHex);
 
 #endif // IMAGE_HELPERS_H

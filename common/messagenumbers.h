@@ -333,14 +333,6 @@ enum FitMessage {
 };
 }
 
-// Boot Guard key manifests
-namespace KeyManifestMessages {
-enum KeyManifestMessage {
-    WithoutHashes = MessageFormats::KeyManifest + 1,
-    Unreadable = MessageFormats::KeyManifest + 2,
-};
-}
-
 // Boot Guard boot policies
 namespace BootPolicyMessages {
 enum BootPolicyMessage {
@@ -348,6 +340,7 @@ enum BootPolicyMessage {
     V2WithoutIbbHashes = MessageFormats::BootPolicy + 2,
     V2WithoutIbbSegments = MessageFormats::BootPolicy + 3,
     Unreadable = MessageFormats::BootPolicy + 4,
+    KeySignatureUnreadable = MessageFormats::BootPolicy + 5,
 };
 }
 
