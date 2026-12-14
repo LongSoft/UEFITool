@@ -4316,6 +4316,46 @@ TEST_CASE("VSS2 stores with default settings are found outside NVRAM volumes")
     }
 }
 
+TEST_CASE("The block behind the variables of a VSS store with default settings is its tail")
+{
+    const struct {
+        std::string trailerSize; // As the header of the store has it
+        std::string trailer;
+        bool isTrailer;
+    } cases[] = {
+        { std::string("\x0E\0", 2), std::string("$EVS\x0E\0\x02\0\0\0\0\0\0\0", 14), true },
+        { std::string("\0\0", 2), std::string("$EVS\x0E\0\x02\0\0\0\0\0\0\0", 14),
+          false }, // No size in the header
+        { std::string("\x0E\0", 2), std::string("$EVS\x0C\0\x02\0\0\0\0\0\0\0", 14), false }, // Another size
+        { std::string("\x0E\0", 2), std::string("$EVT\x0E\0\x02\0\0\0\0\0\0\0", 14), false }, // Another tag
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string store = std::string("$VSS\0\0\0\0\x5A\xFE\0\0\x02\0", 14)
+            + cases[i].trailerSize
+            + vss2Variable("Setup", "abcde")
+            + vss2Variable("PchSetup", "abc")
+            + cases[i].trailer;
+        put(store, 4, store.size(), 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>()) + store + std::string(0x40, '\xFF'));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex vss = firstItem(model, Types::VssStore);
+        REQUIRE(vss.isValid());
+        CHECK(countItems(model, Types::VssEntry) == 2);
+        const int tailSize = cases[i].isTrailer ? 14 : 0;
+        CHECK(model.tailSize(vss) == tailSize);
+        const int children = cases[i].isTrailer ? 2 : 3;
+        CHECK(model.rowCount(vss) == children);
+        const std::string info = str(model.info(vss));
+        const bool hasLines = info.find("\nTrailer: $EVS\nTrailer data: 0200000000000000") != std::string::npos;
+        CHECK(hasLines == cases[i].isTrailer);
+    }
+}
+
 TEST_CASE("Variables of a VSS2 store are aligned when nothing follows them directly")
 {
     // The monotonic counter of the second variable was never written

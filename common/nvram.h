@@ -189,15 +189,15 @@ typedef struct VSS2_VARIABLE_STORE_HEADER_ {
     UINT32 Reserved1;
 } VSS2_VARIABLE_STORE_HEADER;
 
-// VSS2 entries are 4-bytes aligned in VSS2 stores, but stores with default settings can have them without
-// alignment and this block behind the last one. The upper half of Reserved1 is its size then
-#define NVRAM_VSS2_TRAILER_SIGNATURE 0x53564524 // $EVS
+// VSS and VSS2 stores with default settings can end in this block behind the last variable. The upper half of the
+// header's Reserved1 is its size then. VSS2 entries, 4-byte aligned elsewhere, have no alignment in such stores
+#define NVRAM_VSS_TRAILER_SIGNATURE 0x53564524 // $EVS
 
-typedef struct VSS2_STORE_TRAILER_ {
+typedef struct VSS_STORE_TRAILER_ {
     UINT32 Signature;
     UINT16 Size;
     UINT8 Data[8];
-} VSS2_STORE_TRAILER;
+} VSS_STORE_TRAILER;
 
 //
 // Insyde Factory Data Copy store

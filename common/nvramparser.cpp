@@ -117,15 +117,29 @@ static void addPhoenixFlashMap(TreeModel* model, const UByteArray & store, const
     }
 }
 
-// Whether a VSS2 store ends with a trailer
-static bool vss2StoreTrailer(const ByteReader & reader, const UINT32 offset,
-                             const VSS2_VARIABLE_STORE_HEADER & header, VSS2_STORE_TRAILER & trailer)
+// Whether a VSS or VSS2 store ends with a trailer
+template <typename HEADER>
+static bool vssStoreTrailer(const ByteReader & reader, const UINT32 offset, const HEADER & header,
+                            VSS_STORE_TRAILER & trailer)
 {
-    return (header.Reserved1 >> 16) == sizeof(trailer)
-        && header.Size > sizeof(header) + sizeof(trailer)
-        && reader.read((UINT64)offset + header.Size - sizeof(trailer), trailer)
-        && trailer.Signature == NVRAM_VSS2_TRAILER_SIGNATURE
+    if ((header.Reserved1 >> 16) != sizeof(trailer) || header.Size <= sizeof(header) + sizeof(trailer))
+        return false;
+
+    return reader.read((UINT64)offset + header.Size - sizeof(trailer), trailer)
+        && trailer.Signature == NVRAM_VSS_TRAILER_SIGNATURE
         && trailer.Size == sizeof(trailer);
+}
+
+// The info lines of a trailer, to add below those of its store
+static UString vssTrailerInfo(const VSS_STORE_TRAILER & trailer)
+{
+    UString data;
+    for (size_t i = 0; i < sizeof(trailer.Data); i++)
+        data += usprintf("%02X", trailer.Data[i]);
+    ItemInfo info;
+    info.text("Trailer", "$EVS");
+    info.text("Trailer data", data);
+    return info.below();
 }
 
 // The size of a VSS variable, header, name and data, as the VSS store parser adds it to the tree
@@ -598,10 +612,18 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                                         index);
                 goto not_vss;
             }
-            if (fdcHeaderSizeOverrideRequired || unsizedStore) {
+            // The variables end where the trailer starts
+            VSS_STORE_TRAILER trailer;
+            const bool hasTrailer = !fdcHeaderSizeOverrideRequired
+                && !unsizedStore
+                && vssStoreTrailer(reader, storeOffset, storeHeader, trailer);
+            const bool sizeOverrideRequired = fdcHeaderSizeOverrideRequired || unsizedStore || hasTrailer;
+            if (sizeOverrideRequired) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 originalStoreSize = vssHeader->Size;
                 vssHeader->Size = storeSize;
+                if (hasTrailer)
+                    vssHeader->Size -= (UINT32)sizeof(trailer);
             }
 
             // Try parsing VSS store candidate
@@ -610,7 +632,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             kaitai_edk2_vss_t parsed(&ks);
 
             // Restore original store size, if needed
-            if (fdcHeaderSizeOverrideRequired || unsizedStore) {
+            if (sizeOverrideRequired) {
                 VSS_VARIABLE_STORE_HEADER* vssHeader = reinterpret_cast<VSS_VARIABLE_STORE_HEADER*>(vss.data());
                 vssHeader->Size = originalStoreSize;
             }
@@ -632,8 +654,11 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             flushOuterPadding(storeOffset);
 
             // Construct header and body
+            UINT32 variablesEnd = storeSize;
+            if (hasTrailer)
+                variablesEnd -= (UINT32)sizeof(trailer);
             header = vss.left(parsed.len_vss_store_header());
-            body = vss.mid(header.size(), storeSize - header.size());
+            body = vss.mid(header.size(), variablesEnd - header.size());
 
             // Add info
             if (parsed.signature() == NVRAM_APPLE_SVS_STORE_SIGNATURE) {
@@ -648,10 +673,13 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
             info = usprintf("Format: %02Xh\nState: %02Xh\nReserved: %02Xh\nReserved1: %04Xh", parsed.format(),
                             parsed.state(), parsed.reserved(), parsed.reserved1());
+            if (hasTrailer)
+                info += vssTrailerInfo(trailer);
 
             // Add header tree item
-            UModelIndex headerIndex = model->addItem(localOffset + storeOffset, Types::VssStore, 0, name,
-                                                     UString(), info, header, body, UByteArray(), Fixed, index);
+            UModelIndex headerIndex =
+                model->addItem(localOffset + storeOffset, Types::VssStore, 0, name, UString(), info, header, body,
+                               vss.mid(variablesEnd, storeSize - variablesEnd), Fixed, index);
 
             // Add variables
             UINT32 entryOffset = parsed.len_vss_store_header();
@@ -661,8 +689,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // This is the terminating entry, needs special processing
                 if (variable->_is_null_signature_last()) {
                     // Add free space or padding after all variables, if needed
-                    if (entryOffset < storeSize) {
-                        UByteArray freeSpace = vss.mid(entryOffset, storeSize - entryOffset);
+                    if (entryOffset < variablesEnd) {
+                        UByteArray freeSpace = vss.mid(entryOffset, variablesEnd - entryOffset);
                         // Check that remaining unparsed bytes are actually empty
                         if (isUniformByte(freeSpace, NVRAM_ERASED_BYTE)) { // Free space
                             // Add tree item
@@ -829,9 +857,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 goto not_vss2;
             }
             // The variables end where the trailer starts
-            VSS2_STORE_TRAILER trailer;
+            VSS_STORE_TRAILER trailer;
             const bool hasTrailer =
-                !fdcHeaderSizeOverrideRequired && vss2StoreTrailer(reader, storeOffset, storeHeader, trailer);
+                !fdcHeaderSizeOverrideRequired && vssStoreTrailer(reader, storeOffset, storeHeader, trailer);
             const UINT32 variablesEnd = storeSize - (hasTrailer ? (UINT32)sizeof(trailer) : 0);
             if (fdcHeaderSizeOverrideRequired || hasTrailer) {
                 VSS2_VARIABLE_STORE_HEADER* vss2Header =
@@ -864,11 +892,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             name = UString("VSS2 store");
             info = usprintf("Format: %02Xh\nState: %02Xh\nReserved: %02Xh\nReserved1: %04Xh", parsed.format(),
                             parsed.state(), parsed.reserved(), parsed.reserved1());
-            if (hasTrailer) {
-                info += UString("\nTrailer: $EVS\nTrailer data: ");
-                for (size_t i = 0; i < sizeof(trailer.Data); i++)
-                    info += usprintf("%02X", trailer.Data[i]);
-            }
+            if (hasTrailer)
+                info += vssTrailerInfo(trailer);
 
             // Add header tree item
             UModelIndex headerIndex =
