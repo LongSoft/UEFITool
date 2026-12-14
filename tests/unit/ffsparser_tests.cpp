@@ -1294,9 +1294,9 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         const char* check;
         bool message;
     } cases[] = {
-        { keyManifestV1(keyManifestSignature17), "valid with exponent 11h, the key states 10001h\n", false },
-        { keyManifestV1(keyManifestSignature65537), "valid\n", false },
-        { changed, "invalid\n", true },
+        { keyManifestV1(keyManifestSignature17), "passed with exponent 11h, the key states 10001h\n", false },
+        { keyManifestV1(keyManifestSignature65537), "passed\n", false },
+        { changed, "failed\n", true },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -1925,6 +1925,77 @@ TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest
     CHECK(otherTable[1].first[5]
           == UString("Local offset: 00000000h, Total size: 58h, key hash differs from the Key Manifest's key"));
     CHECK(hasMessage(otherParser, "Platform Boot Policy key hash differs"));
+}
+
+// A volume ending at 4 GB with a Key Manifest, a Boot Policy and a FIT that lists both
+static UByteArray bootGuardChainImage(const std::string & keyManifest, const std::string & policy)
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, keyManifest));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, policy));
+    const size_t policyOffset = 0x48 + ((0x18 + keyManifest.size() + 7) & ~(size_t)7) + 0x18;
+    const size_t fitOffset = policyOffset + ((policy.size() + 7) & ~(size_t)7) + 0x18;
+    const UINT8 types[] = { INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST, INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY };
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, 0x60), types[0]));
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, policyOffset), types[1]));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, 0)));
+    return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
+}
+
+TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Policy is signed with")
+{
+    // The hash covers the modulus of keySignatureV2's key alone
+    const std::string modulus(256, '\xC3');
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(modulus.data(), (unsigned long)modulus.size(), digest);
+    const std::string hash(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE);
+
+    const std::string policyV1 =
+        bootPolicy(std::string(32, '\x5A'), SegmentList()) + std::string("__PMSG__\x10") + keySignatureV2();
+    const std::string policyV2 = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
+    const std::string otherV1 = keyManifestV1(keyManifestSignature65537);
+    const std::string otherV2 = keyManifestV2();
+    std::string rightV1 = otherV1, rightV2 = otherV2;
+    rightV1.replace(16, hash.size(), hash);
+    rightV2.replace(36, hash.size(), hash);
+    // A hash algorithm the check doesn't know, and a hash for something else than the Boot Policy
+    std::string unknown = rightV2, unrelated = rightV2;
+    put(unknown, 32, TCG_HASH_ALGORITHM_ID_SHA512, 2);
+    put(unrelated, 24, 0x10, 8);
+
+    const struct {
+        std::string keyManifest;
+        std::string policy;
+        const char* check;
+        bool message;
+    } cases[] = {
+        { rightV1, policyV1, "passed\n", false },
+        { otherV1, policyV1, "failed\n", true },
+        { rightV2, policyV2, "passed\n", false },
+        { otherV2, policyV2, "failed\n", true },
+        { unknown, policyV2, "not supported for SHA512\n", false },
+        { unrelated, policyV2, "not possible, the key manifest holds no hash of a boot policy key\n", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = bootGuardChainImage(cases[i].keyManifest, cases[i].policy);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+        REQUIRE(table.size() == 3);
+        const std::string line = std::string("\nBoot policy key hash check: ") + cases[i].check;
+        CHECK(str(parser.getSecurityInfo()).find(line) != std::string::npos);
+        // Both ends of the link say whether it holds
+        for (size_t j = 1; j < table.size(); j++) {
+            CAPTURE(j);
+            CHECK(model.type(table[j].second) == Types::BootGuardManifest);
+            CHECK((str(model.info(table[j].second)) + "\n").find(line) != std::string::npos);
+        }
+        CHECK(hasMessage(parser, "Boot Policy key hash stored in Key Manifest differs") == cases[i].message);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, if the region holds them")

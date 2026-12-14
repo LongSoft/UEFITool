@@ -37,7 +37,8 @@ public:
           bgAcmFound(false),
           bgKeyManifestFound(false),
           bgBootPolicyFound(false),
-          checkedManifest(false)
+          checkedManifest(false),
+          bgKmHashAlgorithm(0)
     { }
     ~FitParser() { }
 
@@ -69,10 +70,11 @@ private:
     bool bgBootPolicyFound;
     // Whether the manifest being parsed is the one the checks run on; the others add no ranges or digests
     bool checkedManifest;
+    // The hash of the Boot Policy's key the checked Key Manifest holds, and that key as the checked Boot Policy
+    // holds it: the modulus, or both coordinates of an ECC key
     UByteArray bgKmHash;
-    UByteArray bgBpHashSha256;
-    UByteArray bgBpHashSha384;
-    UByteArray bgBpHashSm3;
+    UINT16 bgKmHashAlgorithm;
+    UByteArray bgBpKey;
     // The SHA-384 hash of the checked Key Manifest's public key, modulus then exponent
     UByteArray bgKmKeyHashSha384;
     UString securityInfo;
@@ -112,8 +114,8 @@ private:
                                 const UModelIndex & index, UString & info);
     void addEccKeySignature(const UString & manifest, const std::string & qx, const std::string & qy,
                             const UINT16 scheme, const UINT16 hashAlgorithm, const std::string & r,
-                            const std::string & s, const UModelIndex & index, UString & info,
-                            UByteArray & keyHashSha256, UByteArray & keyHashSha384, UByteArray & keyHashSm3);
+                            const std::string & s, const UModelIndex & index, UString & info);
+    void checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UModelIndex & bootPolicy);
     void addComponentInfo(const UModelIndex & index, const UString & line);
     void addPublicKey(const UString & kind, const UByteArray & pem, const UModelIndex & index, UString & info);
 };
