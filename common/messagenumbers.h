@@ -313,14 +313,6 @@ enum ImdMessage {
 };
 }
 
-// Intel microcode
-namespace MicrocodeMessages {
-enum MicrocodeMessage {
-    ChecksumInvalid = MessageFormats::Microcode + 1,
-    ExtendedHeaderUnknown = MessageFormats::Microcode + 2,
-};
-}
-
 // The firmware interface table
 namespace FitMessages {
 enum FitMessage {

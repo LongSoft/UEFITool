@@ -691,6 +691,29 @@ std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex &
     return children;
 }
 
+std::string microcodeUpdate(const UINT32 dataSize, const UINT32 totalSize)
+{
+    std::string update(totalSize, '\0');
+    put(update, 0, 1, 4);
+    put(update, 8, 0x2020, 2);
+    update[10] = 0x15;
+    update[11] = 0x06;
+    put(update, 12, 0x000906A3, 4);
+    put(update, 20, 1, 4);
+    put(update, 28, dataSize, 4);
+    put(update, 32, totalSize, 4);
+    for (size_t i = 48; i < 48 + dataSize; i++)
+        update[i] = (char)(i * 7);
+    UINT32 sum = 0;
+    for (size_t i = 0; i < update.size(); i += 4)
+        sum += (UINT32)((UINT8)update[i]
+                        | ((UINT8)update[i + 1] << 8)
+                        | ((UINT8)update[i + 2] << 16)
+                        | ((UINT32)(UINT8)update[i + 3] << 24));
+    put(update, 16, (UINT32)(0 - sum), 4);
+    return update;
+}
+
 bool hasMessage(const FfsParser & parser, const std::string & text)
 {
     const std::vector<Message> messages = parser.getMessages();

@@ -26,7 +26,7 @@
 #include "utility.h"
 #include "nvram.h"
 #include "ffs.h"
-#include "intel_microcode.h"
+#include "formats/intel/intel_microcode.h"
 #include "iteminfo.h"
 
 #include "umemstream.h"
@@ -1711,23 +1711,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     not_marker:
         // Intel uCode
         try {
-            // Check data size
             INTEL_MICROCODE_HEADER ucodeHeader;
-            if (!reader.read(storeOffset, ucodeHeader)) {
-                goto not_ucode;
-            }
-
-            if (ucodeHeader.HeaderType != INTEL_MICROCODE_HEADER_VERSION_1) {
-                goto not_ucode;
-            }
-
-            // Check microcode header candidate
-            if (FALSE == ffsParser->intelMicrocodeHeaderValid(&ucodeHeader)) {
-                goto not_ucode;
-            }
-
-            // Check candidate size
-            if (ucodeHeader.TotalSize == 0) {
+            if (!readIntelMicrocodeHeader(reader, storeOffset, ucodeHeader) || ucodeHeader.TotalSize == 0) {
                 goto not_ucode;
             }
 
@@ -1742,10 +1727,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             flushOuterPadding(storeOffset);
 
             // Parse microcode header
-            UByteArray ucode = volumeBody.mid(storeOffset);
-            UModelIndex ucodeIndex;
-            if (U_SUCCESS
-                != ffsParser->parseIntelMicrocodeHeader(ucode, localOffset + storeOffset, index, ucodeIndex)) {
+            const UByteArray ucode = volumeBody.mid(storeOffset, storeSize);
+            if (addIntelMicrocode(*ffsParser, ucode, localOffset + storeOffset, index)) {
                 goto not_ucode;
             }
 

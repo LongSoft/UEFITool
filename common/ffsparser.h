@@ -23,7 +23,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ubytearray.h"
 #include "parsercontext.h"
 #include "formats/formats.h"
-#include "intel_microcode.h"
 #include "amd_microcode.h"
 #include "descriptor.h"
 #include "ffs.h"
@@ -229,8 +228,6 @@ private:
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
-    USTATUS parseMicrocodeVolumeBody(const UModelIndex & index);
-    bool isZeroGuidMicrocodeVolume(const UByteArray & volume, const UINT16 headerLength);
     USTATUS parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                             UModelIndex & index);
     USTATUS parseFileBody(const UModelIndex & index) override;
@@ -312,10 +309,6 @@ private:
     UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
                        const UINT8 revision);
     UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);
-
-    USTATUS parseIntelMicrocodeHeader(const UByteArray & store, const UINT32 localOffset,
-                                      const UModelIndex & parent, UModelIndex & index);
-    bool intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHeader);
 
     USTATUS searchForAmdMicrocode(const UModelIndex & index);
     USTATUS parseAmdMicrocodeHeader(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,

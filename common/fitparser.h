@@ -23,7 +23,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "messages.h"
 #include "treemodel.h"
 #include "intel_fit.h"
-#include "intel_microcode.h"
 #include "iteminfo.h"
 #include "ffsparser.h"
 
@@ -113,8 +112,6 @@ private:
     void namePmdaRegions(const FitTable & table, std::vector<FitComponent> & components);
     void showFitComponents(const FitTable & table, const std::vector<FitComponent> & components);
     void verifyBootGuardChain();
-    USTATUS parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset, ItemInfo & info,
-                                   UINT32 & realSize);
     bool isEmptyFitArea(const char* kind, const UByteArray & item, const UINT32 localOffset,
                         const UINT32 entrySize, const UModelIndex & parent, ItemInfo & info);
     USTATUS parseFitEntryAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent,

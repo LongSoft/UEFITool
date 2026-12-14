@@ -69,6 +69,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_bios_info.cpp
  formats/intel/intel_fsp.cpp
  formats/intel/intel_key_signature.cpp
+ formats/intel/intel_microcode.cpp
  formats/intel/intel_pfr.cpp
  formats/intel/intel_vbt.cpp
  formats/lenovo/lenovo_area_table.cpp

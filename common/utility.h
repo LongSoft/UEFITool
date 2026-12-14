@@ -38,6 +38,9 @@ std::string byteString(const UByteArray & data);
 
 // Whether a byte holds a number of two decimal digits between the first and the last one
 bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last);
+// Whether a date in decimal digits makes sense, in a year between the first and the last one
+bool isBcdDate(const UINT8 day, const UINT8 month, const UINT16 year, const UINT16 firstYear,
+               const UINT16 lastYear);
 
 // The text in a field of fixed size, up to the first byte that isn't printable, and without spaces at its end
 UString fieldText(const char* field, const size_t size);

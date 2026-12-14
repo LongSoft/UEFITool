@@ -49,7 +49,6 @@ HEADERS += uefitool.h \
  ../common/ffsreport.h \
  ../common/treeitem.h \
  ../common/intel_fit.h \
- ../common/intel_microcode.h \
  ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
@@ -94,6 +93,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_bios_info.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_key_signature.h \
+ ../common/formats/intel/intel_microcode.h \
  ../common/formats/intel/intel_pfr.h \
  ../common/formats/intel/intel_vbt.h \
  ../common/formats/lenovo/lenovo_area_table.h \
@@ -231,6 +231,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_key_signature.cpp \
+ ../common/formats/intel/intel_microcode.cpp \
  ../common/formats/intel/intel_pfr.cpp \
  ../common/formats/intel/intel_vbt.cpp \
  ../common/formats/lenovo/lenovo_area_table.cpp \

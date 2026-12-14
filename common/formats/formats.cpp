@@ -49,6 +49,7 @@
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_fsp.h"
+#include "intel/intel_microcode.h"
 #include "intel/intel_pfr.h"
 #include "intel/intel_vbt.h"
 #include "lenovo/lenovo_area_table.h"
@@ -215,6 +216,8 @@ static const RawAreaFormat formatTable[] = {
       huaweiAreaTableSize, parseHuaweiAreaTable },
     { HUAWEI_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::EmbeddedControllerFirmware, 0,
       huaweiControllerFirmwareSize, parseHuaweiControllerFirmware },
+    { INTEL_MICROCODE_HEADER_VERSION_1, WHOLE_VALUE, 0, Types::IntelMicrocode, 0,
+      intelMicrocodeSize, parseIntelMicrocode },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));

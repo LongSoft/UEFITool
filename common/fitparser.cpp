@@ -24,6 +24,7 @@
 #include "crypto/sm3.h"
 #include "crypto/rsa.h"
 #include "bytereader.h"
+#include "formats/intel/intel_microcode.h"
 #include "keydatabase.h"
 
 #include "umemstream.h"
@@ -393,7 +394,7 @@ void FitParser::parseFitComponent(const FitTable & table, const UINT32 number, c
     const UINT8 type = table.entries[number].Type;
     const UByteArray item = model->full(component.item);
     if (type == INTEL_FIT_TYPE_MICROCODE) {
-        (void)parseFitEntryMicrocode(item, localOffset, component.info, component.size);
+        (void)intelMicrocodeFitInfo(ByteReader(item), localOffset, component.info, component.size);
     }
     else if (type == INTEL_FIT_TYPE_STARTUP_AC_MODULE) {
         UINT32 moduleDwords = 0;
@@ -440,7 +441,7 @@ void FitParser::parseFitOemComponent(const UByteArray & item, const UINT32 local
     // update that sums to zero is one
     ItemInfo microcodeInfo;
     UINT32 microcodeSize = 0;
-    if (parseFitEntryMicrocode(item, localOffset, microcodeInfo, microcodeSize) == U_SUCCESS
+    if (intelMicrocodeFitInfo(ByteReader(item), localOffset, microcodeInfo, microcodeSize) == U_SUCCESS
         && microcodeSize > 0) {
         const UByteArray update = item.mid(localOffset, microcodeSize);
         if (calculateChecksum32(reinterpret_cast<const UINT32*>(update.constData()), microcodeSize) == 0) {
@@ -619,29 +620,6 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
                                UString("FIT table candidate found, but not referenced from the last VTF"), index);
         }
     }
-}
-
-USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UINT32 localOffset, ItemInfo & info,
-                                          UINT32 & realSize)
-{
-    const ByteReader reader(microcode);
-    INTEL_MICROCODE_HEADER ucodeHeader;
-    if (!reader.read(localOffset, ucodeHeader) || !ffsParser->intelMicrocodeHeaderValid(&ucodeHeader)) {
-        return U_INVALID_MICROCODE;
-    }
-
-    if (!reader.fits(localOffset, ucodeHeader.TotalSize)) {
-        return U_INVALID_MICROCODE;
-    }
-
-    // Valid microcode found
-    info.hex("CPU signature", ucodeHeader.ProcessorSignature, 8);
-    info.hex("Revision", ucodeHeader.UpdateRevision, 8);
-    info.text("Date",
-              usprintf("%02X.%02X.%04X", ucodeHeader.DateDay, ucodeHeader.DateMonth, ucodeHeader.DateYear));
-    realSize = ucodeHeader.TotalSize;
-
-    return U_SUCCESS;
 }
 
 // Decodes as much of a Platform Boot Policy as images show, and returns the key hash its BTGC element holds

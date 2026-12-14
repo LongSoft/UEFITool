@@ -365,37 +365,6 @@ TEST_CASE("A FIT pointer at the end of the image goes on the item holding all of
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// An Intel microcode update of the given data and total size with a right checksum
-static std::string microcodeUpdate(const UINT32 dataSize, const UINT32 totalSize)
-{
-    std::string update(totalSize, '\0');
-    put(update, 0, 1, 4);
-    put(update, 8, 0x2020, 2);
-    update[10] = 0x15;
-    update[11] = 0x06;
-    put(update, 12, 0x000906A3, 4);
-    put(update, 20, 1, 4);
-    put(update, 28, dataSize, 4);
-    put(update, 32, totalSize, 4);
-    for (size_t i = 48; i < 48 + dataSize; i++)
-        update[i] = (char)(i * 7);
-    UINT32 sum = 0;
-    for (size_t i = 0; i < update.size(); i += 4)
-        sum += (UINT32)((UINT8)update[i]
-                        | ((UINT8)update[i + 1] << 8)
-                        | ((UINT8)update[i + 2] << 16)
-                        | ((UINT32)(UINT8)update[i + 3] << 24));
-    put(update, 16, (UINT32)(0 - sum), 4);
-    return update;
-}
-
-// A microcode update as above, then FFh up to 1000h and an empty volume
-static UByteArray microcodeImage(const UINT32 dataSize, const UINT32 totalSize)
-{
-    const std::string update = microcodeUpdate(dataSize, totalSize);
-    return toBytes(update + std::string(0x1000 - update.size(), '\xFF') + ffsVolume(std::vector<std::string>()));
-}
-
 TEST_CASE("A volume that holds nothing but its header is an empty volume")
 {
     // The extended header at 60h names the volume, and both headers fill its 78h bytes
@@ -451,20 +420,6 @@ TEST_CASE("The data of a pad file is searched for items like any other raw area"
     REQUIRE(model.rowCount(otherFile) == 1);
     CHECK(model.rowCount(model.index(0, 0, otherFile)) == 0);
     CHECK(ParserInvariants(&model).verify(image).empty());
-}
-
-TEST_CASE("An Intel microcode update's total size is a multiple of 400h")
-{
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(microcodeImage(0x3D0, 0x400)) == U_SUCCESS);
-    CHECK(countItems(model, Types::IntelMicrocode) == 1);
-
-    // A block that looks like an update of 40h bytes is none
-    TreeModel smallModel;
-    FfsParser smallParser(&smallModel);
-    REQUIRE(smallParser.parse(microcodeImage(0x10, 0x40)) == U_SUCCESS);
-    CHECK(countItems(smallModel, Types::IntelMicrocode) == 0);
 }
 
 // An AMD microcode of 200h bytes

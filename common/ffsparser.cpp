@@ -42,6 +42,7 @@
 #include "formats/intel/intel_bios_info.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_key_signature.h"
+#include "formats/intel/intel_microcode.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
@@ -1929,20 +1930,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 parseVolumeBody(volumeIndex);
             }
         }
-        else if (itemType == Types::IntelMicrocode) {
-            UModelIndex microcodeIndex;
-            UByteArray microcode = data.mid(itemOffset, itemSize);
-            result = parseIntelMicrocodeHeader(microcode, headerSize + itemOffset, index, microcodeIndex);
-            if (result) {
-                msgError(RawAreaMessages::IntelMicrocodeFailed,
-                         UString("Intel microcode header parsing failed with error ") + errorCodeToUString(result),
-                         index);
-                // Parsing failed, need to add the candidate as Padding
-                if (!microcodeIndex.isValid()) {
-                    addPadding(model, headerSize + itemOffset, microcode, index);
-                }
-            }
-        }
         else if (itemType == Types::AmdMicrocode) {
             UModelIndex microcodeIndex;
             UByteArray microcode = data.mid(itemOffset, itemSize);
@@ -2425,7 +2412,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     }
     // Check for Apple Microcode volume, which older Apple images mark with a file system GUID of all zeros
     else if (guid == EFI_APPLE_MICROCODE_VOLUME_GUID
-             || (guid == ZERO_GUID && isZeroGuidMicrocodeVolume(volume, volumeHeader.HeaderLength))) {
+             || (guid == ZERO_GUID && isIntelMicrocodeVolume(volume, volumeHeader.HeaderLength))) {
         isUnknown = false;
         isAppleMicrocodeVolume = true;
         headerSize = EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE;
@@ -2610,58 +2597,6 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
                    index);
 
     return U_SUCCESS;
-}
-
-bool FfsParser::intelMicrocodeHeaderValid(const INTEL_MICROCODE_HEADER* ucodeHeader)
-{
-    // Check data size to be multiple of 4 and less than 0x1000000
-    if (ucodeHeader->DataSize % 4 != 0 || ucodeHeader->DataSize > 0xFFFFFF) {
-        return false;
-    }
-
-    // Check TotalSize to be a multiple of 400h, as the Intel SDM requires and real updates have (0 is the form of
-    // DataSize 0), greater or equal than DataSize and less than 0x1000000
-    if (ucodeHeader->TotalSize % 0x400 != 0
-        || ucodeHeader->TotalSize < ucodeHeader->DataSize
-        || ucodeHeader->TotalSize > 0xFFFFFF) {
-        return false;
-    }
-
-    // Check date to be sane
-    // Check day to be in 0x01-0x09, 0x10-0x19, 0x20-0x29, 0x30-0x31
-    if (ucodeHeader->DateDay < 0x01
-        || (ucodeHeader->DateDay > 0x09 && ucodeHeader->DateDay < 0x10)
-        || (ucodeHeader->DateDay > 0x19 && ucodeHeader->DateDay < 0x20)
-        || (ucodeHeader->DateDay > 0x29 && ucodeHeader->DateDay < 0x30)
-        || ucodeHeader->DateDay > 0x31) {
-        return false;
-    }
-    // Check month to be in 0x01-0x09, 0x10-0x12
-    if (ucodeHeader->DateMonth < 0x01
-        || (ucodeHeader->DateMonth > 0x09 && ucodeHeader->DateMonth < 0x10)
-        || ucodeHeader->DateMonth > 0x12) {
-        return false;
-    }
-    // Check year to be in 0x1990-0x1999, 0x2000-0x2009, 0x2010-0x2019, 0x2020-0x2029, 0x2030-0x2039, 0x2040-0x2049
-    if (ucodeHeader->DateYear < 0x1990
-        || (ucodeHeader->DateYear > 0x1999 && ucodeHeader->DateYear < 0x2000)
-        || (ucodeHeader->DateYear > 0x2009 && ucodeHeader->DateYear < 0x2010)
-        || (ucodeHeader->DateYear > 0x2019 && ucodeHeader->DateYear < 0x2020)
-        || (ucodeHeader->DateYear > 0x2029 && ucodeHeader->DateYear < 0x2030)
-        || (ucodeHeader->DateYear > 0x2039 && ucodeHeader->DateYear < 0x2040)
-        || ucodeHeader->DateYear > 0x2049) {
-        return false;
-    }
-    // Check HeaderType to be 1.
-    if (ucodeHeader->HeaderType != 1) {
-        return false;
-    }
-    // Check LoaderRevision to be 1.
-    if (ucodeHeader->LoaderRevision != 1) {
-        return false;
-    }
-
-    return true;
 }
 
 bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
@@ -3173,25 +3108,7 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
         UINT32 restSize = dataSize - offset;
-        if (signature == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
-            // Check microcode header candidate
-            INTEL_MICROCODE_HEADER ucodeHeader;
-            if (!reader.read(offset, ucodeHeader) || FALSE == intelMicrocodeHeaderValid(&ucodeHeader)) {
-                continue;
-            }
-
-            // Check size candidate
-            if (ucodeHeader.TotalSize == 0)
-                continue;
-
-            // All checks passed, microcode found
-            item.type = Types::IntelMicrocode;
-            item.size = ucodeHeader.TotalSize;
-            item.alternativeSize = ucodeHeader.TotalSize;
-            item.offset = offset;
-            break;
-        }
-        else if (signature == EFI_FV_SIGNATURE) {
+        if (signature == EFI_FV_SIGNATURE) {
             // The signature is inside the header, so the volume must not start before the search start
             if (offset < start + EFI_FV_SIGNATURE_OFFSET)
                 continue;
@@ -3535,7 +3452,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 
     // Parse Microcode volume with a dedicated function
     if (model->subtype(index) == Subtypes::AppleMicrocodeVolume) {
-        return parseMicrocodeVolumeBody(index);
+        parseIntelMicrocodeVolume(*this, index);
+        return U_SUCCESS;
     }
 
     // Get required values from the volume's record
@@ -7011,219 +6929,6 @@ void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
             index);
     protectedRanges.swap(found);
     checkProtectedRanges(index);
-}
-
-// A volume with a file system GUID of all zeros is an Apple microcode volume only with the layout of those: empty
-// bytes from the header up to 100h, then a microcode update
-bool FfsParser::isZeroGuidMicrocodeVolume(const UByteArray & volume, const UINT16 headerLength)
-{
-    const ByteReader reader(volume);
-    INTEL_MICROCODE_HEADER ucodeHeader;
-    return headerLength < EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE
-        && isUniformByte(volume.mid(headerLength, EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE - headerLength), 0xFF)
-        && reader.read(EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE, ucodeHeader)
-        && intelMicrocodeHeaderValid(&ucodeHeader);
-}
-
-USTATUS FfsParser::parseMicrocodeVolumeBody(const UModelIndex & index)
-{
-    const UINT32 headerSize = model->headerSize(index);
-    const UINT32 bodySize = model->bodySize(index);
-    UINT32 offset = 0;
-    USTATUS result = U_SUCCESS;
-
-    while (true) {
-        // Parse current microcode
-        UModelIndex currentMicrocode;
-        UByteArray ucode = model->body(index).mid(offset);
-
-        // Check for empty area
-        if (getPaddingType(ucode) != Subtypes::DataPadding) {
-            result = U_INVALID_MICROCODE;
-        }
-        else {
-            result = parseIntelMicrocodeHeader(ucode, headerSize + offset, index, currentMicrocode);
-        }
-
-        // Add the rest as padding
-        if (result) {
-            if (offset < bodySize) {
-                // Add tree item
-                addPadding(model, headerSize + offset, ucode, index);
-            }
-            return U_SUCCESS;
-        }
-
-        // Get to next candidate
-        offset += model->fullSize(currentMicrocode);
-        if (offset >= bodySize)
-            break;
-    }
-    return U_SUCCESS;
-}
-
-USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const UINT32 localOffset,
-                                             const UModelIndex & parent, UModelIndex & index)
-{
-    // We have enough data to fit the header
-    INTEL_MICROCODE_HEADER ucodeHeader;
-    if (!ByteReader(microcode).read(0, ucodeHeader)) {
-        return U_INVALID_MICROCODE;
-    }
-
-    if (!intelMicrocodeHeaderValid(&ucodeHeader)) {
-        return U_INVALID_MICROCODE;
-    }
-
-    // We have enough data to fit the whole TotalSize
-    if ((UINT32)microcode.size() < ucodeHeader.TotalSize) {
-        return U_INVALID_MICROCODE;
-    }
-
-    // Valid microcode found
-    UINT32 dataSize = ucodeHeader.DataSize;
-    if (dataSize == 0) {
-        dataSize = INTEL_MICROCODE_REAL_DATA_SIZE_ON_ZERO;
-    }
-
-    // Cross check DataSize and TotalSize
-    if (ucodeHeader.TotalSize < sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
-        return U_INVALID_MICROCODE;
-    }
-
-    // Recalculate the whole microcode checksum, on a copy that has the header with its checksum zeroed
-    INTEL_MICROCODE_HEADER tempUcodeHeader = ucodeHeader;
-    tempUcodeHeader.Checksum = 0;
-    UByteArray tempMicrocode = microcode.left(ucodeHeader.TotalSize);
-    memcpy(tempMicrocode.data(), &tempUcodeHeader, sizeof(tempUcodeHeader));
-    UINT32 calculated =
-        calculateChecksum32(reinterpret_cast<const UINT32*>(tempMicrocode.constData()), ucodeHeader.TotalSize);
-    bool msgInvalidChecksum = (ucodeHeader.Checksum != calculated);
-
-    // Construct header, body and tail
-    UByteArray header = microcode.left(sizeof(INTEL_MICROCODE_HEADER));
-    UByteArray body = microcode.mid(sizeof(INTEL_MICROCODE_HEADER), dataSize);
-    UByteArray tail;
-
-    // Check if the tail is present
-    if (ucodeHeader.TotalSize > sizeof(INTEL_MICROCODE_HEADER) + dataSize) {
-        tail = microcode.mid(sizeof(INTEL_MICROCODE_HEADER) + dataSize,
-                             ucodeHeader.TotalSize - (sizeof(INTEL_MICROCODE_HEADER) + dataSize));
-    }
-
-    // Check if we have extended header in the tail
-    UString extendedHeaderInfo;
-    bool msgUnknownOrDamagedMicrocodeTail = false;
-    const ByteReader tailReader(tail);
-    INTEL_MICROCODE_EXTENDED_HEADER extendedHeader;
-    if (tailReader.read(0, extendedHeader)) {
-        // Reserved bytes are all zeroes
-        bool extendedReservedBytesValid = true;
-        for (UINT8 i = 0; i < sizeof(extendedHeader.Reserved); i++) {
-            if (extendedHeader.Reserved[i] != 0x00) {
-                extendedReservedBytesValid = false;
-                break;
-            }
-        }
-
-        // We have more than 0 entries and they are all in the tail,
-        // checked in 64 bits, as an entry count from the image can overflow a 32-bit size_t
-        std::vector<INTEL_MICROCODE_EXTENDED_HEADER_ENTRY> entries;
-        if (extendedReservedBytesValid
-            && extendedHeader.EntryCount > 0
-            && (UINT64)tail.size()
-                == sizeof(INTEL_MICROCODE_EXTENDED_HEADER)
-                    + (UINT64)extendedHeader.EntryCount * sizeof(INTEL_MICROCODE_EXTENDED_HEADER_ENTRY)
-            && tailReader.readArray(sizeof(INTEL_MICROCODE_EXTENDED_HEADER), extendedHeader.EntryCount, entries)) {
-            // Recalculate extended header checksum, on a copy of the tail with that checksum zeroed
-            INTEL_MICROCODE_EXTENDED_HEADER tempExtendedHeader = extendedHeader;
-            tempExtendedHeader.Checksum = 0;
-            UByteArray tempTail = tail;
-            memcpy(tempTail.data(), &tempExtendedHeader, sizeof(tempExtendedHeader));
-            UINT32 extendedCalculated = calculateChecksum32(reinterpret_cast<const UINT32*>(tempTail.constData()),
-                                                            (UINT32)tempTail.size());
-
-            // Each entry's checksum is the one of the header with its CPU signature and platform IDs, and the
-            // data. The checksum of the data is the same for all entries, so the data is summed only once.
-            const UINT32* microcodeData =
-                reinterpret_cast<const UINT32*>(tempMicrocode.constData() + sizeof(INTEL_MICROCODE_HEADER));
-            const UINT32 dataCalculated = calculateChecksum32(microcodeData, dataSize);
-
-            ItemInfo extendedFields;
-            extendedFields.number("Extended header entries", extendedHeader.EntryCount);
-            extendedFields.checksum("Extended header checksum", extendedHeader.Checksum, extendedCalculated, 8);
-            extendedHeaderInfo = extendedFields.below();
-
-            // Real updates carry a few entries, but the count is bounded only by the tail size, so a large one
-            // made the info text over a hundred megabytes long. The first entries are listed, the rest counted.
-            const UINT32 listedEntries = 16;
-            UINT32 invalidUnlisted = 0;
-            for (UINT32 i = 0; i < extendedHeader.EntryCount; i++) {
-                const INTEL_MICROCODE_EXTENDED_HEADER_ENTRY & entry = entries[i];
-
-                // Recalculate checksum after patching the header of the copy
-                tempUcodeHeader.PlatformIds = entry.PlatformIds;
-                tempUcodeHeader.ProcessorSignature = entry.ProcessorSignature;
-                memcpy(tempMicrocode.data(), &tempUcodeHeader, sizeof(tempUcodeHeader));
-                const UINT32 entryCalculated = dataCalculated
-                    + calculateChecksum32(reinterpret_cast<const UINT32*>(tempMicrocode.constData()),
-                                          sizeof(INTEL_MICROCODE_HEADER));
-                if (i >= listedEntries) {
-                    if (entry.Checksum != entryCalculated)
-                        invalidUnlisted++;
-                    continue;
-                }
-
-                extendedHeaderInfo +=
-                    usprintf("\nCPU signature #%u: %08Xh\nCPU platform ID #%u: %08Xh\n"
-                             "Checksum #%u: %08Xh, ",
-                             i + 1, entry.ProcessorSignature, i + 1, entry.PlatformIds, i + 1, entry.Checksum)
-                    + (entry.Checksum == entryCalculated ? UString("valid")
-                                                         : usprintf("invalid, should be %08Xh", entryCalculated));
-            }
-            if (extendedHeader.EntryCount > listedEntries) {
-                extendedHeaderInfo += usprintf("\n%u more entries not listed, %u of them with invalid checksums",
-                                               extendedHeader.EntryCount - listedEntries, invalidUnlisted);
-            }
-        }
-        else {
-            msgUnknownOrDamagedMicrocodeTail = true;
-        }
-    }
-    else if (tail.size() != 0) {
-        msgUnknownOrDamagedMicrocodeTail = true;
-    }
-
-    // Get microcode binary
-    UByteArray microcodeBinary = microcode.left(ucodeHeader.TotalSize);
-
-    // Add info
-    UString name("Intel microcode");
-    UString info =
-        usprintf(
-            "Date: %02X.%02X.%04x\nCPU signature: %08Xh\nRevision: %08Xh\nMinimal update revision: %08Xh\nCPU platform ID: %08Xh\nChecksum: %08Xh, ",
-            ucodeHeader.DateDay, ucodeHeader.DateMonth, ucodeHeader.DateYear, ucodeHeader.ProcessorSignature,
-            ucodeHeader.UpdateRevision, ucodeHeader.UpdateRevisionMin, ucodeHeader.PlatformIds,
-            ucodeHeader.Checksum)
-        + (ucodeHeader.Checksum == calculated ? UString("valid")
-                                              : usprintf("invalid, should be %08Xh", calculated))
-        + extendedHeaderInfo;
-
-    // Add tree item
-    index = model->addItem(localOffset, Types::IntelMicrocode, 0, name, UString(), info, UByteArray(),
-                           microcodeBinary, UByteArray(), Fixed, parent);
-    if (msgInvalidChecksum)
-        msgError(MicrocodeMessages::ChecksumInvalid,
-                 usprintf("Invalid microcode checksum %08Xh, should be %08Xh", ucodeHeader.Checksum, calculated),
-                 index);
-    if (msgUnknownOrDamagedMicrocodeTail)
-        msgError(MicrocodeMessages::ExtendedHeaderUnknown,
-                 usprintf("Extended header of size %Xh (%u) found, but it's damaged or has unknown format",
-                          (UINT32)tail.size(), (UINT32)tail.size()),
-                 index);
-
-    // No need to parse the body further for now
-    return U_SUCCESS;
 }
 
 USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex & index)

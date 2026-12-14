@@ -45,7 +45,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | SLIC | SLIC public keys and markers | below |
 | IFD | Intel images and their flash descriptor | below |
 | IMD | $IMD directories | below |
-| UCODE | Intel microcode | below |
+| UCODE | Intel microcode | [intel_microcode.md](formats/intel/intel_microcode.md) |
 | FIT | The firmware interface table | below |
 | ACM | Intel authenticated code modules | below |
 | BG | What Boot Guard's ACM and manifests share | below |
@@ -357,13 +357,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 |---|---|---|
 | IMD-001 | error | Properties of $IMD record at ... run past it |
 | IMD-002 | error | $IMD record at ... doesn't fit in the directory |
-
-## UCODE: Intel microcode
-
-| Number | Level | Message |
-|---|---|---|
-| UCODE-001 | error | Invalid microcode checksum ..., should be ... |
-| UCODE-002 | error | Extended header of size ... (...) found, but it's damaged or has unknown format |
 
 ## FIT: the firmware interface table
 

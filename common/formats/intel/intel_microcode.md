@@ -1,0 +1,95 @@
+# Intel microcode
+
+Updates of the microcode in Intel's processors. The firmware holds one for each kind of processor the board takes.
+
+- **Code:** `intel_microcode.h` has the structures with all their fields, `intel_microcode.cpp` the parser,
+  `intel_microcode_tests.cpp` the tests.
+- **Items:** one item for each update, without children.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `IntelMicrocode` | none | Intel microcode |
+
+## Where it is
+
+- **In raw areas:** mostly in a raw file or section, one update after the other.
+- **In an NVRAM volume,** next to the stores.
+- **In a volume of its own** on Apple's boards: its header, empty bytes up to 100h, then the updates. Its file system GUID
+  is Apple's or all zeros.
+
+The FIT has an entry for each update the processor can load from it.
+
+## Example
+
+```
+Name               Type               Subtype   Text
+Intel microcode    Intel microcode
+```
+
+Its info:
+
+```
+Date: 15.06.2020
+CPU signature: 000906A3h
+Revision: 0000042Ah
+Minimal update revision: 00000000h
+CPU platform ID: 00000080h
+Checksum: 5E2C1D34h, valid
+Extended header entries: 1
+Extended header checksum: 9A0C2F11h, valid
+CPU signature #1: 000906A2h
+CPU platform ID #1: 00000080h
+Checksum #1: 5E2C1D35h, valid
+```
+
+## Layout
+
+| Offset | Structure | What |
+|--------|-----------|------|
+| 0 | `INTEL_MICROCODE_HEADER` | revision, date, processor, platforms, checksum and both sizes |
+| 30h | | the data, which are encrypted; `DataSize` bytes, or 2000 if it is 0 |
+| behind the data | `INTEL_MICROCODE_EXTENDED_HEADER` | number of further processors and a checksum; not in every update |
+| behind that | `INTEL_MICROCODE_EXTENDED_HEADER_ENTRY` | signature, platforms and checksum of each of them |
+
+`TotalSize` covers all of it and is a multiple of 400h.
+
+## How it is found
+
+By the first DWORD of the header, which is 1, at any offset of a raw area. As 1 is a common number, the other fields have to
+make sense too: the revision of the loader is 1, the date is one from 1990 to 2049 in BCD, and both sizes fit together.
+
+## What is verified
+
+- **The checksum of the update:** all its DWORDs sum up to 0.
+- **The checksum of the table** with further processors: its DWORDs sum up to 0.
+- **The checksum of each of those processors:** it is the one the update would have with that processor in its header and
+  without the table.
+
+Intel's signature is inside the encrypted data, so it can't be verified.
+
+## Messages
+
+| Number | Level | Message | Meaning |
+|--------|-------|---------|---------|
+| UCODE-001 | error | Invalid microcode checksum ..., should be ... | the update was changed, or its checksum is wrong |
+| UCODE-002 | error | Extended header of size ... (...) found, but it's damaged or has unknown format | the bytes behind the data aren't a table of processors |
+
+An update whose sizes contradict each other becomes a padding, with the message RAW-003.
+
+## Decisions
+
+- **The item has no header of its own:** the whole update is its body, because the checksum covers all of it.
+- **At most 16 further processors are listed,** the rest is only counted. The number of them is bounded only by the size
+  of the update.
+
+## Not done yet
+
+Updates whose header leaves both sizes at 0 are not recognized.
+
+## Not known
+
+What the data hold.
+
+## For the image builder
+
+An update is never changed, only replaced as a whole. The entries of the FIT have to lead to the new places then.

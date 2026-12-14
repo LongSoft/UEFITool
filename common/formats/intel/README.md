@@ -10,6 +10,7 @@ this folder yet.
 - The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the FIT does.
 - The hash of the key that signs [PFR blocks](intel_pfr.md) can be in the
   [firmware of a controller](../controllers/controller_firmware.md).
+- [Microcode](intel_microcode.md) is found by the FIT, which has an entry for each update.
 - A video BIOS, which is an [option ROM](../uefi/uefi_option_rom.md), holds a [video BIOS table](intel_vbt.md) too.
 
 ## Formats
@@ -21,3 +22,4 @@ this folder yet.
 | [Intel key signature](intel_key_signature.md) | public key and signature at the end of a manifest |
 | [BIOS info table](intel_bios_info.md) | parts of the flash, for the BIOS itself |
 | [Intel video BIOS table](intel_vbt.md) | settings of the board's displays |
+| [Intel microcode](intel_microcode.md) | updates of the microcode in the processors |

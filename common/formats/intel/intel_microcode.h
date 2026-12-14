@@ -13,8 +13,22 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef INTEL_MICROCODE_H
 #define INTEL_MICROCODE_H
 
-#include "basetypes.h"
-#include "ubytearray.h"
+#include "../../basetypes.h"
+#include "../../messages.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+class ByteReader;
+class ItemInfo;
+struct ParserContext;
+struct RawAreaSearch;
+
+namespace MicrocodeMessages {
+enum MicrocodeMessage {
+    ChecksumInvalid = MessageFormats::Microcode + 1,
+    ExtendedHeaderUnknown = MessageFormats::Microcode + 2,
+};
+}
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -37,7 +51,8 @@ typedef struct INTEL_MICROCODE_HEADER_ {
     // If this value is 00000000H, then the microcode update encrypted data is 2000 bytes (or 500 DWORDs).
     // Sane values are less than 0x1000000
     UINT32 TotalSize; // Specifies the total size of the microcode update in bytes.
-    // It is the summation of the header size, the encrypted data size and the size of the optional extended signature table.
+    // It is the summation of the header size, the encrypted data size and the size of the optional extended
+    // signature table.
     // This value is always a multiple of 1024 according to the spec, and the parser takes no other size.
     // Sane values are less than 0x1000000
     UINT32 MetadataSize;      // Reserved in Microcode headers
@@ -51,7 +66,8 @@ typedef struct INTEL_MICROCODE_EXTENDED_HEADER_ {
     UINT32 EntryCount;
     UINT32 Checksum; // Checksum of extended processor signature table.
                      // Used to verify the integrity of the extended processor signature table.
-    // Checksum is correct when the summation of the DWORDs that comprise the extended processor signature table results in 00000000H.
+    // Checksum is correct when the summation of the DWORDs that comprise the extended processor signature table
+    // results in 00000000H.
 
     UINT8 Reserved[12];
     // INTEL_MICROCODE_EXTENDED_HEADER_ENTRY Entries[EntryCount];
@@ -60,14 +76,42 @@ typedef struct INTEL_MICROCODE_EXTENDED_HEADER_ {
 typedef struct INTEL_MICROCODE_EXTENDED_HEADER_ENTRY_ {
     UINT32 ProcessorSignature;
     UINT32 PlatformIds;
-    // To calculate the Checksum, substitute the Primary Processor Signature entry and the Platform Ids entry with the corresponding Extended Patch entry.
+    // To calculate the Checksum, substitute the Primary Processor Signature entry and the Platform Ids entry with
+    // the corresponding Extended Patch entry.
     // Delete the Extended Processor Signature Table entries.
-    // Checksum is correct when the summation of all DWORDs that comprise the created Extended Processor Patch results in 00000000H.
+    // Checksum is correct when the summation of all DWORDs that comprise the created Extended Processor Patch
+    // results in 00000000H.
     UINT32 Checksum;
 } INTEL_MICROCODE_EXTENDED_HEADER_ENTRY;
 
-#define INTEL_MICROCODE_HEADER_VERSION_1 0x00000001
+#define INTEL_MICROCODE_HEADER_VERSION_1  0x00000001
+#define INTEL_MICROCODE_LOADER_REVISION_1 0x00000001
+#define INTEL_MICROCODE_SIZE_UNIT         0x400    // The size of the whole update is a multiple of it
+#define INTEL_MICROCODE_MAX_SIZE          0xFFFFFF // Of the whole update, 16 MB
+// BCD, as in the header. No update is older than the first year
+#define INTEL_MICROCODE_FIRST_YEAR 0x1990
+#define INTEL_MICROCODE_LAST_YEAR  0x2049
 
 #pragma pack(pop)
+
+// Reads the header of an update and checks its values. The sizes in it can still run past the data
+bool readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, INTEL_MICROCODE_HEADER & header);
+
+// The size of the update at the offset, or 0 if there is none
+UINT32 intelMicrocodeSize(RawAreaSearch & search, const UINT32 offset);
+USTATUS parseIntelMicrocode(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                            const UModelIndex & parent);
+// Adds the item of the update at the start of the data, or returns an error without a message if it is none
+USTATUS addIntelMicrocode(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                          const UModelIndex & parent);
+
+// Whether a volume with a file system GUID of all zeros has the layout of Apple's volumes with microcode: empty
+// bytes from the header up to 100h, then an update
+bool isIntelMicrocodeVolume(const UByteArray & volume, const UINT16 headerLength);
+// Adds the updates of such a volume, which follow each other, and the rest behind them
+void parseIntelMicrocodeVolume(ParserContext & context, const UModelIndex & volume);
+
+// The lines of a FIT entry that leads to an update, and the size of the update
+USTATUS intelMicrocodeFitInfo(const ByteReader & reader, const UINT64 offset, ItemInfo & info, UINT32 & size);
 
 #endif // INTEL_MICROCODE_H

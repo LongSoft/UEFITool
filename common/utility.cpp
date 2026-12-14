@@ -76,6 +76,20 @@ bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last)
     return value % 0x10 <= lastDigit && value >= first && value <= last;
 }
 
+bool isBcdDate(const UINT8 day, const UINT8 month, const UINT16 year, const UINT16 firstYear,
+               const UINT16 lastYear)
+{
+    const UINT8 lastDay = 0x31;
+    const UINT8 lastMonth = 0x12;
+    const UINT8 lastNumber = 0x99;
+    if (year < firstYear || year > lastYear)
+        return false;
+    return isBcd(day, 1, lastDay)
+        && isBcd(month, 1, lastMonth)
+        && isBcd((UINT8)(year >> 8), 0, lastNumber)
+        && isBcd((UINT8)year, 0, lastNumber);
+}
+
 UString paddedString(const CHAR8* chars, const UINT32 size)
 {
     std::string text;
