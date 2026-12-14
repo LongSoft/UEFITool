@@ -10500,8 +10500,8 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         for (int j = 0; j < count; j++) {
             CAPTURE(j);
             const UModelIndex item = model.index(j, 0, block);
-            CHECK(model.type(item) == Types::DirectoryTableEntry);
-            CHECK(str(itemSubtypeToUString(model.type(item), model.subtype(item))) == "PFR definition");
+            CHECK(str(itemTypeToUString(model.type(item))) == "PFR block entry");
+            CHECK(str(itemSubtypeToUString(model.type(item), model.subtype(item))) == "Definition");
             CHECK(str(model.name(item)) == items[j].name);
             CHECK(str(model.text(item)) == "");
             CHECK(model.offset(item) == offset);

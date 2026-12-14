@@ -107,6 +107,8 @@ enum ItemTypes {
     // A part of an ME 6 to 10 or TXE 1 and 2 code partition, whose manifest lists the modules without a CPD
     MeModule,
     MeManifestEntry,
+    // An entry of the manifest in a PFR block
+    PfrBlockEntry,
 };
 }
 
@@ -329,6 +331,10 @@ enum PfrBlockSubtypes {
     VolumeManifestPfrBlock,
     UpdateCapsulePfrBlock,
     AttestationManifestPfrBlock,
+};
+
+enum PfrBlockEntrySubtypes {
+    DefinitionPfrBlockEntry = 249,
 };
 
 enum MeModuleSubtypes {

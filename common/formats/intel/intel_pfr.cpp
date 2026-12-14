@@ -186,8 +186,8 @@ static void parsePfrManifest(TreeModel* model, const UModelIndex & index)
             break;
         if (body.at(offset) == PFR_DEFINITION_RANGE)
             rangeCount++;
-        model->addItem(headerSize + offset, Types::DirectoryTableEntry, model->subtype(index), name, UString(),
-                       info, body.mid(offset, size), UByteArray(), UByteArray(), Fixed, index);
+        model->addItem(headerSize + offset, Types::PfrBlockEntry, Subtypes::DefinitionPfrBlockEntry, name,
+                       UString(), info, body.mid(offset, size), UByteArray(), UByteArray(), Fixed, index);
         offset += size;
     }
     if (offset < (UINT32)body.size())

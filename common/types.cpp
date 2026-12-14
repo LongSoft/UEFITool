@@ -110,6 +110,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::BootPolicyElement:         return UString("Boot policy element");
         case Types::MeModule:                  return UString("ME module");
         case Types::MeManifestEntry:           return UString("ME manifest entry");
+        case Types::PfrBlockEntry:             return UString("PFR block entry");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -378,8 +379,6 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::InsydeDmiStore)               return UString("Insyde DMI record");
             if (subtype == Subtypes::HpRangeTable)                 return UString("HP flash range");
             if (subtype == Subtypes::DellHashTable)                return UString("Dell flash range");
-            if (subtype == Subtypes::PlatformManifestPfrBlock)     return UString("PFR definition");
-            if (subtype == Subtypes::VolumeManifestPfrBlock)       return UString("PFR definition");
             // clang-format on
             break;
         case Types::DirectoryRegion:
@@ -425,6 +424,10 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("PCH update capsule");
             if (subtype == Subtypes::AttestationManifestPfrBlock)
                 return UString("Attestation firmware manifest");
+            break;
+        case Types::PfrBlockEntry:
+            if (subtype == Subtypes::DefinitionPfrBlockEntry)
+                return UString("Definition");
             break;
         case Types::ExecutableImage:
             if (subtype == Subtypes::Pe32ExecutableImage)
