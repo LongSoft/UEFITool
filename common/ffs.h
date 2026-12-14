@@ -16,6 +16,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <vector>
 
 #include "basetypes.h"
+#include "bytereader.h"
 #include "ubytearray.h"
 #include "ustring.h"
 
@@ -401,6 +402,7 @@ extern const UByteArray AMD_MICROCODE_FILE_GUID; // DE3E049C-A218-4891-8658-5FC0
 // FFS size conversion routines
 extern VOID uint32ToUint24(UINT32 size, UINT8* ffsSize);
 extern UINT32 uint24ToUint32(const UINT8* ffsSize);
+extern bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS_FILE_HEADER & header);
 
 //*****************************************************************************
 // EFI FFS File Section

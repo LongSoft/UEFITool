@@ -68,7 +68,7 @@ FfsParser::FfsParser(TreeModel* treeModel)
       pspOutOfRange(0),
       pspInsertAnywhere(false),
       pspDirectoryDepth(0),
-      unpackedFujitsuBlocks(0),
+      unpackedBlocks(0),
       protectedRegionsBase(0),
       bruteForce(false),
       bruteForceFound(0),
@@ -184,7 +184,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     hpRangeTables.clear();
     vendorChecks.clear();
-    unpackedFujitsuBlocks = 0;
+    unpackedBlocks = 0;
     fspManifests.clear();
     controllerKeys.clear();
     signedEneControllers.clear();
@@ -3366,21 +3366,6 @@ static UINT32 bootGuardManifestSize(const UByteArray & data, const UINT32 offset
     return end == 0 ? 0 : (UINT32)(end - offset);
 }
 
-// Reads the header of a file that fits into the data and has a right header checksum
-static bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS_FILE_HEADER & header)
-{
-    if (!reader.read(offset, header))
-        return false;
-    const UINT32 fileSize = uint24ToUint32(header.Size);
-    if (fileSize < sizeof(header) || !reader.fits(offset, fileSize))
-        return false;
-    // The checksum leaves out the one of the body and the state
-    EFI_FFS_FILE_HEADER summed = header;
-    summed.IntegrityCheck.Checksum.File = 0;
-    summed.State = 0;
-    return calculateSum8(reinterpret_cast<const UINT8*>(&summed), sizeof(summed)) == 0;
-}
-
 // Whether a manifest is the body of a raw file outside a volume. To the normal parse such files are data, and what
 // one holds stays with it: the brute-force search, which finds the files, would miss one cut into pieces
 static bool isBodyOfStrayFile(const UByteArray & data, const UINT32 offset, const UINT32 size)
@@ -5659,6 +5644,8 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
     model->addRecord(index, bodyRecord);
 
     // Parse decompressed data
+    if (parseHpBootBlockSection(decompressed, index))
+        return U_SUCCESS;
     return parseSections(decompressed, index);
 }
 
@@ -5821,6 +5808,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         return U_SUCCESS;
     }
 
+    if (model->compressed(index) && parseHpBootBlockSection(processed, index))
+        return U_SUCCESS;
     return parseSections(processed, index, false);
 }
 

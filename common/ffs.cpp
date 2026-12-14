@@ -15,6 +15,7 @@
 #include "ffs.h"
 #include "guiddatabase.h"
 #include "ubytearray.h"
+#include "utility.h"
 
 //
 // GUIDs mentioned in by ffs.h
@@ -307,6 +308,21 @@ VOID uint32ToUint24(UINT32 size, UINT8* ffsSize)
 UINT32 uint24ToUint32(const UINT8* ffsSize)
 {
     return (UINT32)ffsSize[0] + ((UINT32)ffsSize[1] << 8U) + ((UINT32)ffsSize[2] << 16U);
+}
+
+// Reads the header of a file that fits into the data and has a right header checksum
+bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS_FILE_HEADER & header)
+{
+    if (!reader.read(offset, header))
+        return false;
+    const UINT32 fileSize = uint24ToUint32(header.Size);
+    if (fileSize < sizeof(header) || !reader.fits(offset, fileSize))
+        return false;
+    // The checksum leaves out the one of the body and the state
+    EFI_FFS_FILE_HEADER summed = header;
+    summed.IntegrityCheck.Checksum.File = 0;
+    summed.State = 0;
+    return calculateSum8(reinterpret_cast<const UINT8*>(&summed), sizeof(summed)) == 0;
 }
 
 UString guidToUString(const EFI_GUID guid, bool convertToString)

@@ -464,9 +464,98 @@ static void describeInsydeFile(const UByteArray & data, VENDOR_DATA_INFO & item)
     item.text = uFromUcs2(data.constData() + sizeof(header), header.NameSize);
     item.headerSize = sizeof(header) + header.NameSize;
     item.info = UString("File name: ") + item.text + usprintf("\nState: %08Xh\n", header.State);
-    item.isRawArea = item.text == UString(INSYDE_BIOS_BACKUP_FILE);
+    if (item.text == UString(INSYDE_BIOS_BACKUP_FILE))
+        item.contents = RawAreaContents;
     if (item.text == UString(INSYDE_ME_HASH_FILE) && header.DataSize == SHA256_HASH_SIZE)
         item.check = InsydeFileHashCheck;
+}
+
+// Whether an LZMA stream whose header makes sense starts at the offset
+static bool isHpBootBlockLzma(const ByteReader & reader, const UINT64 offset)
+{
+    UINT8 properties = 0;
+    UINT32 dictionarySize = 0;
+    UINT64 unpackedSize = 0;
+    return reader.read(offset, properties)
+        && reader.read(offset + sizeof(properties), dictionarySize)
+        && reader.read(offset + sizeof(properties) + sizeof(dictionarySize), unpackedSize)
+        && properties == HP_BOOT_BLOCK_LZMA
+        && dictionarySize != 0
+        && (dictionarySize & (dictionarySize - 1)) == 0
+        && unpackedSize != 0
+        && unpackedSize <= HP_BOOT_BLOCK_MAX_UNPACKED;
+}
+
+static bool hasMarker(const char* bytes, const char* marker)
+{
+    return memcmp(bytes, marker, strlen(marker)) == 0;
+}
+
+// Whether size bytes of FFh stand at the offset
+static bool isBlank(const ByteReader & reader, const UINT64 offset, const UINT32 size)
+{
+    std::vector<UINT8> bytes;
+    return reader.readArray(offset, size, bytes)
+        && std::count(bytes.begin(), bytes.end(), (UINT8)0xFF) == (std::ptrdiff_t)bytes.size();
+}
+
+static UINT32 hpBootBlockSize(const ByteReader & reader, const UINT32 offset)
+{
+    HP_BOOT_BLOCK_HEADER header;
+    EFI_FFS_FILE_HEADER fileHeader;
+    const UINT64 contentOffset = (UINT64)offset + sizeof(header);
+    if (!reader.read(offset, header)
+        || (!hasMarker(header.Marker, HP_BOOT_BLOCK_MARKER) && !hasMarker(header.Marker, HP_BOOT_BLOCK_MARKER2))
+        || header.Size < HP_BOOT_BLOCK_MIN_SIZE
+        || !reader.fits(offset, header.Size))
+        return 0;
+    const bool hasFiles = readValidFileHeader(reader, contentOffset, fileHeader)
+        && sizeof(header) + (UINT64)uint24ToUint32(fileHeader.Size) <= header.Size;
+    const bool isEmpty = header.Size == HP_BOOT_BLOCK_MIN_SIZE
+        && isBlank(reader, contentOffset, HP_BOOT_BLOCK_MIN_SIZE - sizeof(header));
+    return hasFiles || isEmpty || isHpBootBlockLzma(reader, contentOffset) ? header.Size : 0;
+}
+
+static void describeHpBootBlock(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    HP_BOOT_BLOCK_HEADER header;
+    (void)ByteReader(data).read(0, header);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::HpVendorData;
+    item.name = UString("HP boot block backup");
+    item.headerSize = sizeof(header);
+    item.info = hasMarker(header.Marker, HP_BOOT_BLOCK_MARKER)
+        ? usprintf("Marker: %s\nUnknown: %Xh\n", HP_BOOT_BLOCK_MARKER, header.Unknown)
+        : usprintf("Marker: %s\n", HP_BOOT_BLOCK_MARKER2);
+    item.contents = HpBootBlockContents;
+}
+
+static bool hasSecondHpSignature(const ByteReader & reader, const UINT64 offset)
+{
+    HP_SIGNATURE_PAGE_SECOND second;
+    return reader.read(offset, second)
+        && hasMarker(second.Marker, HP_SIGNATURE_PAGE_MARKER2)
+        && second.Zero == 0
+        && hasMarker(second.End, HP_SIGNATURE_PAGE_END);
+}
+
+static UINT32 hpSignaturePageSize(const ByteReader & reader, const UINT32 offset)
+{
+    HP_SIGNATURE_PAGE_HEADER header;
+    if (!reader.read(offset, header) || !hasMarker(header.Marker, HP_SIGNATURE_PAGE_MARKER) || header.Zero != 0)
+        return 0;
+    const UINT32 size = sizeof(header)
+        + (hasSecondHpSignature(reader, (UINT64)offset + sizeof(header)) ? sizeof(HP_SIGNATURE_PAGE_SECOND) : 0);
+    return isBlank(reader, (UINT64)offset + size, HP_SIGNATURE_PAGE_SIZE - size) ? HP_SIGNATURE_PAGE_SIZE : 0;
+}
+
+static void describeHpSignaturePage(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::HpVendorData;
+    item.name = UString("HP $FVMNSIG page");
+    item.info = usprintf("Signatures: %u\n",
+                         hasSecondHpSignature(ByteReader(data), sizeof(HP_SIGNATURE_PAGE_HEADER)) ? 2 : 1);
 }
 
 static UINT32 hpVersionBlockSize(const ByteReader & reader, const UINT32 offset)
@@ -822,6 +911,7 @@ static void describeFujitsuPacked(const UByteArray & data, VENDOR_DATA_INFO & it
     item.headerSize = sizeof(header);
     item.info = usprintf("Number of pieces: %u\nUnpacked size: %Xh (%u)\n", header.PieceCount, header.UnpackedSize,
                          header.UnpackedSize);
+    item.contents = FujitsuPackedContents;
 }
 
 // Unpacks the pieces of Fujitsu's packed data, whose sizes are checked already. Returns no data when one fails
@@ -847,23 +937,49 @@ static UByteArray unpackFujitsuPieces(const UByteArray & data)
     return unpacked;
 }
 
+// Whether one more block may be unpacked, with a message at the first one that may not
+bool FfsParser::canUnpackVendorData(const UModelIndex & index)
+{
+    if (unpackedBlocks == MAX_UNPACKED_VENDOR_DATA)
+        msg(usprintf("%s: too many blocks of packed vendor data, the rest isn't searched", __FUNCTION__), index);
+    return unpackedBlocks++ < MAX_UNPACKED_VENDOR_DATA;
+}
+
+// Adds the unpacked data of a block or section as an item below it
+UModelIndex FfsParser::addUnpackedVendorData(const UByteArray & unpacked, const UModelIndex & index,
+                                             const UINT8 subtype)
+{
+    model->setUncompressedData(index, unpacked);
+    model->setCompressed(index, true);
+    return model->addItem(model->headerSize(index), Types::VendorData, subtype, UString("Unpacked data"),
+                          UString(), UString(), UByteArray(), unpacked, UByteArray(), Movable, index);
+}
+
+// The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.
+// Returns whether the section is such a one
+bool FfsParser::parseHpBootBlockSection(const UByteArray & unpacked, const UModelIndex & index)
+{
+    const UModelIndex block = model->parent(model->parent(index));
+    if (!block.isValid()
+        || model->type(block) != Types::VendorData
+        || model->subtype(block) != Subtypes::HpVendorData)
+        return false;
+    if (canUnpackVendorData(index))
+        parseRawArea(addUnpackedVendorData(unpacked, index, Subtypes::HpVendorData));
+    return true;
+}
+
 // Unpacks Fujitsu's packed data into an item below it, and searches that like other raw data
 void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & index)
 {
-    if (unpackedFujitsuBlocks == MAX_UNPACKED_FUJITSU_BLOCKS)
-        msg(usprintf("%s: too many blocks of Fujitsu packed data, the rest isn't unpacked", __FUNCTION__), index);
-    if (unpackedFujitsuBlocks++ >= MAX_UNPACKED_FUJITSU_BLOCKS)
+    if (!canUnpackVendorData(index))
         return;
     const UByteArray unpacked = unpackFujitsuPieces(data);
     if (unpacked.isEmpty()) {
         msg(usprintf("%s: Fujitsu packed data can't be unpacked", __FUNCTION__), index);
         return;
     }
-    model->setUncompressedData(index, unpacked);
-    model->setCompressed(index, true);
-    const UModelIndex dataIndex = model->addItem(sizeof(FUJITSU_PACKED_HEADER), Types::VendorData,
-                                                 Subtypes::FujitsuVendorData, UString("Unpacked data"), UString(),
-                                                 UString(), UByteArray(), unpacked, UByteArray(), Movable, index);
+    const UModelIndex dataIndex = addUnpackedVendorData(unpacked, index, Subtypes::FujitsuVendorData);
     const UByteArray signature(FUJITSU_FLASH_SETTINGS, sizeof(FUJITSU_FLASH_SETTINGS) - 1);
     if (unpacked.mid(8, signature.size()) == signature) {
         model->setText(dataIndex, UString("Insyde flash tool settings"));
@@ -876,6 +992,43 @@ void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & 
     else {
         parseRawArea(dataIndex);
     }
+}
+
+// Parses the files or the packed volumes of HP's boot block backup. What follows them is blank
+void FfsParser::parseHpBootBlock(const UByteArray & data, const UModelIndex & index)
+{
+    UINT32 offset = sizeof(HP_BOOT_BLOCK_HEADER);
+    if (isHpBootBlockLzma(ByteReader(data), offset)) {
+        UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+        UINT32 dictionarySize = 0;
+        UByteArray unpacked;
+        UByteArray efiUnpacked;
+        if (!canUnpackVendorData(index))
+            return;
+        if (decompress(data.mid(offset), EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked,
+                       efiUnpacked)
+                != U_SUCCESS
+            || unpacked.isEmpty()) {
+            msg(usprintf("%s: HP boot block backup can't be unpacked", __FUNCTION__), index);
+            return;
+        }
+        model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
+        parseRawArea(addUnpackedVendorData(unpacked, index, Subtypes::HpVendorData));
+        return;
+    }
+
+    EFI_FFS_FILE_HEADER fileHeader;
+    while (readValidFileHeader(ByteReader(data), offset, fileHeader)) {
+        const UByteArray file = data.mid(offset, uint24ToUint32(fileHeader.Size));
+        UModelIndex fileIndex;
+        if (parseFileHeader(file, offset, index, fileIndex) == U_SUCCESS)
+            (void)parseFileBody(fileIndex);
+        else
+            addPadding(model, offset, file, index);
+        offset += (UINT32)file.size();
+    }
+    if (offset != sizeof(HP_BOOT_BLOCK_HEADER) && offset < (UINT32)data.size())
+        addPadding(model, offset, data.mid(offset), index);
 }
 
 struct VendorDataLayout {
@@ -898,6 +1051,9 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { INSYDE_HSS_SIGNATURE, 0, insydeHssSize, describeInsydeHss },
     { INSYDE_FILE_SIGNATURE, 0, insydeFileSize, describeInsydeFile },
     { HP_VERSION_SIGNATURE, 0, hpVersionBlockSize, describeHpVersionBlock },
+    { HP_BOOT_BLOCK_VALUE, 0, hpBootBlockSize, describeHpBootBlock },
+    { HP_BOOT_BLOCK_VALUE2, 0, hpBootBlockSize, describeHpBootBlock },
+    { HP_SIGNATURE_PAGE_VALUE, 0, hpSignaturePageSize, describeHpSignaturePage },
     { SONY_PICTURE_SIGNATURE, 0, sonyPictureSize, describeSonyPicture },
     { HP_COPY_TABLE_VALUE, 0, hpCopyTableSize, describeHpCopyTable },
     { DELL_HASH_TABLE_SIGNATURE, DELL_SIGNATURE_SIZE, dellHashTableSize, describeDellHashTable },
@@ -1026,10 +1182,11 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
         model->setUncompressedData(index, item.unpacked);
         model->setCompressed(index, true);
     }
-    if (item.subtype == Subtypes::FujitsuVendorData)
-        parseFujitsuPacked(data, index);
-    if (item.isRawArea)
-        parseRawArea(index);
+    switch (item.contents) {
+        case RawAreaContents:       parseRawArea(index); break;
+        case FujitsuPackedContents: parseFujitsuPacked(data, index); break;
+        case HpBootBlockContents:   parseHpBootBlock(data, index); break;
+    }
     if (item.check != NoVendorDataCheck && model->inImage(index) && vendorChecks.size() < MAX_CHECKED_VENDOR_DATA)
         vendorChecks.push_back(std::make_pair(index, item.check));
     if (!item.error.isEmpty())

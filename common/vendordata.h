@@ -258,6 +258,43 @@ typedef struct DELL_RECORD_TABLE_HEADER_ {
     UINT8 Unknown4[0x0A];
 } DELL_RECORD_TABLE_HEADER;
 
+// HP's signed backup of the boot block: this header, then files that follow each other without alignment, an LZMA
+// stream, or nothing. The same letters also stand alone as a mark, so the content has to prove the header
+#define HP_BOOT_BLOCK_VALUE        0x42564624UL // $FVB, the start of the first marker
+#define HP_BOOT_BLOCK_VALUE2       0x42205048UL // "HP B", the start of the second one
+#define HP_BOOT_BLOCK_MARKER       "$FVBBSIG"
+#define HP_BOOT_BLOCK_MARKER2      "HP BB BFR OK"
+#define HP_BOOT_BLOCK_MIN_SIZE     0x1000 // Such a block holds the signature only
+#define HP_BOOT_BLOCK_LZMA         0x5D   // The properties EDK2's LZMA streams start with
+#define HP_BOOT_BLOCK_MAX_UNPACKED 0x1000000
+
+typedef struct HP_BOOT_BLOCK_HEADER_ {
+    char Marker[8];
+    UINT32 Unknown; // The last letters of the second marker
+    UINT32 Size;    // Of the whole block
+    UINT8 Signature[0x100];
+} HP_BOOT_BLOCK_HEADER;
+
+// The page with one or two signatures in front of it, blank behind them
+#define HP_SIGNATURE_PAGE_VALUE   0x4D564624UL // $FVM, the start of the marker
+#define HP_SIGNATURE_PAGE_MARKER  "$FVMNSIG"
+#define HP_SIGNATURE_PAGE_MARKER2 "SECURE_HP_SIGNATURE"
+#define HP_SIGNATURE_PAGE_END     "SIG_END"
+#define HP_SIGNATURE_PAGE_SIZE    0x1000
+
+typedef struct HP_SIGNATURE_PAGE_HEADER_ {
+    char Marker[8];
+    UINT64 Zero;
+    UINT8 Signature[0x100];
+} HP_SIGNATURE_PAGE_HEADER;
+
+typedef struct HP_SIGNATURE_PAGE_SECOND_ {
+    char Marker[0x21]; // Filled with zeros
+    UINT8 Signature[0x100];
+    UINT8 Zero;
+    char End[7];
+} HP_SIGNATURE_PAGE_SECOND;
+
 // A file Insyde's firmware keeps in the flash: this header, its name in UTF-16 with a zero at the end, and its
 // data. The BIOS region's backup is searched like other raw data, and one file is the SHA-256 of another's data
 #define INSYDE_FILE_SIGNATURE     0x53524446UL // FDRS
@@ -275,11 +312,10 @@ typedef struct INSYDE_FILE_HEADER_ {
 
 // Data in the flash of Fujitsu's laptops, packed in pieces of 64 KB. This header is followed by the pieces, each a
 // header and a stream of Tiano compression. The number of pieces is all there is to find it by
-#define FUJITSU_PACKED_VALUE        1 // For any number of pieces
-#define FUJITSU_PACKED_MAX_PIECES   32
-#define FUJITSU_PACKED_PIECE_SIZE   0x10000
-#define MAX_UNPACKED_FUJITSU_BLOCKS 16
-#define FUJITSU_FLASH_SETTINGS      "$_IFLASH_INI_IMG" // At 8 in the settings of Insyde's flash tool
+#define FUJITSU_PACKED_VALUE      1 // For any number of pieces
+#define FUJITSU_PACKED_MAX_PIECES 32
+#define FUJITSU_PACKED_PIECE_SIZE 0x10000
+#define FUJITSU_FLASH_SETTINGS    "$_IFLASH_INI_IMG" // At 8 in the settings of Insyde's flash tool
 
 typedef struct FUJITSU_PACKED_HEADER_ {
     UINT32 PieceCount;
@@ -315,6 +351,9 @@ typedef struct FUJITSU_PACKED_PIECE_ {
 
 // Real images hold one or two tables that are checked. A crafted one could hold thousands, whose ranges could all
 // cover the whole image
+// The blocks of packed vendor data that are unpacked in one image. Real ones hold a few, crafted ones thousands
+#define MAX_UNPACKED_VENDOR_DATA 16
+
 #define MAX_CHECKED_VENDOR_DATA      16
 #define MAX_VENDOR_CHECK_IMAGE_SIZES 4 // How often the size of the image is hashed or compared at most
 
@@ -324,6 +363,14 @@ enum VendorDataChecks {
     DellHashCheck,
     HpCopyCheck,
     InsydeFileHashCheck,
+};
+
+// What the body of vendor data is parsed as, once its item is there
+enum VendorDataContents {
+    NoVendorDataContents,
+    RawAreaContents,
+    FujitsuPackedContents,
+    HpBootBlockContents,
 };
 
 // An entry of a table, which becomes an item in it
@@ -346,7 +393,7 @@ struct VENDOR_DATA_INFO {
     std::vector<VENDOR_DATA_ENTRY> entries; // In the order of their offsets, the first at the end of the header
     UByteArray unpacked;                    // What the body is when it is unpacked
     UString error;                          // A message for the item, behind its name
-    bool isRawArea = false;                 // The body is searched like other raw data
+    UINT8 contents = NoVendorDataContents;  // One of VendorDataContents
     UINT8 check;                            // One of VendorDataChecks
 };
 
@@ -381,6 +428,9 @@ inline bool isVendorDataValue(const UINT32 value)
         case INSYDE_HSS_SIGNATURE:
         case INSYDE_FILE_SIGNATURE:
         case HP_VERSION_SIGNATURE:
+        case HP_BOOT_BLOCK_VALUE:
+        case HP_BOOT_BLOCK_VALUE2:
+        case HP_SIGNATURE_PAGE_VALUE:
         case SONY_PICTURE_SIGNATURE:
         case DELL_HASH_TABLE_SIGNATURE:
         case DELL_SIST_SIGNATURE:

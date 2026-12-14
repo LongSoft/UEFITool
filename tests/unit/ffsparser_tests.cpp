@@ -5321,6 +5321,111 @@ TEST_CASE("The files of Insyde's store are items, and the hash of the recovery c
     }
 }
 
+// HP's backup of the boot block: a marker, the size of the block and a signature in front of the content
+static std::string hpBootBlock(const std::string & marker, const std::string & content, const size_t size)
+{
+    std::string block = marker;
+    block.resize(0x10, '\x05');
+    put(block, 0x0C, size, 4);
+    block += std::string(0x100, '\x5A') + content;
+    block.resize(size, '\xFF');
+    return block;
+}
+
+TEST_CASE("HP's signed backup of the boot block is found with the files or the volume in it")
+{
+    // The files follow each other without alignment, the first one has 1Bh bytes
+    const std::string files =
+        ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, "abc") + ffsFile(0x52, EFI_FV_FILETYPE_FREEFORM, "defgh");
+    std::string damaged = files;
+    damaged[1] ^= 1;
+    const std::string lzma(compressedFixedFile, sizeof(compressedFixedFile) - 1);
+    // A section with an area of the flash instead of sections: 20h other bytes, then a volume with a file
+    std::string area(5, '\0');
+    put(area, 0, 0x220, 4);
+    area[4] = EFI_STANDARD_COMPRESSION;
+    area += bytesOfHex("590000002002000000384C56D99FF7DBFE529D46852244AED1BB43A573C02D4A03B52B5E0220D1E8572944898E"
+                       "4087FB1E2DBC5C390034E5F40CDD5CEA709ABC68BEDBB39F405DCF654C54789028436E7624752179EEB33F2404"
+                       "81BB4D1FDF0000");
+    const std::string packed = ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_COMPRESSION, area));
+    struct Case {
+        std::string block;
+        bool found;
+        int files;
+        int volumes;
+        int children;
+    };
+    const Case cases[] = {
+        { hpBootBlock("$FVBBSIG", files, 0x1000), true, 2, 1, 3 },
+        { hpBootBlock("HP BB BFR OK", files, 0x2000), true, 2, 1, 3 },
+        { hpBootBlock("$FVBBSIG", lzma, 0x2000), true, 1, 2, 1 },
+        { hpBootBlock("$FVBBSIG", std::string(), 0x1000), true, 0, 1, 0 },
+        { hpBootBlock("$FVBBSIG", packed, 0x1000), true, 2, 2, 2 },
+        { hpBootBlock("$FVBBSIG", damaged, 0x1000), false, 0, 1, 0 },
+        { hpBootBlock("HP BB BFR KO", files, 0x1000), false, 0, 1, 0 },
+        { std::string("HP BB BFR OK\xFF\xFF\xFF\xFF", 16) + std::string(0x1000, '\xFF'), false, 0, 1, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>())
+                                         + std::string(0x20, '\x11')
+                                         + cases[i].block
+                                         + std::string(0x40, '\x22'));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::File) == cases[i].files);
+        CHECK(countItems(model, Types::Volume) == cases[i].volumes);
+        const UModelIndex item = firstItem(model, Types::VendorData);
+        REQUIRE(item.isValid() == cases[i].found);
+        if (!cases[i].found)
+            continue;
+        CHECK(model.subtype(item) == Subtypes::HpVendorData);
+        CHECK(str(model.name(item)) == "HP boot block backup");
+        CHECK(model.fullSize(item) == cases[i].block.size());
+        CHECK(model.headerSize(item) == 0x110);
+        CHECK(model.rowCount(item) == cases[i].children);
+        const std::string info = str(model.info(item));
+        CHECK((info.find("Marker: $FVBBSIG\nUnknown: 5050505h") != std::string::npos) == (i != 1));
+        CHECK((info.find("Marker: HP BB BFR OK") != std::string::npos) == (i == 1));
+        CHECK(!hasMessage(parser, "unaligned file"));
+        CHECK(hasMessage(parser, "parseSections") == (i < 2));
+    }
+}
+
+TEST_CASE("HP's page with the signatures of the main volume is found")
+{
+    std::string page("$FVMNSIG\0\0\0\0\0\0\0\0", 16);
+    page += std::string(0x100, '\x5A');
+    std::string second = page + "SECURE_HP_SIGNATURE";
+    second.resize(0x131, '\0');
+    second += std::string(0x100, '\x5B') + std::string("\0SIG_END", 8);
+    page.resize(0x1000, '\xFF');
+    second.resize(0x1000, '\xFF');
+    std::string other = page;
+    other[0x800] = '\0';
+    const std::string pages[] = { page, second, other };
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>())
+                                         + std::string(0x20, '\x11')
+                                         + pages[i]
+                                         + std::string(0x40, '\x22'));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::VendorData);
+        REQUIRE(item.isValid() == (i != 2));
+        if (i == 2)
+            continue;
+        CHECK(str(model.name(item)) == "HP $FVMNSIG page");
+        CHECK(model.fullSize(item) == 0x1000);
+        CHECK(str(model.info(item)).find(i == 0 ? "Signatures: 1" : "Signatures: 2") != std::string::npos);
+    }
+}
+
 // An FFSv2 volume of 10800h bytes with the file of compressedFixedFile, in two pieces of Tiano compression
 static const char* compressedVolumePieces[] = {
     "9D0000000000010001345454E03B33FEFF9C81D7A8D0A44895DA376874AE7805F5280EFA95AF011068746B8B9131B927"
