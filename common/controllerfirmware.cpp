@@ -199,11 +199,6 @@ struct MicrochipLayout {
     bool unknownHashes;
 };
 
-static std::string byteString(const UByteArray & data)
-{
-    return std::string(data.constData(), data.size());
-}
-
 static std::string sha2Hash(const std::string & data, const UINT32 hashSize)
 {
     UINT8 hash[SHA384_HASH_SIZE] = { 0 };

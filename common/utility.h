@@ -32,6 +32,9 @@ UString fourCC(const UINT32 value);
 // Returns bytes as string when all bytes are ascii visible, hex representation otherwise
 UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length);
 
+// The bytes of an array as a string, which the hash functions and item infos take
+std::string byteString(const UByteArray & data);
+
 // Bytes as hex, at most length of them, with a line break before every 32 if lines is set. Kaitai returns
 // byte fields by value, so pass the field once. A hash can state more bytes than it has.
 UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX);

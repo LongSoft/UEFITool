@@ -275,12 +275,8 @@ void FfsParser::parsePhoenixVariables(const UByteArray & range, const UINT32 add
         const UByteArray name = variable.mid(sizeof(header), header.DataOffset - (int)sizeof(header));
         EFI_GUID guid;
         (void)reader.read(sizeof(listSize) + (header.Guid - 1) * sizeof(EFI_GUID), guid);
-        UString variableInfo = UString("Vendor GUID: ")
-            + guidToUString(guid, false)
-            + usprintf("\nAttributes: %08Xh", header.Attributes);
-        const UString attributesText = vssAttributesToUString(header.Attributes);
-        if (!attributesText.isEmpty())
-            variableInfo += UString(" (") + attributesText + UString(")");
+        UString variableInfo =
+            UString("Vendor GUID: ") + guidToUString(guid, false) + vssAttributesInfo(header.Attributes).below();
         variableInfo += usprintf("\nUnknown: %02Xh\nChecksum: %02Xh", header.Unknown, header.Checksum);
         variableInfo += checksum8Text(variable, header.Checksum);
         model->addItem(offset, Types::DirectoryTableEntry, Subtypes::PhoenixVariableStore,

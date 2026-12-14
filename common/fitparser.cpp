@@ -14,6 +14,7 @@
 
 #include "intel_fit.h"
 #include "ffs.h"
+#include "iteminfo.h"
 #include "messagenumbers.h"
 #include "records.h"
 #include "resolver.h"
@@ -1057,28 +1058,34 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 mec
                                     (UINT32)signedData.size());
     }
     UINT8 result = IntegrityResults::NotVerified;
-    UString line = label + UString(" signature: ");
+    const UString signatureLabel = label + UString(" signature");
+    UString value("valid");
+    UString type;
     if (check == RSA_SIGNATURE_VALID) {
         result = IntegrityResults::Valid;
-        line += UString("valid");
         if (usedExponent != exponent)
-            line += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
+            value += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
     }
     else if (check == RSA_SIGNATURE_INVALID) {
         result = IntegrityResults::Invalid;
-        line += UString("invalid");
+        value = UString("invalid");
         ffsParser->msgError(
             BootGuardMessages::ManifestSignatureInvalid,
             UString("Boot Guard ") + manifest + UString(" signature is invalid, opened image may refuse to boot"),
             index);
     }
     else {
-        line += usprintf("not verified, it isn't supported\nUnsupported type: scheme %04Xh, ", scheme)
+        value = UString("not verified, it isn't supported");
+        type = usprintf("scheme %04Xh, ", scheme)
             + hashTypeToUString(hashAlgorithm)
             + usprintf(", %u-bit key", (UINT32)modulus.size() * 8);
     }
-    info += line + "\n";
-    addComponentInfo(index, line);
+    ItemInfo line;
+    line.phrases(signatureLabel.toLocal8Bit(), value);
+    if (!type.isEmpty())
+        line.text("Unsupported type", type);
+    info += line.toString();
+    addComponentInfo(index, line.lines());
     ffsParser->addIntegrity(index, mechanism, hashAlgorithm, result, ++ffsParser->integrityGroups,
                             model->base(index) + localOffset, (UINT32)signedData.size());
 }
@@ -1453,9 +1460,11 @@ void FitParser::addPublicKey(const UString & kind, const UByteArray & pem, const
 
     const UString leakedKey = leakedKeyLookup(pem);
     if (!leakedKey.isEmpty()) {
-        const UString line = componentLabel(kind) + UString(" public key is leaked: ") + leakedKey;
-        info += line + "\n";
-        addComponentInfo(index, line);
+        const UString label = componentLabel(kind) + UString(" public key is leaked");
+        ItemInfo line;
+        line.phrases(label.toLocal8Bit(), leakedKey);
+        info += line.toString();
+        addComponentInfo(index, line.lines());
         ffsParser->msgWarning(BootGuardMessages::KeyLeaked,
                               UString("Opened image uses a leaked Boot Guard ")
                                   + kind

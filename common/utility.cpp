@@ -67,6 +67,11 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
     return hexString;
 }
 
+std::string byteString(const UByteArray & data)
+{
+    return std::string(data.constData(), (size_t)data.size());
+}
+
 UString hexBytes(const std::string & bytes, const bool lines, const size_t length)
 {
     UString result;

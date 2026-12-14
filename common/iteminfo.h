@@ -41,9 +41,21 @@ public:
     void named(const char* label, const UINT64 value, const UString & name, const UINT32 digits = 0);
     // Flags: read, write
     void names(const char* label, const std::vector<UString> & values);
+    // Flags: 03h (read, locked), for values whose names don't follow from single bits
+    void names(const char* label, const UINT64 value, const std::vector<UString> & values, const UINT32 digits);
+    // Differences: 10h, 20h, for rows of numbers too long for a line each
+    void numbers(const char* label, const std::vector<UString> & values);
+    // Size: 80h (10000h bytes), cut short, where the commas stand between the phrases
+    void phrases(const char* label, const UString & value);
     // Protection: 03h (read, write), with the names of the bits from the lowest one on, NULL for an unknown one
     void bits(const char* label, const UINT64 value, const std::vector<const char*> & bitNames,
               const UINT32 digits = 0);
+    // The same with the bits given by their masks
+    struct BitName {
+        UINT64 mask;
+        const char* name;
+    };
+    void bits(const char* label, const UINT64 value, const std::vector<BitName> & bitNames, const UINT32 digits);
 
     // Signature: valid
     void result(const char* label, const bool valid);
@@ -56,6 +68,9 @@ public:
 
     void add(const ItemInfo & lines) { info += lines.info; }
     const UString & toString() const { return info; }
+    // The same without the last line break, and with one in front, to add it to an info whose last line has none
+    UString lines() const;
+    UString below() const;
 
 private:
     void list(const char* label, const UString & value, const std::vector<UString> & values);

@@ -117,9 +117,13 @@ TEST_CASE("Item info names the bits of a value, and shows the ones without a nam
     info.bits("Protection", 0x00, { "read", "write" }, 2);
     info.bits("Protection", 0x15, { "read", "write" });
     info.bits("Protection", 0x07, { "read", NULL, "write" });
+    const std::vector<ItemInfo::BitName> byMask = { { 0x80, "locked" }, { 0x01, "read" } };
+    info.bits("Protection", 0x83, byMask, 2);
+    info.names("Protection", 0x03, std::vector<UString>(1, UString("open")), 2);
     CHECK(str(info.toString())
           == "Protection: 03h (read, write)\nProtection: 00h (none)\nProtection: 15h (read, unknown 14h)\n"
-             "Protection: 7h (read, write, unknown 2h)\n");
+             "Protection: 7h (read, write, unknown 2h)\nProtection: 83h (locked, read, unknown 2h)\n"
+             "Protection: 03h (open)\n");
 }
 
 TEST_CASE("Item info puts the names of bits below the value when they don't fit on its line")
@@ -131,6 +135,54 @@ TEST_CASE("Item info puts the names of bits below the value when they don't fit 
     info.bits("Flags", 7, { "a", "b", fits.c_str() });
     info.bits("Flags", 7, { "a", "b", tooLong.c_str() });
     CHECK(str(info.toString()) == "Flags: 7h (a, b, " + fits + ")\nFlags: 7h\n  a\n  b\n  " + tooLong + "\n");
+}
+
+TEST_CASE("Item info puts the phrases of a value below the first one when they don't fit on its line")
+{
+    ItemInfo info;
+    info.phrases("Option ROM size", UString("80h (10000h bytes), cut short"));
+    info.phrases("  Root key", UString("test signing key of nobody, published with the sources"));
+    info.checksum("Checksum of the extended header", 0x12345678, 0x9ABCDEF0, 8);
+    CHECK(str(info.toString())
+          == "Option ROM size: 80h (10000h bytes), cut short\n"
+             "  Root key: test signing key of nobody\n    published with the sources\n"
+             "Checksum of the extended header: 12345678h\n  invalid\n  should be 9ABCDEF0h\n");
+}
+
+TEST_CASE("Item info breaks a long row of numbers into lines of 60 characters below the label")
+{
+    std::vector<UString> numbers;
+    ItemInfo info;
+    info.numbers("Versions", numbers);
+    numbers.push_back(UString("1h"));
+    numbers.push_back(UString("2h"));
+    info.numbers("Versions", numbers);
+    // Below the label, a line takes 14 numbers with a comma each, or 15 when it is the last one
+    info.numbers("Versions", std::vector<UString>(12, UString("1h")));
+    info.numbers("Versions", std::vector<UString>(15, UString("1h")));
+    info.numbers("Versions", std::vector<UString>(16, UString("1h")));
+    std::string twelve;
+    for (int i = 0; i < 12; i++)
+        twelve += i == 0 ? "1h" : ", 1h";
+    CHECK(str(info.toString())
+          == "Versions: none\nVersions: 1h, 2h\nVersions: "
+              + twelve
+              + "\nVersions:\n  "
+              + twelve
+              + ", 1h, 1h, 1h\nVersions:\n  "
+              + twelve
+              + ", 1h, 1h,\n  1h, 1h\n");
+}
+
+TEST_CASE("Item info can go below an info whose last line has no line break")
+{
+    ItemInfo info;
+    CHECK(str(info.below()) == "");
+    CHECK(str(info.lines()) == "");
+    info.number("Entries", 1);
+    info.number("Version", 2);
+    CHECK(str(info.below()) == "\nEntries: 1\nVersion: 2");
+    CHECK(str(info.lines()) == "Entries: 1\nVersion: 2");
 }
 
 TEST_CASE("Item info takes over the lines of another one")

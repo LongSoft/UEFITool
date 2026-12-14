@@ -30,6 +30,21 @@ static UString hexNumber(const UINT64 value, const UINT32 digits)
     return usprintf("%0*" PRIX64 "h", (int)digits, value);
 }
 
+static UString joined(const std::vector<UString> & values)
+{
+    if (values.empty())
+        return UString("none");
+    UString line = values[0];
+    for (size_t i = 1; i < values.size(); i++)
+        line += UString(", ") + values[i];
+    return line;
+}
+
+static bool fits(const char* label, const UString & value)
+{
+    return (int)strlen(label) + (int)strlen(LABEL_END) + (int)value.length() <= MAX_INFO_LINE_LENGTH;
+}
+
 // What stands in front of the lines that belong to a label
 static UString detailIndent(const char* label)
 {
@@ -84,15 +99,10 @@ void ItemInfo::named(const char* label, const UINT64 value, const UString & name
 // that line, each gets one of its own below the label
 void ItemInfo::list(const char* label, const UString & value, const std::vector<UString> & values)
 {
-    UString oneLine("none");
-    if (!values.empty())
-        oneLine = values[0];
-    for (size_t i = 1; i < values.size(); i++)
-        oneLine += UString(", ") + values[i];
+    UString oneLine = joined(values);
     if (!value.isEmpty())
         oneLine = value + UString(" (") + oneLine + UString(")");
-    const int length = (int)strlen(label) + (int)strlen(LABEL_END) + (int)oneLine.length();
-    if (length <= MAX_INFO_LINE_LENGTH) {
+    if (fits(label, oneLine)) {
         text(label, oneLine);
         return;
     }
@@ -110,17 +120,70 @@ void ItemInfo::names(const char* label, const std::vector<UString> & values)
     list(label, UString(), values);
 }
 
+void ItemInfo::names(const char* label, const UINT64 value, const std::vector<UString> & values,
+                     const UINT32 digits)
+{
+    list(label, hexNumber(value, digits), values);
+}
+
+// The numbers fill the lines below the label when one line doesn't hold them
+void ItemInfo::numbers(const char* label, const std::vector<UString> & values)
+{
+    const UString oneLine = joined(values);
+    if (fits(label, oneLine)) {
+        text(label, oneLine);
+        return;
+    }
+
+    info += UString(label) + UString(":");
+    int length = MAX_INFO_LINE_LENGTH;
+    for (size_t i = 0; i < values.size(); i++) {
+        UString number = values[i];
+        if (i + 1 < values.size())
+            number += UString(",");
+        length += 1 + (int)number.length();
+        if (length > MAX_INFO_LINE_LENGTH) {
+            number = detailIndent(label) + number;
+            length = (int)number.length();
+            info += UString("\n") + number;
+        }
+        else {
+            info += UString(" ") + number;
+        }
+    }
+    info += UString("\n");
+}
+
+void ItemInfo::phrases(const char* label, const UString & value)
+{
+    UString lines = value;
+    if (!fits(label, value))
+        lines.findreplace(UString(", "), UString("\n"));
+    text(label, lines);
+}
+
 void ItemInfo::bits(const char* label, const UINT64 value, const std::vector<const char*> & bitNames,
+                    const UINT32 digits)
+{
+    std::vector<BitName> named;
+    for (size_t i = 0; i < bitNames.size(); i++) {
+        const BitName bit = { 1ULL << i, bitNames[i] };
+        if (bit.name)
+            named.push_back(bit);
+    }
+    bits(label, value, named, digits);
+}
+
+void ItemInfo::bits(const char* label, const UINT64 value, const std::vector<BitName> & bitNames,
                     const UINT32 digits)
 {
     UINT64 unknown = value;
     std::vector<UString> values;
     for (size_t i = 0; i < bitNames.size(); i++) {
-        const UINT64 bit = 1ULL << i;
-        if ((value & bit) == 0 || bitNames[i] == NULL)
+        if ((value & bitNames[i].mask) == 0)
             continue;
-        values.push_back(UString(bitNames[i]));
-        unknown &= ~bit;
+        values.push_back(UString(bitNames[i].name));
+        unknown &= ~bitNames[i].mask;
     }
     if (unknown != 0)
         values.push_back(UString("unknown ") + hexNumber(unknown, 0));
@@ -145,7 +208,7 @@ void ItemInfo::checksum(const char* label, const UINT64 stored, const UINT64 com
         value += UString(", valid");
     else
         value += UString(", invalid, should be ") + hexNumber(computed, digits);
-    text(label, value);
+    phrases(label, value);
 }
 
 void ItemInfo::hash(const char* label, const std::string & stored, const std::string & computed)
@@ -156,4 +219,18 @@ void ItemInfo::hash(const char* label, const std::string & stored, const std::st
     const UString indent = detailIndent(label);
     info += indent + UString("Stored hash: ") + hexBytes(stored) + UString("\n");
     info += indent + UString("Computed hash: ") + hexBytes(computed) + UString("\n");
+}
+
+UString ItemInfo::lines() const
+{
+    if (info.isEmpty())
+        return UString();
+    return info.left(info.length() - 1);
+}
+
+UString ItemInfo::below() const
+{
+    if (info.isEmpty())
+        return UString();
+    return UString("\n") + lines();
 }

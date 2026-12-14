@@ -17,6 +17,7 @@
 
 #include "bytereader.h"
 #include "ffs.h"
+#include "iteminfo.h"
 #include "me.h"
 #include "meparser.h"
 #include "messagenumbers.h"
@@ -105,15 +106,17 @@ static UString meManifestInfo(const CPD_MANIFEST_HEADER & header)
                     header.VersionBugfix, header.VersionBuild, header.Reserved1);
 }
 
-// A SHA-256, given in hash order, as an info shows it, with whether the data matches it
-static UString meHashInfo(const UByteArray & stored, const UByteArray & data, bool & valid)
+// A SHA-256, given in hash order, as lines of an info that start with a line break, with whether the data matches
+static UString meHashInfo(const char* label, const UByteArray & stored, const UByteArray & data, bool & valid)
 {
     UByteArray calculated(SHA256_HASH_SIZE, '\x00');
     sha256(data.constData(), (unsigned long)data.size(), calculated.data());
     valid = stored == calculated;
-    return UString(stored.toHex().constData())
-        + (valid ? UString(", valid")
-                 : UString(", invalid, should be ") + UString(calculated.toHex().constData()));
+    ItemInfo info;
+    info.hash(label, byteString(stored), byteString(calculated));
+    if (valid)
+        info.text("  Stored hash", UString(stored.toHex().constData()));
+    return info.below();
 }
 
 static UString meModuleName(const ME_MODULE_ENTRY & entry)
@@ -1334,13 +1337,15 @@ bool MeParser::parseMeManifestExtensions(const UByteArray & partition, const UIN
                 info += usprintf("\nPartition version: %Xh", version.PartitionVersion);
             // A manifest has one, and only the first is checked
             const UByteArray hash(reinterpret_cast<const char*>(sizes.CodeHash), sizeof(sizes.CodeHash));
-            info += UString("\nCode hash: ");
             if (!codeHashChecked && reader.fits(manifestSize, sizes.CodeSize)) {
-                info += meHashInfo(hash, partition.mid(manifestSize, sizes.CodeSize), codeHashValid);
+                const UByteArray code = partition.mid(manifestSize, sizes.CodeSize);
+                info += meHashInfo("Code hash", hash, code, codeHashValid);
                 codeHashChecked = true;
             }
             else {
-                info += UString(hash.toHex().constData());
+                ItemInfo hashInfo;
+                hashInfo.text("Code hash", UString(hash.toHex().constData()));
+                info += hashInfo.below();
             }
         }
         else if (header.Signature == ME_UPV_SIGNATURE && reader.read(offset, versions)) {
@@ -1378,7 +1383,7 @@ bool MeParser::addMeModule(const UByteArray & module, const UINT32 offset, const
     const UByteArray hash = meModuleHash(entry);
     if (ME_MODULE_COMPRESSION(entry.Flags) == ME_MODULE_COMPRESSION_NONE) {
         bool valid = true;
-        model->addInfo(index, UString("\nImage hash: ") + meHashInfo(hash, module, valid));
+        model->addInfo(index, meHashInfo("Image hash", hash, module, valid));
         if (!valid)
             ffsParser->msgError(MeCodeMessages::ModuleHashInvalid, UString("Module doesn't match its image hash"),
                                 index);
@@ -1559,7 +1564,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
             (void)reader.read(partition.entryOffset, entry);
             UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
             std::reverse(stored.begin(), stored.end());
-            info += UString("\nHash: ") + meHashInfo(stored, body, hashValid);
+            info += meHashInfo("Hash", stored, body, hashValid);
         }
         const UModelIndex partitionIndex =
             model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName, UString(), info,

@@ -34,6 +34,7 @@
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
+#include "iteminfo.h"
 #include "nvram.h"
 #include "peimage.h"
 #include "phoenixvolume.h"
@@ -371,6 +372,14 @@ static UByteArray cpdManifestPublicKeyPem(const UByteArray & manifest)
                            exponent);
 }
 
+// What a leaked key is and how it got known, as lines that start with a line break
+static UString leakedKeyInfo(const char* label, const UString & leakedKey)
+{
+    ItemInfo info;
+    info.phrases(label, leakedKey);
+    return info.below();
+}
+
 USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOffset, const UModelIndex & parent,
                                 UModelIndex & index)
 {
@@ -530,9 +539,9 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
                 leakedRootKey = leakedKeyLookup(rsa2048PublicKeyPem(rootKey.PublicKey));
         }
         if (!leakedSigningKey.isEmpty())
-            info += UString("\nSigning key is leaked: ") + leakedSigningKey;
+            info += leakedKeyInfo("Signing key is leaked", leakedSigningKey);
         if (!leakedRootKey.isEmpty())
-            info += UString("\nRoot key is leaked: ") + leakedRootKey;
+            info += leakedKeyInfo("Root key is leaked", leakedRootKey);
 
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule,
@@ -1147,22 +1156,22 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         for (UINT32 i = 0; i < FLASH_DESCRIPTOR_HASH_SIZE; i++)
             expectedHash[i] = (char)hash[FLASH_DESCRIPTOR_HASH_SIZE - 1 - i];
         UByteArray storedHash = intelImage.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
+        ItemInfo hashInfo;
         if (storedHash == UByteArray(FLASH_DESCRIPTOR_HASH_SIZE, '\x00')) {
-            info += UString("\nDescriptor hash: not set");
+            hashInfo.text("Descriptor hash", UString("not set"));
         }
         else if (storedHash == expectedHash) {
-            info += UString("\nDescriptor hash: ") + UString(storedHash.toHex().constData()) + UString(", valid");
+            hashInfo.result("Descriptor hash", true);
+            hashInfo.text("  Stored hash", UString(storedHash.toHex().constData()));
         }
         else {
-            info += UString("\nDescriptor hash: ")
-                + UString(storedHash.toHex().constData())
-                + UString(", invalid, should be ")
-                + UString(expectedHash.toHex().constData());
+            hashInfo.hash("Descriptor hash", byteString(storedHash), byteString(expectedHash));
             msgError(IntelImageMessages::HashInvalid,
                      usprintf("Descriptor hash at %Xh doesn't match the descriptor",
                               FLASH_DESCRIPTOR_HASH_OFFSET + localOffset),
                      index);
         }
+        info += hashInfo.below();
 
         // A signed manifest at 800h lets the platform verify the descriptor, when the image enables that
         UINT32 recoveryPolicy = 0;
@@ -2078,40 +2087,30 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         for (size_t i = 0; i < regionId.size(); i++) {
                             info += usprintf("%02X", (UINT8)regionId[i]);
                         }
-                        info += usprintf("\nRegion address: %08Xh\nRegion size: %08Xh\nAttributes: %08Xh (",
-                                         (UINT32)entry->region_base(), (UINT32)entry->region_size(),
-                                         entry->attributes());
-
-                        // Add attributes
-                        // Ignored or Valid
-                        if ((entry->attributes() & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED) == 0) {
-                            info += UString("EntryValid");
-                        }
-                        else if ((entry->attributes() & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED)
-                                 == INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED) {
-                            info += UString("EntryIgnored");
-                        }
-                        // HashIgnored or HashVerified
-                        if ((entry->attributes() & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE) == 0) {
-                            info += UString(", HashVerified");
-                        }
-                        else if ((entry->attributes() & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE)
-                                 == INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE) {
-                            info += UString(", HashIgnored");
-                        }
-                        // Unknown attributes other than the two known above
-                        if (entry->attributes() > INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED
-                                + INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE) {
-                            UINT32 unknown_attributes = entry->attributes()
-                                & ~(UINT32)(INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED
-                                            | INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE);
-                            info += usprintf(", Unknown %08Xh", unknown_attributes);
+                        const UINT32 attributes = entry->attributes();
+                        const bool ignored = (attributes & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED) != 0;
+                        const bool modifiable =
+                            (attributes & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE) != 0;
+                        const UINT32 unknownAttributes = attributes
+                            & ~(UINT32)(INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED
+                                        | INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE);
+                        const char* entryState = ignored ? "EntryIgnored" : "EntryValid";
+                        const char* hashState = modifiable ? "HashIgnored" : "HashVerified";
+                        std::vector<UString> attributeNames;
+                        attributeNames.push_back(UString(entryState));
+                        attributeNames.push_back(UString(hashState));
+                        if (unknownAttributes != 0) {
+                            attributeNames.push_back(usprintf("unknown %Xh", unknownAttributes));
                             msgWarning(
                                 FdmMessages::EntryAttributesUnknown,
-                                usprintf("FlashDeviceMap entry with unknown attributes %08Xh", unknown_attributes),
+                                usprintf("FlashDeviceMap entry with unknown attributes %08Xh", unknownAttributes),
                                 headerIndex);
                         }
-                        info += UString(")");
+                        ItemInfo fields;
+                        fields.hex("Region address", (UINT32)entry->region_base(), 8);
+                        fields.hex("Region size", (UINT32)entry->region_size(), 8);
+                        fields.names("Attributes", attributes, attributeNames, 8);
+                        info += fields.below();
 
                         // Add hash
                         info += UString("\nSHA256: ");
@@ -2120,9 +2119,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         }
 
                         PROTECTED_RANGE range = { };
-                        const bool hashVerified =
-                            (entry->attributes() & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE) == 0;
-                        if (hashVerified) {
+                        if (!modifiable) {
                             if (!protectedRangeFound) {
                                 securityInfo +=
                                     usprintf("Insyde Flash Device Map found at base %08Xh\nProtected ranges:\n",
@@ -2145,7 +2142,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         // Add tree item
                         range.Source = model->addItem(entryOffset, Types::InsydeFlashDeviceMapEntry, 0, name, text,
                                                       info, header, body, UByteArray(), Fixed, headerIndex);
-                        if (hashVerified)
+                        if (!modifiable)
                             protectedRanges.push_back(range);
 
                         entryOffset += entrySize;
@@ -5350,8 +5347,10 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
                     leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(certificate.PublicKey));
             }
             else {
-                additionalInfo += UString("\nCertificate subtype: unknown, GUID ")
-                    + guidToUString(winCertificateUefiGuid.CertType);
+                ItemInfo subtypeInfo;
+                subtypeInfo.phrases("Certificate subtype",
+                                    UString("unknown, GUID ") + guidToUString(winCertificateUefiGuid.CertType));
+                additionalInfo += subtypeInfo.below();
                 msgUnknownCertSubtype = true;
             }
         }
@@ -5366,7 +5365,7 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         msgProcessingRequiredAttributeOnUnknownGuidedSection = true;
     }
     if (!leakedKey.isEmpty())
-        additionalInfo += UString("\nSigning key is leaked: ") + leakedKey;
+        additionalInfo += leakedKeyInfo("Signing key is leaked", leakedKey);
 
     UByteArray header = section.left(dataOffset);
     UByteArray body = section.mid(dataOffset);
@@ -6063,7 +6062,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
             ? leakedKeyLookup(rsa2048PublicKeyPem(reinterpret_cast<const UINT8*>(key.constData())))
             : UString();
         if (!leakedKey.isEmpty()) {
-            model->addInfo(index, UString("\nKey is leaked: ") + leakedKey);
+            model->addInfo(index, leakedKeyInfo("Key is leaked", leakedKey));
             msgWarning(AmiMessages::FirmwareKeyLeaked,
                        UString("AMI firmware key is leaked (")
                            + leakedKey
@@ -6265,10 +6264,13 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         // the PCI data structure it points to names the device
         UINT8 blocks = 0;
         (void)reader.read(2, blocks);
-        info += usprintf("\nDOS signature: %04Xh, a legacy option ROM's\nOption ROM size: %02Xh (%Xh bytes)",
-                         dosHeader.e_magic, blocks, blocks * 512u);
+        UString romSize = usprintf("%02Xh (%Xh bytes)", blocks, blocks * 512u);
         if (blocks * 512u > (UINT32)body.size())
-            info += UString(", more than the section holds");
+            romSize += UString(", more than the section holds");
+        ItemInfo romInfo;
+        romInfo.text("DOS signature", usprintf("%04Xh, a legacy option ROM's", dosHeader.e_magic));
+        romInfo.phrases("Option ROM size", romSize);
+        info += romInfo.below();
         const UString deviceInfo = optionRomDeviceInfo(reader, 0);
         if (!deviceInfo.isEmpty())
             info += UString("\n") + deviceInfo;
@@ -6331,9 +6333,12 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     }
     noteSecCoreMachine(index, imageFileHeader.Machine);
 
-    if (scrambled)
-        info += UString(
-            "\nScrambled: Yes, bytes are inverted and their nibbles swapped, except 33h, 55h, AAh and CCh");
+    if (scrambled) {
+        ItemInfo scrambledInfo;
+        scrambledInfo.text("Scrambled", UString("Yes, bytes inverted and their nibbles swapped"));
+        scrambledInfo.text("  Bytes left as they are", UString("33h, 55h, AAh, CCh"));
+        info += scrambledInfo.below();
+    }
     info += usprintf("\nDOS signature: %04Xh%s\nPE signature: %08Xh", dosHeader.e_magic,
                      dosHeader.e_magic == 0 ? ", erased" : "", peHeader.Signature)
         + UString("\nMachine type: ")
@@ -7352,10 +7357,11 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
         // Add base, and both places of an item across the cut of split data
         const std::vector<std::pair<UINT32, UINT32>> ranges = model->imageRanges(index);
         if (ranges.size() == 2) {
-            model->addInfo(index,
-                           usprintf("Split: %Xh bytes at base %Xh, %Xh bytes at base %Xh\n", ranges[0].second,
-                                    ranges[0].first, ranges[1].second, ranges[1].first),
-                           false);
+            ItemInfo splitInfo;
+            splitInfo.phrases("Split",
+                              usprintf("%Xh bytes at base %Xh, %Xh bytes at base %Xh", ranges[0].second,
+                                       ranges[0].first, ranges[1].second, ranges[1].first));
+            model->addInfo(index, splitInfo.toString(), false);
         }
         model->addInfo(index, usprintf("Base: %Xh\n", model->base(index)), false);
     }
@@ -8425,11 +8431,10 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
                 reinterpret_cast<const UINT32*>(tempMicrocode.constData() + sizeof(INTEL_MICROCODE_HEADER));
             const UINT32 dataCalculated = calculateChecksum32(microcodeData, dataSize);
 
-            extendedHeaderInfo = usprintf("\nExtended header entries: %u\nExtended header checksum: %08Xh, ",
-                                          extendedHeader.EntryCount, extendedHeader.Checksum)
-                + (extendedHeader.Checksum == extendedCalculated
-                       ? UString("valid")
-                       : usprintf("invalid, should be %08Xh", extendedCalculated));
+            ItemInfo extendedFields;
+            extendedFields.number("Extended header entries", extendedHeader.EntryCount);
+            extendedFields.checksum("Extended header checksum", extendedHeader.Checksum, extendedCalculated, 8);
+            extendedHeaderInfo = extendedFields.below();
 
             // Real updates carry a few entries, but the count is bounded only by the tail size, so a large one
             // made the info text over a hundred megabytes long. The first entries are listed, the rest counted.
@@ -9361,7 +9366,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 // Key files, such as oem.key, are a manifest with a key manifest extension
                 const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(partition));
                 if (!leakedKey.isEmpty())
-                    info += UString("\nSigning key is leaked: ") + leakedKey;
+                    info += leakedKeyInfo("Signing key is leaked", leakedKey);
 
                 // An entry across the cut of a split partition has its bytes up to there as body
                 const bool isCut = !inSecondPart && (UINT64)start + partitions[i].ptEntry.Length > firstPartSize;
@@ -9429,7 +9434,7 @@ UModelIndex FfsParser::addMeManifest(const UINT32 offset, const UINT8 type, cons
                             manifestHeader.SecurityVersion, modulusSize, modulusSize, exponentSize, exponentSize);
     const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(header));
     if (!leakedKey.isEmpty())
-        info += UString("\nSigning key is leaked: ") + leakedKey;
+        info += leakedKeyInfo("Signing key is leaked", leakedKey);
 
     const UModelIndex index =
         model->addItem(offset, type, subtype, name, UString(), info, header, body, UByteArray(), Fixed, parent);
@@ -9452,11 +9457,12 @@ void FfsParser::addSplitItemRest(const UModelIndex & index, const UByteArray & w
     const UINT32 restSize = (UINT32)whole.size() - firstSize;
     const UINT32 itemBase = model->base(index);
     const UINT32 restBase = model->base(secondPart) + model->headerSize(secondPart);
-    const UString info =
-        usprintf("Whole size: %Xh (%u)\nSplit: %Xh bytes at base %Xh, %Xh bytes at base %Xh", (UINT32)whole.size(),
-                 (UINT32)whole.size(), firstSize, itemBase, restSize, restBase);
-
-    model->addInfo(index, UString("\n") + info);
+    ItemInfo info;
+    info.size("Whole size", (UINT32)whole.size());
+    info.phrases(
+        "Split",
+        usprintf("%Xh bytes at base %Xh, %Xh bytes at base %Xh", firstSize, itemBase, restSize, restBase));
+    model->addInfo(index, info.below());
     model->setUncompressedData(index, whole);
     SPLIT_ITEM_RECORD splitRecord = { };
     splitRecord.firstSize = firstSize;
@@ -9470,7 +9476,7 @@ void FfsParser::addSplitItemRest(const UModelIndex & index, const UByteArray & w
 
     const UModelIndex restIndex = model->addItem(
         model->headerSize(secondPart), Types::CpdPartition, Subtypes::CodeCpdPartition, model->name(index),
-        UString(), info + usprintf("\nThe whole contents are shown at base %Xh", itemBase), UByteArray(),
+        UString(), info.toString() + usprintf("The whole contents are shown at base %Xh", itemBase), UByteArray(),
         whole.mid((int)firstSize), UByteArray(), Fixed, secondPart);
     SPLIT_ITEM_REST_RECORD restRecord = { };
     restRecord.itemBase = itemBase;
@@ -9557,24 +9563,22 @@ bool FfsParser::addUnpackedMeModule(const UModelIndex & index, const UByteArray 
             sha384(module.constData(), module.size(), packedHash.data());
             sha384(unpacked.constData(), unpacked.size(), unpackedHash.data());
         }
-        UString info = UString("\nImage hash: ") + UString(hash.toHex().constData());
-        if (hash == unpackedHash) {
-            info += UString(", valid for the uncompressed data");
-        }
-        else if (hash == packedHash) {
-            info += UString(", valid for the compressed data");
-        }
-        else {
-            valid = false;
-            info += UString(", invalid, should be ")
-                + UString(unpackedHash.toHex().constData())
-                + UString(" for the uncompressed or ")
-                + UString(packedHash.toHex().constData())
-                + UString(" for the compressed data");
+        valid = hash == unpackedHash || hash == packedHash;
+        ItemInfo info;
+        if (hash == unpackedHash)
+            info.text("Image hash", UString("valid for the uncompressed data"));
+        else if (hash == packedHash)
+            info.text("Image hash", UString("valid for the compressed data"));
+        else
+            info.result("Image hash", false);
+        info.text("  Stored hash", UString(hash.toHex().constData()));
+        if (!valid) {
+            info.text("  Hash of the uncompressed data", UString(unpackedHash.toHex().constData()));
+            info.text("  Hash of the compressed data", UString(packedHash.toHex().constData()));
             msgError(CpdMessages::ModuleHashInvalid,
                      UString("Module matches its image hash neither compressed nor uncompressed"), index);
         }
-        model->addInfo(index, info);
+        model->addInfo(index, info.below());
     }
 
     model->setUncompressedData(index, unpacked);
@@ -9582,23 +9586,16 @@ bool FfsParser::addUnpackedMeModule(const UModelIndex & index, const UByteArray 
     return valid;
 }
 
-// Lists the names of the bits set in a flags value, names[0] for bit 0; bits without a name are left out
-static UString flagNamesToUstring(const UINT32 value, const char* const names[], const UINT32 count)
+// A value with the names of its bits, the lowest one first, as lines that start with a line break
+static UString cpdFlagsInfo(const char* label, const UINT32 value, const std::vector<const char*> & names)
 {
-    UString result;
-    for (UINT32 bit = 0; bit < count; bit++) {
-        if ((value & (1U << bit)) && names[bit][0] != '\0') {
-            if (!result.isEmpty()) {
-                result += UString(", ");
-            }
-            result += UString(names[bit]);
-        }
-    }
-    return result.isEmpty() ? UString() : UString(" (") + result + UString(")");
+    ItemInfo info;
+    info.bits(label, value, names, sizeof(value) * 2);
+    return info.below();
 }
 
 // Key manifests and signed package infos share a 128-bit usage bitmap, one bit per kind of manifest
-static UString cpdUsagesToUstring(const UINT8* bitmap)
+static UString cpdUsagesInfo(const UINT8* bitmap)
 {
     static const struct {
         UINT8 bit;
@@ -9657,16 +9654,16 @@ static UString cpdUsagesToUstring(const UINT8* bitmap)
         { 102, "Type-C controller" },
         { 103, "option ROM" },
     };
-    UString result;
+    std::vector<UString> names;
     for (size_t i = 0; i < sizeof(usages) / sizeof(usages[0]); i++) {
-        if (bitmap[usages[i].bit / 8] & (1U << (usages[i].bit % 8))) {
-            if (!result.isEmpty()) {
-                result += UString(", ");
-            }
-            result += UString(usages[i].name);
-        }
+        if (bitmap[usages[i].bit / 8] & (1U << (usages[i].bit % 8)))
+            names.push_back(UString(usages[i].name));
     }
-    return result;
+    if (names.empty())
+        return UString();
+    ItemInfo info;
+    info.names("Usages", names);
+    return info.below();
 }
 
 // The CSE stores the hashes it computes over data byte-reversed, and key and boot hashes as they are
@@ -9690,42 +9687,41 @@ static UString cpdNameToUstring(const UINT8* name, const size_t size)
 static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const UByteArray & extension,
                                 UINT32 & headerSize, UString & warning)
 {
-    static const char* const processFlags[] = { "fault tolerant",        "permanent",
-                                                "single instance",       "trusted send/receive sender",
-                                                "trusted notify sender", "public send/receive receiver",
-                                                "public notify receiver" };
-    static const char* const skuCapabilities[] = { "full manageability",
-                                                   "standard manageability",
-                                                   "AMT",
-                                                   "",
-                                                   "Intel Touch",
-                                                   "",
-                                                   "Soft Creek",
-                                                   "Outside In",
-                                                   "H",
-                                                   "LP",
-                                                   "ISH",
-                                                   "",
-                                                   "PAVP",
-                                                   "reduced crypto",
-                                                   "RCA",
-                                                   "PRTCM",
-                                                   "HAP platform",
-                                                   "IPv6",
-                                                   "KVM",
-                                                   "",
-                                                   "DAL",
-                                                   "TLS",
-                                                   "CILA",
-                                                   "WLAN",
-                                                   "wireless display",
-                                                   "",
-                                                   "NAP",
-                                                   "alarm clock",
-                                                   "Secure Boot",
-                                                   "PTT",
-                                                   "DNS proxy",
-                                                   "" };
+    static const std::vector<const char*> processFlags = { "fault tolerant",        "permanent",
+                                                           "single instance",       "trusted send/receive sender",
+                                                           "trusted notify sender", "public send/receive receiver",
+                                                           "public notify receiver" };
+    static const std::vector<const char*> skuCapabilities = { "full manageability",
+                                                              "standard manageability",
+                                                              "AMT",
+                                                              NULL,
+                                                              "Intel Touch",
+                                                              NULL,
+                                                              "Soft Creek",
+                                                              "Outside In",
+                                                              "H",
+                                                              "LP",
+                                                              "ISH",
+                                                              NULL,
+                                                              "PAVP",
+                                                              "reduced crypto",
+                                                              "RCA",
+                                                              "PRTCM",
+                                                              "HAP platform",
+                                                              "IPv6",
+                                                              "KVM",
+                                                              NULL,
+                                                              "DAL",
+                                                              "TLS",
+                                                              "CILA",
+                                                              "WLAN",
+                                                              "wireless display",
+                                                              NULL,
+                                                              "NAP",
+                                                              "alarm clock",
+                                                              "Secure Boot",
+                                                              "PTT",
+                                                              "DNS proxy" };
     const ByteReader reader(extension);
     const UINT32 length = (UINT32)extension.size();
     UString info;
@@ -9797,9 +9793,7 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
         case CPD_EXT_TYPE_PROCESS_ATTRIBUTES: {
             CPD_EXT_PROCESS_ATTRIBUTES attributes;
             if (reader.read(0, attributes)) {
-                info += usprintf("\nFlags: %08Xh", attributes.Flags)
-                    + flagNamesToUstring(attributes.Flags, processFlags,
-                                         sizeof(processFlags) / sizeof(processFlags[0]));
+                info += cpdFlagsInfo("Flags", attributes.Flags, processFlags);
                 info +=
                     usprintf("\nMain thread ID: %Xh\nCode base address: %Xh\nUncompressed code size: %Xh (%u)\n"
                              "CM0 heap size: %Xh (%u)\nBSS size: %Xh (%u)\nDefault heap size: %Xh (%u)\n"
@@ -9851,9 +9845,7 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
             CPD_EXT_CLIENT_SYSTEM_INFO sysInfo;
             if (reader.read(0, sysInfo)) {
                 const UINT32 sku = (sysInfo.FwSkuAttributes >> 4) & 0x7;
-                info += usprintf("\nFW SKU capabilities: %08Xh", sysInfo.FwSkuCapabilities)
-                    + flagNamesToUstring(sysInfo.FwSkuCapabilities, skuCapabilities,
-                                         sizeof(skuCapabilities) / sizeof(skuCapabilities[0]));
+                info += cpdFlagsInfo("FW SKU capabilities", sysInfo.FwSkuCapabilities, skuCapabilities);
                 info += usprintf("\nFW SKU attributes: %08Xh\nFirmware SKU: %u", sysInfo.FwSkuAttributes, sku);
                 if (sku == 0) {
                     info += UString(" (corporate)");
@@ -9901,10 +9893,7 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
                                  header.Vcn, header.Svn, usage[0], usage[1], usage[2], usage[3], usage[4],
                                  usage[5], usage[6], usage[7], usage[8], usage[9], usage[10], usage[11], usage[12],
                                  usage[13], usage[14], usage[15]);
-                const UString usages = cpdUsagesToUstring(header.UsageBitmap);
-                if (!usages.isEmpty()) {
-                    info += UString("\nUsages: ") + usages;
-                }
+                info += cpdUsagesInfo(header.UsageBitmap);
                 info += usprintf("\nFirmware type: %Xh\nFirmware subtype: %Xh\nNVM compatibility: %Xh",
                                  header.FwType, header.FwSubType, header.NvmCompatibility & 0x3);
                 headerSize = sizeof(header);
@@ -10030,10 +10019,12 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
         case CPD_EXT_TYPE_RID_METADATA: {
             CPD_EXT_RID_METADATA metadata;
             if (reader.read(0, metadata)) {
-                info += UString("\nRIDs:");
-                for (UINT32 i = 0; i < sizeof(metadata.Rids) / sizeof(metadata.Rids[0]); i++) {
-                    info += usprintf(" %04Xh", metadata.Rids[i]);
-                }
+                std::vector<UString> rids;
+                for (UINT32 i = 0; i < sizeof(metadata.Rids) / sizeof(metadata.Rids[0]); i++)
+                    rids.push_back(usprintf("%04Xh", metadata.Rids[i]));
+                ItemInfo ridInfo;
+                ridInfo.numbers("RIDs", rids);
+                info += ridInfo.below();
             }
             break;
         }
@@ -10110,9 +10101,10 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                                 const UByteArray & entries, const UINT32 offset, const UINT32 number,
                                 UString & name, UString & info)
 {
-    static const char* const bootTypeFlags[] = { "normal",   "HAP",       "HMRFPO",   "temporary disable",
-                                                 "recovery", "safe mode", "FW update" };
-    static const char* const initFlowFlags[] = {
+    static const std::vector<const char*> bootTypeFlags = {
+        "normal", "HAP", "HMRFPO", "temporary disable", "recovery", "safe mode", "FW update"
+    };
+    static const std::vector<const char*> initFlowFlags = {
         "IBL", "removable", "init immediately", "restart policy", "CM0 with UMA", "CM0 without UMA", "CM3"
     };
     const ByteReader reader(entries);
@@ -10145,12 +10137,8 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             name = cpdNameToUstring(entry.ModuleName, sizeof(entry.ModuleName));
             info =
                 UString("Partition name: ") + cpdNameToUstring(entry.PartitionName, sizeof(entry.PartitionName));
-            info += usprintf("\nInit flow flags: %08Xh", entry.InitFlowFlags)
-                + flagNamesToUstring(entry.InitFlowFlags, initFlowFlags,
-                                     sizeof(initFlowFlags) / sizeof(initFlowFlags[0]));
-            info += usprintf("\nBoot type flags: %08Xh", entry.BootTypeFlags)
-                + flagNamesToUstring(entry.BootTypeFlags, bootTypeFlags,
-                                     sizeof(bootTypeFlags) / sizeof(bootTypeFlags[0]));
+            info += cpdFlagsInfo("Init flow flags", entry.InitFlowFlags, initFlowFlags);
+            info += cpdFlagsInfo("Boot type flags", entry.BootTypeFlags, bootTypeFlags);
             return entrySize;
         }
         case CPD_EXT_TYPE_FEATURE_PERMISSIONS: {
@@ -10276,10 +10264,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             info = usprintf("Usage bitmap: %02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X",
                             usage[0], usage[1], usage[2], usage[3], usage[4], usage[5], usage[6], usage[7],
                             usage[8], usage[9], usage[10], usage[11], usage[12], usage[13], usage[14], usage[15]);
-            const UString usages = cpdUsagesToUstring(entry.UsageBitmap);
-            if (!usages.isEmpty()) {
-                info += UString("\nUsages: ") + usages;
-            }
+            info += cpdUsagesInfo(entry.UsageBitmap);
             info += usprintf("\nPolicy: %02Xh\nHash algorithm: %Xh\nHash size: %Xh\nHash: ", entry.Policy,
                              entry.HashAlgorithm, entry.HashSize)
                 + cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), entry.HashSize, false);
@@ -11898,16 +11883,19 @@ static bool isBlankCookie(const UByteArray & amdImage, const UINT32 offset)
 // A pointer of the embedded firmware structure as a line of its info, with the offset it leads to
 static UString efsPointerInfo(const UString & name, const UINT32 pointer, const UINT32 offset, const bool found)
 {
-    UString info = name + usprintf(" pointer: %08Xh, ", pointer);
+    UString value = usprintf("%08Xh, ", pointer);
     if (pointer == 0 || pointer == 0xFFFFFFFF)
-        info += "not provided";
+        value += UString("not provided");
     else if (offset == UINT32_MAX)
-        info += "outside of the image";
+        value += UString("outside of the image");
     else if (!found)
-        info += usprintf("no directory at offset %Xh", offset);
+        value += usprintf("no directory at offset %Xh", offset);
     else
-        info += usprintf("offset %Xh", offset);
-    return info + "\n";
+        value += usprintf("offset %Xh", offset);
+    const UString label = name + UString(" pointer");
+    ItemInfo info;
+    info.phrases(label.toLocal8Bit(), value);
+    return info.toString();
 }
 
 // Parses the directories an embedded firmware structure points to. Their files are only listed, because files of
@@ -12945,13 +12933,13 @@ void FfsParser::pspAddDeferredFiles(const UByteArray & amdImage, const UModelInd
         }
         else if (exact || (model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found)))) {
             if (file.offset != notedOffset || file.size != notedSize) {
+                const UString label = itemSubtypeToUString(Types::PspFile, file.subtype) + UString(" file");
+                const UString value =
+                    usprintf("offset %Xh, ", file.offset) + file.name + UString(", ") + file.text;
+                ItemInfo fileInfo;
+                fileInfo.phrases(label.toLocal8Bit(), value);
                 // Parts added after the note start with a line break
-                model->addInfoLine(found,
-                                   itemSubtypeToUString(Types::PspFile, file.subtype)
-                                       + usprintf(" file at offset %Xh: ", file.offset)
-                                       + file.name
-                                       + UString(", ")
-                                       + file.text);
+                model->addInfoLine(found, fileInfo.lines());
                 notedOffset = file.offset;
                 notedSize = file.size;
             }

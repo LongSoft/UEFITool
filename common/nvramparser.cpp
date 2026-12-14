@@ -27,6 +27,7 @@
 #include "nvram.h"
 #include "ffs.h"
 #include "intel_microcode.h"
+#include "iteminfo.h"
 
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
@@ -381,11 +382,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
             // Kaitai has parsed the entry from these bytes, so the read can't fail
             NVAR_ENTRY_HEADER entryHeader = { };
             (void)reader.read(entry->offset(), entryHeader);
-            info += usprintf("Attributes: %02Xh", entryHeader.Attributes);
-
-            // Translate attributes to text
-            if (entryHeader.Attributes != 0x00 && entryHeader.Attributes != 0xFF)
-                info += UString(" (") + nvarAttributesToUString(entryHeader.Attributes) + UString(")");
+            info += nvarAttributesInfo(entryHeader.Attributes).lines();
 
             // Add next node info
             if (entry->next() != 0xFFFFFF)
@@ -398,10 +395,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
                                  entry_body->extended_header_size());
 
                 const UINT8 extendedAttributes = *tail.constData();
-                info += usprintf("\nExtended attributes: %02Xh", extendedAttributes);
-                const UString extendedAttributesText = nvarExtendedAttributesToUString(extendedAttributes);
-                if (!extendedAttributesText.isEmpty())
-                    info += UString(" (") + extendedAttributesText + UString(")");
+                info += nvarExtendedAttributesInfo(extendedAttributes).below();
 
                 // Add checksum
                 if (!entry_body->_is_null_extended_header_checksum()) {
@@ -752,11 +746,11 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     + (UINT32)(variable->attributes()->apple_data_checksum() << 31);
 
                 // Add generic info
-                info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh", variable->state(),
-                                 variable->reserved(), variableAttributes);
-                const UString attributesText = vssAttributesToUString(variableAttributes);
-                if (!attributesText.isEmpty())
-                    info += UString(" (") + attributesText + UString(")");
+                ItemInfo fields;
+                fields.hex("State", variable->state(), 2);
+                fields.hex("Reserved", variable->reserved(), 2);
+                fields.add(vssAttributesInfo(variableAttributes));
+                info += fields.lines();
 
                 // Add specific info
                 if (variable->is_auth()) {
@@ -951,11 +945,11 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     + (UINT32)(variable->attributes()->reserved() << 7);
 
                 // Add generic info
-                info += usprintf("State: %02Xh\nReserved: %02Xh\nAttributes: %08Xh", variable->state(),
-                                 variable->reserved(), variableAttributes);
-                const UString attributesText = vssAttributesToUString(variableAttributes);
-                if (!attributesText.isEmpty())
-                    info += UString(" (") + attributesText + UString(")");
+                ItemInfo fields;
+                fields.hex("State", variable->state(), 2);
+                fields.hex("Reserved", variable->reserved(), 2);
+                fields.add(vssAttributesInfo(variableAttributes));
+                info += fields.lines();
 
                 // Add specific info
                 if (variable->is_auth()) {
@@ -1067,12 +1061,13 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // Add info
             name = UString("FTW store");
             info = usprintf("State: %02Xh, ", parsed.state()) + ftwStateToUString(parsed.state());
-            info += usprintf("\nHeader CRC32: %08Xh", parsed.crc())
-                + (validCrc ? UString(", valid") : usprintf(", invalid, should be %08Xh", calculatedCrc));
+            ItemInfo fields;
+            fields.checksum("Header CRC32", parsed.crc(), calculatedCrc, 8);
             if (writtenOver)
-                info += UString(", written over the one of a 32-bit header without an erase");
+                fields.text("  Not erased", UString("written over the one of a 32-bit header"));
             if (cut)
-                info += usprintf("\nWrite queue size: %" PRIX64 "h, cut at the end of the volume", queueSize);
+                fields.text("Write queue size", usprintf("%" PRIX64 "h, cut at the end of the volume", queueSize));
+            info += fields.below();
 
             // Add header tree item
             const UModelIndex storeIndex =
@@ -1451,13 +1446,13 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         + (dataEntry->attributes()->extended_header() << 28)
                         + (UINT32)(dataEntry->attributes()->reserved1() << 29);
 
+                    ItemInfo fields;
+                    fields.hex("Variable ID", dataEntry->var_id(), 4);
+                    fields.hex("GUID ID", dataEntry->guid_id(), 4);
+                    fields.add(evsaAttributesInfo(attributes));
                     info = usprintf("Type: %02Xh\nChecksum: %02Xh", entry->entry_type(), entry->checksum())
                         + checksumInfo
-                        + usprintf("\nVariable ID: %04Xh\nGUID ID: %04Xh\nAttributes: %08Xh", dataEntry->var_id(),
-                                   dataEntry->guid_id(), attributes);
-                    const UString attributesText = evsaAttributesToUString(attributes);
-                    if (!attributesText.isEmpty())
-                        info += UString(" (") + attributesText + UString(")");
+                        + fields.below();
                 }
 
                 // Add tree item

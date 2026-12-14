@@ -1090,7 +1090,7 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         const char* check;
         bool message;
     } cases[] = {
-        { keyManifestV1(keyManifestSignature17), "valid with exponent 11h, the key states 10001h\n", false },
+        { keyManifestV1(keyManifestSignature17), "valid with exponent 11h\n  the key states 10001h\n", false },
         { keyManifestV1(keyManifestSignature65537), "valid\n", false },
         { changed, "invalid\n", true },
     };
@@ -2375,7 +2375,7 @@ TEST_CASE("The embedded firmware structure shows its pointers and generation, an
                     "NewPSP directory pointer: FFFE1000h, offset 21000h\n")
           != std::string::npos);
     // A pointer to anything but a table is an error, and one to nothing at all is only a fact
-    CHECK(info.find("BIOS2 directory pointer: FFFE3000h, no directory at offset 23000h\n") != std::string::npos);
+    CHECK(info.find("BIOS2 directory pointer: FFFE3000h\n  no directory at offset 23000h\n") != std::string::npos);
     CHECK(messageLevel(parser, "BIOS2 directory table is invalid (FFFE3000h)") == MessageLevels::Error);
     CHECK_FALSE(hasMessage(parser, "firmware at offset"));
     CHECK_FALSE(hasMessage(parser, "directory table at offset"));
@@ -2439,7 +2439,7 @@ TEST_CASE("A backup pointer that leads to erased bytes of a volume is taken for 
         REQUIRE(parser.parse(bytes) == U_SUCCESS);
         CHECK(firstItem(model, Types::Volume).isValid());
         CHECK(embeddedFirmwareInfo(model).find(
-                  "BackupPSP directory pointer: FFFF1000h, no directory at offset 31000h\n")
+                  "BackupPSP directory pointer: FFFF1000h\n  no directory at offset 31000h\n")
               != std::string::npos);
         CHECK_FALSE(hasMessage(parser, "BackupPSP directory table is invalid"));
         CHECK(ParserInvariants(&model).verify(bytes).empty());
@@ -3238,7 +3238,8 @@ TEST_CASE("A scrambled PE image shows the headers it has once unscrambled")
     const UModelIndex section = firstItem(model, Types::Section);
     REQUIRE(section.isValid());
     const std::string info = str(model.info(section));
-    CHECK(info.find("Scrambled: Yes, bytes are inverted and their nibbles swapped, except 33h, 55h, AAh and CCh\n"
+    CHECK(info.find("Scrambled: Yes, bytes inverted and their nibbles swapped\n"
+                    "  Bytes left as they are: 33h, 55h, AAh, CCh\n"
                     "DOS signature: 0000h, erased\nPE signature: 00004550h\nMachine type: x86\n")
           != std::string::npos);
     CHECK(info.find("Characteristics: 0102h") != std::string::npos);
@@ -3345,7 +3346,7 @@ TEST_CASE("A PE32 section holding a legacy option ROM says so, with the ROM's si
     FfsParser shortParser(&shortModel);
     REQUIRE(shortParser.parse(toBytes(ffsVolume(shortFiles))) == U_SUCCESS);
     const std::string shortInfo = str(shortModel.info(firstItem(shortModel, Types::Section)));
-    CHECK(shortInfo.find("Option ROM size: 02h (400h bytes), more than the section holds") != std::string::npos);
+    CHECK(shortInfo.find("Option ROM size: 02h (400h bytes)\n  more than the section holds") != std::string::npos);
     CHECK(shortInfo.find("Vendor ID") == std::string::npos);
 }
 
@@ -4737,9 +4738,9 @@ TEST_CASE("An FTW header written over the 32-bit one of the same store without a
         if (!sameStore)
             continue;
         const std::string info = str(model.info(firstItem(model, Types::FtwStore)));
-        CHECK(
-            info.find(str(usprintf("h, invalid, should be %08Xh, written over the one of a 32-bit header", right)))
-            != std::string::npos);
+        CHECK(info.find(str(usprintf(
+                  "h, invalid, should be %08Xh\n  Not erased: written over the one of a 32-bit header", right)))
+              != std::string::npos);
         CHECK(hasMessage(parser, "FTW store at offset 100h is cut at the end of the volume"));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
@@ -5818,7 +5819,7 @@ TEST_CASE("An ME 6 update image holds the partitions its update partition names,
         CHECK(model.offset(partitions[i]) == i * 0x1000);
         CHECK(model.fullSize(partitions[i]) == 0x1000);
     }
-    CHECK(str(model.info(partitions[1])).find(", valid") != std::string::npos);
+    CHECK(str(model.info(partitions[1])).find("\nHash: valid\n  Stored hash: ") != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     // A partition whose bytes changed says so
@@ -5827,7 +5828,7 @@ TEST_CASE("An ME 6 update image holds the partitions its update partition names,
     TreeModel changedModel;
     FfsParser changedParser(&changedModel);
     REQUIRE(changedParser.parse(toBytes(changed)) == U_SUCCESS);
-    CHECK(str(changedModel.info(childrenOf(changedModel, changedModel.index(0, 0))[2])).find(", invalid")
+    CHECK(str(changedModel.info(childrenOf(changedModel, changedModel.index(0, 0))[2])).find("\nHash: invalid\n")
           != std::string::npos);
     CHECK(hasMessage(changedParser, "NFTP partition hash is invalid"));
 }
@@ -6558,9 +6559,9 @@ TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
     const struct {
         std::string hash;
         const char* result;
-    } cases[] = { { reversedHash(unpacked, SHA384_HASH_SIZE), ", valid for the uncompressed data" },
-                  { reversedHash(unpacked, SHA256_HASH_SIZE), ", valid for the uncompressed data" },
-                  { reversedHash(packed, SHA256_HASH_SIZE), ", valid for the compressed data" } };
+    } cases[] = { { reversedHash(unpacked, SHA384_HASH_SIZE), "Image hash: valid for the uncompressed data\n" },
+                  { reversedHash(unpacked, SHA256_HASH_SIZE), "Image hash: valid for the uncompressed data\n" },
+                  { reversedHash(packed, SHA256_HASH_SIZE), "Image hash: valid for the compressed data\n" } };
     for (size_t i = 0; i < 3; i++) {
         TreeModel model;
         std::vector<std::string> messages;
@@ -6736,7 +6737,7 @@ TEST_CASE("A code partition of ME 6 to 10 shows its manifest and modules")
     CHECK(sizes.find("Code size: B28h (2856)\nManifest size: 4D8h (1240)\nPartition offset: 1000h\n"
                      "Partition version: 10001h\nCode hash: ")
           != std::string::npos);
-    CHECK(sizes.find(", valid") != std::string::npos);
+    CHECK(sizes.find("\nCode hash: valid\n  Stored hash: ") != std::string::npos);
     CHECK(str(model.info(entryItems[6])).find("LOCL version: 1h\nMDMV version: 10001h") != std::string::npos);
 
     CHECK(model.subtype(children[2]) == Subtypes::ChunkTableMeModule);
@@ -6751,11 +6752,12 @@ TEST_CASE("A code partition of ME 6 to 10 shows its manifest and modules")
     CHECK(model.type(children[4]) == Types::MeModule);
     CHECK(model.subtype(children[4]) == Subtypes::CodeMeModule);
     CHECK(str(model.info(children[4])).find("Compression algorithm: LZMA") != std::string::npos);
-    CHECK(str(model.info(children[4])).find(", valid for the uncompressed data") != std::string::npos);
+    CHECK(str(model.info(children[4])).find("\nImage hash: valid for the uncompressed data\n  Stored hash: ")
+          != std::string::npos);
     CHECK(model.rowCount(children[4]) == 0);
     CHECK(model.uncompressedData(children[4]) == toBytes(unpackedCseModule()));
-    CHECK(str(model.info(children[6])).find("Compression algorithm: None\nImage hash: ") != std::string::npos);
-    CHECK(str(model.info(children[6])).find(", valid") != std::string::npos);
+    CHECK(str(model.info(children[6])).find("Compression algorithm: None\nImage hash: valid\n  Stored hash: ")
+          != std::string::npos);
 }
 
 TEST_CASE("A code partition of TXE 1 and 2 shows its modules")
@@ -6778,7 +6780,8 @@ TEST_CASE("A code partition of TXE 1 and 2 shows its modules")
         CHECK(entries[0] == "HOSTCOMM 290h 80h");
         CHECK(entries[i == 0 ? 2 : 1] == (i == 0 ? "Padding 390h 80h" : "Padding 310h 100h"));
         CHECK(entries[i == 0 ? 3 : 2] == "$MCP 410h 44h");
-        CHECK(str(model.info(children[2])).find(", valid for the uncompressed data") != std::string::npos);
+        CHECK(str(model.info(children[2])).find("\nImage hash: valid for the uncompressed data\n  Stored hash: ")
+              != std::string::npos);
         CHECK(model.rowCount(children[2]) == 0);
         CHECK(model.uncompressedData(children[2]) == toBytes(unpackedCseModule()));
     }
@@ -6870,7 +6873,8 @@ TEST_CASE("Damaged modules of an ME code partition get a message, erased ones do
     REQUIRE(items.size() == 8);
     CHECK(items[4].find("HOSTCOMM 750h ") == 0);
     const UModelIndex manifest = model.index(0, 0, index);
-    CHECK(str(model.info(model.index(5, 0, manifest))).find(", invalid, should be ") != std::string::npos);
+    CHECK(str(model.info(model.index(5, 0, manifest))).find("\nCode hash: invalid\n  Stored hash: ")
+          != std::string::npos);
 }
 
 TEST_CASE("Huffman modules of an ME code partition without a chunk table stay a padding")
@@ -6926,7 +6930,10 @@ TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn'
         model, messages);
     REQUIRE(module.isValid());
     CHECK_FALSE(model.hasEmptyUncompressedData(module));
-    CHECK(str(model.info(module)).find(", invalid, should be ") != std::string::npos);
+    const std::string info = str(model.info(module));
+    CHECK(info.find("\nImage hash: invalid\n  Stored hash: ") != std::string::npos);
+    CHECK(info.find("\n  Hash of the uncompressed data: ") != std::string::npos);
+    CHECK(info.find("\n  Hash of the compressed data: ") != std::string::npos);
     REQUIRE(messages.size() == 1);
     CHECK(messages[0].find("image hash") != std::string::npos);
 
@@ -7049,7 +7056,7 @@ TEST_CASE("A Huffman module of a CSE partition holds its unpacked data")
         CHECK(info.find("Compression algorithm: Huffman") != std::string::npos);
         CHECK(model.rowCount(module) == 0);
         CHECK(model.uncompressedData(module) == toBytes(unpackedHuffmanModule(me11)));
-        CHECK((info.find(", valid for the uncompressed data") != std::string::npos) == metadata);
+        CHECK((info.find("\nImage hash: valid for the uncompressed data\n") != std::string::npos) == metadata);
     }
 }
 

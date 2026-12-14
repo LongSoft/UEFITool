@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "basetypes.h"
 #include "ffs.h"
+#include "iteminfo.h"
 #include "ubytearray.h"
 #include "ustring.h"
 
@@ -35,8 +36,9 @@ extern const UByteArray NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID; // 77D3DC50-
 extern const UByteArray NVRAM_NVAR_BB_DEFAULTS_FILE_GUID;           // AF516361-B4C5-436E-A7E3-A149A31B1461
 extern const UByteArray FFS_PHOENIX_RAW_SECTION_EVSA_GUID;          // DAB78572-E8D1-4C3F-9A1E-F27E9CAF686D
 
-extern UString nvarAttributesToUString(const UINT8 attributes);
-extern UString nvarExtendedAttributesToUString(const UINT8 attributes);
+// The attributes with their names
+extern ItemInfo nvarAttributesInfo(const UINT8 attributes);
+extern ItemInfo nvarExtendedAttributesInfo(const UINT8 attributes);
 extern UString efiTimeToUString(const EFI_TIME & time);
 
 typedef struct NVAR_ENTRY_HEADER_ {
@@ -58,12 +60,12 @@ typedef struct NVAR_ENTRY_HEADER_ {
 #define NVRAM_NVAR_ENTRY_HW_ERROR_RECORD 0x20
 #define NVRAM_NVAR_ENTRY_AUTH_WRITE      0x40
 #define NVRAM_NVAR_ENTRY_VALID           0x80
+#define NVRAM_NVAR_ENTRY_ERASED          0xFF // All bits of an erased entry are set
 
 // Extended attributes
 #define NVRAM_NVAR_ENTRY_EXT_CHECKSUM     0x01
 #define NVRAM_NVAR_ENTRY_EXT_AUTH_WRITE   0x10
 #define NVRAM_NVAR_ENTRY_EXT_TIME_BASED   0x20
-#define NVRAM_NVAR_ENTRY_EXT_UNKNOWN_MASK 0xCE
 
 //
 // TianoCore VSS store and variables
@@ -164,9 +166,8 @@ typedef struct VSS_AUTH_VARIABLE_HEADER_ {
 #define NVRAM_VSS_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS 0x00000020
 #define NVRAM_VSS_VARIABLE_APPEND_WRITE                          0x00000040
 #define NVRAM_VSS_VARIABLE_APPLE_DATA_CHECKSUM                   0x80000000
-#define NVRAM_VSS_VARIABLE_UNKNOWN_MASK                          0x7FFFFF80
 
-extern UString vssAttributesToUString(const UINT32 attributes);
+extern ItemInfo vssAttributesInfo(const UINT32 attributes);
 
 //
 // VSS2 variables
@@ -316,7 +317,6 @@ typedef struct EVSA_DATA_ENTRY_ {
 #define NVRAM_EVSA_DATA_TIME_BASED_AUTHENTICATED_WRITE_ACCESS 0x00000020
 #define NVRAM_EVSA_DATA_APPEND_WRITE                          0x00000040
 #define NVRAM_EVSA_DATA_EXTENDED_HEADER                       0x10000000
-#define NVRAM_EVSA_DATA_UNKNOWN_MASK                          0xEFFFFF80
 
 typedef struct EVSA_DATA_ENTRY_EXTENDED_ {
     EVSA_ENTRY_HEADER Header;
@@ -327,7 +327,7 @@ typedef struct EVSA_DATA_ENTRY_EXTENDED_ {
     //UINT8 Data[];
 } EVSA_DATA_ENTRY_EXTENDED;
 
-extern UString evsaAttributesToUString(const UINT32 attributes);
+extern ItemInfo evsaAttributesInfo(const UINT32 attributes);
 
 //
 // Phoenix SCT Flash Map

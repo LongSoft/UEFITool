@@ -24,6 +24,7 @@
 #include "crypto/sha2.h"
 #include "ffsparser.h"
 #include "intel_fit.h"
+#include "iteminfo.h"
 #include "messagenumbers.h"
 #include "peimage.h"
 #include "types.h"
@@ -1144,11 +1145,18 @@ static void describeHpCopyTable(const UByteArray & data, VENDOR_DATA_INFO & item
     item.name = UString("HP copy difference table");
     item.info = usprintf("Copy size: %Xh (%u)\nPlace count: %u\n", table.copySize, table.copySize,
                          (UINT32)table.places.size());
+    std::vector<UString> bytes;
+    std::vector<UString> words;
     for (size_t i = 0; i < table.bytes.size(); i++)
-        item.info += usprintf("%s%02Xh", i == 0 ? "One-byte differences: " : ", ", table.bytes[i]);
+        bytes.push_back(usprintf("%02Xh", table.bytes[i]));
     for (size_t i = 0; i < table.words.size(); i++)
-        item.info += usprintf("%s%04Xh", i == 0 ? "\nTwo-byte differences: " : ", ", table.words[i]);
-    item.info += UString("\n");
+        words.push_back(usprintf("%04Xh", table.words[i]));
+    ItemInfo differences;
+    if (!bytes.empty())
+        differences.numbers("One-byte differences", bytes);
+    if (!words.empty())
+        differences.numbers("Two-byte differences", words);
+    item.info += differences.toString();
     item.check = HpCopyCheck;
 }
 
