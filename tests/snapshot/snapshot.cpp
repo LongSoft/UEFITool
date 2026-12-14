@@ -10,10 +10,11 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
- Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv] [--keys leakedkeys.pem]
-                          [--unpacked DIR] [--modeltest FILE] [-o output.txt] image
+ Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv]
+                          [--keys leakedkeys.pem] [--unpacked DIR] [--modeltest FILE] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
- leaf to stderr, in hundredths of the leaf's size. --modeltest, in Qt builds with Qt Test, also writes what
+ leaf to stderr, in hundredths of the leaf's size. --find-mode leaves NVRAM, ME and FIT data whole, as UEFIFind
+ does without its "deep" word. --modeltest, in Qt builds with Qt Test, also writes what
  uefitool_modeltest would of the same parse, so a corpus check parses each image once.
  */
 
@@ -558,7 +559,9 @@ int main(int argc, char* argv[])
 #else
     std::string keysPath;
 #endif
-    bool bruteForce = false, bruteForceWork = false;
+    bool bruteForce = false;
+    bool bruteForceWork = false;
+    bool findMode = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc)
             outPath = argv[++i];
@@ -566,6 +569,8 @@ int main(int argc, char* argv[])
             bruteForce = true;
         else if (!strcmp(argv[i], "--bf-work"))
             bruteForceWork = true;
+        else if (!strcmp(argv[i], "--find-mode"))
+            findMode = true;
         else if (!strcmp(argv[i], "--guids") && i + 1 < argc)
             guidsPath = argv[++i];
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
@@ -585,8 +590,8 @@ int main(int argc, char* argv[])
     }
     if (imagePath.empty()) {
         std::cerr
-            << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--guids guids.csv] [--keys leakedkeys.pem] "
-               "[--unpacked DIR] "
+            << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv] "
+               "[--keys leakedkeys.pem] [--unpacked DIR] "
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
                "[--modeltest FILE] "
 #endif
@@ -622,6 +627,7 @@ int main(int argc, char* argv[])
 #endif
     FfsParser parser(&model);
     parser.setBruteForce(bruteForce);
+    parser.setNvramMeFitParsing(!findMode);
     USTATUS result = parser.parse(UByteArray(bytes.data(), (int32_t)bytes.size()));
 
     // Apart from the snapshot, which stays the same with or without it

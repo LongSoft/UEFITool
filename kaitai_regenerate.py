@@ -37,6 +37,9 @@ FIXES = [
     (('kaitai_edk2_vss2.cpp',), None, r'_offset = _io\(\)->pos\(\);', '_offset = (int32_t)_io()->pos();'),
     (('kaitai_edk2_vss2.cpp',), None, r'_offset_auth = _io\(\)->pos\(\);',
      '_offset_auth = (int32_t)_io()->pos();'),
+    # Read a length of a bit field, which is always 64 bits, as the type the stream takes, 32 bits on some targets
+    (('kaitai_apple_sysf.cpp',), None, r'read_bytes\(len_name\(\)\)',
+     'read_bytes(static_cast<std::streamsize>(len_name()))'),
     # Push new elements without std::move, which on a temporary only keeps the compiler from eliding the copy
     (('*.cpp',), r'push_back\(std::move\(std::unique_ptr<', r'push_back\(std::move\((.*)\);$', r'push_back(\1;'),
     # Mark the counters of repeat-until loops as used, since nothing reads them

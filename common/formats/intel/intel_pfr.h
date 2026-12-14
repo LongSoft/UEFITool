@@ -216,8 +216,8 @@ typedef struct PFR_MEASUREMENT_ {
 
 // What is read of a manifest and verified in an image at most. Real manifests have up to 28 definitions, and real
 // images up to 12 blocks, whose ranges don't overlap
-#define MAX_PFR_DEFINITIONS        256
-#define MAX_VERIFIED_PFR_BLOCKS    32
+#define MAX_PFR_DEFINITIONS     256
+#define MAX_VERIFIED_PFR_BLOCKS 32
 
 // Restore previous packing rules
 #pragma pack(pop)

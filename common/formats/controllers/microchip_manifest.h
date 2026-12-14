@@ -108,7 +108,7 @@ typedef struct CONTROLLER_BIOS_VERSION_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-#define MAX_VERIFIED_CONTROLLER_MANIFESTS    16
+#define MAX_VERIFIED_CONTROLLER_MANIFESTS 16
 
 // The sizes of the data at an offset, or 0 if there is none
 UINT32 controllerDirectorySize(RawAreaSearch & search, const UINT32 offset);

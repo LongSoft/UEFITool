@@ -508,7 +508,7 @@ std::string kaitai::kstream::read_bytes_full() {
     std::istream::pos_type p1 = m_io->tellg();
     m_io->seekg(0, std::istream::end);
     std::istream::pos_type p2 = m_io->tellg();
-    std::size_t len = p2 - p1;
+    std::size_t len = static_cast<std::size_t>(p2 - p1);
 
     // NOTE: this requires `std::string` to be backed by a contiguous buffer. Officially,
     // it's only a requirement since C++11 (C++98 and C++03 didn't have this requirement),

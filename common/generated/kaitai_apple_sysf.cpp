@@ -75,7 +75,7 @@ void kaitai_apple_sysf_t::sysf_variable_t::_read() {
     m_len_name = m__io->read_bits_int_le(7);
     m_invalid_flag = m__io->read_bits_int_le(1);
     m__io->align_to_byte();
-    m_name = kaitai::kstream::bytes_to_str(kaitai::kstream::bytes_terminate(m__io->read_bytes(len_name()), 0, false), "ASCII");
+    m_name = kaitai::kstream::bytes_to_str(kaitai::kstream::bytes_terminate(m__io->read_bytes(static_cast<std::streamsize>(len_name())), 0, false), "ASCII");
     n_len_data = true;
     if (name() != std::string("EOF")) {
         n_len_data = false;
