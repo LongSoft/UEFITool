@@ -82,6 +82,7 @@ SET(COMMON_SOURCES
  formats/lenovo/lenovo_flash_map.cpp
  formats/lenovo/lenovo_lenv.cpp
  formats/lenovo/lenovo_vpd.cpp
+ formats/misc/fasr_manifest.cpp
  formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
  formats/phoenix/phoenix_hash_file.cpp

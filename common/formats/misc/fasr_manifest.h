@@ -1,0 +1,122 @@
+/* fasr_manifest.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ FASR manifests, which say what a PC's firmware has to measure when it starts.
+ */
+
+#ifndef FASR_MANIFEST_H
+#define FASR_MANIFEST_H
+
+#include <vector>
+
+#include "../../basetypes.h"
+#include "../../messages.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+class ItemInfo;
+struct ParserContext;
+
+namespace FasrMessages {
+enum FasrMessage {
+    ManifestTooBig = MessageFormats::Fasr + 1,
+    EventTooBig = MessageFormats::Fasr + 2,
+    EventHashesUnknown = MessageFormats::Fasr + 3,
+    PcrValueTooBig = MessageFormats::Fasr + 5,
+    PcrHashesUnknown = MessageFormats::Fasr + 6,
+    PcrValueDiffers = MessageFormats::Fasr + 7,
+};
+}
+
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+#define FASR_MANIFEST_SIGNATURE 0x5F5452435253465FULL // "_FSRCRT_"
+
+// The offsets count from the start of the manifest. At SignatureOffset is the size of the signature as a UINT32,
+// and then the signature
+typedef struct FASR_MANIFEST_HEADER_ {
+    UINT64 Signature;
+    UINT32 Version;
+    EFI_TIME BuildTime;
+    UINT32 SignatureOffset;
+    UINT32 PcrCount;
+    UINT32 PcrOffset;
+    UINT32 EventCount;
+    UINT32 EventOffset;
+} FASR_MANIFEST_HEADER;
+
+// The value a PCR has behind all events. Only one hash, of SHA-256, is known to be used, here and in the events
+typedef struct FASR_PCR_VALUE_ {
+    UINT32 PcrIndex;
+    UINT32 HashCount;
+    UINT16 HashAlgorithm;
+    UINT8 Hash[32];
+} FASR_PCR_VALUE;
+#define FASR_MAX_PCR_VALUES 24 // As many PCRs as a TPM has
+
+// Behind it are the hash, the size of the event's data as a UINT32, and the data
+typedef struct FASR_EVENT_HEADER_ {
+    UINT32 PcrIndex;
+    UINT32 EventType; // One of TCG_EV_*
+    UINT32 HashCount;
+    UINT16 HashAlgorithm;
+} FASR_EVENT_HEADER;
+#define FASR_MAX_EVENTS 1024 // Real manifests have about ten
+
+#define TCG_EV_NO_ACTION                  0x00000003
+#define TCG_EV_SEPARATOR                  0x00000004
+#define TCG_EV_S_CRTM_CONTENTS            0x00000007
+#define TCG_EV_S_CRTM_VERSION             0x00000008
+#define TCG_EV_EFI_PLATFORM_FIRMWARE_BLOB 0x80000008
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+struct FasrEvent {
+    UINT32 pcr;
+    UINT32 type;
+    UByteArray hash;
+    UByteArray data;
+};
+
+struct FasrPcrValue {
+    UINT32 pcr;
+    UByteArray value;
+};
+
+// Why a list of a manifest ends before all of its records are read
+enum FasrListEnd {
+    FASR_LIST_COMPLETE,
+    FASR_LIST_TOO_BIG,
+    FASR_LIST_HASHES_UNKNOWN,
+};
+
+struct FasrManifest {
+    FASR_MANIFEST_HEADER header;
+    std::vector<FasrEvent> events;
+    FasrListEnd eventsEnd;
+    std::vector<FasrPcrValue> pcrValues;
+    FasrListEnd pcrValuesEnd;
+    UINT32 signatureSize;
+    UINT32 size;
+};
+
+// Reads the manifest at the offset, or returns false if there is none or it doesn't fit in the data
+bool readFasrManifest(const UByteArray & data, const UINT32 offset, FasrManifest & manifest);
+
+// Adds the manifests that follow each other in the item's data to the Security tab, and compares their PCR values
+// with those that their events give. Returns the lines of the FIT entry that leads to them, or an error without a
+// message if there are none
+USTATUS showFasrManifests(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                          const UModelIndex & item, ItemInfo & info);
+
+#endif // FASR_MANIFEST_H

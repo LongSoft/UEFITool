@@ -171,32 +171,6 @@ typedef union INTEL_FIT_POLICY_PTR_ {
 #define INTEL_FIT_CSE_SECURE_BOOT_FIT_PATCH_MANIFEST    12
 #define INTEL_FIT_CSE_SECURE_BOOT_AC_MODULE_MANIFEST    13
 
-//
-// FASR manifest, which some platform manufacturers' firmware points at with an OEM FIT entry
-//
-#define FASR_MANIFEST_SIGNATURE 0x5F5452435253465FULL // _FSRCRT_
-
-// The PCR values the firmware's measured boot gives, the TCG_PCR_EVENT2 events that give them, and a signature,
-// a UINT32 size followed by that many bytes. The offsets count from the manifest's start, and two manifests can
-// follow each other
-typedef struct FASR_MANIFEST_HEADER_ {
-    UINT64 Signature;
-    UINT32 Version;
-    EFI_TIME BuildTime;
-    UINT32 SignatureOffset;
-    UINT32 PcrCount;
-    UINT32 PcrOffset; // PcrCount of a UINT32 PCR index followed by a TPML_DIGEST_VALUES
-    UINT32 EventCount;
-    UINT32 EventOffset;
-} FASR_MANIFEST_HEADER;
-
-// The TCG PC Client event types FASR manifests use
-#define TCG_EV_NO_ACTION                  0x00000003
-#define TCG_EV_SEPARATOR                  0x00000004
-#define TCG_EV_S_CRTM_CONTENTS            0x00000007
-#define TCG_EV_S_CRTM_VERSION             0x00000008
-#define TCG_EV_EFI_PLATFORM_FIRMWARE_BLOB 0x80000008
-
 #pragma pack(pop)
 
 #endif // INTEL_FIT_H

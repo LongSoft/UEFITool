@@ -106,6 +106,7 @@ HEADERS += uefitool.h \
  ../common/formats/lenovo/lenovo_flash_map.h \
  ../common/formats/lenovo/lenovo_lenv.h \
  ../common/formats/lenovo/lenovo_vpd.h \
+ ../common/formats/misc/fasr_manifest.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/msi/msi_data.h \
  ../common/formats/phoenix/phoenix_hash_file.h \
@@ -245,6 +246,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_flash_map.cpp \
  ../common/formats/lenovo/lenovo_lenv.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
+ ../common/formats/misc/fasr_manifest.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/msi/msi_data.cpp \
  ../common/formats/phoenix/phoenix_hash_file.cpp \

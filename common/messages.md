@@ -52,7 +52,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | KM | Boot Guard key manifests | [intel_key_manifest.md](formats/intel/intel_key_manifest.md) |
 | BP | Boot Guard boot policies | [intel_boot_policy.md](formats/intel/intel_boot_policy.md) |
 | PBP | Platform boot policies | [intel_platform_boot_policy.md](formats/intel/intel_platform_boot_policy.md) |
-| FASR | FASR manifests | below |
+| FASR | FASR manifests | [fasr_manifest.md](formats/misc/fasr_manifest.md) |
 | FSP | Intel FSP boot manifests | [intel_fsp.md](formats/intel/intel_fsp.md) |
 | PFR | Intel PFR blocks | [intel_pfr.md](formats/intel/intel_pfr.md) |
 | ME | Intel ME regions | below |
@@ -376,18 +376,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FIT-012 | info | FIT table candidate found, too small to contain real FIT |  |
 | FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that the pointer of a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor uses, and the quickest way to it |
-
-## FASR: FASR manifests
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| FASR-001 | error | FASR manifest at ... doesn't fit in its item |  |
-| FASR-002 | error | Event ... of the FASR manifest at ... doesn't fit in it | its header and hash |
-| FASR-003 | error | Event ... of the FASR manifest at ... has hashes other than one SHA-256 |  |
-| FASR-004 | error | Event ... of the FASR manifest at ... doesn't fit in it | its data |
-| FASR-005 | error | PCR value ... of the FASR manifest at ... doesn't fit in it |  |
-| FASR-006 | error | PCR value ... of the FASR manifest at ... has hashes other than one SHA-256 |  |
-| FASR-007 | error | PCR... of the FASR manifest at ... differs from the value its events give |  |
 
 ## ME: Intel ME regions
 

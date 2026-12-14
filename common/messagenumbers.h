@@ -333,19 +333,6 @@ enum FitMessage {
 };
 }
 
-// FASR manifests
-namespace FasrMessages {
-enum FasrMessage {
-    ManifestTooBig = MessageFormats::Fasr + 1,
-    EventTooBig = MessageFormats::Fasr + 2,
-    EventHashesUnknown = MessageFormats::Fasr + 3,
-    EventDataTooBig = MessageFormats::Fasr + 4,
-    PcrValueTooBig = MessageFormats::Fasr + 5,
-    PcrHashesUnknown = MessageFormats::Fasr + 6,
-    PcrValueDiffers = MessageFormats::Fasr + 7,
-};
-}
-
 // Intel ME regions
 namespace MeMessages {
 enum MeMessage {

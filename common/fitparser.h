@@ -96,8 +96,5 @@ private:
     void verifyBootGuardChain();
     bool isEmptyFitArea(const char* kind, const UByteArray & item, const UINT32 localOffset,
                         const UINT32 entrySize, const UModelIndex & parent, ItemInfo & info);
-    USTATUS parseFitEntryFasrManifests(const UByteArray & item, const UINT32 localOffset,
-                                       const UModelIndex & parent, ItemInfo & info);
-    bool parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent);
 };
 #endif // FITPARSER_H

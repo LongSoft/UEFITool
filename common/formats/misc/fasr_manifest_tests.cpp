@@ -1,0 +1,192 @@
+/* fasr_manifest_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of the parser of FASR manifests.
+ */
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../crypto/sha2.h"
+#include "../../ffsparser.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "fasr_manifest.h"
+
+TEST_SUITE_BEGIN("fasr_manifest");
+
+// A PCR value extended by a SHA-256 hash
+static std::string extendSha256(const std::string & pcr, const std::string & hash)
+{
+    const std::string both = pcr + hash;
+    std::string value(SHA256_HASH_SIZE, '\0');
+    sha256(both.data(), (unsigned long)both.size(), &value[0]);
+    return value;
+}
+
+// A TCG_PCR_EVENT2 with one SHA-256 hash
+static std::string tcgEvent(const UINT32 pcr, const UINT32 type, const std::string & hash,
+                            const std::string & data)
+{
+    std::string event(14, '\0');
+    put(event, 0, pcr, 4);
+    put(event, 4, type, 4);
+    put(event, 8, 1, 4);
+    put(event, 12, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    std::string size(4, '\0');
+    put(size, 0, data.size(), 4);
+    return event + hash + size + data;
+}
+
+// A FASR manifest whose events start PCR0 at locality 3 and extend it by a version and a separator, and extend
+// PCR2 by a separator. It holds the PCR values they give, with PCR2's first byte changed when badPcr2 is set
+static std::string fasrManifest(const bool badPcr2)
+{
+    const std::string separatorData(4, '\0');
+    std::string separator(SHA256_HASH_SIZE, '\0');
+    sha256(separatorData.data(), 4, &separator[0]);
+    const std::string version(SHA256_HASH_SIZE, '\x11');
+    const std::string pcr0 = extendSha256(extendSha256(std::string(31, '\0') + '\x03', version), separator);
+    std::string pcr2 = extendSha256(std::string(SHA256_HASH_SIZE, '\0'), separator);
+    if (badPcr2)
+        pcr2[0] = (char)(pcr2[0] ^ 1);
+
+    std::string pcrs;
+    const UINT32 indexes[2] = { 0, 2 };
+    const std::string values[2] = { pcr0, pcr2 };
+    for (size_t i = 0; i < 2; i++) {
+        std::string record(10, '\0');
+        put(record, 0, indexes[i], 4);
+        put(record, 4, 1, 4);
+        put(record, 8, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+        pcrs += record + values[i];
+    }
+    const std::string events = tcgEvent(0, TCG_EV_NO_ACTION, std::string(SHA256_HASH_SIZE, '\0'),
+                                        std::string("StartupLocality\0\x03", 17))
+        + tcgEvent(0, TCG_EV_S_CRTM_VERSION, version, std::string("v1\0", 3))
+        + tcgEvent(0, TCG_EV_SEPARATOR, separator, separatorData)
+        + tcgEvent(2, TCG_EV_SEPARATOR, separator, separatorData);
+
+    std::string header(sizeof(FASR_MANIFEST_HEADER), '\0');
+    header.replace(0, 8, "_FSRCRT_");
+    put(header, 8, 0x100, 4);
+    put(header, 0x0C, 2024, 2);
+    header[0x0E] = 8;
+    header[0x0F] = 16;
+    header[0x11] = 37;
+    header[0x12] = 32;
+    put(header, 0x1C, header.size() + pcrs.size() + events.size(), 4);
+    put(header, 0x20, 2, 4);
+    put(header, 0x24, header.size(), 4);
+    put(header, 0x28, 4, 4);
+    put(header, 0x2C, header.size() + pcrs.size(), 4);
+    std::string signatureSize(4, '\0');
+    put(signatureSize, 0, 8, 4);
+    return header + pcrs + events + signatureSize + std::string(8, '\x30');
+}
+
+// A volume ending at 4 GB with the data at 60h and an OEM entry of the FIT that leads there
+static UByteArray fasrImage(const std::string & data)
+{
+    std::vector<std::string> files(1, ffsFile(0x47, EFI_FV_FILETYPE_RAW, data));
+    const size_t fitOffset = 0x48 + ((files[0].size() + 7) & ~(size_t)7) + 0x18;
+    const std::vector<std::pair<UINT64, UINT8>> entries(1, std::make_pair(topAddress(0x10000, 0x60), (UINT8)0x49));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
+}
+
+TEST_CASE("A FIT entry at FASR manifests is named after them, and their PCR values are compared")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(fasrImage(fasrManifest(false) + fasrManifest(true))) == U_SUCCESS);
+    CHECK(model.name(fitEntry(model, 1)) == UString("FASR manifest"));
+    CHECK(fitEntryInfo(model, 1).find("\nType: 49h\n") != std::string::npos);
+    CHECK(fitEntryInfo(model, 1).find("\nLocal offset: 00000018h\nManifests: 2\n") != std::string::npos);
+
+    const std::string info = str(parser.getSecurityInfo());
+    CHECK(info.find("Version: 100h\nBuild time: 2024-08-16 00:37:32\n") != std::string::npos);
+    CHECK(info.find("Event 0: PCR0, EV_NO_ACTION, SHA256: " + std::string(64, '0') + ", StartupLocality 3\n")
+          != std::string::npos);
+    CHECK(info.find("Event 1: PCR0, EV_S_CRTM_VERSION, SHA256: " + std::string(64, '1') + ", v1\n")
+          != std::string::npos);
+    CHECK(info.find("Signature size: 8h\n") != std::string::npos);
+    size_t matches = 0;
+    for (size_t at = info.find(", matches its events"); at != std::string::npos;
+         at = info.find(", matches its events", at + 1))
+        matches++;
+    CHECK(matches == 3);
+    CHECK(hasMessage(parser, "PCR2 of the FASR manifest at"));
+    CHECK_FALSE(hasMessage(parser, "PCR0 of the FASR manifest at"));
+}
+
+TEST_CASE("A damaged FASR manifest is an error, and those in front of it are shown")
+{
+    // The places of the fields in a manifest with two PCR values and four events
+    const size_t signatureOffset = 0x1C;
+    const size_t pcrCount = 0x20;
+    const size_t eventCount = 0x28;
+    const size_t firstPcrValue = sizeof(FASR_MANIFEST_HEADER);
+    const size_t firstEvent = firstPcrValue + 2 * sizeof(FASR_PCR_VALUE);
+    const struct {
+        size_t field;
+        UINT32 value;
+        const char* message;
+    } cases[] = {
+        { signatureOffset, 0x10, "FASR manifest at" },
+        { signatureOffset, 0xFFFFFFF0, "FASR manifest at" },
+        { eventCount, 5, "Event 4 of the FASR manifest at" },
+        { firstEvent + 8, 2, "Event 0 of the FASR manifest at" },
+        { firstEvent + sizeof(FASR_EVENT_HEADER) + SHA256_HASH_SIZE, 0xFFFFFFF0,
+          "Event 0 of the FASR manifest at" },
+        { pcrCount, 0x10000, "PCR value" },
+        { firstPcrValue + 4, 2, "PCR value 0 of the FASR manifest at" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string damaged = fasrManifest(false);
+        put(damaged, cases[i].field, cases[i].value, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(fasrImage(fasrManifest(false) + damaged)) == U_SUCCESS);
+        CHECK(messageLevel(parser, cases[i].message) == MessageLevels::Error);
+        CHECK(fitEntryInfo(model, 1).find("\nManifests: 1\n") != std::string::npos);
+        const std::string info = str(parser.getSecurityInfo());
+        CHECK(info.find("FASR manifest found at") == info.rfind("FASR manifest found at"));
+    }
+}
+
+TEST_CASE("The events and PCR values of a FASR manifest are limited")
+{
+    // All records have an event's fixed size and no data. They would fit, but no manifest has so many
+    const UINT32 events = FASR_MAX_EVENTS + 1;
+    std::string list;
+    for (UINT32 i = 0; i < events; i++)
+        list += tcgEvent(0, TCG_EV_SEPARATOR, std::string(SHA256_HASH_SIZE, '\x11'), std::string());
+    std::string header(sizeof(FASR_MANIFEST_HEADER), '\0');
+    header.replace(0, 8, "_FSRCRT_");
+    put(header, 0x1C, header.size() + list.size(), 4);
+    put(header, 0x28, events, 4);
+    put(header, 0x2C, header.size(), 4);
+    FasrManifest manifest;
+    const UByteArray data = toBytes(header + list + std::string(4, '\0'));
+    REQUIRE(readFasrManifest(data, 0, manifest));
+    CHECK(manifest.eventsEnd == FASR_LIST_TOO_BIG);
+    CHECK(manifest.events.size() == FASR_MAX_EVENTS);
+    CHECK(manifest.pcrValuesEnd == FASR_LIST_COMPLETE);
+    CHECK(manifest.size == (UINT32)data.size());
+}
+
+TEST_SUITE_END();
