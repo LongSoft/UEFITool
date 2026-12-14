@@ -190,6 +190,7 @@ TEST_CASE("The FIT pointer and the FIT entries are references to their items")
     CHECK(target.item == fit);
     CHECK(target.offset == 0);
     CHECK(str(model.info(fit)).find("FIT address: FFFF0088h") != std::string::npos);
+    CHECK(messageLevel(parser, "FIT found at address FFFF0088h") == MessageLevels::Info);
     CHECK_FALSE(hasMessage(parser, "FIT table"));
 
     const UModelIndex fitEntry = model.index(0, 0, fit);
@@ -4835,6 +4836,7 @@ TEST_CASE("A FIT inside of an executable is a table between paddings with the re
             CHECK(model.base(fitItem) == 0x200);
             CHECK(model.fullSize(fitItem) == fit.size());
             CHECK(str(model.info(fitItem)).find("FIT address: FFFF0200h") != std::string::npos);
+            CHECK(countMessages(parser, "FIT found at address FFFF0200h", fitItem) == 1);
             REQUIRE(model.rowCount(fitItem) == 2);
             CHECK(str(model.name(model.index(0, 0, fitItem))) == "Microcode");
             if (cases[i].behind > 0) {

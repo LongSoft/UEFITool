@@ -337,6 +337,7 @@ enum FitMessage {
     EntryOutsideImage = MessageFormats::Fit + 11,
     CandidateTooSmall = MessageFormats::Fit + 12,
     CandidateNotReferenced = MessageFormats::Fit + 13,
+    Found = MessageFormats::Fit + 14,
 };
 }
 

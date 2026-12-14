@@ -577,6 +577,8 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
                 found = index;
                 fitOffset = offset;
                 model->addInfoLine(found, usprintf("FIT address: %08Xh", fitAddress));
+                // The message repeats the info on purpose, as it leads the user to the table
+                ffsParser->msgInfo(FitMessages::Found, usprintf("FIT found at address %08Xh", fitAddress), found);
                 break;
             }
         }
