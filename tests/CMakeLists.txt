@@ -189,6 +189,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/huawei/huawei_controller_firmware_tests.cpp
                ${COMMON}/formats/insyde/insyde_blocks_tests.cpp
                ${COMMON}/formats/insyde/insyde_dmi_store_tests.cpp
+               ${COMMON}/formats/insyde/insyde_flash_device_map_tests.cpp
                ${COMMON}/formats/insyde/insyde_keyboard_firmware_tests.cpp
                ${COMMON}/formats/insyde/insyde_software_list_tests.cpp
                ${COMMON}/formats/insyde/insyde_stored_file_tests.cpp

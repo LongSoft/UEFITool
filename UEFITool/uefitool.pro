@@ -86,6 +86,7 @@ HEADERS += uefitool.h \
  ../common/formats/huawei/huawei_controller_firmware.h \
  ../common/formats/insyde/insyde_blocks.h \
  ../common/formats/insyde/insyde_dmi_store.h \
+ ../common/formats/insyde/insyde_flash_device_map.h \
  ../common/formats/insyde/insyde_keyboard_firmware.h \
  ../common/formats/insyde/insyde_software_list.h \
  ../common/formats/insyde/insyde_stored_file.h \
@@ -146,7 +147,6 @@ HEADERS += uefitool.h \
  ../common/generated/kaitai_edk2_vss.h \
  ../common/generated/kaitai_edk2_vss2.h \
  ../common/generated/kaitai_insyde_fdc.h \
- ../common/generated/kaitai_insyde_fdm.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
@@ -232,6 +232,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/huawei/huawei_controller_firmware.cpp \
  ../common/formats/insyde/insyde_blocks.cpp \
  ../common/formats/insyde/insyde_dmi_store.cpp \
+ ../common/formats/insyde/insyde_flash_device_map.cpp \
  ../common/formats/insyde/insyde_keyboard_firmware.cpp \
  ../common/formats/insyde/insyde_software_list.cpp \
  ../common/formats/insyde/insyde_stored_file.cpp \
@@ -312,7 +313,6 @@ SOURCES += uefitool_main.cpp \
  ../common/generated/kaitai_edk2_vss.cpp \
  ../common/generated/kaitai_edk2_vss2.cpp \
  ../common/generated/kaitai_insyde_fdc.cpp \
- ../common/generated/kaitai_insyde_fdm.cpp \
  ../common/kaitai/kaitaistream.cpp \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \

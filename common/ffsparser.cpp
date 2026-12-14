@@ -77,7 +77,6 @@
 #include "protectedranges.h"
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
-#include "generated/kaitai_insyde_fdm.h"
 #include "generated/kaitai_dell_dvar.h"
 
 // Constructor
@@ -2011,146 +2010,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                          UString("BPDT store parsing failed with error ") + errorCodeToUString(result), index);
             }
         }
-        else if (itemType == Types::InsydeFlashDeviceMapStore) {
-            try {
-                UByteArray fdm = data.mid(itemOffset, itemSize);
-                umemstream is(fdm.constData(), fdm.size());
-                kaitai::kstream ks(&is);
-                kaitai_insyde_fdm_t parsed(&ks);
-                // Entries are parsed lazily, parse them before adding any items, so a failure only adds padding
-                (void)parsed.entries();
-                UINT32 storeSize = (UINT32)fdm.size();
-
-                // Construct header and body
-                UByteArray header = fdm.left(parsed.data_offset());
-                UByteArray body = fdm.mid(header.size(), storeSize - header.size());
-
-                // Add info
-                UString name = UString("Insyde H2O FlashDeviceMap");
-                UString info = usprintf(
-                    "Entry size: %Xh (%u)\nEntry format: %02Xh\nRevision: %02Xh\nExtension count: %u\nFlash descriptor base address: %08Xh\nChecksum: %02Xh",
-                    parsed.entry_size(), parsed.entry_size(), parsed.entry_format(), parsed.revision(),
-                    parsed.num_extensions(), (UINT32)parsed.fd_base_address(), parsed.checksum());
-                // Check header checksum
-                {
-                    UByteArray tempHeader = data.mid(itemOffset, sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER));
-                    INSYDE_FLASH_DEVICE_MAP_HEADER* tempFdmHeader =
-                        reinterpret_cast<INSYDE_FLASH_DEVICE_MAP_HEADER*>(tempHeader.data());
-                    tempFdmHeader->Checksum = 0;
-                    UINT8 calculated = calculateChecksum8(reinterpret_cast<const UINT8*>(tempFdmHeader),
-                                                          (UINT32)tempHeader.size());
-                    if (calculated == parsed.checksum()) {
-                        info += UString(", valid");
-                    }
-                    else {
-                        info += usprintf(", invalid, should be %02Xh", calculated);
-                    }
-                }
-
-                // Add header tree item
-                UModelIndex headerIndex =
-                    model->addItem(headerSize + itemOffset, Types::InsydeFlashDeviceMapStore, 0, name, UString(),
-                                   info, header, body, UByteArray(), Fixed, index);
-
-                // Check if we can add entries
-                if (parsed._is_null_entries()) {
-                    msgWarning(FdmMessages::EntryFormatUnknown,
-                               UString("FlashDeviceMap store with unknown entry format or size"), headerIndex);
-                }
-                else {
-                    // Add entries
-                    UINT32 entryOffset = parsed.data_offset();
-                    bool protectedRangeFound = false;
-                    for (const auto & entry : *parsed.entries()->entries()) {
-                        const EFI_GUID guid = *reinterpret_cast<const EFI_GUID*>(entry->guid().c_str());
-                        name = insydeFlashDeviceMapEntryTypeGuidToUString(guid);
-                        UString text;
-                        header = data.mid(itemOffset + entryOffset, sizeof(INSYDE_FLASH_DEVICE_MAP_ENTRY));
-                        body = data.mid(itemOffset + entryOffset + header.size(),
-                                        parsed.entry_size() - header.size());
-
-                        // Add info
-                        UINT32 entrySize = (UINT32)header.size() + (UINT32)body.size();
-                        info = UString("Region type: ") + guidToUString(guid, false) + "\n";
-                        const std::string regionId = entry->region_id();
-                        info += UString("Region ID: ");
-                        for (size_t i = 0; i < regionId.size(); i++) {
-                            info += usprintf("%02X", (UINT8)regionId[i]);
-                        }
-                        const UINT32 attributes = entry->attributes();
-                        const bool ignored = (attributes & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED) != 0;
-                        const bool modifiable =
-                            (attributes & INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE) != 0;
-                        const UINT32 unknownAttributes = attributes
-                            & ~(UINT32)(INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_IGNORED
-                                        | INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE);
-                        const char* entryState = ignored ? "EntryIgnored" : "EntryValid";
-                        const char* hashState = modifiable ? "HashIgnored" : "HashVerified";
-                        std::vector<UString> attributeNames;
-                        attributeNames.push_back(UString(entryState));
-                        attributeNames.push_back(UString(hashState));
-                        if (unknownAttributes != 0) {
-                            attributeNames.push_back(usprintf("unknown %Xh", unknownAttributes));
-                            msgWarning(
-                                FdmMessages::EntryAttributesUnknown,
-                                usprintf("FlashDeviceMap entry with unknown attributes %08Xh", unknownAttributes),
-                                headerIndex);
-                        }
-                        ItemInfo fields;
-                        fields.hex("Region address", (UINT32)entry->region_base(), 8);
-                        fields.hex("Region size", (UINT32)entry->region_size(), 8);
-                        fields.names("Attributes", attributes, attributeNames, 8);
-                        info += fields.below();
-
-                        // Add hash
-                        info += UString("\nSHA256: ");
-                        for (UINT16 j = 0; j < (UINT16)body.size(); j++) {
-                            info += usprintf("%02X", (UINT8)body.constData()[j]);
-                        }
-
-                        PROTECTED_RANGE range = { };
-                        if (!modifiable) {
-                            if (!protectedRangeFound) {
-                                securityInfo +=
-                                    usprintf("Insyde Flash Device Map found at base %08Xh\nProtected ranges:\n",
-                                             model->base(headerIndex));
-                                protectedRangeFound = true;
-                            }
-
-                            // Add this region to the list of Insyde protected regions
-                            range.Offset = (UINT32)entry->region_base();
-                            range.Size = (UINT32)entry->region_size();
-                            range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                            range.Type = PROTECTED_RANGE_VENDOR_HASH_INSYDE;
-                            range.Hash = body;
-
-                            securityInfo += usprintf("Address: %08Xh Size: %Xh\nHash: ", range.Offset, range.Size)
-                                + UString(body.toHex().constData())
-                                + "\n";
-                        }
-
-                        // Add tree item
-                        range.Source = model->addItem(entryOffset, Types::InsydeFlashDeviceMapEntry, 0, name, text,
-                                                      info, header, body, UByteArray(), Fixed, headerIndex);
-                        if (!modifiable)
-                            protectedRanges.push_back(range);
-
-                        entryOffset += entrySize;
-                    }
-
-                    if (protectedRangeFound) {
-                        securityInfo += "\n";
-                    }
-                }
-            }
-            catch (...) {
-                // Parsing failed, need to add the candidate as Padding
-                UByteArray padding = data.mid(itemOffset, itemSize);
-
-                // Add tree item
-                addPadding(model, headerSize + itemOffset, padding, index);
-            }
-        }
         else if (itemType == Types::DellDvarStore) {
             try {
                 UByteArray dvar = data.mid(itemOffset, itemSize);
@@ -2903,31 +2762,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.type = Types::BpdtStore;
             item.size = sizeCandidate;
             item.alternativeSize = sizeCandidate;
-            item.offset = offset;
-            break;
-        }
-        else if (signature == INSYDE_FLASH_DEVICE_MAP_SIGNATURE) {
-            INSYDE_FLASH_DEVICE_MAP_HEADER fdmHeader;
-            if (!reader.read(offset, fdmHeader))
-                continue;
-
-            // A store can't be smaller than its header, a zero size would also find the same store again forever
-            if (fdmHeader.Size < sizeof(INSYDE_FLASH_DEVICE_MAP_HEADER) || restSize < fdmHeader.Size)
-                continue;
-
-            if (fdmHeader.Revision > 4) {
-                if (!search.placeOnly)
-                    msgWarning(
-                        FdmMessages::RevisionUnknown,
-                        usprintf("Insyde Flash Device Map candidate with unknown revision %u", fdmHeader.Revision),
-                        search.index);
-                continue;
-            }
-
-            // All checks passed, FDM found
-            item.type = Types::InsydeFlashDeviceMapStore;
-            item.size = fdmHeader.Size;
-            item.alternativeSize = fdmHeader.Size;
             item.offset = offset;
             break;
         }

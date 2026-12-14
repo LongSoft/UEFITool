@@ -484,15 +484,6 @@ enum FdcMessage {
 };
 }
 
-// Insyde flash device maps
-namespace FdmMessages {
-enum FdmMessage {
-    EntryFormatUnknown = MessageFormats::Fdm + 1,
-    EntryAttributesUnknown = MessageFormats::Fdm + 2,
-    RevisionUnknown = MessageFormats::Fdm + 3,
-};
-}
-
 // Phoenix flash maps and hash files
 namespace PhoenixMessages {
 enum PhoenixMessage {

@@ -8,6 +8,7 @@ to another one, except that a stored file with a hash belongs to the stored caps
 | Format | What it is |
 |--------|------------|
 | [Insyde version table](insyde_version_table.md) | version of the BIOS and time of the build |
+| [Insyde flash device map](insyde_flash_device_map.md) | areas of the flash and their hashes |
 | [Insyde DMI store](insyde_dmi_store.md) | fields of the SMBIOS tables changed for one machine |
 | [Insyde software list](insyde_software_list.md) | list of the software the firmware is made of |
 | [Insyde stored file](insyde_stored_file.md) | backup of the BIOS, capsule for the ME, and the hash of that capsule |

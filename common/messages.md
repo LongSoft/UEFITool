@@ -67,7 +67,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | NVAR | AMI's NVAR stores | below |
 | INS | Insyde's smaller formats | below |
 | FDC | Insyde FDC stores | below |
-| FDM | Insyde flash device maps | below |
+| FDM | Insyde flash device maps | [insyde_flash_device_map.md](formats/insyde/insyde_flash_device_map.md) |
 | PHX | Phoenix flash maps and hash files | below |
 | EVSA | Phoenix EVSA stores | [phoenix_evsa.md](formats/phoenix/phoenix_evsa.md) |
 | CMDB | Phoenix CMDB stores | [phoenix_cmdb.md](formats/phoenix/phoenix_cmdb.md) |
@@ -518,14 +518,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | Number | Level | Message |
 |---|---|---|
 | FDC-001 | error | Insyde FDC store candidate at offset ... can't be parsed: ... |
-
-## FDM: Insyde flash device maps
-
-| Number | Level | Message |
-|---|---|---|
-| FDM-001 | warning | FlashDeviceMap store with unknown entry format or size |
-| FDM-002 | warning | FlashDeviceMap entry with unknown attributes ... |
-| FDM-003 | warning | Insyde Flash Device Map candidate with unknown revision ... |
 
 ## PHX: Phoenix flash maps and hash files
 
