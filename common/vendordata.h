@@ -312,6 +312,40 @@ typedef struct HP_SIGNATURE_PAGE_SECOND_ {
     char End[7];
 } HP_SIGNATURE_PAGE_SECOND;
 
+// HP's log of BIOS updates: this header and records without a gap, up to the first blank byte. A record is this
+// start with its own size, data and an end byte. The firmware and the flash tool write types of their own
+#define HP_FLASH_LOG_VALUE        0x534C4624UL // $FLS, the start of the marker
+#define HP_FLASH_LOG_MARKER       "$FLSHLOG"
+#define HP_FLASH_LOG_MAX_SIZE     0x2000
+#define HP_FLASH_LOG_RECORD_START 0xAA
+#define HP_FLASH_LOG_RECORD_END   0xEE
+#define HP_FLASH_LOG_UPDATE_END   0x1001 // With the time in BCD
+#define HP_FLASH_LOG_FILE         0x1084 // The name of the new BIOS
+#define HP_FLASH_LOG_BIOS         0x1085 // The old and the new version
+#define HP_FLASH_LOG_FIRMWARE     0x1180 // The same on boards that name no file
+
+typedef struct HP_FLASH_LOG_HEADER_ {
+    char Marker[8];
+    UINT32 Unknown;
+    UINT32 Blank;
+} HP_FLASH_LOG_HEADER;
+
+typedef struct HP_FLASH_LOG_RECORD_ {
+    UINT8 Start;
+    UINT8 Size; // Of the whole record
+    UINT16 Type;
+} HP_FLASH_LOG_RECORD;
+
+typedef struct HP_FLASH_LOG_TIME_ {
+    UINT8 Century;
+    UINT8 Year;
+    UINT8 Month;
+    UINT8 Day;
+    UINT8 Hour;
+    UINT8 Minute;
+    UINT8 Second;
+} HP_FLASH_LOG_TIME;
+
 // A file Insyde's firmware keeps in the flash: this header, its name in UTF-16 with a zero at the end, and its
 // data. The BIOS region's backup is searched like other raw data, and one file is the SHA-256 of another's data
 #define INSYDE_FILE_SIGNATURE     0x53524446UL // FDRS
@@ -450,6 +484,7 @@ inline bool isVendorDataValue(const UINT32 value)
         case HP_BOOT_BLOCK_VALUE:
         case HP_BOOT_BLOCK_VALUE2:
         case HP_SIGNATURE_PAGE_VALUE:
+        case HP_FLASH_LOG_VALUE:
         case SONY_PICTURE_SIGNATURE:
         case DELL_HASH_TABLE_SIGNATURE:
         case DELL_SIST_SIGNATURE:

@@ -685,6 +685,86 @@ static void describeHpSignaturePage(const UByteArray & data, VENDOR_DATA_INFO & 
                          hasSecondHpSignature(ByteReader(data), sizeof(HP_SIGNATURE_PAGE_HEADER)) ? 2 : 1);
 }
 
+// Reads the record of a flash log at the offset. Returns false if none is there
+static bool hpFlashLogRecord(const ByteReader & reader, const UINT64 offset, HP_FLASH_LOG_RECORD & record,
+                             std::vector<char> & data)
+{
+    UINT8 end = 0;
+    return reader.read(offset, record)
+        && record.Start == HP_FLASH_LOG_RECORD_START
+        && record.Size > sizeof(record)
+        && reader.readArray(offset + sizeof(record), record.Size - sizeof(record) - sizeof(end), data)
+        && reader.read(offset + record.Size - sizeof(end), end)
+        && end == HP_FLASH_LOG_RECORD_END;
+}
+
+static UINT32 hpFlashLogSize(const ByteReader & reader, const UINT32 offset)
+{
+    HP_FLASH_LOG_HEADER header;
+    if (!reader.read(offset, header)
+        || !hasMarker(header.Marker, HP_FLASH_LOG_MARKER)
+        || header.Blank != UINT32_MAX)
+        return 0;
+    UINT32 size = sizeof(header);
+    HP_FLASH_LOG_RECORD record;
+    std::vector<char> data;
+    while (size < HP_FLASH_LOG_MAX_SIZE && hpFlashLogRecord(reader, (UINT64)offset + size, record, data))
+        size += record.Size;
+    return size == sizeof(header) ? 0 : size;
+}
+
+static UString hpFlashLogTime(const std::vector<char> & data)
+{
+    HP_FLASH_LOG_TIME time;
+    if (data.size() != sizeof(time))
+        return UString("invalid date");
+    memcpy(&time, data.data(), sizeof(time));
+    if (!isBcd(time.Century, 0x00, 0x99)
+        || !isBcd(time.Year, 0x00, 0x99)
+        || !isBcd(time.Month, 0x01, 0x12)
+        || !isBcd(time.Day, 0x01, 0x31)
+        || !isBcd(time.Hour, 0x00, 0x23)
+        || !isBcd(time.Minute, 0x00, 0x59)
+        || !isBcd(time.Second, 0x00, 0x59))
+        return UString("invalid date");
+    return usprintf("%02X.%02X.%02X%02X %02X:%02X:%02X", time.Day, time.Month, time.Century, time.Year, time.Hour,
+                    time.Minute, time.Second);
+}
+
+static void describeHpFlashLog(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::HpVendorData;
+    item.name = UString("HP flash log");
+    item.headerSize = sizeof(HP_FLASH_LOG_HEADER);
+
+    // The names and versions in front of the end of an update are those of the update. One that wasn't finished
+    // has no end, and is logged again when it is tried again
+    const ByteReader reader(data);
+    UINT32 records = 0;
+    UINT32 updates = 0;
+    UString lines;
+    UString file;
+    UString versions;
+    HP_FLASH_LOG_RECORD record;
+    std::vector<char> value;
+    for (UINT64 offset = sizeof(HP_FLASH_LOG_HEADER); hpFlashLogRecord(reader, offset, record, value);
+         offset += record.Size) {
+        records++;
+        if (record.Type == HP_FLASH_LOG_FILE)
+            file = UString(", ") + fieldText(value.data(), value.size());
+        else if (record.Type == HP_FLASH_LOG_BIOS || record.Type == HP_FLASH_LOG_FIRMWARE)
+            versions = UString(", ") + fieldText(value.data(), value.size());
+        else if (record.Type == HP_FLASH_LOG_UPDATE_END) {
+            updates++;
+            lines += UString("Update: ") + hpFlashLogTime(value) + file + versions + UString("\n");
+            file = UString();
+            versions = UString();
+        }
+    }
+    item.info = usprintf("Records: %u\nUpdates: %u\n", records, updates) + lines;
+}
+
 static UINT32 hpVersionBlockSize(const ByteReader & reader, const UINT32 offset)
 {
     HP_VERSION_BLOCK block;
@@ -1201,6 +1281,7 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { HP_BOOT_BLOCK_VALUE, 0, hpBootBlockSize, describeHpBootBlock },
     { HP_BOOT_BLOCK_VALUE2, 0, hpBootBlockSize, describeHpBootBlock },
     { HP_SIGNATURE_PAGE_VALUE, 0, hpSignaturePageSize, describeHpSignaturePage },
+    { HP_FLASH_LOG_VALUE, 0, hpFlashLogSize, describeHpFlashLog },
     { SONY_PICTURE_SIGNATURE, 0, sonyPictureSize, describeSonyPicture },
     { HP_COPY_TABLE_VALUE, 0, hpCopyTableSize, describeHpCopyTable },
     { DELL_HASH_TABLE_SIGNATURE, DELL_SIGNATURE_SIZE, dellHashTableSize, describeDellHashTable },
