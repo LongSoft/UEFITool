@@ -164,17 +164,17 @@ The content hashes are verified while parsing, the others once the whole image i
 
 ## Messages
 
-| Level | Message | Meaning |
-|-------|---------|---------|
-| error | Content hash of the Intel PFR block is invalid | the content was changed after signing |
-| error | Intel PFR block has no content hash | both hashes are zero, so nothing protects the content |
-| error | Signature of the signing key in the Intel PFR block is invalid | the root key didn't sign this key |
-| error | Signature of the Intel PFR block header is invalid | the header or its signature was changed |
-| error | The root key of the Intel PFR block doesn't match its hash in the Boot Guard key manifest | the platform doesn't trust this key |
-| error | Flash range ... in the Intel PFR block has an invalid hash | the flash isn't what the manifest says |
-| error | Definition of type ... in the Intel PFR manifest can't be read | its type is new, or it doesn't fit |
-| error | Intel PFR attestation manifest can't be read | its layout is new, or it doesn't fit |
-| warning | Flash ranges of the Intel PFR manifests are not verified | the image doesn't hold them, or the start of the flash isn't known |
+| Number | Level | Message | Meaning |
+|--------|-------|---------|---------|
+| PFR-001 | error | Content hash of the Intel PFR block is invalid | the content was changed after signing |
+| PFR-002 | error | Intel PFR block has no content hash | both hashes are zero, so nothing protects the content |
+| PFR-003 | error | Signature of the signing key in the Intel PFR block is invalid | the root key didn't sign this key |
+| PFR-004 | error | Signature of the Intel PFR block header is invalid | the header or its signature was changed |
+| PFR-005 | error | The root key of the Intel PFR block doesn't match its hash in the Boot Guard key manifest | the platform doesn't trust this key |
+| PFR-006 | error | Flash range ... in the Intel PFR block has an invalid hash | the flash isn't what the manifest says |
+| PFR-007 | error | Definition of type ... in the Intel PFR manifest can't be read | its type is new, or it doesn't fit |
+| PFR-008 | error | Intel PFR attestation manifest can't be read | its layout is new, or it doesn't fit |
+| PFR-009 | warning | Flash ranges of the Intel PFR manifests are not verified | the image doesn't hold them, or the start of the flash isn't known |
 
 The two "can't be read" messages ask for a report with the image, because it can show something new. A single
 range that can't be verified says why in its info, and has no message.

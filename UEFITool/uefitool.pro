@@ -44,6 +44,7 @@ HEADERS += uefitool.h \
  ../common/types.h \
  ../common/utility.h \
  ../common/messages.h \
+ ../common/messagenumbers.h \
  ../common/records.h \
  ../common/ffsbuilder.h \
  ../common/ffsparser.h \
@@ -140,6 +141,7 @@ SOURCES += uefitool_main.cpp \
  ../common/phoenixvolume.cpp \
  ../common/vendordata.cpp \
  ../common/fspmanifest.cpp \
+ ../common/messages.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \

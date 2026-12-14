@@ -508,6 +508,8 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
             << path(messages[i].index)
             << "] "
             << str(messageLevelToUString(messages[i].level))
+            << ' '
+            << str(messageNumberToUString(messages[i].number))
             << ": "
             << esc(str(messages[i].text))
             << '\n';

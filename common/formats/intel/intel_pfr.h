@@ -16,9 +16,24 @@
 
 #include "../../basetypes.h"
 #include "../../bytereader.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 
 struct ParserContext;
+
+namespace PfrMessages {
+enum PfrMessage {
+    ContentHashInvalid = MessageFormats::Pfr + 1,
+    ContentHashMissing = MessageFormats::Pfr + 2,
+    SigningKeySignatureInvalid = MessageFormats::Pfr + 3,
+    HeaderSignatureInvalid = MessageFormats::Pfr + 4,
+    RootKeyNotTrusted = MessageFormats::Pfr + 5,
+    RangeHashInvalid = MessageFormats::Pfr + 6,
+    DefinitionUnreadable = MessageFormats::Pfr + 7,
+    AttestationManifestUnreadable = MessageFormats::Pfr + 8,
+    RangesNotVerified = MessageFormats::Pfr + 9,
+};
+}
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)

@@ -26,6 +26,7 @@
 #include "ffsparser.h"
 #include "hprangetable.h"
 #include "intel_fit.h"
+#include "messagenumbers.h"
 #include "types.h"
 #include "zlib/zlib.h"
 #include "utility.h"
@@ -780,7 +781,8 @@ static void describeSmsc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO &
         + UString("\n");
     item.checks = UString("Signature: ") + UString(valid ? "valid\n" : "invalid\n");
     if (!valid)
-        item.errors.push_back(UString("signature is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::SmscSignatureInvalid, UString("signature is invalid")));
 }
 
 // HP's main firmware has a line such as "09/02/09 patek    Copyright 2003 - 2008 by Hewlett-Packard Company"
@@ -870,7 +872,8 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
             item.info += UString(", valid\n");
         else {
             item.info += usprintf(", invalid, should be %08Xh\n", checksum);
-            item.errors.push_back(UString("code checksum is invalid"));
+            item.errors.push_back(MessageText(ControllerMessages::MicrochipCodeChecksumInvalid,
+                                              UString("code checksum is invalid")));
         }
         return;
     }
@@ -894,9 +897,11 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
             + UString("Code hash: ")
             + UString(codeValid ? "valid\n" : "invalid\n");
         if (!headerValid)
-            item.errors.push_back(UString("header hash is invalid"));
+            item.errors.push_back(
+                MessageText(ControllerMessages::MicrochipHeaderHashInvalid, UString("header hash is invalid")));
         if (!codeValid)
-            item.errors.push_back(UString("code hash is invalid"));
+            item.errors.push_back(
+                MessageText(ControllerMessages::MicrochipCodeHashInvalid, UString("code hash is invalid")));
     }
     if (layout.signatureSize == 0)
         return;
@@ -923,9 +928,11 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
         + UString("Code signature: ")
         + UString(codeValid ? "valid\n" : "invalid\n");
     if (!headerValid)
-        item.errors.push_back(UString("header signature is invalid"));
+        item.errors.push_back(MessageText(ControllerMessages::MicrochipHeaderSignatureInvalid,
+                                          UString("header signature is invalid")));
     if (!codeValid)
-        item.errors.push_back(UString("code signature is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::MicrochipCodeSignatureInvalid, UString("code signature is invalid")));
 }
 
 static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
@@ -1024,7 +1031,8 @@ static void describeKeyboard(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
         return;
     }
     item.info += usprintf(", invalid, should be %Xh\n", checksum);
-    item.errors.push_back(UString("code checksum is invalid"));
+    item.errors.push_back(
+        MessageText(ControllerMessages::KeyboardCodeChecksumInvalid, UString("code checksum is invalid")));
 }
 
 static void describeInsyde(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
@@ -1042,7 +1050,7 @@ static void describeInsyde(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO
         return;
     }
     item.info += UString("Checksum: invalid\n");
-    item.errors.push_back(UString("checksum is invalid"));
+    item.errors.push_back(MessageText(ControllerMessages::InsydeChecksumInvalid, UString("checksum is invalid")));
 }
 
 static void describeCypress(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
@@ -1154,7 +1162,8 @@ static void describeTiConfig(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
     item.info = tiConfigurationInfo(firmware.mid(dataOffset, blockSize - dataOffset), valid)
         + usprintf("Block hash: %s\n", blockValid ? "valid" : "invalid");
     if (!valid || !blockValid)
-        item.errors.push_back(UString("hash is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::TiConfigurationHashInvalid, UString("hash is invalid")));
 }
 
 static void describeTiBlocks(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
@@ -1173,7 +1182,8 @@ static void describeTiBlocks(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
     item.info = usprintf("Number of data blocks: %u\nHeader hash: %s\n", header.Block.Number,
                          headerValid ? "valid" : "invalid");
     if (!headerValid)
-        item.errors.push_back(UString("header hash is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::TiHeaderHashInvalid, UString("header hash is invalid")));
 
     // The last block is the configuration, and its hash covers it up to its end
     const UINT32 configurationOffset = blocks.back() + (UINT32)sizeof(TI_BLOCK_HEADER);
@@ -1181,7 +1191,8 @@ static void describeTiBlocks(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
     bool configurationValid = false;
     item.info += tiConfigurationInfo(configuration, configurationValid);
     if (!configurationValid)
-        item.errors.push_back(UString("configuration hash is invalid"));
+        item.errors.push_back(MessageText(ControllerMessages::TiConfigurationBlockHashInvalid,
+                                          UString("configuration hash is invalid")));
     // A hash of the whole firmware belongs to it only if it is right
     if (end < (UINT64)firmware.size())
         item.info += UString("Firmware hash: valid\n");
@@ -1210,7 +1221,8 @@ static void describeAmdImc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO
     const bool valid = (UINT8)sumOfBytes(firmware, 0, (UINT32)firmware.size()) == 0;
     item.info += usprintf("Checksum: %s\n", valid ? "valid" : "invalid");
     if (!valid)
-        item.errors.push_back(UString("checksum is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::AmdImcChecksumInvalid, UString("checksum is invalid")));
 }
 
 static UINT64 amdXhciSize(const ByteReader & reader, const UINT32 offset)
@@ -1284,7 +1296,8 @@ static void describeAmdPromontory(const UByteArray & firmware, CONTROLLER_FIRMWA
     const bool valid = sumOfBytes(firmware, offsetof(AMD_PROMONTORY_HEADER, Unknown), codeSize) == header.Checksum;
     item.info += usprintf("Checksum: %08Xh, %s\n", header.Checksum, valid ? "valid" : "invalid");
     if (!valid)
-        item.errors.push_back(UString("checksum is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::AmdPromontoryChecksumInvalid, UString("checksum is invalid")));
 }
 
 // A text in a field of fixed size, up to the zero byte that ends it
@@ -1409,7 +1422,8 @@ static void describeNuvoton(const UByteArray & firmware, CONTROLLER_FIRMWARE_INF
             == header.CodeChecksum;
     item.info += usprintf("Header checksum: valid\nFirmware checksum: %s\n", valid ? "valid" : "invalid");
     if (!valid)
-        item.errors.push_back(UString("checksum is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::NuvotonChecksumInvalid, UString("checksum is invalid")));
 }
 
 // The size of what follows the data of a part
@@ -1482,7 +1496,8 @@ static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMW
         const bool valid = (UINT32)crc32(0, data, header.DataSize) == checksum;
         item.info += usprintf("Checksum: %08Xh, %s\n", checksum, valid ? "valid" : "invalid");
         if (!valid)
-            item.errors.push_back(UString("checksum is invalid"));
+            item.errors.push_back(
+                MessageText(ControllerMessages::AsusChecksumInvalid, UString("checksum is invalid")));
         return;
     }
 
@@ -1492,7 +1507,7 @@ static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMW
         == sha2Hash(byteString(signedData), SHA256_HASH_SIZE);
     item.checks = usprintf("Hash: %s\n", hashValid ? "valid" : "invalid");
     if (!hashValid)
-        item.errors.push_back(UString("hash is invalid"));
+        item.errors.push_back(MessageText(ControllerMessages::AsusHashInvalid, UString("hash is invalid")));
     if (!isSigned)
         return;
     ASUS_CONTROLLER_TRAILER trailer;
@@ -1510,7 +1525,8 @@ static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMW
         + UString("\n");
     item.checks += usprintf("Signature: %s\n", valid ? "valid" : "invalid");
     if (!valid)
-        item.errors.push_back(UString("signature is invalid"));
+        item.errors.push_back(
+            MessageText(ControllerMessages::AsusSignatureInvalid, UString("signature is invalid")));
 }
 
 static UINT64 huaweiAreaSize(const ByteReader & reader, const UINT32 offset)
@@ -1535,7 +1551,7 @@ static void describeHuaweiArea(const UByteArray & firmware, CONTROLLER_FIRMWARE_
     item.info =
         usprintf("Distance between copies: %Xh\nHash: %s\n", table.CopyDistance, valid ? "valid" : "invalid");
     if (!valid)
-        item.errors.push_back(UString("hash is invalid"));
+        item.errors.push_back(MessageText(ControllerMessages::HuaweiAreaHashInvalid, UString("hash is invalid")));
 }
 
 static UINT64 huaweiFirmwareSize(const ByteReader & reader, const UINT32 offset)
@@ -1598,8 +1614,11 @@ static void describeHuaweiFirmware(const UByteArray & firmware, CONTROLLER_FIRMW
             valid = check == sha2Hash(byteString(checks[i].data), SHA256_HASH_SIZE);
             item.checks += usprintf("%s hash: %s\n", checks[i].name, valid ? "valid" : "invalid");
         }
-        if (!valid)
-            item.errors.push_back(UString(hasKey ? "signature is invalid" : "hash is invalid"));
+        if (!valid && hasKey)
+            item.errors.push_back(
+                MessageText(ControllerMessages::HuaweiSignatureInvalid, UString("signature is invalid")));
+        else if (!valid)
+            item.errors.push_back(MessageText(ControllerMessages::HuaweiHashInvalid, UString("hash is invalid")));
     }
 }
 
@@ -1738,7 +1757,8 @@ void FfsParser::checkEneSignatures()
         securityInfo +=
             UString("RSA signature:") + hexBytes(signature, true) + UString("\n") + check + UString("\n\n");
         if (!keys.empty() && !valid)
-            msgError(model->name(index) + UString(" signature is invalid"), index);
+            msgError(ControllerMessages::EneSignatureInvalid,
+                     model->name(index) + UString(" signature is invalid"), index);
     }
 }
 
@@ -1820,7 +1840,7 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
             + item.checks
             + UString("\n");
     for (size_t i = 0; i < item.errors.size(); i++)
-        msgError(item.name + UString(" ") + item.errors[i], index);
+        msgError(item.errors[i].number, item.name + UString(" ") + item.errors[i].text, index);
     return U_SUCCESS;
 }
 
@@ -1946,7 +1966,8 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
         + check
         + UString("\n\n");
     if (!valid)
-        msgError(UString("HP controller firmware signature is invalid"), index);
+        msgError(ControllerMessages::HpSignatureInvalid, UString("HP controller firmware signature is invalid"),
+                 index);
 
     if (partsSize != 0) {
         if (partsOffset > layout->codeOffset)

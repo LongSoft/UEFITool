@@ -17,9 +17,16 @@
 
 #include "../../basetypes.h"
 #include "../../bytereader.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 
 struct ParserContext;
+
+namespace MicrochipMessages {
+enum MicrochipMessage {
+    RangeSignatureInvalid = MessageFormats::Microchip + 1,
+};
+}
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)

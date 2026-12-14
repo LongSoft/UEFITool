@@ -17,6 +17,7 @@
 #include <algorithm>
 
 #include "bytereader.h"
+#include "messagenumbers.h"
 #include "types.h"
 
 void ParserContext::reset(const UByteArray & image)
@@ -60,7 +61,8 @@ void ParserContext::dropRecord(const UModelIndex & index)
     if (model->recordCount(index) != MAX_ITEM_RECORDS - 1)
         return;
     addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::RecordsDropped);
-    msgWarning(UString("Too many records for one item, the rest are left out and the item stays where it is"),
+    msgWarning(ImageMessages::TooManyRecords,
+               UString("Too many records for one item, the rest are left out and the item stays where it is"),
                index);
 }
 
@@ -97,7 +99,8 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
         return;
     if (!model->inImage(source)) {
         if (integrityRefusedSources.insert(source.internalPointer()).second)
-            msgInfo(UString("The ")
+            msgInfo(ImageMessages::HashInDecompressedData,
+                    UString("The ")
                         + integrityMechanismName(mechanism)
                         + UString(" hash is held in decompressed data, the bytes it covers are not recorded"),
                     source);

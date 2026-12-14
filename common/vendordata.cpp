@@ -24,6 +24,7 @@
 #include "crypto/sha2.h"
 #include "ffsparser.h"
 #include "intel_fit.h"
+#include "messagenumbers.h"
 #include "peimage.h"
 #include "types.h"
 #include "utility.h"
@@ -309,7 +310,7 @@ static void describeInsydeSoftwareList(const UByteArray & data, VENDOR_DATA_INFO
             != U_SUCCESS
         || algorithm != COMPRESSION_ALGORITHM_LZMA) {
         item.unpacked = UByteArray();
-        item.error = UString("can't be unpacked");
+        item.error = MessageText(InsydeMessages::SoftwareListUnpackFailed, UString("can't be unpacked"));
         return;
     }
     item.info += usprintf("LZMA dictionary size: %Xh\nUncompressed size: %Xh (%u)\n", dictionarySize,
@@ -825,7 +826,7 @@ static void describeSonyPicture(const UByteArray & data, VENDOR_DATA_INFO & item
     }
     else {
         item.info += usprintf(", invalid, should be %02Xh\n", (UINT8)(header.Checksum - sum));
-        item.error = UString("checksum is invalid");
+        item.error = MessageText(SonyMessages::PictureChecksumInvalid, UString("checksum is invalid"));
     }
 }
 
@@ -1216,7 +1217,8 @@ static UByteArray unpackFujitsuPieces(const UByteArray & data)
 bool FfsParser::canUnpackVendorData(const UModelIndex & index)
 {
     if (unpackedBlocks == MAX_UNPACKED_VENDOR_DATA)
-        msgWarning(UString("Too many blocks of packed vendor data, the rest isn't searched"), index);
+        msgWarning(RawAreaMessages::TooMuchPackedData,
+                   UString("Too many blocks of packed vendor data, the rest isn't searched"), index);
     return unpackedBlocks++ < MAX_UNPACKED_VENDOR_DATA;
 }
 
@@ -1273,7 +1275,7 @@ void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & 
         return;
     const UByteArray unpacked = unpackFujitsuPieces(data);
     if (unpacked.isEmpty()) {
-        msgError(UString("Fujitsu packed data can't be unpacked"), index);
+        msgError(FujitsuMessages::UnpackFailed, UString("Fujitsu packed data can't be unpacked"), index);
         return;
     }
     setUnpackedData(model, index, unpacked);
@@ -1301,7 +1303,7 @@ void FfsParser::parseHpBootBlock(const UByteArray & data, const UModelIndex & in
                        efiUnpacked)
                 != U_SUCCESS
             || unpacked.isEmpty()) {
-            msgError(UString("HP boot block backup can't be unpacked"), index);
+            msgError(HpMessages::BootBlockUnpackFailed, UString("HP boot block backup can't be unpacked"), index);
             return;
         }
         model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
@@ -1486,8 +1488,8 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     }
     if (item.check != NoVendorDataCheck && model->inImage(index) && vendorChecks.size() < MAX_CHECKED_VENDOR_DATA)
         vendorChecks.push_back(std::make_pair(index, item.check));
-    if (!item.error.isEmpty())
-        msgError(item.name + UString(" ") + item.error, index);
+    if (!item.error.text.isEmpty())
+        msgError(item.error.number, item.name + UString(" ") + item.error.text, index);
     return U_SUCCESS;
 }
 
@@ -1533,7 +1535,8 @@ void FfsParser::checkDellSignature(const UModelIndex & item)
         + UString("\n")
         + result;
     if (!valid)
-        msgError(UString("Signature of the ") + model->name(item) + UString(" is invalid"), item);
+        msgError(DellMessages::SignatureInvalid,
+                 UString("Signature of the ") + model->name(item) + UString(" is invalid"), item);
 }
 
 // Compares a range with its hash. Returns the result, or 0 when the image doesn't hold the range
@@ -1683,7 +1686,8 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
             + UString("\n")
             + result;
         if (invalid && !otherPlace && !isBiosRange)
-            msgWarning(usprintf("ME range at flash offset %Xh in the Dell hash table has an invalid hash",
+            msgWarning(DellMessages::MeRangeHashInvalid,
+                       usprintf("ME range at flash offset %Xh in the Dell hash table has an invalid hash",
                                 record.FlashOffset),
                        entry);
         if (!valid && (!invalid || otherPlace || !isBiosRange))
@@ -1701,7 +1705,8 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         markProtectedRange(index, range);
         if (invalid) {
             failed = true;
-            msgError(usprintf("Range at flash offset %Xh in the Dell hash table has an invalid hash",
+            msgError(DellMessages::RangeHashInvalid,
+                     usprintf("Range at flash offset %Xh in the Dell hash table has an invalid hash",
                               record.FlashOffset),
                      entry);
         }
@@ -1831,7 +1836,8 @@ void FfsParser::checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft)
         const bool valid = memcmp(hash, model->body(item).constData(), sizeof(hash)) == 0;
         model->addInfoLine(item, UString("Capsule hash: ") + UString(valid ? "valid" : "invalid"));
         if (!valid)
-            msgError(UString("Hash of the ME recovery capsule is invalid"), item);
+            msgError(InsydeMessages::MeRecoveryHashInvalid, UString("Hash of the ME recovery capsule is invalid"),
+                     item);
         return;
     }
     model->addInfoLine(item, UString("Capsule hash: not verified, the file wasn't found"));
@@ -1925,7 +1931,8 @@ void FfsParser::checkHpSignaturePage(const UModelIndex & index, const UModelInde
         }
         else {
             result = UString("Signature 1: invalid, no volume has the signed hash\n");
-            msgError(UString("No volume has the hash that the HP $FVMNSIG page signs"), item);
+            msgError(HpMessages::SignaturePageHashUnknown,
+                     UString("No volume has the hash that the HP $FVMNSIG page signs"), item);
         }
     }
     securityInfo += UString("RSA signature 1:") + hexBytes(signature, true) + UString("\n");
@@ -1992,7 +1999,8 @@ void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & 
                           offset, (UINT32)data.size(), (UINT32)data.size());
         addHpSignedRange(index, item, offset, (UINT32)data.size(), valid);
         if (!valid)
-            msgError(usprintf("Signature of the HP boot block%s is invalid", isBackup ? " backup" : ""), item);
+            msgError(HpMessages::BootBlockSignatureInvalid,
+                     usprintf("Signature of the HP boot block%s is invalid", isBackup ? " backup" : ""), item);
     }
     model->addInfoLine(item, result);
     securityInfo += UString("RSA signature:") + hexBytes(signature, true) + UString("\n") + result + UString("\n");

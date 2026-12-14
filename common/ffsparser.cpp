@@ -11,6 +11,7 @@
  */
 
 #include "ffsparser.h"
+#include "messagenumbers.h"
 #include "resolver.h"
 #include "bytereader.h"
 
@@ -131,7 +132,8 @@ bool FfsParser::nestedTooDeep(const UModelIndex & index)
     int level = 0;
     for (UModelIndex current = index; current.isValid(); current = current.parent()) {
         if (++level > FFS_PARSER_MAX_NESTING_LEVEL) {
-            msgWarning(usprintf("Items are nested more than %d levels deep, contents are not parsed",
+            msgWarning(ImageMessages::NestedTooDeep,
+                       usprintf("Items are nested more than %d levels deep, contents are not parsed",
                                 FFS_PARSER_MAX_NESTING_LEVEL),
                        index);
             return true;
@@ -216,7 +218,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         // Only x86 firmware starts from a Volume Top File, and an image without a SEC core isn't a whole
         // firmware image, so a missing VTF is a problem only next to x86 code in a SEC core
         else if (x86SecCoreFound) {
-            msgError(UString("Not a single Volume Top File is found, the image may be corrupted"));
+            msgError(ImageMessages::VolumeTopFileMissing,
+                     UString("Not a single Volume Top File is found, the image may be corrupted"));
         }
         if (!lastVtf.isValid() && cutFlashEnd == 0)
             checkUnmappedProtectedRanges(root);
@@ -229,9 +232,10 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         progressPhase = ParsePhaseBruteForce;
         performBruteForcePass(root);
         if (result != U_SUCCESS && !bruteForceFinds.empty()) {
-            msgError(UString("Image parsing failed with error ")
-                     + errorCodeToUString(result)
-                     + UString(", the brute-force search found items in it"));
+            msgError(ImageMessages::ParsingFailed,
+                     UString("Image parsing failed with error ")
+                         + errorCodeToUString(result)
+                         + UString(", the brute-force search found items in it"));
             result = U_SUCCESS;
         }
     }
@@ -296,10 +300,12 @@ void FfsParser::verifyParserInvariants(const UByteArray & buffer)
     // Show the first few violations next to their items, the rest is usually more of the same
     const size_t maxShown = 16;
     for (size_t i = 0; i < violations.size() && i < maxShown; i++) {
-        msgError(UString("Parser invariant violated (") + violations[i].rule + UString("): ") + violations[i].text,
+        msgError(ImageMessages::InvariantViolated,
+                 UString("Parser invariant violated (") + violations[i].rule + UString("): ") + violations[i].text,
                  violations[i].index);
     }
-    msgError(usprintf("%u parser invariant violation(s) found. This is a bug in UEFITool, please report it "
+    msgError(ImageMessages::InvariantReport,
+             usprintf("%u parser invariant violation(s) found. This is a bug in UEFITool, please report it "
                       "together with this image at https://github.com/LongSoft/UEFITool/issues",
                       (unsigned)violations.size()),
              model->index(0, 0));
@@ -442,12 +448,14 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         if (capsuleHeader.HeaderSize < sizeof(EFI_CAPSULE_HEADER)
             || capsuleHeader.HeaderSize > (UINT32)capsule.size()
             || capsuleHeader.HeaderSize > capsuleHeader.CapsuleImageSize) {
-            msgError(usprintf("UEFI capsule header size of %Xh (%u) bytes is invalid", capsuleHeader.HeaderSize,
+            msgError(CapsuleMessages::UefiHeaderSizeInvalid,
+                     usprintf("UEFI capsule header size of %Xh (%u) bytes is invalid", capsuleHeader.HeaderSize,
                               capsuleHeader.HeaderSize));
             return U_INVALID_CAPSULE;
         }
         if (capsuleHeader.CapsuleImageSize > (UINT32)capsule.size()) {
-            msgError(usprintf("UEFI capsule image size of %Xh (%u) bytes is invalid",
+            msgError(CapsuleMessages::UefiImageSizeInvalid,
+                     usprintf("UEFI capsule image size of %Xh (%u) bytes is invalid",
                               capsuleHeader.CapsuleImageSize, capsuleHeader.CapsuleImageSize));
             return U_INVALID_CAPSULE;
         }
@@ -477,12 +485,14 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         if (capsuleHeader.HeaderSize < sizeof(TOSHIBA_CAPSULE_HEADER)
             || capsuleHeader.HeaderSize > (UINT32)capsule.size()
             || capsuleHeader.HeaderSize > capsuleHeader.FullSize) {
-            msgError(usprintf("Toshiba capsule header size of %Xh (%u) bytes is invalid", capsuleHeader.HeaderSize,
+            msgError(CapsuleMessages::ToshibaHeaderSizeInvalid,
+                     usprintf("Toshiba capsule header size of %Xh (%u) bytes is invalid", capsuleHeader.HeaderSize,
                               capsuleHeader.HeaderSize));
             return U_INVALID_CAPSULE;
         }
         if (capsuleHeader.FullSize > (UINT32)capsule.size()) {
-            msgError(usprintf("Toshiba capsule full size of %Xh (%u) bytes is invalid", capsuleHeader.FullSize,
+            msgError(CapsuleMessages::ToshibaFullSizeInvalid,
+                     usprintf("Toshiba capsule full size of %Xh (%u) bytes is invalid", capsuleHeader.FullSize,
                               capsuleHeader.FullSize));
             return U_INVALID_CAPSULE;
         }
@@ -505,7 +515,8 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         bool signedCapsule = capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID);
 
         if ((UINT32)capsule.size() <= sizeof(APTIO_CAPSULE_HEADER)) {
-            msgError(UString("AMI capsule image file is smaller than minimum size of 20h (32) bytes"));
+            msgError(CapsuleMessages::AmiTooSmall,
+                     UString("AMI capsule image file is smaller than minimum size of 20h (32) bytes"));
             return U_INVALID_CAPSULE;
         }
 
@@ -519,12 +530,14 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         if (capsuleHeader.RomImageOffset < sizeof(APTIO_CAPSULE_HEADER)
             || capsuleHeader.RomImageOffset > (UINT32)capsule.size()
             || capsuleHeader.RomImageOffset > capsuleHeader.CapsuleHeader.CapsuleImageSize) {
-            msgError(usprintf("AMI capsule image offset of %Xh (%u) bytes is invalid",
+            msgError(CapsuleMessages::AmiImageOffsetInvalid,
+                     usprintf("AMI capsule image offset of %Xh (%u) bytes is invalid",
                               capsuleHeader.RomImageOffset, capsuleHeader.RomImageOffset));
             return U_INVALID_CAPSULE;
         }
         if (capsuleHeader.CapsuleHeader.CapsuleImageSize > (UINT32)capsule.size()) {
-            msgError(usprintf("AMI capsule image size of %Xh (%u) bytes is invalid",
+            msgError(CapsuleMessages::AmiImageSizeInvalid,
+                     usprintf("AMI capsule image size of %Xh (%u) bytes is invalid",
                               capsuleHeader.CapsuleHeader.CapsuleImageSize,
                               capsuleHeader.CapsuleHeader.CapsuleImageSize));
             return U_INVALID_CAPSULE;
@@ -569,16 +582,19 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
 
         // Show message about possible Aptio signature break
         if (signedCapsule) {
-            msgInfo(UString("Aptio capsule signature may become invalid after image modifications"), index);
+            msgInfo(CapsuleMessages::AptioSigned,
+                    UString("Aptio capsule signature may become invalid after image modifications"), index);
         }
         if (!leakedSigningKey.isEmpty()) {
-            msgWarning(UString("Aptio capsule is signed with a leaked key (")
+            msgWarning(CapsuleMessages::AptioSigningKeyLeaked,
+                       UString("Aptio capsule is signed with a leaked key (")
                            + leakedSigningKey
                            + UString("), anyone can sign a modified one"),
                        index);
         }
         if (!leakedRootKey.isEmpty()) {
-            msgWarning(UString("Aptio capsule root key is leaked (")
+            msgWarning(CapsuleMessages::AptioRootKeyLeaked,
+                       UString("Aptio capsule root key is leaked (")
                            + leakedRootKey
                            + UString("), anyone can sign capsules for firmware that trusts it"),
                        index);
@@ -788,7 +804,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 {
     // Check for buffer size to be greater or equal to descriptor region size
     if (intelImage.size() < FLASH_DESCRIPTOR_SIZE) {
-        msgError(usprintf("Input file is smaller than minimum descriptor size of %Xh (%u) bytes",
+        msgError(IntelImageMessages::TooSmall,
+                 usprintf("Input file is smaller than minimum descriptor size of %Xh (%u) bytes",
                           FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE));
         return U_ITEM_NOT_FOUND;
     }
@@ -822,16 +839,19 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     if (descriptorMap.MasterBase > FLASH_DESCRIPTOR_MAX_BASE
         || descriptorMap.MasterBase == descriptorMap.RegionBase
         || descriptorMap.MasterBase == descriptorMap.ComponentBase) {
-        msgError(usprintf("Invalid descriptor master base %02Xh", descriptorMap.MasterBase));
+        msgError(IntelImageMessages::MasterBaseInvalid,
+                 usprintf("Invalid descriptor master base %02Xh", descriptorMap.MasterBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     if (descriptorMap.RegionBase > FLASH_DESCRIPTOR_MAX_BASE
         || descriptorMap.RegionBase == descriptorMap.ComponentBase) {
-        msgError(usprintf("Invalid descriptor region base %02Xh", descriptorMap.RegionBase));
+        msgError(IntelImageMessages::RegionBaseInvalid,
+                 usprintf("Invalid descriptor region base %02Xh", descriptorMap.RegionBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     if (descriptorMap.ComponentBase > FLASH_DESCRIPTOR_MAX_BASE) {
-        msgError(usprintf("Invalid descriptor component base %02Xh", descriptorMap.ComponentBase));
+        msgError(IntelImageMessages::ComponentBaseInvalid,
+                 usprintf("Invalid descriptor component base %02Xh", descriptorMap.ComponentBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
 
@@ -858,6 +878,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         const UINT32 imageSize = (UINT32)intelImage.size();
         if (region.offset + region.length > imageSize) {
             msgWarning(
+                IntelImageMessages::RegionOutsideImage,
                 itemSubtypeToUString(Types::Region, region.type)
                     + UString(region.offset >= imageSize ? " region is located outside of the opened image"
                                                          : " region goes on behind the end of the opened image")
@@ -908,7 +929,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         // Gigabyte's descriptor gives the BIOS region the whole flash, and it starts where the ME region ends
         if (bios.offset == 0 && bios.length == (UINT32)intelImage.size()) {
             if (!me.offset) {
-                msgWarning(UString("Can't determine BIOS region start from Gigabyte-specific descriptor"));
+                msgWarning(IntelImageMessages::GigabyteBiosRegionUnknown,
+                           UString("Can't determine BIOS region start from Gigabyte-specific descriptor"));
                 return U_INVALID_FLASH_DESCRIPTOR;
             }
             bios.offset = std::min(meEnd, (UINT32)intelImage.size());
@@ -921,7 +943,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             regions.push_back(bios);
     }
     else {
-        msgError(UString("Descriptor parsing failed, BIOS region not found in descriptor"));
+        msgError(IntelImageMessages::BiosRegionMissing,
+                 UString("Descriptor parsing failed, BIOS region not found in descriptor"));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
 
@@ -981,7 +1004,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     REGION_INFO region;
     // Check intersection with the descriptor
     if (firstRegionOffset < descriptorRegionSize) {
-        msgError(itemSubtypeToUString(Types::Region, regions.front().type)
+        msgError(IntelImageMessages::RegionOverlapsDescriptor,
+                 itemSubtypeToUString(Types::Region, regions.front().type)
                      + UString(" region has intersection with flash descriptor"),
                  index);
         return U_INVALID_FLASH_DESCRIPTOR;
@@ -999,7 +1023,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         UINT32 previousRegionEnd = regions[i - 1].offset + regions[i - 1].length;
         // Check for intersection with previous region
         if (regions[i].offset < previousRegionEnd) {
-            msgError(itemSubtypeToUString(Types::Region, regions[i].type)
+            msgError(IntelImageMessages::RegionsOverlap,
+                     itemSubtypeToUString(Types::Region, regions[i].type)
                          + UString(" region has intersection with ")
                          + itemSubtypeToUString(Types::Region, regions[i - 1].type)
                          + UString(" region"),
@@ -1076,6 +1101,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Only the Gigabyte layout can leave the BIOS region no bytes, when the ME region ends at the end of the image
     if (biosRegionEmpty)
         msgWarning(
+            IntelImageMessages::GigabyteBiosRegionEmpty,
             UString("BIOS region is empty, as the Gigabyte-specific descriptor puts it after the ME region, "
                     "which ends at the end of the image"),
             index);
@@ -1120,7 +1146,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                 ? misplacedTopSwapCopy(regions[i].data, topSwapBlockSize)
                 : 0;
             if (copy)
-                msgWarning(UString("The top swap block size of ")
+                msgWarning(IntelImageMessages::TopSwapBlockEmpty,
+                           UString("The top swap block size of ")
                                + topSwapSizeToUString(topSwapBlockSize)
                                + UString(" leads to an empty block, the copy of the startup code is ")
                                + topSwapSizeToUString(copy)
@@ -1140,7 +1167,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         info += usprintf("\nBackup copy at %Xh: %s", FLASH_DESCRIPTOR_SIZE + localOffset,
                          identical ? "identical" : "differs");
         if (!identical) {
-            msgError(usprintf("Descriptor backup copy at %Xh differs from the descriptor",
+            msgError(IntelImageMessages::BackupCopyDiffers,
+                     usprintf("Descriptor backup copy at %Xh differs from the descriptor",
                               FLASH_DESCRIPTOR_SIZE + localOffset),
                      index);
         }
@@ -1171,7 +1199,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                 + UString(storedHash.toHex().constData())
                 + UString(", invalid, should be ")
                 + UString(expectedHash.toHex().constData());
-            msgError(usprintf("Descriptor hash at %Xh doesn't match the descriptor",
+            msgError(IntelImageMessages::HashInvalid,
+                     usprintf("Descriptor hash at %Xh doesn't match the descriptor",
                               FLASH_DESCRIPTOR_HASH_OFFSET + localOffset),
                      index);
         }
@@ -1292,7 +1321,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             if (version->Major != FLASH_DESCRIPTOR_VERSION_MAJOR
                 || version->Minor != FLASH_DESCRIPTOR_VERSION_MINOR) {
                 versionStr += ", unknown";
-                msgWarning(usprintf("Unknown flash descriptor version %d.%d", version->Major, version->Minor));
+                msgWarning(IntelImageMessages::VersionUnknown,
+                           usprintf("Unknown flash descriptor version %d.%d", version->Major, version->Minor));
             }
             info = versionStr + "\n" + info;
         }
@@ -1313,7 +1343,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             vsccEntries = vsccTableBytes / sizeof(VSCC_TABLE_ENTRY);
         }
         else {
-            msgError(usprintf("VSCC table at %Xh, %Xh bytes, runs past the descriptor", vsccTableOffset,
+            msgError(IntelImageMessages::VsccTableTooBig,
+                     usprintf("VSCC table at %Xh, %Xh bytes, runs past the descriptor", vsccTableOffset,
                               vsccTableBytes),
                      index);
         }
@@ -1333,7 +1364,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             + jedecId
             + UString(")");
         if (jedecId.startsWith("Unknown")) {
-            msgWarning(usprintf("SPI flash with unknown JEDEC ID %02X%02X%02X found in VSCC table", entry.VendorId,
+            msgWarning(IntelImageMessages::FlashChipUnknown,
+                       usprintf("SPI flash with unknown JEDEC ID %02X%02X%02X found in VSCC table", entry.VendorId,
                                 entry.DeviceId0, entry.DeviceId1),
                        index);
         }
@@ -1415,7 +1447,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
                 result = U_SUCCESS;
                 break;
             default:
-                msgWarning(UString("Region of unknown type found"), index);
+                msgWarning(IntelImageMessages::RegionTypeUnknown, UString("Region of unknown type found"), index);
                 result = U_INVALID_FLASH_DESCRIPTOR;
         }
         if (region.missing != 0)
@@ -1482,7 +1514,7 @@ USTATUS FfsParser::parseMeRegion(const UByteArray & me, const UINT32 localOffset
 
     // Show messages
     if (emptyRegion) {
-        msgWarning(UString("ME region is empty"), index);
+        msgWarning(MeMessages::RegionEmpty, UString("ME region is empty"), index);
     }
     else {
         meParser->parseMeRegionBody(index);
@@ -1592,10 +1624,12 @@ USTATUS FfsParser::parseImdRegion(const UByteArray & imd, const UINT32 localOffs
                            directory.mid(offsets[i] + sizeof(IMD_RECORD), record.Length - sizeof(IMD_RECORD)),
                            UByteArray(), Fixed, directoryIndex);
         if (!propertiesFit)
-            msgError(usprintf("Properties of $IMD record at %Xh run past it", offsets[i]), recordIndex);
+            msgError(ImdMessages::PropertiesTooBig,
+                     usprintf("Properties of $IMD record at %Xh run past it", offsets[i]), recordIndex);
     }
     if (offset < header.Size) {
-        msgError(usprintf("$IMD record at %Xh doesn't fit in the directory", offset), directoryIndex);
+        msgError(ImdMessages::RecordTooBig, usprintf("$IMD record at %Xh doesn't fit in the directory", offset),
+                 directoryIndex);
         addPadding(model, offset, directory.mid(offset), directoryIndex);
     }
     if (header.Size < (UINT32)imd.size())
@@ -1861,6 +1895,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             // Add tree item
             UModelIndex paddingIndex = addPadding(model, headerSize + itemOffset, padding, index);
             msgError(
+                RawAreaMessages::ItemCutShort,
                 itemTypeToUString(itemType)
                     + usprintf(" at offset %Xh with size %Xh overlaps the end of data, only %Xh bytes are left",
                                headerSize + itemOffset, itemSize, (UINT32)data.size() - itemOffset),
@@ -1878,7 +1913,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             UByteArray volume = data.mid(itemOffset, itemSize);
             result = parseVolumeHeader(volume, headerSize + itemOffset, index, volumeIndex);
             if (result) {
-                msgError(UString("Volume header parsing failed with error ") + errorCodeToUString(result), index);
+                msgError(RawAreaMessages::VolumeFailed,
+                         UString("Volume header parsing failed with error ") + errorCodeToUString(result), index);
                 // Parsing failed, need to add the candidate as Padding
                 if (!volumeIndex.isValid()) {
                     addPadding(model, headerSize + itemOffset, volume, index);
@@ -1887,7 +1923,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             else {
                 // Show messages, and keep the cut for the builder
                 if (cutSize > 0) {
-                    msgError(usprintf("Volume size stored in header %Xh is cut short by %Xh bytes of free space",
+                    msgError(VolumeMessages::CutShortByFreeSpace,
+                             usprintf("Volume size stored in header %Xh is cut short by %Xh bytes of free space",
                                       itemSize + cutSize, cutSize),
                              volumeIndex);
                     VOLUME_CUT_RECORD cutRecord = { };
@@ -1895,11 +1932,13 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     model->addRecord(volumeIndex, cutRecord);
                 }
                 if (itemSize + cutSize != headerItemSize)
-                    msgError(usprintf("Volume size stored in header %Xh runs into the next volume, taken as %Xh",
+                    msgError(VolumeMessages::OverlapsNextVolume,
+                             usprintf("Volume size stored in header %Xh runs into the next volume, taken as %Xh",
                                       headerItemSize, itemSize),
                              volumeIndex);
                 else if (itemSize + cutSize != itemAltSize)
                     msgError(
+                        VolumeMessages::SizeDiffersFromBlockMap,
                         usprintf("Volume size stored in header %Xh differs from calculated using block map %Xh",
                                  itemSize + cutSize, itemAltSize),
                         volumeIndex);
@@ -1913,7 +1952,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             UByteArray microcode = data.mid(itemOffset, itemSize);
             result = parseIntelMicrocodeHeader(microcode, headerSize + itemOffset, index, microcodeIndex);
             if (result) {
-                msgError(UString("Intel microcode header parsing failed with error ") + errorCodeToUString(result),
+                msgError(RawAreaMessages::IntelMicrocodeFailed,
+                         UString("Intel microcode header parsing failed with error ") + errorCodeToUString(result),
                          index);
                 // Parsing failed, need to add the candidate as Padding
                 if (!microcodeIndex.isValid()) {
@@ -1926,7 +1966,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             UByteArray microcode = data.mid(itemOffset, itemSize);
             result = parseAmdMicrocodeHeader(microcode, headerSize + itemOffset, index, microcodeIndex);
             if (result) {
-                msgError(UString("AMD microcode header parsing failed with error ") + errorCodeToUString(result),
+                msgError(RawAreaMessages::AmdMicrocodeFailed,
+                         UString("AMD microcode header parsing failed with error ") + errorCodeToUString(result),
                          index);
                 // Parsing failed, need to add the candidate as Padding
                 if (!microcodeIndex.isValid()) {
@@ -1947,7 +1988,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             UString meVersion;
             result = parseBpdtRegion(bpdtStore, 0, 0, bpdtIndex, bpdtPtIndex, meVersion, &splitPartitions);
             if (result) {
-                msgError(UString("BPDT store parsing failed with error ") + errorCodeToUString(result), index);
+                msgError(RawAreaMessages::BpdtStoreFailed,
+                         UString("BPDT store parsing failed with error ") + errorCodeToUString(result), index);
             }
         }
         else if (itemType == Types::IntelAcm || itemType == Types::BootGuardManifest) {
@@ -2011,7 +2053,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 : hpRangeTable ? parseHpRangeTable(store, headerSize + itemOffset, index)
                                : parseLenvStore(store, headerSize + itemOffset, index);
             if (result) {
-                msgError(usprintf("%s parsing failed with error ",
+                msgError(RawAreaMessages::StoreFailed,
+                         usprintf("%s parsing failed with error ",
                                   fit ? "FIT"
                                       : nsdbStore    ? "NSDB store"
                                       : hpRangeTable ? "HP signed range table"
@@ -2064,7 +2107,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
 
                 // Check if we can add entries
                 if (parsed._is_null_entries()) {
-                    msgWarning(UString("FlashDeviceMap store with unknown entry format or size"), headerIndex);
+                    msgWarning(FdmMessages::EntryFormatUnknown,
+                               UString("FlashDeviceMap store with unknown entry format or size"), headerIndex);
                 }
                 else {
                     // Add entries
@@ -2115,6 +2159,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                             | INSYDE_FLASH_DEVICE_MAP_ENTRY_ATTRIBUTE_MODIFIABLE);
                             info += usprintf(", Unknown %08Xh", unknown_attributes);
                             msgWarning(
+                                FdmMessages::EntryAttributesUnknown,
                                 usprintf("FlashDeviceMap entry with unknown attributes %08Xh", unknown_attributes),
                                 headerIndex);
                         }
@@ -2224,7 +2269,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         && entry->state() != DVAR_ENTRY_STATE_DELETING
                         && entry->state() != DVAR_ENTRY_STATE_DELETED) {
                         formatKnown = false;
-                        msgWarning(usprintf("DVAR entry with unknown state %02X", entry->state()), headerIndex);
+                        msgWarning(DvarMessages::EntryStateUnknown,
+                                   usprintf("DVAR entry with unknown state %02X", entry->state()), headerIndex);
                     }
 
                     // Check flags to be known
@@ -2233,7 +2279,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     const bool hasNameString = nameFlags == DVAR_ENTRY_FLAG_NAME_STRING;
                     if (nameFlags != DVAR_ENTRY_FLAG_NAME_ID && !hasNameString) {
                         formatKnown = false;
-                        msgWarning(usprintf("DVAR entry with unknown flags %02X", entry->flags()), headerIndex);
+                        msgWarning(DvarMessages::EntryFlagsUnknown,
+                                   usprintf("DVAR entry with unknown flags %02X", entry->flags()), headerIndex);
                     }
 
                     // Check type to be known
@@ -2244,7 +2291,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     if (entry->type() != DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8
                         && (hasNameString ? entry->type() != DVAR_ENTRY_TYPE_DATA_SIZE_16 : !hasNameId16)) {
                         formatKnown = false;
-                        msgWarning(usprintf("DVAR entry with unknown type %02X", entry->type()), headerIndex);
+                        msgWarning(DvarMessages::EntryTypeUnknown,
+                                   usprintf("DVAR entry with unknown type %02X", entry->type()), headerIndex);
                     }
 
                     // This is an unknown entry
@@ -2331,7 +2379,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         if (guid.isEmpty()) { // Guid not found
                             model->setName(current, UString("Invalid"));
                             model->setText(current, UString());
-                            msgError(itemSubtypeToUString(Types::DellDvarEntry, model->subtype(current))
+                            msgError(DvarMessages::NamespaceGuidInvalid,
+                                     itemSubtypeToUString(Types::DellDvarEntry, model->subtype(current))
                                          + UString(" variable with invalid namespace GUID"),
                                      current);
                         }
@@ -2399,14 +2448,15 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     EFI_FIRMWARE_VOLUME_HEADER volumeHeader;
     EFI_FV_BLOCK_MAP_ENTRY entry;
     if (!reader.read(0, volumeHeader) || !reader.read(sizeof(EFI_FIRMWARE_VOLUME_HEADER), entry)) {
-        msgError(usprintf("Input volume size %Xh (%u) is smaller than volume header size 40h (64)",
+        msgError(VolumeMessages::SmallerThanHeader,
+                 usprintf("Input volume size %Xh (%u) is smaller than volume header size 40h (64)",
                           (UINT32)volume.size(), (UINT32)volume.size()));
         return U_INVALID_VOLUME;
     }
 
     // Check sanity of HeaderLength value
     if ((UINT32)ALIGN8(volumeHeader.HeaderLength) > (UINT32)volume.size()) {
-        msgError(UString("Volume header overlaps the end of data"));
+        msgError(VolumeMessages::HeaderTooBig, UString("Volume header overlaps the end of data"));
         return U_INVALID_VOLUME;
     }
     // Check sanity of ExtHeaderOffset value
@@ -2416,7 +2466,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         && ((UINT32)ALIGN8(volumeHeader.ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER))
                 > (UINT32)volume.size()
             || !reader.read(volumeHeader.ExtHeaderOffset, extendedHeader))) {
-        msgError(UString("Extended volume header overlaps the end of data"));
+        msgError(VolumeMessages::ExtendedHeaderTooBig, UString("Extended volume header overlaps the end of data"));
         return U_INVALID_VOLUME;
     }
 
@@ -2532,13 +2582,15 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     bool msgInvalidChecksum = false;
 
     if (volumeHeader.HeaderLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
-        msgError(usprintf("Input volume header length %04Xh (%hu) is smaller than volume header size",
+        msgError(VolumeMessages::HeaderLengthTooSmall,
+                 usprintf("Input volume header length %04Xh (%hu) is smaller than volume header size",
                           volumeHeader.HeaderLength, volumeHeader.HeaderLength));
         return U_INVALID_VOLUME;
     }
     // The checksum sums the header as 16-bit words, which would leave the last byte of an odd length out
     if (volumeHeader.HeaderLength % sizeof(UINT16) != 0) {
-        msgError(usprintf("Input volume header length %04Xh (%hu) is not a multiple of 2",
+        msgError(VolumeMessages::HeaderLengthOdd,
+                 usprintf("Input volume header length %04Xh (%hu) is not a multiple of 2",
                           volumeHeader.HeaderLength, volumeHeader.HeaderLength));
         return U_INVALID_VOLUME;
     }
@@ -2640,15 +2692,18 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
 
     // Show messages
     if (isUnknown)
-        msgWarning(UString("Unknown file system ") + guidToUString(volumeHeader.FileSystemGuid), index);
+        msgWarning(VolumeMessages::FileSystemUnknown,
+                   UString("Unknown file system ") + guidToUString(volumeHeader.FileSystemGuid), index);
     if (msgInvalidChecksum)
-        msgError(UString("Volume header checksum is invalid"), index);
+        msgError(VolumeMessages::HeaderChecksumInvalid, UString("Volume header checksum is invalid"), index);
     if (msgAlignmentBitsSet)
-        msgWarning(UString("Alignment bits set on volume without alignment capability"), index);
+        msgWarning(VolumeMessages::AlignmentWithoutCapability,
+                   UString("Alignment bits set on volume without alignment capability"), index);
     if (msgUnaligned)
-        msgWarning(UString("Unaligned volume"), index);
+        msgWarning(VolumeMessages::Unaligned, UString("Unaligned volume"), index);
     if (msgUnknownRevision)
-        msgWarning(usprintf("Unknown volume revision %u", volumeHeader.Revision), index);
+        msgWarning(VolumeMessages::RevisionUnknown, usprintf("Unknown volume revision %u", volumeHeader.Revision),
+                   index);
 
     return U_SUCCESS;
 }
@@ -2823,7 +2878,7 @@ USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOf
         return U_SUCCESS;
     }
     if (checksum != header.Checksum)
-        msgError(UString("LENV store checksum is invalid"), index);
+        msgError(LenvMessages::ChecksumInvalid, UString("LENV store checksum is invalid"), index);
 
     UByteArray decoded = body;
     for (UINT32 i = 0; i < (UINT32)decoded.size(); i++)
@@ -2839,7 +2894,8 @@ USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOf
     LENV_RECORD_HEADER record;
     while (reader.read(offset, record) && !isUniformByte(decoded.mid(offset, sizeof(EFI_GUID)), 0)) {
         if (record.DataSize > (UINT64)decoded.size() - offset - sizeof(LENV_RECORD_HEADER)) {
-            msgError(usprintf("LENV record at %Xh doesn't fit in the store",
+            msgError(LenvMessages::RecordTooBig,
+                     usprintf("LENV record at %Xh doesn't fit in the store",
                               (UINT32)sizeof(LENV_STORE_HEADER) + offset),
                      index);
             fits = false;
@@ -2858,7 +2914,8 @@ USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOf
         count++;
     }
     if (fits && count != header.RecordCount)
-        msgError(usprintf("LENV store holds %u records, its header counts %u", count, header.RecordCount), index);
+        msgError(LenvMessages::RecordCountDiffers,
+                 usprintf("LENV store holds %u records, its header counts %u", count, header.RecordCount), index);
 
     if (offset < (UINT32)decoded.size()) {
         const UByteArray rest = decoded.mid(offset);
@@ -2993,7 +3050,7 @@ USTATUS FfsParser::parseNsdbStore(const UByteArray & store, const UINT32 localOf
     }
 
     if (offset < (UINT32)store.size()) {
-        msgError(usprintf("NSDB record at %Xh is invalid", offset), index);
+        msgError(NsdbMessages::RecordInvalid, usprintf("NSDB record at %Xh is invalid", offset), index);
         addPadding(model, offset, store.mid(offset), index);
     }
     return U_SUCCESS;
@@ -3062,7 +3119,8 @@ USTATUS FfsParser::parseHpRomLayout(const UModelIndex & index)
                        encoding);
     }
     if (!terminated)
-        msgWarning(UString("HP ROM layout table has no zero entry at its end"), tableIndex);
+        msgWarning(HpMessages::RomLayoutWithoutEnd, UString("HP ROM layout table has no zero entry at its end"),
+                   tableIndex);
 
     const UINT32 tableSize = HP_ROM_LAYOUT_SIGNATURE_SIZE + entriesSize + tailSize;
     if (tableSize < (UINT32)body.size())
@@ -3643,7 +3701,8 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             // Check size candidate
             if (sizeCandidate == 0 || sizeCandidate > restSize) {
                 if (!placeOnly)
-                    msgError(usprintf("Invalid BpdtStore size (sizeCandidate = %Xh, restSize = %Xh)",
+                    msgError(BpdtMessages::StoreSizeInvalid,
+                             usprintf("Invalid BpdtStore size (sizeCandidate = %Xh, restSize = %Xh)",
                                       sizeCandidate, restSize),
                              index);
                 continue;
@@ -3830,6 +3889,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             if (fdmHeader.Revision > 4) {
                 if (!placeOnly)
                     msgWarning(
+                        FdmMessages::RevisionUnknown,
                         usprintf("Insyde Flash Device Map candidate with unknown revision %u", fdmHeader.Revision),
                         index);
                 continue;
@@ -3976,7 +4036,8 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
     UModelIndex paddingIndex =
         model->addItem(localOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(),
                        UString(), UByteArray(), data, UByteArray(), Fixed, index);
-    msgWarning(UString("Non-UEFI data found in volume free space"), paddingIndex);
+    msgWarning(VolumeMessages::NonUefiDataInFreeSpace, UString("Non-UEFI data found in volume free space"),
+               paddingIndex);
 
     // Parse contents as raw area
     return parseRawArea(paddingIndex);
@@ -4067,7 +4128,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 
     // Check for unknown FFS version
     if (ffsVersion != 2 && ffsVersion != 3) {
-        msgWarning(usprintf("Unknown FFS version %d", ffsVersion), index);
+        msgWarning(VolumeMessages::FfsVersionUnknown, usprintf("Unknown FFS version %d", ffsVersion), index);
         return U_SUCCESS;
     }
 
@@ -4141,7 +4202,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 return U_STORES_NOT_FOUND;
             // Dell has a volume with a table in place of files
             if (vendorDataSize(volumeBody, fileOffset) == 0)
-                msgError(UString("File header parsing failed with invalid size"), index);
+                msgError(FileMessages::SizeInvalid, UString("File header parsing failed with invalid size"),
+                         index);
             parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
             break; // Exit from parsing loop
         }
@@ -4171,6 +4233,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
             parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex);
         if (!probe && shortBy > 0) {
             msgWarning(
+                PhoenixMessages::HashFileSizeDiffers,
                 usprintf("Phoenix protected ranges hash file states the size of its table, %Xh, as its own, "
                          "which is %Xh",
                          fileSize - shortBy, fileSize),
@@ -4179,7 +4242,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         if (result) {
             if (probe)
                 return U_STORES_NOT_FOUND;
-            msgError(UString("File header parsing failed with error ") + errorCodeToUString(result), index);
+            msgError(FileMessages::HeaderFailed,
+                     UString("File header parsing failed with error ") + errorCodeToUString(result), index);
             // Keep the bytes of a file that failed to parse in the tree, and continue after it as before
             if (!fileIndex.isValid()) {
                 fileIndex = model->addItem(volumeHeaderSize + fileOffset, Types::Padding, Subtypes::DataPadding,
@@ -4192,7 +4256,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         fileOffset += fileSize;
         if (nextFileIsUnaligned(volumeBody, fileOffset - fileSize, fileOffset, emptyByte)) {
             if (!probe && !unalignedFiles)
-                msgWarning(UString("Files follow each other without alignment to 8 bytes"), index);
+                msgWarning(FileMessages::FilesNotAligned,
+                           UString("Files follow each other without alignment to 8 bytes"), index);
             unalignedFiles = true;
             continue;
         }
@@ -4212,7 +4277,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                 UByteArray alignmentBytes = volumeBody.mid(fileOffset, numAlignmentBytes);
                 // Check alignment bytes to be sane
                 if (!isUniformByte(alignmentBytes, emptyByte)) {
-                    msgWarning(usprintf("Unexpected bytes found in file alignment area, should all be %s",
+                    msgWarning(FileMessages::AlignmentBytesUnexpected,
+                               usprintf("Unexpected bytes found in file alignment area, should all be %s",
                                         emptyByte ? "FFh" : "00h"),
                                fileIndex);
                     addPin(fileIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
@@ -4253,7 +4319,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         if (!ByteReader(fileHeader).read(0, guid))
             continue;
         if (seenGuids.count(guid) > 0) {
-            msgWarning(UString("File with duplicate GUID ") + guidToUString(guid), current);
+            msgWarning(FileMessages::DuplicateGuid, UString("File with duplicate GUID ") + guidToUString(guid),
+                       current);
         }
 
         // Pad files usually share one GUID, so they are checked against earlier files, but not remembered
@@ -4271,7 +4338,8 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         padFileGuidRecord.guid = padFileGuids[i];
         padFileGuidRecord.count = padFileGuidCounts[padFileGuids[i]];
         if (i == MAX_PAD_FILE_GUID_RECORDS || !model->addRecord(index, padFileGuidRecord)) {
-            msgWarning(UString("Too many pad file GUIDs to keep, the rest are left out"), index);
+            msgWarning(FileMessages::TooManyPadFileGuids,
+                       UString("Too many pad file GUIDs to keep, the rest are left out"), index);
             break;
         }
     }
@@ -4528,27 +4596,31 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
 
     // Show messages
     if (msgUnalignedFile)
-        msgWarning(UString("Unaligned file"), index);
+        msgWarning(FileMessages::Unaligned, UString("Unaligned file"), index);
     if (msgFileAlignmentIsGreaterThanVolumeAlignment)
         msgWarning(
+            FileMessages::AlignmentAboveVolume,
             usprintf("File alignment %Xh is greater than parent volume alignment %Xh", alignment, volumeAlignment),
             index);
     if (msgInvalidHeaderChecksum)
-        msgError(usprintf("Invalid file header checksum %02Xh, should be %02Xh",
+        msgError(FileMessages::HeaderChecksumInvalid,
+                 usprintf("Invalid file header checksum %02Xh, should be %02Xh",
                           fileHeader.IntegrityCheck.Checksum.Header, calculatedHeader),
                  index);
     if (msgInvalidDataChecksum)
-        msgError(usprintf("Invalid file data checksum %02Xh, should be %02Xh",
+        msgError(FileMessages::DataChecksumInvalid,
+                 usprintf("Invalid file data checksum %02Xh, should be %02Xh",
                           fileHeader.IntegrityCheck.Checksum.File, calculatedData),
                  index);
     if (msgInvalidTailValue)
-        msgError(usprintf("Invalid file tail value %04Xh", tailValue), index);
+        msgError(FileMessages::TailInvalid, usprintf("Invalid file tail value %04Xh", tailValue), index);
     if (msgUnknownType)
-        msgWarning(usprintf("Unknown file type %02Xh", fileHeader.Type), index);
+        msgWarning(FileMessages::TypeUnknown, usprintf("Unknown file type %02Xh", fileHeader.Type), index);
     if (msgTailedFileTooSmall)
-        msgError(UString("File with a tail is too small"), index);
+        msgError(FileMessages::TooSmallForTail, UString("File with a tail is too small"), index);
     if (msgDataChecksumForEmptyFile)
-        msgError(UString("Data checksum attribute set for empty file"), index);
+        msgError(FileMessages::EmptyWithDataChecksum, UString("Data checksum attribute set for empty file"),
+                 index);
 
     return U_SUCCESS;
 }
@@ -4820,7 +4892,7 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
                                                UString(), UByteArray(), padding, UByteArray(), Fixed, index);
 
         // Show message
-        msgWarning(UString("Non-UEFI data found in padding file"), dataIndex);
+        msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"), dataIndex);
 
         // Rename the file
         model->setName(index, UString("Non-empty padding file"));
@@ -4877,7 +4949,8 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                                    UByteArray(), Fixed, index);
 
                 // Show message
-                msgWarning(UString("Non-UEFI data found in sections area"), dataIndex);
+                msgWarning(SectionMessages::NonUefiData, UString("Non-UEFI data found in sections area"),
+                           dataIndex);
 
                 // Exit from parsing loop
                 break;
@@ -4895,7 +4968,8 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
         if (result) {
             if (probe)
                 return U_INVALID_SECTION;
-            msgError(UString("Section header parsing failed with error ") + errorCodeToUString(result), index);
+            msgError(SectionMessages::HeaderFailed,
+                     UString("Section header parsing failed with error ") + errorCodeToUString(result), index);
             // Keep the bytes of a section that failed to parse in the tree, and continue after it as before
             if (!sectionIndex.isValid()) {
                 sectionIndex =
@@ -4925,7 +4999,8 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                 UByteArray alignmentBytes = sections.mid(sectionOffset, numAlignmentBytes);
                 // Check alignment bytes to be sane
                 if (!isUniformByte(alignmentBytes, 0x00)) {
-                    msgWarning(UString("Unexpected bytes found in section alignment area, should all be 00h"),
+                    msgWarning(SectionMessages::AlignmentBytesUnexpected,
+                               UString("Unexpected bytes found in section alignment area, should all be 00h"),
                                sectionIndex);
                     addPin(sectionIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
 
@@ -5020,7 +5095,8 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
             const bool phoenixType = sectionHeader.Type == PHOENIX_SECTION_UNKNOWN_C6
                 || sectionHeader.Type == PHOENIX_SECTION_UNKNOWN_D1;
             if (!probe && !(phoenixType && isPhoenixFile(model, parent)))
-                msgWarning(usprintf("Section with unknown type %02Xh", sectionHeader.Type), index);
+                msgWarning(SectionMessages::TypeUnknown,
+                           usprintf("Section with unknown type %02Xh", sectionHeader.Type), index);
             return result;
     }
 }
@@ -5344,34 +5420,44 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
 
         // Show messages
         if (msgSignedSectionFound)
-            msgInfo(UString("GUIDed section signature may become invalid after modification"), index);
+            msgInfo(SectionMessages::GuidedSigned,
+                    UString("GUIDed section signature may become invalid after modification"), index);
         if (!leakedKey.isEmpty()) {
-            msgWarning(UString("GUIDed section is signed with a leaked key (")
+            msgWarning(SectionMessages::GuidedKeyLeaked,
+                       UString("GUIDed section is signed with a leaked key (")
                            + leakedKey
                            + UString("), anyone can sign a modified one"),
                        index);
         }
         if (msgNoAuthStatusAttribute)
-            msgWarning(UString("CRC32 GUIDed section without AuthStatusValid attribute"), index);
+            msgWarning(SectionMessages::Crc32WithoutAuthStatus,
+                       UString("CRC32 GUIDed section without AuthStatusValid attribute"), index);
         if (msgNoProcessingRequiredAttributeCompressed)
-            msgWarning(UString("Compressed GUIDed section without ProcessingRequired attribute"), index);
+            msgWarning(SectionMessages::CompressedWithoutProcessing,
+                       UString("Compressed GUIDed section without ProcessingRequired attribute"), index);
         if (msgNoProcessingRequiredAttributeSigned)
-            msgWarning(UString("Signed GUIDed section without ProcessingRequired attribute"), index);
+            msgWarning(SectionMessages::SignedWithoutProcessing,
+                       UString("Signed GUIDed section without ProcessingRequired attribute"), index);
         if (msgUnexpectedSignedDataOffset)
             msgError(
+                SectionMessages::SignedDataOffsetInvalid,
                 usprintf("Signed GUIDed section data offset %Xh points neither to its certificate nor past it",
                          guidDefinedSectionHeader.DataOffset),
                 index);
         if (msgInvalidCrc)
-            msgError(UString("CRC32 GUIDed section with invalid checksum"), index);
+            msgError(SectionMessages::Crc32Invalid, UString("CRC32 GUIDed section with invalid checksum"), index);
         if (msgUnknownCertType)
-            msgWarning(UString("Signed GUIDed section with unknown certificate type"), index);
+            msgWarning(SectionMessages::CertificateTypeUnknown,
+                       UString("Signed GUIDed section with unknown certificate type"), index);
         if (msgUnknownCertSubtype)
-            msgWarning(UString("Signed GUIDed section with unknown certificate subtype"), index);
+            msgWarning(SectionMessages::CertificateSubtypeUnknown,
+                       UString("Signed GUIDed section with unknown certificate subtype"), index);
         if (msgProcessingRequiredAttributeOnUnknownGuidedSection)
-            msgWarning(UString("Processing required bit set for GUIDed section with unknown GUID"), index);
+            msgWarning(SectionMessages::UnknownGuidNeedsProcessing,
+                       UString("Processing required bit set for GUIDed section with unknown GUID"), index);
         if (msgInvalidCompressedSize)
-            msgError(UString("AMD Zlib-compressed section with invalid compressed size"), index);
+            msgError(SectionMessages::AmdZlibSizeInvalid,
+                     UString("AMD Zlib-compressed section with invalid compressed size"), index);
     }
 
     return U_SUCCESS;
@@ -5571,13 +5657,15 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
     USTATUS result =
         decompress(model->body(index), compressionType, algorithm, dictionarySize, decompressed, efiDecompressed);
     if (result) {
-        msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+        msgError(SectionMessages::CompressedUnpackFailed,
+                 UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return U_SUCCESS;
     }
 
     // Check reported uncompressed size
     if (uncompressedSize != (UINT32)decompressed.size()) {
-        msgError(usprintf("Decompressed size stored in header %Xh (%u) differs from actual %Xh (%u)",
+        msgError(SectionMessages::CompressedSizeDiffers,
+                 usprintf("Decompressed size stored in header %Xh (%u) differs from actual %Xh (%u)",
                           uncompressedSize, uncompressedSize, (UINT32)decompressed.size(),
                           (UINT32)decompressed.size()),
                  index);
@@ -5598,7 +5686,8 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
             decompressed = efiDecompressed;
         }
         else {
-            msgError(UString("Can't guess the correct decompression algorithm, both preparse steps are failed"),
+            msgError(SectionMessages::CompressedAlgorithmUnclear,
+                     UString("Can't guess the correct decompression algorithm, both preparse steps are failed"),
                      index);
         }
     }
@@ -5611,7 +5700,7 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
 
     // Set compression data, an item without uncompressed data can't be a compression boundary
     if (algorithm != COMPRESSION_ALGORITHM_NONE && decompressed.isEmpty()) {
-        msgError(UString("Decompressed data is empty"), index);
+        msgError(SectionMessages::CompressedDataEmpty, UString("Decompressed data is empty"), index);
     }
     else if (algorithm != COMPRESSION_ALGORITHM_NONE) {
         model->setUncompressedData(index, decompressed);
@@ -5656,7 +5745,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         USTATUS result = decompress(model->body(index), EFI_STANDARD_COMPRESSION, algorithm, dictionarySize,
                                     processed, efiDecompressed);
         if (result) {
-            msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+            msgError(SectionMessages::TianoUnpackFailed,
+                     UString("Decompression failed with error ") + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
 
@@ -5673,6 +5763,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
             }
             else {
                 msgError(
+                    SectionMessages::TianoAlgorithmUnclear,
                     UString("Can't guess the correct decompression algorithm, both preparse steps are failed"),
                     index);
                 parseCurrentSection = false;
@@ -5690,7 +5781,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         USTATUS result = decompress(model->body(index), EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize,
                                     processed, efiDecompressed);
         if (result) {
-            msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+            msgError(SectionMessages::LzmaUnpackFailed,
+                     UString("Decompression failed with error ") + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
 
@@ -5709,7 +5801,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
         USTATUS result = decompress(model->body(index), EFI_CUSTOMIZED_COMPRESSION_LZMAF86, algorithm,
                                     dictionarySize, processed, efiDecompressed);
         if (result) {
-            msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+            msgError(SectionMessages::Lzmaf86UnpackFailed,
+                     UString("Decompression failed with error ") + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
 
@@ -5727,7 +5820,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     else if (baGuid == EFI_GUIDED_SECTION_GZIP) {
         USTATUS result = gzipDecompress(model->body(index), processed);
         if (result) {
-            msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+            msgError(SectionMessages::GzipUnpackFailed,
+                     UString("Decompression failed with error ") + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
 
@@ -5739,7 +5833,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     else if (baGuid == EFI_GUIDED_SECTION_ZLIB_AMD) {
         USTATUS result = zlibDecompress(model->body(index), processed);
         if (result) {
-            msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+            msgError(SectionMessages::ZlibUnpackFailed,
+                     UString("Decompression failed with error ") + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
 
@@ -5751,7 +5846,8 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     else if (baGuid == EFI_GUIDED_SECTION_BROTLI) {
         USTATUS result = brotliDecompress(model->body(index), processed);
         if (result) {
-            msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+            msgError(SectionMessages::BrotliUnpackFailed,
+                     UString("Decompression failed with error ") + errorCodeToUString(result), index);
             return U_SUCCESS;
         }
 
@@ -5770,7 +5866,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
 
     // Set compression data, an item without uncompressed data can't be a compression boundary
     if (algorithm != COMPRESSION_ALGORITHM_NONE && processed.isEmpty()) {
-        msgError(UString("Decompressed data is empty"), index);
+        msgError(SectionMessages::GuidedDataEmpty, UString("Decompressed data is empty"), index);
     }
     else if (algorithm != COMPRESSION_ALGORITHM_NONE) {
         model->setUncompressedData(index, processed);
@@ -5779,7 +5875,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     }
 
     if (!parseCurrentSection) {
-        msgError(UString("GUID defined section can not be processed"), index);
+        msgError(SectionMessages::GuidedNotProcessed, UString("GUID defined section can not be processed"), index);
         return U_SUCCESS;
     }
 
@@ -5812,7 +5908,7 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
 
     // Check data to be present
     if (body.size() < 2) { // 2 is a minimal sane value, i.e TRUE + END
-        msgError(UString("DEPEX section too short"), index);
+        msgError(DepexMessages::TooShort, UString("DEPEX section too short"), index);
         return U_DEPEX_PARSE_FAILED;
     }
 
@@ -5827,33 +5923,37 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
     switch (opcode) {
         case EFI_DEP_BEFORE:
             if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
-                msgError(UString("DEPEX section too long for a section starting with BEFORE opcode"), index);
+                msgError(DepexMessages::BeforeTooLong,
+                         UString("DEPEX section too long for a section starting with BEFORE opcode"), index);
                 return U_SUCCESS;
             }
             (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
             parsed += UString("\nBEFORE ") + guidToUString(guid);
             offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
             if (!reader.read(offset, opcode) || opcode != EFI_DEP_END) {
-                msgError(UString("DEPEX section ends with non-END opcode"), index);
+                msgError(DepexMessages::BeforeWithoutEnd, UString("DEPEX section ends with non-END opcode"),
+                         index);
                 return U_SUCCESS;
             }
             break;
         case EFI_DEP_AFTER:
             if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
-                msgError(UString("DEPEX section too long for a section starting with AFTER opcode"), index);
+                msgError(DepexMessages::AfterTooLong,
+                         UString("DEPEX section too long for a section starting with AFTER opcode"), index);
                 return U_SUCCESS;
             }
             (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
             parsed += UString("\nAFTER ") + guidToUString(guid);
             offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
             if (!reader.read(offset, opcode) || opcode != EFI_DEP_END) {
-                msgError(UString("DEPEX section ends with non-END opcode"), index);
+                msgError(DepexMessages::AfterWithoutEnd, UString("DEPEX section ends with non-END opcode"), index);
                 return U_SUCCESS;
             }
             break;
         case EFI_DEP_SOR:
             if (size <= 2 * EFI_DEP_OPCODE_SIZE) {
-                msgError(UString("DEPEX section too short for a section starting with SOR opcode"), index);
+                msgError(DepexMessages::SorTooShort,
+                         UString("DEPEX section too short for a section starting with SOR opcode"), index);
                 return U_SUCCESS;
             }
             parsed += UString("\nSOR");
@@ -5865,22 +5965,25 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
     while (reader.read(offset, opcode)) {
         switch (opcode) {
             case EFI_DEP_BEFORE: {
-                msgError(UString("DEPEX section with a misplaced BEFORE opcode"), index);
+                msgError(DepexMessages::BeforeMisplaced, UString("DEPEX section with a misplaced BEFORE opcode"),
+                         index);
                 return U_SUCCESS;
             }
             case EFI_DEP_AFTER: {
-                msgError(UString("DEPEX section with a misplaced AFTER opcode"), index);
+                msgError(DepexMessages::AfterMisplaced, UString("DEPEX section with a misplaced AFTER opcode"),
+                         index);
                 return U_SUCCESS;
             }
             case EFI_DEP_SOR: {
-                msgError(UString("DEPEX section with a misplaced SOR opcode"), index);
+                msgError(DepexMessages::SorMisplaced, UString("DEPEX section with a misplaced SOR opcode"), index);
                 return U_SUCCESS;
             }
             case EFI_DEP_PUSH:
                 // Check that the rest of depex has correct size
                 if (size - offset <= EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
                     parsed.clear();
-                    msgError(UString("The rest of DEPEX section too short for PUSH opcode"), index);
+                    msgError(DepexMessages::PushTooShort,
+                             UString("The rest of DEPEX section too short for PUSH opcode"), index);
                     return U_SUCCESS;
                 }
                 (void)reader.read(offset + EFI_DEP_OPCODE_SIZE, guid);
@@ -5912,12 +6015,14 @@ USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
                 offset += EFI_DEP_OPCODE_SIZE;
                 // Check that END is the last opcode
                 if (offset < size) {
-                    msgError(UString("DEPEX section has opcodes after END opcode"), index);
+                    msgError(DepexMessages::OpcodesAfterEnd, UString("DEPEX section has opcodes after END opcode"),
+                             index);
                     return U_SUCCESS;
                 }
                 break;
             default:
-                msgWarning(usprintf("DEPEX section with unknown opcode %02Xh", opcode), index);
+                msgWarning(DepexMessages::OpcodeUnknown,
+                           usprintf("DEPEX section with unknown opcode %02Xh", opcode), index);
                 // No further parsing required
                 return U_SUCCESS;
         }
@@ -5951,7 +6056,8 @@ USTATUS FfsParser::parseAprioriRawSection(const UByteArray & body, UString & par
 {
     // Sanity check
     if (body.size() % sizeof(EFI_GUID)) {
-        msgError(UString("Apriori file has size that is not a multiple of 16"));
+        msgError(SectionMessages::AprioriSizeInvalid,
+                 UString("Apriori file has size that is not a multiple of 16"));
     }
     parsed.clear();
     std::vector<EFI_GUID> guids;
@@ -5986,7 +6092,8 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
             : UString();
         if (!leakedKey.isEmpty()) {
             model->addInfo(index, UString("\nKey is leaked: ") + leakedKey);
-            msgWarning(UString("AMI firmware key is leaked (")
+            msgWarning(AmiMessages::FirmwareKeyLeaked,
+                       UString("AMI firmware key is leaked (")
                            + leakedKey
                            + UString("), anyone can sign capsules this firmware accepts"),
                        index);
@@ -6175,7 +6282,8 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     if (!reader.read(0, dosHeader)) {
         if (probe)
             return U_INVALID_IMAGE;
-        msgError(UString("Section body size is smaller than DOS header size"), index);
+        msgError(PeMessages::SmallerThanDosHeader, UString("Section body size is smaller than DOS header size"),
+                 index);
         return U_SUCCESS;
     }
 
@@ -6193,7 +6301,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         if (!deviceInfo.isEmpty())
             info += UString("\n") + deviceInfo;
         model->setText(index, UString("Legacy option ROM"));
-        msgWarning(UString("PE32 image section holds a legacy option ROM"), index);
+        msgWarning(PeMessages::LegacyOptionRom, UString("PE32 image section holds a legacy option ROM"), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
@@ -6215,7 +6323,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
             return U_SUCCESS;
         }
         info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader.e_magic);
-        msgError(UString("PE32 image with invalid DOS signature"), index);
+        msgError(PeMessages::DosSignatureInvalid, UString("PE32 image with invalid DOS signature"), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
@@ -6225,7 +6333,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         if (probe)
             return U_INVALID_IMAGE;
         info += UString("\nDOS header: invalid");
-        msgError(UString("PE32 image with invalid DOS header"), index);
+        msgError(PeMessages::DosHeaderInvalid, UString("PE32 image with invalid DOS header"), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
@@ -6234,7 +6342,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         if (probe)
             return U_INVALID_IMAGE;
         info += usprintf("\nPE signature: %08Xh, invalid", peHeader.Signature);
-        msgError(UString("PE32 image with invalid PE signature"), index);
+        msgError(PeMessages::PeSignatureInvalid, UString("PE32 image with invalid PE signature"), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
@@ -6245,7 +6353,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         if (probe)
             return U_INVALID_IMAGE;
         info += UString("\nPE header: invalid");
-        msgError(UString("PE32 image with invalid PE header"), index);
+        msgError(PeMessages::PeHeaderInvalid, UString("PE32 image with invalid PE header"), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
@@ -6272,7 +6380,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         if (probe)
             return U_INVALID_IMAGE;
         info += UString("\nPE optional header: invalid");
-        msgError(UString("PE32 image with invalid PE optional header"), index);
+        msgError(PeMessages::OptionalHeaderInvalid, UString("PE32 image with invalid PE optional header"), index);
         model->addInfo(index, info);
         return U_SUCCESS;
     }
@@ -6301,7 +6409,8 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         if (probe)
             return U_INVALID_IMAGE;
         info += usprintf("\nOptional header signature: %04Xh, unknown", magic);
-        msgError(UString("PE32 image with invalid optional PE header signature"), index);
+        msgError(PeMessages::OptionalHeaderSignatureInvalid,
+                 UString("PE32 image with invalid optional PE header signature"), index);
     }
 
     model->addInfo(index, info);
@@ -6354,7 +6463,8 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     if (!ByteReader(body).read(0, teHeader)) {
         if (probe)
             return U_INVALID_IMAGE;
-        msgError(UString("Section body size is smaller than TE header size"), index);
+        msgError(PeMessages::SmallerThanTeHeader, UString("Section body size is smaller than TE header size"),
+                 index);
         return U_SUCCESS;
     }
 
@@ -6363,7 +6473,7 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
         if (probe)
             return U_INVALID_IMAGE;
         info += usprintf("\nSignature: %04Xh, invalid", teHeader.Signature);
-        msgError(UString("TE image with invalid TE signature"), index);
+        msgError(PeMessages::TeSignatureInvalid, UString("TE image with invalid TE signature"), index);
     }
     else {
         noteSecCoreMachine(index, teHeader.Machine);
@@ -6538,7 +6648,8 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
         for (UModelIndex parent = lastVtf.parent(); parent.isValid() && !amdBios; parent = parent.parent())
             amdBios = isAmdContainer(parent);
         if (!amdBios)
-            msgInfo(UString("The last VTF appears inside compressed item"), lastVtf);
+            msgInfo(AddressMessages::LastVtfCompressed, UString("The last VTF appears inside compressed item"),
+                    lastVtf);
         checkUnmappedProtectedRanges(index);
         return U_SUCCESS;
     }
@@ -6573,6 +6684,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
         const UINT64 imageEndDiff = 0x100000000ULL - (UINT64)openedImage.size();
         if (imageEndDiff != addressDiff && fitSignatureAt(imageEndPointer, imageEndDiff)) {
             msgWarning(
+                AddressMessages::FitPointerMovesImageEnd,
                 UString("The FIT pointer of the last VTF leads nowhere, but the one at the end of the image "
                         "does, so the image ends at 4 GB"),
                 index);
@@ -6906,7 +7018,8 @@ void FfsParser::findVolumeCopies(const UModelIndex & index)
         return;
     const UString distances =
         nearest == farthest ? usprintf("%Xh", nearest) : usprintf("%Xh to %Xh", nearest, farthest);
-    msgInfo(usprintf("The image holds copies of %u volume%s, ", copied, copied == 1 ? "" : "s")
+    msgInfo(AddressMessages::VolumeCopies,
+            usprintf("The image holds copies of %u volume%s, ", copied, copied == 1 ? "" : "s")
                 + distances
                 + UString(" bytes apart"),
             index);
@@ -7082,7 +7195,8 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
             }
             else {
                 model->addInfoLine(image, UString("Image base check: linked at 0, has relocations"));
-                msgWarning(UString("TE image is linked at 0, but has relocations"), image);
+                msgWarning(AddressMessages::TeLinkedAtZero,
+                           UString("TE image is linked at 0, but has relocations"), image);
             }
         }
         if (linked.empty())
@@ -7103,7 +7217,8 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
                 images = UString("Both");
             const UString atZero =
                 total > linked.size() ? usprintf(" (%u at 0)", (UINT32)(total - linked.size())) : UString();
-            msgWarning(images
+            msgWarning(AddressMessages::VolumeLinkedElsewhere,
+                       images
                            + usprintf(" TE images of the volume are linked for it to lie at %Xh, not %Xh",
                                       address + commonDistance, address)
                            + atZero,
@@ -7134,7 +7249,8 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
                                        ? UString("Image base check: linked where it lies")
                                        : UString("Image base check: linked where it lies after a top swap"));
                 if (together && !sharesDistance)
-                    msgWarning(UString("TE image is linked where it lies, but others of its volume aren't"),
+                    msgWarning(AddressMessages::TeLinkedUnlikeOthers,
+                               UString("TE image is linked where it lies, but others of its volume aren't"),
                                image.index);
             }
             else {
@@ -7142,7 +7258,8 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
                                    usprintf("Image base check: linked to lie at %Xh, not %Xh",
                                             image.address + distance, image.address));
                 if (!sharesDistance)
-                    msgWarning(usprintf("TE image is linked to lie at %Xh, not %Xh", image.address + distance,
+                    msgWarning(AddressMessages::TeLinkedElsewhere,
+                               usprintf("TE image is linked to lie at %Xh, not %Xh", image.address + distance,
                                         image.address),
                                image.index);
             }
@@ -7229,7 +7346,7 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
         UINT32 fullSize = model->fullSize(index);
         model->addInfo(index, usprintf("Full size: %Xh (%u)\n", fullSize, fullSize), false);
         if (fullSize == 0)
-            msgWarning(UString("Tree item of zero size"), index);
+            msgWarning(ImageMessages::ZeroSizeItem, UString("Tree item of zero size"), index);
     }
 
     // Add offset
@@ -7386,6 +7503,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         if ((UINT64)range.Offset + range.Size <= (UINT64)openedImage.size())
             return false;
         msgWarning(
+            ProtectedRangeMessages::OutsideImage,
             usprintf("%s protected range [%Xh:%Xh] is outside of the opened image, its hash can't be verified",
                      kind, range.Offset, range.Offset + range.Size),
             index);
@@ -7410,7 +7528,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 protectedRanges[i].Offset -= (UINT32)addressDiff;
             }
             else {
-                msgWarning(UString("Suspicious protected range offset"), index);
+                msgWarning(ProtectedRangeMessages::OffsetSuspicious, UString("Suspicious protected range offset"),
+                           index);
             }
             if (protectedRangeOutsideImage(protectedRanges[i], "IBB")) {
                 bgProtectedRangeFound = false;
@@ -7474,7 +7593,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (ibbHashes[i].IbbSet != ibbSets[s] || ibbHashes[i].AlgorithmId != algorithms[a])
                     continue;
                 if (ibbHashes[i].Hash != computed) {
-                    msgError(UString("Boot Guard IBB ")
+                    msgError(ProtectedRangeMessages::IbbHashInvalid,
+                             UString("Boot Guard IBB ")
                                  + hashTypeToUString(algorithms[a])
                                  + UString(" hash")
                                  + set
@@ -7511,6 +7631,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB) {
             if (!dxeCore.isValid()) {
                 msgWarning(
+                    ProtectedRangeMessages::PostIbbWithoutDxeCore,
                     UString("Can't determine DXE volume offset, post-IBB protected range hash can't be verified"),
                     index);
             }
@@ -7518,7 +7639,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 // Offset will be determined as the offset of root volume with first DXE core
                 UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(dxeCore, Types::Volume);
                 if (!dxeRootVolumeIndex.isValid()) {
-                    msgWarning(UString("Can't determine DXE volume offset, post-IBB protected range hash can't be "
+                    msgWarning(ProtectedRangeMessages::PostIbbWithoutDxeVolume,
+                               UString("Can't determine DXE volume offset, post-IBB protected range hash can't be "
                                        "verified"),
                                index);
                 }
@@ -7556,6 +7678,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         else {
                             knownAlgorithm = false;
                             msgWarning(
+                                ProtectedRangeMessages::PostIbbAlgorithmUnknown,
                                 usprintf("Post-IBB protected range [%Xh:%Xh] uses unknown hash algorithm %04Xh",
                                          protectedRanges[i].Offset,
                                          protectedRanges[i].Offset + protectedRanges[i].Size,
@@ -7565,7 +7688,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                         // Check the hash
                         if (hash != protectedRanges[i].Hash) {
-                            msgError(usprintf("Post-IBB protected range [%Xh:%Xh] hash mismatch, "
+                            msgError(ProtectedRangeMessages::PostIbbHashInvalid,
+                                     usprintf("Post-IBB protected range [%Xh:%Xh] hash mismatch, "
                                               "opened image may refuse to boot",
                                               protectedRanges[i].Offset,
                                               protectedRanges[i].Offset + protectedRanges[i].Size),
@@ -7587,6 +7711,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1) {
             if (!dxeCore.isValid()) {
                 msgWarning(
+                    ProtectedRangeMessages::AmiV1WithoutDxeCore,
                     UString("Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"),
                     index);
             }
@@ -7595,6 +7720,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(dxeCore, Types::Volume);
                 if (!dxeRootVolumeIndex.isValid()) {
                     msgWarning(
+                        ProtectedRangeMessages::AmiV1WithoutDxeVolume,
                         UString(
                             "Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"),
                         index);
@@ -7617,7 +7743,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                                 (((UINT64)used + 0x3FF) & ~0x3FFULL) == protectedRanges[i].Size
                                 ? UString()
                                 : usprintf(", the files of the volume end at %Xh", used);
-                            msgError(usprintf("AMI v1 protected range [%Xh:%Xh] hash mismatch, "
+                            msgError(ProtectedRangeMessages::AmiV1HashInvalid,
+                                     usprintf("AMI v1 protected range [%Xh:%Xh] hash mismatch, "
                                               "opened image may refuse to boot",
                                               protectedRanges[i].Offset,
                                               protectedRanges[i].Offset + protectedRanges[i].Size)
@@ -7648,6 +7775,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                 if (hash != protectedRanges[i].Hash) {
                     msgError(
+                        ProtectedRangeMessages::AmiV2HashInvalid,
                         usprintf("AMI v2 protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
@@ -7715,7 +7843,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 UByteArray hash(SHA256_HASH_SIZE, '\x00');
                 sha256(protectedParts.constData(), protectedParts.size(), hash.data());
                 if (!partsOutside && hash != protectedRanges[i].Hash) {
-                    msgError(UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"));
+                    msgError(ProtectedRangeMessages::AmiV3HashInvalid,
+                             UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"));
                 }
 
                 // The parts are one check, which isn't checked when a part lies outside the image, and only the
@@ -7766,7 +7895,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     phoenixValidRanges.insert(place);
                 }
                 else if (!emptyHash || phoenixValidRanges.count(place) == 0) {
-                    msgError(usprintf("Phoenix protected range [%Xh:%Xh]", place.first, place.first + place.second)
+                    msgError(ProtectedRangeMessages::PhoenixHashInvalid,
+                             usprintf("Phoenix protected range [%Xh:%Xh]", place.first, place.first + place.second)
                                  + UString(emptyHash ? " isn't empty, but its hash is the one of an empty range"
                                                      : " hash mismatch, opened image may refuse to boot"),
                              model->findByBase(place.first));
@@ -7814,6 +7944,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 else {
                     knownAlgorithm = false;
                     msgWarning(
+                        ProtectedRangeMessages::MicrosoftAlgorithmUnknown,
                         usprintf("Microsoft PMDA protected range [%Xh:%Xh] uses unknown hash algorithm %04Xh",
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size,
                                  protectedRanges[i].AlgorithmId),
@@ -7822,7 +7953,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                 // Check the hash
                 if (knownAlgorithm && hash != protectedRanges[i].Hash) {
-                    msgError(usprintf("Microsoft PMDA protected range [%Xh:%Xh] hash mismatch, "
+                    msgError(ProtectedRangeMessages::MicrosoftHashInvalid,
+                             usprintf("Microsoft PMDA protected range [%Xh:%Xh] hash mismatch, "
                                       "opened image may refuse to boot",
                                       protectedRanges[i].Offset,
                                       protectedRanges[i].Offset + protectedRanges[i].Size),
@@ -7850,6 +7982,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                 if (hash != protectedRanges[i].Hash) {
                     msgError(
+                        ProtectedRangeMessages::InsydeHashInvalid,
                         usprintf("Insyde protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
                                  protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
@@ -7900,6 +8033,7 @@ void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
     }
     if (found.size() != protectedRanges.size())
         msgWarning(
+            ProtectedRangeMessages::WithoutVolumeTopFile,
             usprintf("Protected ranges given by address (%u) can't be verified, as no volume top file maps the "
                      "image",
                      (UINT32)(protectedRanges.size() - found.size())),
@@ -7970,7 +8104,8 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
         if (!reader.read(0, header)
             || !reader.fits(sizeof(header),
                             (UINT64)header.NumEntries * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY))) {
-            msgError(UString("Unknown or corrupted Phoenix protected ranges hash file"), index);
+            msgError(PhoenixMessages::HashFileUnknown,
+                     UString("Unknown or corrupted Phoenix protected ranges hash file"), index);
         }
         else if (header.Signature == BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX && header.NumEntries > 0) {
             // The entries hold SHA-256 or SHA-384 hashes, the size for which their ranges lie in the image tells
@@ -7980,7 +8115,8 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
             const bool sha384Fits = readPhoenixHashEntries<PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384>(
                 reader, header.NumEntries, openedImage.size(), sha384Entries);
             if (sha256Fits == sha384Fits) {
-                msgWarning(usprintf("Phoenix protected ranges hash file entries fit %s the SHA-256 %s the SHA-384 "
+                msgWarning(PhoenixMessages::HashFileLayoutUnclear,
+                           usprintf("Phoenix protected ranges hash file entries fit %s the SHA-256 %s the SHA-384 "
                                     "layout, no hash is checked",
                                     sha256Fits ? "both" : "neither", sha256Fits ? "and" : "nor"),
                            index);
@@ -8172,7 +8308,8 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
             model->setText(fileIndex, UString("AMI v3 protected ranges hash file"));
         }
         else {
-            msgError(UString("Unknown or corrupted AMI protected ranges hash file"), fileIndex);
+            msgError(AmiMessages::HashFileUnknown, UString("Unknown or corrupted AMI protected ranges hash file"),
+                     fileIndex);
         }
     }
 
@@ -8380,10 +8517,12 @@ USTATUS FfsParser::parseIntelMicrocodeHeader(const UByteArray & microcode, const
     index = model->addItem(localOffset, Types::IntelMicrocode, 0, name, UString(), info, UByteArray(),
                            microcodeBinary, UByteArray(), Fixed, parent);
     if (msgInvalidChecksum)
-        msgError(usprintf("Invalid microcode checksum %08Xh, should be %08Xh", ucodeHeader.Checksum, calculated),
+        msgError(MicrocodeMessages::ChecksumInvalid,
+                 usprintf("Invalid microcode checksum %08Xh, should be %08Xh", ucodeHeader.Checksum, calculated),
                  index);
     if (msgUnknownOrDamagedMicrocodeTail)
-        msgError(usprintf("Extended header of size %Xh (%u) found, but it's damaged or has unknown format",
+        msgError(MicrocodeMessages::ExtendedHeaderUnknown,
+                 usprintf("Extended header of size %Xh (%u) found, but it's damaged or has unknown format",
                           (UINT32)tail.size(), (UINT32)tail.size()),
                  index);
 
@@ -8524,20 +8663,22 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
     const ByteReader reader(region);
     BPDT_HEADER ptHeader;
     if (!reader.read(0, ptHeader)) {
-        msgError(UString("BPDT region too small to fit BPDT partition table header"), parent);
+        msgError(BpdtMessages::TooSmallForHeader,
+                 UString("BPDT region too small to fit BPDT partition table header"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
     // Check numEntries to be sane
     if (ptHeader.NumEntries >= 0x100) {
-        msgError(UString("Too many BPDT partition table entries"), parent);
+        msgError(BpdtMessages::TooManyEntries, UString("Too many BPDT partition table entries"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
     // Check region size again
     std::vector<BPDT_ENTRY> ptEntries;
     if (!reader.readArray(sizeof(BPDT_HEADER), ptHeader.NumEntries, ptEntries)) {
-        msgError(UString("BPDT region too small to fit BPDT partition table"), parent);
+        msgError(BpdtMessages::TooSmallForTable, UString("BPDT region too small to fit BPDT partition table"),
+                 parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
     UINT32 ptBodySize = ptHeader.NumEntries * sizeof(BPDT_ENTRY);
@@ -8620,7 +8761,8 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
-            msgError(UString("BPDT partition has intersection with BPDT partition table, skipped"),
+            msgError(BpdtMessages::PartitionOverlapsTable,
+                     UString("BPDT partition has intersection with BPDT partition table, skipped"),
                      partition.index);
             continue;
         }
@@ -8628,11 +8770,13 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + (UINT64)partition.ptEntry.Size > regionSize) {
             if ((UINT64)partition.ptEntry.Offset >= (UINT64)region.size()) {
-                msgError(UString("BPDT partition is located outside of the opened image, skipped"),
+                msgError(BpdtMessages::PartitionOutsideImage,
+                         UString("BPDT partition is located outside of the opened image, skipped"),
                          partition.index);
                 continue;
             }
-            msgError(UString("BPDT partition can't fit into its region, truncated"), partition.index);
+            msgError(BpdtMessages::PartitionTooBig, UString("BPDT partition can't fit into its region, truncated"),
+                     partition.index);
             partition.ptEntry.Size = regionSize - (UINT32)partition.ptEntry.Offset;
         }
 
@@ -8642,12 +8786,14 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
         if (partition.ptEntry.Offset < previousPartitionEnd) {
             // Check if the partition is located inside the previous one
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
-                msgWarning(UString("BPDT partition is located inside another BPDT partition, skipped"),
+                msgWarning(BpdtMessages::PartitionInsideAnother,
+                           UString("BPDT partition is located inside another BPDT partition, skipped"),
                            partition.index);
                 continue;
             }
             else {
-                msgError(UString("BPDT partition intersects with previous one, skipped"), partition.index);
+                msgError(BpdtMessages::PartitionsOverlap,
+                         UString("BPDT partition intersects with previous one, skipped"), partition.index);
                 continue;
             }
         }
@@ -8753,7 +8899,8 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
 
             // Known types have gaps between them, so the name table decides which ones are known
             if (name.startsWith("Unknown")) {
-                msgWarning(UString("BPDT entry of unknown type found"), partitionIndex);
+                msgWarning(BpdtMessages::EntryTypeUnknown, UString("BPDT entry of unknown type found"),
+                           partitionIndex);
             }
         }
         else if (partitions[i].type == Types::Padding) {
@@ -8876,7 +9023,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     const ByteReader reader(region);
     CPD_REV1_HEADER cpdHeader;
     if (!reader.read(0, cpdHeader)) {
-        msgError(UString("CPD too small to fit rev1 partition table header"), parent);
+        msgError(CpdMessages::TooSmallForRev1Header, UString("CPD too small to fit rev1 partition table header"),
+                 parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -8884,7 +9032,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     UINT32 ptHeaderSize = 0;
     if (cpdHeader.HeaderVersion == 2) {
         if (!reader.fits(0, sizeof(CPD_REV2_HEADER))) {
-            msgError(UString("CPD too small to fit rev2 partition table header"), parent);
+            msgError(CpdMessages::TooSmallForRev2Header,
+                     UString("CPD too small to fit rev2 partition table header"), parent);
             return U_INVALID_ME_PARTITION_TABLE;
         }
 
@@ -8894,14 +9043,15 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         ptHeaderSize = sizeof(CPD_REV1_HEADER);
     }
     else {
-        msgWarning(usprintf("Unknown CPD partition table header version %u", cpdHeader.HeaderVersion), parent);
+        msgWarning(CpdMessages::HeaderVersionUnknown,
+                   usprintf("Unknown CPD partition table header version %u", cpdHeader.HeaderVersion), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
     // Check directory size again
     std::vector<CPD_ENTRY> cpdEntries;
     if (!reader.readArray(ptHeaderSize, cpdHeader.NumEntries, cpdEntries)) {
-        msgError(UString("CPD too small to fit the whole partition table"), parent);
+        msgError(CpdMessages::TooSmallForTable, UString("CPD too small to fit the whole partition table"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
     UINT32 ptBodySize = cpdHeader.NumEntries * sizeof(CPD_ENTRY);
@@ -9029,7 +9179,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 partitions[j].ptEntry.Length = length;
             }
             else if (length != 0xFFFFFFFF && partitions[j].ptEntry.Length != length) {
-                msgError(usprintf("Partition size mismatch between partition table (%Xh) and partition metadata "
+                msgError(CpdMessages::SizeDiffersFromMetadata,
+                         usprintf("Partition size mismatch between partition table (%Xh) and partition metadata "
                                   "(%Xh)",
                                   partitions[j].ptEntry.Length, length),
                          partitions[j].index);
@@ -9039,7 +9190,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             partitions[j].attributes = attributes;
         }
         else {
-            msgWarning(UString("CPD metadata without a code partition"), partitions[i].index);
+            msgWarning(CpdMessages::MetadataWithoutCode, UString("CPD metadata without a code partition"),
+                       partitions[i].index);
         }
 
         // Check the next partition
@@ -9056,24 +9208,28 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset.Offset < ptSize) {
-            msgError(UString("CPD partition has intersection with CPD partition table, skipped"), partition.index);
+            msgError(CpdMessages::PartitionOverlapsTable,
+                     UString("CPD partition has intersection with CPD partition table, skipped"), partition.index);
             continue;
         }
 
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset.Offset + (UINT64)partition.ptEntry.Length > (UINT64)region.size()) {
             if ((UINT64)partition.ptEntry.Offset.Offset >= (UINT64)region.size()) {
-                msgError(UString("CPD partition is located outside of the opened image, skipped"),
+                msgError(CpdMessages::PartitionOutsideImage,
+                         UString("CPD partition is located outside of the opened image, skipped"),
                          partition.index);
                 continue;
             }
             if (!partition.hasMetaData && partition.ptEntry.Offset.HuffmanCompressed) {
-                msgError(UString("CPD partition is compressed but doesn't have metadata and can't fit into its "
+                msgError(CpdMessages::CompressedWithoutMetadata,
+                         UString("CPD partition is compressed but doesn't have metadata and can't fit into its "
                                  "region, length adjusted"),
                          partition.index);
             }
             else {
-                msgError(UString("CPD partition can't fit into its region, truncated"), partition.index);
+                msgError(CpdMessages::PartitionTooBig,
+                         UString("CPD partition can't fit into its region, truncated"), partition.index);
             }
             partition.ptEntry.Length = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset.Offset;
         }
@@ -9095,12 +9251,14 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 // An entry for the very same bytes is a second name for them, which the table shows
                 if (partition.ptEntry.Offset.Offset != previous.ptEntry.Offset.Offset
                     || partition.ptEntry.Length != previous.ptEntry.Length)
-                    msgWarning(UString("CPD partition is located inside another CPD partition, skipped"),
+                    msgWarning(CpdMessages::PartitionInsideAnother,
+                               UString("CPD partition is located inside another CPD partition, skipped"),
                                partition.index);
                 continue;
             }
             else {
-                msgError(UString("CPD partition intersects with previous one, skipped"), partition.index);
+                msgError(CpdMessages::PartitionsOverlap,
+                         UString("CPD partition intersects with previous one, skipped"), partition.index);
                 continue;
             }
         }
@@ -9194,7 +9352,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                     UModelIndex partitionIndex =
                         model->addItem(partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name,
                                        UString(), info, UByteArray(), partition, UByteArray(), Fixed, partParent);
-                    msgError(UString("CPD manifest partition is compressed or has an invalid header, not parsed"),
+                    msgError(CpdMessages::ManifestUnreadable,
+                             UString("CPD manifest partition is compressed or has an invalid header, not parsed"),
                              partitionIndex);
                 }
             }
@@ -9240,7 +9399,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 if (isCut)
                     addSplitItemRest(codeIndex, partition, secondPart);
                 if (!leakedKey.isEmpty()) {
-                    msgWarning(UString("CPD manifest is signed with a leaked key (")
+                    msgWarning(CpdMessages::ManifestKeyLeaked,
+                               UString("CPD manifest is signed with a leaked key (")
                                    + leakedKey
                                    + UString("), anyone can sign a modified one"),
                                codeIndex);
@@ -9266,7 +9426,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             addPadding(model, partOffset, partition, partParent);
         }
         else {
-            msgWarning(UString("CPD partition of unknown type found"), parent);
+            msgWarning(CpdMessages::PartitionTypeUnknown, UString("CPD partition of unknown type found"), parent);
             return U_INVALID_ME_PARTITION_TABLE;
         }
     }
@@ -9301,7 +9461,8 @@ UModelIndex FfsParser::addMeManifest(const UINT32 offset, const UINT8 type, cons
     const UModelIndex index =
         model->addItem(offset, type, subtype, name, UString(), info, header, body, UByteArray(), Fixed, parent);
     if (!leakedKey.isEmpty()) {
-        msgWarning(UString("Manifest is signed with a leaked key (")
+        msgWarning(MeMessages::ManifestKeyLeaked,
+                   UString("Manifest is signed with a leaked key (")
                        + leakedKey
                        + UString("), anyone can sign a modified one"),
                    index);
@@ -9328,7 +9489,8 @@ void FfsParser::addSplitItemRest(const UModelIndex & index, const UByteArray & w
     splitRecord.firstSize = firstSize;
     splitRecord.restBase = restBase;
     model->addRecord(index, splitRecord);
-    msgInfo(usprintf("Partition is split over two boot partitions, %Xh of its %Xh bytes are in the second part at "
+    msgInfo(CpdMessages::PartitionSplit,
+            usprintf("Partition is split over two boot partitions, %Xh of its %Xh bytes are in the second part at "
                      "base %Xh. Its whole contents are shown here",
                      restSize, (UINT32)whole.size(), restBase),
             index);
@@ -9379,16 +9541,18 @@ bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_I
         return false;
     }
     if (result) {
-        msgError(UString("Decompression failed with error ") + errorCodeToUString(result), index);
+        msgError(CpdMessages::ModuleUnpackFailed,
+                 UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return false;
     }
     if (unpacked.isEmpty()) {
-        msgError(UString("Decompressed data is empty"), index);
+        msgError(CpdMessages::ModuleDataEmpty, UString("Decompressed data is empty"), index);
         return false;
     }
     const UINT32 unpackedSize = (UINT32)unpacked.size();
     if (attributes.UncompressedSize != unpackedSize) {
-        msgError(usprintf("Decompressed size stored in metadata %Xh (%u) differs from actual %Xh (%u)",
+        msgError(CpdMessages::ModuleSizeDiffers,
+                 usprintf("Decompressed size stored in metadata %Xh (%u) differs from actual %Xh (%u)",
                           attributes.UncompressedSize, attributes.UncompressedSize, unpackedSize, unpackedSize),
                  index);
     }
@@ -9434,7 +9598,8 @@ bool FfsParser::addUnpackedMeModule(const UModelIndex & index, const UByteArray 
                 + UString(" for the uncompressed or ")
                 + UString(packedHash.toHex().constData())
                 + UString(" for the compressed data");
-            msgError(UString("Module matches its image hash neither compressed nor uncompressed"), index);
+            msgError(CpdMessages::ModuleHashInvalid,
+                     UString("Module matches its image hash neither compressed nor uncompressed"), index);
         }
         model->addInfo(index, info);
     }
@@ -10303,10 +10468,11 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                 needsInstance = false;
             }
             if (!warning.isEmpty()) {
-                msgWarning(warning, extIndex);
+                msgWarning(CpdMessages::ExtensionHashTooBig, warning, extIndex);
             }
             if (!known) {
-                msgWarning(usprintf("CPD extension of unknown type %Xh found", extHeader.Type), extIndex);
+                msgWarning(CpdMessages::ExtensionTypeUnknown,
+                           usprintf("CPD extension of unknown type %Xh found", extHeader.Type), extIndex);
             }
 
             offset += extHeader.Length;
@@ -10364,10 +10530,8 @@ void FfsParser::outputInfo(void)
 {
     // Show ffsParser's messages
     const std::vector<Message> messages = getMessages();
-    for (size_t i = 0; i < messages.size(); i++) {
-        const UString line = messageLevelToUString(messages[i].level) + UString(": ") + messages[i].text;
-        std::cout << static_cast<const char*>(line.toLocal8Bit()) << std::endl;
-    }
+    for (size_t i = 0; i < messages.size(); i++)
+        std::cout << static_cast<const char*>(messageToUString(model, messages[i]).toLocal8Bit()) << std::endl;
 
     // Get last VTF
     std::vector<std::pair<std::vector<UString>, UModelIndex>> fitTable = getFitTable();
@@ -10439,7 +10603,8 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
     const UINT32 imageBase = model->base(containerIndex) + offset;
     const UINT32 imageSize = model->fullSize(containerIndex);
     if (offset >= imageSize) {
-        msgError(name + usprintf(" at offset %Xh is outside of the image, skipped", offset), parent);
+        msgError(PspMessages::ItemOutsideImage,
+                 name + usprintf(" at offset %Xh is outside of the image, skipped", offset), parent);
         return U_INVALID_PARAMETER;
     }
     const UINT64 requestedSize = (UINT64)hdrSize + bodySize + tailSize;
@@ -10466,7 +10631,8 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
             if (static_cast<TreeItem*>(parent.internalPointer())
                 != static_cast<TreeItem*>(index.internalPointer())->parent())
                 model->addInfoLine(index, parentInfo);
-            msgInfo(usprintf("Skipping already added item at %Xh: ", offset) + model->name(index), index);
+            msgInfo(PspMessages::ItemAlreadyAdded,
+                    usprintf("Skipping already added item at %Xh: ", offset) + model->name(index), index);
             return U_DIR_ALREADY_EXIST;
         }
         containerIndex = foundIndex;
@@ -10474,7 +10640,8 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
     // Children lie in the body of their container, an item that would overlap its header or tail is skipped
     const UINT64 bodyBase = (UINT64)model->base(containerIndex) + model->headerSize(containerIndex);
     if (imageBase < bodyBase || (UINT64)imageBase + fullSize > bodyBase + model->bodySize(containerIndex)) {
-        msgError(name
+        msgError(PspMessages::ItemOverlapsHeader,
+                 name
                      + usprintf(" at offset %Xh overlaps the header or tail of ", offset)
                      + model->name(containerIndex)
                      + UString(", skipped"),
@@ -10486,7 +10653,8 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
     for (UModelIndex current = containerIndex; current.isValid(); current = current.parent())
         level++;
     if (level > AMD_MAX_NESTING_LEVEL) {
-        msgWarning(name
+        msgWarning(PspMessages::ItemNestedTooDeep,
+                   name
                        + usprintf(" at offset %Xh would be nested more than %d levels "
                                   "deep, skipped",
                                   offset, AMD_MAX_NESTING_LEVEL),
@@ -10497,7 +10665,8 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
     // What is in a volume or in the parsed contents of a PSP file is complete, a PSP structure in it is
     // skipped, except for a PSP file added into a volume after the volume is parsed
     if (!pspInsertAnywhere && !isAmdContainer(containerIndex)) {
-        msgWarning(name
+        msgWarning(PspMessages::ItemInsideAnother,
+                   name
                        + usprintf(" at offset %Xh is inside ", offset)
                        + model->name(containerIndex)
                        + UString(", skipped"),
@@ -10518,6 +10687,7 @@ USTATUS FfsParser::insertByRange(UINT32 offset, const UINT8 type, const UINT8 su
         if ((UINT64)currentBase < (UINT64)imageBase + fullSize
             && (UINT64)imageBase < (UINT64)currentBase + model->fullSize(current)) {
             msgError(
+                PspMessages::ItemsOverlap,
                 name + usprintf(" at offset %Xh overlaps ", offset) + model->name(current) + UString(", skipped"),
                 parent);
             return U_INVALID_PARAMETER;
@@ -10880,7 +11050,8 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT3
     const UINT32 checksum = fletcher32(data);
     if (checksum != tbl.Checksum) {
         if (!probe)
-            msgError(usprintf("ISH directory table at offset %Xh checksum is invalid", offset), parent);
+            msgError(PspMessages::IshChecksumInvalid,
+                     usprintf("ISH directory table at offset %Xh checksum is invalid", offset), parent);
     }
 
     // A physical address always lands in the ROM, so with an invalid checksum only a PSP directory at the
@@ -10893,7 +11064,8 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT3
         && dirCookie != AMD_PSP_DIRECTORY_HEADER_SIGNATURE
         && dirCookie != AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE) {
         if (!probe)
-            msgWarning(usprintf("Unknown directory table at offset %Xh", offset), parent);
+            msgWarning(PspMessages::IshTargetUnknown, usprintf("Unknown directory table at offset %Xh", offset),
+                       parent);
         return U_INVALID_PARAMETER;
     }
 
@@ -10928,11 +11100,13 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT3
         result = pspParseDirectory(amdImage, dirOffset, Subtypes::PSPDirectory, index, childIndex, probe);
         if (result != U_SUCCESS) {
             if (!probe)
-                msgError(UString("Failed to parse PSP directory table pointed to by ISH directory table"), index);
+                msgError(PspMessages::IshDirectoryFailed,
+                         UString("Failed to parse PSP directory table pointed to by ISH directory table"), index);
         }
     }
     else if (!probe && !pspMissingStart) {
-        msgError(usprintf("PSP directory table location (%Xh) is invalid", tbl.L2Address), parent);
+        msgError(PspMessages::IshDirectoryOutsideImage,
+                 usprintf("PSP directory table location (%Xh) is invalid", tbl.L2Address), parent);
     }
 
     return U_SUCCESS;
@@ -10973,6 +11147,7 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray & amdImage, const UINT3
             if (!probe) {
                 if (result != U_SUCCESS)
                     msgError(
+                        PspMessages::ComboDirectoryFailed,
                         usprintf("Failed to parse directory table pointed to by Combo directory table (entry %u)",
                                  i + 1),
                         entryIndex);
@@ -10984,6 +11159,7 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray & amdImage, const UINT3
         }
         else if (!probe && !pspMissingStart) {
             msgError(
+                PspMessages::ComboDirectoryOutsideImage,
                 usprintf(
                     "Directory table location (%Xh) pointed to by Combo directory table (entry %u) is invalid",
                     offset, i + 1),
@@ -11084,7 +11260,8 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
         }
         else if (fileOffset == UINT32_MAX) {
             if (!probe && !pspMissingStart)
-                msgError(usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
+                msgError(PspMessages::BiosFileLocationInvalid,
+                         usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
                                   (UINT8)e.AddrMode)
                              + fileName,
                          entryIndex);
@@ -11113,6 +11290,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
                         && !endsInStartupJump(amdImage, fileOffset, e.Size)) {
                         if (!probe)
                             msgWarning(
+                                PspMessages::BiosBinaryMissing,
                                 usprintf("No BIOS binary at offset %Xh, the %Xh bytes there don't end in a jump",
                                          fileOffset, e.Size),
                                 entryIndex);
@@ -11127,7 +11305,8 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
             }
             if (result != U_SUCCESS) {
                 if (!probe)
-                    msgError(UString("Failed to parse BIOS directory file: ") + fileName, entryIndex);
+                    msgError(PspMessages::BiosFileFailed,
+                             UString("Failed to parse BIOS directory file: ") + fileName, entryIndex);
             }
         }
         if (!nameTail.isEmpty())
@@ -11192,7 +11371,8 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
         }
         else if (fileOffset == UINT32_MAX) {
             if (!probe && !pspMissingStart)
-                msgError(usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
+                msgError(PspMessages::PspFileLocationInvalid,
+                         usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
                                   (UINT8)e.AddrMode)
                              + fileName,
                          entryIndex);
@@ -11236,6 +11416,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
                         if (signature != AMD_EMBEDDED_FIRMWARE_SIGNATURE && signature != 0xFFFFFFFF) {
                             if (!probe)
                                 msgWarning(
+                                    PspMessages::EmbeddedFirmwareMissing,
                                     usprintf("No embedded firmware structure at offset %Xh, other data is there",
                                              fileOffset),
                                     entryIndex);
@@ -11249,7 +11430,8 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
             }
             if (result != U_SUCCESS) {
                 if (!probe)
-                    msgError(UString("Failed to parse PSP directory file: ") + fileName, entryIndex);
+                    msgError(PspMessages::PspFileFailed,
+                             UString("Failed to parse PSP directory file: ") + fileName, entryIndex);
             }
         }
         if (!nameTail.isEmpty())
@@ -11271,19 +11453,22 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
 
     if (offset % 16) {
         if (!probe)
-            msgError(usprintf("Invalid offset %Xh of a directory table", offset), parent);
+            msgError(PspMessages::DirectoryOffsetInvalid,
+                     usprintf("Invalid offset %Xh of a directory table", offset), parent);
         return U_INVALID_PARAMETER;
     }
 
     if ((UINT64)offset + sizeof(UINT32) > (UINT64)amdImage.size()) {
         if (!probe)
-            msgError(usprintf("Directory table at offset %Xh is outside of the image", offset), parent);
+            msgError(PspMessages::DirectoryOutsideImage,
+                     usprintf("Directory table at offset %Xh is outside of the image", offset), parent);
         return U_BUFFER_TOO_SMALL;
     }
 
     if (pspDirectoryDepth >= AMD_MAX_NESTING_LEVEL) {
         if (!probe)
-            msgWarning(usprintf("Directory table at offset %Xh is nested more than %d levels deep, skipped",
+            msgWarning(PspMessages::DirectoryNestedTooDeep,
+                       usprintf("Directory table at offset %Xh is nested more than %d levels deep, skipped",
                                 offset, AMD_MAX_NESTING_LEVEL),
                        parent);
         return U_INVALID_PARAMETER;
@@ -11326,11 +11511,13 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         case 0:
         case 0xFFFFFFFF:
             if (!probe)
-                msgInfo(usprintf("There is no directory table at offset %Xh", offset), parent);
+                msgInfo(PspMessages::DirectoryMissing,
+                        usprintf("There is no directory table at offset %Xh", offset), parent);
             return U_UNKNOWN_ITEM_TYPE;
         default:
             if (!probe)
                 msgWarning(
+                    PspMessages::CookieUnsupported,
                     usprintf("Directory table header at offset %Xh has unsupported cookie %08Xh", offset, cookie),
                     parent);
             return U_UNKNOWN_ITEM_TYPE;
@@ -11342,7 +11529,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         case Subtypes::ComboDirectory:
             if (expected != type) {
                 if (!probe)
-                    msgError(typeName + usprintf(" directory table header is unexpected here"), parent);
+                    msgError(PspMessages::HeaderUnexpected,
+                             typeName + usprintf(" directory table header is unexpected here"), parent);
                 return U_INVALID_IMAGE;
             }
             break;
@@ -11355,7 +11543,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
                                                                     : sizeof(AMD_PSPBIOS_COMMON_HEADER);
     if (!reader.fits(offset, fixedHeaderSize)) {
         if (!probe)
-            msgError(typeName + usprintf(" directory table header at offset %Xh is not within the image", offset),
+            msgError(PspMessages::FixedHeaderOutsideImage,
+                     typeName + usprintf(" directory table header at offset %Xh is not within the image", offset),
                      parent);
         return U_BUFFER_TOO_SMALL;
     }
@@ -11403,7 +11592,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     // Full header is part of image? Sizes come from the image, so they are checked in 64 bits.
     if ((UINT64)offset + headerSize > (UINT64)amdImage.size()) {
         if (!probe)
-            msgError(typeName + usprintf(" directory table header at offset %Xh is not within the image", offset),
+            msgError(PspMessages::HeaderOutsideImage,
+                     typeName + usprintf(" directory table header at offset %Xh is not within the image", offset),
                      parent);
         return U_BUFFER_TOO_SMALL;
     }
@@ -11411,7 +11601,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     // Full table is part of image?
     if ((UINT64)offset + tableSize64 > (UINT64)amdImage.size()) {
         if (!probe)
-            msgError(typeName + usprintf(" directory table at offset %Xh is not within the image", offset),
+            msgError(PspMessages::TableOutsideImage,
+                     typeName + usprintf(" directory table at offset %Xh is not within the image", offset),
                      parent);
         return U_BUFFER_TOO_SMALL;
     }
@@ -11427,7 +11618,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     UINT64 crc = ((UINT64)calcChecksum << 32) + checksum;
     if (calcChecksum != checksum) {
         if (!probe)
-            msgError(typeName + usprintf(" directory table at offset %Xh checksum is invalid", offset), parent);
+            msgError(PspMessages::TableChecksumInvalid,
+                     typeName + usprintf(" directory table at offset %Xh checksum is invalid", offset), parent);
         // don't fail here because somebody may want to fix the checksum
     }
 
@@ -11436,7 +11628,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         regionSize = tableSize;
     if ((UINT64)offset + regionSize > (UINT64)amdImage.size()) {
         if (!probe)
-            msgError(typeName + usprintf(" directory region at offset %Xh is not fully within the image", offset),
+            msgError(PspMessages::RegionOutsideImage,
+                     typeName + usprintf(" directory region at offset %Xh is not fully within the image", offset),
                      parent);
         regionSize = (UINT32)amdImage.size() - offset;
         // shall we exit with an error here?
@@ -11446,7 +11639,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     for (size_t i = 0; i < amdVolumeRanges.size() && !probe; i++) {
         const UINT32 volumeStart = amdVolumeRanges[i].first;
         if (volumeStart > offset && volumeStart - offset >= tableSize && volumeStart - offset < regionSize) {
-            msgError(typeName
+            msgError(PspMessages::RegionOverlapsVolume,
+                     typeName
                          + usprintf(" directory region at offset %Xh "
                                     "overlaps the volume at offset %Xh, truncated",
                                     offset, volumeStart),
@@ -11521,7 +11715,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             break;
         default:
             if (!probe)
-                msgWarning(UString("Unknown directory table"), parent);
+                msgWarning(PspMessages::DirectoryUnknown, UString("Unknown directory table"), parent);
             result = U_UNKNOWN_ITEM_TYPE;
             break;
     }
@@ -11657,6 +11851,7 @@ void FfsParser::pspParseHpCopies(const UByteArray & amdImage,
                     != U_SUCCESS)
                     continue;
                 msgWarning(
+                    PspMessages::HpDirectoryCopy,
                     UString("Copy of the ")
                         + fetDirectories[d].second
                         + usprintf(" directory table at offset %Xh at offset %Xh, in a region HP's ROM layout "
@@ -11781,7 +11976,8 @@ USTATUS FfsParser::pspParseEFSDirectories(const UByteArray & amdImage, const UIN
     fetSize &= ~(UINT32)(sizeof(UINT32) - 1);
     if (fetSize <= offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory)) {
         if (!probe)
-            msgError(usprintf("FET candidate found at offset %Xh, too small to contain at least one directory "
+            msgError(AmdImageMessages::EmbeddedFirmwareTooSmall,
+                     usprintf("FET candidate found at offset %Xh, too small to contain at least one directory "
                               "table pointer",
                               offset),
                      parent);
@@ -11807,7 +12003,8 @@ USTATUS FfsParser::pspParseEFSDirectories(const UByteArray & amdImage, const UIN
                                    UString(), 0, (UINT32)amdImage.size(), 0, parent, index);
             if (result == U_DIR_ALREADY_EXIST) {
                 const UINT32 efsOffset = model->base(parent) - model->base(containerIndex);
-                msgInfo(model->name(index) + usprintf(" at offset %Xh was already parsed", efsOffset), index);
+                msgInfo(AmdImageMessages::EmbeddedFirmwareAlreadyParsed,
+                        model->name(index) + usprintf(" at offset %Xh was already parsed", efsOffset), index);
                 return U_SUCCESS;
             }
             if (result != U_SUCCESS)
@@ -11879,7 +12076,8 @@ USTATUS FfsParser::pspParseEFSDirectories(const UByteArray & amdImage, const UIN
             }
             else {
                 if (!probe && !isBlankCookie(amdImage, dirOffs))
-                    msgError(usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
+                    msgError(AmdImageMessages::PspDirectoryInvalid,
+                             usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
                 overall = result;
             }
         }
@@ -11922,7 +12120,8 @@ USTATUS FfsParser::pspParseEFSDirectories(const UByteArray & amdImage, const UIN
             }
             else {
                 if (!probe && !isBlankCookie(amdImage, dirOffs))
-                    msgError(usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
+                    msgError(AmdImageMessages::BiosDirectoryInvalid,
+                             usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
             }
         }
     }
@@ -12015,7 +12214,8 @@ void FfsParser::pspAddListedFiles(const UByteArray & amdImage, const UModelIndex
                 + ")";
         }
         if (ref.size == 0 || ref.size == UINT32_MAX) {
-            msgInfo(usprintf("Skipping %s directory regular file with no size: ",
+            msgInfo(PspMessages::FileWithoutSize,
+                    usprintf("Skipping %s directory regular file with no size: ",
                              dirDiff ? "PSP/BIOS" : (ref.dir ? "BIOS" : "PSP"))
                         + nameStr,
                     model->findByBase(ref.parent, index));
@@ -12105,7 +12305,8 @@ void FfsParser::pspAddListedFiles(const UByteArray & amdImage, const UModelIndex
                     }
                     else {
                         infoStr += "Compression algorithm: unknown\n";
-                        msgError(UString("Decompression failed with error: ") + errorCodeToUString(result),
+                        msgError(PspMessages::FileUnpackFailed,
+                                 UString("Decompression failed with error: ") + errorCodeToUString(result),
                                  model->findByBase(f->parent, index));
                     }
                 }
@@ -12190,7 +12391,8 @@ void FfsParser::pspParseUnnamedDirectories(const UByteArray & amdImage, const UM
         UModelIndex directoryIndex;
         if (pspParseDirectory(amdImage, directory, Subtypes::AnyDirectory, index, directoryIndex) == U_SUCCESS
             && !pspMissingStart)
-            msgInfo(model->name(directoryIndex)
+            msgInfo(PspMessages::DirectoryNotListed,
+                    model->name(directoryIndex)
                         + usprintf(" at offset %Xh, which no other table names", directory),
                     directoryIndex);
     }
@@ -12407,7 +12609,8 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
                 parsedStructures.push_back(efs);
             }
             else {
-                msgError(usprintf("Embedded firmware structure at offset %Xh was not fully parsed", efsOffset)
+                msgError(AmdImageMessages::EmbeddedFirmwareIncomplete,
+                         usprintf("Embedded firmware structure at offset %Xh was not fully parsed", efsOffset)
                              + (banks ? usprintf(" (bank %u)", (UINT32)i) : UString()),
                          bankIndex);
             }

@@ -23,6 +23,7 @@
 #include "controllerfirmware.h"
 #include "ffsparser.h"
 #include "intel_fit.h"
+#include "messagenumbers.h"
 #include "types.h"
 #include "utility.h"
 
@@ -367,7 +368,8 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
                     model->index(2 + (int)j, 0, item),
                     usprintf("Signature %u: not verified, the table's signature is invalid", j + 1));
             securityInfo += result + UString("\n\n");
-            msgError(UString("HP signed range table has an invalid signature of its own"), item);
+            msgError(HpMessages::RangeTableSignatureInvalid,
+                     UString("HP signed range table has an invalid signature of its own"), item);
             continue;
         }
         securityInfo += UString("Public key: ") + keyPlace + UString("\n");
@@ -467,7 +469,8 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
     // Which other volume is covered is told by its size alone, so a mismatch there proves nothing
     if (innerTable)
         return name + UString("invalid, another table lies inside the signed range");
-    msgError(usprintf("Signature %u of the HP signed range table is invalid, opened image may refuse to boot",
+    msgError(HpMessages::RangeSignatureInvalid,
+             usprintf("Signature %u of the HP signed range table is invalid, opened image may refuse to boot",
                       signature + 1),
              rangeIndex);
     return name + UString("invalid");

@@ -55,6 +55,7 @@ SET(PROJECT_SOURCES
  ../common/phoenixvolume.cpp
  ../common/vendordata.cpp
  ../common/fspmanifest.cpp
+ ../common/messages.cpp
  ../common/parsercontext.cpp
  ../common/formats/formats.cpp
  ../common/formats/controllers/microchip_manifest.cpp

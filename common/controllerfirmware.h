@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "basetypes.h"
+#include "messages.h"
 #include "ubytearray.h"
 #include "ustring.h"
 
@@ -553,7 +554,7 @@ struct CONTROLLER_FIRMWARE_INFO {
     UINT32 tailSize = 0;
     std::string publicKey;                       // An RSA key that other checks may need
     bool checkedLater = false;                   // The key stands elsewhere in the image, which isn't parsed yet
-    std::vector<UString> errors;                 // Messages for the item, behind its name
+    std::vector<MessageText> errors;             // Messages for the item, behind its name
     std::vector<CONTROLLER_FIRMWARE_PART> parts; // In the order of their offsets, with paddings added between them
 };
 

@@ -20,6 +20,7 @@
 #include "Tiano/EfiTianoDecompress.h"
 #include "basetypes.h"
 #include "bytereader.h"
+#include "messages.h"
 #include "ubytearray.h"
 #include "ustring.h"
 
@@ -470,7 +471,7 @@ struct VENDOR_DATA_INFO {
     UINT32 headerSize = 0;
     std::vector<VENDOR_DATA_ENTRY> entries; // In the order of their offsets, with paddings between them
     UByteArray unpacked;                    // What the body is when it is unpacked
-    UString error;                          // A message for the item, behind its name
+    MessageText error;                      // A message for the item, behind its name
     UINT8 contents = NoVendorDataContents;  // One of VendorDataContents
     UINT8 check;                            // One of VendorDataChecks
 };

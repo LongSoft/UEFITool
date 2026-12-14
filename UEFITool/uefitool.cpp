@@ -1455,10 +1455,11 @@ void UEFITool::showParserMessages()
 
     const std::vector<Message> messages = ffsParser->getMessages();
     for (const auto & msg : messages) {
+        const QString line = messageNumberToUString(msg.number) + QString(": ") + msg.text;
         if (msg.level == MessageLevels::Info)
-            addMessage(ui->parserInfoListWidget, msg.text, msg.index);
+            addMessage(ui->parserInfoListWidget, line, msg.index);
         else
-            addMessage(ui->parserMessagesListWidget, messageLevelToUString(msg.level) + QString(": ") + msg.text,
+            addMessage(ui->parserMessagesListWidget, messageLevelToUString(msg.level) + QString(" ") + line,
                        msg.index);
     }
 
@@ -1552,7 +1553,8 @@ void UEFITool::showBuilderMessages()
     const std::vector<Message> messages = ffsBuilder->getMessages();
 
     for (const auto & msg : messages) {
-        addMessage(ui->builderMessagesListWidget, msg.text, msg.index);
+        addMessage(ui->builderMessagesListWidget, messageNumberToUString(msg.number) + QString(": ") + msg.text,
+                   msg.index);
     }
 
     enableDock(ui->builderMessagesDock, true);
