@@ -93,9 +93,8 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK_FALSE(unknownVolumeData(parser));
-        const UModelIndex table = firstItem(model, Types::DirectoryTable);
+        const UModelIndex table = firstItem(model, Types::DellHashTable);
         REQUIRE(table.isValid());
-        CHECK(model.subtype(table) == Subtypes::DellHashTable);
         CHECK(model.name(table) == UString("Dell hash table"));
         CHECK(model.type(model.parent(table)) == Types::Volume);
         CHECK(model.base(table) == 0x1FC0);
@@ -117,8 +116,7 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         for (int j = 0; j < count; j++) {
             CAPTURE(j);
             const UModelIndex record = model.index(j, 0, table);
-            CHECK(model.type(record) == Types::DirectoryTableEntry);
-            CHECK(str(itemSubtypeToUString(model.type(record), model.subtype(record))) == "Dell flash range");
+            CHECK(model.type(record) == Types::DellHashTableEntry);
             CHECK(str(model.name(record)) == "Flash range");
             CHECK(model.offset(record) == 0x60 + (UINT32)j * 0x38);
             CHECK(model.fullSize(record) == 0x38);
@@ -129,7 +127,7 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK(str(model.name(tableData)) == "Dell page ECC table");
         CHECK(str(model.info(tableData)).find(str(usprintf("Page count: %d\nEntry size: 34h (52)", count)))
               != std::string::npos);
-        CHECK(model.subtype(tableData) == Subtypes::DellVendorData);
+        CHECK(model.type(tableData) == Types::DellEccTable);
         CHECK(model.offset(tableData) == 0x610);
         CHECK(model.fullSize(tableData) == 0xA30);
         const std::string firstInfo = str(model.info(model.index(0, 0, table))) + "\n";
@@ -192,7 +190,7 @@ TEST_CASE("Dell's page ECC table tells which pages of a range with a wrong hash 
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        const UModelIndex item = firstItem(model, Types::DellHashTable);
         REQUIRE(item.isValid());
         const std::string info = str(model.info(model.index(1, 0, item)));
         const std::string end = cases[i].info;
@@ -209,7 +207,7 @@ TEST_CASE("A signed hash table of Dell's without records has its data below it")
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(ParserInvariants(&model).verify(image).empty());
-    const UModelIndex table = firstItem(model, Types::DirectoryTable);
+    const UModelIndex table = firstItem(model, Types::DellHashTable);
     REQUIRE(table.isValid());
     REQUIRE(model.rowCount(table) == 2);
     CHECK(model.type(model.index(0, 0, table)) == Types::Padding);
@@ -232,7 +230,7 @@ TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex table = firstItem(model, Types::DirectoryTable);
+        const UModelIndex table = firstItem(model, Types::DellHashTable);
         REQUIRE(table.isValid());
         CHECK(str(model.info(table)).find(i == 0 ? "BIOS ranges: valid" : "BIOS ranges: invalid")
               != std::string::npos);
@@ -277,7 +275,7 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex table = firstItem(model, Types::DirectoryTable);
+        const UModelIndex table = firstItem(model, Types::DellHashTable);
         REQUIRE(table.isValid());
         CHECK(str(model.info(table)).find("BIOS ranges: valid") != std::string::npos);
         const UModelIndex entry = model.index(1, 0, table);
@@ -314,9 +312,8 @@ TEST_CASE("A hash table of Dell's without records and signature is only its head
     CHECK(ParserInvariants(&model).verify(image).empty());
     CHECK_FALSE(unknownVolumeData(parser));
     CHECK_FALSE(hasMessage(parser, "File header parsing failed"));
-    const UModelIndex table = firstItem(model, Types::DirectoryTable);
+    const UModelIndex table = firstItem(model, Types::DellHashTable);
     REQUIRE(table.isValid());
-    CHECK(model.subtype(table) == Subtypes::DellHashTable);
     CHECK(str(model.name(table)) == "Dell hash table");
     CHECK(model.base(table) == 0x1000);
     CHECK(model.fullSize(table) == empty.size());

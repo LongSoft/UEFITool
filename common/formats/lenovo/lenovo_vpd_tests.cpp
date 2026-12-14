@@ -41,11 +41,10 @@ TEST_CASE("Lenovo's vital product data shows the IDs of the BIOS and of the cont
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const int items = i == 2 ? 0 : 1;
-        REQUIRE(countItems(model, Types::VendorData) == items);
+        REQUIRE(countItems(model, Types::LenovoVpd) == items);
         if (i == 2)
             continue;
-        const UModelIndex index = firstItem(model, Types::VendorData);
-        CHECK(model.subtype(index) == Subtypes::LenovoVendorData);
+        const UModelIndex index = firstItem(model, Types::LenovoVpd);
         CHECK(model.name(index) == UString("Lenovo vital product data"));
         CHECK(model.text(index) == UString("N24ET59W"));
         CHECK(model.fullSize(index) == 0x200);
@@ -64,9 +63,9 @@ TEST_CASE("Lenovo's vital product data at the end of its data is shorter")
     FfsParser parser(&model);
     const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + "data" + block);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::VendorData) == 1);
-    CHECK(model.fullSize(firstItem(model, Types::VendorData)) == 0x30);
-    CHECK(model.text(firstItem(model, Types::VendorData)) == UString("HJET74WW"));
+    REQUIRE(countItems(model, Types::LenovoVpd) == 1);
+    CHECK(model.fullSize(firstItem(model, Types::LenovoVpd)) == 0x30);
+    CHECK(model.text(firstItem(model, Types::LenovoVpd)) == UString("HJET74WW"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

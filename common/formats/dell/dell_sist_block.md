@@ -8,7 +8,7 @@ A signed block of Dell's whose content isn't known (tag `SIST`).
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `DellVendorData` | Vendor data, Dell |
+| `DellSistBlock` |  | Dell SIST block |
 
 ## Where it is
 
@@ -17,8 +17,8 @@ In the volume of the [hash table](dell_hash_table.md), twice. The signature ends
 ## Example
 
 ```
-Name              Type          Subtype
-Dell SIST block   Vendor data   Dell
+Name              Type
+Dell SIST block   Dell SIST block
 ```
 
 Its info:

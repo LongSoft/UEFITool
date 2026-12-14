@@ -8,8 +8,8 @@ The map of the flash in HP machines: a list of its regions with a type, an addre
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `HpRomLayout` | Table, HP ROM layout |
-| `DirectoryTableEntry` | `HpRomLayout` | Table entry, HP ROM layout entry |
+| `HpRomLayout` |  | HP ROM layout |
+| `HpRomLayoutEntry` |  | HP ROM layout entry |
 
 ## Where it is
 
@@ -18,10 +18,10 @@ In a raw file of its own with the GUID A2C45DA7-D068-48F7-8916-8D0573E7D850. The
 ## Example
 
 ```
-Name                   Type           Subtype               Text
-HP ROM layout table    Table          HP ROM layout
-  Type 01h             Table entry    HP ROM layout entry
-  Type 02h             Table entry    HP ROM layout entry
+Name                  Type
+HP ROM layout table   HP ROM layout
+  Type 01h            HP ROM layout entry
+  Type 02h            HP ROM layout entry
 ```
 
 The info of the second entry:

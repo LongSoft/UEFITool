@@ -9,8 +9,8 @@ controller.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `HpRangeTable` | Table, HP ranges |
-| `DirectoryTableEntry` | `HpRangeTable` | Table entry, HP flash range |
+| `HpRangeTable` |  | HP range table |
+| `HpRangeTableEntry` |  | HP range table entry |
 
 ## Where it is
 
@@ -21,12 +21,12 @@ behind their files, which then is an item of the volume.
 ## Example
 
 ```
-Name                     Type           Subtype           Text
-HP signed range table    Table          HP ranges         M71 01.31
-  Flash range            Table entry    HP flash range
-  Flash range            Table entry    HP flash range
-  Signed flash range     Table entry    HP flash range
-  Signed flash range     Table entry    HP flash range
+Name                    Type                   Text
+HP signed range table   HP range table         M71 01.31
+  Flash range           HP range table entry
+  Flash range           HP range table entry
+  Signed flash range    HP range table entry
+  Signed flash range    HP range table entry
 ```
 
 The text is the platform and the version of the BIOS. Its info:

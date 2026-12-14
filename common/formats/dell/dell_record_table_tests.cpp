@@ -57,12 +57,11 @@ TEST_CASE("Dell's record table is an item of the volume whose GUID it holds")
         CHECK(ParserInvariants(&model).verify(image).empty());
         const bool found = cases[i].info != NULL;
         CHECK(unknownVolumeData(parser) == !found);
-        const UModelIndex index = firstItem(model, Types::VendorData);
+        const UModelIndex index = firstItem(model, Types::DellRecordTable);
         REQUIRE(index.isValid() == found);
         if (!found)
             continue;
         CHECK_FALSE(hasMessage(parser, "File header parsing failed"));
-        CHECK(model.subtype(index) == Subtypes::DellVendorData);
         CHECK(model.name(index) == UString("Dell record table"));
         CHECK(model.base(index) == 0x48);
         CHECK(model.fullSize(index) == cases[i].block.size());

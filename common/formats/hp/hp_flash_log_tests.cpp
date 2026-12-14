@@ -73,11 +73,10 @@ TEST_CASE("HP's flash log is one item that lists the updates it tells the end of
                                          + std::string(0x40, '\xFF'));
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex item = firstItem(model, Types::VendorData);
+        const UModelIndex item = firstItem(model, Types::HpFlashLog);
         REQUIRE(item.isValid() == (cases[i].size != 0));
         if (!item.isValid())
             continue;
-        CHECK(model.subtype(item) == Subtypes::HpVendorData);
         CHECK(model.name(item) == UString("HP flash log"));
         CHECK(model.text(item).isEmpty());
         CHECK(model.fullSize(item) == cases[i].size);

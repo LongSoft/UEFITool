@@ -8,8 +8,8 @@ A store of settings that Lenovo's firmware keeps outside of the UEFI variables, 
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `LenvStore` | Table, LENV store |
-| `DirectoryTableEntry` | `LenvStore` | Table entry, LENV record |
+| `LenvStore` |  | LENV store |
+| `LenvEntry` |  | LENV entry |
 
 ## Where it is
 
@@ -20,11 +20,11 @@ In the flash of Lenovo machines, outside of any volume: two copies in two blocks
 A store that was never written, as an update package has it:
 
 ```
-Name          Type     Subtype       Text
-LENV store    Table    LENV store
-  Free space  Free space
-LENV store    Table    LENV store
-  Free space  Free space
+Name           Type         Subtype
+LENV store     LENV store
+  Free space   Free spac    e
+LENV store     LENV store
+  Free space   Free spac    e
 ```
 
 The info of a copy:

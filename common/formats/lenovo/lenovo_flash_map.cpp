@@ -68,15 +68,15 @@ USTATUS parseLenovoFlashMap(ParserContext & context, const UByteArray & data, co
     info.number("Entry count", ranges.size());
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     UINT32 offset = sizeof(LENOVO_FLASH_MAP_HEADER);
-    const UModelIndex index = model->addItem(localOffset, Types::DirectoryTable, Subtypes::LenovoFlashMap,
-                                             UString("Lenovo flash map"), UString(), info.toString(),
-                                             data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::LenovoFlashMap, 0, UString("Lenovo flash map"), UString(),
+                       info.toString(), data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
     for (size_t i = 0; i < ranges.size(); i++) {
         ItemInfo rangeInfo;
         rangeInfo.hex("Range offset", ranges[i].Offset);
         rangeInfo.size("Range size", ranges[i].Size);
-        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::LenovoFlashMap, UString("Flash range"),
-                       UString(), rangeInfo.toString(), data.mid(offset, sizeof(LENOVO_FLASH_RANGE)), UByteArray(),
+        model->addItem(offset, Types::LenovoFlashMapEntry, 0, UString("Flash range"), UString(),
+                       rangeInfo.toString(), data.mid(offset, sizeof(LENOVO_FLASH_RANGE)), UByteArray(),
                        UByteArray(), fixed, index);
         offset += sizeof(LENOVO_FLASH_RANGE);
     }

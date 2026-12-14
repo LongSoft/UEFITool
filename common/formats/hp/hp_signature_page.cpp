@@ -59,8 +59,8 @@ USTATUS parseHpSignaturePage(ParserContext & context, const UByteArray & data, c
     ItemInfo info;
     info.number("Signatures", signatureCount);
     const UModelIndex index = context.model->addItem(
-        localOffset, Types::VendorData, Subtypes::HpVendorData, UString("HP $FVMNSIG page"), UString(),
-        info.toString(), UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+        localOffset, Types::HpSignaturePage, 0, UString("HP $FVMNSIG page"), UString(), info.toString(),
+        UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
     if (context.model->inImage(index))
         context.verifyLater(ItemLists::HpSignaturePages, index);
     return U_SUCCESS;

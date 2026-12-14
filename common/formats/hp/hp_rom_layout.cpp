@@ -73,11 +73,11 @@ USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
     const UINT32 tableSize = terminated ? entriesEnd + entrySize : entriesEnd;
     ItemInfo info;
     info.number("Entry count", entries.size());
-    const UModelIndex table = model->addItem(
-        model->headerSize(index), Types::DirectoryTable, Subtypes::HpRomLayout, UString("HP ROM layout table"),
-        UString(), info.toString(), body.left(HP_ROM_LAYOUT_SIGNATURE_SIZE),
-        body.mid(HP_ROM_LAYOUT_SIGNATURE_SIZE, entriesEnd - HP_ROM_LAYOUT_SIGNATURE_SIZE),
-        body.mid(entriesEnd, tableSize - entriesEnd), Movable, index);
+    const UModelIndex table =
+        model->addItem(model->headerSize(index), Types::HpRomLayout, 0, UString("HP ROM layout table"), UString(),
+                       info.toString(), body.left(HP_ROM_LAYOUT_SIGNATURE_SIZE),
+                       body.mid(HP_ROM_LAYOUT_SIGNATURE_SIZE, entriesEnd - HP_ROM_LAYOUT_SIGNATURE_SIZE),
+                       body.mid(entriesEnd, tableSize - entriesEnd), Movable, index);
     for (size_t i = 0; i < entries.size(); i++) {
         const HP_ROM_LAYOUT_ENTRY & entry = entries[i];
         const UINT32 offset = HP_ROM_LAYOUT_SIGNATURE_SIZE + (UINT32)i * entrySize;
@@ -86,10 +86,9 @@ USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
         entryInfo.hex("Address", entry.Address, 8);
         entryInfo.size("Size", entry.Size);
         entryInfo.hex("Reserved", entry.Reserved, 8);
-        const UModelIndex item =
-            model->addItem(offset, Types::DirectoryTableEntry, Subtypes::HpRomLayout,
-                           usprintf("Type %02Xh", entry.Type), UString(), entryInfo.toString(),
-                           body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable, table);
+        const UModelIndex item = model->addItem(
+            offset, Types::HpRomLayoutEntry, 0, usprintf("Type %02Xh", entry.Type), UString(),
+            entryInfo.toString(), body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable, table);
         context.deferReference(item, offsetof(HP_ROM_LAYOUT_ENTRY, Address), sizeof(entry.Address), entry.Address,
                                encoding);
     }

@@ -9,7 +9,7 @@ Lenovo.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `LenovoVendorData` | Vendor data, Lenovo |
+| `LenovoVpd` |  | Lenovo VPD |
 
 ## Where it is
 
@@ -18,8 +18,8 @@ Mostly in an NVRAM volume, behind its stores. Others are in a raw section or in 
 ## Example
 
 ```
-Name                          Type          Subtype   Text
-Lenovo vital product data     Vendor data   Lenovo    N24ET59W
+Name                        Type         Text
+Lenovo vital product data   Lenovo VPD   N24ET59W
 ```
 
 Its info:

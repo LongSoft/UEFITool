@@ -1780,6 +1780,7 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
 static bool isMovableInRawArea(const UINT8 type)
 {
     switch (type) {
+        case Types::DirectoryTable:    // The FIT
         case Types::IntelAcm:
         case Types::BootGuardManifest:
         case Types::FspManifest:
@@ -1837,10 +1838,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         const UINT32 itemOffset = found.offset;
         const UINT32 itemAltSize = found.alternativeSize;
         UINT32 itemSize = found.size;
-        UINT32 itemSignature = 0;
-        (void)ByteReader(data).read(itemOffset, itemSignature);
-        const bool fit = itemType == Types::DirectoryTable && itemSignature == (UINT32)INTEL_FIT_SIGNATURE;
-        onlyMovableItems = onlyMovableItems && (fit || isMovableInRawArea(itemType));
+        onlyMovableItems = onlyMovableItems && isMovableInRawArea(itemType);
 
         // Padding between items
         if (itemOffset > itemsEnd)
@@ -5082,9 +5080,7 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
 bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
 {
     const UModelIndex block = model->parent(model->parent(index));
-    if (!block.isValid()
-        || model->type(block) != Types::VendorData
-        || model->subtype(block) != Subtypes::HpVendorData)
+    if (!block.isValid() || model->type(block) != Types::HpBootBlock)
         return false;
     if (!mayUnpack(index))
         return true;

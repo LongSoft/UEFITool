@@ -9,7 +9,7 @@ the second one differs from the first because of that.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `HpVendorData` | Vendor data, HP |
+| `HpCopyTable` |  | HP copy table |
 
 ## Where it is
 
@@ -18,8 +18,8 @@ Between the volumes of the BIOS. Most images with one have two, and it can start
 ## Example
 
 ```
-Name                       Type          Subtype
-HP copy difference table   Vendor data   HP
+Name                       Type
+HP copy difference table   HP copy table
 ```
 
 Its info:

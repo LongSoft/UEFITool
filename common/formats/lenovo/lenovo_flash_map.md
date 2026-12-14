@@ -8,8 +8,8 @@ A list of ranges of the flash, in ThinkPads with AMD processors (tag `LADDR`).
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `LenovoFlashMap` | Table, Lenovo flash map |
-| `DirectoryTableEntry` | `LenovoFlashMap` | Table entry, Lenovo flash range |
+| `LenovoFlashMap` |  | Lenovo flash map |
+| `LenovoFlashMapEntry` |  | Lenovo flash map entry |
 
 ## Where it is
 
@@ -18,11 +18,11 @@ Once in an AMD image, outside of its volumes. A file of the PSP directory can ho
 ## Example
 
 ```
-Name                  Type          Subtype
-Lenovo flash map      Table         Lenovo flash map
-    Flash range       Table entry   Lenovo flash range
-    Flash range       Table entry   Lenovo flash range
-    Padding           Padding       Empty (FFh)
+Name               Type                     Subtype
+Lenovo flash map   Lenovo flash map
+    Flash range    Lenovo flash map entry
+    Flash range    Lenovo flash map entry
+    Padding        Padding                  Empty (FFh)
 ```
 
 The info of a range:

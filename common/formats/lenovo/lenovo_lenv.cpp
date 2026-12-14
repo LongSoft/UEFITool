@@ -83,9 +83,9 @@ static void addRecords(ParserContext & context, const UByteArray & decoded, cons
         info.text("GUID", guidToUString(record.Guid, false));
         info.size("Data size", dataSize);
         info.add(recordData(data));
-        context.model->addItem(headerSize + offset, Types::DirectoryTableEntry, Subtypes::LenvStore,
-                               guidToUString(record.Guid), UString(), info.toString(),
-                               decoded.mid(offset, sizeof(record)), data, UByteArray(), Fixed, index);
+        context.model->addItem(headerSize + offset, Types::LenvEntry, 0, guidToUString(record.Guid), UString(),
+                               info.toString(), decoded.mid(offset, sizeof(record)), data, UByteArray(), Fixed,
+                               index);
         offset = (UINT32)dataOffset + dataSize;
         count++;
     }
@@ -133,8 +133,8 @@ USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, c
     else
         info.checksum("Checksum", header.Checksum, checksum, 4);
     const UModelIndex index =
-        model->addItem(localOffset, Types::DirectoryTable, Subtypes::LenvStore, UString("LENV store"), UString(),
-                       info.toString(), data.left(sizeof(header)), body, UByteArray(), Fixed, parent);
+        model->addItem(localOffset, Types::LenvStore, 0, UString("LENV store"), UString(), info.toString(),
+                       data.left(sizeof(header)), body, UByteArray(), Fixed, parent);
     if (isEmpty) {
         model->addItem(sizeof(header), Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
                        UByteArray(), body, UByteArray(), Fixed, index);

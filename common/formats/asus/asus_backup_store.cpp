@@ -34,8 +34,8 @@ UINT32 asusBackupStoreSize(RawAreaSearch & search, const UINT32 offset)
 USTATUS parseAsusBackupStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                              const UModelIndex & parent)
 {
-    context.model->addItem(localOffset, Types::VendorData, Subtypes::AsusVendorData, UString("ASUS backup store"),
-                           UString(), UString(), UByteArray(), data, UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+    context.model->addItem(localOffset, Types::AsusBackupStore, 0, UString("ASUS backup store"), UString(),
+                           UString(), UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent),
+                           parent);
     return U_SUCCESS;
 }

@@ -8,7 +8,7 @@ The version of a BIOS of HP and the ID of the board it is for, in one small bloc
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `HpVendorData` | Vendor data, HP |
+| `HpVersionBlock` |  | HP version block |
 
 ## Where it is
 
@@ -17,8 +17,8 @@ At the very end of an FFSv2 volume. Some volumes have 100h bytes in front of it 
 ## Example
 
 ```
-Name                 Type          Subtype   Text
-HP version block     Vendor data   HP        0F.0A
+Name               Type               Text
+HP version block   HP version block   0F.0A
 ```
 
 Its info:

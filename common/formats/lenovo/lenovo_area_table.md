@@ -9,9 +9,9 @@ A list of areas of the flash, each with a block of data, in desktops of Lenovo w
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `LenovoAreaTable` | Table, Lenovo areas |
-| `DirectoryTableEntry` | `LenovoAreaTable` | Table entry, Lenovo area |
-| `VendorData` | `LenovoVendorData` | Vendor data, Lenovo |
+| `LenovoAreaTable` |  | Lenovo area table |
+| `LenovoAreaTableEntry` |  | Lenovo area table entry |
+| `LenovoArea` |  | Lenovo area |
 
 ## Where it is
 
@@ -20,14 +20,14 @@ In AMD images, outside of their volumes. Known images have two copies.
 ## Example
 
 ```
-Name                  Type          Subtype
-Lenovo area table     Table         Lenovo areas
-    _IBB              Table entry   Lenovo area
-    _DXE              Table entry   Lenovo area
-    Padding           Padding       Empty (FFh)
-    _IBB data         Vendor data   Lenovo
-    Padding           Padding       Empty (FFh)
-    _DXE data         Vendor data   Lenovo
+Name                Type                      Subtype
+Lenovo area table   Lenovo area table
+    _IBB            Lenovo area table entry
+    _DXE            Lenovo area table entry
+    Padding         Padding                   Empty (FFh)
+    _IBB data       Lenovo area
+    Padding         Padding                   Empty (FFh)
+    _DXE data       Lenovo area
 ```
 
 The info of an area:

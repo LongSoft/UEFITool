@@ -73,11 +73,12 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, Types::File) == cases[i].files);
         CHECK(countItems(model, Types::Volume) == cases[i].volumes);
-        const UModelIndex item = firstItem(model, Types::VendorData);
+        const UModelIndex item = firstItem(model, Types::HpBootBlock);
         REQUIRE(item.isValid() == cases[i].found);
         if (!cases[i].found)
             continue;
-        CHECK(model.subtype(item) == Subtypes::HpVendorData);
+        const UINT8 subtype = i == 3 ? Subtypes::SignatureHpBootBlock : Subtypes::BackupHpBootBlock;
+        CHECK(model.subtype(item) == subtype);
         CHECK(str(model.name(item)) == (i == 3 ? "HP boot block signature" : "HP boot block backup"));
         CHECK(model.fullSize(item) == cases[i].block.size());
         CHECK(model.headerSize(item) == 0x110);
@@ -88,7 +89,7 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
         CHECK(!hasMessage(parser, "Unaligned file"));
         CHECK(hasMessage(parser, "Non-UEFI data found in sections area") == (i < 2));
         // What was packed lies right below the item that held it
-        CHECK(countItems(model, Types::VendorData) == 1);
+        CHECK(countItems(model, Types::HpBootBlock) == 1);
         if (i == 2 || i == 4) {
             const UModelIndex packedItem = i == 2 ? item : model.index(0, 0, model.index(0, 0, item));
             REQUIRE(model.rowCount(packedItem) == 2);

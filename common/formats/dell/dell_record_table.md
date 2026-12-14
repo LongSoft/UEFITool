@@ -8,7 +8,7 @@ A table of Dell's whose records aren't known. It holds the GUID of the volume it
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `DellVendorData` | Vendor data, Dell |
+| `DellRecordTable` |  | Dell record table |
 
 ## Where it is
 
@@ -18,8 +18,8 @@ file.
 ## Example
 
 ```
-Name                Type          Subtype
-Dell record table   Vendor data   Dell
+Name                Type
+Dell record table   Dell record table
 ```
 
 Its info:

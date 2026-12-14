@@ -7369,10 +7369,10 @@ TEST_CASE("The brute-force search finds files and NVAR stores around data the no
     } cases[] = {
         { "junk" + file + "junk", Types::Picture, Types::File, 1 },
         // The entry the link leads to has no name, and one alone counts only with a name
-        { store + "junk", Types::VendorData, Types::NvarEntry, 2 },
+        { store + "junk", Types::LenovoVpd, Types::NvarEntry, 2 },
         // These end in front of the data, so the normal items stay as they are
         { ffsFile(0x41, EFI_FV_FILETYPE_RAW, "body") + picture + "junk", Types::Picture, Types::File, 1 },
-        { nvarLink("Link", 0x14, named) + nvarLink("Full", 0xFFFFFF, named) + block, Types::VendorData,
+        { nvarLink("Link", 0x14, named) + nvarLink("Full", 0xFFFFFF, named) + block, Types::LenovoVpd,
           Types::NvarEntry, 2 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -7399,20 +7399,14 @@ TEST_CASE("The brute-force search finds files and NVAR stores around data the no
     }
 }
 
-TEST_CASE("Every kind of vendor data and picture has a subtype name")
+TEST_CASE("Every kind of HP boot block and picture has a subtype name")
 {
     const struct {
         UINT8 type;
         UINT8 subtype;
         const char* name;
-    } cases[] = { { Types::VendorData, Subtypes::AsusVendorData, "ASUS" },
-                  { Types::VendorData, Subtypes::LenovoVendorData, "Lenovo" },
-                  { Types::VendorData, Subtypes::HpVendorData, "HP" },
-                  { Types::VendorData, Subtypes::SonyVendorData, "Sony" },
-                  { Types::VendorData, Subtypes::DellVendorData, "Dell" },
-                  { Types::DirectoryTable, Subtypes::DellHashTable, "Dell hashes" },
-                  { Types::DirectoryTable, Subtypes::LenovoAreaTable, "Lenovo areas" },
-                  { Types::DirectoryTableEntry, Subtypes::LenovoAreaTable, "Lenovo area" },
+    } cases[] = { { Types::HpBootBlock, Subtypes::BackupHpBootBlock, "Backup" },
+                  { Types::HpBootBlock, Subtypes::SignatureHpBootBlock, "Signature" },
                   { Types::Picture, Subtypes::JpegPicture, "JPEG" },
                   { Types::Picture, Subtypes::BmpPicture, "BMP" } };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
@@ -7426,6 +7420,6 @@ TEST_CASE("Data nobody knows in front of a vendor's block at the end of a volume
     FfsParser parser(&model);
     REQUIRE(parser.parse(volumeEndingWith(std::string(0x200, '\xA5') + block, 0)) == U_SUCCESS);
     CHECK(unknownVolumeData(parser));
-    CHECK(countItems(model, Types::VendorData) == 1);
+    CHECK(countItems(model, Types::HpVersionBlock) == 1);
 }
 

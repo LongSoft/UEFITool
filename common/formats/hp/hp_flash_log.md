@@ -9,7 +9,7 @@ A log that the BIOS of HP writes when it is updated: when, from which version to
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `HpVendorData` | Vendor data, HP |
+| `HpFlashLog` |  | HP flash log |
 
 ## Where it is
 
@@ -19,8 +19,8 @@ partition of the ME that holds data of the BIOS.
 ## Example
 
 ```
-Name             Type          Subtype
-HP flash log     Vendor data   HP
+Name           Type
+HP flash log   HP flash log
 ```
 
 Its info:

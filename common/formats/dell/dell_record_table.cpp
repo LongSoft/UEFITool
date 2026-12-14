@@ -47,8 +47,8 @@ USTATUS parseDellRecordTable(ParserContext & context, const UByteArray & data, c
     info.text("Volume GUID", guidToUString(header.VolumeGuid, false));
     info.hex("Record offset", header.RecordOffset);
     info.number("Record count", header.RecordCount);
-    context.model->addItem(localOffset, Types::VendorData, Subtypes::DellVendorData, UString("Dell record table"),
-                           UString(), info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)),
-                           UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+    context.model->addItem(localOffset, Types::DellRecordTable, 0, UString("Dell record table"), UString(),
+                           info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
+                           fixedStateInRawArea(context.model, parent), parent);
     return U_SUCCESS;
 }

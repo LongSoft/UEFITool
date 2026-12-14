@@ -113,6 +113,7 @@ USTATUS parseHpBootBlock(ParserContext & context, const UByteArray & data, const
     const UINT32 contentSize = (UINT32)data.size() - sizeof(header);
     const bool signatureOnly = isFilledWith(reader, sizeof(header), contentSize, ERASED_BYTE);
     const char* name = signatureOnly ? "HP boot block signature" : "HP boot block backup";
+    const UINT8 subtype = signatureOnly ? Subtypes::SignatureHpBootBlock : Subtypes::BackupHpBootBlock;
     ItemInfo info;
     if (hasHpMarker(header.Marker, HP_BOOT_BLOCK_MARKER)) {
         info.text("Marker", UString(HP_BOOT_BLOCK_MARKER));
@@ -122,8 +123,8 @@ USTATUS parseHpBootBlock(ParserContext & context, const UByteArray & data, const
         info.text("Marker", UString(HP_BOOT_BLOCK_MARKER2));
     }
     const UModelIndex index =
-        context.model->addItem(localOffset, Types::VendorData, Subtypes::HpVendorData, UString(name), UString(),
-                               info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
+        context.model->addItem(localOffset, Types::HpBootBlock, subtype, UString(name), UString(), info.toString(),
+                               data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
                                fixedStateInRawArea(context.model, parent), parent);
     if (isLzmaStream(reader, sizeof(header)))
         parsePackedVolumes(context, data, index);

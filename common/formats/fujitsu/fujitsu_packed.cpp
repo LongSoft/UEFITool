@@ -123,10 +123,10 @@ USTATUS parseFujitsuPacked(ParserContext & context, const UByteArray & data, con
     ItemInfo info;
     info.number("Number of pieces", header.PieceCount);
     info.size("Unpacked size", header.UnpackedSize);
-    const UModelIndex index = context.model->addItem(
-        localOffset, Types::VendorData, Subtypes::FujitsuVendorData, UString("Fujitsu packed data"), UString(),
-        info.lines(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
-        fixedStateInRawArea(context.model, parent), parent);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::FujitsuPackedData, 0, UString("Fujitsu packed data"), UString(),
+                               info.lines(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
+                               fixedStateInRawArea(context.model, parent), parent);
     parseContent(context, data, index);
     return U_SUCCESS;
 }

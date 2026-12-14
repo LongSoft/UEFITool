@@ -65,26 +65,24 @@ TEST_CASE("Lenovo's table of areas is a table with an item for every area and it
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         const int items = cases[i].areas != 0 ? 1 : 0;
-        REQUIRE(countItems(model, Types::DirectoryTable) == items);
+        REQUIRE(countItems(model, Types::LenovoAreaTable) == items);
         if (cases[i].areas == 0)
             continue;
-        const UModelIndex index = firstItem(model, Types::DirectoryTable);
-        CHECK(model.subtype(index) == Subtypes::LenovoAreaTable);
+        const UModelIndex index = firstItem(model, Types::LenovoAreaTable);
         CHECK(model.name(index) == UString("Lenovo area table"));
         CHECK(model.fullSize(index) == (UINT32)cases[i].areas * 0x1000 + 0x200);
         CHECK(str(model.info(index)).find(str(usprintf("Entry count: %u", cases[i].areas))) != std::string::npos);
         // The entries, then blank data and the data of an area in turn
         REQUIRE(model.rowCount(index) == 3 * cases[i].areas);
         const UModelIndex first = model.index(0, 0, index);
-        CHECK(model.type(first) == Types::DirectoryTableEntry);
+        CHECK(model.type(first) == Types::LenovoAreaTableEntry);
         CHECK(model.name(first) == UString("_IBB"));
         CHECK(str(model.info(first))
                   .find("Area offset: 3C00000h\nArea size: 400000h (4194304)\n"
                         "Data offset: 1000h\nUnknown: 1Dh")
               != std::string::npos);
         const UModelIndex data = model.index(cases[i].areas + 3, 0, index);
-        CHECK(model.type(data) == Types::VendorData);
-        CHECK(model.subtype(data) == Subtypes::LenovoVendorData);
+        CHECK(model.type(data) == Types::LenovoArea);
         CHECK(model.name(data) == UString("_DXE data"));
         CHECK(model.base(data) == 0x3000);
         CHECK(model.body(data) == toBytes(std::string(0x200, '2')));

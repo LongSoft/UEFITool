@@ -8,7 +8,8 @@ HP's signed backup of the boot block, or a block that only holds the signature o
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `HpVendorData` | Vendor data, HP |
+| `HpBootBlock` | `BackupHpBootBlock` | HP boot block, Backup |
+| `HpBootBlock` | `SignatureHpBootBlock` | HP boot block, Signature: nothing but the header |
 
 ## Where it is
 
@@ -18,12 +19,12 @@ partition `OEMNCB`.
 ## Example
 
 ```
-Name                        Type          Subtype
-HP boot block backup        Vendor data   HP
-    <GUID>                  File          Freeform
-        Compressed section  Section       Compressed
-    <GUID>                  File          Freeform
-    Padding                 Padding       Empty (FFh)
+Name                         Type            Subtype
+HP boot block backup         HP boot block   Backup
+    <GUID>                   File            Freeform
+        Compressed section   Section         Compressed
+    <GUID>                   File            Freeform
+    Padding                  Padding         Empty (FFh)
 ```
 
 Its info:

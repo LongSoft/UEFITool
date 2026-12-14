@@ -48,8 +48,8 @@ USTATUS parseHpVersionBlock(ParserContext & context, const UByteArray & data, co
     ItemInfo info;
     info.text("Version", version);
     info.text("Board ID", fieldText(block.BoardId, sizeof(block.BoardId)));
-    context.model->addItem(localOffset, Types::VendorData, Subtypes::HpVendorData, UString("HP version block"),
-                           version, info.toString(), UByteArray(), data, UByteArray(),
+    context.model->addItem(localOffset, Types::HpVersionBlock, 0, UString("HP version block"), version,
+                           info.toString(), UByteArray(), data, UByteArray(),
                            fixedStateInRawArea(context.model, parent), parent);
     return U_SUCCESS;
 }

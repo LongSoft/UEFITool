@@ -54,13 +54,12 @@ TEST_CASE("Dell's SIST block is an item of its volume, and only version 1 of it 
         CHECK(ParserInvariants(&model).verify(image).empty());
         const bool found = cases[i].info != NULL;
         CHECK(unknownVolumeData(parser) == !found);
-        const UModelIndex index = firstItem(model, Types::VendorData);
+        const UModelIndex index = firstItem(model, Types::DellSistBlock);
         REQUIRE(index.isValid() == found);
         if (!found)
             continue;
         CHECK_FALSE(hasMessage(parser, "File header parsing failed"));
         CHECK(hasMessage(parser, "Signature of the Dell SIST block is invalid") == (cases[i].block == first));
-        CHECK(model.subtype(index) == Subtypes::DellVendorData);
         CHECK(model.name(index) == UString("Dell SIST block"));
         CHECK(model.base(index) == 0xFC0);
         CHECK(model.fullSize(index) == cases[i].block.size());

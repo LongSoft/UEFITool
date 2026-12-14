@@ -47,7 +47,7 @@ TEST_CASE("HP's page with the signatures of the main volume is found")
                                          + std::string(0x40, '\x22'));
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex item = firstItem(model, Types::VendorData);
+        const UModelIndex item = firstItem(model, Types::HpSignaturePage);
         REQUIRE(item.isValid() == (i != 2));
         if (i == 2)
             continue;

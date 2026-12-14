@@ -66,10 +66,9 @@ TEST_CASE("A LENV store copy shows its records, decoded with the key in its head
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(countItems(model, Types::DirectoryTable) == 2);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    CHECK(countItems(model, Types::LenvStore) == 2);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
     REQUIRE(store.isValid());
-    CHECK(model.subtype(store) == Subtypes::LenvStore);
     CHECK(str(model.name(store)) == "LENV store");
     CHECK(model.header(store) == image.left(0x10));
     CHECK(model.body(store) == image.mid(0x10, 0xFF0));
@@ -82,8 +81,7 @@ TEST_CASE("A LENV store copy shows its records, decoded with the key in its head
 
     REQUIRE(model.rowCount(store) == 3);
     const UModelIndex first = model.index(0, 0, store);
-    CHECK(model.type(first) == Types::DirectoryTableEntry);
-    CHECK(model.subtype(first) == Subtypes::LenvStore);
+    CHECK(model.type(first) == Types::LenvEntry);
     CHECK(str(model.name(first)) == "11111111-1111-1111-1111-111111111111");
     CHECK(model.offset(first) == 0x10);
     CHECK(model.header(first).size() == 0x18);
@@ -106,8 +104,8 @@ TEST_CASE("An empty LENV store holds erased bytes and no checksum")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(countItems(model, Types::DirectoryTable) == 2);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    CHECK(countItems(model, Types::LenvStore) == 2);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
     REQUIRE(store.isValid());
     CHECK_FALSE(model.compressed(store));
     CHECK(str(model.info(store)).find("Checksum: 0000h, the store is empty") != std::string::npos);
@@ -126,7 +124,7 @@ TEST_CASE("A LENV store with a wrong checksum is still a store, and says so")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
     REQUIRE(store.isValid());
     CHECK(str(model.info(store)).find(str(usprintf(", invalid, should be %04Xh", right))) != std::string::npos);
     CHECK(hasMessage(parser, "LENV store checksum is invalid"));
@@ -142,7 +140,7 @@ TEST_CASE("A LENV record that runs past the store ends the records, and the rest
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
     REQUIRE(store.isValid());
     REQUIRE(model.rowCount(store) == 2);
     CHECK(model.type(model.index(1, 0, store)) == Types::Padding);
@@ -158,7 +156,7 @@ TEST_CASE("A LENV store whose header counts more records than it holds says so")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
     REQUIRE(store.isValid());
     CHECK(model.rowCount(store) == 3);
     CHECK(hasMessage(parser, "LENV store holds 2 records, its header counts 3"));
@@ -176,7 +174,7 @@ TEST_CASE("A LENV record of software licensing data shows its fields and the pro
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    const UModelIndex store = firstItem(model, Types::LenvStore);
     REQUIRE(store.isValid());
     REQUIRE(model.rowCount(store) == 2);
     CHECK(

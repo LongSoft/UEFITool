@@ -94,8 +94,6 @@ enum ItemTypes {
     ControllerFirmware,
     // A signed block of Intel's platform firmware resilience
     PfrBlock,
-    // A data block a BIOS or laptop vendor keeps next to the firmware
-    VendorData,
     // A legacy option ROM of a PCI device, such as a video BIOS
     OptionRom,
     // The settings of the board's displays for Intel's video BIOS and graphics drivers
@@ -148,6 +146,40 @@ enum ItemTypes {
     NsdbEntry,
     // Intel's manifest with the hashes of the firmware support package
     FspManifest,
+    // ASUS's copy of the board's data, such as its serial number
+    AsusBackupStore,
+    // Dell's table of flash ranges with their hashes, one of them, and the error correcting codes behind it
+    DellHashTable,
+    DellHashTableEntry,
+    DellEccTable,
+    // Two more blocks of Dell
+    DellRecordTable,
+    DellSistBlock,
+    // A compressed block of Fujitsu
+    FujitsuPackedData,
+    // HP's copy of the boot block, or only the signature of one
+    HpBootBlock,
+    // HP's signatures, tables and logs
+    HpSignaturePage,
+    HpCopyTable,
+    HpFlashLog,
+    HpVersionBlock,
+    HpRangeTable,
+    HpRangeTableEntry,
+    HpRomLayout,
+    HpRomLayoutEntry,
+    // A copy of a Lenovo LENV store, and a record of it
+    LenvStore,
+    LenvEntry,
+    // Lenovo's list of flash ranges, its table of areas with their blocks of data, and its product data
+    LenovoFlashMap,
+    LenovoFlashMapEntry,
+    LenovoAreaTable,
+    LenovoAreaTableEntry,
+    LenovoArea,
+    LenovoVpd,
+    // A picture in a format of Sony
+    SonyPicture,
 };
 }
 
@@ -216,20 +248,8 @@ enum DirectoryTableSubtypes {
     FirmwareEntryTable = 85,
     // The $IMD directory of an IMD region, whose records are its entries
     ImdDirectory,
-    // A copy of a Lenovo LENV store, whose records are its entries
-    LenvStore,
-    // HP's table of flash regions, each an entry
-    HpRomLayout,
     // Intel's Firmware Interface Table, the header entry of which is the table's header
     FitTable,
-    // HP's table of signed flash ranges
-    HpRangeTable,
-    // Lenovo's list of flash ranges
-    LenovoFlashMap,
-    // Dell's table of flash ranges with their hashes
-    DellHashTable,
-    // Lenovo's table of areas of the image, each an entry with a block of data
-    LenovoAreaTable,
 };
 
 enum PaddingSubtypes {
@@ -299,13 +319,9 @@ enum MicrocodeSubtypes {
     AmdMicrocode,
 };
 
-enum VendorDataSubtypes {
-    AsusVendorData = 192,
-    LenovoVendorData = 194,
-    HpVendorData,
-    SonyVendorData,
-    DellVendorData,
-    FujitsuVendorData,
+enum HpBootBlockSubtypes {
+    BackupHpBootBlock = 38,
+    SignatureHpBootBlock,
 };
 
 enum PictureSubtypes {

@@ -212,8 +212,7 @@ static void checkHpRangeItems(const TreeModel & model, const UModelIndex & table
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
         const UModelIndex range = model.index(i, 0, table);
-        CHECK(model.type(range) == Types::DirectoryTableEntry);
-        CHECK(str(itemSubtypeToUString(model.type(range), model.subtype(range))) == "HP flash range");
+        CHECK(model.type(range) == Types::HpRangeTableEntry);
         CHECK(str(model.name(range)) == ranges[i].name);
         CHECK(str(model.text(range)) == "");
         CHECK(model.offset(range) == 0x10 + (UINT32)i * 8);
@@ -245,9 +244,8 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        const UModelIndex item = firstItem(model, Types::HpRangeTable);
         REQUIRE(item.isValid());
-        CHECK(model.subtype(item) == Subtypes::HpRangeTable);
         CHECK(model.name(item) == UString("HP signed range table"));
         CHECK(model.base(item) == 0x2000);
         CHECK(model.headerSize(item) == 0x10);
@@ -282,7 +280,7 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         for (size_t j = 0; j < messages.size(); j++) {
             for (int k = 1; k <= 2; k++) {
                 if (str(messages[j].text).find("Signature " + std::to_string(k) + " of") != std::string::npos)
-                    CHECK((model.type(messages[j].index) == Types::DirectoryTableEntry
+                    CHECK((model.type(messages[j].index) == Types::HpRangeTableEntry
                            && messages[j].index.row() == 1 + k));
             }
         }
@@ -331,7 +329,7 @@ TEST_CASE("HP's signed range table of version 1 finds its key in SMSC controller
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        const UModelIndex item = firstItem(model, Types::HpRangeTable);
         REQUIRE(item.isValid());
         const std::string info = str(model.info(item));
         CHECK(info.find("Version: 1\n") != std::string::npos);
@@ -349,7 +347,7 @@ TEST_CASE("HP's signed range table is not verified without a key, and only its r
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(hpRangeImage(std::string(), hpRangeTableV2()))) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        const UModelIndex item = firstItem(model, Types::HpRangeTable);
         REQUIRE(item.isValid());
         CHECK(str(model.info(item)).find("Signature: not verified, the image doesn't hold the key")
               != std::string::npos);
@@ -366,7 +364,7 @@ TEST_CASE("HP's signed range table is not verified without a key, and only its r
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
-        checkHpRangeItems(model, firstItem(model, Types::DirectoryTable), "Signature 1: valid",
+        checkHpRangeItems(model, firstItem(model, Types::HpRangeTable), "Signature 1: valid",
                           "Signature 2: valid");
         CHECK(messageCount(parser, "HP signed range table") == 0);
         CHECK(str(parser.getSecurityInfo())
@@ -379,7 +377,7 @@ TEST_CASE("HP's signed range table is not verified without a key, and only its r
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(whole + std::string(0x1000, '\xFF'))) == U_SUCCESS);
-        const std::string info = str(model.info(firstItem(model, Types::DirectoryTable)));
+        const std::string info = str(model.info(firstItem(model, Types::HpRangeTable)));
         CHECK(info.find("Signature 1: valid") != std::string::npos);
         CHECK(info.find("Signature 2: valid") != std::string::npos);
         // They are shown as the table gives them
@@ -395,7 +393,7 @@ TEST_CASE("HP's signed range table is not verified without a key, and only its r
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(whole.substr(0x1000))) == U_SUCCESS);
-        const std::string info = str(model.info(firstItem(model, Types::DirectoryTable)));
+        const std::string info = str(model.info(firstItem(model, Types::HpRangeTable)));
         CHECK(info.find("Signature 1: valid") != std::string::npos);
         CHECK(info.find("Signature 2: not verified, a range lies outside of the image") != std::string::npos);
         CHECK_FALSE(hasMessage(parser, "Signature 2 of the HP signed range table is invalid"));
@@ -415,7 +413,7 @@ TEST_CASE("A signed range without the table in front of it isn't in the image, b
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        const UModelIndex item = firstItem(model, Types::HpRangeTable);
         const std::string info = str(model.info(item));
         CHECK(info.find(i == 0 ? "Signature 1: valid" : "Signature 1: invalid") != std::string::npos);
         CHECK(info.find(i == 0 ? "Signature 2: not verified, the image doesn't hold this copy"
@@ -449,7 +447,7 @@ TEST_CASE("A signed range with another table inside covers two volumes, and a mi
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
-        const UModelIndex item = firstItem(model, Types::DirectoryTable);
+        const UModelIndex item = firstItem(model, Types::HpRangeTable);
         const std::string info = str(model.info(item));
         std::string expected = "Signature 1: valid";
         if (i != 0)
@@ -480,7 +478,7 @@ TEST_CASE("HP's signed range table in the free space of a volume is an item of t
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex table = firstItem(model, Types::DirectoryTable);
+    const UModelIndex table = firstItem(model, Types::HpRangeTable);
     REQUIRE(table.isValid());
     CHECK(model.name(table) == UString("HP signed range table"));
     CHECK(model.type(table.parent()) == Types::Volume);
@@ -503,7 +501,7 @@ TEST_CASE("Data that only starts like HP's signed range table stays padding")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(hpRangeImage(hpControllerFirmware(), table))) == U_SUCCESS);
-        CHECK_FALSE(firstItem(model, Types::DirectoryTable).isValid());
+        CHECK_FALSE(firstItem(model, Types::HpRangeTable).isValid());
     }
 }
 

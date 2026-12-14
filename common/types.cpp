@@ -103,7 +103,6 @@ UString itemTypeToUString(const UINT8 type)
         case Types::BootGuardManifest:         return UString("Boot Guard manifest");
         case Types::ControllerFirmware:        return UString("Controller firmware");
         case Types::PfrBlock:                  return UString("PFR block");
-        case Types::VendorData:                return UString("Vendor data");
         case Types::OptionRom:                 return UString("Option ROM");
         case Types::VideoBiosTable:            return UString("Video BIOS table");
         case Types::Picture:                   return UString("Picture");
@@ -140,6 +139,31 @@ UString itemTypeToUString(const UINT8 type)
         case Types::NsdbStore:                  return UString("NSDB store");
         case Types::NsdbEntry:                  return UString("NSDB entry");
         case Types::FspManifest:                return UString("FSP manifest");
+        case Types::AsusBackupStore:            return UString("ASUS backup store");
+        case Types::DellHashTable:              return UString("Dell hash table");
+        case Types::DellHashTableEntry:         return UString("Dell hash table entry");
+        case Types::DellEccTable:               return UString("Dell ECC table");
+        case Types::DellRecordTable:            return UString("Dell record table");
+        case Types::DellSistBlock:              return UString("Dell SIST block");
+        case Types::FujitsuPackedData:          return UString("Fujitsu packed data");
+        case Types::HpBootBlock:                return UString("HP boot block");
+        case Types::HpSignaturePage:            return UString("HP signature page");
+        case Types::HpCopyTable:                return UString("HP copy table");
+        case Types::HpFlashLog:                 return UString("HP flash log");
+        case Types::HpVersionBlock:             return UString("HP version block");
+        case Types::HpRangeTable:               return UString("HP range table");
+        case Types::HpRangeTableEntry:          return UString("HP range table entry");
+        case Types::HpRomLayout:                return UString("HP ROM layout");
+        case Types::HpRomLayoutEntry:           return UString("HP ROM layout entry");
+        case Types::LenvStore:                  return UString("LENV store");
+        case Types::LenvEntry:                  return UString("LENV entry");
+        case Types::LenovoFlashMap:             return UString("Lenovo flash map");
+        case Types::LenovoFlashMapEntry:        return UString("Lenovo flash map entry");
+        case Types::LenovoAreaTable:            return UString("Lenovo area table");
+        case Types::LenovoAreaTableEntry:       return UString("Lenovo area table entry");
+        case Types::LenovoArea:                 return UString("Lenovo area");
+        case Types::LenovoVpd:                  return UString("Lenovo VPD");
+        case Types::SonyPicture:                return UString("Sony picture");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -340,15 +364,11 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::BmpPicture)
                 return UString("BMP");
             break;
-        case Types::VendorData:
-            // clang-format off
-            if (subtype == Subtypes::AsusVendorData)               return UString("ASUS");
-            if (subtype == Subtypes::LenovoVendorData)             return UString("Lenovo");
-            if (subtype == Subtypes::HpVendorData)                 return UString("HP");
-            if (subtype == Subtypes::SonyVendorData)               return UString("Sony");
-            if (subtype == Subtypes::DellVendorData)               return UString("Dell");
-            if (subtype == Subtypes::FujitsuVendorData)            return UString("Fujitsu");
-            // clang-format on
+        case Types::HpBootBlock:
+            if (subtype == Subtypes::BackupHpBootBlock)
+                return UString("Backup");
+            if (subtype == Subtypes::SignatureHpBootBlock)
+                return UString("Signature");
             break;
         case Types::ControllerFirmware:
         case Types::EmbeddedControllerFirmware:
@@ -390,13 +410,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::ISHDirectory)                 return UString("ISH table");
             if (subtype == Subtypes::FirmwareEntryTable)           return UString("FET");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD table");
-            if (subtype == Subtypes::LenvStore)                    return UString("LENV store");
-            if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout");
             if (subtype == Subtypes::FitTable)                     return UString("FIT");
-            if (subtype == Subtypes::HpRangeTable)                 return UString("HP ranges");
-            if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash map");
-            if (subtype == Subtypes::DellHashTable)                return UString("Dell hashes");
-            if (subtype == Subtypes::LenovoAreaTable)              return UString("Lenovo areas");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -405,13 +419,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::ComboDirectory)               return UString("Combo directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD record");
-            if (subtype == Subtypes::LenvStore)                    return UString("LENV record");
-            if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout entry");
             if (subtype == Subtypes::FitTable)                     return UString("FIT entry");
-            if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash range");
-            if (subtype == Subtypes::LenovoAreaTable)              return UString("Lenovo area");
-            if (subtype == Subtypes::HpRangeTable)                 return UString("HP flash range");
-            if (subtype == Subtypes::DellHashTable)                return UString("Dell flash range");
             // clang-format on
             break;
         case Types::DirectoryRegion:

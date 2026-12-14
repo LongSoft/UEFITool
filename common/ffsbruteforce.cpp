@@ -450,7 +450,17 @@ static bool cutsRawArea(const UINT8 type)
         case Types::Picture:
         case Types::OptionRom:
         case Types::VideoBiosTable:
-        case Types::VendorData:
+        case Types::AsusBackupStore:
+        case Types::DellRecordTable:
+        case Types::DellSistBlock:
+        case Types::FujitsuPackedData:
+        case Types::HpBootBlock:
+        case Types::HpSignaturePage:
+        case Types::HpCopyTable:
+        case Types::HpFlashLog:
+        case Types::HpVersionBlock:
+        case Types::LenovoVpd:
+        case Types::SonyPicture:
         case Types::InsydeBlock:
         case Types::InsydeStoredFile:
         case Types::InsydeSoftwareList:

@@ -9,7 +9,7 @@ volumes, an executable, and settings of Insyde's flash tool.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `FujitsuVendorData` | Vendor data, Fujitsu |
+| `FujitsuPackedData` |  | Fujitsu packed data |
 
 ## Where it is
 
@@ -18,10 +18,10 @@ Between the volumes of the BIOS. An image can hold many blocks.
 ## Example
 
 ```
-Name                     Type          Subtype
-Fujitsu packed data      Vendor data   Fujitsu
-    Padding              Padding       Non-empty
-    <volumes>            Volume        FFSv2
+Name                  Type                  Subtype
+Fujitsu packed data   Fujitsu packed data
+    Padding           Padding               Non-empty
+    <volumes>         Volume                FFSv2
 ```
 
 Its info:

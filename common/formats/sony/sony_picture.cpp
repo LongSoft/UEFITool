@@ -45,8 +45,8 @@ USTATUS parseSonyPicture(ParserContext & context, const UByteArray & data, const
     info.size("Uncompressed size", header.UncompressedSize);
     info.checksum("Checksum", header.Checksum, checksum, 2);
     const UModelIndex index = context.model->addItem(
-        localOffset, Types::VendorData, Subtypes::SonyVendorData, UString("Sony picture data"), UString(),
-        info.toString(), UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+        localOffset, Types::SonyPicture, 0, UString("Sony picture data"), UString(), info.toString(), UByteArray(),
+        data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
     if (header.Checksum != checksum)
         context.msgError(SonyMessages::PictureChecksumInvalid, UString("Sony picture data checksum is invalid"),
                          index);

@@ -9,9 +9,9 @@ damage in the flash and undo it.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `DellHashTable` | Table, Dell hashes |
-| `DirectoryTableEntry` | `DellHashTable` | Table entry, Dell hashes |
-| `VendorData` | `DellVendorData` | Vendor data, Dell |
+| `DellHashTable` |  | Dell hash table |
+| `DellHashTableEntry` |  | Dell hash table entry |
+| `DellEccTable` |  | Dell ECC table |
 
 ## Where it is
 
@@ -21,12 +21,12 @@ The signature ends at a page boundary, so the header starts at one.
 ## Example
 
 ```
-Name                       Type          Subtype
-Dell hash table            Table         Dell hashes
-    Flash range            Table entry   Dell hashes
-    Flash range            Table entry   Dell hashes
-    Padding                Padding       Empty (00h)
-    Dell page ECC table    Vendor data   Dell
+Name                      Type                    Subtype
+Dell hash table           Dell hash table
+    Flash range           Dell hash table entry
+    Flash range           Dell hash table entry
+    Padding               Padding                 Empty (00h)
+    Dell page ECC table   Dell ECC table
 ```
 
 The info of a range:

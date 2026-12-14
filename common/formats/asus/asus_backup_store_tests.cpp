@@ -33,9 +33,8 @@ TEST_CASE("Nothing from ASUS's backup store, which holds serial numbers, gets in
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::VendorData) == 1);
-    const UModelIndex index = firstItem(model, Types::VendorData);
-    CHECK(model.subtype(index) == Subtypes::AsusVendorData);
+    REQUIRE(countItems(model, Types::AsusBackupStore) == 1);
+    const UModelIndex index = firstItem(model, Types::AsusBackupStore);
     CHECK(model.name(index) == UString("ASUS backup store"));
     CHECK(model.text(index).isEmpty());
     CHECK(model.fullSize(index) == 0x1000);

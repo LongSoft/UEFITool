@@ -8,7 +8,7 @@ A page of the flash with the signature of the main volume of the BIOS, and often
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `HpVendorData` | Vendor data, HP |
+| `HpSignaturePage` |  | HP signature page |
 
 ## Where it is
 
@@ -17,9 +17,9 @@ Between the volumes of the BIOS, in front of a [boot block](hp_boot_block.md) wi
 ## Example
 
 ```
-Name                  Type          Subtype
-HP $FVMNSIG page      Vendor data   HP
-HP boot block backup  Vendor data   HP
+Name                   Type                Subtype
+HP $FVMNSIG page       HP signature page
+HP boot block backup   HP boot block       Backup
 ```
 
 Its info:

@@ -46,8 +46,7 @@ TEST_CASE("HP's ROM layout table shows its entries, whose addresses are referenc
     CHECK(str(model.text(layoutFile)) == "HP ROM layout");
     REQUIRE(model.rowCount(layoutFile) == 1);
     const UModelIndex table = model.index(0, 0, layoutFile);
-    CHECK(model.type(table) == Types::DirectoryTable);
-    CHECK(model.subtype(table) == Subtypes::HpRomLayout);
+    CHECK(model.type(table) == Types::HpRomLayout);
     CHECK(str(model.name(table)) == "HP ROM layout table");
     CHECK(model.header(table) == toBytes(std::string("$HPROMLAYOUTDXE", 16)));
     CHECK(model.bodySize(table) == 0x20);
@@ -56,8 +55,7 @@ TEST_CASE("HP's ROM layout table shows its entries, whose addresses are referenc
 
     REQUIRE(model.rowCount(table) == 2);
     const UModelIndex first = model.index(0, 0, table);
-    CHECK(model.type(first) == Types::DirectoryTableEntry);
-    CHECK(model.subtype(first) == Subtypes::HpRomLayout);
+    CHECK(model.type(first) == Types::HpRomLayoutEntry);
     CHECK(str(model.name(first)) == "Type 05h");
     CHECK(model.header(first).size() == 16);
     CHECK(str(model.info(first)).find("Type: 05h\nAddress: FFFF0060h\nSize: 10h (16)\nReserved: 00000000h")
@@ -100,7 +98,7 @@ TEST_CASE("HP's ROM layout counts from the end of the BIOS region if only the IB
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(ParserInvariants(&model).verify(image).empty());
     REQUIRE(parser.getIndexesAddressDiffs().size() == 1);
-    const UModelIndex table = firstItem(model, Types::DirectoryTable);
+    const UModelIndex table = firstItem(model, Types::HpRomLayout);
     REQUIRE(model.rowCount(table) == 2);
     const UModelIndex first = model.index(0, 0, table);
     const std::vector<REFERENCE_RECORD> references = referencesOf(model, first);
@@ -130,7 +128,6 @@ TEST_CASE("An HP ROM layout table without a zero entry ends with its last whole 
     const UModelIndex layoutFile = model.index(0, 0, firstItem(model, Types::Volume));
     REQUIRE(model.rowCount(layoutFile) == 2);
     const UModelIndex table = model.index(0, 0, layoutFile);
-    CHECK(model.subtype(table) == Subtypes::HpRomLayout);
     CHECK(model.bodySize(table) == 0x10);
     CHECK(model.tail(table).isEmpty());
     CHECK(model.rowCount(table) == 1);
@@ -195,7 +192,7 @@ TEST_CASE("A file of the HP ROM layout GUID without the table's signature is par
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex layoutFile = model.index(0, 0, firstItem(model, Types::Volume));
     CHECK(model.text(layoutFile).isEmpty());
-    CHECK(countItems(model, Types::DirectoryTable) == 0);
+    CHECK(countItems(model, Types::HpRomLayout) == 0);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

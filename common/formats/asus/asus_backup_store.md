@@ -9,7 +9,7 @@ addresses (tag `ASUSBKP$`).
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `AsusVendorData` | Vendor data, ASUS |
+| `AsusBackupStore` |  | ASUS backup store |
 
 ## Where it is
 
@@ -19,8 +19,8 @@ in a partition of the ME that holds data of the BIOS.
 ## Example
 
 ```
-Name                  Type          Subtype
-ASUS backup store     Vendor data   ASUS
+Name                Type
+ASUS backup store   ASUS backup store
 ```
 
 ## Layout

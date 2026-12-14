@@ -8,7 +8,7 @@ What the firmware of Sony's laptops shows on the screen, as one compressed strea
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `SonyVendorData` | Vendor data, Sony |
+| `SonyPicture` |  | Sony picture |
 
 ## Where it is
 
@@ -17,8 +17,8 @@ Behind the files of an FFSv2 volume, or in a raw section. An image can hold seve
 ## Example
 
 ```
-Name                  Type          Subtype
-Sony picture data     Vendor data   Sony
+Name                Type
+Sony picture data   Sony picture
 ```
 
 Its info:

@@ -79,8 +79,8 @@ USTATUS parseLenovoAreaTable(ParserContext & context, const UByteArray & data, c
     info.number("Entry count", areas.size());
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UModelIndex index =
-        model->addItem(localOffset, Types::DirectoryTable, Subtypes::LenovoAreaTable, UString("Lenovo area table"),
-                       UString(), info.toString(), UByteArray(), data, UByteArray(), fixed, parent);
+        model->addItem(localOffset, Types::LenovoAreaTable, 0, UString("Lenovo area table"), UString(),
+                       info.toString(), UByteArray(), data, UByteArray(), fixed, parent);
     UINT32 end = 0;
     for (size_t i = 0; i < areas.size(); i++) {
         const LENOVO_AREA & area = areas[i];
@@ -89,17 +89,17 @@ USTATUS parseLenovoAreaTable(ParserContext & context, const UByteArray & data, c
         areaInfo.size("Area size", area.PageCount * LENOVO_AREA_PAGE_SIZE);
         areaInfo.hex("Data offset", area.DataOffset);
         areaInfo.hex("Unknown", area.Unknown);
-        model->addItem(end, Types::DirectoryTableEntry, Subtypes::LenovoAreaTable, areaName(area), UString(),
-                       areaInfo.toString(), data.mid(end, sizeof(area)), UByteArray(), UByteArray(), fixed, index);
+        model->addItem(end, Types::LenovoAreaTableEntry, 0, areaName(area), UString(), areaInfo.toString(),
+                       data.mid(end, sizeof(area)), UByteArray(), UByteArray(), fixed, index);
         end += sizeof(area);
     }
     for (size_t i = 0; i < areas.size(); i++) {
         const UINT32 dataOffset = areas[i].DataOffset;
         if (end < dataOffset)
             addPadding(model, end, data.mid(end, dataOffset - end), index);
-        model->addItem(dataOffset, Types::VendorData, Subtypes::LenovoVendorData,
-                       areaName(areas[i]) + UString(" data"), UString(), UString(), UByteArray(),
-                       data.mid(dataOffset, LENOVO_AREA_DATA_SIZE), UByteArray(), fixed, index);
+        model->addItem(dataOffset, Types::LenovoArea, 0, areaName(areas[i]) + UString(" data"), UString(),
+                       UString(), UByteArray(), data.mid(dataOffset, LENOVO_AREA_DATA_SIZE), UByteArray(), fixed,
+                       index);
         end = dataOffset + LENOVO_AREA_DATA_SIZE;
     }
     return U_SUCCESS;

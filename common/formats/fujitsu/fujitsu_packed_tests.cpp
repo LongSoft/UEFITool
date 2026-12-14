@@ -105,14 +105,13 @@ TEST_CASE("Packed data of Fujitsu is unpacked and searched like other raw data")
                                          + ffsVolume(std::vector<std::string>()));
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex item = firstItem(model, Types::VendorData);
+        const UModelIndex item = firstItem(model, Types::FujitsuPackedData);
         REQUIRE(item.isValid() == cases[i].found);
         CHECK(hasMessage(parser, "Fujitsu packed data can't be unpacked")
               == (cases[i].found && !cases[i].unpacked));
         CHECK(countItems(model, Types::File) == (cases[i].unpacked ? 1 : 0));
         if (!cases[i].found)
             continue;
-        CHECK(model.subtype(item) == Subtypes::FujitsuVendorData);
         CHECK(str(model.name(item)) == "Fujitsu packed data");
         CHECK(model.base(item) == 0x40);
         CHECK(model.fullSize(item) == block.size());
@@ -159,7 +158,7 @@ TEST_CASE("Fujitsu's packed data holds a PE32 image, or a padding if nothing is 
                                          + ffsVolume(std::vector<std::string>()));
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex item = firstItem(model, Types::VendorData);
+        const UModelIndex item = firstItem(model, Types::FujitsuPackedData);
         REQUIRE(item.isValid());
         CHECK(model.uncompressedData(item) == toBytes(cases[i].data));
         CHECK(str(model.text(item)) == "");

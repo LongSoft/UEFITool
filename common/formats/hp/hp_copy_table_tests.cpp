@@ -87,11 +87,11 @@ TEST_CASE("HP's table of the differences between the two BIOS copies is an item 
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::VendorData) == (cases[i].result ? 1 : 0));
+        const int items = cases[i].result ? 1 : 0;
+        REQUIRE(countItems(model, Types::HpCopyTable) == items);
         if (!cases[i].result)
             continue;
-        const UModelIndex index = firstItem(model, Types::VendorData);
-        CHECK(model.subtype(index) == Subtypes::HpVendorData);
+        const UModelIndex index = firstItem(model, Types::HpCopyTable);
         CHECK(model.name(index) == UString("HP copy difference table"));
         CHECK(model.base(index) == 0x12010);
         CHECK(model.fullSize(index) == cases[i].table.size());

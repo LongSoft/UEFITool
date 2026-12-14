@@ -49,10 +49,10 @@ USTATUS parseDellSistBlock(ParserContext & context, const UByteArray & data, con
     if (!isSigned)
         info.notVerified("Signature", "how version 2 is signed isn't known");
     const UINT32 headerSize = DELL_SIGNATURE_SIZE + sizeof(header);
-    const UModelIndex index = context.model->addItem(localOffset, Types::VendorData, Subtypes::DellVendorData,
-                                                     UString("Dell SIST block"), UString(), info.toString(),
-                                                     data.left(headerSize), data.mid(headerSize), UByteArray(),
-                                                     fixedStateInRawArea(context.model, parent), parent);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::DellSistBlock, 0, UString("Dell SIST block"), UString(),
+                               info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(),
+                               fixedStateInRawArea(context.model, parent), parent);
     if (isSigned && context.model->inImage(index))
         context.verifyLater(ItemLists::DellSistBlocks, index);
     return U_SUCCESS;

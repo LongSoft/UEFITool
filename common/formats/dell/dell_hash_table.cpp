@@ -148,15 +148,15 @@ USTATUS parseDellHashTable(ParserContext & context, const UByteArray & data, con
     info.number("Version", header.Version);
     info.number("Range count", records.size());
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::DirectoryTable, Subtypes::DellHashTable, UString("Dell hash table"), UString(),
-        info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::DellHashTable, 0, UString("Dell hash table"), UString(),
+                       info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), fixed, parent);
     UINT32 offset = headerSize;
     UINT32 pageCount = 0;
     for (size_t i = 0; i < records.size(); i++) {
-        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::DellHashTable, UString("Flash range"),
-                       UString(), recordInfo(records[i]), data.mid(offset, sizeof(records[i])), UByteArray(),
-                       UByteArray(), fixed, index);
+        model->addItem(offset, Types::DellHashTableEntry, 0, UString("Flash range"), UString(),
+                       recordInfo(records[i]), data.mid(offset, sizeof(records[i])), UByteArray(), UByteArray(),
+                       fixed, index);
         offset += sizeof(records[i]);
         pageCount += records[i].PageCount;
     }
@@ -168,9 +168,8 @@ USTATUS parseDellHashTable(ParserContext & context, const UByteArray & data, con
         ItemInfo eccInfo;
         eccInfo.number("Page count", pageCount);
         eccInfo.size("Entry size", sizeof(DELL_PAGE_ECC));
-        model->addItem(eccOffset, Types::VendorData, Subtypes::DellVendorData, UString("Dell page ECC table"),
-                       UString(), eccInfo.toString(), UByteArray(), data.mid(eccOffset), UByteArray(), fixed,
-                       index);
+        model->addItem(eccOffset, Types::DellEccTable, 0, UString("Dell page ECC table"), UString(),
+                       eccInfo.toString(), UByteArray(), data.mid(eccOffset), UByteArray(), fixed, index);
     }
     else if (offset < (UINT32)data.size()) {
         addPadding(model, offset, data.mid(offset), index);
@@ -189,8 +188,8 @@ USTATUS parseDellEmptyHashTable(ParserContext & context, const UByteArray & data
     ItemInfo info;
     info.number("Version", header.Version);
     info.number("Range count", 0);
-    context.model->addItem(localOffset, Types::DirectoryTable, Subtypes::DellHashTable, UString("Dell hash table"),
-                           UString(), info.toString(), data, UByteArray(), UByteArray(),
+    context.model->addItem(localOffset, Types::DellHashTable, 0, UString("Dell hash table"), UString(),
+                           info.toString(), data, UByteArray(), UByteArray(),
                            fixedStateInRawArea(context.model, parent), parent);
     return U_SUCCESS;
 }

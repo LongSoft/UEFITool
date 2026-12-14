@@ -39,10 +39,9 @@ TEST_CASE("HP's block at the end of a volume shows the board and the version")
         CHECK_FALSE(unknownVolumeData(parser));
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, Types::Padding) == i);
-        REQUIRE(countItems(model, Types::VendorData) == 1);
-        const UModelIndex index = firstItem(model, Types::VendorData);
+        REQUIRE(countItems(model, Types::HpVersionBlock) == 1);
+        const UModelIndex index = firstItem(model, Types::HpVersionBlock);
         CHECK(model.type(model.parent(index)) == Types::Volume);
-        CHECK(model.subtype(index) == Subtypes::HpVendorData);
         CHECK(model.name(index) == UString("HP version block"));
         CHECK(model.text(index) == UString("0F.0A"));
         CHECK(model.fullSize(index) == 0x20);

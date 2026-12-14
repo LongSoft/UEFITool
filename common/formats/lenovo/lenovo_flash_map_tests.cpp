@@ -47,17 +47,16 @@ TEST_CASE("Lenovo's flash map is a table with an item for every range")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         const int items = i == 0 ? 1 : 0;
-        REQUIRE(countItems(model, Types::DirectoryTable) == items);
+        REQUIRE(countItems(model, Types::LenovoFlashMap) == items);
         if (i != 0)
             continue;
-        const UModelIndex index = firstItem(model, Types::DirectoryTable);
-        CHECK(model.subtype(index) == Subtypes::LenovoFlashMap);
+        const UModelIndex index = firstItem(model, Types::LenovoFlashMap);
         CHECK(model.name(index) == UString("Lenovo flash map"));
         CHECK(model.fullSize(index) == 0x1000);
         CHECK(str(model.info(index)).find("Entry count: 2") != std::string::npos);
         REQUIRE(model.rowCount(index) == 3);
         const UModelIndex first = model.index(0, 0, index);
-        CHECK(model.type(first) == Types::DirectoryTableEntry);
+        CHECK(model.type(first) == Types::LenovoFlashMapEntry);
         CHECK(model.name(first) == UString("Flash range"));
         CHECK(str(model.info(first)).find("Range offset: 1000h\nRange size: 2000h (8192)") != std::string::npos);
         CHECK(str(model.info(model.index(1, 0, index))).find("Range offset: 3000h\nRange size: 0h (0)")

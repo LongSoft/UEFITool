@@ -42,9 +42,8 @@ TEST_CASE("Sony's picture data at the end of a volume has a checksum")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK_FALSE(unknownVolumeData(parser));
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::VendorData) == 1);
-        const UModelIndex index = firstItem(model, Types::VendorData);
-        CHECK(model.subtype(index) == Subtypes::SonyVendorData);
+        REQUIRE(countItems(model, Types::SonyPicture) == 1);
+        const UModelIndex index = firstItem(model, Types::SonyPicture);
         CHECK(model.name(index) == UString("Sony picture data"));
         CHECK(model.fullSize(index) == 0x40);
         const std::string info = str(model.info(index));
