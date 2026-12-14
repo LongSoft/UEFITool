@@ -15,6 +15,7 @@
 
 #include "intel_pfr.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -367,6 +368,14 @@ static void parsePfrMeasurements(TreeModel* model, const UModelIndex & index, co
         addPadding(model, headerSize + offset, body.mid(offset), index);
 }
 
+// The result for a content hash, which is left zero when the block doesn't use it
+static UString pfrContentHashResult(const UINT8* stored, const UINT8* calculated, const UINT32 size)
+{
+    if ((UINT32)std::count(stored, stored + size, 0) == size)
+        return UString("not set");
+    return UString(memcmp(stored, calculated, size) == 0 ? "valid" : "invalid");
+}
+
 USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
                       const UModelIndex & parent)
 {
@@ -393,16 +402,21 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     else if (blockHeader.ContentType == PFR_CONTENT_ATTESTATION_MANIFEST)
         subtype = Subtypes::AttestationManifestPfrBlock;
 
-    UINT8 digest[sizeof(blockHeader.Sha384)];
-    sha384(content.constData(), content.size(), digest);
-    const bool hashValid = memcmp(digest, blockHeader.Sha384, sizeof(blockHeader.Sha384)) == 0;
+    UINT8 hash256[sizeof(blockHeader.Sha256)];
+    UINT8 hash384[sizeof(blockHeader.Sha384)];
+    sha256(content.constData(), content.size(), hash256);
+    sha384(content.constData(), content.size(), hash384);
+    const UString result256 = pfrContentHashResult(blockHeader.Sha256, hash256, sizeof(hash256));
+    const UString result384 = pfrContentHashResult(blockHeader.Sha384, hash384, sizeof(hash384));
 
     // Get info
     UString info;
     if (subtype != Subtypes::UnknownPfrBlock)
         info += UString("Content: ") + itemSubtypeToUString(Types::PfrBlock, subtype) + UString("\n");
-    info +=
-        usprintf("Content type: %Xh\nContent hash: %s", blockHeader.ContentType, hashValid ? "valid" : "invalid");
+    info += usprintf("Content type: %Xh\nContent SHA-256 hash: ", blockHeader.ContentType)
+        + result256
+        + UString("\nContent SHA-384 hash: ")
+        + result384;
     if (platformManifest || volumeManifest)
         info +=
             usprintf("\nSVN: %u\nRevision: %u.%u", manifest.Svn, manifest.MajorRevision, manifest.MinorRevision);
@@ -419,7 +433,9 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     const UModelIndex index =
         model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
                        block.left(headerSize), block.mid(headerSize), UByteArray(), Fixed, parent);
-    if (!hashValid)
+    if (result256 == UString("not set") && result384 == UString("not set"))
+        context.msgError(usprintf("%s: Intel PFR block has no content hash", __FUNCTION__), index);
+    if (result256 == UString("invalid") || result384 == UString("invalid"))
         context.msgError(usprintf("%s: content hash of the Intel PFR block is invalid", __FUNCTION__), index);
     if (model->inImage(index))
         context.verifyLater(index);

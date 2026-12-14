@@ -10194,17 +10194,24 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
         const char* info;
     } cases[] = {
         { pfrBlock(1, platform), "Platform firmware manifest",
-          "Content: Platform firmware manifest\nContent type: 1h\nContent hash: valid\nSVN: 3\nRevision: 2.33" },
+          "Content: Platform firmware manifest\nContent type: 1h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid\n"
+          "SVN: 3\nRevision: 2.33" },
         { pfrBlock(1, volumes), "Firmware volume manifest",
-          "Content: Firmware volume manifest\nContent type: 1h\nContent hash: valid\nSVN: 0\nRevision: 1.0\n"
+          "Content: Firmware volume manifest\nContent type: 1h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid\n"
+          "SVN: 0\nRevision: 1.0\n"
           "Volume type: 2h" },
         { pfrBlock(6, std::string(0x100, 'a')), "Attestation firmware manifest",
-          "Content: Attestation firmware manifest\nContent type: 6h\nContent hash: valid" },
+          "Content: Attestation firmware manifest\nContent type: 6h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid" },
         // The pages of an update capsule are packed, so the volume in this one isn't parsed
         { pfrBlock(2, volume), "PCH update capsule",
-          "Content: PCH update capsule\nContent type: 2h\nContent hash: valid" },
+          "Content: PCH update capsule\nContent type: 2h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid" },
         // Blocks of type 0 hold other firmware
-        { pfrBlock(0, volume), "Unknown", "Content type: 0h\nContent hash: valid" },
+        { pfrBlock(0, volume), "Unknown",
+          "Content type: 0h\nContent SHA-256 hash: not set\nContent SHA-384 hash: valid" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -10253,7 +10260,7 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         REQUIRE(block.isValid() == (i == 0));
         if (i == 0)
-            CHECK(str(model.info(block)).find("Content hash: invalid") != std::string::npos);
+            CHECK(str(model.info(block)).find("Content SHA-384 hash: invalid") != std::string::npos);
     }
 }
 
@@ -10355,7 +10362,9 @@ TEST_CASE("Each measurement in a firmware resilience attestation manifest is an 
     REQUIRE(block.isValid());
     CHECK(model.headerSize(block) == 0x400 + 0xBC + certificate.size() + 4);
     CHECK(str(model.info(block))
-              .find("Content: Attestation firmware manifest\nContent type: 6h\nContent hash: valid\nBus: 2\n"
+              .find("Content: Attestation firmware manifest\nContent type: 6h\n"
+                    "Content SHA-256 hash: not set\nContent SHA-384 hash: valid\n"
+                    "Bus: 2\n"
                     "Device address: 10h\nConnection: 6h (I3C)\nKey curve: P-384\nVendor: ACME\nModel: Model 1\n"
                     "Version: 0123456789ABCDEF\nFirmware SVN: 3\nFirmware SHA-384 hash: "
                     + str(hexBytes(deviceFirmwareHash))
@@ -10418,6 +10427,38 @@ TEST_CASE("A firmware resilience attestation manifest whose fields don't fit isn
         CHECK(countItems(model, Types::PfrBlockEntry) == 1);
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         CHECK(str(model.info(block)).find("Vendor") == std::string::npos);
+    }
+}
+
+TEST_CASE("Each content hash that a firmware resilience block has is verified")
+{
+    const std::string content(0x100, 'a');
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(content.data(), (unsigned long)content.size(), hash);
+    const std::string right(reinterpret_cast<const char*>(hash), sizeof(hash));
+    const std::string none(SHA384_HASH_SIZE, '\0');
+    std::string cases[4];
+    for (int i = 0; i < 4; i++)
+        cases[i] = pfrBlock(7, content);
+    cases[1].replace(0x10, right.size(), right);
+    cases[2].replace(0x10, right.size(), std::string(right.size(), 'x'));
+    cases[3].replace(0x30, none.size(), none);
+    const char* const results[] = {
+        "Content SHA-256 hash: not set\nContent SHA-384 hash: valid",
+        "Content SHA-256 hash: valid\nContent SHA-384 hash: valid",
+        "Content SHA-256 hash: invalid\nContent SHA-384 hash: valid",
+        "Content SHA-256 hash: not set\nContent SHA-384 hash: not set",
+    };
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + cases[i]));
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(str(model.info(block)).find(results[i]) != std::string::npos);
+        CHECK(hasMessage(parser, "content hash of the Intel PFR block is invalid") == (i == 2));
+        CHECK(hasMessage(parser, "Intel PFR block has no content hash") == (i == 3));
     }
 }
 
@@ -10601,7 +10642,7 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
           "Signature: not verified, how the keys are stored isn't known\nFlash ranges: valid\n",
           NULL,
           { 1, 1 } },
-        { 0x357F, "Content hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
+        { 0x357F, "Content SHA-384 hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
         // Without a descriptor, the start of the flash isn't known
         { 0x10,
           "Signature: valid\nFlash ranges: not verified, no range with a hash lies in the image\n",

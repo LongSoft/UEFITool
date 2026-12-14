@@ -42,8 +42,8 @@ typedef struct PFR_BLOCK_HEADER_ {
     UINT32 ContentSize;
     UINT32 ContentType;
     UINT32 Reserved;
-    UINT8 Sha256[32];
-    UINT8 Sha384[48]; // the hash to verify, as blocks with 384-bit keys leave the other one unset or stale
+    UINT8 Sha256[32]; // zero in blocks with 384-bit keys
+    UINT8 Sha384[48];
     UINT8 Reserved2[32];
 } PFR_BLOCK_HEADER;
 
