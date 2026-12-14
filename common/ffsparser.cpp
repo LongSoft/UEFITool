@@ -4651,7 +4651,9 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
 
     // Parse raw files as raw areas
     if (model->subtype(index) == EFI_FV_FILETYPE_RAW || model->subtype(index) == EFI_FV_FILETYPE_ALL) {
-        UByteArray fileGuid = UByteArray(model->header(index).constData(), sizeof(EFI_GUID));
+        FILE_RECORD fileRecord = { };
+        (void)model->record(index, fileRecord);
+        const UByteArray fileGuid(reinterpret_cast<const char*>(&fileRecord.guid), sizeof(EFI_GUID));
 
         // Parse NVAR store. A file of its GUID holding something else, such as a DVAR store after erased bytes,
         // is parsed as other raw files

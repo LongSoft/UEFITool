@@ -13,6 +13,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "ffsdumper.h"
 #include "../common/bytereader.h"
+#include "../common/records.h"
 #include "../common/utility.h"
 
 #include <cctype>
@@ -27,6 +28,15 @@ static UString headerGuid(const UByteArray & header, const UINT32 offset)
     if (!ByteReader(header).read(offset, guid))
         return UString();
     return guidToUString(guid);
+}
+
+// The GUID of a file, or the one the header of any other item starts with. Not every file header starts with it
+static UString itemGuid(const TreeModel* model, const UModelIndex & index)
+{
+    FILE_RECORD fileRecord = { };
+    if (model->record(index, fileRecord))
+        return guidToUString(fileRecord.guid);
+    return headerGuid(model->header(index), 0);
 }
 
 // A GUID is written as 8-4-4-4-12 hex digits. ustringToGuid can't tell, as it takes any text that starts with one
@@ -88,8 +98,8 @@ bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) 
     if (isGuidString(selector)) {
         return (model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID
                 && headerGuid(model->header(index), sizeof(EFI_COMMON_SECTION_HEADER)) == selector)
-            || headerGuid(model->header(index), 0) == selector
-            || headerGuid(model->header(model->findParentOfType(index, Types::File)), 0) == selector;
+            || itemGuid(model, index) == selector
+            || itemGuid(model, model->findParentOfType(index, Types::File)) == selector;
     }
     for (UModelIndex current = index; current.isValid(); current = model->parent(current)) {
         if (model->name(current) == selector || model->text(current) == selector)

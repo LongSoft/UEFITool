@@ -12,6 +12,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include "uefifind.h"
+#include "../common/records.h"
 #include <fstream>
 #include <set>
 
@@ -145,18 +146,17 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
 
     for (std::set<std::pair<UModelIndex, UModelIndex>>::const_iterator citer = files.begin(); citer != files.end();
          ++citer) {
-        UByteArray data(16, '\x00');
         std::pair<UModelIndex, UModelIndex> indexes = *citer;
-        if (!model->hasEmptyHeader(indexes.first))
-            data = model->header(indexes.first).left(16);
-        result += guidToUString(*reinterpret_cast<const EFI_GUID*>(data.constData()));
+        FILE_RECORD fileRecord = { };
+        (void)model->record(indexes.first, fileRecord);
+        result += guidToUString(fileRecord.guid);
 
         // Section type as UEFIExtract -t takes it, where FF means none
         if (sections)
             result += usprintf(" %02X", indexes.second.isValid() ? model->subtype(indexes.second) : 0xFF);
         // Special case of freeform subtype GUID files
         else if (indexes.second.isValid() && model->subtype(indexes.second) == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
-            data = model->header(indexes.second);
+            const UByteArray data = model->header(indexes.second);
             result += UString(" ")
                 + (guidToUString(
                     *reinterpret_cast<const EFI_GUID*>(data.constData() + sizeof(EFI_COMMON_SECTION_HEADER))));

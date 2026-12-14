@@ -27,6 +27,7 @@
 #include "../../common/peimage.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
+#include "../../common/guiddatabase.h"
 #include "../../common/ffsreport.h"
 #include "../../common/intel_fit.h"
 #include "../../common/me.h"
@@ -11380,6 +11381,13 @@ TEST_CASE("Files of older Phoenix firmware are found by the directory of the fla
         CHECK(model.rowCount(roomy) == 2);
         CHECK(str(model.name(model.index(1, 0, files[3]))) == "Phoenix PE32 image section");
         CHECK(str(model.info(model.index(1, 0, files[3]))).find("Image base: 10000h") != std::string::npos);
+
+        // Names of modules are kept by the GUID of their file, which isn't where an FFS file has it
+        const GuidDatabase names = guidDatabaseFromTreeRecursive(&model, model.index(0, 0));
+        EFI_GUID guid;
+        memset(&guid, 0x23, sizeof(guid));
+        REQUIRE(names.count(guid) == 1);
+        CHECK(str(names.find(guid)->second) == "Packed");
         CHECK(messageCount(parser, "") == 0);
     }
 }
