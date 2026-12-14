@@ -314,11 +314,10 @@ private:
     UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
     void parseExecutableImage(const UModelIndex & index);
     void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
+    void parseNvramStores(const UModelIndex & index) override;
     void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
-    USTATUS parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
-    USTATUS parseNsdbStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
     void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
     void splitExecutableAtBiosInfo(const UModelIndex & index);
     void splitExecutableAtFit();
@@ -446,12 +445,6 @@ private:
         RawAreaItem item;
         UINT32 coveredEnd;
     };
-    // The fixed flag and text of an item above a find, which the find leaves as the normal parse set them
-    struct AncestorState {
-        UModelIndex index;
-        bool fixed;
-        UString text;
-    };
     USTATUS performBruteForcePass(const UModelIndex & root);
     void bruteForceSearch(const UModelIndex & root);
     void bruteForceJoinCutAreas(const UModelIndex & index);
@@ -505,8 +498,6 @@ private:
     void bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find);
     void bruteForceRecordFind(const UModelIndex & index);
     void bruteForceParseImageBodies();
-    std::vector<AncestorState> saveAncestorStates(const UModelIndex & index) const;
-    void restoreAncestorStates(const std::vector<AncestorState> & states);
     bool bruteForceRemoved(const UModelIndex & index) const;
     USTATUS bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex);
     enum NestedImageKind { NestedIntelImage, NestedAmdImage, NestedAmdFlashEnd };

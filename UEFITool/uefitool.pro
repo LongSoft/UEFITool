@@ -80,11 +80,14 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_vbt.h \
  ../common/formats/lenovo/lenovo_area_table.h \
  ../common/formats/lenovo/lenovo_flash_map.h \
+ ../common/formats/lenovo/lenovo_lenv.h \
  ../common/formats/lenovo/lenovo_vpd.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/msi/msi_data.h \
  ../common/formats/sony/sony_picture.h \
+ ../common/formats/uefi/uefi_nsdb.h \
  ../common/formats/uefi/uefi_option_rom.h \
+ ../common/formats/uefi/uefi_startup_ap.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
  ../common/LZMA/LzmaCompress.h \
@@ -194,11 +197,14 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_vbt.cpp \
  ../common/formats/lenovo/lenovo_area_table.cpp \
  ../common/formats/lenovo/lenovo_flash_map.cpp \
+ ../common/formats/lenovo/lenovo_lenv.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/msi/msi_data.cpp \
  ../common/formats/sony/sony_picture.cpp \
+ ../common/formats/uefi/uefi_nsdb.cpp \
  ../common/formats/uefi/uefi_option_rom.cpp \
+ ../common/formats/uefi/uefi_startup_ap.cpp \
  ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \

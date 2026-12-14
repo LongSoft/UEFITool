@@ -222,3 +222,26 @@ USTATUS ParserContext::markProtectedRangeRecursive(const UModelIndex & index, co
 
     return U_SUCCESS;
 }
+
+std::vector<ParserContext::AncestorState> ParserContext::saveAncestorStates(const UModelIndex & index) const
+{
+    std::vector<AncestorState> states;
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        AncestorState state;
+        state.index = current;
+        state.fixed = model->fixed(current);
+        state.text = model->text(current);
+        states.push_back(state);
+    }
+    return states;
+}
+
+// Restored from the item up: fixing an item fixes the items above it again, which are restored after it. A find
+// stays fixed under an item that is not, so the order from the root down would leave the find's flag above it
+void ParserContext::restoreAncestorStates(const std::vector<AncestorState> & states)
+{
+    for (size_t i = 0; i < states.size(); i++) {
+        model->setFixed(states[i].index, states[i].fixed);
+        model->setText(states[i].index, states[i].text);
+    }
+}

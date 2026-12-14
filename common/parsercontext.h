@@ -140,6 +140,18 @@ struct ParserContext : public MessageSource {
     // Adds and parses a PE or TE image that isn't in a section
     virtual void parseExecutable(const UByteArray & image, const UINT32 localOffset,
                                  const UModelIndex & parent) = 0;
+    // Parses the body of an item as the stores of an NVRAM volume
+    virtual void parseNvramStores(const UModelIndex & index) = 0;
+
+    // The fixed flag and text of an item and those above it, which a parser changes when it adds items. They are
+    // saved and restored around a parser that adds items whose place doesn't matter
+    struct AncestorState {
+        UModelIndex index;
+        bool fixed;
+        UString text;
+    };
+    std::vector<AncestorState> saveAncestorStates(const UModelIndex & index) const;
+    void restoreAncestorStates(const std::vector<AncestorState> & states);
 
     // Keeps an item in one of the ItemLists, which a format goes through once the image is parsed
     void verifyLater(const UINT8 list, const UModelIndex & index);

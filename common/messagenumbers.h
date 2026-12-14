@@ -245,13 +245,6 @@ enum PeMessage {
 };
 }
 
-// NSDB stores of default settings
-namespace NsdbMessages {
-enum NsdbMessage {
-    RecordInvalid = MessageFormats::Nsdb + 1,
-};
-}
-
 // NVRAM volumes
 namespace NvramMessages {
 enum NvramMessage {
@@ -670,15 +663,6 @@ enum HpMessage {
     BootBlockUnpackFailed = MessageFormats::Hp + 4,
     SignaturePageHashUnknown = MessageFormats::Hp + 5,
     BootBlockSignatureInvalid = MessageFormats::Hp + 6,
-};
-}
-
-// Lenovo LENV stores
-namespace LenvMessages {
-enum LenvMessage {
-    ChecksumInvalid = MessageFormats::Lenv + 1,
-    RecordTooBig = MessageFormats::Lenv + 2,
-    RecordCountDiffers = MessageFormats::Lenv + 3,
 };
 }
 

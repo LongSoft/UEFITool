@@ -280,29 +280,6 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
 // A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are read-only,
 // so the item a find is added to and the items above it keep the state and text the normal parse gave them
 // An NSDB store keeps them too, as it lies in a file that is found by its GUID
-std::vector<FfsParser::AncestorState> FfsParser::saveAncestorStates(const UModelIndex & index) const
-{
-    std::vector<AncestorState> states;
-    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
-        AncestorState state;
-        state.index = current;
-        state.fixed = model->fixed(current);
-        state.text = model->text(current);
-        states.push_back(state);
-    }
-    return states;
-}
-
-// Restored from the item up: fixing an item fixes the items above it again, which are restored after it. A find
-// stays fixed under an item that is not, so the order from the root down would leave the find's flag above it
-void FfsParser::restoreAncestorStates(const std::vector<AncestorState> & states)
-{
-    for (size_t i = 0; i < states.size(); i++) {
-        model->setFixed(states[i].index, states[i].fixed);
-        model->setText(states[i].index, states[i].text);
-    }
-}
-
 // The kinds of candidate that may start at an offset of a leaf, from the first bytes each detector checks, found
 // in one pass over the leaf. The search calls only the detectors of the kinds marked at an offset, which still
 // check the candidate in full, as calling each of them at every offset would take most of the search's time

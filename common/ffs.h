@@ -577,15 +577,7 @@ typedef struct POSTCODE_SECTION_ {
 ///
 #define EFI_DEP_SOR 0x09
 
-//*****************************************************************************
-// X86 Startup AP Data
-//*****************************************************************************
-#define RECOVERY_STARTUP_AP_DATA_X86_SIZE 0x10
-#define RECOVERY_STARTUP_AP_DATA_X86_SIGNATURE 0x00FFD0EAUL // Its first 4 bytes, EA D0 FF 00
-extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_64K;
-extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_128K;
-
-// Other data of the startup code in padding files. The first is the address of the reset vector as 64 bits. The
+// Data of the startup code in padding files. The first is the address of the reset vector as 64 bits. The
 // second is code for the block that comes to the top of the address space when the top two 64 KB blocks are
 // swapped: it has a jump where the reset vector is then, and sets the lowest bit of CR0 for protected mode
 #define RESET_VECTOR_ADDRESS                      0xFFFFFFF0UL
@@ -1457,68 +1449,6 @@ typedef struct _DVAR_ENTRY_HEADER {
 #define DVAR_ENTRY_TYPE_DATA_SIZE_16            0x01 // DataSize is UINT16, there is no NameId
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8  0x04 // NameId is UINT16, DataSize is UINT8
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16 0x05 // Both NameId and DataSize are UINT16
-
-//
-// NSDB store, EDK2's default settings
-//
-#define NSDB_STORE_SIGNATURE 0x4244534E // NSDB
-
-typedef struct NSDB_STORE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Length;    // Size of the store, including this header
-    UINT32 MaxLength; // Size of the buffer the store was built for
-    UINT32 Reserved;
-    // NSDB_RECORD_HEADER Records[]; each aligned to 8 bytes
-} NSDB_STORE_HEADER;
-
-// A record gives the settings of a SKU for one set of defaults. The first one holds a variable store with all of
-// them, the others hold the changes to it as UINT32s: an offset in that store in bits 23:0, its new byte in 31:24
-typedef struct NSDB_RECORD_HEADER_ {
-    UINT32 DataSize;  // Size of the record, including this header
-    UINT8 HeaderSize; // Size of the header after DataSize
-    UINT8 Reserved[3];
-    UINT64 SkuId;
-    UINT16 DefaultId;
-    UINT8 Reserved1[6];
-} NSDB_RECORD_HEADER;
-
-// A record can name more SKUs in a longer header, but no image is known to do that
-#define NSDB_RECORD_HEADER_SIZE (sizeof(NSDB_RECORD_HEADER) - sizeof(UINT32))
-
-//
-// Lenovo LENV store
-//
-#define LENV_STORE_SIGNATURE 0x564E454C // LENV
-// Each copy of the store fills a 4 KB block, and holds no size of its own
-#define LENV_STORE_COPY_SIZE 0x1000
-
-// The records after the header are XORed with Key, and Checksum is the 16-bit sum of the stored bytes after the
-// header. A store never written holds a header of zeros after the signature, then erased bytes
-typedef struct LENV_STORE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Sequence;
-    UINT32 RecordCount;
-    UINT8 Reserved;
-    UINT8 Key;
-    UINT16 Checksum;
-} LENV_STORE_HEADER;
-
-typedef struct LENV_RECORD_HEADER_ {
-    EFI_GUID Guid;
-    UINT64 DataSize;
-    // UINT8 Data[DataSize];
-} LENV_RECORD_HEADER;
-
-// Software licensing data as Microsoft's MSDM ACPI table holds it, a Windows product key
-#define MSDM_DATA_KEY_LENGTH 29
-typedef struct MSDM_DATA_ {
-    UINT32 Version;
-    UINT32 Reserved;
-    UINT32 DataType;
-    UINT32 DataReserved;
-    UINT32 DataLength;
-    CHAR8 Data[MSDM_DATA_KEY_LENGTH];
-} MSDM_DATA;
 
 //
 // HP ROM layout table

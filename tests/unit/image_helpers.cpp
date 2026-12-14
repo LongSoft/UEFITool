@@ -20,6 +20,7 @@
 #include "../../common/descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/intel_fit.h"
+#include "../../common/nvram.h"
 #include "../../common/peimage.h"
 #include "../../common/types.h"
 
@@ -376,6 +377,63 @@ std::string jpegPicture()
         + std::string("code\xFF\0code\xFF\xD0"
                       "code\xFF\xD9",
                       18);
+}
+
+std::string nsdbRecord(const UINT64 skuId, const UINT16 defaultId, const std::string & data)
+{
+    std::string record(0x18, '\0');
+    put(record, 0, record.size() + data.size(), 4);
+    put(record, 4, 0x14, 1);
+    put(record, 8, skuId, 8);
+    put(record, 16, defaultId, 2);
+    record += data;
+    return record + std::string((8 - record.size() % 8) % 8, '\0');
+}
+
+std::string nsdbStore(const std::string & records)
+{
+    std::string header("NSDB" + std::string(12, '\0'));
+    put(header, 4, header.size() + records.size(), 4);
+    put(header, 8, header.size() + records.size(), 4);
+    return header + records;
+}
+
+std::string nsdbSettings(const std::string & name)
+{
+    std::string wideName;
+    for (size_t i = 0; i < name.size(); i++)
+        wideName += std::string(1, name[i]) + std::string(1, '\0');
+    wideName += std::string(2, '\0');
+    std::string variable(0x20, '\0');
+    put(variable, 0, NVRAM_VSS_VARIABLE_START_ID, 2);
+    put(variable, 2, 0x3F, 1);
+    put(variable, 4, 7, 4);
+    put(variable, 8, wideName.size(), 4);
+    put(variable, 12, 5, 4);
+    variable.replace(16, 16, std::string(16, 'V'));
+    variable += wideName + "12345";
+    variable += std::string((4 - variable.size() % 4) % 4, '\0');
+    std::string store(std::string(NVRAM_FDC_STORE_GUID.constData(), 16) + std::string(12, '\0') + variable);
+    put(store, 16, store.size(), 4);
+    store[20] = (char)NVRAM_VSS_VARIABLE_STORE_FORMATTED;
+    store[21] = (char)NVRAM_VSS_VARIABLE_STORE_HEALTHY;
+    return store;
+}
+
+UByteArray nsdbImage(const std::string & body)
+{
+    return toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, body))));
+}
+
+size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason, const UINT8 detail)
+{
+    size_t count = 0;
+    const std::vector<PIN_RECORD> pins = pinsOf(model, index);
+    for (size_t i = 0; i < pins.size(); i++) {
+        if (pins[i].reason == reason && pins[i].detail == detail)
+            count++;
+    }
+    return count;
 }
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)

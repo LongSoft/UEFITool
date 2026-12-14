@@ -55,11 +55,14 @@ SET(COMMON_SOURCES
  formats/intel/intel_vbt.cpp
  formats/lenovo/lenovo_area_table.cpp
  formats/lenovo/lenovo_flash_map.cpp
+ formats/lenovo/lenovo_lenv.cpp
  formats/lenovo/lenovo_vpd.cpp
  formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
  formats/sony/sony_picture.cpp
+ formats/uefi/uefi_nsdb.cpp
  formats/uefi/uefi_option_rom.cpp
+ formats/uefi/uefi_startup_ap.cpp
  brotli/common/constants.c
  brotli/common/context.c
  brotli/common/dictionary.c

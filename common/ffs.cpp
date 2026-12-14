@@ -303,9 +303,6 @@ const UINT8 ffsAlignmentTable[] = { 0, 4, 7, 9, 10, 12, 15, 16 };
 
 const UINT8 ffsAlignment2Table[] = { 17, 18, 19, 20, 21, 22, 23, 24 };
 
-extern const UByteArray RECOVERY_STARTUP_AP_DATA_X86_128K // jmp far F000:FFD0, EAD0FF00F0
-    ("\xEA\xD0\xFF\x00\xF0\x00\x00\x00\x00\x00\x00\x00\x00\x00\x27\x2D", RECOVERY_STARTUP_AP_DATA_X86_SIZE);
-
 VOID uint32ToUint24(UINT32 size, UINT8* ffsSize)
 {
     ffsSize[2] = (UINT8)((size) >> 16U);

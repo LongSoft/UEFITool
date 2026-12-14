@@ -74,6 +74,17 @@ bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last)
     return value % 0x10 <= lastDigit && value >= first && value <= last;
 }
 
+UString paddedString(const CHAR8* chars, const UINT32 size)
+{
+    std::string text;
+    for (UINT32 i = 0; i < size && chars[i] != 0; i++) {
+        const bool isPrintable = chars[i] >= ' ' && chars[i] <= '~';
+        text += isPrintable ? chars[i] : '.';
+    }
+    text.erase(text.find_last_not_of(' ') + 1);
+    return UString(text.c_str());
+}
+
 UString fieldText(const char* field, const size_t size)
 {
     std::string text;

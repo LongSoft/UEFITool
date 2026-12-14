@@ -1,0 +1,88 @@
+# Lenovo LENV store
+
+A store of settings that Lenovo's firmware keeps outside of the UEFI variables, with the tag `LENV`.
+
+- **Code:** `lenovo_lenv.h` has the structures with all their fields, `lenovo_lenv.cpp` the parser,
+  `lenovo_lenv_tests.cpp` the tests.
+- **Items:** one item for each copy of the store, with its records below it.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `DirectoryTable` | `LenvStore` | Table, LENV store |
+| `DirectoryTableEntry` | `LenvStore` | Table entry, LENV record |
+
+## Where it is
+
+In the flash of Lenovo machines, outside of any volume: two copies in two blocks of 4 KB behind each other.
+
+## Example
+
+A store that was never written, as an update package has it:
+
+```
+Name          Type     Subtype       Text
+LENV store    Table    LENV store
+  Free space  Free space
+LENV store    Table    LENV store
+  Free space  Free space
+```
+
+The info of a copy:
+
+```
+Sequence: 0h
+Record count: 0
+Reserved: 00h
+XOR key: 00h
+Checksum: 0000h, the store is empty
+```
+
+In a flash dump, each record is an item with its GUID as its name.
+
+## Layout
+
+| Offset | Structure | What |
+|--------|-----------|------|
+| 0 | `LENV_STORE_HEADER` | tag, sequence number, number of records, key, checksum |
+| 10h | `LENV_RECORD_HEADER` | GUID and size of the first record |
+| 28h | | its data |
+
+The other records follow without gaps, up to a GUID of zeros. Zeros fill the rest of the block.
+
+All bytes behind the header are XORed with `Key`. So the tree shows the records as decoded data of the store, in the same
+way as it shows what was decompressed.
+
+## How it is found
+
+By the tag at the start of a 4 KB block of a raw area. The tag anywhere else is text.
+
+## What is verified
+
+- **Checksum:** the 16-bit sum of the stored bytes behind the header. A store that was never written has none.
+- **Number of records:** the header has to count as many as there are.
+
+## Messages
+
+| Number | Level | Message | Meaning |
+|--------|-------|---------|---------|
+| LENV-001 | error | LENV store checksum is invalid | The records are shown all the same |
+| LENV-002 | error | LENV record at ... doesn't fit in the store | It and the rest of the store become padding |
+| LENV-003 | error | LENV store holds ... records, its header counts ... | A record was lost or the header is wrong |
+
+## Decisions
+
+- **Data that is text is shown in the info**, because a record names nothing but its GUID.
+- **Software licensing data is shown with its fields.** It has the layout of the MSDM table of ACPI, so the size and the
+  fixed fields tell it.
+
+## Not done yet
+
+Nothing tells which of the two copies is the current one. The higher sequence number most likely is.
+
+## Not known
+
+What the other records mean.
+
+## For the image builder
+
+A change needs the XOR with the key, the number of records and the checksum. The size of the store is fixed.

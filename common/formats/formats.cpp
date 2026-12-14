@@ -36,10 +36,13 @@
 #include "intel/intel_vbt.h"
 #include "lenovo/lenovo_area_table.h"
 #include "lenovo/lenovo_flash_map.h"
+#include "lenovo/lenovo_lenv.h"
 #include "lenovo/lenovo_vpd.h"
 #include "misc/pictures.h"
 #include "sony/sony_picture.h"
+#include "uefi/uefi_nsdb.h"
 #include "uefi/uefi_option_rom.h"
+#include "uefi/uefi_startup_ap.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
 
@@ -95,6 +98,8 @@ static const RawAreaFormat formatTable[] = {
       lenovoAreaTableSize, parseLenovoAreaTable },
     { LENOVO_FLASH_MAP_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
       lenovoFlashMapSize, parseLenovoFlashMap },
+    { LENV_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      lenovoLenvStoreSize, parseLenovoLenvStore },
     { LENOVO_VPD_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       lenovoVpdSize, parseLenovoVpd },
     { BMP_SIGNATURE, BMP_SIGNATURE_MASK, 0, Types::Picture, 0,
@@ -105,6 +110,10 @@ static const RawAreaFormat formatTable[] = {
       sonyPictureSize, parseSonyPicture },
     { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,
       optionRomSize, parseOptionRom },
+    { NSDB_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      nsdbStoreSize, parseNsdbStore },
+    { STARTUP_AP_DATA_SIGNATURE, WHOLE_VALUE, 0, Types::StartupApDataEntry, 0,
+      startupApDataSize, parseStartupApData },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
       pfrBlockSize, parsePfrBlock },
     { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,

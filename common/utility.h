@@ -42,6 +42,10 @@ bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last);
 // The text in a field of fixed size, up to the first byte that isn't printable, and without spaces at its end
 UString fieldText(const char* field, const size_t size);
 
+// The text in a field of fixed size that spaces or zeros fill up, up to the first zero and without spaces at its
+// end. A byte that isn't printable is shown as a dot
+UString paddedString(const CHAR8* chars, const UINT32 size);
+
 // What the bytes of an erased flash read as
 #define ERASED_BYTE 0xFF
 

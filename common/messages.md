@@ -38,7 +38,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | SEC | Sections of files | below |
 | DEPEX | Dependency expressions | below |
 | PE | PE32 and TE executables | below |
-| NSDB | NSDB stores of default settings | below |
+| NSDB | NSDB stores of default settings | [uefi_nsdb.md](formats/uefi/uefi_nsdb.md) |
 | NVRAM | NVRAM volumes | below |
 | VSS | VSS and VSS2 stores | below |
 | FTW | Fault tolerant write stores | below |
@@ -74,7 +74,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | DELL | Dell hash tables and signatures | below |
 | DVAR | Dell DVAR stores | below |
 | HP | HP tables, signatures and the backup of the boot block | below |
-| LENV | Lenovo LENV stores | below |
+| LENV | Lenovo LENV stores | [lenovo_lenv.md](formats/lenovo/lenovo_lenv.md) |
 | SYSF | Apple SysF stores | below |
 | SONY | Sony pictures | [sony_picture.md](formats/sony/sony_picture.md) |
 | FUJ | Fujitsu's packed data | [fujitsu_packed.md](formats/fujitsu/fujitsu_packed.md) |
@@ -103,7 +103,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | RAW-003 | error | Intel microcode header parsing failed with error ... |  |
 | RAW-004 | error | AMD microcode header parsing failed with error ... |  |
 | RAW-005 | error | BPDT store parsing failed with error ... |  |
-| RAW-006 | error | ... parsing failed with error ... | FIT, NSDB, LENV stores and HP signed range tables |
+| RAW-006 | error | ... parsing failed with error ... | FIT and HP signed range tables |
 | RAW-007 | warning | Too many blocks of packed vendor data, the rest isn't searched |  |
 
 ## BRUTE: the brute-force search
@@ -295,12 +295,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PE-008 | error | PE32 image with invalid optional PE header signature |
 | PE-009 | error | Section body size is smaller than TE header size |
 | PE-010 | error | TE image with invalid TE signature |
-
-## NSDB: NSDB stores of default settings
-
-| Number | Level | Message |
-|---|---|---|
-| NSDB-001 | error | NSDB record at ... is invalid |
 
 ## NVRAM: NVRAM volumes
 
@@ -688,14 +682,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | HP-004 | error | HP boot block backup can't be unpacked |
 | HP-005 | error | No volume has the hash that the HP $FVMNSIG page signs |
 | HP-006 | error | Signature of the HP boot block ... is invalid |
-
-## LENV: Lenovo LENV stores
-
-| Number | Level | Message |
-|---|---|---|
-| LENV-001 | error | LENV store checksum is invalid |
-| LENV-002 | error | LENV record at ... doesn't fit in the store |
-| LENV-003 | error | LENV store holds ... records, its header counts ... |
 
 ## SYSF: Apple SysF stores
 

@@ -40,7 +40,9 @@
 #include "formats/intel/intel_pfr.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
+#include "formats/uefi/uefi_nsdb.h"
 #include "formats/uefi/uefi_option_rom.h"
+#include "formats/uefi/uefi_startup_ap.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -606,17 +608,6 @@ static bool isIfwi17MeRegion(const UByteArray & region)
     return reader.read(0, header17)
         && reader.read(header17.DataPartition.Offset, signature)
         && signature == FPT_HEADER_SIGNATURE;
-}
-
-// Strings in ACPI headers and $IMD directories are fixed-size fields padded with spaces or zeros, so they end at
-// the first zero and lose trailing spaces, and a byte that isn't printable is shown as a dot
-static UString paddedString(const CHAR8* chars, const UINT32 size)
-{
-    std::string str;
-    for (UINT32 i = 0; i < size && chars[i] != 0; i++)
-        str += (chars[i] >= 0x20 && chars[i] < 0x7F) ? chars[i] : '.';
-    str.erase(str.find_last_not_of(' ') + 1);
-    return UString(str.c_str());
 }
 
 // Region 2 holds an $IMD image directory instead of ME firmware on server flash without a PCH. The directory's
@@ -1833,7 +1824,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         UINT32 itemSize = found.size;
         UINT32 itemSignature = 0;
         (void)ByteReader(data).read(itemOffset, itemSignature);
-        const bool nsdbStore = itemType == Types::DirectoryTable && itemSignature == NSDB_STORE_SIGNATURE;
+        const bool nsdbStore = found.format && found.format->value == NSDB_STORE_SIGNATURE;
         const bool fit = itemType == Types::DirectoryTable && itemSignature == (UINT32)INTEL_FIT_SIGNATURE;
         const bool hpRangeTable = itemType == Types::DirectoryTable && itemSignature == 0;
         onlyMovableItems = onlyMovableItems
@@ -1991,29 +1982,16 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, firmware, index);
         }
-        else if (itemType == Types::StartupApDataEntry) {
-            // The other processors start at its address in the flash, whatever item it lies in
-            const UModelIndex startupIndex = model->addItem(
-                headerSize + itemOffset, Types::StartupApDataEntry, Subtypes::x86128kStartupApDataEntry,
-                UString("Startup AP data"), UString(), UString("Jump target: F000:FFD0"), UByteArray(),
-                data.mid(itemOffset, itemSize), UByteArray(), Fixed, index);
-            addPin(startupIndex, PinReasons::LocatedByAddress);
-        }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
-            result = fit       ? parseFitTable(store, headerSize + itemOffset, index)
-                : nsdbStore    ? parseNsdbStore(store, headerSize + itemOffset, index)
-                : hpRangeTable ? parseHpRangeTable(store, headerSize + itemOffset, index)
-                               : parseLenvStore(store, headerSize + itemOffset, index);
+            if (hpRangeTable)
+                result = parseHpRangeTable(store, headerSize + itemOffset, index);
+            else
+                result = parseFitTable(store, headerSize + itemOffset, index);
             if (result) {
+                const char* name = hpRangeTable ? "HP signed range table" : "FIT";
                 msgError(RawAreaMessages::StoreFailed,
-                         usprintf("%s parsing failed with error ",
-                                  fit ? "FIT"
-                                      : nsdbStore    ? "NSDB store"
-                                      : hpRangeTable ? "HP signed range table"
-                                                     : "LENV store")
-                             + errorCodeToUString(result),
-                         index);
+                         usprintf("%s parsing failed with error ", name) + errorCodeToUString(result), index);
                 addPadding(model, headerSize + itemOffset, store, index);
             }
         }
@@ -2748,244 +2726,6 @@ bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
     return TRUE;
 }
 
-// The data of a LENV record as text when it is all printable, or as the fields of software licensing data when
-// it has their layout. Nothing else in a record tells what its data means
-static UString lenvRecordData(const UByteArray & data)
-{
-    MSDM_DATA msdm;
-    if (data.size() == sizeof(MSDM_DATA)
-        && ByteReader(data).read(0, msdm)
-        && msdm.Version == 1
-        && msdm.Reserved == 0
-        && msdm.DataType == 1
-        && msdm.DataReserved == 0
-        && msdm.DataLength == MSDM_DATA_KEY_LENGTH)
-        return usprintf("\nLicensing data version: %u\nLicensing data type: %u\nLicensing data length: %Xh (%u)",
-                        msdm.Version, msdm.DataType, msdm.DataLength, msdm.DataLength)
-            + UString("\nProduct key: ")
-            + paddedString(msdm.Data, MSDM_DATA_KEY_LENGTH);
-
-    for (int i = 0; i < data.size(); i++) {
-        if (data.at(i) < 0x20 || data.at(i) >= 0x7F)
-            return UString();
-    }
-    return data.isEmpty() ? UString() : UString("\nText: ") + paddedString(data.constData(), (UINT32)data.size());
-}
-
-// A copy of a Lenovo LENV store keeps its records XORed with the key in its header. The decoded records are the
-// copy's uncompressed data, so they are items of decoded bytes, as those of decompressed data are
-USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent)
-{
-    LENV_STORE_HEADER header;
-    if (!ByteReader(store).read(0, header))
-        return U_INVALID_STORE;
-    const UByteArray body = store.mid(sizeof(LENV_STORE_HEADER));
-    UINT16 checksum = 0;
-    for (int i = 0; i < body.size(); i++)
-        checksum = (UINT16)(checksum + (UINT8)body.at(i));
-
-    // A store never written has a header of zeros and an erased body, and no checksum
-    const bool empty = header.Sequence == 0
-        && header.RecordCount == 0
-        && header.Reserved == 0
-        && header.Key == 0
-        && header.Checksum == 0
-        && isUniformByte(body, 0xFF);
-    UString info = usprintf("Sequence: %Xh\nRecord count: %u\nReserved: %02Xh\nXOR key: %02Xh\nChecksum: %04Xh",
-                            header.Sequence, header.RecordCount, header.Reserved, header.Key, header.Checksum);
-    if (empty)
-        info += UString(", the store is empty");
-    else if (checksum == header.Checksum)
-        info += UString(", valid");
-    else
-        info += usprintf(", invalid, should be %04Xh", checksum);
-    const UModelIndex index =
-        model->addItem(localOffset, Types::DirectoryTable, Subtypes::LenvStore, UString("LENV store"), UString(),
-                       info, store.left(sizeof(LENV_STORE_HEADER)), body, UByteArray(), Fixed, parent);
-    if (empty) {
-        model->addItem(sizeof(LENV_STORE_HEADER), Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
-                       UByteArray(), body, UByteArray(), Fixed, index);
-        return U_SUCCESS;
-    }
-    if (checksum != header.Checksum)
-        msgError(LenvMessages::ChecksumInvalid, UString("LENV store checksum is invalid"), index);
-
-    UByteArray decoded = body;
-    for (UINT32 i = 0; i < (UINT32)decoded.size(); i++)
-        decoded[i] = (char)(decoded[i] ^ header.Key);
-    model->setUncompressedData(index, decoded);
-    model->setCompressed(index, true);
-
-    // Records follow each other up to a zero GUID, and zeros fill the rest of the copy
-    const ByteReader reader(decoded);
-    UINT32 offset = 0;
-    UINT32 count = 0;
-    bool fits = true;
-    LENV_RECORD_HEADER record;
-    while (reader.read(offset, record) && !isUniformByte(decoded.mid(offset, sizeof(EFI_GUID)), 0)) {
-        if (record.DataSize > (UINT64)decoded.size() - offset - sizeof(LENV_RECORD_HEADER)) {
-            msgError(LenvMessages::RecordTooBig,
-                     usprintf("LENV record at %Xh doesn't fit in the store",
-                              (UINT32)sizeof(LENV_STORE_HEADER) + offset),
-                     index);
-            fits = false;
-            break;
-        }
-        const UINT32 dataSize = (UINT32)record.DataSize;
-        const UByteArray data = decoded.mid(offset + sizeof(LENV_RECORD_HEADER), dataSize);
-        const UString recordInfo = UString("GUID: ")
-            + guidToUString(record.Guid, false)
-            + usprintf("\nData size: %Xh (%u)", dataSize, dataSize)
-            + lenvRecordData(data);
-        model->addItem(sizeof(LENV_STORE_HEADER) + offset, Types::DirectoryTableEntry, Subtypes::LenvStore,
-                       guidToUString(record.Guid), UString(), recordInfo,
-                       decoded.mid(offset, sizeof(LENV_RECORD_HEADER)), data, UByteArray(), Fixed, index);
-        offset += sizeof(LENV_RECORD_HEADER) + dataSize;
-        count++;
-    }
-    if (fits && count != header.RecordCount)
-        msgError(LenvMessages::RecordCountDiffers,
-                 usprintf("LENV store holds %u records, its header counts %u", count, header.RecordCount), index);
-
-    if (offset < (UINT32)decoded.size()) {
-        const UByteArray rest = decoded.mid(offset);
-        if (fits && isUniformByte(rest, 0))
-            model->addItem(sizeof(LENV_STORE_HEADER) + offset, Types::FreeSpace, 0, UString("Free space"),
-                           UString(), UString(), UByteArray(), rest, UByteArray(), Fixed, index);
-        else
-            addPadding(model, sizeof(LENV_STORE_HEADER) + offset, rest, index);
-    }
-    return U_SUCCESS;
-}
-
-// Whether an NSDB store lies at offset: its two sizes are the same and fit, and its first record holds a variable
-// store of the record's size. The other records are checked when they are parsed
-static bool isNsdbStore(const UByteArray & data, const UINT32 offset)
-{
-    const ByteReader reader(data);
-    NSDB_STORE_HEADER header;
-    if (!reader.read(offset, header)
-        || header.Signature != NSDB_STORE_SIGNATURE
-        || header.Length != header.MaxLength
-        || !reader.fits(offset, header.Length))
-        return false;
-
-    const UINT64 recordOffset = (UINT64)offset + sizeof(NSDB_STORE_HEADER);
-    NSDB_RECORD_HEADER record;
-    VSS2_VARIABLE_STORE_HEADER settings;
-    if (!reader.read(recordOffset, record)
-        || record.HeaderSize != NSDB_RECORD_HEADER_SIZE
-        || (UINT64)sizeof(NSDB_STORE_HEADER) + record.DataSize > header.Length
-        || !reader.read(recordOffset + sizeof(NSDB_RECORD_HEADER), settings)
-        || (UINT64)settings.Size + sizeof(NSDB_RECORD_HEADER) != record.DataSize)
-        return false;
-    const UByteArray guid(reinterpret_cast<const char*>(&settings.Signature), sizeof(EFI_GUID));
-    return guid == NVRAM_FDC_STORE_GUID || guid == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID;
-}
-
-// A variable of an NSDB store's first record: the size of its data, and its name for the changes that quote it
-struct NsdbVariable {
-    UINT32 size;
-    UString name;
-};
-
-// The changes an NSDB record makes to the first one's variable store, as a line each: the offset in the store, the
-// new byte, and the variable whose data holds the offset
-static UString nsdbChanges(const UByteArray & data, const std::map<UINT32, NsdbVariable> & variables)
-{
-    UString text = usprintf("\nChanges: %u", (UINT32)data.size() / (UINT32)sizeof(UINT32));
-    const ByteReader reader(data);
-    UINT32 change = 0;
-    for (UINT32 i = 0; reader.read(i, change); i += sizeof(UINT32)) {
-        const UINT32 offset = change & 0xFFFFFF;
-        text += usprintf("\n%Xh: %02Xh", offset, change >> 24);
-        std::map<UINT32, NsdbVariable>::const_iterator variable = variables.upper_bound(offset);
-        if (variable == variables.begin())
-            continue;
-        --variable;
-        if (offset - variable->first < variable->second.size)
-            text += UString(" (") + variable->second.name + usprintf(", offset %Xh)", offset - variable->first);
-    }
-    return text;
-}
-
-// An NSDB store is a table with the records as its entries. The first record's variables are items, and the
-// changes of the others are listed in their info, each with the variable it changes
-USTATUS FfsParser::parseNsdbStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent)
-{
-    const ByteReader reader(store);
-    NSDB_STORE_HEADER header;
-    if (!isNsdbStore(store, 0) || !reader.read(0, header))
-        return U_INVALID_STORE;
-
-    // The records are found first, so the store's info can count them
-    std::vector<UINT32> offsets;
-    UINT32 offset = sizeof(NSDB_STORE_HEADER);
-    NSDB_RECORD_HEADER record;
-    while (reader.read(offset, record)
-           && record.HeaderSize == NSDB_RECORD_HEADER_SIZE
-           && record.DataSize >= sizeof(NSDB_RECORD_HEADER)
-           && reader.fits(offset, record.DataSize)
-           && (offsets.empty() || (record.DataSize - sizeof(NSDB_RECORD_HEADER)) % sizeof(UINT32) == 0)) {
-        offsets.push_back(offset);
-        offset = (UINT32)std::min(ALIGN8((UINT64)offset + record.DataSize), (UINT64)store.size());
-    }
-
-    const UString info =
-        usprintf("Length: %Xh (%u)\nMax length: %Xh (%u)\nReserved: %Xh\nRecords: %u", header.Length,
-                 header.Length, header.MaxLength, header.MaxLength, header.Reserved, (UINT32)offsets.size());
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::DirectoryTable, Subtypes::NsdbStore, UString("NSDB store"), UString(), info,
-        store.left(sizeof(NSDB_STORE_HEADER)), store.mid(sizeof(NSDB_STORE_HEADER)), UByteArray(), fixed, parent);
-
-    // The variables of the first record, by the offset their data starts at in its store. Every change repeats the
-    // name of its variable, so a long one is cut, or a small image could take gigabytes of text
-    const int maxNameLength = 64;
-    std::map<UINT32, NsdbVariable> variables;
-    for (size_t i = 0; i < offsets.size(); i++) {
-        (void)reader.read(offsets[i], record);
-        const UByteArray data =
-            store.mid(offsets[i] + sizeof(NSDB_RECORD_HEADER), record.DataSize - sizeof(NSDB_RECORD_HEADER));
-        UString recordInfo = usprintf("Data size: %Xh (%u)\nSKU ID: %" PRIX64 "h\nDefault ID: %Xh",
-                                      record.DataSize, record.DataSize, record.SkuId, record.DefaultId);
-        if (i > 0)
-            recordInfo += nsdbChanges(data, variables);
-        const UModelIndex recordIndex = model->addItem(
-            offsets[i], Types::DirectoryTableEntry, Subtypes::NsdbStore,
-            usprintf("SKU %" PRIX64 "h, default %Xh", record.SkuId, record.DefaultId), UString(), recordInfo,
-            store.mid(offsets[i], sizeof(NSDB_RECORD_HEADER)), data, UByteArray(), fixed, index);
-        const UINT32 recordEnd = offsets[i] + record.DataSize;
-        const UINT32 nextRecord = i + 1 < offsets.size() ? offsets[i + 1] : offset;
-        if (nextRecord > recordEnd)
-            model->setAlignmentBytes(recordIndex, store.mid(recordEnd, nextRecord - recordEnd));
-        if (i > 0)
-            continue;
-
-        // The NVRAM parser takes its stores for ones at a fixed place, but this one is only a copy to start from
-        const std::vector<AncestorState> ancestorStates = saveAncestorStates(recordIndex);
-        (void)nvramParser->parseNvramVolumeBody(recordIndex);
-        restoreAncestorStates(ancestorStates);
-        const UModelIndex settings = model->index(0, 0, recordIndex);
-        for (int j = 0; settings.isValid() && j < model->rowCount(settings); j++) {
-            const UModelIndex variable = model->index(j, 0, settings);
-            if (model->type(variable) != Types::VssEntry || model->text(variable).isEmpty())
-                continue;
-            UString name = model->text(variable);
-            if (name.length() > maxNameLength)
-                name = name.left(maxNameLength) + UString("...");
-            const NsdbVariable facts = { model->bodySize(variable), name };
-            variables[model->offset(variable) + model->headerSize(variable)] = facts;
-        }
-    }
-
-    if (offset < (UINT32)store.size()) {
-        msgError(NsdbMessages::RecordInvalid, usprintf("NSDB record at %Xh is invalid", offset), index);
-        addPadding(model, offset, store.mid(offset), index);
-    }
-    return U_SUCCESS;
-}
-
 // Reads HP's ROM layout table from size bytes at offset: the signature, then entries up to one of zeros, which
 // is left out. Without the zero entry, the entries end with the last whole one that fits
 static bool hpRomLayoutEntries(const UByteArray & data, const UINT32 offset, const UINT32 size,
@@ -3683,18 +3423,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.offset = offset;
             break;
         }
-        else if (signature == NSDB_STORE_SIGNATURE) {
-            if (!isNsdbStore(data, offset))
-                continue;
-
-            NSDB_STORE_HEADER nsdbHeader;
-            (void)reader.read(offset, nsdbHeader);
-            item.type = Types::DirectoryTable;
-            item.size = nsdbHeader.Length;
-            item.alternativeSize = nsdbHeader.Length;
-            item.offset = offset;
-            break;
-        }
         else if (signature == (UINT32)INTEL_FIT_SIGNATURE) {
             const UINT32 fitSize = fitTableSize(data, offset);
             if (fitSize == 0)
@@ -3760,37 +3488,10 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.offset = firmware.offset;
             break;
         }
-        else if (signature == RECOVERY_STARTUP_AP_DATA_X86_SIGNATURE) {
-            // A volume can start with the same bytes, its header keeps the first 16 for them
-            UINT32 volumeSignature = 0;
-            if (data.mid(offset, RECOVERY_STARTUP_AP_DATA_X86_SIZE) != RECOVERY_STARTUP_AP_DATA_X86_128K
-                || (reader.read((UINT64)offset + EFI_FV_SIGNATURE_OFFSET, volumeSignature)
-                    && volumeSignature == EFI_FV_SIGNATURE)) {
-                continue;
-            }
-
-            item.type = Types::StartupApDataEntry;
-            item.size = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
-            item.alternativeSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
-            item.offset = offset;
-            break;
-        }
         else if (signature == 0 && hpRangeTableSize(data, offset) != 0) {
             item.type = Types::DirectoryTable;
             item.size = hpRangeTableSize(data, offset);
             item.alternativeSize = item.size;
-            item.offset = offset;
-            break;
-        }
-        else if (signature == LENV_STORE_SIGNATURE) {
-            // A copy of a LENV store fills a 4 KB block, and the signature anywhere else is text in code or data
-            if (offset % LENV_STORE_COPY_SIZE != 0 || restSize < LENV_STORE_COPY_SIZE)
-                continue;
-
-            // The tables found in raw areas are told apart by their signatures
-            item.type = Types::DirectoryTable;
-            item.size = LENV_STORE_COPY_SIZE;
-            item.alternativeSize = LENV_STORE_COPY_SIZE;
             item.offset = offset;
             break;
         }
@@ -4792,7 +4493,7 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
 
     // Check for that data to be recovery startup AP data for x86
     // https://github.com/tianocore/edk2/blob/stable/202011/BaseTools/Source/C/GenFv/GenFvInternalLib.c#L106
-    if (padding.left(RECOVERY_STARTUP_AP_DATA_X86_SIZE) == RECOVERY_STARTUP_AP_DATA_X86_128K) {
+    if (padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
         // Rename the file
         model->setName(index, UString("Startup AP data padding file"));
 
@@ -6474,6 +6175,11 @@ UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32
                           te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
                           UString(te ? "TE image" : "PE32 image"), UString(), UString(), UByteArray(), image,
                           UByteArray(), Movable, parent);
+}
+
+void FfsParser::parseNvramStores(const UModelIndex & index)
+{
+    (void)nvramParser->parseNvramVolumeBody(index);
 }
 
 void FfsParser::parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent)

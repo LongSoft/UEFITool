@@ -124,6 +124,16 @@ void putChecksum8(std::string & data, const size_t offset);
 std::string videoBiosTable();
 // A JPEG picture of 300 x 200 with stuffed bytes and a restart marker in its coded data
 std::string jpegPicture();
+// A record of an NSDB store for a SKU and a set of defaults, padded to 8 bytes
+std::string nsdbRecord(const UINT64 skuId, const UINT16 defaultId, const std::string & data);
+
+std::string nsdbStore(const std::string & records);
+
+// The default settings of an NSDB store: a variable store of one variable with 5 bytes of data, at 42h for "Ab"
+std::string nsdbSettings(const std::string & name = "Ab");
+
+UByteArray nsdbImage(const std::string & body);
+size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason, const UINT8 detail = 0);
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 
