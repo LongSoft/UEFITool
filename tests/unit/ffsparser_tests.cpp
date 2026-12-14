@@ -5795,6 +5795,205 @@ TEST_CASE("DVAR entries hold their name as an ID or a string, and a string one c
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A record of an NSDB store for a SKU and a set of defaults, padded to 8 bytes
+static std::string nsdbRecord(const UINT64 skuId, const UINT16 defaultId, const std::string & data)
+{
+    std::string record(0x18, '\0');
+    put(record, 0, record.size() + data.size(), 4);
+    put(record, 4, 0x14, 1);
+    put(record, 8, skuId, 8);
+    put(record, 16, defaultId, 2);
+    record += data;
+    return record + std::string((8 - record.size() % 8) % 8, '\0');
+}
+
+static std::string nsdbStore(const std::string & records)
+{
+    std::string header("NSDB" + std::string(12, '\0'));
+    put(header, 4, header.size() + records.size(), 4);
+    put(header, 8, header.size() + records.size(), 4);
+    return header + records;
+}
+
+// A change an NSDB record makes to the default settings: an offset in the first record's store and a byte
+static std::string nsdbChange(const UINT32 offset, const UINT8 value)
+{
+    std::string change(4, '\0');
+    put(change, 0, offset, 3);
+    put(change, 3, value, 1);
+    return change;
+}
+
+// The default settings of an NSDB store: a variable store of one variable with 5 bytes of data, at 42h for "Ab"
+static std::string nsdbSettings(const std::string & name = "Ab")
+{
+    std::string wideName;
+    for (size_t i = 0; i <= name.size(); i++)
+        wideName += std::string(1, i < name.size() ? name[i] : '\0') + std::string(1, '\0');
+    std::string variable(0x20, '\0');
+    put(variable, 0, NVRAM_VSS_VARIABLE_START_ID, 2);
+    put(variable, 2, 0x3F, 1);
+    put(variable, 4, 7, 4);
+    put(variable, 8, wideName.size(), 4);
+    put(variable, 12, 5, 4);
+    variable.replace(16, 16, std::string(16, 'V'));
+    variable += wideName + "12345";
+    variable += std::string((4 - variable.size() % 4) % 4, '\0');
+    std::string store(std::string(NVRAM_FDC_STORE_GUID.constData(), 16) + std::string(12, '\0') + variable);
+    put(store, 16, store.size(), 4);
+    store[20] = (char)NVRAM_VSS_VARIABLE_STORE_FORMATTED;
+    store[21] = (char)NVRAM_VSS_VARIABLE_STORE_HEALTHY;
+    return store;
+}
+
+static UByteArray nsdbImage(const std::string & body)
+{
+    return toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, body))));
+}
+
+TEST_CASE("An NSDB store shows its records, the variables of the first and the changes of the others")
+{
+    const std::string records = nsdbRecord(0, 0, nsdbSettings())
+        + nsdbRecord(1, 0, std::string())
+        + nsdbRecord(0x10280030, 1, nsdbChange(0x43, 0x7F));
+    // The store fills a raw file, or lies behind other data
+    const std::string before[] = { std::string(), std::string(0x20, 'x') };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UByteArray image = nsdbImage(before[i] + nsdbStore(records));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::DirectoryTable);
+        REQUIRE(store.isValid());
+        CHECK(model.subtype(store) == Subtypes::NsdbStore);
+        CHECK(str(model.name(store)) == "NSDB store");
+        CHECK(model.headerSize(store) == 0x10);
+        CHECK(str(model.info(store)).find("Records: 3") != std::string::npos);
+        // The file is found by its GUID, so the store fixes neither it nor the volume in place
+        CHECK_FALSE(model.fixed(store));
+        CHECK_FALSE(model.fixed(model.index(0, 0, store)));
+        CHECK_FALSE(model.fixed(firstItem(model, Types::File)));
+        CHECK_FALSE(model.fixed(firstItem(model, Types::Volume)));
+        REQUIRE(model.rowCount(store) == 3);
+
+        const UModelIndex settings = model.index(0, 0, store);
+        CHECK(model.type(settings) == Types::DirectoryTableEntry);
+        CHECK(model.subtype(settings) == Subtypes::NsdbStore);
+        CHECK(str(model.name(settings)) == "SKU 0h, default 0h");
+        CHECK(model.headerSize(settings) == 0x18);
+        REQUIRE(model.rowCount(settings) == 1);
+        const UModelIndex variables = model.index(0, 0, settings);
+        CHECK(model.type(variables) == Types::Vss2Store);
+        REQUIRE(model.rowCount(variables) == 1);
+        CHECK(str(model.text(model.index(0, 0, variables))) == "Ab");
+
+        const UModelIndex same = model.index(1, 0, store);
+        CHECK(str(model.name(same)) == "SKU 1h, default 0h");
+        CHECK(str(model.info(same)).find("Changes: 0") != std::string::npos);
+        const UModelIndex changed = model.index(2, 0, store);
+        CHECK(str(model.name(changed)) == "SKU 10280030h, default 1h");
+        CHECK(str(model.info(changed)).find("Changes: 1\n43h: 7Fh (Ab, offset 1h)") != std::string::npos);
+        CHECK_FALSE(hasMessage(parser, "NSDB"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An NSDB store outside of files is fixed at its place in the image")
+{
+    const UByteArray image =
+        toBytes(nsdbStore(nsdbRecord(0, 0, nsdbSettings())) + ffsVolume(std::vector<std::string>()));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    REQUIRE(store.isValid());
+    CHECK(model.fixed(store));
+    CHECK(model.fixed(model.index(0, 0, store)));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The changes of an NSDB record repeat only the start of a long variable name")
+{
+    const std::string name(100, 'A');
+    const UINT32 dataOffset = 0x1C + 0x20 + 2 * ((UINT32)name.size() + 1);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(nsdbImage(nsdbStore(nsdbRecord(0, 0, nsdbSettings(name))
+                                             + nsdbRecord(1, 0, nsdbChange(dataOffset + 4, 0x7F)))))
+            == U_SUCCESS);
+    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    REQUIRE(model.rowCount(store) == 2);
+    CHECK(str(model.info(model.index(1, 0, store))).find("7Fh (" + std::string(64, 'A') + "..., offset 4h)")
+          != std::string::npos);
+}
+
+TEST_CASE("An NSDB record that doesn't fit ends the records, and the rest of the store is padding")
+{
+    std::string damaged = nsdbRecord(1, 0, nsdbChange(0x43, 0x7F));
+    SUBCASE("Longer than the store")
+    {
+        put(damaged, 0, 0x1000, 4);
+    }
+    SUBCASE("Shorter than its header")
+    {
+        put(damaged, 0, 0x10, 4);
+    }
+    SUBCASE("Of an unknown header size")
+    {
+        put(damaged, 4, 0x24, 1);
+    }
+    SUBCASE("With a change cut short")
+    {
+        put(damaged, 0, 0x1B, 4);
+    }
+    const UByteArray image = nsdbImage(nsdbStore(nsdbRecord(0, 0, nsdbSettings()) + damaged));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    REQUIRE(store.isValid());
+    REQUIRE(model.rowCount(store) == 2);
+    CHECK(model.type(model.index(1, 0, store)) == Types::Padding);
+    CHECK(messageCount(parser, "NSDB record at") == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE(
+    "The NSDB signature is a store only with two equal sizes that fit and a variable store in its first record")
+{
+    const std::string good = nsdbStore(nsdbRecord(0, 0, nsdbSettings()));
+    std::string bad = good;
+    SUBCASE("Another second size")
+    {
+        put(bad, 8, good.size() + 8, 4);
+    }
+    SUBCASE("Sizes past the end")
+    {
+        put(bad, 4, good.size() + 0x1000, 4);
+        put(bad, 8, good.size() + 0x1000, 4);
+    }
+    SUBCASE("No variable store")
+    {
+        bad.replace(0x28, 16, std::string(16, 'x'));
+    }
+    SUBCASE("A variable store of another size")
+    {
+        put(bad, 0x38, 0x1000, 4);
+    }
+    SUBCASE("The signature alone")
+    {
+        bad = "NSDB";
+    }
+    const UByteArray image = nsdbImage(std::string(0x20, 'x') + bad);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::DirectoryTable) == 0);
+    CHECK_FALSE(hasMessage(parser, "NSDB"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased bytes is parsed as a raw file")
 {
     // A DVAR store of 100h bytes without entries: its size and flags are kept inverted

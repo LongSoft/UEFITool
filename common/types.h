@@ -159,6 +159,8 @@ enum DirectoryTableSubtypes {
     LenvStore,
     // HP's table of flash regions, each an entry
     HpRomLayout,
+    // An EDK2 store of default settings, whose records are its entries, each for a SKU and a set of defaults
+    NsdbStore,
 };
 
 enum PaddingSubtypes {

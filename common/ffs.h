@@ -1414,6 +1414,33 @@ typedef struct _DVAR_ENTRY_HEADER {
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16 0x05 // Both NameId and DataSize are UINT16
 
 //
+// NSDB store, EDK2's default settings
+//
+#define NSDB_STORE_SIGNATURE 0x4244534E // NSDB
+
+typedef struct NSDB_STORE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Length;    // Size of the store, including this header
+    UINT32 MaxLength; // Size of the buffer the store was built for
+    UINT32 Reserved;
+    // NSDB_RECORD_HEADER Records[]; each aligned to 8 bytes
+} NSDB_STORE_HEADER;
+
+// A record gives the settings of a SKU for one set of defaults. The first one holds a variable store with all of
+// them, the others hold the changes to it as UINT32s: an offset in that store in bits 23:0, its new byte in 31:24
+typedef struct NSDB_RECORD_HEADER_ {
+    UINT32 DataSize;  // Size of the record, including this header
+    UINT8 HeaderSize; // Size of the header after DataSize
+    UINT8 Reserved[3];
+    UINT64 SkuId;
+    UINT16 DefaultId;
+    UINT8 Reserved1[6];
+} NSDB_RECORD_HEADER;
+
+// A record can name more SKUs in a longer header, but no image is known to do that
+#define NSDB_RECORD_HEADER_SIZE (sizeof(NSDB_RECORD_HEADER) - sizeof(UINT32))
+
+//
 // Lenovo LENV store
 //
 #define LENV_STORE_SIGNATURE 0x564E454C // LENV

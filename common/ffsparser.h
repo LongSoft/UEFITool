@@ -365,6 +365,7 @@ private:
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     USTATUS parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
+    USTATUS parseNsdbStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);
     // The regions HP's ROM layout table names in the bank parsed, as offsets and sizes in it
     std::vector<std::pair<UINT32, UINT32>> hpBankRegions;
@@ -459,7 +460,7 @@ private:
         UINT32 altSize;
     };
     // The fixed flag and text of an item above a find, which the find leaves as the normal parse set them
-    struct BruteForceAncestorState {
+    struct AncestorState {
         UModelIndex index;
         bool fixed;
         UString text;
@@ -514,8 +515,8 @@ private:
     void bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find);
     void bruteForceRecordFind(const UModelIndex & index);
     void bruteForceParseImageBodies();
-    std::vector<BruteForceAncestorState> bruteForceAncestorStates(const UModelIndex & index) const;
-    void bruteForceRestoreAncestorStates(const std::vector<BruteForceAncestorState> & states);
+    std::vector<AncestorState> saveAncestorStates(const UModelIndex & index) const;
+    void restoreAncestorStates(const std::vector<AncestorState> & states);
     bool bruteForceRemoved(const UModelIndex & index) const;
     USTATUS bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex);
     USTATUS parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,

@@ -1799,6 +1799,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
     }
 
+    // Paddings fix the items above them in place, which an area with nothing but NSDB stores doesn't need
+    const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
+
     // First item is not at the beginning of this raw area
     if (prevItemOffset > 0) {
         UByteArray padding = data.left(prevItemOffset);
@@ -1812,8 +1815,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 itemSize = prevItemSize;
     UINT32 itemAltSize = prevItemAltSize;
     std::vector<SPLIT_PARTITION_INFO> splitPartitions;
+    bool onlyNsdbStores = true;
 
     while (!result) {
+        UINT32 itemSignature = 0;
+        (void)ByteReader(data).read(itemOffset, itemSignature);
+        const bool nsdbStore = itemType == Types::DirectoryTable && itemSignature == NSDB_STORE_SIGNATURE;
+        onlyNsdbStores = onlyNsdbStores && nsdbStore;
+
         // Padding between items, the size of the first item isn't checked yet and its end can wrap 32 bits
         if ((UINT64)itemOffset > (UINT64)prevItemOffset + prevItemSize) {
             UINT32 paddingOffset = prevItemOffset + prevItemSize;
@@ -1942,9 +1951,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
-            result = parseLenvStore(store, headerSize + itemOffset, index);
+            result = nsdbStore ? parseNsdbStore(store, headerSize + itemOffset, index)
+                               : parseLenvStore(store, headerSize + itemOffset, index);
             if (result) {
-                msg(usprintf("%s: LENV store parsing failed with error ", __FUNCTION__)
+                msg(usprintf("%s: %s store parsing failed with error ", __FUNCTION__, nsdbStore ? "NSDB" : "LENV")
                         + errorCodeToUString(result),
                     index);
                 addPadding(model, headerSize + itemOffset, store, index);
@@ -2317,6 +2327,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         addPadding(model, headerSize + itemOffset, padding, index);
     }
 
+    if (onlyNsdbStores)
+        restoreAncestorStates(ancestorStates);
     parseSplitPartitions(splitPartitions);
     return U_SUCCESS;
 }
@@ -2808,6 +2820,136 @@ USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOf
     return U_SUCCESS;
 }
 
+// Whether an NSDB store lies at offset: its two sizes are the same and fit, and its first record holds a variable
+// store of the record's size. The other records are checked when they are parsed
+static bool isNsdbStore(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    NSDB_STORE_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Signature != NSDB_STORE_SIGNATURE
+        || header.Length != header.MaxLength
+        || !reader.fits(offset, header.Length))
+        return false;
+
+    const UINT64 recordOffset = (UINT64)offset + sizeof(NSDB_STORE_HEADER);
+    NSDB_RECORD_HEADER record;
+    VSS2_VARIABLE_STORE_HEADER settings;
+    if (!reader.read(recordOffset, record)
+        || record.HeaderSize != NSDB_RECORD_HEADER_SIZE
+        || (UINT64)sizeof(NSDB_STORE_HEADER) + record.DataSize > header.Length
+        || !reader.read(recordOffset + sizeof(NSDB_RECORD_HEADER), settings)
+        || (UINT64)settings.Size + sizeof(NSDB_RECORD_HEADER) != record.DataSize)
+        return false;
+    const UByteArray guid(reinterpret_cast<const char*>(&settings.Signature), sizeof(EFI_GUID));
+    return guid == NVRAM_FDC_STORE_GUID || guid == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID;
+}
+
+// A variable of an NSDB store's first record: the size of its data, and its name for the changes that quote it
+struct NsdbVariable {
+    UINT32 size;
+    UString name;
+};
+
+// The changes an NSDB record makes to the first one's variable store, as a line each: the offset in the store, the
+// new byte, and the variable whose data holds the offset
+static UString nsdbChanges(const UByteArray & data, const std::map<UINT32, NsdbVariable> & variables)
+{
+    UString text = usprintf("\nChanges: %u", (UINT32)data.size() / (UINT32)sizeof(UINT32));
+    const ByteReader reader(data);
+    UINT32 change = 0;
+    for (UINT32 i = 0; reader.read(i, change); i += sizeof(UINT32)) {
+        const UINT32 offset = change & 0xFFFFFF;
+        text += usprintf("\n%Xh: %02Xh", offset, change >> 24);
+        std::map<UINT32, NsdbVariable>::const_iterator variable = variables.upper_bound(offset);
+        if (variable == variables.begin())
+            continue;
+        --variable;
+        if (offset - variable->first < variable->second.size)
+            text += UString(" (") + variable->second.name + usprintf(", offset %Xh)", offset - variable->first);
+    }
+    return text;
+}
+
+// An NSDB store is a table with the records as its entries. The first record's variables are items, and the
+// changes of the others are listed in their info, each with the variable it changes
+USTATUS FfsParser::parseNsdbStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent)
+{
+    const ByteReader reader(store);
+    NSDB_STORE_HEADER header;
+    if (!isNsdbStore(store, 0) || !reader.read(0, header))
+        return U_INVALID_STORE;
+
+    // The records are found first, so the store's info can count them
+    std::vector<UINT32> offsets;
+    UINT32 offset = sizeof(NSDB_STORE_HEADER);
+    NSDB_RECORD_HEADER record;
+    while (reader.read(offset, record)
+           && record.HeaderSize == NSDB_RECORD_HEADER_SIZE
+           && record.DataSize >= sizeof(NSDB_RECORD_HEADER)
+           && reader.fits(offset, record.DataSize)
+           && (offsets.empty() || (record.DataSize - sizeof(NSDB_RECORD_HEADER)) % sizeof(UINT32) == 0)) {
+        offsets.push_back(offset);
+        offset = (UINT32)std::min(ALIGN8((UINT64)offset + record.DataSize), (UINT64)store.size());
+    }
+
+    const UString info =
+        usprintf("Length: %Xh (%u)\nMax length: %Xh (%u)\nReserved: %Xh\nRecords: %u", header.Length,
+                 header.Length, header.MaxLength, header.MaxLength, header.Reserved, (UINT32)offsets.size());
+    // A file that holds the store is found by its GUID and can move with it, anywhere else the store can't
+    const UINT8 parentType = model->type(parent);
+    const ItemFixedState fixed = (parentType == Types::File || parentType == Types::Section) ? Movable : Fixed;
+    const UModelIndex index = model->addItem(
+        localOffset, Types::DirectoryTable, Subtypes::NsdbStore, UString("NSDB store"), UString(), info,
+        store.left(sizeof(NSDB_STORE_HEADER)), store.mid(sizeof(NSDB_STORE_HEADER)), UByteArray(), fixed, parent);
+
+    // The variables of the first record, by the offset their data starts at in its store. Every change repeats the
+    // name of its variable, so a long one is cut, or a small image could take gigabytes of text
+    const int maxNameLength = 64;
+    std::map<UINT32, NsdbVariable> variables;
+    for (size_t i = 0; i < offsets.size(); i++) {
+        (void)reader.read(offsets[i], record);
+        const UByteArray data =
+            store.mid(offsets[i] + sizeof(NSDB_RECORD_HEADER), record.DataSize - sizeof(NSDB_RECORD_HEADER));
+        UString recordInfo = usprintf("Data size: %Xh (%u)\nSKU ID: %" PRIX64 "h\nDefault ID: %Xh",
+                                      record.DataSize, record.DataSize, record.SkuId, record.DefaultId);
+        if (i > 0)
+            recordInfo += nsdbChanges(data, variables);
+        const UModelIndex recordIndex = model->addItem(
+            offsets[i], Types::DirectoryTableEntry, Subtypes::NsdbStore,
+            usprintf("SKU %" PRIX64 "h, default %Xh", record.SkuId, record.DefaultId), UString(), recordInfo,
+            store.mid(offsets[i], sizeof(NSDB_RECORD_HEADER)), data, UByteArray(), fixed, index);
+        const UINT32 recordEnd = offsets[i] + record.DataSize;
+        const UINT32 nextRecord = i + 1 < offsets.size() ? offsets[i + 1] : offset;
+        if (nextRecord > recordEnd)
+            model->setAlignmentBytes(recordIndex, store.mid(recordEnd, nextRecord - recordEnd));
+        if (i > 0)
+            continue;
+
+        // The NVRAM parser takes its stores for ones at a fixed place, but this one is only a copy to start from
+        const std::vector<AncestorState> ancestorStates = saveAncestorStates(recordIndex);
+        (void)nvramParser->parseNvramVolumeBody(recordIndex);
+        restoreAncestorStates(ancestorStates);
+        const UModelIndex settings = model->index(0, 0, recordIndex);
+        for (int j = 0; settings.isValid() && j < model->rowCount(settings); j++) {
+            const UModelIndex variable = model->index(j, 0, settings);
+            if (model->type(variable) != Types::VssEntry || model->text(variable).isEmpty())
+                continue;
+            UString name = model->text(variable);
+            if (name.length() > maxNameLength)
+                name = name.left(maxNameLength) + UString("...");
+            const NsdbVariable facts = { model->bodySize(variable), name };
+            variables[model->offset(variable) + model->headerSize(variable)] = facts;
+        }
+    }
+
+    if (offset < (UINT32)store.size()) {
+        msg(usprintf("%s: NSDB record at %Xh is invalid", __FUNCTION__, offset), index);
+        addPadding(model, offset, store.mid(offset), index);
+    }
+    return U_SUCCESS;
+}
+
 // Reads HP's ROM layout table from size bytes at offset: the signature, then entries up to one of zeros, which
 // is left out. Without the zero entry, the entries end with the last whole one that fits
 static bool hpRomLayoutEntries(const UByteArray & data, const UINT32 offset, const UINT32 size,
@@ -3005,12 +3147,24 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
+        else if (signature == NSDB_STORE_SIGNATURE) {
+            if (!isNsdbStore(data, offset))
+                continue;
+
+            NSDB_STORE_HEADER nsdbHeader;
+            (void)reader.read(offset, nsdbHeader);
+            nextItemType = Types::DirectoryTable;
+            nextItemSize = nsdbHeader.Length;
+            nextItemAlternativeSize = nsdbHeader.Length;
+            nextItemOffset = offset;
+            break;
+        }
         else if (signature == LENV_STORE_SIGNATURE) {
             // A copy of a LENV store fills a 4 KB block, and the signature anywhere else is text in code or data
             if (offset % LENV_STORE_COPY_SIZE != 0 || restSize < LENV_STORE_COPY_SIZE)
                 continue;
 
-            // The only table found in raw areas is a LENV store copy
+            // The tables found in raw areas are LENV store copies and NSDB stores, told apart by their signatures
             nextItemType = Types::DirectoryTable;
             nextItemSize = LENV_STORE_COPY_SIZE;
             nextItemAlternativeSize = LENV_STORE_COPY_SIZE;

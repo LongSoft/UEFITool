@@ -201,7 +201,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         leafIndex.facts.ffsVersion = 2;
         leafIndex.facts.emptyByte = 0xFF;
     }
-    const std::vector<BruteForceAncestorState> ancestorStates = bruteForceAncestorStates(leaf);
+    const std::vector<AncestorState> ancestorStates = saveAncestorStates(leaf);
     bool anyFind = false;
     UINT32 gapOffset = 0;
     UINT32 offset = 0;
@@ -250,17 +250,17 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
                 leaf);
     }
     if (anyFind)
-        bruteForceRestoreAncestorStates(ancestorStates);
+        restoreAncestorStates(ancestorStates);
 }
 
 // A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are read-only,
 // so the item a find is added to and the items above it keep the state and text the normal parse gave them
-std::vector<FfsParser::BruteForceAncestorState>
-FfsParser::bruteForceAncestorStates(const UModelIndex & index) const
+// An NSDB store keeps them too, as it lies in a file that is found by its GUID
+std::vector<FfsParser::AncestorState> FfsParser::saveAncestorStates(const UModelIndex & index) const
 {
-    std::vector<BruteForceAncestorState> states;
+    std::vector<AncestorState> states;
     for (UModelIndex current = index; current.isValid(); current = current.parent()) {
-        BruteForceAncestorState state;
+        AncestorState state;
         state.index = current;
         state.fixed = model->fixed(current);
         state.text = model->text(current);
@@ -271,7 +271,7 @@ FfsParser::bruteForceAncestorStates(const UModelIndex & index) const
 
 // Restored from the item up: fixing an item fixes the items above it again, which are restored after it. A find
 // stays fixed under an item that is not, so the order from the root down would leave the find's flag above it
-void FfsParser::bruteForceRestoreAncestorStates(const std::vector<BruteForceAncestorState> & states)
+void FfsParser::restoreAncestorStates(const std::vector<AncestorState> & states)
 {
     for (size_t i = 0; i < states.size(); i++) {
         model->setFixed(states[i].index, states[i].fixed);
@@ -861,7 +861,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
     imageIndex = UModelIndex();
     const UByteArray body = model->body(index);
     const int normalRows = model->rowCount(index);
-    const std::vector<BruteForceAncestorState> ancestorStates = bruteForceAncestorStates(index);
+    const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
     for (int vendor = 0; vendor < 2; vendor++) {
         TreeModel scratchModel;
         FfsParser scratchParser(&scratchModel);
@@ -877,7 +877,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
             return result;
         for (int row = 0; row < normalRows; row++)
             model->setAction(model->index(row, 0, index), Actions::Remove);
-        bruteForceRestoreAncestorStates(ancestorStates);
+        restoreAncestorStates(ancestorStates);
         if (result != U_SUCCESS)
             msg(usprintf("%s: image parsing failed with error ", __FUNCTION__)
                     + errorCodeToUString(result)
