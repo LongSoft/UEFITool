@@ -49,6 +49,21 @@ static UString hexBytes(const std::string & bytes, const bool lines = false, con
     return result;
 }
 
+// Some v2 Boot Policies store the hash of no data as their post-IBB digest, which no range of the image can
+// match: they protect no post-IBB range
+static bool isHashOfNoData(const UINT16 algorithm, const UByteArray & digest)
+{
+    const UINT8 none = 0;
+    UINT8 hash[SHA384_HASH_SIZE] = { };
+    if (algorithm == TCG_HASH_ALGORITHM_ID_SHA256 && digest.size() == SHA256_HASH_SIZE)
+        sha256(&none, 0, hash);
+    else if (algorithm == TCG_HASH_ALGORITHM_ID_SHA384 && digest.size() == SHA384_HASH_SIZE)
+        sha384(&none, 0, hash);
+    else
+        return false;
+    return digest == UByteArray(reinterpret_cast<const char*>(hash), digest.size());
+}
+
 // The FIT entries of one manifest kind: how many there are, and the entry whose manifest the checks run on
 struct FitManifests {
     UINT32 count;
@@ -1277,7 +1292,9 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                     // Add postIbbHash protected range
                     UByteArray postIbbHash(ibbs_body->post_ibb_digest()->hash().data(),
                                            ibbs_body->post_ibb_digest()->len_hash());
-                    if (getPaddingType(postIbbHash) == Subtypes::DataPadding) {
+                    const bool noData =
+                        isHashOfNoData(ibbs_body->post_ibb_digest()->hash_algorithm_id(), postIbbHash);
+                    if (getPaddingType(postIbbHash) == Subtypes::DataPadding && !noData) {
                         PROTECTED_RANGE range = { };
                         range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB;
                         range.Source = parent;
@@ -1293,7 +1310,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         + "): ";
                     bpInfo += hexBytes(ibbs_body->post_ibb_digest()->hash(), false,
                                        ibbs_body->post_ibb_digest()->len_hash());
-                    bpInfo += "\n";
+                    bpInfo += noData ? UString(", the hash of no data, no post-IBB range\n") : UString("\n");
                 }
 
                 // Check for non-empty ObbHash

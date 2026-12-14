@@ -542,6 +542,40 @@ static std::string bootPolicy(const std::string & ibbDigest,
     return policy + ibbs;
 }
 
+// A Boot Guard v2 Boot Policy of an IBBS element with the given post-IBB digest and no IBB digest or segment,
+// a PMSG element and a 2048-bit key signature that doesn't verify
+static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbDigest)
+{
+    std::string ibbs = std::string("__IBBS__") + std::string(4 + 48, '\0');
+    ibbs[8] = 0x20;
+    ibbs += std::string(4, '\0') + postIbbDigest + std::string(4 + 2 + 2 + 4 + 3 + 1, '\0');
+    put(ibbs, 12 + 48, postIbbAlgorithm, 2);
+    put(ibbs, 12 + 48 + 2, postIbbDigest.size(), 2);
+    put(ibbs, 10, ibbs.size(), 2);
+    std::string pmsg = std::string("__PMSG__") + std::string(4, '\0');
+    pmsg[8] = 0x20;
+    put(pmsg, 10, pmsg.size(), 2);
+    std::string signature = std::string(1 + 2 + 1 + 2 + 4, '\0')
+        + std::string(256, '\xC3')
+        + std::string(2, '\0')
+        + std::string(1 + 2 + 2, '\0')
+        + std::string(256, '\x3C');
+    signature[0] = 0x10;
+    put(signature, 1, 1, 2);
+    signature[3] = 0x10;
+    put(signature, 4, 2048, 2);
+    put(signature, 6, 0x10001, 4);
+    put(signature, 10 + 256, TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
+    signature[12 + 256] = 0x10;
+    put(signature, 13 + 256, 2048, 2);
+    put(signature, 15 + 256, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    std::string header = std::string("__ACBP__") + std::string(12, '\0');
+    header[8] = 0x23;
+    put(header, 10, 0x14, 2);
+    put(header, 12, header.size() + ibbs.size() + pmsg.size(), 2);
+    return header + ibbs + pmsg + signature;
+}
+
 // A Boot Policy whose IBB lists the 16 body bytes of the data file at 48h the given number of times, with the
 // right digest of them or a wrong one
 static std::string ibbPolicy(const size_t listed, const bool right)
@@ -657,6 +691,33 @@ TEST_CASE("A segment a Boot Policy lists twice is one coverage record")
     CHECK(coverage[0].size == 0x10);
     CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A version 2 post-IBB digest of no data protects no range")
+{
+    UINT8 empty[SHA384_HASH_SIZE];
+    const UINT8 none = 0;
+    sha384(&none, 0, empty);
+    const std::string noData(reinterpret_cast<const char*>(empty), SHA384_HASH_SIZE);
+    const UByteArray image =
+        bootPolicyImage(std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, noData)),
+                        std::vector<size_t>(1, 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(parser.getSecurityInfo().contains("PostIBB Hash (SHA384): 38B060A7"));
+    CHECK(parser.getSecurityInfo().contains("the hash of no data, no post-IBB range"));
+    CHECK_FALSE(hasMessage(parser, "post-IBB"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // Any other digest stands for a range, which this image has no DXE volume to check
+    const UByteArray other = bootPolicyImage(
+        std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, std::string(48, 'Z'))),
+        std::vector<size_t>(1, 0));
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    REQUIRE(otherParser.parse(other) == U_SUCCESS);
+    CHECK(hasMessage(otherParser, "post-IBB protected range hash can't be checked"));
 }
 
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")
