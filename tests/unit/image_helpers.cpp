@@ -243,6 +243,75 @@ std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, co
     return ffsSection(EFI_SECTION_PE32, pe + std::string(16, '\xC3'));
 }
 
+std::string lzmaSection(const std::string & compressed)
+{
+    std::string header(20, '\0');
+    header.replace(0, 16, std::string(EFI_GUIDED_SECTION_LZMA.constData(), 16));
+    put(header, 16, 0x18, 2);
+    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, header + compressed);
+}
+
+std::string compressedFixedFile()
+{
+    static const char bytes[] =
+        "\x5D\x00\x00\x01\x00\x04\x10\x00\x00\x00\x00\x00\x00\x00\x02\x04\x82\x22\xAB\x62\x64\xBE\x4D\xE3"
+        "\xA4\x08\x8D\xF8\x22\xA1\xEC\x72\xA7\x63\xD8\x85\xF1\xB3\xAC\xA9\x3D\xB2\xF8\xB6\xA7\x4A\x16\xA0"
+        "\x68\x1F\xDC\x2C\xFE\x20\x85\xDF\xD7\x08\xEC\x1B\x19\x4A\xE6\xC1\x0C\xE0\xAD\x9C\xF2\xC1\x9C\xCC"
+        "\x45\x23\xA7\xCE\xA4\x58\x9D\x26\x37\x10\x01\x6A\x2F\x56\xC3\x24\xE9\xA0\x47\x8E\x44\xF1\x14\x2B"
+        "\xBC\xAF\xD9\x27\x0D\xDE\xFF\xFB\x04\xE4\x00";
+    return std::string(bytes, sizeof(bytes) - 1);
+}
+
+UINT32 fletcher32(const std::string & bytes)
+{
+    UINT32 c0 = 0xFFFF, c1 = 0xFFFF;
+    const size_t words = bytes.size() / 2;
+    for (size_t start = 0; start < words; start += 359) {
+        for (size_t w = start; w < words && w < start + 359; w++) {
+            c0 += (UINT8)bytes[2 * w] | ((UINT32)(UINT8)bytes[2 * w + 1] << 8);
+            c1 += c0;
+        }
+        c0 = (c0 & 0xFFFF) + (c0 >> 16);
+        c1 = (c1 & 0xFFFF) + (c1 >> 16);
+    }
+    c0 = (c0 & 0xFFFF) + (c0 >> 16);
+    c1 = (c1 & 0xFFFF) + (c1 >> 16);
+    return (c1 << 16) | c0;
+}
+
+std::string amdDirectory(const UINT32 cookie, const std::vector<std::string> & entries,
+                         const UINT32 additionalInfo)
+{
+    std::string table(16, '\0');
+    put(table, 0, cookie, 4);
+    put(table, 8, entries.size(), 4);
+    put(table, 12, additionalInfo, 4);
+    for (size_t i = 0; i < entries.size(); i++)
+        table += entries[i];
+    put(table, 4, fletcher32(table.substr(8)), 4);
+    return table;
+}
+
+std::string pspEntry(const UINT8 type, const UINT32 size, const UINT64 address)
+{
+    std::string entry(16, '\0');
+    entry[0] = (char)type;
+    put(entry, 4, size, 4);
+    put(entry, 8, address, 8);
+    return entry;
+}
+
+std::string hpBootBlock(const std::string & marker, const std::string & content, const size_t size)
+{
+    std::string block = marker;
+    block.resize(0x10, '\x05');
+    put(block, 0x0C, size, 4);
+    block += std::string(0x100, '\x5A') + content;
+    block.resize(size, '\xFF');
+    return block;
+}
+
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)
 {
     int count = index.isValid() && model.type(index) == type ? 1 : 0;

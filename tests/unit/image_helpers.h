@@ -90,6 +90,26 @@ extern const char* ecdsaTestKey;
 // A PE32 image section with the given image base and characteristics, a base relocation directory of the given
 // size, and some code after the headers
 std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize);
+// A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
+std::string lzmaSection(const std::string & compressed);
+
+// LZMA data with the header EDK2 uses, decompressing to a firmware volume image section that holds an FFSv2
+// volume of 1000h bytes with one raw file: GUID 51515151-5151-5151-5151-515151515151, attributes 04h (fixed),
+// a body of 16 bytes of 'x'
+std::string compressedFixedFile();
+
+// Fletcher-32 over 16-bit words, the checksum of AMD directory tables
+UINT32 fletcher32(const std::string & bytes);
+
+// An AMD directory table with its entries, additional info and checksum
+std::string amdDirectory(const UINT32 cookie, const std::vector<std::string> & entries,
+                         const UINT32 additionalInfo = 0);
+
+// A PSP directory entry of the type and size at the physical address
+std::string pspEntry(const UINT8 type, const UINT32 size, const UINT64 address);
+
+// HP's backup of the boot block: a marker, the size of the block and a signature in front of the content
+std::string hpBootBlock(const std::string & marker, const std::string & content, const size_t size);
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 

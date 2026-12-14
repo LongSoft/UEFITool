@@ -1,0 +1,225 @@
+/* hp_boot_block.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of HP's boot block backups, called through the table of formats.
+ */
+
+#include "hp_boot_block.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../../bytereader.h"
+#include "../../crypto/sha2.h"
+#include "../../ffs.h"
+#include "../../iteminfo.h"
+#include "../../messagenumbers.h"
+#include "../../parsercontext.h"
+#include "../../records.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../formats.h"
+
+// Whether an LZMA stream whose header makes sense starts at the offset
+static bool isLzmaStream(const ByteReader & reader, const UINT64 offset)
+{
+    UINT8 properties = 0;
+    UINT32 dictionarySize = 0;
+    UINT64 unpackedSize = 0;
+    if (!reader.read(offset, properties)
+        || !reader.read(offset + sizeof(properties), dictionarySize)
+        || !reader.read(offset + sizeof(properties) + sizeof(dictionarySize), unpackedSize))
+        return false;
+    const bool isPowerOfTwo = dictionarySize != 0 && (dictionarySize & (dictionarySize - 1)) == 0;
+    return properties == HP_BOOT_BLOCK_LZMA
+        && isPowerOfTwo
+        && unpackedSize != 0
+        && unpackedSize <= HP_BOOT_BLOCK_MAX_UNPACKED;
+}
+
+UINT32 hpBootBlockSize(RawAreaSearch & search, const UINT32 offset)
+{
+    const ByteReader & reader = search.reader;
+    HP_BOOT_BLOCK_HEADER header;
+    if (!reader.read(offset, header) || header.Size < HP_BOOT_BLOCK_MIN_SIZE || !reader.fits(offset, header.Size))
+        return 0;
+    if (!hasHpMarker(header.Marker, HP_BOOT_BLOCK_MARKER) && !hasHpMarker(header.Marker, HP_BOOT_BLOCK_MARKER2))
+        return 0;
+    const UINT64 contentOffset = (UINT64)offset + sizeof(header);
+    const UINT32 contentSize = header.Size - sizeof(header);
+    EFI_FFS_FILE_HEADER fileHeader;
+    if (readValidFileHeader(reader, contentOffset, fileHeader) && uint24ToUint32(fileHeader.Size) <= contentSize)
+        return header.Size;
+    if (header.Size == HP_BOOT_BLOCK_MIN_SIZE && isFilledWith(reader, contentOffset, contentSize, ERASED_BYTE))
+        return header.Size;
+    return isLzmaStream(reader, contentOffset) ? header.Size : 0;
+}
+
+static void parsePackedVolumes(ParserContext & context, const UByteArray & data, const UModelIndex & index)
+{
+    if (!context.mayUnpack(index))
+        return;
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UINT32 dictionarySize = 0;
+    UByteArray unpacked;
+    UByteArray efiUnpacked;
+    const UByteArray stream = data.mid(sizeof(HP_BOOT_BLOCK_HEADER));
+    const USTATUS result =
+        decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked, efiUnpacked);
+    if (result != U_SUCCESS || unpacked.isEmpty()) {
+        context.msgError(HpMessages::BootBlockUnpackFailed, UString("HP boot block backup can't be unpacked"),
+                         index);
+        return;
+    }
+    context.model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
+    context.setUnpackedData(index, unpacked);
+    context.searchUnpackedData(index);
+}
+
+// What follows the files is blank
+static void parseFiles(ParserContext & context, const UByteArray & data, const UModelIndex & index)
+{
+    const ByteReader reader(data);
+    UINT32 offset = sizeof(HP_BOOT_BLOCK_HEADER);
+    EFI_FFS_FILE_HEADER fileHeader;
+    while (readValidFileHeader(reader, offset, fileHeader)) {
+        const UByteArray file = data.mid(offset, uint24ToUint32(fileHeader.Size));
+        if (context.parseFile(file, offset, index) != U_SUCCESS)
+            addPadding(context.model, offset, file, index);
+        offset += (UINT32)file.size();
+    }
+    if (offset != sizeof(HP_BOOT_BLOCK_HEADER) && offset < (UINT32)data.size())
+        addPadding(context.model, offset, data.mid(offset), index);
+}
+
+USTATUS parseHpBootBlock(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                         const UModelIndex & parent)
+{
+    const ByteReader reader(data);
+    HP_BOOT_BLOCK_HEADER header;
+    if (!reader.read(0, header))
+        return U_INVALID_PARAMETER;
+    const UINT32 contentSize = (UINT32)data.size() - sizeof(header);
+    const bool signatureOnly = isFilledWith(reader, sizeof(header), contentSize, ERASED_BYTE);
+    const char* name = signatureOnly ? "HP boot block signature" : "HP boot block backup";
+    ItemInfo info;
+    if (hasHpMarker(header.Marker, HP_BOOT_BLOCK_MARKER)) {
+        info.text("Marker", UString(HP_BOOT_BLOCK_MARKER));
+        info.hex("Unknown", header.Unknown);
+    }
+    else {
+        info.text("Marker", UString(HP_BOOT_BLOCK_MARKER2));
+    }
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::VendorData, Subtypes::HpVendorData, UString(name), UString(),
+                               info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
+                               fixedStateInRawArea(context.model, parent), parent);
+    if (isLzmaStream(reader, sizeof(header)))
+        parsePackedVolumes(context, data, index);
+    else
+        parseFiles(context, data, index);
+    if (context.model->inImage(index))
+        context.verifyLater(ItemLists::HpBootBlocks, index);
+    return U_SUCCESS;
+}
+
+struct SignedRange {
+    UINT32 offset;
+    UINT32 size; // 0 if it isn't known
+};
+
+// The signature covers the files of the backup. A block without them has the signature of the boot block itself,
+// from the end of the volume that the page in front signs to the end of the flash
+static SignedRange findSignedRange(const TreeModel* model, const UModelIndex & item, const bool isBackup)
+{
+    const UINT32 bodyOffset = model->base(item) + model->headerSize(item);
+    SignedRange range = { bodyOffset, 0 };
+    for (int i = 0; i < model->rowCount(item); i++) {
+        const UModelIndex file = model->index(i, 0, item);
+        if (model->type(file) == Types::File)
+            range.size = model->base(file) + model->fullSize(file) - bodyOffset;
+    }
+    if (isBackup || item.row() == 0)
+        return range;
+    const UModelIndex parent = model->parent(item);
+    INTEGRITY_RECORD page;
+    if (!model->record(model->index(item.row() - 1, 0, parent), page)
+        || page.mechanism != IntegrityMechanisms::HpSignature)
+        return range;
+    range.offset = page.offset + page.size;
+    const UINT32 flashEnd = model->base(parent) + model->fullSize(parent);
+    range.size = std::max(range.offset, flashEnd) - range.offset;
+    return range;
+}
+
+static ItemInfo verifySignedRange(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
+                                  const UByteArray & signedHash, const bool isBackup)
+{
+    const char* label = "Signature";
+    ItemInfo info;
+    const SignedRange range = findSignedRange(context.model, item, isBackup);
+    if (range.size == 0 || !context.takeHashingBudget(range.size)) {
+        info.notVerified(label, "the signed data wasn't found");
+        return info;
+    }
+    const UByteArray data = context.openedImage.mid(range.offset, range.size);
+    const UINT32 size = (UINT32)data.size();
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.constData(), (size_t)size, hash);
+    const bool valid = memcmp(hash, signedHash.constData(), sizeof(hash)) == 0;
+    info.result(label, valid);
+    info.text("Signed data", usprintf("base %Xh, size %Xh (%u)", range.offset, size, size));
+    addHpSignedRange(context, root, item, range.offset, size, valid);
+    if (!valid) {
+        const char* backup = isBackup ? " backup" : "";
+        context.msgError(HpMessages::BootBlockSignatureInvalid,
+                         usprintf("Signature of the HP boot block%s is invalid", backup), item);
+    }
+    return info;
+}
+
+static void verifyBlock(ParserContext & context, const UModelIndex & root, const UModelIndex & item)
+{
+    TreeModel* model = context.model;
+    const UByteArray header = model->header(item);
+    const std::string signature(header.constData() + offsetof(HP_BOOT_BLOCK_HEADER, Signature), HP_SIGNATURE_SIZE);
+    ItemInfo info;
+    if (signature == std::string(HP_SIGNATURE_SIZE, '\0')) {
+        info.text("Signature", UString("none"));
+        model->addInfoLine(item, info.toString());
+        return;
+    }
+    UString keyLine;
+    const UByteArray signedHash = openHpSignature(context, signature, keyLine);
+    if (signedHash.isEmpty()) {
+        info.notVerified("Signature", "the image doesn't hold the key");
+    }
+    else {
+        const UByteArray body = model->body(item);
+        const bool isBackup = !isFilledWith(ByteReader(body), 0, (UINT32)body.size(), ERASED_BYTE);
+        info = verifySignedRange(context, root, item, signedHash, isBackup);
+    }
+    model->addInfoLine(item, info.toString());
+    context.securityInfo += model->name(item) + usprintf(" found at base %Xh\n", model->base(item));
+    context.securityInfo += keyLine;
+    context.securityInfo += UString("RSA signature:") + hexBytes(signature, true) + UString("\n");
+    context.securityInfo += info.toString() + UString("\n");
+}
+
+void verifyHpBootBlocks(ParserContext & context, const UModelIndex & root)
+{
+    const std::vector<UModelIndex> & blocks = context.itemsToVerify[ItemLists::HpBootBlocks];
+    for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_ITEMS; i++)
+        verifyBlock(context, root, blocks[i]);
+}

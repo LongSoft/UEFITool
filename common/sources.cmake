@@ -37,7 +37,11 @@ SET(COMMON_SOURCES
  formats/controllers/microchip_manifest.cpp
  formats/formats.cpp
  formats/fujitsu/fujitsu_packed.cpp
+ formats/hp/hp_boot_block.cpp
+ formats/hp/hp_copy_table.cpp
  formats/hp/hp_flash_log.cpp
+ formats/hp/hp_signature.cpp
+ formats/hp/hp_signature_page.cpp
  formats/hp/hp_version_block.cpp
  formats/insyde/insyde_blocks.cpp
  formats/insyde/insyde_dmi_store.cpp

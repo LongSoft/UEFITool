@@ -29,6 +29,9 @@
 #include "embeddeddata.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
+#include "formats/hp/hp_boot_block.h"
+#include "formats/hp/hp_copy_table.h"
+#include "formats/hp/hp_signature_page.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_bios_info.h"
@@ -169,6 +172,9 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
         checkVendorData(root);
+        verifyHpSignaturePages(*this, root);
+        verifyHpBootBlocks(*this, root);
+        verifyHpCopies(*this);
         verifyInsydeStoredFiles(*this);
         verifyPfrBlocks(*this, root);
         if (imageState.lastVtf.isValid() || imageState.cutFlashEnd != 0) {
@@ -3766,20 +3772,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.offset = firmware.offset;
             break;
         }
-        else if (offset >= search.coveredEnd && isHpCopyTableValue(signature)) {
-            UINT32 coveredSize = 0;
-            const UINT32 tableSize = hpCopyTableSize(data, offset, coveredSize);
-            if (tableSize == 0) {
-                search.coveredEnd = offset + coveredSize;
-                continue;
-            }
-
-            item.type = Types::VendorData;
-            item.size = tableSize;
-            item.alternativeSize = tableSize;
-            item.offset = offset;
-            break;
-        }
         else if (isVendorDataValue(signature)) {
             UINT32 blockOffset = 0;
             const UINT32 blockSize = findVendorData(data, start, offset, blockOffset);
@@ -5607,6 +5599,27 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
         case INSYDE_SECTION_POSTCODE:
         default:                          return U_SUCCESS;
     }
+}
+
+// The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.
+// Returns whether the section is such a one
+bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
+{
+    const UModelIndex block = model->parent(model->parent(index));
+    if (!block.isValid()
+        || model->type(block) != Types::VendorData
+        || model->subtype(block) != Subtypes::HpVendorData)
+        return false;
+    if (!mayUnpack(index))
+        return true;
+    // One of the files holds the end of the flash, on AMD platforms with the directories of the PSP in it
+    UModelIndex imageIndex;
+    if (model->header(model->parent(index)).left(sizeof(EFI_GUID)) != HP_BOOT_BLOCK_BIOS_FILE_GUID
+        || parseNestedImage(NestedAmdFlashEnd, model->wholeBody(index), model->headerSize(index), index,
+                            imageIndex)
+            != U_SUCCESS)
+        searchUnpackedData(index);
+    return true;
 }
 
 USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)

@@ -345,14 +345,6 @@ private:
     void checkVendorData(const UModelIndex & index);
     void checkDellSignature(const UModelIndex & item);
     void checkDellHashTable(const UModelIndex & index, const UModelIndex & item);
-    void checkHpCopies(const UModelIndex & item);
-    UByteArray openHpSignature(const std::string & signature, UString & keyPlace) const;
-    void checkHpSignaturePage(const UModelIndex & index, const UModelIndex & item,
-                              std::vector<std::pair<UModelIndex, UByteArray>> & volumes);
-    void checkHpBootBlock(const UModelIndex & index, const UModelIndex & item);
-    void addHpSignedRange(const UModelIndex & index, const UModelIndex & item, const UINT32 offset,
-                          const UINT32 size, const bool valid);
-    void parseHpBootBlock(const UByteArray & data, const UModelIndex & index);
     bool parseHpBootBlockSection(const UModelIndex & index);
     void checkFspManifests();
     UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);

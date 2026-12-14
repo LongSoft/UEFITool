@@ -62,7 +62,11 @@ HEADERS += uefitool.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/controllers/microchip_manifest.h \
  ../common/formats/fujitsu/fujitsu_packed.h \
+ ../common/formats/hp/hp_boot_block.h \
+ ../common/formats/hp/hp_copy_table.h \
  ../common/formats/hp/hp_flash_log.h \
+ ../common/formats/hp/hp_signature.h \
+ ../common/formats/hp/hp_signature_page.h \
  ../common/formats/hp/hp_version_block.h \
  ../common/formats/insyde/insyde_blocks.h \
  ../common/formats/insyde/insyde_dmi_store.h \
@@ -167,7 +171,11 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
  ../common/formats/fujitsu/fujitsu_packed.cpp \
+ ../common/formats/hp/hp_boot_block.cpp \
+ ../common/formats/hp/hp_copy_table.cpp \
  ../common/formats/hp/hp_flash_log.cpp \
+ ../common/formats/hp/hp_signature.cpp \
+ ../common/formats/hp/hp_signature_page.cpp \
  ../common/formats/hp/hp_version_block.cpp \
  ../common/formats/insyde/insyde_blocks.cpp \
  ../common/formats/insyde/insyde_dmi_store.cpp \

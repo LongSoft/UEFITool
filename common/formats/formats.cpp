@@ -19,7 +19,10 @@
 #include "asus/asus_backup_store.h"
 #include "controllers/microchip_manifest.h"
 #include "fujitsu/fujitsu_packed.h"
+#include "hp/hp_boot_block.h"
+#include "hp/hp_copy_table.h"
 #include "hp/hp_flash_log.h"
+#include "hp/hp_signature_page.h"
 #include "hp/hp_version_block.h"
 #include "insyde/insyde_blocks.h"
 #include "insyde/insyde_dmi_store.h"
@@ -44,8 +47,16 @@ static const RawAreaFormat formatTable[] = {
       amiRomLayoutSize, parseAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       asusBackupStoreSize, parseAsusBackupStore },
+    { HP_BOOT_BLOCK_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      hpBootBlockSize, parseHpBootBlock },
+    { HP_BOOT_BLOCK_VALUE2, WHOLE_VALUE, 0, Types::VendorData, 0,
+      hpBootBlockSize, parseHpBootBlock },
+    { HP_COPY_TABLE_VALUE, HP_COPY_TABLE_VALUE_MASK, 0, Types::VendorData, 0,
+      hpCopyTableSize, parseHpCopyTable },
     { HP_FLASH_LOG_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
       hpFlashLogSize, parseHpFlashLog },
+    { HP_SIGNATURE_PAGE_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      hpSignaturePageSize, parseHpSignaturePage },
     { HP_VERSION_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       hpVersionBlockSize, parseHpVersionBlock },
     { INSYDE_HS2_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
