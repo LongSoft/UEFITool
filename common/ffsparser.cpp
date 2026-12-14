@@ -10808,8 +10808,14 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
         if (!reader.read(entryOffset, e))
             break;
 
-        const UString fileName = pspFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(amdImage, offset, offset, dirMode, e.Size, e.AddressMode);
+        UString fileName = pspFileName(e.Type);
+        // Older directories keep data for waking from S3 under the type of the SEV driver, which is a signed file
+        AMD_PSP_FILE_HEADER fileHeader;
+        if (e.Type == AMD_SEV_DRIVER
+            && reader.read(fileOffset, fileHeader)
+            && fileHeader.Signature != AMD_PSP_FILE_HEADER_SIGNATURE)
+            fileName = "S3 NV data";
         // Add PSP table entry image tree item
         UModelIndex childIndex;
         if (!probe) {

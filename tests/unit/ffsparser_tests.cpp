@@ -2967,6 +2967,34 @@ TEST_CASE("A copy of the embedded firmware structure is shown only where one is 
     }
 }
 
+TEST_CASE("A PSP directory entry of the SEV driver's type is S3 NV data when no signed file is there")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const struct {
+        std::string data;
+        const char* name;
+    } cases[] = { { pspFileWithHeader(std::string(0x2E00, '\xA1'), true, true), "SEV driver" },
+                  { std::string(0x3000, '\xFF'), "S3 NV data" },
+                  { std::string(0x3000, '\x09'), "S3 NV data" } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes(0x40000, '\xFF');
+        placeAmdDirectories(bytes, std::vector<std::string>());
+        const std::string directory =
+            amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+                         std::vector<std::string>(1, pspEntry(AMD_SEV_DRIVER, 0x3000, imageAddress + 0x30000)));
+        bytes.replace(0x21000, directory.size(), directory);
+        bytes.replace(0x30000, cases[i].data.size(), cases[i].data);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(model.name(firstItem(model, Types::PspFile)) == UString(cases[i].name));
+        CHECK(model.name(firstItem(model, Types::DirectoryTableEntry)) == UString("1 - ") + cases[i].name);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A signed PSP file no directory lists is an item")
 {
     const std::string data(0x400, '\xA1');
