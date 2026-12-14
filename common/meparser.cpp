@@ -363,24 +363,24 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
     }
     // Server firmware keeps a backup of the partition table in a partition of its own
     else if (name == UString("FPTB")) {
-        const UByteArray backup = fptBytes(contents, 0);
-        if (!backup.isEmpty()) {
-            UByteArray mainTable = fptBytes(region, 0);
-            if (mainTable.isEmpty())
-                mainTable = fptBytes(region, ME_ROM_BYPASS_VECTOR_SIZE);
-            addFptBackup(backup, mainTable, 0, index);
-            if (backup.size() < contents.size())
-                addPadding(model, (UINT32)backup.size(), contents.mid(backup.size()), index);
+        const UByteArray backupTable = fptBytes(contents, 0);
+        if (!backupTable.isEmpty()) {
+            UByteArray primaryTable = fptBytes(region, 0);
+            if (primaryTable.isEmpty())
+                primaryTable = fptBytes(region, ME_ROM_BYPASS_VECTOR_SIZE);
+            addFptBackup(backupTable, primaryTable, 0, index);
+            if (backupTable.size() < contents.size())
+                addPadding(model, (UINT32)backupTable.size(), contents.mid(backupTable.size()), index);
         }
     }
     return index;
 }
 
 // Adds the item of the partition table at the start of the region, behind the ROM bypass vector. For a backup, the
-// info says whether it is a copy of the main table
+// info says whether it is a copy of the primary table
 UModelIndex MeParser::addFptStore(const UByteArray & region, const UINT32 romBypassVectorSize,
                                   const UINT32 localOffset, const UModelIndex & parent,
-                                  const UByteArray* mainTable, bool* checksumValid)
+                                  const UByteArray* primaryTable, bool* checksumValid)
 {
     const ByteReader reader(region);
     FPT_HEADER ptHeader;
@@ -443,16 +443,16 @@ UModelIndex MeParser::addFptStore(const UByteArray & region, const UINT32 romByp
         }
     }
 
-    if (mainTable != NULL) {
-        info = UString("Copy: backup\nMatches the main table: ")
-            + UString(region.mid(romBypassVectorSize, mainTable->size()) == *mainTable ? "yes\n" : "no\n")
+    if (primaryTable != NULL) {
+        info = UString("Matches the primary table: ")
+            + UString(region.mid(romBypassVectorSize, primaryTable->size()) == *primaryTable ? "yes\n" : "no\n")
             + info;
     }
 
     // Add tree item
-    return model->addItem(localOffset, Types::FptStore, 0, UString("FPT partition table"),
-                          UString(mainTable != NULL ? "Backup" : ""), info, header, body, UByteArray(), Fixed,
-                          parent);
+    return model->addItem(
+        localOffset, Types::FptStore, primaryTable != NULL ? Subtypes::BackupFptStore : Subtypes::PrimaryFptStore,
+        UString("FPT partition table"), UString(), info, header, body, UByteArray(), Fixed, parent);
 }
 
 // Adds an entry of a partition table
@@ -466,12 +466,12 @@ UModelIndex MeParser::addFptEntry(const FPT_HEADER_ENTRY & entry, const UINT32 o
         UByteArray(reinterpret_cast<const char*>(&entry), sizeof(FPT_HEADER_ENTRY)), UByteArray(), Fixed, table);
 }
 
-// Adds a backup of the partition table with its entries. The partitions come from the main table only
-void MeParser::addFptBackup(const UByteArray & backup, const UByteArray & mainTable, const UINT32 localOffset,
-                            const UModelIndex & parent)
+// Adds a backup of the partition table with its entries. The partitions come from the primary table only
+void MeParser::addFptBackup(const UByteArray & backupTable, const UByteArray & primaryTable,
+                            const UINT32 localOffset, const UModelIndex & parent)
 {
-    const UModelIndex index = addFptStore(backup, 0, localOffset, parent, &mainTable, NULL);
-    const ByteReader reader(backup);
+    const UModelIndex index = addFptStore(backupTable, 0, localOffset, parent, &primaryTable, NULL);
+    const ByteReader reader(backupTable);
     FPT_HEADER_ENTRY entry;
     for (UINT32 offset = sizeof(FPT_HEADER); reader.read(offset, entry); offset += sizeof(FPT_HEADER_ENTRY))
         addFptEntry(entry, offset, index);
@@ -537,20 +537,21 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
     }
 
     // The backup goes into the partition map like a partition, when it overlaps none of them
-    const UByteArray mainTable = region.mid(romBypassVectorSize, sizeof(FPT_HEADER) + ptBodySize);
+    const UByteArray primaryTable = region.mid(romBypassVectorSize, sizeof(FPT_HEADER) + ptBodySize);
     const UINT64 backupOffset = (UINT64)romBypassVectorSize + FPT_BACKUP_DISTANCE;
-    const UByteArray backup = hasBackup ? fptBytes(region, backupOffset) : UByteArray();
-    bool backupFits = !backup.isEmpty() && backupOffset >= ptSize;
+    const UByteArray backupTable = hasBackup ? fptBytes(region, backupOffset) : UByteArray();
+    bool backupFits = !backupTable.isEmpty() && backupOffset >= ptSize;
     for (size_t i = 0; i < partitions.size(); i++) {
         const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
         backupFits = backupFits
-            && (entry.Offset >= backupOffset + backup.size() || (UINT64)entry.Offset + entry.Size <= backupOffset);
+            && (entry.Offset >= backupOffset + backupTable.size()
+                || (UINT64)entry.Offset + entry.Size <= backupOffset);
     }
     if (backupFits) {
         FPT_PARTITION_INFO partition = { };
         partition.type = Types::FptStore;
         partition.ptEntry.Offset = (UINT32)backupOffset;
-        partition.ptEntry.Size = (UINT32)backup.size();
+        partition.ptEntry.Size = (UINT32)backupTable.size();
         partition.index = index;
         partitions.push_back(partition);
     }
@@ -712,7 +713,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             }
         }
         else if (partitions[i].type == Types::FptStore) {
-            addFptBackup(backup, mainTable, localOffset + partitions[i].ptEntry.Offset, parent);
+            addFptBackup(backupTable, primaryTable, localOffset + partitions[i].ptEntry.Offset, parent);
         }
         else if (partitions[i].type == Types::Padding) {
             const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;

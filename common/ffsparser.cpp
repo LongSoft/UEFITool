@@ -1804,15 +1804,15 @@ USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOff
     const bool chipsetManifest = blockHeader.ContentType == PFR_CONTENT_PCH_MANIFEST;
     const bool platformManifest = chipsetManifest && manifest.Signature == PFR_PLATFORM_MANIFEST_SIGNATURE;
     const bool volumeManifest = chipsetManifest && manifest.Signature == PFR_VOLUME_MANIFEST_SIGNATURE;
-    UString text;
+    UINT8 subtype = Subtypes::UnknownPfrBlock;
     if (platformManifest)
-        text = UString("Platform firmware manifest");
+        subtype = Subtypes::PlatformManifestPfrBlock;
     else if (volumeManifest)
-        text = UString("Firmware volume manifest");
+        subtype = Subtypes::VolumeManifestPfrBlock;
     else if (blockHeader.ContentType == PFR_CONTENT_PCH_UPDATE_CAPSULE)
-        text = UString("PCH update capsule");
+        subtype = Subtypes::UpdateCapsulePfrBlock;
     else if (blockHeader.ContentType == PFR_CONTENT_ATTESTATION_MANIFEST)
-        text = UString("Attestation firmware manifest");
+        subtype = Subtypes::AttestationManifestPfrBlock;
 
     UINT8 digest[sizeof(blockHeader.Sha384)];
     sha384(content.constData(), content.size(), digest);
@@ -1820,8 +1820,8 @@ USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOff
 
     // Get info
     UString info;
-    if (!text.isEmpty())
-        info += UString("Content: ") + text + UString("\n");
+    if (subtype != Subtypes::UnknownPfrBlock)
+        info += UString("Content: ") + itemSubtypeToUString(Types::PfrBlock, subtype) + UString("\n");
     info +=
         usprintf("Content type: %Xh\nContent hash: %s", blockHeader.ContentType, hashValid ? "valid" : "invalid");
     if (platformManifest || volumeManifest)
@@ -1832,7 +1832,7 @@ USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOff
 
     // Add tree item
     const UModelIndex index =
-        model->addItem(localOffset, Types::PfrBlock, 0, UString("Intel PFR block"), text, info,
+        model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
                        block.left(PFR_BLOCK_CONTENT_OFFSET), content, UByteArray(), Fixed, parent);
 
     // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one

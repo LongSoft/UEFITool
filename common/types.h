@@ -302,6 +302,11 @@ enum FptEntrySubtypes {
     InvalidFptEntry,
 };
 
+enum FptStoreSubtypes {
+    PrimaryFptStore = 224,
+    BackupFptStore,
+};
+
 enum FptPartitionSubtypes {
     CodeFptPartition = 230,
     DataFptPartition,
@@ -313,6 +318,14 @@ enum CpdPartitionSubtypes {
     MetadataCpdPartition,
     KeyCpdPartition,
     CodeCpdPartition,
+};
+
+enum PfrBlockSubtypes {
+    UnknownPfrBlock = 244,
+    PlatformManifestPfrBlock,
+    VolumeManifestPfrBlock,
+    UpdateCapsulePfrBlock,
+    AttestationManifestPfrBlock,
 };
 
 enum MeModuleSubtypes {

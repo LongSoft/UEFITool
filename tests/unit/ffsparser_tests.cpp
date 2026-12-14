@@ -6141,15 +6141,17 @@ TEST_CASE("The backup of an ME partition table in a partition of its own is show
         const UModelIndex backup = model.index(0, 0, partition);
         CHECK(model.type(backup) == Types::FptStore);
         CHECK(model.fullSize(backup) == 0x40);
-        CHECK(str(model.text(backup)) == "Backup");
+        CHECK(str(itemSubtypeToUString(Types::FptStore, model.subtype(backup))) == "Backup");
+        CHECK(str(model.text(backup)) == "");
         CHECK(model.rowCount(backup) == 1);
         const std::string info = str(model.info(backup));
-        CHECK(info.find("Copy: backup") != std::string::npos);
-        CHECK((info.find("Matches the main table: yes") != std::string::npos) == (i == 0));
-        CHECK((info.find("Matches the main table: no") != std::string::npos) == (i == 1));
+        CHECK((info.find("Matches the primary table: yes") != std::string::npos) == (i == 0));
+        CHECK((info.find("Matches the primary table: no") != std::string::npos) == (i == 1));
         CHECK(model.type(model.index(1, 0, partition)) == Types::Padding);
         CHECK(countItems(model, Types::FptPartition) == 1);
-        CHECK(str(model.text(model.index(0, 0, model.index(0, 0)))) == "");
+        const UModelIndex primary = model.index(0, 0, model.index(0, 0));
+        CHECK(str(itemSubtypeToUString(Types::FptStore, model.subtype(primary))) == "Primary");
+        CHECK(str(model.text(primary)) == "");
     }
 
     // An erased one stays as it is
@@ -6209,8 +6211,8 @@ TEST_CASE("The second partition table of an IFWI 1.7 layout with the redundancy 
         CHECK((model.type(copy) == Types::FptStore) == (cases[i].tables == 2));
         if (cases[i].tables == 2) {
             CHECK(model.base(copy) == 0x3000);
-            CHECK(str(model.text(copy)) == "Backup");
-            CHECK(str(model.info(copy)).find("Matches the main table: yes") != std::string::npos);
+            CHECK(str(itemSubtypeToUString(Types::FptStore, model.subtype(copy))) == "Backup");
+            CHECK(str(model.info(copy)).find("Matches the primary table: yes") != std::string::npos);
         }
     }
 }
@@ -9616,7 +9618,7 @@ static std::string pfrBlock(const UINT32 type, const std::string & content)
     return block + content;
 }
 
-TEST_CASE("Intel's signed firmware resilience blocks are items named by what they hold")
+TEST_CASE("Intel's signed firmware resilience blocks are items with their content as the subtype")
 {
     const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
     const std::string platform = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0xF8, '\xFF');
@@ -9624,7 +9626,7 @@ TEST_CASE("Intel's signed firmware resilience blocks are items named by what the
         std::string("\xD4\xC2\xE7\xA8\x00\x00\x01\x00\x00\x00\x02\x00", 12) + std::string(0xF4, '\xFF');
     const struct {
         std::string block;
-        const char* text;
+        const char* subtype;
         const char* info;
     } cases[] = {
         { pfrBlock(1, platform), "Platform firmware manifest",
@@ -9638,7 +9640,7 @@ TEST_CASE("Intel's signed firmware resilience blocks are items named by what the
         { pfrBlock(2, volume), "PCH update capsule",
           "Content: PCH update capsule\nContent type: 2h\nContent hash: valid" },
         // Blocks of type 0 hold other firmware
-        { pfrBlock(0, volume), "", "Content type: 0h\nContent hash: valid" },
+        { pfrBlock(0, volume), "Unknown", "Content type: 0h\nContent hash: valid" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -9653,7 +9655,8 @@ TEST_CASE("Intel's signed firmware resilience blocks are items named by what the
         CHECK(model.headerSize(block) == 0x400);
         CHECK(model.fullSize(block) == cases[i].block.size());
         CHECK(str(model.name(block)) == "Intel PFR block");
-        CHECK(str(model.text(block)) == cases[i].text);
+        CHECK(str(itemSubtypeToUString(Types::PfrBlock, model.subtype(block))) == cases[i].subtype);
+        CHECK(str(model.text(block)) == "");
         CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
         CHECK(countItems(model, Types::Volume) == (i == 4 ? 1 : 0));
     }

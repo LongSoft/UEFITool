@@ -230,6 +230,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             else if (subtype == Subtypes::InvalidFptEntry)
                 return UString("Invalid");
             break;
+        case Types::FptStore:
+            if (subtype == Subtypes::PrimaryFptStore)
+                return UString("Primary");
+            else if (subtype == Subtypes::BackupFptStore)
+                return UString("Backup");
+            break;
         case Types::FptPartition:
         case Types::MePartition:
             if (subtype == Subtypes::CodeFptPartition)
@@ -410,6 +416,18 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Backup");
             if (subtype == Subtypes::SpareFlashDescriptor)
                 return UString("Spare");
+            break;
+        case Types::PfrBlock:
+            if (subtype == Subtypes::UnknownPfrBlock)
+                return UString("Unknown");
+            if (subtype == Subtypes::PlatformManifestPfrBlock)
+                return UString("Platform firmware manifest");
+            if (subtype == Subtypes::VolumeManifestPfrBlock)
+                return UString("Firmware volume manifest");
+            if (subtype == Subtypes::UpdateCapsulePfrBlock)
+                return UString("PCH update capsule");
+            if (subtype == Subtypes::AttestationManifestPfrBlock)
+                return UString("Attestation firmware manifest");
             break;
         case Types::ExecutableImage:
             if (subtype == Subtypes::Pe32ExecutableImage)

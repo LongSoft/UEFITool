@@ -58,9 +58,9 @@ private:
                            UString & meVersion, const UINT32 localOffset = 0, bool* checksumValid = NULL,
                            const bool hasBackup = false);
     UModelIndex addFptStore(const UByteArray & region, const UINT32 romBypassVectorSize, const UINT32 localOffset,
-                            const UModelIndex & parent, const UByteArray* mainTable, bool* checksumValid);
+                            const UModelIndex & parent, const UByteArray* primaryTable, bool* checksumValid);
     UModelIndex addFptEntry(const FPT_HEADER_ENTRY & entry, const UINT32 offset, const UModelIndex & table);
-    void addFptBackup(const UByteArray & backup, const UByteArray & mainTable, const UINT32 localOffset,
+    void addFptBackup(const UByteArray & backupTable, const UByteArray & primaryTable, const UINT32 localOffset,
                       const UModelIndex & parent);
     UModelIndex addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry, const UINT32 ownSize,
                                 const UINT32 offset, const UModelIndex & parent, UString & meVersion,
