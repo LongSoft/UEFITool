@@ -150,11 +150,11 @@ typedef struct ME_GLT_ENTRY_ {
     UINT32 Size;
 } ME_GLT_ENTRY;
 
-// An extension of an ME 7 code partition's manifest giving the partition's size
+// An extension of a code partition's manifest since ME 7, with the sizes the partition consists of
 typedef struct ME_MCP_EXTENSION_ {
     UINT32 Signature;
     UINT32 Length;   // In dwords
-    UINT32 CodeSize; // Of the whole partition, manifest included
+    UINT32 CodeSize; // Of all that follows the manifest
     UINT32 ManifestSize;
     UINT8 Reserved[40];
 } ME_MCP_EXTENSION;

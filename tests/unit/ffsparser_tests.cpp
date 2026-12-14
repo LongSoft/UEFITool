@@ -5798,9 +5798,10 @@ TEST_CASE("An ME 6 update image holds the glue partition its update partition pl
 
 TEST_CASE("An ME 7 update image holds its partitions by the code sizes of their manifests")
 {
-    // FTPR's code ends at 1800h, and NFTP starts at the next 1000h boundary, after FFh bytes
-    const std::string ftprManifest = meManifest("FTPR", mcpExtension(0x1800, 0x2C8));
-    const std::string nftpManifest = meManifest("NFTP", mcpExtension(0x1000, 0x2C8));
+    // FTPR's code ends at 1800h, and NFTP starts at the next 1000h boundary, after FFh bytes. The code size leaves
+    // out the manifest in front of the code
+    const std::string ftprManifest = meManifest("FTPR", mcpExtension(0x1800 - 0x2C8, 0x2C8));
+    const std::string nftpManifest = meManifest("NFTP", mcpExtension(0x1000 - 0x2C8, 0x2C8));
     const UByteArray image =
         toBytes(padTo(padTo(ftprManifest, 0x1800, 'f'), 0x2000, '\xFF') + padTo(nftpManifest, 0x1000, 'n'));
     TreeModel model;
@@ -5816,7 +5817,7 @@ TEST_CASE("An ME 7 update image holds its partitions by the code sizes of their 
     CHECK(str(model.name(children[2])) == "NFTP");
     CHECK(model.offset(children[2]) == 0x2000);
     CHECK(model.fullSize(children[2]) == 0x1000);
-    CHECK(str(model.info(children[0])).find("Code size: 1800h") != std::string::npos);
+    CHECK(str(model.info(children[0])).find("Code size: 1538h (5432)") != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

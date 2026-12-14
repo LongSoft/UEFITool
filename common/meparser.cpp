@@ -1077,7 +1077,7 @@ struct ME_UPDATE_PARTITION {
     UINT32 size;
     UINT8 subtype;
     UINT64 entryOffset; // The update partition's entry naming the partition, or 0
-    bool sizedByManifest;
+    UINT32 codeSize;    // From the manifest that gives the partition's size, or 0
     friend bool operator<(const ME_UPDATE_PARTITION & lhs, const ME_UPDATE_PARTITION & rhs)
     {
         return lhs.offset < rhs.offset;
@@ -1112,7 +1112,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
                 || offset + entry.Size > (UINT64)image.size())
                 return U_INVALID_ME_PARTITION_TABLE;
             ME_UPDATE_PARTITION partition = { (UINT32)offset, entry.Size, Subtypes::CodeFptPartition, entries[i],
-                                              false };
+                                              0 };
             partitions.push_back(partition);
         }
         if (partitions.empty())
@@ -1126,14 +1126,13 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
             const UINT64 offset = glue[0] + glueEntry.Offset;
             if (offset + glueEntry.Size > (UINT64)image.size())
                 return U_INVALID_ME_PARTITION_TABLE;
-            ME_UPDATE_PARTITION partition = { (UINT32)offset, glueEntry.Size, Subtypes::GlutFptPartition, 0,
-                                              false };
+            ME_UPDATE_PARTITION partition = { (UINT32)offset, glueEntry.Size, Subtypes::GlutFptPartition, 0, 0 };
             partitions.push_back(partition);
         }
         std::sort(partitions.begin(), partitions.end());
         if (partitions[0].offset < (UINT64)header.Size * sizeof(UINT32))
             return U_INVALID_ME_PARTITION_TABLE;
-        ME_UPDATE_PARTITION updatePartition = { 0, partitions[0].offset, Subtypes::CodeFptPartition, 0, false };
+        ME_UPDATE_PARTITION updatePartition = { 0, partitions[0].offset, Subtypes::CodeFptPartition, 0, 0 };
         partitions.insert(partitions.begin(), updatePartition);
         for (size_t i = 1; i < partitions.size(); i++) {
             if (partitions[i].offset < (UINT64)partitions[i - 1].offset + partitions[i - 1].size)
@@ -1141,7 +1140,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
         }
     }
     else {
-        // ME 7 code partitions follow each other at 1000h boundaries, each as long as the code size its manifest
+        // ME 7 code partitions follow each other at 1000h boundaries, each a manifest and the code whose size it
         // gives, with FFh bytes up to the next one
         UINT64 offset = 0;
         CPD_MANIFEST_HEADER partitionHeader;
@@ -1150,15 +1149,15 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
             const std::vector<UINT64> sizes =
                 meManifestExtensions(image, offset, partitionHeader, ME_MCP_SIGNATURE, sizeof(ME_MCP_EXTENSION));
             ME_MCP_EXTENSION extension;
-            if (sizes.size() != 1
-                || !reader.read(sizes[0], extension)
-                || extension.CodeSize < (UINT64)partitionHeader.Size * sizeof(UINT32)
-                || offset + extension.CodeSize > (UINT64)image.size())
+            if (sizes.size() != 1 || !reader.read(sizes[0], extension) || extension.CodeSize == 0)
                 break;
-            ME_UPDATE_PARTITION partition = { (UINT32)offset, extension.CodeSize, Subtypes::CodeFptPartition, 0,
-                                              true };
+            const UINT64 size = (UINT64)partitionHeader.Size * sizeof(UINT32) + extension.CodeSize;
+            if (offset + size > (UINT64)image.size())
+                break;
+            ME_UPDATE_PARTITION partition = { (UINT32)offset, (UINT32)size, Subtypes::CodeFptPartition, 0,
+                                              extension.CodeSize };
             partitions.push_back(partition);
-            offset = (offset + extension.CodeSize + 0xFFF) & ~0xFFFULL;
+            offset = (offset + size + 0xFFF) & ~0xFFFULL;
         }
         if (partitions.empty())
             return U_INVALID_ME_PARTITION_TABLE;
@@ -1191,8 +1190,8 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
                             header.VersionBugfix, header.VersionBuild, header.Reserved1);
         }
         bool hashValid = true;
-        if (partition.sizedByManifest) {
-            info += usprintf("\nCode size: %Xh", partition.size);
+        if (partition.codeSize != 0) {
+            info += usprintf("\nCode size: %Xh (%u)", partition.codeSize, partition.codeSize);
         }
         else if (partition.entryOffset != 0) {
             // The entry keeps the partition's SHA-256 byte-reversed, which the info shows in digest order
