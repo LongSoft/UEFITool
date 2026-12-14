@@ -33,6 +33,7 @@
 #include "../../common/ffs.h"
 #include "../../common/types.h"
 #include "../../common/records.h"
+#include "../../common/bytereader.h"
 #include "../../common/guiddatabase.h"
 #include "../../common/keydatabase.h"
 #include "../../common/utility.h"
@@ -121,115 +122,96 @@ static void lines(std::ostream & out, const std::string & prefix, const std::str
     }
 }
 
-// Parsing data is a raw struct copy; decode field by field so padding bytes don't matter
-// The parsing data of an item, from its records, in the text the snapshots had when an item kept one blob:
-// the facts learned later are records of their own now, and are folded back into the item's line
-static std::string parsingData(const TreeModel & model, const UModelIndex & index)
+// Copies a record into its structure, false when it is not of that kind or not of its size
+template <typename T> static bool decode(const ItemRecord & record, T & value)
 {
-    const std::vector<ItemRecord> records = model.records(index);
-    if (records.empty())
-        return std::string();
-    const UINT8 type = model.type(index);
-    const UINT8 subtype = model.subtype(index);
+    return record.kind == T::kind
+        && (size_t)record.data.size() == sizeof(T)
+        && ByteReader(record.data).read(0, value);
+}
+
+// A record as its name and fields; a kind the printer doesn't know, or a record of the wrong size, as its
+// kind number with the size and CRC32 of its data
+static std::string recordText(const ItemRecord & record)
+{
     std::ostringstream o;
-    if (type == Types::Volume) {
-        VOLUME_RECORD p;
-        if (model.record(index, p)) {
-            VOLUME_CUT_RECORD cut = { };
-            model.record(index, cut);
-            o
-                << "volume ffsVersion="
-                << (unsigned)p.ffsVersion
-                << " revision="
-                << (unsigned)p.revision
-                << " emptyByte="
-                << hex(p.emptyByte)
-                << " alignment="
-                << hex(p.alignment)
-                << " usedSpace="
-                << hex(p.usedSpace)
-                << " hasValidUsedSpace="
-                << (model.records(index, RecordKinds::VolumeUsedSpace).empty() ? 0 : 1)
-                << " hasExtendedHeader="
-                << (unsigned)p.hasExtendedHeader;
-            if (cut.cutSize)
-                o << " cutSize=" << hex(cut.cutSize);
-            if (p.hasExtendedHeader)
-                o << " extendedHeaderGuid=" << guid(p.extendedHeaderGuid);
-            o << " hasAppleCrc32=" << (unsigned)p.hasAppleCrc32 << " isWeakAligned=" << (unsigned)p.isWeakAligned;
-            return o.str();
-        }
+    VOLUME_RECORD volume;
+    VOLUME_CUT_RECORD cut;
+    VOLUME_USED_SPACE_RECORD usedSpace;
+    FILE_RECORD file;
+    COMPRESSED_SECTION_RECORD compressed;
+    COMPRESSED_SECTION_BODY_RECORD compressedBody;
+    GUIDED_SECTION_RECORD guided;
+    GUIDED_SECTION_BODY_RECORD guidedBody;
+    FREEFORM_GUIDED_SECTION_RECORD freeform;
+    TE_IMAGE_SECTION_RECORD te;
+    TE_IMAGE_BASE_TYPE_RECORD teBaseType;
+    NVAR_ENTRY_RECORD nvar;
+    if (decode(record, volume)) {
+        o
+            << "volume ffsVersion="
+            << (unsigned)volume.ffsVersion
+            << " revision="
+            << (unsigned)volume.revision
+            << " emptyByte="
+            << hex(volume.emptyByte)
+            << " alignment="
+            << hex(volume.alignment)
+            << " usedSpace="
+            << hex(volume.usedSpace)
+            << " hasExtendedHeader="
+            << (unsigned)volume.hasExtendedHeader;
+        if (volume.hasExtendedHeader)
+            o << " extendedHeaderGuid=" << guid(volume.extendedHeaderGuid);
+        o
+            << " hasAppleCrc32="
+            << (unsigned)volume.hasAppleCrc32
+            << " isWeakAligned="
+            << (unsigned)volume.isWeakAligned;
     }
-    else if (type == Types::File) {
-        FILE_RECORD p;
-        if (model.record(index, p)) {
-            o << "file emptyByte=" << hex(p.emptyByte) << " guid=" << guid(p.guid);
-            return o.str();
-        }
-    }
-    else if (type == Types::Section && subtype == EFI_SECTION_COMPRESSION) {
-        COMPRESSED_SECTION_RECORD p;
-        if (model.record(index, p)) {
-            COMPRESSED_SECTION_BODY_RECORD body = { };
-            model.record(index, body);
-            o
-                << "compressed uncompressedSize="
-                << hex(p.uncompressedSize)
-                << " compressionType="
-                << (unsigned)p.compressionType
-                << " algorithm="
-                << (unsigned)body.algorithm
-                << " dictionarySize="
-                << hex(body.dictionarySize);
-            return o.str();
-        }
-    }
-    else if (type == Types::Section && subtype == EFI_SECTION_GUID_DEFINED) {
-        GUIDED_SECTION_RECORD p;
-        if (model.record(index, p)) {
-            GUIDED_SECTION_BODY_RECORD body = { };
-            model.record(index, body);
-            o << "guided guid=" << guid(p.guid) << " dictionarySize=" << hex(body.dictionarySize);
-            return o.str();
-        }
-    }
-    else if (type == Types::Section && subtype == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
-        FREEFORM_GUIDED_SECTION_RECORD p;
-        if (model.record(index, p)) {
-            o << "freeform guid=" << guid(p.guid);
-            return o.str();
-        }
-    }
-    else if ((type == Types::Section && subtype == EFI_SECTION_TE)
-             || (type == Types::ExecutableImage && subtype == Subtypes::TeExecutableImage)) {
-        TE_IMAGE_SECTION_RECORD p;
-        if (model.record(index, p)) {
-            TE_IMAGE_BASE_TYPE_RECORD baseType = { };
-            model.record(index, baseType);
-            o
-                << "te originalImageBase="
-                << hex(p.originalImageBase)
-                << " adjustedImageBase="
-                << hex(p.adjustedImageBase)
-                << " imageBaseType="
-                << (unsigned)baseType.imageBaseType;
-            return o.str();
-        }
-    }
-    else if (type == Types::NvarEntry) {
-        NVAR_ENTRY_RECORD p;
-        if (model.record(index, p)) {
-            o
-                << "nvar emptyByte="
-                << hex(p.emptyByte)
-                << " isValid="
-                << (unsigned)p.isValid
-                << " next="
-                << hex(p.next);
-            return o.str();
-        }
-    }
-    return "unknown " + part(records[0].data);
+    else if (decode(record, cut))
+        o << "volume-cut cutSize=" << hex(cut.cutSize);
+    else if (decode(record, usedSpace))
+        o << "volume-used-space usedSpace=" << hex(usedSpace.usedSpace);
+    else if (decode(record, file))
+        o << "file emptyByte=" << hex(file.emptyByte) << " guid=" << guid(file.guid);
+    else if (decode(record, compressed))
+        o
+            << "compressed uncompressedSize="
+            << hex(compressed.uncompressedSize)
+            << " compressionType="
+            << (unsigned)compressed.compressionType;
+    else if (decode(record, compressedBody))
+        o
+            << "compressed-body algorithm="
+            << (unsigned)compressedBody.algorithm
+            << " dictionarySize="
+            << hex(compressedBody.dictionarySize);
+    else if (decode(record, guided))
+        o << "guided guid=" << guid(guided.guid);
+    else if (decode(record, guidedBody))
+        o << "guided-body dictionarySize=" << hex(guidedBody.dictionarySize);
+    else if (decode(record, freeform))
+        o << "freeform guid=" << guid(freeform.guid);
+    else if (decode(record, te))
+        o
+            << "te originalImageBase="
+            << hex(te.originalImageBase)
+            << " adjustedImageBase="
+            << hex(te.adjustedImageBase);
+    else if (decode(record, teBaseType))
+        o << "te-base-type imageBaseType=" << (unsigned)teBaseType.imageBaseType;
+    else if (decode(record, nvar))
+        o
+            << "nvar emptyByte="
+            << hex(nvar.emptyByte)
+            << " isValid="
+            << (unsigned)nvar.isValid
+            << " next="
+            << hex(nvar.next);
+    else
+        o << "kind-" << record.kind << " " << part(record.data);
+    return o.str();
 }
 
 // The first line of an item, which the brute-force section repeats for each find
@@ -282,9 +264,9 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
         out << " uncompressed=" << part(model.uncompressedData(index));
     out << '\n';
 
-    const std::string pdata = parsingData(model, index);
-    if (!pdata.empty())
-        out << "  pdata: " << pdata << '\n';
+    const std::vector<ItemRecord> records = model.records(index);
+    for (size_t i = 0; i < records.size(); i++)
+        out << "  record: " << recordText(records[i]) << '\n';
     lines(out, "  | ", str(model.info(index)));
 
     for (int i = 0; i < model.rowCount(index); i++)
