@@ -16,6 +16,7 @@
 
 #include "../types.h"
 #include "amd/amd_chipset_firmware.h"
+#include "ami/ami_firmware_id.h"
 #include "ami/ami_microcode_table.h"
 #include "ami/ami_rom_layout.h"
 #include "apple/apple_sysf.h"
@@ -90,6 +91,8 @@ static const RawAreaFormat formatTable[] = {
     // Other formats start with the small numbers of Fujitsu's too, so it goes in front of them
     { FUJITSU_PACKED_VALUE, FUJITSU_PACKED_VALUE_MASK, 0, Types::FujitsuPackedData, 0,
       fujitsuPackedSize, parseFujitsuPacked },
+    { AMI_FIRMWARE_ID_SIGNATURE, WHOLE_VALUE, 0, Types::AmiFirmwareId, 0,
+      amiFirmwareIdSize, parseAmiFirmwareId },
     { AMI_MICROCODE_TABLE_SIGNATURE, WHOLE_VALUE, 0, Types::AmiMicrocodeTable, 0,
       amiMicrocodeTableSize, parseAmiMicrocodeTable },
     { AMI_ROM_LAYOUT_SIGNATURE, WHOLE_VALUE, 0, Types::AmiRomLayout, 0,

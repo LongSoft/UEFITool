@@ -468,7 +468,8 @@ static bool cutsRawArea(const UINT8 type)
         case Types::InsydeVersionTable:
         case Types::PcdDatabase:
         case Types::FspInfoHeader:
-        case Types::ImageDescriptor:    return true;
+        case Types::ImageDescriptor:
+        case Types::AmiFirmwareId:      return true;
         default:                        return false;
     }
 }

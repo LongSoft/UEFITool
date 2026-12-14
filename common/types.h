@@ -204,6 +204,9 @@ enum ItemTypes {
     // Where the settings are that Phoenix firmware keeps in the CMOS memory
     PhoenixCmosMap,
     PhoenixCmosVariable,
+
+    // Which firmware of AMI an image holds, and when it was built
+    AmiFirmwareId,
 };
 }
 

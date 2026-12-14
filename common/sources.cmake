@@ -27,6 +27,7 @@ SET(COMMON_SOURCES
  ustring.cpp
  utility.cpp
  formats/amd/amd_chipset_firmware.cpp
+ formats/ami/ami_firmware_id.cpp
  formats/ami/ami_hash_file.cpp
  formats/ami/ami_microcode_table.cpp
  formats/ami/ami_nvar.cpp

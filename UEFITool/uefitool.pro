@@ -51,6 +51,7 @@ HEADERS += uefitool.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
  ../common/formats/amd/amd_chipset_firmware.h \
+ ../common/formats/ami/ami_firmware_id.h \
  ../common/formats/ami/ami_hash_file.h \
  ../common/formats/ami/ami_microcode_table.h \
  ../common/formats/ami/ami_nvar.h \
@@ -193,6 +194,7 @@ SOURCES += uefitool_main.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
  ../common/formats/amd/amd_chipset_firmware.cpp \
+ ../common/formats/ami/ami_firmware_id.cpp \
  ../common/formats/ami/ami_hash_file.cpp \
  ../common/formats/ami/ami_microcode_table.cpp \
  ../common/formats/ami/ami_nvar.cpp \
