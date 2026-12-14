@@ -246,7 +246,7 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     if (!hashValid)
         context.msgError(usprintf("%s: content hash of the Intel PFR block is invalid", __FUNCTION__), index);
     if (model->inImage(index))
-        context.checkLater(index);
+        context.verifyLater(index);
 
     // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
     if (isManifest)
@@ -271,8 +271,8 @@ static UString pfrKeyText(const UString & label, const std::string & numbers, co
 
 // The root key signs the signing key, which signs the header with the hash of the content. The platform knows the
 // hash of its root key, and nothing in the image tells it
-static void checkPfrSignatures(ParserContext & context, const UModelIndex & item,
-                               std::vector<std::pair<UString, UINT32>> & shownKeys)
+static void verifyPfrSignatures(ParserContext & context, const UModelIndex & item,
+                                std::vector<std::pair<UString, UINT32>> & shownKeys)
 {
     TreeModel* model = context.model;
     const UByteArray header = model->header(item);
@@ -319,16 +319,16 @@ static void checkPfrSignatures(ParserContext & context, const UModelIndex & item
         context.msgError(usprintf("%s: signature of the Intel PFR block header is invalid", __FUNCTION__), item);
 }
 
-// The ranges are places in the flash, so only an image with the start of the flash can be checked
-static void checkPfrRanges(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                           UINT64 & sizeLeft)
+// The ranges are places in the flash, so only an image with the start of the flash can be verified
+static void verifyPfrRanges(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
+                            UINT64 & sizeLeft)
 {
     TreeModel* model = context.model;
     const UByteArray & openedImage = context.openedImage;
     const UModelIndex image = model->findParentOfType(item, Types::Image);
     const bool hasFlashStart = image.isValid() && model->subtype(image) == Subtypes::IntelImage;
     const UINT64 flashStart = hasFlashStart ? model->base(image) : 0;
-    bool checked = false;
+    bool verified = false;
     bool failed = false;
     for (int i = 0; i < model->rowCount(item); i++) {
         const UModelIndex child = model->index(i, 0, item);
@@ -343,12 +343,12 @@ static void checkPfrRanges(ParserContext & context, const UModelIndex & root, co
             continue;
         const std::string stored(range.hash.begin(), range.hash.end());
         const UINT64 size = (UINT64)definition.End - definition.Start;
-        const bool canCheck = hasFlashStart
+        const bool canVerify = hasFlashStart
             && definition.Start < definition.End
             && flashStart + definition.End <= (UINT64)openedImage.size()
             && size <= sizeLeft;
         bool valid = false;
-        if (canCheck) {
+        if (canVerify) {
             sizeLeft -= size;
             const char* data = openedImage.constData() + flashStart + definition.Start;
             UINT8 hash[SHA384_HASH_SIZE];
@@ -357,7 +357,7 @@ static void checkPfrRanges(ParserContext & context, const UModelIndex & root, co
             else
                 sha384(data, (size_t)size, hash);
             valid = memcmp(hash, stored.data(), stored.size()) == 0;
-            checked = true;
+            verified = true;
             failed = failed || !valid;
             PROTECTED_RANGE protectedRange = { };
             protectedRange.Offset = (UINT32)(flashStart + definition.Start);
@@ -371,37 +371,37 @@ static void checkPfrRanges(ParserContext & context, const UModelIndex & root, co
             context.markProtectedRange(root, protectedRange);
         }
         const UString result = usprintf("Hash check: %s\n",
-                                        !canCheck   ? "not checked"
+                                        !canVerify  ? "not checked"
                                             : valid ? "passed"
                                                     : "failed");
         model->addInfoLine(child, result);
         context.securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
-        if (canCheck && !valid)
+        if (canVerify && !valid)
             context.msgError(usprintf("%s: flash range %Xh-%Xh in the Intel PFR block has an invalid hash",
                                       __FUNCTION__, definition.Start, definition.End),
                              child);
     }
     model->addInfoLine(item,
                        usprintf("Range check: %s\n",
-                                !checked     ? "not checked, no range with a hash lies in the image"
+                                !verified    ? "not checked, no range with a hash lies in the image"
                                     : failed ? "failed"
                                              : "passed"));
 }
 
-void checkPfrBlocks(ParserContext & context, const UModelIndex & root)
+void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
 {
-    const std::vector<UModelIndex> & blocks = context.itemsToCheck[Types::PfrBlock];
-    UINT64 sizeLeft = (UINT64)context.openedImage.size() * MAX_PFR_CHECK_IMAGE_SIZES;
+    const std::vector<UModelIndex> & blocks = context.itemsToVerify[Types::PfrBlock];
+    UINT64 sizeLeft = (UINT64)context.openedImage.size() * MAX_PFR_HASHED_IMAGE_SIZES;
     std::vector<std::pair<UString, UINT32>> shownKeys;
-    for (size_t i = 0; i < blocks.size() && i < MAX_CHECKED_PFR_BLOCKS; i++) {
+    for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_PFR_BLOCKS; i++) {
         const UModelIndex & item = blocks[i];
         const UINT8 subtype = context.model->subtype(item);
         context.securityInfo += usprintf("Intel PFR block found at base %Xh\nContent: ", context.model->base(item))
             + itemSubtypeToUString(Types::PfrBlock, subtype)
             + UString("\n");
-        checkPfrSignatures(context, item, shownKeys);
+        verifyPfrSignatures(context, item, shownKeys);
         if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock)
-            checkPfrRanges(context, root, item, sizeLeft);
+            verifyPfrRanges(context, root, item, sizeLeft);
         context.securityInfo += UString("\n");
     }
 }

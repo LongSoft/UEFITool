@@ -23,15 +23,15 @@ void ParserContext::reset(const UByteArray & image)
 {
     openedImage = image;
     securityInfo = "";
-    itemsToCheck.clear();
+    itemsToVerify.clear();
     markedProtectedRanges.clear();
     coverageGroups = 0;
     coverageRefusedSources.clear();
 }
 
-void ParserContext::checkLater(const UModelIndex & index)
+void ParserContext::verifyLater(const UModelIndex & index)
 {
-    itemsToCheck[model->type(index)].push_back(index);
+    itemsToVerify[model->type(index)].push_back(index);
 }
 
 void ParserContext::addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail)

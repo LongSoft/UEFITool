@@ -10,7 +10,7 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
  What the parsers of all formats share: the tree they add items to, the messages, the opened image and the facts
- found in it so far. Each function that parses or checks a format gets it as its first argument.
+ found in it so far. Each function that parses or verifies a format gets it as its first argument.
  */
 
 #ifndef PARSERCONTEXT_H
@@ -72,9 +72,9 @@ struct ParserContext : public MessageSource {
     virtual USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                                  const UINT32 areaSize = UINT32_MAX) = 0;
 
-    // Keeps an item for the check of its format, which runs once the image is parsed
-    void checkLater(const UModelIndex & index);
-    std::map<UINT8, std::vector<UModelIndex>> itemsToCheck; // By item type
+    // Keeps an item its format verifies once the image is parsed
+    void verifyLater(const UModelIndex & index);
+    std::map<UINT8, std::vector<UModelIndex>> itemsToVerify; // By item type
 
     // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);

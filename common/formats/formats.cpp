@@ -19,8 +19,8 @@
 
 // clang-format off
 const RawAreaFormat rawAreaFormats[] = {
-    // Value,              item type,       alignment,           size,         parse,         check
-    { PFR_BLOCK_SIGNATURE, Types::PfrBlock, PFR_BLOCK_ALIGNMENT, pfrBlockSize, parsePfrBlock, checkPfrBlocks },
+    // Value,              item type,       alignment,           size,         parse,         verify
+    { PFR_BLOCK_SIGNATURE, Types::PfrBlock, PFR_BLOCK_ALIGNMENT, pfrBlockSize, parsePfrBlock, verifyPfrBlocks },
 };
 // clang-format on
 const size_t rawAreaFormatCount = sizeof(rawAreaFormats) / sizeof(rawAreaFormats[0]);
@@ -43,10 +43,10 @@ const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType)
     return NULL;
 }
 
-void checkFormats(ParserContext & context, const UModelIndex & root)
+void verifyFormats(ParserContext & context, const UModelIndex & root)
 {
     for (size_t i = 0; i < rawAreaFormatCount; i++) {
-        if (rawAreaFormats[i].check)
-            rawAreaFormats[i].check(context, root);
+        if (rawAreaFormats[i].verify)
+            rawAreaFormats[i].verify(context, root);
     }
 }

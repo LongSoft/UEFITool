@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The table of the formats the raw area search finds, each with the functions that size, parse and check its data.
+ The table of the formats the raw area search finds, each with the functions that size, parse and verify its data.
  Every format lives in the folder of its vendor here, with an .md file that describes it.
  */
 
@@ -34,8 +34,8 @@ struct RawAreaFormat {
     // Adds the items of the data, or fails without adding any, and then the data becomes a padding
     USTATUS (*parse)(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                      const UModelIndex & parent);
-    // Checks the items kept with ParserContext::checkLater once the image is parsed, or NULL
-    void (*check)(ParserContext & context, const UModelIndex & root);
+    // Verifies the items kept with ParserContext::verifyLater once the image is parsed, or NULL
+    void (*verify)(ParserContext & context, const UModelIndex & root);
 };
 
 extern const RawAreaFormat rawAreaFormats[];
@@ -45,7 +45,7 @@ extern const size_t rawAreaFormatCount;
 const RawAreaFormat* rawAreaFormatByValue(const UINT32 value);
 const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType);
 
-// Runs the checks of all formats
-void checkFormats(ParserContext & context, const UModelIndex & root);
+// Verifies the items of all formats
+void verifyFormats(ParserContext & context, const UModelIndex & root);
 
 #endif // FORMATS_H

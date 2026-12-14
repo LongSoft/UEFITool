@@ -43,7 +43,7 @@ typedef struct PFR_BLOCK_HEADER_ {
     UINT32 ContentType;
     UINT32 Reserved;
     UINT8 Sha256[32];
-    UINT8 Sha384[48]; // the hash to check, as blocks with 384-bit keys leave the other one unset or stale
+    UINT8 Sha384[48]; // the hash to verify, as blocks with 384-bit keys leave the other one unset or stale
     UINT8 Reserved2[32];
 } PFR_BLOCK_HEADER;
 
@@ -154,11 +154,11 @@ typedef struct PFR_ATTESTATION_ADDRESS_ {
     UINT32 Address;
 } PFR_ATTESTATION_ADDRESS;
 
-// What is read of a manifest and checked in an image at most. Real manifests have up to 28 definitions, and real
+// What is read of a manifest and verified in an image at most. Real manifests have up to 28 definitions, and real
 // images up to 12 blocks, whose ranges don't overlap
-#define MAX_PFR_DEFINITIONS       256
-#define MAX_CHECKED_PFR_BLOCKS    32
-#define MAX_PFR_CHECK_IMAGE_SIZES 4 // How often the size of the image is hashed at most
+#define MAX_PFR_DEFINITIONS        256
+#define MAX_VERIFIED_PFR_BLOCKS    32
+#define MAX_PFR_HASHED_IMAGE_SIZES 4 // How often the size of the image is hashed at most
 
 // Restore previous packing rules
 #pragma pack(pop)
@@ -170,7 +170,7 @@ UINT32 pfrBlockSize(const ByteReader & reader, const UINT32 offset);
 USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
                       const UModelIndex & parent);
 
-// Checks the signatures of all blocks and the hashes of the flash ranges in their manifests
-void checkPfrBlocks(ParserContext & context, const UModelIndex & root);
+// Verifies the signatures of all blocks and the hashes of the flash ranges in their manifests
+void verifyPfrBlocks(ParserContext & context, const UModelIndex & root);
 
 #endif // INTEL_PFR_H
