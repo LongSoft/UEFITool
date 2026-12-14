@@ -34,6 +34,26 @@ calibrated on the corpus before it is final:
   a layout the parser doesn't know yet doesn't show in them. For a checksum, compute it over each candidate
   range in every image, then tally which range matches.
 
+## What else a new format needs
+
+Each of these was forgotten once, and showed only in a check of many minutes or not at all:
+- **The brute-force search:** a format that can lie inside a file goes into `cutsRawArea` of
+  `common/ffsbruteforce.cpp`, or the search loses the file around it. Test it with the format in a file in a
+  padding file, and compare in brute-force mode.
+- **The place behind the files of a volume:** a format of the raw area tables is found there as well, as an item
+  of the volume. Test it.
+- **The size function** is asked at every hit. It reads headers and bounded sizes only, and asks `isBodyOfRawFile`
+  where the whole body of a raw file could be meant. Time it on an image full of hits.
+- **A format found by its GUID** still compares two of its fields with each other. The GUID alone can stand in
+  front of other data.
+- **The fuzzers' dictionary:** its signature goes into `tests/fuzz/*.dict` in the same commit. `uefitool_seeds`
+  makes seeds of every item type by itself.
+- **The audit:** run `harness.py audit` on the new texts before the commit. The check runs a part of it only.
+- **What is left over:** once the format is done, list the paddings with data inside and behind its items. Many
+  that begin or end alike are a part of the format nobody parsed.
+- **Old tests and scripts:** when an item gets another type or text, search the tests for counts of the old one
+  that expect 0, and the skills' scripts for the text. Both go on without an error and find nothing.
+
 ## Item types and files
 
 - **A new item type** needs, besides `types.h` and `types.cpp`:

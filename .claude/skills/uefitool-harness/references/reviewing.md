@@ -61,6 +61,9 @@ Read this before the first review of a change, and whenever a difference needs a
      change that should only add must leave none.
    - **One section:** `changes --section NAME` lists the images whose other sections changed, for a change that
      adds or rewrites one section.
+   - **Thousands of changed images:** `harness.py review FOLDER` takes a check's work dir or a folder of `compare`
+     and leaves out what only moved or was added. Read every image it names, the damaged ones too: a new message
+     there is where a probe that takes too much shows first.
    - **What kinds of change:** `harness.py kinds WORK` counts the added and removed lines by kind (item type,
      message with its numbers taken out, info key), and `harness.py parents WORK [TYPE] [--offsets]` the new
      items by their type and their parent's type. Two runs prove that a change made only the kinds it meant.
@@ -73,8 +76,9 @@ Read this before the first review of a change, and whenever a difference needs a
    the fix, use `snapshot-at` (see Commits). For a change to names, types or texts the GUI shows, open an example
    image in the root build's GUI (`harness.py gui IMAGE`, see GUI changes) and let the user look before you
    finish: names that read well in a diff can still mislead in the tree.
-5. **Record intended changes:** `harness.py record --set corpus --backends qt --from-work <work dir>`.
-   It records the changed images and the new ones. Record each backend that changed, from its own work dir.
+5. **Record intended changes:** `harness.py record --from-check` takes the snapshots of the last check for every
+   set and backend it changed or has new images in, so nothing is parsed again. `record --set SET --backends B
+   --from-work <work dir>` records one of them alone.
 6. **Run the suites:** `harness.py ctest`, after recording. Plain, Qt and sanitizer must all pass.
    - It builds the builds it runs first (`--no-build` runs them as built).
    - It leaves out the corpus tests that the last check of the same binaries proved, once their changes are
@@ -142,6 +146,10 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
 - **Messages that are gone:** for each kind, say what it said and where the fact shows now.
 - **After a fix that moves items,** compare the addresses as well (`itemdiff --addresses`).
 - **Reading a proof** and committing are two steps: a result scrolled past in the same command proves nothing.
+- **Counting items** of two snapshots: count the item blocks only. The summary of the brute-force search at the end
+  lists items again.
+- **One image where the parser and a script of yours disagree** is worth the time: compare both step by step. A key
+  with zeros at its top, or a sum that wraps at 32 bits, shows in no other way.
 - **An image nobody understands:** find out what it is first. It can be cut, damaged, joined from chips in the
   wrong order, or hold no UEFI at all.
 

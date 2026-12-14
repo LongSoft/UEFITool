@@ -35,6 +35,9 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
     from the last back, undoing one commit's change at a time in a scratch copy, by removing named blocks.
     `commit-plan` warns when a `"from"` version adds lines the working tree lacks, the sign of a version
     written before another change.
+- **The next step while a long one runs:** freeze the finished step as a Git tree and go on. Copy the index file,
+  then run `git add` and `git write-tree` with `GIT_INDEX_FILE` set to the copy; `git read-tree TREE` brings the
+  step back for its commit. One comparison of the last step covers those below it.
 - **Output of an intermediate commit:** compiling proves little about what a commit parses.
   `harness.py snapshot-at index [NAME...]`, after staging it, or `snapshot-at REF` builds the snapshot tool
   from those sources in a scratch build (`~/UEFITool-builds/at`, seconds when little changed) and checks it
@@ -48,6 +51,8 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   adds), not from memory of the work: messages drafted from memory left out half of what their commits held.
   Before each claim of what the parser does, read the new crafted image's snapshot and one corpus diff per
   kind of change: messages drafted from a review's wording claimed what the snapshots disproved.
+- **Hashes in the repository:** `.git-blame-ignore-revs` names commits. Search the tracked files for hashes before
+  and after any rewrite.
 - **Hashes outside the repository:** a reword gives every later commit a new hash; map the ones quoted outside
   the repository, such as the crafted README's, to the new commits.
 - **File modes:** keep them as they are.
@@ -80,9 +85,9 @@ process that `snapread.scan` has, and use a thread pool for work that runs other
 1. `harness.py lint --base REF --no-shape` and `format --base REF --check` first, REF being the commit the branch
    lands on. Without `--base` they see only the last change, and a table changed over several commits can come out
    crooked.
-2. `harness.py land --base REF [--compare REF]` runs everything: all builds, the unit tests in WebAssembly, the
-   whole check, the complete suites with Qt 6, Qt 5 and the sanitizers, the tools, the audit and the comparison in
-   UEFIFind's mode. It moves no branch. After "BUILDS DONE" the sources may change again.
+2. `harness.py land --base REF [--compare REF]` runs everything: the audit, all builds, the unit tests in
+   WebAssembly, the whole check, the complete suites with Qt 6, Qt 5 and the sanitizers, the tools and the
+   comparison in UEFIFind's mode. It moves no branch. After "BUILDS DONE" the sources may change again.
 3. Move the branch with a fast-forward, when the user said so.
 
 **Onto a new commit of the remote:** try every commit in memory first, with `git merge-tree --write-tree

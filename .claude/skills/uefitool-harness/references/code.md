@@ -82,6 +82,9 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - Give the offset in the item a message is attached to, never a base, which means nothing inside
     compressed data.
   - Name the unknown value ("CPD extension of unknown type 1Bh found"), so `harness.py tally` can count them.
+  - Print what the image says, not what was calculated from it. An address outside of the image has no offset, and
+    the difference of the two wraps at 32 bits.
+  - A number stands in one place of the code. Two functions that share a message call a third one that adds it.
   - No message for what every instance of a normal layout has: it is noise.
 
 ## Tests
@@ -94,6 +97,12 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - **Values** look like those of real images: two fields never get the same value, and a derived one differs from
   what it is derived from. Name a made-up value as made up.
 - **Count per item,** not over the whole tree, when you test records or messages.
+- **Exact numbers:** a test of a limit expects the limit, not a range it lies in.
+- **Complete structures:** a helper builds all of a structure, its signature included. Then a stricter reader
+  doesn't break the tests that are about something else.
+- **Numbers that don't fill their field,** such as a key with zeros at its top, belong to the tests of every check
+  that reads numbers from an image.
+- **The old code first:** for a format that moves, write the tests against the old code and see them pass there.
 - **Helpers** for images are in `tests/unit/image_helpers.h`: sections, files and volumes (`ffsSection`, `ffsFile`,
   `ffsVolume`), an image whose last volume has a reset vector and can have a FIT (`topVolume`), Intel and AMD
   images (`intelImage`, `amdDirectory`), and questions to the result (`firstItem`, `childrenOf`, `hasMessage`,
@@ -120,8 +129,9 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 
 ## Third-party code
 
-- The copied libraries and their versions are listed in the README next to them. A change of ours is marked in the
-  code and listed there.
+- The copied libraries and their versions are listed in the README next to them. A change of ours is marked with
+  `UEFITool:` in the code and listed there.
+- An update starts with a comparison of the copy with the release it came from. It finds changes without a mark.
 - A library that comes or goes changes `THIRD-PARTY-LICENSES.txt` as well, and the list in the GUI's About box: ask
   the user about that one. Search the code for workarounds that were only there for the library.
 

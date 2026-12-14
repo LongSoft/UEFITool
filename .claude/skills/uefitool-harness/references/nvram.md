@@ -1,30 +1,28 @@
-# NVRAM store layouts the NVRAM parser meets
+# NVRAM volumes
 
-`common/nvramparser.cpp` parses NVRAM volumes and the stores in them: VSS and VSS2, FDC, FTW, EVSA, NVAR,
-Phoenix and Insyde formats, and Apple's. Read this before changing it.
+Read this before changing `common/nvramparser.cpp`, or a store that lies in NVRAM volumes. Each store format has
+its own document in `common/formats/`; this page has what isn't about one format.
 
-## VSS and VSS2 stores
+## How a volume is searched
 
-- **Unused stores:** a header whose size is FFFFFFFFh, followed only by empty bytes, is a store never written.
-  Insyde NVRAM volumes have them, and so does Apple's second `$SVS` store.
-- **Size never written:** Insyde also leaves the size unwritten on a main store that holds variables. Such a
-  store ends where the FTW store starts. Take it as a store only when a variable's start (`AA55h`) follows the
-  header: bytes that are merely not empty can be anything.
+- `NvramParser::parseNvramVolumeBody` asks the formats of `nvramFormats` and `variableStoreFormats`
+  (`common/formats/formats.cpp`) at every byte. `looseNvramFormats` are those found in raw areas as well.
+- What lies between two stores goes through `parseRawArea`, as a FIT or another volume can be there.
+- The search in an NVRAM volume may say why a candidate isn't a store. In a raw area the same bytes are no store
+  and have no message: program code holds the signatures, too.
+- The same functions parse the body of an FDC store, which holds nothing but variable stores.
 
-- **`$EVS` block:** a VSS or VSS2 store with default settings ends in 14 bytes: the signature, a UINT16 with the
-  block's size, and a UINT64 with the SKU ID the settings are for. The header's second
-  reserved field repeats the size and the low byte of the ID, and the first one is the default ID: 0 or 1, for
-  two sets of defaults of one SKU.
+## Stores that are damaged or unusual
 
-## Insyde FDC stores
-
-- An FDC store (2000h or 3000h bytes) copies the main NVRAM volume's header and a VSS header that gives the
-  whole main store's size, while its own variables end inside the FDC. Bound the VSS store by the FDC, not by
-  the size its header gives.
-
-## HP and Acer NVRAM volumes
-
-- The volume header says 8000h and the block map 10000h, with a 2000h FTW block at 7000h.
+- **A chain of entries:** the entries in front of a damaged one stay, with a message that gives its offset and the
+  reason, and a padding for the rest. All formats do it like that.
+- **Nesting** is counted in items of the store's own kind. The same store lies at another depth in every image.
+- **A size that was never written** (FFFFFFFFh): the store ends behind its last variable. A header without
+  variables is an unused store and stays a part of the padding.
+- **A store behind the files of a volume** is an item of the volume. Check a format that becomes findable in raw
+  areas there as well.
+- HP and Acer volumes have a header that says 8000h and a block map that says 10000h, with the FTW block of 2000h
+  bytes at 7000h.
 
 ## Messages
 
@@ -32,3 +30,9 @@ Phoenix and Insyde formats, and Apple's. Read this before changing it.
   compressed data, where snapshots show `base=-`.
 - A store whose signature matched but that can't be parsed gets a message saying why: its size, its header,
   or what follows the header.
+
+## Before you are done
+
+List the paddings with data in them that are left inside the stores, over all baselines, and sort them by what
+they begin and end with (`harness.py query`). What many of them share is a part of the format that nobody parsed
+yet, such as the GUIDs of deleted variables in an NVAR store.

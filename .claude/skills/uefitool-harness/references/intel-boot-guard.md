@@ -20,7 +20,14 @@ them.
   hashes, ranges and their hashes.
 - **IBB sets:** a boot policy of version 2 can have several IBBS elements, each with its own hashes and ranges.
   Compare per set. A mismatch in every algorithm at once is the sign of mixed-up sets, not of a modified image.
-- **Byte order:** a modulus shows its own: it is odd, and its top bit is set.
+- **Byte order:** a modulus shows its own: it is odd, and its top bit is set, but for the rare key that is a few
+  bits shorter than its field.
+- **A signature check** refuses a wrong byte anywhere in the padding: one that skips some accepts forgeries. Test
+  each byte. The scheme follows from a version or an algorithm field, and is never found out by trying.
+- **RSA costs time,** so an item has a limit of signatures that are verified. Time the worst image that the
+  limits allow.
+- **The second boot block** of a top swap has a FIT of its own, whose pointer lies 40h below the end of that block.
+- **FIT entries of type 0Dh** lead to the boot manifest of the FSP, or to blank room for one.
 - **ECC** (Intel's "Key Usage in Integrated Firmware Images"): KeyAlg 0023h. A key is Version, KeySize (the
   bits of one coordinate), Qx and Qy; a signature is Version, KeySize, HashAlg, R and S, all little-endian.
   Signature scheme 18h is ECDSA, 1Bh SM2; servers hash SM2 keys with SM3 (KM hash algorithm 12h). ECDSA and SM2

@@ -26,7 +26,7 @@ rules for the code; this page has the way a change goes, and the references have
 | touch `pspParse*`, `parseAMDImage` or the AMD fuzz target | `references/amd-psp.md` |
 | touch `meparser.cpp`, or the BPDT and CPD parsers | `references/intel-me.md` |
 | touch the FIT, Boot Guard or protected ranges | `references/intel-boot-guard.md` |
-| touch `nvramparser.cpp` | `references/nvram.md` |
+| touch `nvramparser.cpp` or a store of NVRAM volumes | `references/nvram.md` |
 
 The formats in `common/formats/` have a document of their own next to the code: read that one instead.
 
@@ -76,6 +76,8 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    - An image that lost a volume or file is a regression, unless you can say why the old tree was wrong.
    - Prove the rest with rules: `--expect 'REGEX=>REPLACEMENT'` for rewritten text, `--added` and `--removed`
      for lines, `itemdiff` for items that only moved to another path.
+   - Thousands of changed images: `harness.py review FOLDER` names only those where an item or message went away
+     without a counterpart, or a message is new. Read all of them.
    - Compare the number of changes with the number you expected. Fewer is a bug too.
    - "Invalid" on an undamaged vendor image puts the parser under suspicion first, not the image.
 6. **Record what you meant:** `harness.py record --from-check`, which takes every set and backend the last check
@@ -85,8 +87,13 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 9. **Commit,** only when the user asks: `harness.py commit MESSAGE`. It checks format and lint, builds and runs
    the unit tests first, and commits nothing when one of them fails.
 
-For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one print,
-in UEFIFind's mode too, which no baseline holds. Nothing may differ.
+For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one
+print, in UEFIFind's mode too, which no baseline holds. Nothing may differ. Run it before the commit, not after
+it. It ends with 1 when images changed, and takes the corpus alone: run it again with `--set crafted` and `--set
+fuzzregress`.
+
+Break the new code before you call it tested: `harness.py mutate FILE 'OLD=>NEW'...`. Before a branch lands,
+`harness.py land --base REF` runs every step there is, so don't put a landing together by hand.
 
 ## What the user decides
 
