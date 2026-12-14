@@ -3627,6 +3627,17 @@ static std::string descriptorInfo(const size_t offset, const UINT32 value, FfsPa
     return regionInfo(bytes, parser, model);
 }
 
+TEST_CASE("A flash chip that isn't in the table is named by its maker, when the first byte of its ID tells it")
+{
+    CHECK(str(jedecIdToUString(0xEF, 0x70, 0x19)) == "Winbond W25Q256JV-M");
+    CHECK(str(jedecIdToUString(0xEF, 0x4F, 0x18)) == "Unknown Winbond chip");
+    CHECK(str(jedecIdToUString(0x9D, 0x7F, 0x7A)) == "Unknown ISSI chip");
+    // Two makers use this one, and 7Fh only says that the maker's byte follows
+    CHECK(str(jedecIdToUString(0x20, 0xBA, 0x14)) == "Unknown Micron or XMC chip");
+    CHECK(str(jedecIdToUString(0x7F, 0x37, 0x20)) == "Unknown");
+    CHECK(str(jedecIdToUString(0x55, 0x40, 0x18)) == "Unknown");
+}
+
 TEST_CASE("An erased upper map holds no VSCC table")
 {
     TreeModel model;

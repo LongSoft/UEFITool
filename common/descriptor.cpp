@@ -39,6 +39,33 @@ UINT32 calculateRegionSize(const UINT16 base, const UINT16 limit)
     return 0;
 }
 
+// The maker of a flash chip by the first byte of its JEDEC ID, or NULL. 7Fh isn't listed: it only says that the
+// byte of the maker follows
+static const char* jedecMaker(const UINT8 vendorId)
+{
+    switch (vendorId) {
+            // clang-format off
+        case 0x01: return "Spansion";
+        case 0x0B: return "XTX";
+        case 0x1C: return "EON";
+        case 0x1F: return "Atmel";
+        case 0x20: return "Micron or XMC";
+        case 0x37: return "AMIC";
+        case 0x85: return "Puya";
+        case 0x89: return "Intel";
+        case 0x8C: return "ESMT";
+        case 0x9D: return "ISSI";
+        case 0xA1: return "Fudan";
+        case 0xBF: return "Microchip";
+        case 0xC2: return "Macronix";
+        case 0xC8: return "GigaDevice";
+        case 0xEF: return "Winbond";
+        case 0xF8: return "Fidelix";
+            // clang-format on
+    }
+    return NULL;
+}
+
 // Return human-readable chip name for given JEDEC ID
 UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
 {
@@ -71,6 +98,7 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0xEF6017: return UString("Winbond W25Q64");
         case 0xEF6018: return UString("Winbond W25Q128");
         case 0xEF6019: return UString("Winbond W25Q256");
+        case 0xEF7019: return UString("Winbond W25Q256JV-M");
         case 0xEF7118: return UString("Winbond W25M256");
         case 0xEF7119: return UString("Winbond W25M512");
 
@@ -274,5 +302,6 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
         case 0x852318: return UString("Puya PY25F128HA");
     }
 
-    return usprintf("Unknown %08Xh", jedecId);
+    const char* maker = jedecMaker(vendorId);
+    return maker ? usprintf("Unknown %s chip", maker) : UString("Unknown");
 }
