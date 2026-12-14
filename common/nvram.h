@@ -199,6 +199,7 @@ typedef struct INSYDE_FDC_STORE_HEADER_ {
 //
 // FTW block
 //
+// The bits of State: 0 makes the block valid, or marks it as invalid before it is replaced. The rest is reserved
 #define EFI_FAULT_TOLERANT_WORKING_BLOCK_VALID   0x1
 #define EFI_FAULT_TOLERANT_WORKING_BLOCK_INVALID 0x2
 extern const UByteArray EDKII_WORKING_BLOCK_SIGNATURE_GUID; // 9E58292B-7C68-497D-0ACE-6500FD9F1B95
@@ -206,7 +207,7 @@ extern const UByteArray VSS2_WORKING_BLOCK_SIGNATURE_GUID;  // 9E58292B-7C68-497
 
 typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32_ {
     EFI_GUID Signature;
-    UINT32 Crc; // Crc32 of the header with empty Crc and State fields
+    UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
     UINT8 State;
     UINT8 Reserved[3];
     UINT32 WriteQueueSize; // Size of the FTW block without the header
@@ -215,7 +216,7 @@ typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32_ {
 
 typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64_ {
     EFI_GUID Signature;
-    UINT32 Crc; // Crc32 of the header with empty Crc and State fields
+    UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
     UINT8 State;
     UINT8 Reserved[3];
     UINT64 WriteQueueSize; // Size of the FTW block without the header

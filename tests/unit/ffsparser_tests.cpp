@@ -3406,17 +3406,57 @@ static std::string volumeWithDataAt100h(const std::string & guid, const std::str
     return volume;
 }
 
-// The header of an FTW store with the size of the write queue after it. Its checksum leaves out itself and the
-// state
-static std::string ftwStoreHeader(const UINT64 queueSize, const size_t queueSizeBytes)
+// The header of an FTW store with the size of the write queue after it. Its checksum is made before it is stored
+// and the state's valid bit cleared, and includes the reserved bits given
+static std::string ftwStoreHeader(const UINT64 queueSize, const size_t queueSizeBytes,
+                                  const UINT32 reserved = 0xFFFFFFFF)
 {
     std::string header = std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16) + std::string(8, '\xFF');
     header += std::string(queueSizeBytes, '\0');
+    put(header, 0x14, reserved, 4);
     put(header, 0x18, queueSize, queueSizeBytes);
     const uLong crc = crc32(0, reinterpret_cast<const Bytef*>(header.data()), (uInt)header.size());
     put(header, 0x10, crc, 4);
-    header[0x14] = '\xFE';
+    header[0x14] &= '\xFE';
     return header;
+}
+
+TEST_CASE("The checksum of an FTW header includes the reserved bits, and takes erased bits as set")
+{
+    const std::string guid(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16);
+    const struct {
+        UINT32 reserved;
+        UINT8 clearedState;
+        bool polarity;
+    } cases[] = {
+        { 0xFFFFFFFF, 0, true }, { 0xAFFEBFEF, 0, true },  { 0xFF7BBBBB, 0, true },
+        { 0xFFFFFFFF, 2, true }, { 0xFFFFFFFF, 0, false }, { 0xFFFFFFFF, 2, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string header = ftwStoreHeader(0x1E0, 8, cases[i].reserved);
+        header[0x14] = (char)(header[0x14] & ~cases[i].clearedState);
+        std::string volume = volumeWithDataAt100h(guid, header);
+        if (!cases[i].polarity) {
+            // The volume's header can state that its flash erases to 00h while it erases to FFh
+            put(volume, 0x2C, 0, 4);
+            put(volume, 0x32, 0, 2);
+            UINT16 sum = 0;
+            for (size_t j = 0; j < 0x48; j += 2)
+                sum = (UINT16)(sum + (UINT8)volume[j] + ((UINT8)volume[j + 1] << 8));
+            put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+        }
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::FtwStore);
+        REQUIRE(store.isValid());
+        VOLUME_RECORD volumeRecord;
+        REQUIRE(model.record(model.parent(store), volumeRecord));
+        CHECK((volumeRecord.emptyByte == 0xFF) == cases[i].polarity);
+        CHECK(str(model.info(store)).find("h, valid") != std::string::npos);
+        CHECK(str(model.info(store)).find("invalid") == std::string::npos);
+    }
 }
 
 TEST_CASE("An FTW store that runs past the end of its volume is cut there when its header is valid")

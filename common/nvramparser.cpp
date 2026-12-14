@@ -463,6 +463,17 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     return U_SUCCESS;
 }
 
+// The checksum of an FTW header, made before it and the two bits of the state are written: the firmware takes them
+// as FFh and 1 whatever erase polarity the volume states. Both kinds of header have these fields at one place
+static UINT32 ftwHeaderChecksum(UByteArray header)
+{
+    EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* fields =
+        reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(header.data());
+    fields->Crc = 0xFFFFFFFF;
+    fields->State |= EFI_FAULT_TOLERANT_WORKING_BLOCK_VALID | EFI_FAULT_TOLERANT_WORKING_BLOCK_INVALID;
+    return (UINT32)crc32(0, reinterpret_cast<const UINT8*>(header.constData()), (uInt)header.size());
+}
+
 USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride,
                                           const UINT32 areaOffset, const UINT32 areaSize)
 {
@@ -975,15 +986,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             kaitai::kstream ks(&is);
             edk2_ftw_t parsed(&ks);
 
-            // Construct header and calculate its checksum. The two fields it leaves out are the same in both kinds
+            // Construct header and calculate its checksum
             header = volumeBody.mid(storeOffset, headerSize);
-            UByteArray crcHeader = header;
-            EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* crcFtwBlockHeader =
-                reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(crcHeader.data());
-            crcFtwBlockHeader->Crc = emptyByte ? 0xFFFFFFFF : 0;
-            crcFtwBlockHeader->State = emptyByte ? 0xFF : 0;
-            const UINT32 calculatedCrc =
-                (UINT32)crc32(0, reinterpret_cast<const UINT8*>(crcFtwBlockHeader), headerSize);
+            const UINT32 calculatedCrc = ftwHeaderChecksum(header);
 
             // A store can be larger than what its volume has left for it. Only a valid checksum tells its header
             // from a GUID that is there by chance
