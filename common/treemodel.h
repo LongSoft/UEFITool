@@ -236,6 +236,24 @@ public:
     bool hasEmptyAlignmentBytes(const UModelIndex & index) const;
     void setAlignmentBytes(const UModelIndex & index, const UByteArray & abytes);
 
+    // Records are only ever added: a fact found later is a record of its own, never a change to an earlier one
+    bool addRecord(const UModelIndex & index, const UINT16 kind, const UByteArray & data);
+    template <typename T> bool addRecord(const UModelIndex & index, const T & value)
+    {
+        return addRecord(index, (UINT16)T::kind,
+                         UByteArray(reinterpret_cast<const char*>(&value), (int)sizeof(T)));
+    }
+    std::vector<ItemRecord> records(const UModelIndex & index) const;
+    std::vector<ItemRecord> records(const UModelIndex & index, const UINT16 kind,
+                                    const bool firstOnly = false) const;
+    UINT32 recordCount(const UModelIndex & index) const;
+    // Copies the first record of the value's kind into value, false when there is none or it is too short
+    template <typename T> bool record(const UModelIndex & index, T & value) const
+    {
+        const std::vector<ItemRecord> found = records(index, (UINT16)T::kind, true);
+        return !found.empty() && ByteReader(found[0].data).read(0, value);
+    }
+
     UModelIndex addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
                         const UString & text, const UString & info, const UByteArray & header,
                         const UByteArray & body, const UByteArray & tail, const ItemFixedState fixed,

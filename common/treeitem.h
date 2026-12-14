@@ -20,6 +20,15 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ubytearray.h"
 #include "ustring.h"
 
+// Records are the facts the parser found about an item for the builder, kept in the order they were added.
+// The size of a record's data is stored in 16 bits, and the count is bounded, as input decides both
+#define MAX_ITEM_RECORDS 4096
+
+struct ItemRecord {
+    UINT16 kind;
+    UByteArray data;
+};
+
 class TreeItem {
 public:
     TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
@@ -107,6 +116,14 @@ public:
     bool hasEmptyAlignmentBytes() const { return itemAlignmentBytes.isEmpty(); }
     void setAlignmentBytes(const UByteArray & abytes) { itemAlignmentBytes = abytes; }
 
+    // False when the item holds MAX_ITEM_RECORDS records already or the data is too large for a record
+    bool addRecord(const UINT16 kind, const UByteArray & data);
+    std::vector<ItemRecord> records() const;
+    // The records of one kind, reading only the headers of the others; with firstOnly, the first one. A volume
+    // can hold thousands of records, and every item in it reads the volume's facts
+    std::vector<ItemRecord> records(const UINT16 kind, const bool firstOnly = false) const;
+    UINT32 recordCount() const { return itemRecordCount; }
+
     UINT8 marking() const { return itemMarking; }
     void setMarking(const UINT8 marking) { itemMarking = marking; }
 
@@ -128,6 +145,8 @@ private:
     UByteArray itemParsingData;
     UByteArray itemUncompressedData;
     UByteArray itemAlignmentBytes;
+    UByteArray itemRecords;
+    UINT32 itemRecordCount;
     TreeItem* parentItem;
     // Last known position in the parent's children, checked before searching for it
     mutable int rowHint;

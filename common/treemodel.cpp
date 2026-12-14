@@ -529,6 +529,46 @@ void TreeModel::setParsingData(const UModelIndex & index, const UByteArray & dat
     emit dataChanged(index, index);
 }
 
+bool TreeModel::addRecord(const UModelIndex & index, const UINT16 kind, const UByteArray & data)
+{
+    if (!index.isValid())
+        return false;
+
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
+    if (!item->addRecord(kind, data))
+        return false;
+    emit dataChanged(index, index);
+    return true;
+}
+
+std::vector<ItemRecord> TreeModel::records(const UModelIndex & index) const
+{
+    if (!index.isValid())
+        return std::vector<ItemRecord>();
+
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
+    return item->records();
+}
+
+std::vector<ItemRecord> TreeModel::records(const UModelIndex & index, const UINT16 kind,
+                                           const bool firstOnly) const
+{
+    if (!index.isValid())
+        return std::vector<ItemRecord>();
+
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
+    return item->records(kind, firstOnly);
+}
+
+UINT32 TreeModel::recordCount(const UModelIndex & index) const
+{
+    if (!index.isValid())
+        return 0;
+
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
+    return item->recordCount();
+}
+
 UByteArray TreeModel::alignmentBytes(const UModelIndex & index) const
 {
     if (!index.isValid())

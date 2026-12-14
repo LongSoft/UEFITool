@@ -81,6 +81,87 @@ TEST_CASE("A line added to an info gets one line break before it, never two")
     CHECK(str(model.info(item)) == "First\nSecond\nThird");
 }
 
+// A record of a made-up kind, laid out as the record structures of parsingdata.h are
+struct TestRecord {
+    UINT32 a;
+    UINT32 b;
+    enum { kind = 7 };
+};
+
+static UByteArray bytesOf(const TestRecord & record)
+{
+    return UByteArray(reinterpret_cast<const char*>(&record), (int)sizeof(record));
+}
+
+TEST_CASE("Records keep their order and read back by kind")
+{
+    TreeModel model;
+    const UModelIndex item = add(model, "item", UModelIndex());
+    const TestRecord first = { 1, 2 };
+    const TestRecord second = { 3, 4 };
+    CHECK(model.addRecord(item, first));
+    CHECK(model.addRecord(item, 9, ba("xy")));
+    CHECK(model.addRecord(item, second));
+
+    CHECK(model.recordCount(item) == 3);
+    const std::vector<ItemRecord> all = model.records(item);
+    REQUIRE(all.size() == 3);
+    CHECK(all[0].kind == 7);
+    CHECK(all[0].data == bytesOf(first));
+    CHECK(all[1].kind == 9);
+    CHECK(all[1].data == ba("xy"));
+    CHECK(all[2].kind == 7);
+    CHECK(all[2].data == bytesOf(second));
+    CHECK(model.records(item, 7).size() == 2);
+
+    TestRecord value = { 0, 0 };
+    CHECK(model.record(item, value));
+    CHECK(value.a == 1);
+    CHECK(value.b == 2);
+}
+
+TEST_CASE("An item without a record of a kind reads nothing")
+{
+    TreeModel model;
+    const UModelIndex item = add(model, "item", UModelIndex());
+    TestRecord value = { 0, 0 };
+    CHECK(!model.record(item, value));
+    CHECK(!model.record(UModelIndex(), value));
+    CHECK(!model.addRecord(UModelIndex(), 7, ba("12345678")));
+    CHECK(model.records(UModelIndex()).empty());
+    CHECK(model.recordCount(UModelIndex()) == 0);
+}
+
+TEST_CASE("A record shorter than its structure reads as absent")
+{
+    TreeModel model;
+    const UModelIndex item = add(model, "item", UModelIndex());
+    CHECK(model.addRecord(item, 7, ba("abc")));
+    TestRecord value = { 0, 0 };
+    CHECK(!model.record(item, value));
+}
+
+TEST_CASE("An item refuses records past the cap and records too large for the size field")
+{
+    TreeModel model;
+    const UModelIndex full = add(model, "full", UModelIndex());
+    const TestRecord value = { 1, 2 };
+    bool allAdded = true;
+    for (UINT32 i = 0; i < MAX_ITEM_RECORDS; i++)
+        allAdded = model.addRecord(full, value) && allAdded;
+    CHECK(allAdded);
+    CHECK(!model.addRecord(full, value));
+    CHECK(model.recordCount(full) == MAX_ITEM_RECORDS);
+    CHECK(model.records(full).size() == MAX_ITEM_RECORDS);
+
+    const UModelIndex large = add(model, "large", UModelIndex());
+    CHECK(!model.addRecord(large, 1, UByteArray(0x10000, 'x')));
+    CHECK(model.recordCount(large) == 0);
+    CHECK(model.addRecord(large, 1, UByteArray(0xFFFF, 'x')));
+    REQUIRE(model.records(large, 1).size() == 1);
+    CHECK(model.records(large, 1)[0].data.size() == 0xFFFF);
+}
+
 #if defined(UNIT_TESTS_QTTEST)
 static std::vector<std::string> testerFailures;
 

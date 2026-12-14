@@ -15,6 +15,15 @@
 
 #include "treeitem.h"
 #include "types.h"
+#include "bytereader.h"
+
+// Each record in an item's store is this header followed by the record's data
+#pragma pack(push, 1)
+typedef struct ITEM_RECORD_HEADER_ {
+    UINT16 kind;
+    UINT16 size;
+} ITEM_RECORD_HEADER;
+#pragma pack(pop)
 
 TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
                    const UString & text, const UString & info, const UByteArray & header, const UByteArray & body,
@@ -32,6 +41,7 @@ TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, c
       itemTail(tail),
       itemFixed(fixed),
       itemCompressed(compressed),
+      itemRecordCount(0),
       parentItem(parent),
       rowHint(0)
 { }
@@ -40,6 +50,51 @@ TreeItem::~TreeItem()
 {
     for (size_t i = 0; i < childItems.size(); i++)
         delete childItems[i];
+}
+
+bool TreeItem::addRecord(const UINT16 kind, const UByteArray & data)
+{
+    if (itemRecordCount >= MAX_ITEM_RECORDS || (UINT64)data.size() > 0xFFFF)
+        return false;
+    ITEM_RECORD_HEADER header;
+    header.kind = kind;
+    header.size = (UINT16)data.size();
+    itemRecords += UByteArray(reinterpret_cast<const char*>(&header), (int)sizeof(header));
+    itemRecords += data;
+    itemRecordCount++;
+    return true;
+}
+
+// Copies the records of a store, of every kind or of one, stopping after the first copy when asked to
+static std::vector<ItemRecord> readRecords(const UByteArray & store, const bool anyKind, const UINT16 kind,
+                                           const bool firstOnly)
+{
+    std::vector<ItemRecord> out;
+    const ByteReader reader(store);
+    UINT64 offset = 0;
+    ITEM_RECORD_HEADER header;
+    while (reader.read(offset, header)) {
+        if (anyKind || header.kind == kind) {
+            ItemRecord record;
+            record.kind = header.kind;
+            record.data = store.mid((int)(offset + sizeof(header)), header.size);
+            out.push_back(record);
+            if (firstOnly)
+                break;
+        }
+        offset += sizeof(header) + header.size;
+    }
+    return out;
+}
+
+std::vector<ItemRecord> TreeItem::records() const
+{
+    return readRecords(itemRecords, true, 0, false);
+}
+
+std::vector<ItemRecord> TreeItem::records(const UINT16 kind, const bool firstOnly) const
+{
+    return readRecords(itemRecords, false, kind, firstOnly);
 }
 
 UINT8 TreeItem::insertChildBefore(TreeItem* item, TreeItem* newItem)
