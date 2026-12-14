@@ -5216,6 +5216,77 @@ static std::string vss2Variable(const std::string & name, const std::string & da
     return variable + std::string(2, '\0') + data;
 }
 
+// An FFSv2 volume of 10800h bytes with the file of compressedFixedFile, in two pieces of Tiano compression
+static const char* compressedVolumePieces[] = {
+    "9D0000000000010001345454E03B33FEFF9C81D7A8D0A44895DA376874AE7805F5280EFA95AF011068746B8B9131B927"
+    "DE35BC5CFC62004A289789CF673D3BBA6BE5C38F6D5DE345596FBF6DD663EF3C591879F96CD96BFBBFAB68BFAD515C47"
+    "A95188000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "0000000000000000000000000000000000001FC000",
+    "0D00000000080000000928044BFC75E74700100C00",
+};
+
+TEST_CASE("Packed data of Fujitsu is unpacked and searched like other raw data")
+{
+    struct Case {
+        int damage; // Where a bit is changed, or -1
+        bool found;
+        bool unpacked;
+    };
+    const Case cases[] = {
+        { -1, true, true },     { 0x00, false, false }, // The number of pieces
+        { 0x04, false, false },                         // The size of all of them when unpacked
+        { 0x08, false, false },                         // The size of the block
+        { 0x10, false, false },                         // The size of the first piece
+        { 0x20, true, false },                          // Its data
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string first = bytesOfHex(compressedVolumePieces[0]);
+        const std::string second = bytesOfHex(compressedVolumePieces[1]);
+        std::string block(12, '\0');
+        put(block, 0, 2, 4);
+        put(block, 4, 0x10800, 4);
+        std::string sizes(8, '\0');
+        put(sizes, 0, 0x10000, 4);
+        put(sizes, 4, first.size(), 4);
+        block += sizes + first;
+        put(sizes, 0, 0x800, 4);
+        put(sizes, 4, second.size(), 4);
+        block += sizes + second;
+        put(block, 8, block.size(), 4);
+        if (cases[i].damage >= 0)
+            block[cases[i].damage] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF')
+                                         + block
+                                         + std::string(0x100, '\xFF')
+                                         + ffsVolume(std::vector<std::string>()));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::VendorData);
+        REQUIRE(item.isValid() == cases[i].found);
+        CHECK(hasMessage(parser, "Fujitsu packed data can't be unpacked")
+              == (cases[i].found && !cases[i].unpacked));
+        CHECK(countItems(model, Types::File) == (cases[i].unpacked ? 1 : 0));
+        if (!cases[i].found)
+            continue;
+        CHECK(model.subtype(item) == Subtypes::FujitsuVendorData);
+        CHECK(str(model.name(item)) == "Fujitsu packed data");
+        CHECK(model.base(item) == 0x40);
+        CHECK(model.fullSize(item) == block.size());
+        CHECK(str(model.info(item)).find("Number of pieces: 2\nUnpacked size: 10800h (67584)")
+              != std::string::npos);
+        REQUIRE(model.rowCount(item) == (cases[i].unpacked ? 1 : 0));
+        if (!cases[i].unpacked)
+            continue;
+        const UModelIndex data = model.index(0, 0, item);
+        CHECK(str(model.name(data)) == "Unpacked data");
+        CHECK(model.fullSize(data) == 0x10800);
+        CHECK(model.type(model.index(0, 0, data)) == Types::Volume);
+    }
+}
+
 TEST_CASE("VSS2 stores with default settings are found outside NVRAM volumes")
 {
     struct Case {

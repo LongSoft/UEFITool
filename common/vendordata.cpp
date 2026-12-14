@@ -754,6 +754,95 @@ static void describeHpCopyTable(const UByteArray & data, VENDOR_DATA_INFO & item
 
 // A kind of vendor data: the value it is known by and the offset of that value in it, how its size is found, and
 // what the item shows
+UINT32 fujitsuPackedSize(const ByteReader & reader, const UINT32 offset)
+{
+    FUJITSU_PACKED_HEADER header;
+    if (!reader.read(offset, header)
+        || !isFujitsuPieceCount(header.PieceCount)
+        || ((UINT64)header.UnpackedSize + FUJITSU_PACKED_PIECE_SIZE - 1) / FUJITSU_PACKED_PIECE_SIZE
+            != header.PieceCount)
+        return 0;
+    UINT64 pieceOffset = (UINT64)offset + sizeof(header);
+    UINT32 sizeLeft = header.UnpackedSize;
+    while (sizeLeft > 0) {
+        FUJITSU_PACKED_PIECE piece;
+        if (!reader.read(pieceOffset, piece)
+            || piece.UnpackedSize != std::min(sizeLeft, (UINT32)FUJITSU_PACKED_PIECE_SIZE)
+            || piece.Stream.OrigSize != piece.UnpackedSize
+            || (UINT64)piece.Stream.CompSize + sizeof(piece.Stream) != piece.StreamSize)
+            return 0;
+        pieceOffset += sizeof(piece) - sizeof(piece.Stream) + (UINT64)piece.StreamSize;
+        sizeLeft -= piece.UnpackedSize;
+    }
+    return pieceOffset == (UINT64)offset + header.Size && reader.fits(offset, header.Size) ? header.Size : 0;
+}
+
+static void describeFujitsuPacked(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    FUJITSU_PACKED_HEADER header;
+    (void)ByteReader(data).read(0, header);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::FujitsuVendorData;
+    item.name = UString("Fujitsu packed data");
+    item.headerSize = sizeof(header);
+    item.info = usprintf("Number of pieces: %u\nUnpacked size: %Xh (%u)\n", header.PieceCount, header.UnpackedSize,
+                         header.UnpackedSize);
+}
+
+// Unpacks the pieces of Fujitsu's packed data, whose sizes are checked already. Returns no data when one fails
+static UByteArray unpackFujitsuPieces(const UByteArray & data)
+{
+    const ByteReader reader(data);
+    UByteArray unpacked;
+    FUJITSU_PACKED_PIECE piece;
+    UINT64 offset = sizeof(FUJITSU_PACKED_HEADER);
+    while (reader.read(offset, piece)) {
+        offset += sizeof(piece) - sizeof(piece.Stream);
+        UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+        UINT32 dictionarySize = 0;
+        UByteArray tiano;
+        UByteArray efi;
+        if (decompress(data.mid((int)offset, (int)piece.StreamSize), EFI_STANDARD_COMPRESSION, algorithm,
+                       dictionarySize, tiano, efi)
+            != U_SUCCESS)
+            return UByteArray();
+        unpacked += algorithm == COMPRESSION_ALGORITHM_UNDECIDED ? efi : tiano;
+        offset += piece.StreamSize;
+    }
+    return unpacked;
+}
+
+// Unpacks Fujitsu's packed data into an item below it, and searches that like other raw data
+void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & index)
+{
+    if (unpackedFujitsuBlocks == MAX_UNPACKED_FUJITSU_BLOCKS)
+        msg(usprintf("%s: too many blocks of Fujitsu packed data, the rest isn't unpacked", __FUNCTION__), index);
+    if (unpackedFujitsuBlocks++ >= MAX_UNPACKED_FUJITSU_BLOCKS)
+        return;
+    const UByteArray unpacked = unpackFujitsuPieces(data);
+    if (unpacked.isEmpty()) {
+        msg(usprintf("%s: Fujitsu packed data can't be unpacked", __FUNCTION__), index);
+        return;
+    }
+    model->setUncompressedData(index, unpacked);
+    model->setCompressed(index, true);
+    const UModelIndex dataIndex = model->addItem(sizeof(FUJITSU_PACKED_HEADER), Types::VendorData,
+                                                 Subtypes::FujitsuVendorData, UString("Unpacked data"), UString(),
+                                                 UString(), UByteArray(), unpacked, UByteArray(), Movable, index);
+    const UByteArray signature(FUJITSU_FLASH_SETTINGS, sizeof(FUJITSU_FLASH_SETTINGS) - 1);
+    if (unpacked.mid(8, signature.size()) == signature) {
+        model->setText(dataIndex, UString("Insyde flash tool settings"));
+        model->addInfo(dataIndex, UString("Contents: Insyde flash tool settings"));
+    }
+    else if (parsePeImageSectionBody(dataIndex, true) == U_SUCCESS) {
+        model->setText(dataIndex, UString("PE32 image"));
+        model->addInfo(dataIndex, UString("Contents: PE32 image"));
+    }
+    else {
+        parseRawArea(dataIndex);
+    }
+}
+
 struct VendorDataLayout {
     UINT32 value;
     UINT32 valueOffset;
@@ -779,6 +868,7 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { DELL_HASH_TABLE_SIGNATURE, 0, dellEmptyHashTableSize, describeDellEmptyHashTable },
     { DELL_SIST_SIGNATURE, DELL_SIGNATURE_SIZE, dellSistSize, describeDellSist },
     { DELL_RECORD_TABLE_GUID_VALUE, DELL_RECORD_TABLE_GUID_OFFSET, dellRecordTableSize, describeDellRecordTable },
+    { FUJITSU_PACKED_VALUE, 0, fujitsuPackedSize, describeFujitsuPacked },
 };
 
 // Whether the block that starts at the offset has the layout, and its size then
@@ -786,8 +876,13 @@ static bool hasVendorDataLayout(const ByteReader & reader, const UINT32 offset, 
                                 UINT32 & size)
 {
     UINT32 value = 0;
-    if (!reader.read((UINT64)offset + layout.valueOffset, value)
-        || (isHpCopyTableValue(value) ? HP_COPY_TABLE_VALUE : value) != layout.value)
+    if (!reader.read((UINT64)offset + layout.valueOffset, value))
+        return false;
+    if (isHpCopyTableValue(value))
+        value = HP_COPY_TABLE_VALUE;
+    else if (isFujitsuPieceCount(value))
+        value = FUJITSU_PACKED_VALUE;
+    if (value != layout.value)
         return false;
     size = layout.size(reader, offset);
     return size != 0 && reader.fits(offset, size);
@@ -895,6 +990,8 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
         model->setUncompressedData(index, item.unpacked);
         model->setCompressed(index, true);
     }
+    if (item.subtype == Subtypes::FujitsuVendorData)
+        parseFujitsuPacked(data, index);
     if (item.check != NoVendorDataCheck && model->inImage(index) && vendorChecks.size() < MAX_CHECKED_VENDOR_DATA)
         vendorChecks.push_back(std::make_pair(index, item.check));
     if (!item.error.isEmpty())

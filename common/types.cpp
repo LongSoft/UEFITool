@@ -281,6 +281,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::HpVendorData)                 return UString("HP");
             if (subtype == Subtypes::SonyVendorData)               return UString("Sony");
             if (subtype == Subtypes::DellVendorData)               return UString("Dell");
+            if (subtype == Subtypes::FujitsuVendorData)            return UString("Fujitsu");
             // clang-format on
             break;
         case Types::ControllerFirmware:

@@ -68,6 +68,7 @@ FfsParser::FfsParser(TreeModel* treeModel)
       pspOutOfRange(0),
       pspInsertAnywhere(false),
       pspDirectoryDepth(0),
+      unpackedFujitsuBlocks(0),
       protectedRegionsBase(0),
       bruteForce(false),
       bruteForceFound(0),
@@ -183,6 +184,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     protectedRanges.clear();
     hpRangeTables.clear();
     vendorChecks.clear();
+    unpackedFujitsuBlocks = 0;
     fspManifests.clear();
     controllerKeys.clear();
     signedEneControllers.clear();
@@ -3588,7 +3590,15 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
         UINT32 restSize = dataSize - offset;
-        if (signature == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
+        if (isFujitsuPieceCount(signature) && fujitsuPackedSize(reader, offset) != 0) {
+            // Other formats start with such small numbers too, so this goes in front of them
+            nextItemType = Types::VendorData;
+            nextItemSize = fujitsuPackedSize(reader, offset);
+            nextItemAlternativeSize = nextItemSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (signature == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
             // Check microcode header candidate
             INTEL_MICROCODE_HEADER ucodeHeader;
             if (!reader.read(offset, ucodeHeader) || FALSE == intelMicrocodeHeaderValid(&ucodeHeader)) {
