@@ -10549,6 +10549,42 @@ TEST_CASE("The places in the manifests tell where the flash starts in an image w
     }
 }
 
+TEST_CASE("A part of a firmware resilience manifest that can't be read is an error")
+{
+    const std::string header = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0x18, '\xFF');
+    const std::string rule = std::string("\x02\0\0\0\0\x03\x01\x60", 8) + std::string(32, '\xFF');
+    std::string rules;
+    for (int i = 0; i < 257; i++)
+        rules += rule;
+    std::string otherCurve = attestationManifest(std::string(), std::vector<std::string>(1, "\x01"));
+    put(otherCurve, 0x38, 0xC7B88C74, 4);
+    const struct {
+        UINT32 type;
+        std::string content;
+        int items;
+        const char* message; // Or NULL
+    } cases[] = {
+        { 1, header + rule + std::string(0x40, '\xFF'), 1, NULL },
+        { 1, header + rule, 1, NULL },
+        { 1, header + rule + "\x07" + std::string(0x40, '\xFF'), 1,
+          "definition of type 7h in the Intel PFR manifest can't be read, the rest of the manifest is left out" },
+        { 1, header + rule + rule.substr(0, 0x10), 1, "definition of type 2h in the Intel PFR manifest" },
+        { 1, header + rule + "\xFF" + rule, 1, "definition of type FFh in the Intel PFR manifest" },
+        { 1, header + rules, 256, "definition of type 2h in the Intel PFR manifest" },
+        { 6, otherCurve, 0, "Intel PFR attestation manifest can't be read" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + pfrBlock(cases[i].type, cases[i].content)));
+        CHECK(countItems(model, Types::PfrBlockEntry) == cases[i].items);
+        CHECK(hasMessage(parser, "can't be read") == (cases[i].message != NULL));
+        CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
+        CHECK(hasMessage(parser, "please report") == (cases[i].message != NULL));
+    }
+}
+
 TEST_CASE("The blank rest of the flash page a firmware resilience block ends in is its alignment")
 {
     const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);

@@ -173,8 +173,12 @@ UINT32 pfrBlockSize(const ByteReader & reader, const UINT32 offset)
 }
 
 // The definitions of a manifest, each an item
-static void parsePfrManifest(TreeModel* model, const UModelIndex & index)
+static const char pfrReportRequest[] = "This can be something new, please report it together with this image at "
+                                       "https://github.com/LongSoft/UEFITool/issues";
+
+static void parsePfrManifest(ParserContext & context, const UModelIndex & index)
 {
+    TreeModel* model = context.model;
     const UByteArray body = model->body(index);
     const ByteReader reader(body);
     const UINT32 headerSize = model->headerSize(index);
@@ -192,8 +196,18 @@ static void parsePfrManifest(TreeModel* model, const UModelIndex & index)
                        UString(), info, body.mid(offset, size), UByteArray(), UByteArray(), Fixed, index);
         offset += size;
     }
-    if (offset < (UINT32)body.size())
-        addPadding(model, headerSize + offset, body.mid(offset), index);
+    const UByteArray rest = body.mid(offset);
+    if (!rest.isEmpty()) {
+        const UModelIndex padding = addPadding(model, headerSize + offset, rest, index);
+        // Blank bytes end the list. A definition has to be known to find the next one behind it
+        if (!isUniformByte(rest, 0xFF))
+            context.msgError(
+                usprintf("%s: definition of type %Xh in the Intel PFR manifest can't be read, the rest of "
+                         "the manifest is left out. ",
+                         __FUNCTION__, (UINT8)rest.at(0))
+                    + UString(pfrReportRequest),
+                padding);
+    }
     model->addInfoLine(index, usprintf("Range count: %u\n", rangeCount));
 }
 
@@ -438,12 +452,16 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
         context.msgError(usprintf("%s: Intel PFR block has no content hash", __FUNCTION__), index);
     if (result256 == UString("invalid") || result384 == UString("invalid"))
         context.msgError(usprintf("%s: content hash of the Intel PFR block is invalid", __FUNCTION__), index);
+    if (subtype == Subtypes::AttestationManifestPfrBlock && attestationSize == 0)
+        context.msgError(usprintf("%s: Intel PFR attestation manifest can't be read. ", __FUNCTION__)
+                             + UString(pfrReportRequest),
+                         index);
     if (model->inImage(index))
         context.verifyLater(index);
 
     // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
     if (isManifest)
-        parsePfrManifest(model, index);
+        parsePfrManifest(context, index);
     else if (attestationSize != 0)
         parsePfrMeasurements(model, index, (UINT8)content.at(attestationSize - sizeof(UINT32)));
     else if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
