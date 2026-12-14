@@ -44,7 +44,7 @@ void print_usage()
         << std::endl
         << "       UEFIExtract imagefile ITEM_1 ... [ -o FILE_1 ... ] [ -m MODE_1 ... ] [ -t TYPE_1 ... ]"
         << std::endl
-        << "                             [ -p PATTERN_1 ... ] -" << std::endl
+        << "                             [ -p PATTERN_1 ... ]" << std::endl
         << "         Dump only the given items, without report or GUID database. A GUID selects the FFS files"
         << std::endl
         << "         with it, any other text the items with that name or text, such as ME partitions." << std::endl
