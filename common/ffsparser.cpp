@@ -3751,11 +3751,18 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             // which only the place counts, so this goes no deeper
             if (firmware.size == 0) {
                 UINT32 end = dataSize;
-                if (!placeOnly
-                    && findNextRawAreaItem(index, data, offset + CONTROLLER_FIRMWARE_MIN_SIZE, nextItemType,
-                                           nextItemOffset, nextItemSize, nextItemAlternativeSize, true)
-                        == U_SUCCESS) {
+                UINT32 searchOffset = offset + CONTROLLER_FIRMWARE_MIN_SIZE;
+                for (UINT32 i = 0; !placeOnly && i <= CONTROLLER_FIRMWARE_MAX_INNER_BLOCKS; i++) {
+                    end = dataSize;
+                    if (findNextRawAreaItem(index, data, searchOffset, nextItemType, nextItemOffset, nextItemSize,
+                                            nextItemAlternativeSize, true)
+                        != U_SUCCESS)
+                        break;
                     end = nextItemOffset;
+                    if (nextItemType != Types::ControllerFirmware
+                        || (nextItemOffset - firmware.offset) % CONTROLLER_FIRMWARE_ALIGNMENT == 0)
+                        break;
+                    searchOffset = nextItemOffset + nextItemSize;
                 }
                 firmware.size = controllerFirmwareOpenSize(data, firmware.offset, end);
             }

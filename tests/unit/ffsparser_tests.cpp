@@ -9002,7 +9002,7 @@ TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next
     }
     SUBCASE("At the next firmware and at the volume")
     {
-        std::string first = plain;
+        std::string first = plain + std::string(0xF00, '\x5E');
         // Some firmware has its marker twice
         first.replace(0x50, 0x10, first.substr(0x40, 0x10));
         const UByteArray image = imageWithControllerFirmware(first + other);
@@ -9017,7 +9017,7 @@ TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next
         CHECK(model.type(next) == Types::ControllerFirmware);
         CHECK(model.text(next) == UString("ITE8380-EC-V1.43"));
         CHECK(model.base(next) == first.size());
-        CHECK(model.bodySize(next) == 0x9F00);
+        CHECK(model.bodySize(next) == 0x9000);
         CHECK(model.type(model.index(next.row() + 1, 0, next.parent())) == Types::Volume);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
@@ -10176,6 +10176,33 @@ TEST_CASE("Huawei controller firmware has two hashes, or two signatures when it 
         CHECK(hasMessage(parser, "Huawei controller firmware signature is invalid") == (i == 3));
         CHECK((str(parser.getSecurityInfo()).find("RSA public key of the firmware:") != std::string::npos)
               == cases[i].hasKey);
+    }
+}
+
+TEST_CASE("ITE controller firmware doesn't end at other firmware inside its code")
+{
+    std::string block =
+        std::string("\x03\0\xEA\xAC", 4) + tiBlockHeader(12, 0x800) + tiConfiguration(0x17EF, 0xA5D7);
+    std::string hash(SHA256_HASH_SIZE, '\0');
+    sha256(block.data(), (unsigned long)block.size(), &hash[0]);
+    block += hash;
+    // Firmware of its own starts at a multiple of 4 KB, counted from the start of the one in front of it
+    std::string code = iteFirmware("ITE EC-V14.4", 0x8000);
+    code.replace(0x3B01, block.size(), block);
+    code.replace(0x4B01, block.size(), block);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UByteArray image =
+            imageWithControllerFirmware(std::string(0x41, '\x11') + code + (i == 0 ? "" : block));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::ControllerFirmware) == i + 1);
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        REQUIRE(item.isValid());
+        CHECK(model.subtype(item) == Subtypes::IteControllerFirmware);
+        CHECK(model.bodySize(item) == code.size());
     }
 }
 

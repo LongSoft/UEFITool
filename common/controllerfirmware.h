@@ -560,6 +560,11 @@ struct CONTROLLER_FIRMWARE_INFO {
 // Firmware without a stated size is searched for the next item from here on, as its start can look like another
 #define CONTROLLER_FIRMWARE_MIN_SIZE 0x100
 
+// Firmware of other chips can be compiled into the code of firmware that doesn't state its size. Only what starts
+// at a multiple of this size, from the start of the first one, stands behind it
+#define CONTROLLER_FIRMWARE_ALIGNMENT        0x1000
+#define CONTROLLER_FIRMWARE_MAX_INNER_BLOCKS 16
+
 // Where controller firmware was found, with a size of 0 for firmware that doesn't state it
 struct CONTROLLER_FIRMWARE_PLACE {
     UINT32 offset;
