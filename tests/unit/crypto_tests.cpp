@@ -41,6 +41,17 @@ static const char* rsaPssSha256NoSalt =
     "4883413B19CF152A71046106197836D6FE46827E8FB5E1E1B272B1D484E1FD3EC234952388EEE2A26F5F1686795650CC"
     "637730E12E5602F340A080BACE1DA05D730D2B63F726B60E122F9CED91B02363";
 
+// A key of 1021 bits in a field of 1024, with exponent 65537, and its PKCS#1 v1.5 signature of the same text with
+// SHA-256. Made for these tests as well
+static const char* rsaShortModulus =
+    "1B56DF1A4616937BA87BB6987C96FFDD7F4293BDB0AB6996F856E5BB753A8E806D119FD00A54CF79FC6FF2C8D8BCCE94"
+    "15A50149D4C89C31636635A66F9C2D64BB62DA3553F58C08A8F65EEA30FC7CC80BEF690984A4D66AB4F938AB55BF166C"
+    "5B7CBC55BB85528B9809F92D31BAFCC9B1FBABFCC0148D38E23819279D3E349D";
+static const char* rsaShortPkcs1Sha256 =
+    "03B8E2CD92F85BE51F1B0250B3C0E61007CAC4AE9D30252B589A9B3F89D30908E0EEF2B5F5507C2A044B62402BF5870D"
+    "A0B4DB2C9FC4B14F5ED467E47CD6BC2E49471BF70C0C84E85BF96E526F9E511CC0E0EBFD900F16863C107E6586181C1F"
+    "70FB30D87BD6C2EA55940DCEEDB2B7573E37F395852F9840428A604F303C91DA";
+
 static UByteArray fromHex(const char* hex)
 {
     UByteArray bytes;
@@ -162,6 +173,19 @@ TEST_CASE("RSA signatures of both Boot Guard schemes verify, and a change to the
           == RSA_SIGNATURE_INVALID);
 }
 
+TEST_CASE("An RSA key whose highest bits are zero works with PKCS#1 v1.5, while PSS isn't supported for it")
+{
+    const UByteArray n = fromHex(rsaShortModulus);
+    const UByteArray data("UEFITool RSA test", 17);
+    const UByteArray pkcs1 = fromHex(rsaShortPkcs1Sha256);
+    CHECK(checkRsa(n, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
+          == RSA_SIGNATURE_VALID);
+    CHECK(checkRsa(n, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data.left(16))
+          == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(n, 65537, pkcs1, TCG_SIGNATURE_SCHEME_ID_RSAPSS, TCG_HASH_ALGORITHM_ID_SHA256, data)
+          == RSA_SIGNATURE_NOT_SUPPORTED);
+}
+
 TEST_CASE("RSA keys and schemes the check can't handle are told apart from signatures that fail")
 {
     const UByteArray n = fromHex(rsaModulus);
@@ -175,7 +199,7 @@ TEST_CASE("RSA keys and schemes the check can't handle are told apart from signa
     CHECK(checkRsa(hugeKey, 65537, hugeKey, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
           == RSA_SIGNATURE_NOT_SUPPORTED);
 
-    // A signature must be below the modulus and as long, and a modulus is odd with its top bit set
+    // A signature must be below the modulus and as long, and a modulus is odd and fills its first byte
     CHECK(checkRsa(n, 65537, n, TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)
           == RSA_SIGNATURE_INVALID);
     CHECK(checkRsa(n, 65537, pkcs1.left(124), TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256, data)

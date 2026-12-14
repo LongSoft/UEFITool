@@ -113,10 +113,11 @@ static enum rsa_signature_check rsa_open(const uint8_t* U_COUNTED_BY(modulus_siz
     struct modular_number s;
     struct modular_number e;
 
-    // An RSA modulus is odd, and one with its top bit set keeps the PSS encoding as long as the modulus
+    // An RSA modulus is odd. Some keys have fewer bits than their field, but the message is as long as the field
+    // only if the first byte isn't 0
     if (modulus_size == 0 || modulus_size % 4 != 0 || modulus_size > RSA_MAX_SIZE)
         return RSA_SIGNATURE_NOT_SUPPORTED;
-    if (signature_size != modulus_size || (modulus[0] & 0x80) == 0 || (modulus[modulus_size - 1] & 1) == 0)
+    if (signature_size != modulus_size || modulus[0] == 0 || (modulus[modulus_size - 1] & 1) == 0)
         return RSA_SIGNATURE_INVALID;
 
     modular_set_modulus(&n, modulus, modulus_size);
@@ -148,6 +149,9 @@ enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus
         return RSA_SIGNATURE_NOT_SUPPORTED;
     hash_size = rsa_hash(hash_algorithm, data, data_size, hash);
     if (hash_size == 0)
+        return RSA_SIGNATURE_NOT_SUPPORTED;
+    // The PSS encoding depends on the number of bits, and only keys that have all of them were seen with it
+    if (scheme == TCG_SIGNATURE_SCHEME_ID_RSAPSS && modulus_size != 0 && modulus[0] < 0x80)
         return RSA_SIGNATURE_NOT_SUPPORTED;
 
     opened = rsa_open(modulus, modulus_size, exponent, signature, signature_size, em);
