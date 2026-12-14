@@ -55,6 +55,7 @@ HEADERS += uefitool.h \
  ../common/intel_microcode.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
+ ../common/formats/controllers/microchip_manifest.h \
  ../common/formats/intel/intel_pfr.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
@@ -141,6 +142,7 @@ SOURCES += uefitool_main.cpp \
  ../common/fspmanifest.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
+ ../common/formats/controllers/microchip_manifest.cpp \
  ../common/formats/intel/intel_pfr.cpp \
  ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \

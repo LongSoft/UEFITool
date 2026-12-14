@@ -15,12 +15,18 @@
 #include "formats.h"
 
 #include "../types.h"
+#include "controllers/microchip_manifest.h"
 #include "intel/intel_pfr.h"
 
 // clang-format off
 const RawAreaFormat rawAreaFormats[] = {
-    // Value,              item type,       alignment,           size,         parse,         verify
-    { PFR_BLOCK_SIGNATURE, Types::PfrBlock, PFR_BLOCK_ALIGNMENT, pfrBlockSize, parsePfrBlock, verifyPfrBlocks },
+    // Value, item type, alignment, size, parse, verify, whether that needs the address of the image
+    { PFR_BLOCK_SIGNATURE, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
+      pfrBlockSize, parsePfrBlock, verifyPfrBlocks, false },
+    { CONTROLLER_DIRECTORY_SIGNATURE, Types::ControllerDirectory, 0,
+      controllerDirectorySize, parseControllerDirectory, NULL, false },
+    { CONTROLLER_MANIFEST_SIGNATURE, Types::ControllerManifest, 0,
+      controllerManifestSize, parseControllerManifest, verifyControllerManifests, true },
 };
 // clang-format on
 const size_t rawAreaFormatCount = sizeof(rawAreaFormats) / sizeof(rawAreaFormats[0]);
@@ -43,10 +49,10 @@ const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType)
     return NULL;
 }
 
-void verifyFormats(ParserContext & context, const UModelIndex & root)
+void verifyFormats(ParserContext & context, const UModelIndex & root, const bool withAddress)
 {
     for (size_t i = 0; i < rawAreaFormatCount; i++) {
-        if (rawAreaFormats[i].verify)
+        if (rawAreaFormats[i].verify && rawAreaFormats[i].needsAddress == withAddress)
             rawAreaFormats[i].verify(context, root);
     }
 }

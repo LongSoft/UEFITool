@@ -57,7 +57,6 @@
 FfsParser::FfsParser(TreeModel* treeModel)
     : ParserContext(treeModel),
       imageBase(0),
-      addressDiff(0x100000000ULL),
       intelImageIsCut(false),
       cutFlashEnd(0),
       pspMaxOffset(0),
@@ -167,7 +166,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // Reset global parser state
     reset(buffer);
     imageBase = 0;
-    addressDiff = 0x100000000ULL;
     intelImageIsCut = false;
     cutFlashEnd = 0;
     fitPointer = 0;
@@ -208,7 +206,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
         checkVendorData(root);
-        verifyFormats(*this, root);
+        verifyFormats(*this, root, false);
         if (lastVtf.isValid() || cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
@@ -6555,12 +6553,13 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     if (!loaders.empty()) {
         for (size_t i = 0; i < loaders.size(); i++)
             mapIbbLoader(loaders[i].first, loaders[i].second);
-        // HP's table names the places of the whole BIOS region all the same
+        // HP's table and the ranges of other formats name the places of the whole BIOS region all the same
         for (size_t i = 0; i < deferredReferences.size(); i++) {
             if (deferredReferences[i].second.encoding == ReferenceEncodings::PhysicalAddress)
                 deferredReferences[i].second.encoding = ReferenceEncodings::BiosRegionAddress;
         }
         checkHpRangeTables(index);
+        verifyFormats(*this, index, true);
         return U_SUCCESS;
     }
 
@@ -7406,6 +7405,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
     // HP's ranges hold the whole BIOS, so they go first and leave the Boot Guard ones their own marking
     checkHpRangeTables(index);
+    verifyFormats(*this, index, true);
 
     // Find BG-protected ranges and the IBB sets they belong to
     UByteArray protectedParts;

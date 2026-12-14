@@ -519,6 +519,10 @@ void UEFITool::populateUi(const QModelIndex & current)
                                      || type == Types::ControllerFirmware
                                      || type == Types::PfrBlock
                                      || type == Types::PfrBlockEntry
+                                     || type == Types::ControllerDirectory
+                                     || type == Types::ControllerDirectoryEntry
+                                     || type == Types::ControllerManifest
+                                     || type == Types::ControllerRangeList
                                      || type == Types::VendorData
                                      || type == Types::OptionRom
                                      || type == Types::VideoBiosTable

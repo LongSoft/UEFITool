@@ -109,6 +109,12 @@ enum ItemTypes {
     MeManifestEntry,
     // An entry of the manifest in a PFR block
     PfrBlockEntry,
+    // What an embedded controller has next to its firmware: a directory of it, and a manifest with lists of the
+    // flash ranges to verify
+    ControllerDirectory,
+    ControllerDirectoryEntry,
+    ControllerManifest,
+    ControllerRangeList,
 };
 }
 
@@ -336,6 +342,11 @@ enum PfrBlockSubtypes {
 enum PfrBlockEntrySubtypes {
     DefinitionPfrBlockEntry = 249,
     MeasurementPfrBlockEntry,
+};
+
+// Whose controller a directory, a manifest or a part of them is for
+enum ControllerTableSubtypes {
+    MicrochipControllerTable = 251,
 };
 
 enum MeModuleSubtypes {

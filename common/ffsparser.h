@@ -201,7 +201,6 @@ private:
     UModelIndex lastVtf;
     bool x86SecCoreFound;
     UINT32 imageBase;
-    UINT64 addressDiff;
     // Set when the descriptor of an Intel image puts a region past the end of the image. When that is the BIOS
     // region, its end is the end of the flash, counted from the start of the opened image
     bool intelImageIsCut;

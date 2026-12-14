@@ -28,6 +28,7 @@ SET(PROJECT_SOURCES
  ../common/fspmanifest.cpp
  ../common/parsercontext.cpp
  ../common/formats/formats.cpp
+ ../common/formats/controllers/microchip_manifest.cpp
  ../common/formats/intel/intel_pfr.cpp
  ../common/hprangetable.cpp
  ../common/parserinvariants.cpp

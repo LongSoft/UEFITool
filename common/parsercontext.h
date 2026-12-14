@@ -53,7 +53,8 @@ typedef struct PROTECTED_RANGE_ {
 #define PROTECTED_RANGE_INTEL_PFR                  0x0C
 
 struct ParserContext : public MessageSource {
-    explicit ParserContext(TreeModel* treeModel) : model(treeModel), coverageGroups(0) { }
+    explicit ParserContext(TreeModel* treeModel) : model(treeModel), addressDiff(0x100000000ULL), coverageGroups(0)
+    { }
     virtual ~ParserContext() { }
 
     // Forgets what was found in the last image
@@ -61,6 +62,8 @@ struct ParserContext : public MessageSource {
 
     TreeModel* model;
     UByteArray openedImage;
+    // What added to an offset in the opened image gives its address, or 4 GB when that isn't known
+    UINT64 addressDiff;
     UString securityInfo; // The text of the Security tab
 
     // Messages, which MessageSource lets only its own classes add

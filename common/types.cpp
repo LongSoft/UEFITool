@@ -111,6 +111,10 @@ UString itemTypeToUString(const UINT8 type)
         case Types::MeModule:                  return UString("ME module");
         case Types::MeManifestEntry:           return UString("ME manifest entry");
         case Types::PfrBlockEntry:             return UString("PFR block entry");
+        case Types::ControllerDirectory:       return UString("Controller directory");
+        case Types::ControllerDirectoryEntry:  return UString("Controller directory entry");
+        case Types::ControllerManifest:        return UString("Controller manifest");
+        case Types::ControllerRangeList:       return UString("Controller range list");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -430,6 +434,13 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Definition");
             if (subtype == Subtypes::MeasurementPfrBlockEntry)
                 return UString("Measurement");
+            break;
+        case Types::ControllerDirectory:
+        case Types::ControllerDirectoryEntry:
+        case Types::ControllerManifest:
+        case Types::ControllerRangeList:
+            if (subtype == Subtypes::MicrochipControllerTable)
+                return UString("Microchip");
             break;
         case Types::ExecutableImage:
             if (subtype == Subtypes::Pe32ExecutableImage)

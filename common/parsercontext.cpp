@@ -22,6 +22,7 @@
 void ParserContext::reset(const UByteArray & image)
 {
     openedImage = image;
+    addressDiff = 0x100000000ULL;
     securityInfo = "";
     itemsToVerify.clear();
     markedProtectedRanges.clear();

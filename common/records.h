@@ -100,7 +100,8 @@ enum : UINT8 {
     FspManifestSignature = 14,
     FspHash = 15,
     HpSignature = 16,
-    PfrRanges = 17
+    PfrRanges = 17,
+    ControllerRanges = 18
 };
 }
 

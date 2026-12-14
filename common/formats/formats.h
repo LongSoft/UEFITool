@@ -36,6 +36,7 @@ struct RawAreaFormat {
                      const UModelIndex & parent);
     // Verifies the items kept with ParserContext::verifyLater once the image is parsed, or NULL
     void (*verify)(ParserContext & context, const UModelIndex & root);
+    bool needsAddress; // Whether verifying takes the address of the image, which is known later than its items
 };
 
 extern const RawAreaFormat rawAreaFormats[];
@@ -45,7 +46,7 @@ extern const size_t rawAreaFormatCount;
 const RawAreaFormat* rawAreaFormatByValue(const UINT32 value);
 const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType);
 
-// Verifies the items of all formats
-void verifyFormats(ParserContext & context, const UModelIndex & root);
+// Verifies the items of the formats that need the address of the image, or of the ones that don't
+void verifyFormats(ParserContext & context, const UModelIndex & root, const bool withAddress);
 
 #endif // FORMATS_H
