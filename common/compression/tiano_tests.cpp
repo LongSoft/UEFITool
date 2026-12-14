@@ -50,7 +50,7 @@ static std::string codeLike(size_t size, UINT32 seed)
 static void checkRoundTrip(const std::string & data, UINT8 algorithm)
 {
     const UByteArray stream = tianoCompress(bytesOf(data), algorithm);
-    TIANO_DATA unpacked;
+    TianoData unpacked;
     REQUIRE(tianoDecompress(stream, unpacked));
     CHECK(unpacked.algorithm == algorithm);
     CHECK((unpacked.damage == NULL));
@@ -93,7 +93,7 @@ private:
 
 static std::string damageOf(const UByteArray & stream, int size)
 {
-    TIANO_DATA unpacked;
+    TianoData unpacked;
     if (!tianoDecompress(stream, unpacked))
         return "nothing unpacked";
     CHECK(unpacked.data.size() == size);
@@ -157,7 +157,7 @@ TEST_CASE("Other streams of an image tell the format of a short one that fits bo
             CAPTURE(i);
             CAPTURE(format);
             const UByteArray stream = tianoCompress(ba(texts[i]), FORMATS[format]);
-            TIANO_DATA unpacked;
+            TianoData unpacked;
             REQUIRE(tianoDecompress(stream, unpacked, FORMATS[1 - format]));
             CHECK(unpacked.algorithm == FORMATS[1 - format]);
             REQUIRE(tianoDecompress(stream, unpacked, FORMATS[format]));
@@ -174,7 +174,7 @@ TEST_CASE("A stream that fits only one format has it, whatever the others of the
 {
     for (size_t format = 0; format < 2; format++) {
         const std::string data = codeLike(5000, 11);
-        TIANO_DATA unpacked;
+        TianoData unpacked;
         REQUIRE(tianoDecompress(tianoCompress(bytesOf(data), FORMATS[format]), unpacked, FORMATS[1 - format]));
         CHECK(unpacked.algorithm == FORMATS[format]);
         CHECK((unpacked.data == bytesOf(data)));
@@ -184,7 +184,7 @@ TEST_CASE("A stream that fits only one format has it, whatever the others of the
 TEST_CASE("No data pack to a stream without codes")
 {
     const UByteArray stream = tianoCompress(UByteArray(), COMPRESSION_ALGORITHM_TIANO);
-    TIANO_DATA unpacked;
+    TianoData unpacked;
     REQUIRE(tianoDecompress(stream, unpacked));
     CHECK(unpacked.data.isEmpty());
     CHECK((unpacked.damage == NULL));
@@ -192,7 +192,7 @@ TEST_CASE("No data pack to a stream without codes")
 
 TEST_CASE("A stream that ends too early or holds no codes doesn't unpack")
 {
-    TIANO_DATA unpacked;
+    TianoData unpacked;
     CHECK_FALSE(tianoDecompress(UByteArray(), unpacked));
     CHECK_FALSE(tianoDecompress(UByteArray(7, '\0'), unpacked));
     // The header says there is more than there is
@@ -240,7 +240,7 @@ TEST_CASE("A flipped bit never makes unpacking read or write out of bounds")
         for (int bit = 0; bit < (stream.size() - 8) * 8; bit++) {
             UByteArray flipped = stream;
             flipped.data()[8 + bit / 8] ^= (char)(1 << (bit % 8));
-            TIANO_DATA unpacked;
+            TianoData unpacked;
             if (tianoDecompress(flipped, unpacked))
                 CHECK(unpacked.data.size() <= (int)data.size());
         }

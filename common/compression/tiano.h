@@ -30,16 +30,16 @@ typedef struct TIANO_STREAM_HEADER_ {
 #pragma pack(pop)
 
 // What came out of a stream
-typedef struct TIANO_DATA_ {
+struct TianoData {
     UINT8 algorithm;    // The format the stream turned out to have
     UByteArray data;    // What was unpacked, up to the damage if there is any
     const char* damage; // What is wrong with the stream, NULL if nothing is
-} TIANO_DATA;
+};
 
 // Unpacks a stream with its header and finds out which format it has. Very short streams can fit both formats, and
 // damaged ones neither: likelyAlgorithm, the format of other streams of the same kind, decides about them.
 // Returns false when nothing could be unpacked.
-bool tianoDecompress(const UByteArray & stream, TIANO_DATA & result,
+bool tianoDecompress(const UByteArray & stream, TianoData & result,
                      UINT8 likelyAlgorithm = COMPRESSION_ALGORITHM_UNKNOWN);
 
 // Packs data the way EDK2's tools do, byte for byte, with the header of the stream

@@ -995,7 +995,7 @@ UINT8 findAlgorithm(const UByteArray & stream, const Unpacker & tiano, const Unp
 
 } // namespace
 
-bool tianoDecompress(const UByteArray & stream, TIANO_DATA & result, UINT8 likelyAlgorithm)
+bool tianoDecompress(const UByteArray & stream, TianoData & result, UINT8 likelyAlgorithm)
 {
     TIANO_STREAM_HEADER header;
     const ByteReader reader(stream);

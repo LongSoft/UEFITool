@@ -346,7 +346,7 @@ USTATUS decompress(const UByteArray & compressedData, const UINT8 compressionTyp
                 || header.UnpackedSize > maxDecompressedSize(dataSize))
                 return U_STANDARD_DECOMPRESSION_FAILED;
 
-            TIANO_DATA unpacked;
+            TianoData unpacked;
             if (!tianoDecompress(compressedData, unpacked, likelyAlgorithm))
                 return U_STANDARD_DECOMPRESSION_FAILED;
             algorithm = unpacked.algorithm;
