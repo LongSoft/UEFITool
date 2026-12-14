@@ -2014,8 +2014,19 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         else if (itemType == Types::PfrBlock) {
             const UByteArray block = data.mid(itemOffset, itemSize);
             result = parsePfrBlock(block, headerSize + itemOffset, index);
-            if (result)
+            if (result) {
                 addPadding(model, headerSize + itemOffset, block, index);
+            }
+            else if ((model->base(index) + headerSize + itemOffset - imageBase) % PFR_BLOCK_ALIGNMENT == 0
+                     && itemSize % PFR_BLOCK_ALIGNMENT != 0) {
+                // The blocks start at pages of the flash, and the blank rest of the last page isn't in their size
+                const UINT32 restSize = PFR_BLOCK_ALIGNMENT - itemSize % PFR_BLOCK_ALIGNMENT;
+                const UByteArray rest = data.mid(itemOffset + itemSize, restSize);
+                if ((UINT32)rest.size() == restSize && isUniformByte(rest, 0xFF)) {
+                    model->setAlignmentBytes(model->index(model->rowCount(index) - 1, 0, index), rest);
+                    itemSize += restSize;
+                }
+            }
         }
         else if (itemType == Types::StartupApDataEntry) {
             // The other processors start at its address in the flash, whatever item it lies in

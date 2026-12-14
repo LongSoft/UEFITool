@@ -25,6 +25,7 @@
 #define PFR_BLOCK_KEYS_SIGNATURE 0xF27F28D7UL
 #define PFR_BLOCK_KEYS_OFFSET    0x80
 #define PFR_BLOCK_CONTENT_OFFSET 0x400
+#define PFR_BLOCK_ALIGNMENT      0x1000
 
 // Manifests of the chipset's flash and of the firmware volumes in it share a type, and their signatures tell
 // them apart

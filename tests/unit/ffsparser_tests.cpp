@@ -10056,6 +10056,45 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
     }
 }
 
+TEST_CASE("The blank rest of the flash page a firmware resilience block ends in is its alignment")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string block = pfrBlock(6, std::string(0x100, 'a'));
+    std::string used(0xB00, '\xFF');
+    used[0xAFF] = '\0';
+    const struct {
+        std::string data; // Behind the volume
+        UINT32 alignment;
+        UINT32 padding; // Size of the padding behind the first block, or 0
+        int blocks;
+    } cases[] = {
+        { block + std::string(0xB00, '\xFF') + block, 0xB00, 0, 2 },
+        { block + std::string(0x2B00, '\xFF'), 0xB00, 0x2000, 1 },
+        // A block that fills its page, one with other data behind it, and ones whose page ends after the data
+        { pfrBlock(6, std::string(0xC00, 'a')) + block, 0, 0, 2 },
+        { block + used + block, 0, 0xB00, 2 },
+        { block + std::string(0xA00, '\xFF'), 0, 0xA00, 1 },
+        { block, 0, 0, 1 },
+        // A block that doesn't start at a page
+        { std::string(0x80, '\xFF') + block + std::string(0xA80, '\xFF') + block, 0, 0xA80, 2 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(volume + cases[i].data);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::PfrBlock) == cases[i].blocks);
+        const UModelIndex first = firstItem(model, Types::PfrBlock);
+        REQUIRE(first.isValid());
+        CHECK(model.alignmentBytes(first).size() == cases[i].alignment);
+        const UModelIndex next = model.index(first.row() + 1, 0, model.parent(first));
+        const bool padding = next.isValid() && model.type(next) == Types::Padding;
+        CHECK((padding ? model.fullSize(next) : 0) == cases[i].padding);
+    }
+}
+
 // ITE controller firmware for the 8051: the reset vector, the marker at 40h with the name behind it, and code
 static std::string iteFirmware(const std::string & name, const size_t size)
 {
