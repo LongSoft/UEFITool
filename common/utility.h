@@ -57,6 +57,11 @@ USTATUS zlibDecompress(const UByteArray & compressed, UByteArray & decompressed)
 // Decompression routine for LZMA modules of CSE partitions, which have three zero bytes after the LZMA header
 USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize, UByteArray & decompressed);
 
+// Decompression routine for Huffman modules of CSE partitions, with the codes of ME 11 or those of ME 12. The
+// modules don't hold the size they unpack to
+USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompressedSize, const bool me11Codes,
+                             UByteArray & decompressed);
+
 // Brotli decompression routine
 USTATUS brotliDecompress(const UByteArray & compressed, UByteArray & decompressed);
 

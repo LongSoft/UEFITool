@@ -23,6 +23,7 @@
 #include "Tiano/EfiTianoDecompress.h"
 #include "LZMA/LzmaCompress.h"
 #include "LZMA/LzmaDecompress.h"
+#include "csehuffman/csehuffmantables.h"
 
 // Returns bytes as string when all bytes are ascii visible, hex representation otherwise
 UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
@@ -203,6 +204,7 @@ UString errorCodeToUString(USTATUS errorCode)
         case U_GZIP_DECOMPRESSION_FAILED:       return UString("GZip decompression failed");
         case U_ZLIB_DECOMPRESSION_FAILED:       return UString("Zlib decompression failed");
         case U_BROTLI_DECOMPRESSION_FAILED:     return UString("Brotli decompression failed");
+        case U_HUFFMAN_DECOMPRESSION_FAILED:    return UString("Huffman decompression failed");
         case U_INVALID_ME_PARTITION_TABLE:      return UString("Invalid ME partition table");
         default:                                return usprintf("Unknown error %Xh", (UINT32)errorCode);
     }
@@ -658,6 +660,76 @@ USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize
     if (result == U_SUCCESS && algorithm != COMPRESSION_ALGORITHM_LZMA)
         return U_CUSTOMIZED_DECOMPRESSION_FAILED;
     return result;
+}
+
+#define CSE_HUFFMAN_PAGE_SIZE 0x1000
+// The bits above a page's offset
+#define CSE_HUFFMAN_CODE_PAGE 0x20
+#define CSE_HUFFMAN_DATA_PAGE 0x60
+
+// A page of a CSE Huffman module is a stream of codewords, highest bit first, that gives exactly 1000h bytes. Bits
+// behind the last codeword are unused
+static bool cseHuffmanPage(const UByteArray & packed, const CSE_HUFFMAN_TABLES & tables, const UINT8* symbols,
+                           UINT8 (&page)[CSE_HUFFMAN_PAGE_SIZE])
+{
+    const UINT64 bitCount = (UINT64)packed.size() * 8;
+    UINT64 position = 0;
+    UINT32 filled = 0;
+    while (filled < CSE_HUFFMAN_PAGE_SIZE) {
+        // The next 32 bits, with zeros behind the end of the data
+        UINT64 window = 0;
+        for (UINT32 i = 0; i < 5; i++) {
+            const UINT64 byte = position / 8 + i;
+            window = window << 8 | (byte < (UINT64)packed.size() ? (UINT8)packed.at((int)byte) : 0);
+        }
+        const UINT32 bits = (UINT32)(window >> (8 - position % 8));
+
+        // Every value falls into a range, as the last one begins at 0
+        const CSE_HUFFMAN_RANGE* range = tables.ranges;
+        while (bits < range->begin)
+            range++;
+        position += range->length;
+        const UINT32 symbol = range->firstSymbol + range->highest - (bits >> (32 - range->length));
+        const UINT32 length = tables.offsets[symbol + 1] - tables.offsets[symbol];
+        if (position > bitCount || length > CSE_HUFFMAN_PAGE_SIZE - filled)
+            return false;
+        memcpy(page + filled, symbols + tables.offsets[symbol], length);
+        filled += length;
+    }
+    return true;
+}
+
+USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompressedSize, const bool me11Codes,
+                             UByteArray & decompressed)
+{
+    // A table of one entry per page goes first: the page's offset behind the table in the low 25 bits, and in the
+    // high ones whether the page is packed with the code symbols or the data symbols
+    decompressed.clear();
+    const UINT32 pageCount = decompressedSize / CSE_HUFFMAN_PAGE_SIZE;
+    std::vector<UINT32> pages;
+    if (pageCount == 0
+        || decompressedSize % CSE_HUFFMAN_PAGE_SIZE != 0
+        || !ByteReader(compressed).readArray(0, pageCount, pages))
+        return U_HUFFMAN_DECOMPRESSION_FAILED;
+
+    const CSE_HUFFMAN_TABLES & tables = me11Codes ? me11HuffmanTables : me12HuffmanTables;
+    const UByteArray packed = compressed.mid(pageCount * (int)sizeof(UINT32));
+    UByteArray unpacked;
+    for (UINT32 i = 0; i < pageCount; i++) {
+        const UINT32 start = pages[i] & 0x1FFFFFF;
+        const UINT32 end = i + 1 < pageCount ? pages[i + 1] & 0x1FFFFFF : (UINT32)packed.size();
+        const UINT32 kind = pages[i] >> 25;
+        UINT8 page[CSE_HUFFMAN_PAGE_SIZE];
+        if ((kind != CSE_HUFFMAN_CODE_PAGE && kind != CSE_HUFFMAN_DATA_PAGE)
+            || start >= end
+            || end > (UINT32)packed.size()
+            || !cseHuffmanPage(packed.mid((int)start, (int)(end - start)), tables,
+                               kind == CSE_HUFFMAN_CODE_PAGE ? tables.codeSymbols : tables.dataSymbols, page))
+            return U_HUFFMAN_DECOMPRESSION_FAILED;
+        unpacked += UByteArray(reinterpret_cast<const char*>(page), CSE_HUFFMAN_PAGE_SIZE);
+    }
+    decompressed = unpacked;
+    return U_SUCCESS;
 }
 
 USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)

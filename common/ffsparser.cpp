@@ -7547,6 +7547,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             CPD_PARTITION_INFO partition;
             partition.type = Types::CpdPartition;
             partition.ptEntry = cpdEntry;
+            partition.tableLength = cpdEntry.Length;
             partition.index = entryIndex;
             partition.hasMetaData = false;
             partitions.push_back(partition);
@@ -7565,6 +7566,13 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
 
     // Sort partitions by offset, equal ones in table order
     std::stable_sort(partitions.begin(), partitions.end());
+
+    // The version in the manifest tells the codes of Huffman modules. The header stays zeroed without a manifest
+    CPD_MANIFEST_HEADER manifest = { };
+    if (uFromLatin1(reinterpret_cast<const char*>(partitions[0].ptEntry.EntryName),
+                    sizeof(partitions[0].ptEntry.EntryName))
+            .endsWith(".man"))
+        (void)reader.read(partitions[0].ptEntry.Offset.Offset, manifest);
 
     // Because lengths for all Huffmann-compressed partitions mean nothing at all, we need to split all partitions into 2 classes:
     // 1. CPD manifest
@@ -7853,7 +7861,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                         parseCpdRegion(partition, 0, codeIndex, nestedIndex);
                     }
                 }
-                else if (!unpackCpdModule(codeIndex, partitions[i])) {
+                else if (!unpackCpdModule(codeIndex, partitions[i], manifest)) {
                     (void)parseRawArea(codeIndex);
                 }
             }
@@ -7873,24 +7881,42 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     return U_SUCCESS;
 }
 
-// Adds the unpacked data of a compressed module to its item, and checks the image hash its metadata holds. Returns
-// false for a module left as it is, such as an encrypted one
-bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition)
+// Adds the unpacked data of a compressed module to its item, and checks the image hash its metadata holds. Huffman
+// modules of newer partitions have no metadata. Returns false for a module left as it is, such as an encrypted one
+bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition,
+                                const CPD_MANIFEST_HEADER & manifest)
 {
     const UByteArray module = model->body(index);
     CPD_EXT_MODULE_ATTRIBUTES attributes = { };
-    if (!ByteReader(partition.attributes).read(0, attributes)
-        || attributes.CompressionType != CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA
-        || attributes.Encryption != 0
-        || isUniformByte(module, 0xFF)) // Not compressed with LZMA, encrypted or erased
+    if (!ByteReader(partition.attributes).read(0, attributes) && partition.ptEntry.Offset.HuffmanCompressed) {
+        attributes.CompressionType = CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN;
+        attributes.UncompressedSize = partition.tableLength;
+    }
+    if (attributes.Encryption != 0 || isUniformByte(module, 0xFF)) // Encrypted or erased
         return false;
 
+    UString info;
     UByteArray unpacked;
-    UINT32 dictionarySize = 0;
-    const USTATUS result = cseLzmaDecompress(module, dictionarySize, unpacked);
-    UString info = UString("\nCompression algorithm: ")
-        + compressionTypeToUString(COMPRESSION_ALGORITHM_LZMA)
-        + usprintf("\nLZMA dictionary size: %Xh", dictionarySize);
+    USTATUS result = U_SUCCESS;
+    if (attributes.CompressionType == CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA) {
+        UINT32 dictionarySize = 0;
+        result = cseLzmaDecompress(module, dictionarySize, unpacked);
+        info = UString("\nCompression algorithm: ")
+            + compressionTypeToUString(COMPRESSION_ALGORITHM_LZMA)
+            + usprintf("\nLZMA dictionary size: %Xh", dictionarySize);
+    }
+    else if (attributes.CompressionType == CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN
+             && manifest.HeaderId == ME_MANIFEST_HEADER_ID) {
+        // ME 11, SPS 4 and ME 14.5 use one set of codes, all other versions the one that came with ME 12
+        const bool me11Codes = manifest.VersionMajor == 11
+            || manifest.VersionMajor == 4
+            || (manifest.VersionMajor == 14 && manifest.VersionMinor == 5);
+        result = cseHuffmanDecompress(module, attributes.UncompressedSize, me11Codes, unpacked);
+        info = UString("\nCompression algorithm: Huffman");
+    }
+    else {
+        return false;
+    }
     if (result) {
         msg(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
         return false;

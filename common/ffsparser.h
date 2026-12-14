@@ -56,7 +56,8 @@ typedef struct CPD_PARTITION_INFO_ {
     CPD_ENTRY ptEntry = { };
     UINT8 type = 0;
     bool hasMetaData = false;
-    UByteArray attributes; // The module attributes extension of its metadata
+    UINT32 tableLength = 0; // As the partition table gives it, which is the unpacked size of a Huffman module
+    UByteArray attributes;  // The module attributes extension of its metadata
     UModelIndex index;
     friend bool operator<(const struct CPD_PARTITION_INFO_ & lhs, const struct CPD_PARTITION_INFO_ & rhs)
     {
@@ -277,7 +278,8 @@ private:
     USTATUS parseCpdFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                          UModelIndex & index);
     USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
-    bool unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition);
+    bool unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition,
+                         const CPD_MANIFEST_HEADER & manifest);
     USTATUS parseCpdExtensionEntries(const UModelIndex & index, const UINT32 type, const bool inMetadata);
 
     bool nestedTooDeep(const UModelIndex & index);

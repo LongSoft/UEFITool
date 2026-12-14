@@ -62,6 +62,7 @@ HEADERS += uefitool.h \
  ../common/umemstream.h \
  ../common/digest/sha1.h \
  ../common/digest/sha2.h \
+ ../common/csehuffman/csehuffmantables.h \
  ../common/digest/sm3.h \
  ../common/crypto/rsa.h \
  ../common/generated/ami_nvar.h \

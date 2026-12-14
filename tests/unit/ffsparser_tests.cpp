@@ -3795,6 +3795,136 @@ TEST_CASE("Encrypted, erased and uncompressed modules of a CSE partition stay as
     }
 }
 
+// Huffman codewords, given as digits, as bytes with the highest bit first
+static std::string packBits(const std::string & bits)
+{
+    std::string packed((bits.size() + 7) / 8, '\0');
+    for (size_t i = 0; i < bits.size(); i++)
+        packed[i / 8] = (char)(packed[i / 8] | (bits[i] == '1' ? 0x80 >> (i % 8) : 0));
+    return packed;
+}
+
+static std::string repeated(const std::string & codeword, const size_t count)
+{
+    std::string bits;
+    for (size_t i = 0; i < count; i++)
+        bits += codeword;
+    return bits;
+}
+
+// A Huffman module of two 1000h-byte pages, the first packed as code and the second as data, with the codes of
+// ME 11 or ME 12: some symbols, among them those of the longest codewords, then zeros
+static std::string huffmanModule(const bool me11)
+{
+    const std::string code = me11
+        ? std::string(15, '0') + "1111101" + repeated("1111111", 1022) + "1111110"
+        : std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "10101111";
+    const std::string data = me11
+        ? std::string(15, '0') + "1111100" + repeated("1111111", 1022) + "1111110"
+        : std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "011100010";
+    const std::string codePage = packBits(code);
+    std::string table(8, '\0');
+    put(table, 0, 0x40000000, 4);
+    put(table, 4, 0xC0000000 + codePage.size(), 4);
+    return table + codePage + packBits(data);
+}
+
+static std::string unpackedHuffmanModule(const bool me11)
+{
+    const std::string code =
+        me11 ? std::string("\xFF\xFF\x42\xFF\xFF", 5) : std::string("\0\0\0\0\0\0\0\0\x00\xE8\xD7\x04", 12);
+    const std::string data =
+        me11 ? std::string("\x00\x00\x44\xFF\xFF", 5) : std::string("\0\0\0\x01\0\0\0\x02\x00\x8B\x5D\x04", 12);
+    return padTo(code, 0x1000, '\0') + padTo(data, 0x1000, '\0');
+}
+
+// A CSE partition file of the version given, holding a Huffman module with the codes of ME 11 or ME 12 that
+// unpacks to the size given. Without metadata, its item runs past its data into FFh bytes
+static std::string cseHuffmanFile(const std::string & module, const bool me11, const UINT16 major,
+                                  const UINT16 minor, const bool metadata, const UINT32 size = 0x2000,
+                                  const UINT8 encryption = 0)
+{
+    const std::string hash = reversedDigest(unpackedHuffmanModule(me11), SHA256_HASH_SIZE);
+    std::string file = cseModuleFile(module, CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN, encryption, hash)
+        + std::string(0x2000, '\xFF');
+    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, VersionMajor), major, 2);
+    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, VersionMinor), minor, 2);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, UncompressedSize), size, 4);
+    put(file, 0x14 + 24 * 2 + 12, 0x200 | 1U << 25, 4);
+    put(file, 0x14 + 24 * 2 + 16, size, 4);
+    if (!metadata)
+        put(file, 0x14 + 24 + 12, 0, 4);
+    return file;
+}
+
+TEST_CASE("A Huffman module of a CSE partition holds its unpacked data")
+{
+    // The version of the partition's manifest tells the codes, and a module without metadata takes its size from
+    // the partition table
+    const struct {
+        UINT16 major;
+        UINT16 minor;
+        bool me11;
+    } versions[] = { { 11, 8, true },  { 4, 1, true },   { 14, 5, true },
+                     { 12, 0, false }, { 14, 1, false }, { 16, 1, false } };
+    for (size_t i = 0; i < 12; i++) {
+        const bool metadata = i % 2 == 0;
+        const bool me11 = versions[i / 2].me11;
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex module = parseCseModule(
+            cseHuffmanFile(huffmanModule(me11), me11, versions[i / 2].major, versions[i / 2].minor, metadata),
+            model, messages);
+        REQUIRE(module.isValid());
+        CHECK(messages.empty());
+        const std::string info = str(model.info(module));
+        CHECK(info.find("Compression algorithm: Huffman") != std::string::npos);
+        REQUIRE(model.rowCount(module) == 1);
+        const UModelIndex data = model.index(0, 0, module);
+        CHECK(str(model.name(data)) == "kernel");
+        CHECK(str(model.text(data)) == "Uncompressed");
+        CHECK(model.body(data) == toBytes(unpackedHuffmanModule(me11)));
+        CHECK((info.find(", valid for the uncompressed data") != std::string::npos) == metadata);
+    }
+}
+
+TEST_CASE("A damaged Huffman module of a CSE partition gets a message, an encrypted or erased one doesn't")
+{
+    // A page with another code than the two known, pages out of order, a page whose codewords run past its end,
+    // and a size that isn't whole pages
+    const std::string module = huffmanModule(true);
+    std::string otherCode = module;
+    put(otherCode, 0, 0x80000000, 4);
+    std::string unordered = module;
+    put(unordered, 0, 0x40000400, 4);
+    const std::string cut = module.substr(0, module.size() - 1);
+    const std::string damaged[] = { cseHuffmanFile(otherCode, true, 11, 8, true),
+                                    cseHuffmanFile(unordered, true, 11, 8, true),
+                                    cseHuffmanFile(cut, true, 11, 8, true),
+                                    cseHuffmanFile(module, true, 11, 8, true, 0x1F00) };
+    for (size_t i = 0; i < 4; i++) {
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex item = parseCseModule(damaged[i], model, messages);
+        REQUIRE(item.isValid());
+        CHECK(model.rowCount(item) == 0);
+        REQUIRE(messages.size() == 1);
+        CHECK(messages[0].find("decompression failed") != std::string::npos);
+    }
+
+    const std::string unchanged[] = { cseHuffmanFile(module, true, 11, 8, true, 0x2000, 1),
+                                      cseHuffmanFile(std::string(0x100, '\xFF'), true, 11, 8, true),
+                                      cseHuffmanFile(std::string(0x100, '\xFF'), true, 11, 8, false) };
+    for (size_t i = 0; i < 3; i++) {
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex item = parseCseModule(unchanged[i], model, messages);
+        REQUIRE(item.isValid());
+        CHECK(model.rowCount(item) == 0);
+        CHECK(messages.empty());
+    }
+}
+
 // A boot partition of the named 4000h-byte code partitions from 1000h on, each a volume ending in a volume top
 // file, as a version 2 CPD
 static std::string bootPartition(const std::vector<std::string> & names)
