@@ -5502,9 +5502,10 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
                 markProtectedRange(index, protectedRanges[i]);
 
-                // Process second range
+                // The parts of one hash file make one hash. An image with a backup boot block holds two files
                 if (i + 1 < (UINT32)protectedRanges.size()
-                    && protectedRanges[i + 1].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
+                    && protectedRanges[i + 1].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
+                    && protectedRanges[i + 1].Source == protectedRanges[i].Source) {
                     protectedRanges[i + 1].Offset -= (UINT32)addressDiff;
                     partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 1], "AMI v3");
                     protectedParts += openedImage.mid(protectedRanges[i + 1].Offset, protectedRanges[i + 1].Size);
@@ -5513,7 +5514,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                     // Process third range
                     if (i + 2 < (UINT32)protectedRanges.size()
-                        && protectedRanges[i + 2].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
+                        && protectedRanges[i + 2].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
+                        && protectedRanges[i + 2].Source == protectedRanges[i].Source) {
                         protectedRanges[i + 2].Offset -= (UINT32)addressDiff;
                         partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 2], "AMI v3");
                         protectedParts +=
@@ -5523,7 +5525,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
                         // Process fourth range
                         if (i + 3 < (UINT32)protectedRanges.size()
-                            && protectedRanges[i + 3].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
+                            && protectedRanges[i + 3].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
+                            && protectedRanges[i + 3].Source == protectedRanges[i].Source) {
                             protectedRanges[i + 3].Offset -= (UINT32)addressDiff;
                             partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 3], "AMI v3");
                             protectedParts +=
@@ -5727,6 +5730,21 @@ USTATUS FfsParser::markProtectedRangeRecursive(const UModelIndex & index, const 
     return U_SUCCESS;
 }
 
+// An 80-byte AMI hash file is v2, or v3 without the last 32 reserved bytes. The dword at 36 is the second segment
+// base in v3, 0 or above the first, and the size of the first range in v2; the v3 file ends in 16 bytes of FFh
+static bool isShortAmiV3HashFile(const UByteArray & body)
+{
+    const ByteReader reader(body);
+    UINT32 firstBase = 0, secondBase = 0;
+    if (body.size() != sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2)
+        || !reader.read(offsetof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3, FvMainSegmentBase), firstBase)
+        || !reader.read(offsetof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3, FvMainSegmentBase) + 4,
+                        secondBase)
+        || (secondBase != 0 && secondBase <= firstBase))
+        return false;
+    return body.mid(body.size() - 16) == UByteArray(16, '\xFF');
+}
+
 USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModelIndex & index)
 {
     // Check sanity
@@ -5808,7 +5826,7 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
 
             model->setText(fileIndex, UString("AMI v1 protected ranges hash file"));
         }
-        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2)) {
+        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2) && !isShortAmiV3HashFile(body)) {
             PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2 entry;
             (void)reader.read(0, entry);
 
@@ -5850,9 +5868,11 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
 
             model->setText(fileIndex, UString("AMI v2 protected ranges hash file"));
         }
-        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3)) {
+        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3) || isShortAmiV3HashFile(body)) {
+            // The short layout reads as the long one with its reserved bytes
             PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3 entry;
-            (void)reader.read(0, entry);
+            const UByteArray padded = body + UByteArray(sizeof(entry) - size, '\xFF');
+            (void)ByteReader(padded).read(0, entry);
             securityInfo += usprintf("AMI v3 protected ranges hash file found at base %08Xh\nProtected ranges:",
                                      model->base(fileIndex));
             securityInfo += usprintf("\nFvBaseSegment 0 Address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[0],

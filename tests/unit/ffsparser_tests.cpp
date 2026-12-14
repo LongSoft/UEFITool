@@ -520,6 +520,67 @@ TEST_CASE("A hash file in decompressed data records no coverage and says so")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end is FFh is v3")
+{
+    // The hash, three segment bases and sizes, the nested volume's base and size, and 16 bytes of FFh
+    const std::string data(16, 'x');
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), digest);
+    std::string hashFile = std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE)
+        + std::string(32, '\0')
+        + std::string(16, '\xFF');
+    put(hashFile, 32, topAddress(0x10000, 0x60), 4);
+    put(hashFile, 44, 0x10, 4);
+    put(hashFile, 56, 0xFFFFFFFF, 4);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(amiHashFile(hashFile, false));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex hashFileIndex = model.index(1, 0, firstItem(model, Types::Volume));
+    CHECK(model.text(hashFileIndex) == UString("AMI v3 protected ranges hash file"));
+    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFileIndex));
+    REQUIRE(coverage.size() == 1);
+    CHECK(coverage[0].check == CoverageChecks::AmiV3);
+    CHECK(coverage[0].offset == 0x60);
+    CHECK(coverage[0].size == 0x10);
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK_FALSE(hasMessage(parser, "AMI v2"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Two AMI v3 hash files are checked apart")
+{
+    // A hash file and its backup copy, each with one segment over the data file
+    const std::string data(16, 'x');
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), digest);
+    std::string hashFile = std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE)
+        + std::string(32, '\0')
+        + std::string(16, '\xFF');
+    put(hashFile, 32, topAddress(0x10000, 0x60), 4);
+    put(hashFile, 44, 0x10, 4);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(amiHashFile(hashFile, false));
+    files.push_back(amiHashFile(hashFile, false));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    for (int f = 1; f <= 2; f++) {
+        const std::vector<COVERAGE_RECORD> coverage =
+            coverageOf(model, model.index(0, 0, model.index(f, 0, volume)));
+        REQUIRE(coverage.size() == 1);
+        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    }
+    CHECK_FALSE(hasMessage(parser, "AMI v3 protected ranges hash mismatch"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 // A Boot Guard v1 Boot Policy of one IBBS element: no post-IBB digest, the SHA-256 digest of the IBB, and the
 // IBB segments, each an address and a size
 static std::string bootPolicy(const std::string & ibbDigest,
