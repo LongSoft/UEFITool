@@ -22,6 +22,7 @@
 #include "../../common/ffs.h"
 #include "../../common/formats/intel/intel_boot_guard.h"
 #include "../../common/formats/intel/intel_fit.h"
+#include "../../common/formats/uefi/uefi_vss.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/peimage.h"

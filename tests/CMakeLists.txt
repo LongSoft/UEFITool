@@ -231,7 +231,8 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/uefi/uefi_option_rom_tests.cpp
                ${COMMON}/formats/uefi/uefi_pcd_database_tests.cpp
                ${COMMON}/formats/uefi/uefi_startup_ap_tests.cpp
-               ${COMMON}/formats/uefi/uefi_volume_entry_tests.cpp)
+               ${COMMON}/formats/uefi/uefi_volume_entry_tests.cpp
+               ${COMMON}/formats/uefi/uefi_vss_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(UEFITOOL_TESTS_USE_QT)
   # The searches of the GUI, which only Qt builds have

@@ -1,7 +1,7 @@
 # Formats of UEFI
 
 Formats that EDK2 or the UEFI specifications define and that any vendor can use. Volumes, files and sections aren't in this
-folder yet. None of these formats leads to another one.
+folder yet. None of these formats leads to another one, but an NSDB store holds a VSS2 store.
 
 ## Formats
 
@@ -14,5 +14,6 @@ folder yet. None of these formats leads to another one.
 | [NSDB store](uefi_nsdb.md) | default settings for variants of a board |
 | [PCD databases](uefi_pcd_database.md) | settings the firmware was built with |
 | [Startup AP data](uefi_startup_ap.md) | jump that starts the other processors |
+| [VSS and VSS2 stores](uefi_vss.md) | UEFI variables |
 | [Volume entries](uefi_volume_entry.md) | name, used size and signature of a volume |
 | [Build paths](uefi_build_path.md) | where a module was built, and its name |

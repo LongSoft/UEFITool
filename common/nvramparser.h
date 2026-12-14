@@ -31,9 +31,7 @@ public:
     ~NvramParser() { }
 
     // NVRAM parsing
-    // With an area size, only that part of the body is parsed, as the raw area parser does with stores it finds
-    USTATUS parseNvramVolumeBody(const UModelIndex & index, const UINT32 areaOffset = 0,
-                                 const UINT32 areaSize = 0);
+    USTATUS parseNvramVolumeBody(const UModelIndex & index);
     USTATUS parseNvarStore(const UModelIndex & index, const bool probe = false, const UINT32 areaOffset = 0,
                            const UINT32 areaSize = UINT32_MAX);
 

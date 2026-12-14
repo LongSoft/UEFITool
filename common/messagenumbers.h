@@ -256,16 +256,6 @@ enum NvramMessage {
 };
 }
 
-// VSS and VSS2 stores
-namespace VssMessages {
-enum VssMessage {
-    SizeInvalid = MessageFormats::Vss + 1,
-    Unreadable = MessageFormats::Vss + 2,
-    Vss2SizeInvalid = MessageFormats::Vss + 3,
-    Vss2Unreadable = MessageFormats::Vss + 4,
-};
-}
-
 // Intel images and their flash descriptor
 namespace IntelImageMessages {
 enum IntelImageMessage {

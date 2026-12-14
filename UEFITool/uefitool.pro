@@ -129,6 +129,7 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_pcd_database.h \
  ../common/formats/uefi/uefi_startup_ap.h \
  ../common/formats/uefi/uefi_volume_entry.h \
+ ../common/formats/uefi/uefi_vss.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
  ../common/third-party/LZMA/LzmaCompress.h \
@@ -145,8 +146,6 @@ HEADERS += uefitool.h \
  ../common/crypto/rsa.h \
  ../common/crypto/ecdsa.h \
  ../common/generated/kaitai_ami_nvar.h \
- ../common/generated/kaitai_edk2_vss.h \
- ../common/generated/kaitai_edk2_vss2.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
@@ -275,6 +274,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/uefi/uefi_pcd_database.cpp \
  ../common/formats/uefi/uefi_startup_ap.cpp \
  ../common/formats/uefi/uefi_volume_entry.cpp \
+ ../common/formats/uefi/uefi_vss.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \
  ../common/amd_microcode.cpp \
@@ -311,8 +311,6 @@ SOURCES += uefitool_main.cpp \
  ../common/crypto/rsa.c \
  ../common/crypto/ecdsa.c \
  ../common/generated/kaitai_ami_nvar.cpp \
- ../common/generated/kaitai_edk2_vss.cpp \
- ../common/generated/kaitai_edk2_vss2.cpp \
  ../common/kaitai/kaitaistream.cpp \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \

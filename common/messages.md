@@ -41,7 +41,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | NSDB | NSDB stores of default settings | [uefi_nsdb.md](formats/uefi/uefi_nsdb.md) |
 | PCD | Databases of platform settings | [uefi_pcd_database.md](formats/uefi/uefi_pcd_database.md) |
 | NVRAM | NVRAM volumes | below |
-| VSS | VSS and VSS2 stores | below |
+| VSS | VSS and VSS2 stores | [uefi_vss.md](formats/uefi/uefi_vss.md) |
 | FTW | Fault tolerant write stores | [uefi_ftw.md](formats/uefi/uefi_ftw.md) |
 | IFD | Intel images and their flash descriptor | below |
 | IMD | $IMD directories | below |
@@ -305,15 +305,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | NVRAM-001 | error | Microcode candidate at offset ... can't be parsed: ... |
 | NVRAM-002 | error | Volume size stored in header ... is cut short by ... bytes at the end of the data |
 | NVRAM-003 | error | Volume candidate at offset ... can't be parsed: ... |
-
-## VSS: VSS and VSS2 stores
-
-| Number | Level | Message |
-|---|---|---|
-| VSS-001 | error | VSS store candidate at offset ... has invalid size ..., skipped |
-| VSS-002 | error | VSS store candidate at offset ... can't be parsed: ... |
-| VSS-003 | error | VSS2 store candidate at offset ... has invalid size ..., skipped |
-| VSS-004 | error | VSS2 store candidate at offset ... can't be parsed: ... |
 
 ## IFD: Intel images and their flash descriptor
 

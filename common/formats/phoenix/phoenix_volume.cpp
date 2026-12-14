@@ -22,11 +22,11 @@
 #include "../../bytereader.h"
 #include "../../ffs.h"
 #include "../../iteminfo.h"
-#include "../../nvram.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_vss.h"
 
 #define ADDRESS_SPACE_SIZE 0x100000000ULL
 

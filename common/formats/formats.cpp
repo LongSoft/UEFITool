@@ -80,6 +80,7 @@
 #include "uefi/uefi_option_rom.h"
 #include "uefi/uefi_pcd_database.h"
 #include "uefi/uefi_startup_ap.h"
+#include "uefi/uefi_vss.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
 
@@ -265,6 +266,25 @@ static const RawAreaFormat formatTable[] = {
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));
 
 // clang-format off
+static const RawAreaFormat variableStoreFormatTable[] = {
+    { NVRAM_VSS_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::VssStore, 0,
+      vssStoreSizeInVolume, parseVssStore },
+    { NVRAM_APPLE_SVS_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::VssStore, 0,
+      vssStoreSizeInVolume, parseVssStore },
+    { NVRAM_APPLE_NSS_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::VssStore, 0,
+      vssStoreSizeInVolume, parseVssStore },
+    { NVRAM_VSS2_AUTH_STORE_VALUE, WHOLE_VALUE, 0, Types::Vss2Store, 0,
+      vssStoreSizeInVolume, parseVssStore },
+    { NVRAM_VSS2_STORE_VALUE, WHOLE_VALUE, 0, Types::Vss2Store, 0,
+      vssStoreSizeInVolume, parseVssStore },
+    { NVRAM_FDC_STORE_VALUE, WHOLE_VALUE, 0, Types::Vss2Store, 0,
+      vssStoreSizeInVolume, parseVssStore },
+};
+// clang-format on
+const RawAreaFormats variableStoreFormats(variableStoreFormatTable,
+                                          sizeof(variableStoreFormatTable) / sizeof(variableStoreFormatTable[0]));
+
+// clang-format off
 static const RawAreaFormat nvramFormatTable[] = {
     { APPLE_SYSF_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::SysFStore, 0,
       appleSysfStoreSize, parseAppleSysfStore },
@@ -296,6 +316,18 @@ static const RawAreaFormat looseNvramFormatTable[] = {
       dellDvarSize, parseDellDvar },
     { INSYDE_FDC_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::FdcStore, 0,
       insydeFdcSize, parseInsydeFdc },
+    { NVRAM_VSS_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::VssStore, 0,
+      vssStoreSize, parseVssStore },
+    { NVRAM_APPLE_SVS_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::VssStore, 0,
+      vssStoreSize, parseVssStore },
+    { NVRAM_APPLE_NSS_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::VssStore, 0,
+      vssStoreSize, parseVssStore },
+    { NVRAM_VSS2_AUTH_STORE_VALUE, WHOLE_VALUE, 0, Types::Vss2Store, 0,
+      vssStoreSize, parseVssStore },
+    { NVRAM_VSS2_STORE_VALUE, WHOLE_VALUE, 0, Types::Vss2Store, 0,
+      vssStoreSize, parseVssStore },
+    { NVRAM_FDC_STORE_VALUE, WHOLE_VALUE, 0, Types::Vss2Store, 0,
+      vssStoreSize, parseVssStore },
 };
 // clang-format on
 const RawAreaFormats looseNvramFormats(looseNvramFormatTable,

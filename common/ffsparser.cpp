@@ -56,6 +56,7 @@
 #include "formats/uefi/uefi_fmp_capsule.h"
 #include "formats/uefi/uefi_startup_ap.h"
 #include "formats/uefi/uefi_volume_entry.h"
+#include "formats/uefi/uefi_vss.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "iteminfo.h"
@@ -2009,10 +2010,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                          UString("BPDT store parsing failed with error ") + errorCodeToUString(result), index);
             }
         }
-        else if (itemType == Types::VssStore || itemType == Types::Vss2Store) {
-            // The NVRAM parser adds the store, or padding and a message when it can't be parsed after all
-            (void)nvramParser->parseNvramVolumeBody(index, areaOffset + itemOffset, itemSize);
-        }
         else {
             return U_UNKNOWN_ITEM_TYPE;
         }
@@ -2578,52 +2575,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.type = Types::BpdtStore;
             item.size = sizeCandidate;
             item.alternativeSize = sizeCandidate;
-            item.offset = offset;
-            break;
-        }
-        else if (nvramMeFitParsing
-                 && (signature == NVRAM_VSS_STORE_SIGNATURE
-                     || signature == NVRAM_APPLE_SVS_STORE_SIGNATURE
-                     || signature == NVRAM_APPLE_NSS_STORE_SIGNATURE)) {
-            // Insyde images keep VSS stores outside NVRAM volumes too. A formatted store must hold its header and
-            // a variable that starts right after it, as a signature alone also turns up in code and data
-            VSS_VARIABLE_STORE_HEADER vssHeader;
-            UINT16 startId = 0;
-            if (!reader.read(offset, vssHeader)
-                || vssHeader.Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED
-                || vssHeader.Size <= sizeof(VSS_VARIABLE_STORE_HEADER)
-                || restSize < vssHeader.Size
-                || !reader.read(offset + sizeof(VSS_VARIABLE_STORE_HEADER), startId)
-                || startId != NVRAM_VSS_VARIABLE_START_ID) {
-                continue;
-            }
-
-            // All checks passed, VSS store found
-            item.type = Types::VssStore;
-            item.size = vssHeader.Size;
-            item.alternativeSize = vssHeader.Size;
-            item.offset = offset;
-            break;
-        }
-        else if (nvramMeFitParsing
-                 && (signature == NVRAM_VSS2_AUTH_STORE_VALUE || signature == NVRAM_FDC_STORE_VALUE)) {
-            // Stores with default settings lie outside NVRAM volumes, often several behind each other
-            VSS2_VARIABLE_STORE_HEADER storeHeader;
-            UINT16 startId = 0;
-            const UByteArray guid = data.mid(offset, sizeof(EFI_GUID));
-            if ((guid != NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID && guid != NVRAM_FDC_STORE_GUID)
-                || !reader.read(offset, storeHeader)
-                || storeHeader.Format != NVRAM_VSS_VARIABLE_STORE_FORMATTED
-                || storeHeader.Size <= sizeof(storeHeader)
-                || restSize < storeHeader.Size
-                || !reader.read(offset + sizeof(storeHeader), startId)
-                || startId != NVRAM_VSS_VARIABLE_START_ID) {
-                continue;
-            }
-
-            item.type = Types::Vss2Store;
-            item.size = storeHeader.Size;
-            item.alternativeSize = storeHeader.Size;
             item.offset = offset;
             break;
         }

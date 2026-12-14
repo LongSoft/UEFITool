@@ -96,8 +96,10 @@ private:
 };
 
 extern const RawAreaFormats rawAreaFormats;
-// The stores of NVRAM volumes, and the stores of settings that are found outside of them
+// The stores of NVRAM volumes. Those of variables come first, and can be copied into other stores
+extern const RawAreaFormats variableStoreFormats;
 extern const RawAreaFormats nvramFormats;
+// The stores of settings that are found outside of these volumes
 extern const RawAreaFormats looseNvramFormats;
 
 #endif // FORMATS_H

@@ -106,6 +106,7 @@ SET(COMMON_SOURCES
  formats/uefi/uefi_pcd_database.cpp
  formats/uefi/uefi_startup_ap.cpp
  formats/uefi/uefi_volume_entry.cpp
+ formats/uefi/uefi_vss.cpp
  third-party/brotli/common/constants.c
  third-party/brotli/common/context.c
  third-party/brotli/common/dictionary.c
@@ -125,8 +126,6 @@ SET(COMMON_SOURCES
  third-party/LZMA/SDK/C/LzmaDec.c
  compression/tiano.cpp
  generated/kaitai_ami_nvar.cpp
- generated/kaitai_edk2_vss.cpp
- generated/kaitai_edk2_vss2.cpp
  kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c

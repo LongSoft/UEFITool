@@ -33,15 +33,8 @@ extern const UByteArray NVRAM_ADDITIONAL_STORE_VOLUME_GUID // 00504624-8A59-4EEB
     ("\x24\x46\x50\x00\x59\x8A\xEB\x4E\xBD\x0F\x6B\x36\xE9\x61\x28\xE0", 16);
 extern const UByteArray NVRAM_SYSTEM_NV_DATA_VOLUME_GUID // D6E5092D-C7B2-4872-AF66-FDC0E6F95E78
     ("\x2D\x09\xE5\xD6\xB2\xC7\x72\x48\xAF\x66\xFD\xC0\xE6\xF9\x5E\x78", 16);
-extern const UByteArray NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID // AAF32C78-947B-439A-A180-2E144EC37792
-    ("\x78\x2C\xF3\xAA\x7B\x94\x9A\x43\xA1\x80\x2E\x14\x4E\xC3\x77\x92");
-extern const UByteArray NVRAM_VSS2_STORE_GUID // DDCF3617-3275-4164-98B6-FE85707FFE7D
-    ("\x17\x36\xCF\xDD\x75\x32\x64\x41\x98\xB6\xFE\x85\x70\x7F\xFE\x7D");
-extern const UByteArray NVRAM_FDC_STORE_GUID // DDCF3616-3275-4164-98B6-FE85707FFE7D
-    ("\x16\x36\xCF\xDD\x75\x32\x64\x41\x98\xB6\xFE\x85\x70\x7F\xFE\x7D");
 extern const UByteArray FFS_PHOENIX_RAW_SECTION_EVSA_GUID // DAB78572-E8D1-4C3F-9A1E-F27E9CAF686D
     ("\x72\x85\xB7\xDA\xD1\xE8\x3F\x4C\x9A\x1E\xF2\x7E\x9C\xAF\x68\x6D", 16);
-
 
 ItemInfo nvarAttributesInfo(const UINT8 attributes)
 {
@@ -74,23 +67,6 @@ ItemInfo nvarExtendedAttributesInfo(const UINT8 attributes)
     };
     ItemInfo info;
     info.bits("Extended attributes", attributes, names, 2);
-    return info;
-}
-
-ItemInfo vssAttributesInfo(const UINT32 attributes)
-{
-    static const std::vector<ItemInfo::BitName> names = {
-        { NVRAM_VSS_VARIABLE_NON_VOLATILE, "NonVolatile" },
-        { NVRAM_VSS_VARIABLE_BOOTSERVICE_ACCESS, "BootService" },
-        { NVRAM_VSS_VARIABLE_RUNTIME_ACCESS, "Runtime" },
-        { NVRAM_VSS_VARIABLE_HARDWARE_ERROR_RECORD, "HwErrorRecord" },
-        { NVRAM_VSS_VARIABLE_AUTHENTICATED_WRITE_ACCESS, "AuthWrite" },
-        { NVRAM_VSS_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS, "TimeBasedAuthWrite" },
-        { NVRAM_VSS_VARIABLE_APPEND_WRITE, "AppendWrite" },
-        { NVRAM_VSS_VARIABLE_APPLE_DATA_CHECKSUM, "AppleChecksum" },
-    };
-    ItemInfo info;
-    info.bits("Attributes", attributes, names, 8);
     return info;
 }
 
