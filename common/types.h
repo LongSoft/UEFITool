@@ -126,6 +126,28 @@ enum ItemTypes {
     UsbControllerFirmware,
     UsbcControllerFirmware,
     ChipsetFirmware,
+    // AMI's table of the areas of the image, and an area in it
+    AmiRomLayout,
+    AmiRomLayoutEntry,
+    // Insyde's signed blocks, the files it stores outside of volumes, and its tables of software and versions
+    InsydeBlock,
+    InsydeStoredFile,
+    InsydeSoftwareList,
+    InsydeVersionTable,
+    // Insyde's changes to the SMBIOS tables, and one of them
+    InsydeDmiStore,
+    InsydeDmiEntry,
+    // Tables of older Phoenix firmware: of the flash's ranges, of variables, and of named blocks of data
+    PhoenixFlashDirectory,
+    PhoenixFlashDirectoryEntry,
+    PhoenixVariableStore,
+    PhoenixVariableEntry,
+    PhoenixBlockDirectory,
+    // An EDK2 store of default settings, and those for a SKU and a set of defaults
+    NsdbStore,
+    NsdbEntry,
+    // Intel's manifest with the hashes of the firmware support package
+    FspManifest,
 };
 }
 
@@ -198,26 +220,16 @@ enum DirectoryTableSubtypes {
     LenvStore,
     // HP's table of flash regions, each an entry
     HpRomLayout,
-    // An EDK2 store of default settings, whose records are its entries, each for a SKU and a set of defaults
-    NsdbStore,
     // Intel's Firmware Interface Table, the header entry of which is the table's header
     FitTable,
     // HP's table of signed flash ranges
     HpRangeTable,
     // Lenovo's list of flash ranges
     LenovoFlashMap,
-    // AMI's table of the areas of the image, each an entry
-    AmiRomLayout,
     // Dell's table of flash ranges with their hashes
     DellHashTable,
     // Lenovo's table of areas of the image, each an entry with a block of data
     LenovoAreaTable,
-    // Tables of older Phoenix firmware: of the flash's ranges, of variables, and of named blocks of data
-    PhoenixFlashDirectory,
-    PhoenixVariableStore,
-    PhoenixBlockDirectory,
-    // Insyde's changes to the SMBIOS tables, each a record
-    InsydeDmiStore,
 };
 
 enum PaddingSubtypes {
@@ -289,8 +301,7 @@ enum MicrocodeSubtypes {
 
 enum VendorDataSubtypes {
     AsusVendorData = 192,
-    InsydeVendorData,
-    LenovoVendorData,
+    LenovoVendorData = 194,
     HpVendorData,
     SonyVendorData,
     DellVendorData,
@@ -387,7 +398,6 @@ enum IntelAcmSubtypes {
 enum BootGuardManifestSubtypes {
     KeyManifest = 60,
     BootPolicy,
-    FspManifest,
 };
 
 // The maker of the controller or of its firmware. The last four are for firmware of unknown makers, and for the

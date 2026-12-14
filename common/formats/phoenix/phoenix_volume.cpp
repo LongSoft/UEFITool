@@ -346,17 +346,17 @@ static void parseDirectory(TreeModel* model, const UModelIndex & file,
     info.number("Revision", header.Revision);
     info.number("Ranges", entries.size());
     const UModelIndex index =
-        model->addItem(fileHeaderSize, Types::DirectoryTable, Subtypes::PhoenixFlashDirectory,
-                       UString("Phoenix flash directory"), UString(), info.toString(), body.left(sizeof(header)),
+        model->addItem(fileHeaderSize, Types::PhoenixFlashDirectory, 0, UString("Phoenix flash directory"),
+                       UString(), info.toString(), body.left(sizeof(header)),
                        body.mid(sizeof(header), tableSize - (int)sizeof(header)), UByteArray(), Movable, file);
     for (size_t i = 0; i < entries.size(); i++) {
         const UINT32 offset = (UINT32)(sizeof(header) + i * entrySize);
         ItemInfo entryInfo;
         entryInfo.hex("Address", entries[i].Address, 8);
         entryInfo.size("Size", entries[i].Size);
-        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::PhoenixFlashDirectory,
-                       guidToUString(entries[i].Guid), UString(), entryInfo.toString(),
-                       body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable, index);
+        model->addItem(offset, Types::PhoenixFlashDirectoryEntry, 0, guidToUString(entries[i].Guid), UString(),
+                       entryInfo.toString(), body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable,
+                       index);
     }
     if (tableSize < (UINT32)body.size())
         addPadding(model, fileHeaderSize + tableSize, body.mid(tableSize), file);
@@ -422,9 +422,9 @@ static void parseVariables(TreeModel* model, const UByteArray & data, const Phoe
     info.number("Vendor GUIDs", (listSize - sizeof(listSize)) / sizeof(EFI_GUID));
     info.number("Variables", headers.size());
     info.result("Checksum", computedChecksum(data, 0) == 0);
-    const UModelIndex index = model->addItem(localOffset, Types::DirectoryTable, Subtypes::PhoenixVariableStore,
-                                             UString("Phoenix variable store"), UString(), info.toString(),
-                                             data.left(start), data.mid(start), UByteArray(), Fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::PhoenixVariableStore, 0, UString("Phoenix variable store"), UString(),
+                       info.toString(), data.left(start), data.mid(start), UByteArray(), Fixed, parent);
     UINT32 offset = start;
     for (size_t i = 0; i < headers.size(); i++) {
         const PHOENIX_VARIABLE_HEADER & header = headers[i];
@@ -437,10 +437,9 @@ static void parseVariables(TreeModel* model, const UByteArray & data, const Phoe
         variableInfo.add(vssAttributesInfo(header.Attributes));
         variableInfo.hex("Unknown", header.Unknown, 2);
         variableInfo.checksum("Checksum", header.Checksum, computedChecksum(variable, header.Checksum), 2);
-        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::PhoenixVariableStore,
-                       uFromUcs2(name.constData(), (size_t)name.size()), UString(), variableInfo.toString(),
-                       variable.left(header.DataOffset), variable.mid(header.DataOffset), UByteArray(), Fixed,
-                       index);
+        model->addItem(offset, Types::PhoenixVariableEntry, 0, uFromUcs2(name.constData(), (size_t)name.size()),
+                       UString(), variableInfo.toString(), variable.left(header.DataOffset),
+                       variable.mid(header.DataOffset), UByteArray(), Fixed, index);
         offset += header.Size;
     }
     if (offset < (UINT32)data.size())
@@ -487,9 +486,8 @@ static void parseBlocks(TreeModel* model, const UByteArray & data, const UINT32 
     info.names("Blocks", names);
     info.checksum("Directory checksum", header.Checksum, computedChecksum(directory, header.Checksum), 2);
     info.checksum("Checksum", checksum, computedChecksum(data, checksum), 2);
-    model->addItem(localOffset, Types::DirectoryTable, Subtypes::PhoenixBlockDirectory,
-                   UString("Phoenix block directory"), UString(), info.toString(), directory,
-                   data.mid(header.Size), UByteArray(), Fixed, parent);
+    model->addItem(localOffset, Types::PhoenixBlockDirectory, 0, UString("Phoenix block directory"), UString(),
+                   info.toString(), directory, data.mid(header.Size), UByteArray(), Fixed, parent);
 }
 
 // Adds the ranges with files as volumes, and those with variables and named blocks as tables. The others are

@@ -146,9 +146,9 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
     info.hex("Reserved", header.Reserved);
     info.number("Records", offsets.size());
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::DirectoryTable, Subtypes::NsdbStore, UString("NSDB store"), UString(), info.toString(),
-        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::NsdbStore, 0, UString("NSDB store"), UString(), info.toString(),
+                       data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), fixed, parent);
     offsets.push_back(end);
 
     NsdbVariables variables;
@@ -167,9 +167,9 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
             recordInfo.number("Changes", body.size() / sizeof(UINT32));
             changes = changesText(body, variables);
         }
-        const UModelIndex recordIndex = model->addItem(
-            offset, Types::DirectoryTableEntry, Subtypes::NsdbStore, name, UString(), recordInfo.lines() + changes,
-            data.mid(offset, sizeof(record)), body, UByteArray(), fixed, index);
+        const UModelIndex recordIndex =
+            model->addItem(offset, Types::NsdbEntry, 0, name, UString(), recordInfo.lines() + changes,
+                           data.mid(offset, sizeof(record)), body, UByteArray(), fixed, index);
         const UINT32 recordEnd = offset + record.DataSize;
         if (offsets[i + 1] > recordEnd)
             model->setAlignmentBytes(recordIndex, data.mid(recordEnd, offsets[i + 1] - recordEnd));

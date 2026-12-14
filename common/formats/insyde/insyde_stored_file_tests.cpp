@@ -75,14 +75,13 @@ TEST_CASE("The files of Insyde's store are items, and the hash of the recovery c
                                          + std::string(0x40, '\xFF'));
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::VendorData) == cases[i].files);
+        CHECK(countItems(model, Types::InsydeStoredFile) == cases[i].files);
         CHECK(hasMessage(parser, "Hash of the ME recovery capsule is invalid") == (i == 1));
         // The backup of the BIOS region is searched
         CHECK(countItems(model, Types::File) == 1);
         if (!cases[i].check)
             continue;
-        const UModelIndex item = firstItem(model, Types::VendorData);
-        CHECK(model.subtype(item) == Subtypes::InsydeVendorData);
+        const UModelIndex item = firstItem(model, Types::InsydeStoredFile);
         CHECK(str(model.name(item)) == "Insyde stored file");
         CHECK(str(model.text(item)) == "MeHash.bin");
         CHECK(model.headerSize(item) == 0x26);

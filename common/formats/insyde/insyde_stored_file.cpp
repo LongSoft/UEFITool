@@ -69,10 +69,9 @@ USTATUS parseInsydeStoredFile(ParserContext & context, const UByteArray & data, 
     ItemInfo info;
     info.text("File name", name);
     info.hex("State", header.State, 8);
-    const UModelIndex index =
-        model->addItem(localOffset, Types::VendorData, Subtypes::InsydeVendorData, UString("Insyde stored file"),
-                       name, info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(),
-                       fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::InsydeStoredFile, 0, UString("Insyde stored file"), name, info.toString(),
+        data.left(headerSize), data.mid(headerSize), UByteArray(), fixedStateInRawArea(model, parent), parent);
     if (name == UString(INSYDE_BIOS_BACKUP_FILE))
         context.parseRawArea(index);
     if (name == UString(INSYDE_ME_HASH_FILE) && header.DataSize == SHA256_HASH_SIZE && model->inImage(index))
@@ -86,9 +85,7 @@ static UModelIndex findCapsule(const TreeModel* model, const UModelIndex & hashF
     const UModelIndex parent = model->parent(hashFile);
     for (int i = 0; i < model->rowCount(parent); i++) {
         const UModelIndex file = model->index(i, 0, parent);
-        if (model->type(file) == Types::VendorData
-            && model->subtype(file) == Subtypes::InsydeVendorData
-            && model->text(file) == UString(INSYDE_ME_CAPSULE_FILE))
+        if (model->type(file) == Types::InsydeStoredFile && model->text(file) == UString(INSYDE_ME_CAPSULE_FILE))
             return file;
     }
     return UModelIndex();

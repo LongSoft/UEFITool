@@ -7406,7 +7406,6 @@ TEST_CASE("Every kind of vendor data and picture has a subtype name")
         UINT8 subtype;
         const char* name;
     } cases[] = { { Types::VendorData, Subtypes::AsusVendorData, "ASUS" },
-                  { Types::VendorData, Subtypes::InsydeVendorData, "Insyde" },
                   { Types::VendorData, Subtypes::LenovoVendorData, "Lenovo" },
                   { Types::VendorData, Subtypes::HpVendorData, "HP" },
                   { Types::VendorData, Subtypes::SonyVendorData, "Sony" },
@@ -7414,7 +7413,6 @@ TEST_CASE("Every kind of vendor data and picture has a subtype name")
                   { Types::DirectoryTable, Subtypes::DellHashTable, "Dell hashes" },
                   { Types::DirectoryTable, Subtypes::LenovoAreaTable, "Lenovo areas" },
                   { Types::DirectoryTableEntry, Subtypes::LenovoAreaTable, "Lenovo area" },
-                  { Types::BootGuardManifest, Subtypes::FspManifest, "FSP manifest" },
                   { Types::Picture, Subtypes::JpegPicture, "JPEG" },
                   { Types::Picture, Subtypes::BmpPicture, "BMP" } };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

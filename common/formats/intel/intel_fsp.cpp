@@ -141,10 +141,10 @@ USTATUS parseIntelFspManifest(ParserContext & context, const UByteArray & data, 
     INTEL_FSP_MANIFEST_HEADER header;
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
-    const UModelIndex index = model->addItem(
-        localOffset, Types::BootGuardManifest, Subtypes::FspManifest, UString("Intel FSP boot manifest"),
-        UString(), manifestInfo(header).toString(), data.left(sizeof(header)), data.mid(sizeof(header)),
-        UByteArray(), fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::FspManifest, 0, UString("Intel FSP boot manifest"), UString(),
+                       manifestInfo(header).toString(), data.left(sizeof(header)), data.mid(sizeof(header)),
+                       UByteArray(), fixedStateInRawArea(model, parent), parent);
     if (model->inImage(index))
         context.verifyLater(ItemLists::IntelFspManifests, index);
     return U_SUCCESS;

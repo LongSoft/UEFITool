@@ -77,9 +77,8 @@ TEST_CASE("Insyde's version table is an item that ends at the blank bytes which 
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::VendorData) == 1);
-        const UModelIndex index = firstItem(model, Types::VendorData);
-        CHECK(model.subtype(index) == Subtypes::InsydeVendorData);
+        REQUIRE(countItems(model, Types::InsydeVersionTable) == 1);
+        const UModelIndex index = firstItem(model, Types::InsydeVersionTable);
         CHECK(model.name(index) == UString("Insyde version table"));
         CHECK(model.text(index) == UString("F.37"));
         CHECK(model.base(index) == 0x123);
@@ -103,8 +102,8 @@ TEST_CASE("Insyde's version table shows a date only when it has one, and no text
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(imageWithControllerFirmware(table)) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::VendorData) == 1);
-    CHECK(str(model.info(firstItem(model, Types::VendorData))).find("Build date") == std::string::npos);
+    REQUIRE(countItems(model, Types::InsydeVersionTable) == 1);
+    CHECK(str(model.info(firstItem(model, Types::InsydeVersionTable))).find("Build date") == std::string::npos);
 
     const UINT32 separators[] = { 5, 9, 0x0D, 0x26 };
     for (size_t i = 0; i < sizeof(separators) / sizeof(separators[0]); i++) {
@@ -114,7 +113,7 @@ TEST_CASE("Insyde's version table shows a date only when it has one, and no text
         TreeModel other;
         FfsParser otherParser(&other);
         REQUIRE(otherParser.parse(imageWithControllerFirmware(text)) == U_SUCCESS);
-        CHECK(countItems(other, Types::VendorData) == 0);
+        CHECK(countItems(other, Types::InsydeVersionTable) == 0);
     }
 }
 

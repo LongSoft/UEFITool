@@ -9,8 +9,8 @@ and the addresses they are used at (tag `ROML`).
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `AmiRomLayout` | Table, AMI ROM layout |
-| `DirectoryTableEntry` | `AmiRomLayout` | Table entry, AMI ROM area |
+| `AmiRomLayout` |  | AMI ROM layout |
+| `AmiRomLayoutEntry` |  | AMI ROM layout entry |
 
 ## Where it is
 
@@ -20,10 +20,10 @@ its own copy.
 ## Example
 
 ```
-Name                                        Type          Subtype
-AMI ROM layout                              Table         AMI ROM layout
-    B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1    Table entry   AMI ROM area
-    Unnamed area                            Table entry   AMI ROM area
+Name                                       Type
+AMI ROM layout                             AMI ROM layout
+    B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1   AMI ROM layout entry
+    Unnamed area                           AMI ROM layout entry
 ```
 
 The info of an area:

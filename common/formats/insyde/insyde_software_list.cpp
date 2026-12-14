@@ -114,9 +114,9 @@ USTATUS parseInsydeSoftwareList(ParserContext & context, const UByteArray & data
     UByteArray unpacked;
     if (packed)
         unpacked = unpackUswid(body, info);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::VendorData, Subtypes::InsydeVendorData, UString("Insyde software list"), list.version,
-        info.toString(), header, body, UByteArray(), fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::InsydeSoftwareList, 0, UString("Insyde software list"), list.version,
+                       info.toString(), header, body, UByteArray(), fixedStateInRawArea(model, parent), parent);
     if (!unpacked.isEmpty())
         context.parseUnpackedData(index, unpacked);
     else if (packed)

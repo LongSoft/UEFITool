@@ -1775,6 +1775,19 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
     return size;
 }
 
+// Whether nothing ties items of the type to their place in a raw area: the FIT points to some, and the others are
+// searched for
+static bool isMovableInRawArea(const UINT8 type)
+{
+    switch (type) {
+        case Types::IntelAcm:
+        case Types::BootGuardManifest:
+        case Types::FspManifest:
+        case Types::NsdbStore:         return true;
+        default:                       return false;
+    }
+}
+
 USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize)
 {
     // Sanity check
@@ -1826,10 +1839,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         UINT32 itemSize = found.size;
         UINT32 itemSignature = 0;
         (void)ByteReader(data).read(itemOffset, itemSignature);
-        const bool nsdbStore = found.format && found.format->value == NSDB_STORE_SIGNATURE;
         const bool fit = itemType == Types::DirectoryTable && itemSignature == (UINT32)INTEL_FIT_SIGNATURE;
-        onlyMovableItems = onlyMovableItems
-            && (nsdbStore || fit || itemType == Types::IntelAcm || itemType == Types::BootGuardManifest);
+        onlyMovableItems = onlyMovableItems && (fit || isMovableInRawArea(itemType));
 
         // Padding between items
         if (itemOffset > itemsEnd)

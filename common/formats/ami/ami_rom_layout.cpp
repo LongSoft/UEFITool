@@ -69,9 +69,9 @@ USTATUS parseAmiRomLayout(ParserContext & context, const UByteArray & data, cons
     info.number("Entry count", header.EntryCount);
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     UINT32 offset = sizeof(header);
-    const UModelIndex index = model->addItem(localOffset, Types::DirectoryTable, Subtypes::AmiRomLayout,
-                                             UString("AMI ROM layout"), UString(), info.toString(),
-                                             data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::AmiRomLayout, 0, UString("AMI ROM layout"), UString(), info.toString(),
+                       data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
     for (size_t i = 0; i < areas.size(); i++) {
         const AMI_ROM_LAYOUT_ENTRY & area = areas[i];
         ItemInfo areaInfo;
@@ -81,9 +81,8 @@ USTATUS parseAmiRomLayout(ParserContext & context, const UByteArray & data, cons
         areaInfo.size("Area size", area.Size);
         areaInfo.named("Type", area.Type, areaTypeName(area.Type));
         areaInfo.hex("Attributes", area.Attributes, 8);
-        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::AmiRomLayout, areaName(area), UString(),
-                       areaInfo.toString(), data.mid(offset, sizeof(area)), UByteArray(), UByteArray(), fixed,
-                       index);
+        model->addItem(offset, Types::AmiRomLayoutEntry, 0, areaName(area), UString(), areaInfo.toString(),
+                       data.mid(offset, sizeof(area)), UByteArray(), UByteArray(), fixed, index);
         offset += sizeof(area);
     }
     return U_SUCCESS;

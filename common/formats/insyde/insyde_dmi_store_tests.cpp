@@ -66,10 +66,10 @@ TEST_CASE("Insyde's DMI store is a table of the SMBIOS fields that were changed"
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(messageCount(parser, "") == 0);
-        REQUIRE(countItems(model, Types::DirectoryTable) == cases[i].tables);
+        REQUIRE(countItems(model, Types::InsydeDmiStore) == cases[i].tables);
         if (cases[i].tables == 0)
             continue;
-        const UModelIndex index = firstItem(model, Types::DirectoryTable);
+        const UModelIndex index = firstItem(model, Types::InsydeDmiStore);
         CHECK(str(model.name(index)) == "Insyde DMI store");
         CHECK(model.base(index) == 0x20);
         CHECK(model.headerSize(index) == 4);

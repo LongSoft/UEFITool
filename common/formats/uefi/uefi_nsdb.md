@@ -9,8 +9,8 @@ the firmware fills its NVRAM from it.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `NsdbStore` | Table, NSDB store |
-| `DirectoryTableEntry` | `NsdbStore` | Table entry, NSDB record |
+| `NsdbStore` |  | NSDB store |
+| `NsdbEntry` |  | NSDB entry |
 
 ## Where it is
 
@@ -19,12 +19,12 @@ Mostly alone in a raw file or a raw section. Others are in the BIOS region outsi
 ## Example
 
 ```
-Name                                  Type           Subtype        Text
-NSDB store                            Table          NSDB store
-  SKU 0h, default 0h                  Table entry    NSDB record
-    VSS2 store                        VSS2 store
-      4570B7F1-ADE8-4943-8DC3-...     VSS entry      Auth           PchSetup
-  SKU 1h, default 0h                  Table entry    NSDB record
+Name                                Type         Subtype   Text
+NSDB store                          NSDB store
+  SKU 0h, default 0h                NSDB entry
+    VSS2 store                      VSS2 store
+      4570B7F1-ADE8-4943-8DC3-...   VSS entry    Auth      PchSetup
+  SKU 1h, default 0h                NSDB entry
 ```
 
 The info of the second record:

@@ -9,8 +9,8 @@ of the product (tag `$DMI`). The BIOS puts them in place of the values it was bu
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `InsydeDmiStore` | Table, Insyde DMI records |
-| `DirectoryTableEntry` | `InsydeDmiStore` | Table entry, Insyde DMI records |
+| `InsydeDmiStore` |  | Insyde DMI store |
+| `InsydeDmiEntry` |  | Insyde DMI entry |
 
 ## Where it is
 
@@ -20,12 +20,12 @@ data, in the BIOS NV storage of an AMD image, or in the partition of the ME that
 ## Example
 
 ```
-Name                       Type          Subtype
-Insyde DMI store           Table         Insyde DMI records
-    System serial number   Table entry   Insyde DMI records
-    System serial number   Table entry   Insyde DMI records
-    OEM string             Table entry   Insyde DMI records
-    Padding                Padding       Empty (FFh)
+Name                       Type               Subtype
+Insyde DMI store           Insyde DMI store
+    System serial number   Insyde DMI entry
+    System serial number   Insyde DMI entry
+    OEM string             Insyde DMI entry
+    Padding                Padding            Empty (FFh)
 ```
 
 The info of a record:

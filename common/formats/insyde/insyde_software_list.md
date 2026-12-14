@@ -9,7 +9,7 @@ open uSWID format.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `InsydeVendorData` | Vendor data, Insyde |
+| `InsydeSoftwareList` |  | Insyde software list |
 
 ## Where it is
 
@@ -18,9 +18,9 @@ Once in an image, between the volumes of the BIOS.
 ## Example
 
 ```
-Name                     Type          Subtype           Text
-Insyde software list     Vendor data   Insyde            1.13.1
-    Padding              Padding       Non-empty
+Name                   Type                   Subtype     Text
+Insyde software list   Insyde software list               1.13.1
+    Padding            Padding                Non-empty
 ```
 
 Its info:

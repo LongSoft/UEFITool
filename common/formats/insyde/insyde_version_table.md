@@ -8,7 +8,7 @@ The version of a BIOS made with Insyde's InsydeH2O, with the product and the tim
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `InsydeVendorData` | Vendor data, Insyde |
+| `InsydeVersionTable` |  | Insyde version table |
 
 ## Where it is
 
@@ -18,8 +18,8 @@ data, or in the partition of the ME that holds the NVRAM of the BIOS.
 ## Example
 
 ```
-Name                     Type          Subtype   Text
-Insyde version table     Vendor data   Insyde    F.37
+Name                   Type                   Text
+Insyde version table   Insyde version table   F.37
 ```
 
 Its info:

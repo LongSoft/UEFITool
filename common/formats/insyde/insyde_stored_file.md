@@ -9,7 +9,7 @@ backup of the BIOS, the recovery capsule of the ME, and the hash of that capsule
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `InsydeVendorData` | Vendor data, Insyde |
+| `InsydeStoredFile` |  | Insyde stored file |
 
 ## Where it is
 
@@ -18,11 +18,11 @@ Between the volumes of the BIOS or in the PDR region of an Intel image, with era
 ## Example
 
 ```
-Name                   Type          Subtype    Text
-Insyde stored file     Vendor data   Insyde     MeHash.bin
-Insyde stored file     Vendor data   Insyde     MeRecov.Cap
-Insyde stored file     Vendor data   Insyde     BackupSbb.bin
-    <volumes>          Volume        FFSv2
+Name                 Type                 Subtype   Text
+Insyde stored file   Insyde stored file             MeHash.bin
+Insyde stored file   Insyde stored file             MeRecov.Cap
+Insyde stored file   Insyde stored file             BackupSbb.bin
+    <volumes>        Volume               FFSv2
 ```
 
 The info of the first one:

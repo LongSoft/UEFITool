@@ -126,9 +126,9 @@ USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, co
     info.number("Replaced records", replaced);
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     UINT32 offset = sizeof(UINT32);
-    const UModelIndex index = model->addItem(localOffset, Types::DirectoryTable, Subtypes::InsydeDmiStore,
-                                             UString("Insyde DMI store"), UString(), info.toString(),
-                                             data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::InsydeDmiStore, 0, UString("Insyde DMI store"), UString(),
+                       info.toString(), data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
     for (size_t i = 0; i < records.size(); i++) {
         const INSYDE_DMI_RECORD & record = records[i];
         const char* state = record.State == INSYDE_DMI_RECORD_REPLACED ? "replaced" : "valid";
@@ -138,9 +138,8 @@ USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, co
         recordInfo.hex("Field offset", record.FieldOffset);
         recordInfo.named("State", record.State, UString(state), 2);
         recordInfo.text("Value", valueText(record, value));
-        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::InsydeDmiStore, UString(fieldName(record)),
-                       UString(), recordInfo.toString(), data.mid(offset, sizeof(record)), value, UByteArray(),
-                       fixed, index);
+        model->addItem(offset, Types::InsydeDmiEntry, 0, UString(fieldName(record)), UString(),
+                       recordInfo.toString(), data.mid(offset, sizeof(record)), value, UByteArray(), fixed, index);
         offset += record.Size;
     }
     if (!records.empty() && end < (UINT32)data.size())

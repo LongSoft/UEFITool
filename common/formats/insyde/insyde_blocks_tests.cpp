@@ -41,8 +41,8 @@ TEST_CASE("Insyde's blocks at the end of a volume are items of the volume")
     CHECK_FALSE(unknownVolumeData(parser));
     CHECK(ParserInvariants(&model).verify(image).empty());
     CHECK(countItems(model, Types::Padding) == 0);
-    REQUIRE(countItems(model, Types::VendorData) == 3);
-    const UModelIndex first = firstItem(model, Types::VendorData);
+    REQUIRE(countItems(model, Types::InsydeBlock) == 3);
+    const UModelIndex first = firstItem(model, Types::InsydeBlock);
     const UModelIndex volume = model.parent(first);
     REQUIRE(model.type(volume) == Types::Volume);
     const struct {
@@ -54,7 +54,6 @@ TEST_CASE("Insyde's blocks at the end of a volume are items of the volume")
     for (int i = 0; i < 3; i++) {
         CAPTURE(i);
         const UModelIndex index = model.index(model.rowCount(volume) - 3 + i, 0, volume);
-        CHECK(model.subtype(index) == Subtypes::InsydeVendorData);
         CHECK(model.name(index) == UString(expected[i].name));
         CHECK(model.fullSize(index) == expected[i].size);
     }

@@ -9,11 +9,11 @@ lists. Ranges with files hold them without a volume header.
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
 | `Volume` | `PhoenixVolume` | Volume, Phoenix |
-| `DirectoryTable` | `PhoenixFlashDirectory` | Table, Phoenix flash ranges |
-| `DirectoryTableEntry` | `PhoenixFlashDirectory` | Table entry, Phoenix flash range |
-| `DirectoryTable` | `PhoenixVariableStore` | Table, Phoenix variables |
-| `DirectoryTableEntry` | `PhoenixVariableStore` | Table entry, Phoenix variable |
-| `DirectoryTable` | `PhoenixBlockDirectory` | Table, Phoenix blocks |
+| `PhoenixFlashDirectory` |  | Phoenix flash directory |
+| `PhoenixFlashDirectoryEntry` |  | Phoenix flash directory entry |
+| `PhoenixVariableStore` |  | Phoenix variable store |
+| `PhoenixVariableEntry` |  | Phoenix variable entry |
+| `PhoenixBlockDirectory` |  | Phoenix block directory |
 
 ## Where it is
 
@@ -22,12 +22,12 @@ In whole images and BIOS regions. The directory is the file `volumedir.bin2`, ne
 ## Example
 
 ```
-Name                                    Type           Subtype
-FED91FBA-D37B-4EEA-8729-2EF29FB37A78    Volume         Phoenix
-  _R00                                  File           Freeform
-Phoenix block directory                 Table          Phoenix blocks
-Phoenix variable store                  Table          Phoenix variables
-  LegacyBoot                            Table entry    Phoenix variable
+Name                                   Type                      Subtype
+FED91FBA-D37B-4EEA-8729-2EF29FB37A78   Volume                    Phoenix
+  _R00                                 File                      Freeform
+Phoenix block directory                Phoenix block directory
+Phoenix variable store                 Phoenix variable store
+  LegacyBoot                           Phoenix variable entry
 ```
 
 The info of the variable:

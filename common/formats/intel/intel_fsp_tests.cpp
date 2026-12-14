@@ -139,11 +139,11 @@ TEST_CASE("Intel's FSP boot manifest is an item with its signature and the hash 
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::BootGuardManifest) == (cases[i].signatureCheck ? 1 : 0));
+        const int items = cases[i].signatureCheck ? 1 : 0;
+        REQUIRE(countItems(model, Types::FspManifest) == items);
         if (!cases[i].signatureCheck)
             continue;
-        const UModelIndex index = firstItem(model, Types::BootGuardManifest);
-        CHECK(model.subtype(index) == Subtypes::FspManifest);
+        const UModelIndex index = firstItem(model, Types::FspManifest);
         CHECK(model.name(index) == UString("Intel FSP boot manifest"));
         CHECK(model.fullSize(index) == manifest.size());
         const std::string results =
@@ -174,7 +174,7 @@ TEST_CASE("The FSP boot manifest of another copy of the boot block is checked ag
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::BootGuardManifest) == 2);
+    REQUIRE(countItems(model, Types::FspManifest) == 2);
     const std::string security = str(parser.getSecurityInfo());
     const size_t first = security.find("Intel FSP boot manifest found at base 0h\n");
     const size_t second = security.find("Intel FSP boot manifest found at base 3000h\n");

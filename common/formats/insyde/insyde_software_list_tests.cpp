@@ -57,12 +57,11 @@ TEST_CASE("Insyde's software list shows its product and has the unpacked list in
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         const int lists = i < 2 ? 1 : 0;
-        REQUIRE(countItems(model, Types::VendorData) == lists);
+        REQUIRE(countItems(model, Types::InsydeSoftwareList) == lists);
         CHECK(hasMessage(parser, "Insyde software list can't be unpacked") == (i == 1));
         if (i >= 2)
             continue;
-        const UModelIndex index = firstItem(model, Types::VendorData);
-        CHECK(model.subtype(index) == Subtypes::InsydeVendorData);
+        const UModelIndex index = firstItem(model, Types::InsydeSoftwareList);
         CHECK(model.name(index) == UString("Insyde software list"));
         CHECK(model.text(index) == UString("1.13.1"));
         CHECK(model.header(index).size() == (int)header.size());

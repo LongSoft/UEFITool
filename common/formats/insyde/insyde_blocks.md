@@ -8,7 +8,7 @@ Three kinds of small blocks that Insyde's firmware puts behind the files of a vo
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `VendorData` | `InsydeVendorData` | Vendor data, Insyde |
+| `InsydeBlock` |  | Insyde block |
 
 ## Where it is
 
@@ -17,10 +17,10 @@ In older firmware, at the very end of an FFSv2 volume. Several blocks can stand 
 ## Example
 
 ```
-Name                 Type          Subtype
-Insyde $HS2 block    Vendor data   Insyde
-Insyde $HCS block    Vendor data   Insyde
-Insyde $HSS block    Vendor data   Insyde
+Name                Type
+Insyde $HS2 block   Insyde block
+Insyde $HCS block   Insyde block
+Insyde $HSS block   Insyde block
 ```
 
 The first one has a GUID in its info, the second one a number.

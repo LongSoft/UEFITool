@@ -8,7 +8,7 @@ and then only this manifest covers it.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `BootGuardManifest` | `FspManifest` | Boot Guard manifest, FSP manifest |
+| `FspManifest` |  | FSP manifest |
 
 ## Where it is
 
@@ -18,8 +18,8 @@ each copy.
 ## Example
 
 ```
-Name                       Type                   Subtype
-Intel FSP boot manifest    Boot Guard manifest    FSP manifest
+Name                      Type
+Intel FSP boot manifest   FSP manifest
 ```
 
 Its info:

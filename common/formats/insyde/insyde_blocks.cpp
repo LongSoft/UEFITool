@@ -77,8 +77,7 @@ USTATUS parseInsydeBlock(ParserContext & context, const UByteArray & data, const
         info.text("GUID", guidToUString(hs2.Guid, false));
     if (block->signature == INSYDE_HCS_SIGNATURE && reader.read(0, hcs))
         info.hex("Number", hcs.Number, 8);
-    context.model->addItem(localOffset, Types::VendorData, Subtypes::InsydeVendorData, UString(block->name),
-                           UString(), info.toString(), UByteArray(), data, UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+    context.model->addItem(localOffset, Types::InsydeBlock, 0, UString(block->name), UString(), info.toString(),
+                           UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
     return U_SUCCESS;
 }

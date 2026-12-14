@@ -255,13 +255,14 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
         CHECK(messageCount(parser, "") == 0);
 
         // The range of variables that is still blank stays blank
-        CHECK(countItems(model, Types::DirectoryTable) == 3);
+        CHECK(countItems(model, Types::PhoenixVariableStore) == 1);
         std::vector<UModelIndex> tables;
         const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
         for (size_t i = 0; i < items.size(); i++)
-            if (model.type(items[i]) == Types::DirectoryTable)
+            if (model.type(items[i]) == Types::PhoenixBlockDirectory
+                || model.type(items[i]) == Types::PhoenixVariableStore)
                 tables.push_back(items[i]);
-        tables.push_back(firstItem(model, Types::DirectoryTable, firstItem(model, Types::Volume)));
+        tables.push_back(firstItem(model, Types::PhoenixFlashDirectory));
         REQUIRE(tables.size() == 3);
         CHECK(str(model.name(tables[0])) == "Phoenix block directory");
         CHECK(model.base(tables[0]) == 0xD000);
@@ -313,7 +314,9 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(ParserInvariants(&model).verify(image).empty());
-    CHECK(countItems(model, Types::DirectoryTable) == 1);
+    CHECK(countItems(model, Types::PhoenixFlashDirectory) == 1);
+    CHECK(countItems(model, Types::PhoenixVariableStore) == 0);
+    CHECK(countItems(model, Types::PhoenixBlockDirectory) == 0);
 }
 
 TEST_CASE("A directory of older Phoenix firmware that doesn't match the flash is data")

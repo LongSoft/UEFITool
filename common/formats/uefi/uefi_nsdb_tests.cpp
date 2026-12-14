@@ -47,9 +47,8 @@ TEST_CASE("An NSDB store shows its records, the variables of the first and the c
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex store = firstItem(model, Types::DirectoryTable);
+        const UModelIndex store = firstItem(model, Types::NsdbStore);
         REQUIRE(store.isValid());
-        CHECK(model.subtype(store) == Subtypes::NsdbStore);
         CHECK(str(model.name(store)) == "NSDB store");
         CHECK(model.headerSize(store) == 0x10);
         CHECK(str(model.info(store)).find("Records: 3") != std::string::npos);
@@ -61,8 +60,7 @@ TEST_CASE("An NSDB store shows its records, the variables of the first and the c
         REQUIRE(model.rowCount(store) == 3);
 
         const UModelIndex settings = model.index(0, 0, store);
-        CHECK(model.type(settings) == Types::DirectoryTableEntry);
-        CHECK(model.subtype(settings) == Subtypes::NsdbStore);
+        CHECK(model.type(settings) == Types::NsdbEntry);
         CHECK(str(model.name(settings)) == "SKU 0h, default 0h");
         CHECK(model.headerSize(settings) == 0x18);
         REQUIRE(model.rowCount(settings) == 1);
@@ -89,7 +87,7 @@ TEST_CASE("An NSDB store outside of files is fixed at its place in the image")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    const UModelIndex store = firstItem(model, Types::NsdbStore);
     REQUIRE(store.isValid());
     CHECK(model.fixed(store));
     CHECK(model.fixed(model.index(0, 0, store)));
@@ -105,7 +103,7 @@ TEST_CASE("The changes of an NSDB record repeat only the start of a long variabl
     REQUIRE(parser.parse(nsdbImage(nsdbStore(nsdbRecord(0, 0, nsdbSettings(name))
                                              + nsdbRecord(1, 0, nsdbChange(dataOffset + 4, 0x7F)))))
             == U_SUCCESS);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    const UModelIndex store = firstItem(model, Types::NsdbStore);
     REQUIRE(model.rowCount(store) == 2);
     CHECK(str(model.info(model.index(1, 0, store))).find("7Fh (" + std::string(64, 'A') + "..., offset 4h)")
           != std::string::npos);
@@ -134,7 +132,7 @@ TEST_CASE("An NSDB record that doesn't fit ends the records, and the rest of the
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex store = firstItem(model, Types::DirectoryTable);
+    const UModelIndex store = firstItem(model, Types::NsdbStore);
     REQUIRE(store.isValid());
     REQUIRE(model.rowCount(store) == 2);
     CHECK(model.type(model.index(1, 0, store)) == Types::Padding);

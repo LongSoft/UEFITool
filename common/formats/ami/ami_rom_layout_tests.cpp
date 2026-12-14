@@ -45,18 +45,17 @@ TEST_CASE("AMI's ROM layout is a table with an item for every area of the image"
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         const int items = i == 0 ? 1 : 0;
-        REQUIRE(countItems(model, Types::DirectoryTable) == items);
+        REQUIRE(countItems(model, Types::AmiRomLayout) == items);
         if (i != 0)
             continue;
-        const UModelIndex index = firstItem(model, Types::DirectoryTable);
-        CHECK(model.subtype(index) == Subtypes::AmiRomLayout);
+        const UModelIndex index = firstItem(model, Types::AmiRomLayout);
         CHECK(model.name(index) == UString("AMI ROM layout"));
         CHECK(model.header(index).size() == 0x10);
         CHECK(str(model.info(index)).find("Version: 1\nEntry size: 28h (40)\nEntry count: 2")
               != std::string::npos);
         REQUIRE(model.rowCount(index) == 2);
         const UModelIndex first = model.index(0, 0, index);
-        CHECK(model.type(first) == Types::DirectoryTableEntry);
+        CHECK(model.type(first) == Types::AmiRomLayoutEntry);
         CHECK(model.name(first) == UString("B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1"));
         CHECK(str(model.info(first))
                   .find("GUID: B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1\nAddress: FFE00000h\n"
