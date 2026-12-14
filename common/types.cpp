@@ -250,6 +250,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::FirmwareEntryTable)           return UString("FET");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD table");
             if (subtype == Subtypes::LenvStore)                    return UString("LENV store");
+            if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -259,6 +260,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD record");
             if (subtype == Subtypes::LenvStore)                    return UString("LENV record");
+            if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout entry");
             // clang-format on
             break;
         case Types::DirectoryRegion:

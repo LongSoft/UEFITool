@@ -165,6 +165,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     fitPointerField = 0;
     coverageGroups = 0;
     coverageRefusedSources.clear();
+    deferredReferences.clear();
     indexesAddressDiffs.clear();
     pspFilesList.clear();
     pspBiosImages.clear();
@@ -218,6 +219,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
             result = U_SUCCESS;
         }
     }
+
+    addDeferredReferences();
 
     // The tree is whole here, brute-force finds included, so an item's place among its parents is final
     if (root.isValid())
@@ -2595,6 +2598,77 @@ USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOf
     return U_SUCCESS;
 }
 
+// Reads HP's ROM layout table from size bytes at offset: the signature, then entries up to one of zeros, which
+// is left out. Without the zero entry, the entries end with the last whole one that fits
+static bool hpRomLayoutEntries(const UByteArray & data, const UINT32 offset, const UINT32 size,
+                               std::vector<HP_ROM_LAYOUT_ENTRY> & entries, bool & terminated)
+{
+    entries.clear();
+    terminated = false;
+    if (size < HP_ROM_LAYOUT_SIGNATURE_SIZE
+        || (UINT64)offset + size > (UINT64)data.size()
+        || data.mid(offset, HP_ROM_LAYOUT_SIGNATURE_SIZE)
+            != UByteArray(HP_ROM_LAYOUT_SIGNATURE, HP_ROM_LAYOUT_SIGNATURE_SIZE))
+        return false;
+    const ByteReader reader(data);
+    for (UINT32 at = HP_ROM_LAYOUT_SIGNATURE_SIZE; size - at >= sizeof(HP_ROM_LAYOUT_ENTRY);
+         at += sizeof(HP_ROM_LAYOUT_ENTRY)) {
+        HP_ROM_LAYOUT_ENTRY entry;
+        (void)reader.read(offset + at, entry);
+        if (entry.Type == 0 && entry.Address == 0 && entry.Size == 0 && entry.Reserved == 0) {
+            terminated = true;
+            break;
+        }
+        entries.push_back(entry);
+    }
+    return true;
+}
+
+// HP's ROM layout file names the flash regions of the image by type, address and size. The addresses are
+// references, added once the image's place in the address space is known
+USTATUS FfsParser::parseHpRomLayout(const UModelIndex & index)
+{
+    const UByteArray body = model->body(index);
+    std::vector<HP_ROM_LAYOUT_ENTRY> entries;
+    bool terminated = false;
+    if (!hpRomLayoutEntries(body, 0, (UINT32)body.size(), entries, terminated))
+        return U_INVALID_PARAMETER;
+
+    model->setText(index, UString("HP ROM layout"));
+    // In an AMD image the addresses are those the PSP reads the flash at, as in its directories
+    UINT8 encoding = ReferenceEncodings::PhysicalAddress;
+    for (UModelIndex parent = model->parent(index); parent.isValid(); parent = model->parent(parent)) {
+        if (model->type(parent) == Types::Image && model->subtype(parent) == Subtypes::AmdImage)
+            encoding = ReferenceEncodings::AmdPhysicalAddress;
+    }
+    const UINT32 entriesSize = (UINT32)entries.size() * sizeof(HP_ROM_LAYOUT_ENTRY);
+    const UINT32 tailSize = terminated ? sizeof(HP_ROM_LAYOUT_ENTRY) : 0;
+    const UModelIndex tableIndex = model->addItem(
+        model->headerSize(index), Types::DirectoryTable, Subtypes::HpRomLayout, UString("HP ROM layout table"),
+        UString(), usprintf("Entry count: %u", (UINT32)entries.size()), body.left(HP_ROM_LAYOUT_SIGNATURE_SIZE),
+        body.mid(HP_ROM_LAYOUT_SIGNATURE_SIZE, entriesSize),
+        body.mid(HP_ROM_LAYOUT_SIGNATURE_SIZE + entriesSize, tailSize), Movable, index);
+    for (size_t i = 0; i < entries.size(); i++) {
+        const HP_ROM_LAYOUT_ENTRY & entry = entries[i];
+        const UINT32 entryOffset = HP_ROM_LAYOUT_SIGNATURE_SIZE + (UINT32)i * sizeof(HP_ROM_LAYOUT_ENTRY);
+        const UString info = usprintf("Type: %02Xh\nAddress: %08Xh\nSize: %Xh (%u)\nReserved: %08Xh", entry.Type,
+                                      entry.Address, entry.Size, entry.Size, entry.Reserved);
+        const UModelIndex entryIndex = model->addItem(
+            entryOffset, Types::DirectoryTableEntry, Subtypes::HpRomLayout, usprintf("Type %02Xh", entry.Type),
+            UString(), info, body.mid(entryOffset, sizeof(HP_ROM_LAYOUT_ENTRY)), UByteArray(), UByteArray(),
+            Movable, tableIndex);
+        deferReference(entryIndex, offsetof(HP_ROM_LAYOUT_ENTRY, Address), sizeof(entry.Address), entry.Address,
+                       encoding);
+    }
+    if (!terminated)
+        msg(usprintf("%s: HP ROM layout table has no zero entry at its end", __FUNCTION__), tableIndex);
+
+    const UINT32 tableSize = HP_ROM_LAYOUT_SIGNATURE_SIZE + entriesSize + tailSize;
+    if (tableSize < (UINT32)body.size())
+        addPadding(model, model->headerSize(index) + tableSize, body.mid(tableSize), index);
+    return U_SUCCESS;
+}
+
 USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArray & data,
                                        const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset,
                                        UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize)
@@ -3435,6 +3509,10 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             model->setFixed(index, Fixed);
             addPin(index, PinReasons::RomHole);
             // No need to parse further
+            return U_SUCCESS;
+        }
+        // Parse HP ROM layout table, a file of its GUID without the table's signature is parsed as other raw files
+        else if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayout(index) == U_SUCCESS) {
             return U_SUCCESS;
         }
 
@@ -5319,6 +5397,27 @@ bool FfsParser::addReference(const UModelIndex & source, const UINT32 field, con
     ReferenceTarget target;
     referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
     return addRecord(source, referenceRecord);
+}
+
+void FfsParser::deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width,
+                               const UINT64 value, const UINT8 encoding)
+{
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = value;
+    referenceRecord.field = field;
+    referenceRecord.width = width;
+    referenceRecord.encoding = encoding;
+    deferredReferences.push_back(std::make_pair(source, referenceRecord));
+}
+
+void FfsParser::addDeferredReferences()
+{
+    for (size_t i = 0; i < deferredReferences.size(); i++) {
+        const REFERENCE_RECORD & reference = deferredReferences[i].second;
+        (void)addReference(deferredReferences[i].first, reference.field, reference.width, reference.value,
+                           reference.encoding);
+    }
+    deferredReferences.clear();
 }
 
 void FfsParser::addPspDecompression(const UModelIndex & index)
@@ -8610,13 +8709,6 @@ UINT32 FfsParser::pspDirectoryOffset(const UByteArray & amdImage, const UINT32 a
     return pspFileOffset(amdImage, 0, 0, AMD_ADDR_PHYSICAL, sizeof(UINT32), location);
 }
 
-// The rule for physical addresses below, apart, so the probe of an embedded firmware structure can map its
-// pointers before the ROM they point into is copied
-static UINT64 amdPhysicalOffset(const UINT32 address, const UINT32 romSize)
-{
-    return (address > 0xFF000000 && romSize > 0x1000000) ? (address & 0xFFFFFF) : (address & (romSize - 1));
-}
-
 // Resolves the location of a directory entry: the mode of its directory applies, unless it is relative to the
 // directory or slot, then the entry's does. A flash offset of FF000000h or more is physical. Physical addresses
 // are masked to the ROM size, or to 16 MB above FF000000h in a bigger ROM, mapped in 16 MB windows. A slot
@@ -9308,15 +9400,6 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     pspDirectoryDepth--;
 
     return result;
-}
-
-// The size of an AMD ROM holding this many bytes, a power of two up to 32 MB. Physical addresses are masked by it.
-static UINT32 amdRomSize(const UINT32 size)
-{
-    UINT32 romSize = 0x10000;
-    while (romSize < size && romSize < 0x2000000)
-        romSize <<= 1;
-    return romSize;
 }
 
 // The probe of an embedded firmware structure at efsOffset of a ROM of span bytes at start succeeds only when one

@@ -13,6 +13,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "resolver.h"
 
+#include "descriptor.h"
+#include "types.h"
+
 bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
                             ReferenceTarget & target)
 {
@@ -38,12 +41,39 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
     return false;
 }
 
+bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
+                               ReferenceTarget & target)
+{
+    for (UModelIndex index = from; index.isValid(); index = index.parent()) {
+        if (!model->inImage(index))
+            return false;
+        if (model->type(index) != Types::Image || model->subtype(index) != Subtypes::AmdImage)
+            continue;
+        const UINT32 size = model->fullSize(index);
+        if (address > 0xFFFFFFFFULL)
+            return false;
+        const UINT64 offset = amdPhysicalOffset((UINT32)address, amdRomSize(size));
+        if (offset >= size)
+            return false;
+        const UINT32 base = model->base(index) + (UINT32)offset;
+        const UModelIndex item = model->findByBase(base, index);
+        if (!item.isValid() || item == index)
+            return false;
+        target.item = item;
+        target.offset = base - model->base(item);
+        return true;
+    }
+    return false;
+}
+
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target)
 {
     switch (reference.encoding) {
         case ReferenceEncodings::PhysicalAddress:
             return resolvePhysicalAddress(model, source, reference.value, target);
+        case ReferenceEncodings::AmdPhysicalAddress:
+            return resolveAmdPhysicalAddress(model, source, reference.value, target);
         default: return false;
     }
 }

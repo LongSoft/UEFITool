@@ -158,6 +158,8 @@ static std::string referenceEncodingName(const UINT8 encoding)
 {
     if (encoding == ReferenceEncodings::PhysicalAddress)
         return "physical-address";
+    if (encoding == ReferenceEncodings::AmdPhysicalAddress)
+        return "amd-physical-address";
     std::ostringstream o;
     o << (unsigned)encoding;
     return o.str();

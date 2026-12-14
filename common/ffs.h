@@ -1276,6 +1276,11 @@ extern const UByteArray AMI_ROM_HOLE_FILE_GUID_14; // 05CA020A-0FC1-11DC-9011-00
 extern const UByteArray AMI_ROM_HOLE_FILE_GUID_15; // 05CA020B-0FC1-11DC-9011-00173153EBA8
 
 //
+// HP ROM layout file
+//
+extern const UByteArray HP_ROM_LAYOUT_FILE_GUID; // A2C45DA7-D068-48F7-8916-8D0573E7D850
+
+//
 // Insyde Flash Device Map
 //
 #define INSYDE_FLASH_DEVICE_MAP_SIGNATURE 0x4D444648 // HFDM
@@ -1431,6 +1436,20 @@ typedef struct MSDM_DATA_ {
     UINT32 DataLength;
     CHAR8 Data[MSDM_DATA_KEY_LENGTH];
 } MSDM_DATA;
+
+//
+// HP ROM layout table
+//
+// The body of HP's ROM layout file: the signature, then an entry for each flash region up to an entry of zeros
+#define HP_ROM_LAYOUT_SIGNATURE      "$HPROMLAYOUTDXE"
+#define HP_ROM_LAYOUT_SIGNATURE_SIZE 16
+
+typedef struct HP_ROM_LAYOUT_ENTRY_ {
+    UINT32 Type;
+    UINT32 Address;
+    UINT32 Size;
+    UINT32 Reserved;
+} HP_ROM_LAYOUT_ENTRY;
 
 // Restore previous packing rules
 #pragma pack(pop)

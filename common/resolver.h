@@ -31,6 +31,12 @@ struct ReferenceTarget {
 bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
                             ReferenceTarget & target);
 
+// Turns an address the PSP reads the flash at into the item that holds it, in the AMD image or bank the walk up
+// from 'from' meets first, masked to its ROM size as the parser maps directory pointers. False when the walk
+// meets decompressed data first or no AMD image, or when the address falls outside the image
+bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
+                               ReferenceTarget & target);
+
 // Resolves a reference field of the source item by its encoding; false for an encoding it doesn't know
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target);

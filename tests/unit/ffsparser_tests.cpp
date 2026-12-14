@@ -2712,6 +2712,141 @@ TEST_CASE("A LENV record of software licensing data shows its fields and the pro
         != std::string::npos);
 }
 
+// An entry of HP's ROM layout table: the type, address and size of a flash region, and a reserved field
+static std::string hpLayoutEntry(const UINT32 type, const UINT32 address, const UINT32 size)
+{
+    std::string entry(16, '\0');
+    put(entry, 0, type, 4);
+    put(entry, 4, address, 4);
+    put(entry, 8, size, 4);
+    return entry;
+}
+
+// HP's ROM layout file, GUID A2C45DA7-D068-48F7-8916-8D0573E7D850: a raw file holding the table's signature and
+// the bytes given
+static std::string hpLayoutFile(const std::string & entries, const char* signature = "$HPROMLAYOUTDXE")
+{
+    const char guid[] = "\xA7\x5D\xC4\xA2\x68\xD0\xF7\x48\x89\x16\x8D\x05\x73\xE7\xD8\x50";
+    return ffsFileWithGuid(std::string(guid, 16), EFI_FV_FILETYPE_RAW, std::string(signature, 16) + entries);
+}
+
+TEST_CASE("HP's ROM layout table shows its entries, whose addresses are references to the regions they name")
+{
+    // A data file at 48h with its body at 60h, then the layout file at 70h with the table in its body at 88h:
+    // one entry names the data file's body, one an address below the image
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    files.push_back(hpLayoutFile(hpLayoutEntry(0x05, topAddress(0x10000, 0x60), 0x10)
+                                 + hpLayoutEntry(0x12, 0xFF000000, 0x1000)
+                                 + std::string(16, '\0')));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex dataFile = model.index(0, 0, volume);
+    const UModelIndex layoutFile = model.index(1, 0, volume);
+    CHECK(str(model.text(layoutFile)) == "HP ROM layout");
+    REQUIRE(model.rowCount(layoutFile) == 1);
+    const UModelIndex table = model.index(0, 0, layoutFile);
+    CHECK(model.type(table) == Types::DirectoryTable);
+    CHECK(model.subtype(table) == Subtypes::HpRomLayout);
+    CHECK(str(model.name(table)) == "HP ROM layout table");
+    CHECK(model.header(table) == toBytes(std::string("$HPROMLAYOUTDXE", 16)));
+    CHECK(model.bodySize(table) == 0x20);
+    CHECK(model.tail(table) == toBytes(std::string(16, '\0')));
+    CHECK(str(model.info(table)).find("Entry count: 2") != std::string::npos);
+
+    REQUIRE(model.rowCount(table) == 2);
+    const UModelIndex first = model.index(0, 0, table);
+    CHECK(model.type(first) == Types::DirectoryTableEntry);
+    CHECK(model.subtype(first) == Subtypes::HpRomLayout);
+    CHECK(str(model.name(first)) == "Type 05h");
+    CHECK(model.header(first).size() == 16);
+    CHECK(str(model.info(first)).find("Type: 05h\nAddress: FFFF0060h\nSize: 10h (16)\nReserved: 00000000h")
+          != std::string::npos);
+
+    // The addresses resolve once the image's place in the address space is known
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, first);
+    REQUIRE(references.size() == 1);
+    CHECK(references[0].field == 4);
+    CHECK(references[0].width == 4);
+    CHECK(references[0].encoding == ReferenceEncodings::PhysicalAddress);
+    CHECK(references[0].value == topAddress(0x10000, 0x60));
+    CHECK(references[0].notFound == 0);
+    ReferenceTarget target;
+    REQUIRE(resolveReference(&model, first, references[0], target));
+    CHECK(target.item == dataFile);
+    CHECK(target.offset == 0x18);
+    const std::vector<REFERENCE_RECORD> outside = referencesOf(model, model.index(1, 0, table));
+    REQUIRE(outside.size() == 1);
+    CHECK(outside[0].notFound != 0);
+    CHECK_FALSE(hasMessage(parser, "HP ROM layout"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An HP ROM layout table without a zero entry ends with its last whole entry, and says so")
+{
+    std::vector<std::string> files;
+    files.push_back(hpLayoutFile(hpLayoutEntry(0x05, 0xFFFF0060, 0x10) + std::string(8, 'z')));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex layoutFile = model.index(0, 0, firstItem(model, Types::Volume));
+    REQUIRE(model.rowCount(layoutFile) == 2);
+    const UModelIndex table = model.index(0, 0, layoutFile);
+    CHECK(model.subtype(table) == Subtypes::HpRomLayout);
+    CHECK(model.bodySize(table) == 0x10);
+    CHECK(model.tail(table).isEmpty());
+    CHECK(model.rowCount(table) == 1);
+    CHECK(model.type(model.index(1, 0, layoutFile)) == Types::Padding);
+    CHECK(hasMessage(parser, "HP ROM layout table has no zero entry at its end"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads the flash at")
+{
+    // A 256 KB AMD image at FFFC0000h with its PSP directory at 21000h, and a volume at 30000h holding the layout
+    // file, whose entry names the directory. The image has no VTF, so no address mapping
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>());
+    const std::string volume = ffsVolume(std::vector<std::string>(
+        1, hpLayoutFile(hpLayoutEntry(0x05, 0xFFFE1000, 0x1000) + std::string(16, '\0'))));
+    bytes.replace(0x30000, volume.size(), volume);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex layoutFile = firstItem(model, Types::File);
+    REQUIRE(model.rowCount(layoutFile) == 1);
+    const UModelIndex entry = model.index(0, 0, model.index(0, 0, layoutFile));
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, entry);
+    REQUIRE(references.size() == 1);
+    CHECK(references[0].encoding == ReferenceEncodings::AmdPhysicalAddress);
+    CHECK(references[0].value == 0xFFFE1000);
+    CHECK(references[0].notFound == 0);
+    ReferenceTarget target;
+    REQUIRE(resolveReference(&model, entry, references[0], target));
+    CHECK(model.base(target.item) + target.offset == 0x21000);
+    CHECK(model.type(target.item) == Types::DirectoryTable);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A file of the HP ROM layout GUID without the table's signature is parsed as other raw files are")
+{
+    std::vector<std::string> files;
+    files.push_back(hpLayoutFile(hpLayoutEntry(0x05, 0xFFFF0060, 0x10), "$HPROMLAYOUTPEI"));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex layoutFile = model.index(0, 0, firstItem(model, Types::Volume));
+    CHECK(model.text(layoutFile).isEmpty());
+    CHECK(countItems(model, Types::DirectoryTable) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A raw file holding a TE image keeps its file facts beside the TE facts")
 {
     std::string te(40, '\0');

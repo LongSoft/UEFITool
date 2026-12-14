@@ -102,9 +102,10 @@ enum : UINT8 { Valid = 1, Invalid = 2, NotChecked = 3 };
 }
 
 // How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
-// or 8 bytes
+// or 8 bytes. AmdPhysicalAddress is one the PSP reads the flash at, in the AMD ROM holding the item: the BIOS
+// runs at other addresses than the flash is read at there
 namespace ReferenceEncodings {
-enum : UINT8 { PhysicalAddress = 1 };
+enum : UINT8 { PhysicalAddress = 1, AmdPhysicalAddress = 2 };
 }
 
 // Gaps between fields are explicit reserved fields, so a record has no indeterminate bytes,

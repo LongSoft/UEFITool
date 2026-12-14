@@ -154,6 +154,8 @@ enum DirectoryTableSubtypes {
     ImdDirectory,
     // A copy of a Lenovo LENV store, whose records are its entries
     LenvStore,
+    // HP's table of flash regions, each an entry
+    HpRomLayout,
 };
 
 enum PaddingSubtypes {

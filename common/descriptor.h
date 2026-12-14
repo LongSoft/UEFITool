@@ -265,6 +265,22 @@ typedef enum AMD_ADDR_MODE_ {
     AMD_ADDR_REL_SLOT,     // Relative to table entry
 } AMD_ADDR_MODE;
 
+// The size of an AMD ROM holding this many bytes, a power of two up to 32 MB. Physical addresses are masked by it.
+inline UINT32 amdRomSize(const UINT32 size)
+{
+    UINT32 romSize = 0x10000;
+    while (romSize < size && romSize < 0x2000000)
+        romSize <<= 1;
+    return romSize;
+}
+
+// The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB above
+// FF000000h in a bigger ROM, mapped in 16 MB windows
+inline UINT64 amdPhysicalOffset(const UINT32 address, const UINT32 romSize)
+{
+    return (address > 0xFF000000 && romSize > 0x1000000) ? (address & 0xFFFFFF) : (address & (romSize - 1));
+}
+
 typedef enum AMD_FW_TYPE_ {
     AMD_FW_PSP_PUBKEY = 0x00,
     AMD_FW_PSP_BOOTLOADER = 0x01,
