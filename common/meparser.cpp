@@ -520,17 +520,14 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         }
     }
 
-    // Try getting ME version from RBEP partition if it's still not found
-    if (meVersion.isEmpty()) {
-        for (size_t i = 0; i < partitions.size(); i++) {
-            if (partitions[i].type == Types::FptPartition) {
-                name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(partitions[i].ptEntry.Name), 4);
-                // Populate ME version from RBEP partition
-                if (name == UString("RBEP")) {
-                    UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
-                    meVersion = ffsParser->getMeVersionFromPartition(partition);
-                }
-            }
+    // Without a version in FTPR, take the one of RBEP, or in firmware older than FTPR, of CODE
+    const char* const versionPartitions[] = { "RBEP", "CODE" };
+    for (size_t k = 0; k < sizeof(versionPartitions) / sizeof(versionPartitions[0]) && meVersion.isEmpty(); k++) {
+        for (size_t i = 0; i < partitions.size() && meVersion.isEmpty(); i++) {
+            const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
+            if (partitions[i].type == Types::FptPartition
+                && memcmp(entry.Name, versionPartitions[k], sizeof(entry.Name)) == 0)
+                meVersion = ffsParser->getMeVersionFromPartition(region.mid(entry.Offset, entry.Size));
         }
     }
 

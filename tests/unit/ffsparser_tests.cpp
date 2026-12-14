@@ -4895,6 +4895,17 @@ TEST_CASE("Code partitions behind the last one of an ME partition table are foun
     CHECK(countItems(model, Types::CpdPartition) == 2);
 }
 
+TEST_CASE("An ME region without a version in FTPR and RBEP takes the one of its CODE partition")
+{
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file.replace(0x30, 4, "CODE");
+    file.replace(0x1000, 0x290, meManifest("CODE", std::string()));
+    file.replace(0x101C, 4, "$MAN");
+    TreeModel model;
+    (void)regionItems(file, model);
+    CHECK(str(model.info(model.index(0, 0))).find("Version: 6.2.50.1062") != std::string::npos);
+}
+
 TEST_CASE("Bytes behind the last partition of an ME partition table without a size that fits stay padding")
 {
     // A partition running past the end of the file, one whose manifest gives no size, and one shorter than its
