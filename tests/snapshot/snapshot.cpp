@@ -251,6 +251,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     VOLUME_RECORD volume;
     VOLUME_CUT_RECORD cut;
     VOLUME_USED_SPACE_RECORD usedSpace;
+    VOLUME_COPY_RECORD volumeCopy;
     FILE_RECORD file;
     COMPRESSED_SECTION_RECORD compressed;
     COMPRESSED_SECTION_BODY_RECORD compressedBody;
@@ -298,6 +299,8 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
         o << "volume-cut cutSize=" << hex(cut.cutSize);
     else if (decode(record, usedSpace))
         o << "volume-used-space usedSpace=" << hex(usedSpace.usedSpace);
+    else if (decode(record, volumeCopy))
+        o << "volume-copy base=" << hex(volumeCopy.base) << " relocated=" << (unsigned)volumeCopy.relocated;
     else if (decode(record, file))
         o << "file emptyByte=" << hex(file.emptyByte) << " guid=" << guid(file.guid);
     else if (decode(record, compressed))

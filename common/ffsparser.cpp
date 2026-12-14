@@ -225,6 +225,9 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     addDeferredReferences();
 
+    if (root.isValid())
+        findVolumeCopies(root);
+
     // The tree is whole here, brute-force finds included, so an item's place among its parents is final
     if (root.isValid())
         addPlacementRecords(root);
@@ -5700,6 +5703,143 @@ void FfsParser::addPlacementRecords(const UModelIndex & index)
 
 // Called for a record that doesn't fit: the item's last place goes to a pin, as the builder can't update facts
 // it doesn't know, so the item stays where it is. Only the first record left out finds that place free
+// The uncompressed volumes that hold files other than pad files, in tree order. Items marked for removal are in
+// the tree a second time, in the image the brute-force search found at their place
+static void findVolumesWithFiles(const TreeModel* model, const UModelIndex & index,
+                                 std::vector<UModelIndex> & volumes)
+{
+    if (model->compressed(index) || model->action(index) == Actions::Remove)
+        return;
+
+    bool hasFiles = false;
+    for (int i = 0; i < model->rowCount(index) && !hasFiles; i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        hasFiles = model->type(child) == Types::File && model->subtype(child) != EFI_FV_FILETYPE_PAD;
+    }
+    if (hasFiles && model->type(index) == Types::Volume)
+        volumes.push_back(index);
+    for (int i = 0; i < model->rowCount(index); i++)
+        findVolumesWithFiles(model, model->index(i, 0, index), volumes);
+}
+
+// Whether two volumes of one size differ only by the distance between them: in 32-bit addresses, in the
+// checksums of the volume and of its files, and in the startup segment, which counts 4 KB pages
+static bool relocatedVolumes(const TreeModel* model, const UModelIndex & volume, const UByteArray & first,
+                             const UByteArray & second, const UINT32 distance)
+{
+    std::set<UINT32> checksums;
+    const UINT32 volumeChecksum = offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum);
+    checksums.insert(volumeChecksum);
+    checksums.insert(volumeChecksum + 1);
+    for (int i = 0; i < model->rowCount(volume); i++) {
+        const UModelIndex file = model->index(i, 0, volume);
+        if (model->type(file) != Types::File)
+            continue;
+        const UINT32 fileChecksums =
+            model->base(file) - model->base(volume) + offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck);
+        checksums.insert(fileChecksums);
+        checksums.insert(fileChecksums + 1);
+    }
+
+    const UINT32 size = (UINT32)first.size();
+    const ByteReader firstReader(first);
+    const ByteReader secondReader(second);
+    const UINT32 startupSegment =
+        size - (sizeof(X86_RESET_VECTOR_DATA) - offsetof(X86_RESET_VECTOR_DATA, ApStartupSegment));
+    UINT32 next = 0; // The first byte no address found so far covers
+    for (UINT32 i = 0; i < size; i++) {
+        if (i < next || first[i] == second[i])
+            continue;
+        UINT32 firstValue = 0;
+        UINT32 secondValue = 0;
+        bool explained = false;
+        for (UINT32 start = std::max(next, i < 3 ? 0 : i - 3); start <= i && !explained; start++) {
+            if (firstReader.read(start, firstValue) && secondReader.read(start, secondValue))
+                explained = secondValue - firstValue == distance;
+            if (explained)
+                next = start + sizeof(UINT32);
+        }
+        if (!explained && i >= startupSegment && i < startupSegment + sizeof(UINT32)) {
+            explained = firstReader.read(startupSegment, firstValue)
+                && secondReader.read(startupSegment, secondValue)
+                && secondValue - firstValue == distance / 0x1000;
+            next = startupSegment + sizeof(UINT32);
+        }
+        if (!explained && checksums.find(i) == checksums.end())
+            return false;
+    }
+    return true;
+}
+
+void FfsParser::findVolumeCopies(const UModelIndex & index)
+{
+    // Copies have the same file system GUID and size. The volumes of each group are compared with each other, so
+    // only its first ones are taken
+    const size_t maxGroupSize = 32;
+    std::vector<UModelIndex> volumes;
+    findVolumesWithFiles(model, index, volumes);
+    std::map<std::pair<std::string, UINT32>, std::vector<UModelIndex>> groups;
+    for (size_t i = 0; i < volumes.size(); i++) {
+        const UByteArray guid =
+            model->header(volumes[i]).mid(offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid), sizeof(EFI_GUID));
+        std::vector<UModelIndex> & group =
+            groups[std::make_pair(std::string(guid.constData(), guid.size()), model->fullSize(volumes[i]))];
+        if (group.size() < maxGroupSize)
+            group.push_back(volumes[i]);
+    }
+
+    UINT32 copied = 0;
+    UINT32 nearest = 0xFFFFFFFF;
+    UINT32 farthest = 0;
+    std::map<std::pair<std::string, UINT32>, std::vector<UModelIndex>>::const_iterator group;
+    for (group = groups.begin(); group != groups.end(); ++group) {
+        const std::vector<UModelIndex> & members = group->second;
+        if (members.size() < 2)
+            continue;
+        std::vector<UByteArray> data;
+        for (size_t i = 0; i < members.size(); i++)
+            data.push_back(model->full(members[i]));
+
+        std::vector<bool> counted(members.size(), false);
+        for (size_t i = 0; i < members.size(); i++) {
+            bool first = !counted[i];
+            for (size_t j = i + 1; j < members.size(); j++) {
+                const UINT32 firstBase = model->base(members[i]);
+                const UINT32 secondBase = model->base(members[j]);
+                const bool same = data[i] == data[j];
+                if (!same && !relocatedVolumes(model, members[i], data[i], data[j], secondBase - firstBase))
+                    continue;
+                addVolumeCopy(members[i], secondBase, !same);
+                addVolumeCopy(members[j], firstBase, !same);
+                counted[j] = true;
+                copied += first ? 1 : 0;
+                first = false;
+                const UINT32 distance = secondBase > firstBase ? secondBase - firstBase : firstBase - secondBase;
+                nearest = std::min(nearest, distance);
+                farthest = std::max(farthest, distance);
+            }
+        }
+    }
+    if (copied == 0)
+        return;
+    const UString distances =
+        nearest == farthest ? usprintf("%Xh", nearest) : usprintf("%Xh to %Xh", nearest, farthest);
+    msg(usprintf("%s: the image holds copies of %u volume%s, ", __FUNCTION__, copied, copied == 1 ? "" : "s")
+            + distances
+            + UString(" bytes apart"),
+        index);
+}
+
+void FfsParser::addVolumeCopy(const UModelIndex & volume, const UINT32 base, const bool relocated)
+{
+    VOLUME_COPY_RECORD copyRecord = { };
+    copyRecord.base = base;
+    copyRecord.relocated = relocated;
+    if (addRecord(volume, copyRecord))
+        model->addInfoLine(volume,
+                           usprintf("Copy of the volume at base %Xh%s", base, relocated ? ", relocated" : ""));
+}
+
 void FfsParser::dropRecord(const UModelIndex & index)
 {
     if (model->recordCount(index) != MAX_ITEM_RECORDS - 1)

@@ -535,6 +535,9 @@ private:
     // Records that an item is on a recovery path, once for each reason; never in an image found in a file
     void addRecoveryPath(const UModelIndex & index, const UINT8 reason);
     void addPlacementRecords(const UModelIndex & index);
+    // Records which volumes with files are copies of each other, and says so in their info
+    void findVolumeCopies(const UModelIndex & index);
+    void addVolumeCopy(const UModelIndex & volume, const UINT32 base, const bool relocated);
     // Adds a record while the item has room for it and for the pin that says the rest were left out, which
     // takes the last place; returns false for a record left out
     template <typename T> bool addRecord(const UModelIndex & index, const T & record)

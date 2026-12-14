@@ -2990,6 +2990,84 @@ TEST_CASE("A volume in the image is pinned to its address, one inside a file isn
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+static std::vector<VOLUME_COPY_RECORD> copiesOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<VOLUME_COPY_RECORD> copies;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::VolumeCopy);
+    for (size_t i = 0; i < found.size(); i++) {
+        VOLUME_COPY_RECORD copyRecord = { };
+        REQUIRE(ByteReader(found[i].data).read(0, copyRecord));
+        copies.push_back(copyRecord);
+    }
+    return copies;
+}
+
+TEST_CASE("Volumes that hold the same files are copies of each other, also when relocated by their distance")
+{
+    const size_t size = 0x1000;
+    // The only file lies right after the volume header of 48h bytes, with an address at offset 10h of its body
+    const size_t dataChecksum = 0x48 + 0x11;
+    const size_t address = 0x48 + 24 + 0x10;
+    const struct {
+        bool file;
+        UINT32 addressStep; // How far the address in the second volume is from the one in the first
+        size_t changed;     // A byte of the second volume that differs besides, 0 for none
+        bool copy;
+        bool relocated;
+    } cases[] = {
+        { true, 0, 0, true, false },
+        { true, 0x1000, dataChecksum, true, true },
+        { true, 0x2000, dataChecksum, false, false },
+        { true, 0x1000, 0x48 + 24, false, false },
+        { true, 0, 0x48 + 24, false, false },
+        { false, 0, 0, false, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string body(0x40, 'x');
+        put(body, 0x10, 0xFFE01234, 4);
+        std::vector<std::string> files;
+        if (cases[i].file)
+            files.push_back(ffsFile(0x61, EFI_FV_FILETYPE_RAW, body));
+        const std::string first = ffsVolume(files, size);
+        std::string second = first;
+        if (cases[i].addressStep)
+            put(second, address, 0xFFE01234 + cases[i].addressStep, 4);
+        if (cases[i].changed)
+            second[cases[i].changed] = (char)(second[cases[i].changed] ^ 1);
+
+        const UByteArray image = toBytes(first + second);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex root = model.index(0, 0);
+        REQUIRE(model.rowCount(root) == 2);
+        for (int v = 0; v < 2; v++) {
+            const UModelIndex volume = model.index(v, 0, root);
+            REQUIRE(model.type(volume) == Types::Volume);
+            const std::vector<VOLUME_COPY_RECORD> copies = copiesOf(model, volume);
+            // The line is the last one of the info here, so it ends with the text
+            const std::string info = str(model.info(volume)) + "\n";
+            REQUIRE(copies.size() == (cases[i].copy ? 1 : 0));
+            if (cases[i].copy) {
+                CHECK(copies[0].base == (v == 0 ? size : 0));
+                CHECK((copies[0].relocated != 0) == cases[i].relocated);
+                CHECK(info.find(std::string("\nCopy of the volume at base ")
+                                + (v == 0 ? "1000h" : "0h")
+                                + (cases[i].relocated ? ", relocated\n" : "\n"))
+                      != std::string::npos);
+            }
+            else {
+                CHECK(info.find("Copy of the volume") == std::string::npos);
+            }
+        }
+        CHECK(messageCount(parser, "the image holds copies of 1 volume, 1000h bytes apart")
+              == (cases[i].copy ? 1 : 0));
+        CHECK(hasMessage(parser, "holds copies") == cases[i].copy);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The regions of an Intel image are pinned to their address")
 {
     const UByteArray image = toBytes(intelImage(false));
@@ -3367,6 +3445,8 @@ TEST_CASE("The boot path of an image found by the brute-force search in a file i
         removed = removed || model.action(i) == Actions::Remove;
     CHECK(removed);
     CHECK_FALSE(model.records(fit[0].second, RecordKinds::RecoveryPath).empty());
+    // A volume shown twice at one place is no copy of itself
+    CHECK(recordsBelow(model, model.index(0, 0), RecordKinds::VolumeCopy) == 0);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -4688,7 +4768,7 @@ static std::string obbPartition()
         partition.replace(0x10 + 24 * i, strlen(names[i]), names[i]);
         put(partition, 0x10 + 24 * i + 12, offsets[i], 4);
         put(partition, 0x10 + 24 * i + 16, sizes[i], 4);
-        partition += ffsVolume(i == 1 ? files : std::vector<std::string>(1, files[0]), sizes[i]);
+        partition += ffsVolume(i == 1 ? files : std::vector<std::string>(1, files[i]), sizes[i]);
     }
     return partition;
 }

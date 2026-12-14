@@ -121,6 +121,30 @@ TEST_CASE("A volume with two records of one pad file GUID breaks R5")
     CHECK(broken(model) == only("R5-facts"));
 }
 
+TEST_CASE("Two copies of a volume at one place break R5, two at different places don't, and itself does")
+{
+    const struct {
+        UINT32 bases[2];
+        bool valid;
+    } cases[] = { { { 0, 0x10 }, true }, { { 0x10, 0x10 }, false }, { { 0, 8 }, false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const UModelIndex root = add(model, 0, image(), UModelIndex());
+        add(model, 0, image().left(8), root);
+        const UModelIndex second = add(model, 8, image().mid(8), root);
+        for (size_t c = 0; c < 2; c++) {
+            VOLUME_COPY_RECORD copyRecord = { };
+            copyRecord.base = cases[i].bases[c];
+            copyRecord.relocated = (BOOLEAN)c;
+            CHECK(model.addRecord(second, copyRecord));
+        }
+        CHECK(broken(model).empty() == cases[i].valid);
+        if (!cases[i].valid)
+            CHECK(broken(model) == only("R5-facts"));
+    }
+}
+
 TEST_CASE("Two equal pins on an item break R5, two pins of different reasons don't")
 {
     TreeModel model;

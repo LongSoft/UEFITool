@@ -26,6 +26,7 @@ enum : UINT16 {
     Volume = 1,
     VolumeCut = 2,
     VolumeUsedSpace = 3,
+    VolumeCopy = 4,
     File = 10,
     CompressedSection = 20,
     CompressedSectionBody = 21,
@@ -139,6 +140,14 @@ typedef struct VOLUME_USED_SPACE_RECORD_ {
     UINT32   usedSpace;
     enum { kind = RecordKinds::VolumeUsedSpace };
 } VOLUME_USED_SPACE_RECORD;
+
+// One for each copy of a volume in the image: a change to one of them may have to be made to the others as well
+typedef struct VOLUME_COPY_RECORD_ {
+    UINT32   base;       // of the copy
+    BOOLEAN  relocated;  // the copy differs by the distance between the two in its addresses
+    UINT8    reserved[3];
+    enum { kind = RecordKinds::VolumeCopy };
+} VOLUME_COPY_RECORD;
 
 typedef struct FILE_RECORD_ {
     UINT8    emptyByte;
@@ -299,6 +308,7 @@ typedef struct RECOVERY_PATH_RECORD_ {
 static_assert(sizeof(VOLUME_RECORD) == 32, "VOLUME_RECORD must not have padding");
 static_assert(sizeof(VOLUME_CUT_RECORD) == 4, "VOLUME_CUT_RECORD must not have padding");
 static_assert(sizeof(VOLUME_USED_SPACE_RECORD) == 4, "VOLUME_USED_SPACE_RECORD must not have padding");
+static_assert(sizeof(VOLUME_COPY_RECORD) == 8, "VOLUME_COPY_RECORD must not have padding");
 static_assert(sizeof(FILE_RECORD) == 20, "FILE_RECORD must not have padding");
 static_assert(sizeof(GUIDED_SECTION_RECORD) == 16, "GUIDED_SECTION_RECORD must not have padding");
 static_assert(sizeof(GUIDED_SECTION_BODY_RECORD) == 4, "GUIDED_SECTION_BODY_RECORD must not have padding");
