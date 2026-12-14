@@ -2228,6 +2228,29 @@ TEST_CASE("A version 1 AMD directory header is 16 bytes, whatever bits 23:20 of 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("An AMD directory header with bit 31 set and address mode 0 states no region")
+{
+    // The size field of both holds 10h pages. Older directories have bit 31 set too, but other fields below it
+    const UINT32 infos[] = { 0x80000010, 0x82000010 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string bytes(0x40000, '\xFF');
+        placeAmdDirectories(bytes, std::vector<std::string>(), infos[i]);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex region = firstItem(model, Types::DirectoryRegion);
+        CHECK(region.isValid() == (i == 1));
+        if (region.isValid())
+            CHECK(model.fullSize(region) == 0x10000);
+        CHECK((str(model.info(model.findByBase(0x22000))).find("Additional info: 80000010h, of unknown meaning")
+               != std::string::npos)
+              == (i == 0));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("An AMD location in flash offset mode at FF000000h or above is a physical address")
 {
     // The directory leaves the mode to its entries, and the entry says flash offset but gives the physical

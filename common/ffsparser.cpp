@@ -10036,6 +10036,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
     UINT32 headerSize, tableSize, regionSize, numEntries;
     UINT64 tableSize64;
     bool additionalInfoValid = true;
+    bool additionalInfoKnown = true;
     switch (type) {
         case Subtypes::PSPDirectory:
         case Subtypes::BIOSDirectory: {
@@ -10043,6 +10044,9 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
             (void)reader.read(offset, hdr);
             spiEraseBlockSize = 4096 << (hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize);
             additionalInfoValid = spiEraseBlockSize < (UINT32)amdImage.size() / 2;
+            // The oldest directories have bit 31 set too, but their other fields aren't those of version 1: read
+            // as such, they give regions far larger than the directory. Only those have an address mode of 0
+            additionalInfoKnown = hdr.Version == 0 || hdr.v1.AddrMode != 0;
             // A version 1 header is 16 bytes too: tables whose bits 23:20 hold 2, 3 or 15 have their entries and
             // checksummed data right after those 16 bytes, so those bits don't give the header size
             headerSize = sizeof(AMD_PSPBIOS_COMMON_HEADER);
@@ -10051,7 +10055,9 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
                 + (UINT64)numEntries
                     * (type == Subtypes::PSPDirectory ? sizeof(AMD_PSP_DIRECTORY_ENTRY)
                                                       : sizeof(AMD_BIOS_DIRECTORY_ENTRY));
-            regionSize = additionalInfoValid ? ((hdr.Version ? hdr.v1.DirSize : hdr.DirSize) << 12) : 0;
+            regionSize = additionalInfoValid && additionalInfoKnown
+                ? ((hdr.Version ? hdr.v1.DirSize : hdr.DirSize) << 12)
+                : 0;
             break;
         }
         default: {
@@ -10158,7 +10164,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
                 AMD_PSPBIOS_COMMON_HEADER hdr;
                 (void)reader.read(offset, hdr);
                 details += usprintf("Additional info: %08Xh", hdr.AdditionalInfo.raw)
-                    + (!additionalInfoValid
+                    + (!additionalInfoKnown ? UString(", of unknown meaning\n")
+                           : !additionalInfoValid
                            ? UString(", invalid or not present\n")
                            : usprintf(
                                  "\n  Info version: %01u\n  SPI erase block size: %Xh (%u)\n  Address mode: %01Xh\n",
