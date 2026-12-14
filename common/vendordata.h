@@ -54,6 +54,34 @@ typedef struct INSYDE_VERSION_TABLE_ESRT_FIELD_ {
     EFI_GUID Guid;
 } INSYDE_VERSION_TABLE_ESRT_FIELD;
 
+// Insyde's list of the software parts in the firmware. Behind the header stand the vendor, the product and the
+// version, each a size byte and a text with a zero at its end, then a uSWID header, which ends this one. uSWID is
+// an open format for such lists, and its data are CBOR records
+#define INSYDE_SOFTWARE_LIST_SIGNATURE  0x5F4F3248UL // H2O_
+#define INSYDE_SOFTWARE_LIST_SIGNATURE2 0x4D4F4253UL // SBOM
+#define INSYDE_SOFTWARE_LIST_VERSION    1
+#define USWID_SIGNATURE                 "\x53\x42\x4F\x4D\xD6\xBA\x2E\xAC\xA3\xE6\x7A\x52\xAA\xEE\x3B\xAF"
+#define USWID_VERSION                   3
+#define USWID_FLAG_COMPRESSED           0x01
+#define USWID_COMPRESSION_LZMA          2
+
+typedef struct INSYDE_SOFTWARE_LIST_HEADER_ {
+    UINT32 Signature;
+    UINT32 Signature2;
+    UINT16 HeaderSize;
+    UINT16 Version;
+    EFI_GUID Guid;
+} INSYDE_SOFTWARE_LIST_HEADER;
+
+typedef struct USWID_HEADER_ {
+    char Signature[16];
+    UINT8 Version;
+    UINT16 HeaderSize;
+    UINT32 DataSize;
+    UINT8 Flags;
+    UINT8 Compression;
+} USWID_HEADER;
+
 // Lenovo's vital product data
 #define LENOVO_VPD_SIGNATURE 0x505655AAUL // AA55h, VP
 #define LENOVO_VPD_TEXT      "D\0RESERVE"
@@ -164,6 +192,7 @@ struct VENDOR_DATA_INFO {
     UString info; // Every line ends with a line break
     UINT32 headerSize = 0;
     std::vector<VENDOR_DATA_ENTRY> entries; // In a row, from the end of the header
+    UByteArray unpacked;                    // What the body is when it is unpacked
     UString error;                          // A message for the item, behind its name
 };
 
@@ -176,6 +205,7 @@ inline bool isVendorDataValue(const UINT32 value)
         case LENOVO_VPD_SIGNATURE:
         case LENOVO_FLASH_MAP_SIGNATURE:
         case AMI_ROM_LAYOUT_SIGNATURE:
+        case INSYDE_SOFTWARE_LIST_SIGNATURE:
         case INSYDE_HS2_SIGNATURE:
         case INSYDE_HCS_SIGNATURE:
         case INSYDE_HSS_SIGNATURE:

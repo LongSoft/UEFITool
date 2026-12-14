@@ -109,6 +109,81 @@ static void describeInsydeVersionTable(const UByteArray & data, VENDOR_DATA_INFO
             + usprintf("\nESRT version: %Xh (%u)\n", field.Version, field.Version);
 }
 
+// Reads the headers of a software list and the texts between them. Returns false if they don't fit together
+static bool insydeSoftwareListHeaders(const ByteReader & reader, const UINT32 offset,
+                                      INSYDE_SOFTWARE_LIST_HEADER & header, UString (&texts)[3],
+                                      USWID_HEADER & uswid)
+{
+    if (!reader.read(offset, header)
+        || header.Signature2 != INSYDE_SOFTWARE_LIST_SIGNATURE2
+        || header.Version != INSYDE_SOFTWARE_LIST_VERSION)
+        return false;
+    UINT64 at = (UINT64)offset + sizeof(header);
+    for (size_t i = 0; i < 3; i++) {
+        UINT8 size = 0;
+        std::vector<char> text;
+        if (!reader.read(at, size) || size == 0 || !reader.readArray(at + 1, size, text) || text.back() != 0)
+            return false;
+        texts[i] = fieldText(text.data(), text.size());
+        at += 1 + size;
+    }
+    return reader.read(at, uswid)
+        && memcmp(uswid.Signature, USWID_SIGNATURE, sizeof(uswid.Signature)) == 0
+        && uswid.Version == USWID_VERSION
+        && uswid.HeaderSize == sizeof(uswid)
+        && at + sizeof(uswid) == (UINT64)offset + header.HeaderSize;
+}
+
+static UINT32 insydeSoftwareListSize(const ByteReader & reader, const UINT32 offset)
+{
+    INSYDE_SOFTWARE_LIST_HEADER header;
+    UString texts[3];
+    USWID_HEADER uswid;
+    if (!insydeSoftwareListHeaders(reader, offset, header, texts, uswid)
+        || !reader.fits((UINT64)offset + header.HeaderSize, uswid.DataSize))
+        return 0;
+    return header.HeaderSize + uswid.DataSize;
+}
+
+static void describeInsydeSoftwareList(const UByteArray & data, VENDOR_DATA_INFO & item)
+{
+    INSYDE_SOFTWARE_LIST_HEADER header;
+    UString texts[3];
+    USWID_HEADER uswid;
+    (void)insydeSoftwareListHeaders(ByteReader(data), 0, header, texts, uswid);
+    item.type = Types::VendorData;
+    item.subtype = Subtypes::InsydeVendorData;
+    item.name = UString("Insyde software list");
+    item.text = texts[2];
+    item.headerSize = header.HeaderSize;
+    item.info = UString("Vendor: ")
+        + texts[0]
+        + UString("\nProduct: ")
+        + texts[1]
+        + UString("\nVersion: ")
+        + texts[2]
+        + UString("\nGUID: ")
+        + guidToUString(header.Guid, false)
+        + usprintf("\nuSWID version: %u\n", uswid.Version);
+    if (!(uswid.Flags & USWID_FLAG_COMPRESSED) || uswid.Compression != USWID_COMPRESSION_LZMA)
+        return;
+
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UINT32 dictionarySize = 0;
+    UByteArray efiUnpacked;
+    item.info += UString("Compression algorithm: LZMA\n");
+    if (decompress(data.mid(header.HeaderSize), EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize,
+                   item.unpacked, efiUnpacked)
+            != U_SUCCESS
+        || algorithm != COMPRESSION_ALGORITHM_LZMA) {
+        item.unpacked = UByteArray();
+        item.error = UString("can't be unpacked");
+        return;
+    }
+    item.info += usprintf("LZMA dictionary size: %Xh\nUncompressed size: %Xh (%u)\n", dictionarySize,
+                          (UINT32)item.unpacked.size(), (UINT32)item.unpacked.size());
+}
+
 // The block is blank behind its fields, so at the end of a volume it can be shorter
 static UINT32 lenovoVpdSize(const ByteReader & reader, const UINT32 offset)
 {
@@ -366,6 +441,7 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { LENOVO_FLASH_MAP_SIGNATURE, lenovoFlashMapSize, describeLenovoFlashMap },
     { AMI_ROM_LAYOUT_SIGNATURE, amiRomLayoutSize, describeAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, asusBackupSize, describeAsusBackup },
+    { INSYDE_SOFTWARE_LIST_SIGNATURE, insydeSoftwareListSize, describeInsydeSoftwareList },
     { INSYDE_HS2_SIGNATURE, insydeHs2Size, describeInsydeHs2 },
     { INSYDE_HCS_SIGNATURE, insydeHcsSize, describeInsydeHcs },
     { INSYDE_HSS_SIGNATURE, insydeHssSize, describeInsydeHss },
@@ -416,6 +492,10 @@ USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOf
     }
     if (end != 0 && end < (UINT32)data.size())
         addPadding(model, end, data.mid(end), index);
+    if (!item.unpacked.isEmpty()) {
+        model->setUncompressedData(index, item.unpacked);
+        model->setCompressed(index, true);
+    }
     if (!item.error.isEmpty())
         msg(usprintf("%s: ", __FUNCTION__) + item.name + UString(" ") + item.error, index);
     return U_SUCCESS;
