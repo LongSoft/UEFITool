@@ -86,7 +86,7 @@ above in one place, with its builds in `~/UEFITool-builds` (`UEFITOOL_BUILDS`):
 - `hunks`, `stage`, `compile-staged` and `commit-plan` split a working tree into commits that each build.
 
 The skills describe the whole workflow: `uefitool-harness` for changes, `uefitool-fuzzing` for fuzzing
-campaigns, and `firmware-samples` for collecting test images. `make_crafted.py` builds test images for
+campaigns, and `firmware-samples` for adding test images. `make_crafted.py` builds test images for
 parser paths no real image reaches.
 
 ## Changing the code
