@@ -4453,6 +4453,49 @@ TEST_CASE("An erased master of a legacy descriptor shows as erased")
     CHECK(info.find("\nBIOS access table:\n") != std::string::npos);
 }
 
+TEST_CASE("A file with an encrypted volume is taken whole and its data isn't parsed")
+{
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        // 1000h bytes of data between a header and a field for a signature, of which the file states 99h less
+        std::string data(0x1058, '\x53');
+        data.replace(0, 4, "BIOS");
+        put(data, 4, data.size(), 4);
+        data.replace(0x1010, 0x48, std::string(0x48, '\xFF'));
+        put(data, 0x1010, 0x20024430, 4);
+        put(data, 0x1034, 0x2002, 2);
+        if (i == 1)
+            data[0x1034] = 3; // Not the second number of a signature
+        std::string file = ffsFile(0x75, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, data);
+        if (i != 2) {
+            const std::string header =
+                ffsFile(0x75, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, data.substr(0, data.size() - 0x99));
+            file.replace(0, sizeof(EFI_FFS_FILE_HEADER), header, 0, sizeof(EFI_FFS_FILE_HEADER));
+        }
+        std::vector<std::string> files;
+        files.push_back(file);
+        files.push_back(ffsFile(0x76, EFI_FV_FILETYPE_RAW, "abcdefgh"));
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(ffsVolume(files, 0x2000));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex index = firstItem(model, Types::File);
+        REQUIRE(index.isValid());
+        CHECK((str(model.text(index)) == "Encrypted data") == (i != 1));
+        CHECK(parser.getMessages().empty() == (i != 1));
+        if (i == 1)
+            continue;
+        CHECK(model.fullSize(index) == file.size());
+        CHECK(model.rowCount(index) == 0);
+        CHECK(countItems(model, Types::File) == 2);
+        const std::string info = str(model.info(index));
+        CHECK(info.find("\nEncrypted data size: 1000h (4096)\nEncrypted data signature: ECDSA")
+              != std::string::npos);
+        CHECK((info.find("\nSize in the file header: FD7h (4055)") != std::string::npos) == (i == 0));
+    }
+}
+
 TEST_CASE("Files that follow each other without alignment are found")
 {
     // The first file has 1Bh bytes, so the second one starts at 63h, five bytes before the aligned place

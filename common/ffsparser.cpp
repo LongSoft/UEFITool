@@ -4005,6 +4005,31 @@ static UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32
     return reader.fits(fileOffset, (UINT64)fileSize + sizeof(fileHeader)) ? (UINT32)sizeof(fileHeader) : 0;
 }
 
+// The size of an encrypted volume in the body of a file, or 0 when there is none. The signature behind the data is
+// two numbers, each with a type, a size and at most 33 bytes, in a sequence that has a type and a size too
+static UINT32 encryptedDataSize(const ByteReader & reader, const UINT64 offset)
+{
+    const UINT32 overhead = sizeof(ENCRYPTED_DATA_HEADER) + ENCRYPTED_DATA_SIGNATURE_SIZE;
+    ENCRYPTED_DATA_HEADER header;
+    std::vector<UINT8> signature;
+    if (!reader.read(offset, header)
+        || header.Signature != ENCRYPTED_DATA_SIGNATURE
+        || header.TotalSize <= overhead
+        || (header.TotalSize - overhead) % ENCRYPTED_DATA_BLOCK_SIZE != 0
+        || !reader.readArray(offset + header.TotalSize - ENCRYPTED_DATA_SIGNATURE_SIZE,
+                             ENCRYPTED_DATA_SIGNATURE_SIZE, signature))
+        return 0;
+    const UINT32 second = 4 + signature[3];
+    if (signature[0] != 0x30
+        || signature[2] != 0x02
+        || signature[3] > 33
+        || signature[second] != 0x02
+        || signature[1] != 2 + signature[3] + 2 + signature[second + 1]
+        || signature[1] > ENCRYPTED_DATA_SIGNATURE_SIZE - 2)
+        return 0;
+    return header.TotalSize;
+}
+
 USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 {
     // Sanity check
@@ -4139,6 +4164,10 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         // Parse current file's header
         const UINT32 shortBy = phoenixHashFileShortBy(volumeBody, fileOffset, fileSize);
         fileSize += shortBy;
+        const UINT32 encryptedSize =
+            encryptedDataSize(ByteReader(volumeBody), (UINT64)fileOffset + sizeof(EFI_FFS_FILE_HEADER));
+        if (encryptedSize > 0)
+            fileSize = std::max(fileSize, (UINT32)sizeof(EFI_FFS_FILE_HEADER) + encryptedSize);
         UModelIndex fileIndex;
         USTATUS result =
             parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex);
@@ -4650,8 +4679,27 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
         }
     }
 
+    // An encrypted volume is all there is to show of a file that holds one
+    const UByteArray body = model->body(index);
+    const UINT32 encryptedSize = encryptedDataSize(ByteReader(body), 0);
+    if (encryptedSize != 0 && encryptedSize == (UINT32)body.size()) {
+        const UINT32 dataSize =
+            encryptedSize - (UINT32)sizeof(ENCRYPTED_DATA_HEADER) - ENCRYPTED_DATA_SIGNATURE_SIZE;
+        model->setText(index, UString("Encrypted data"));
+        model->addInfo(
+            index,
+            usprintf("\nEncrypted data size: %Xh (%u)\nEncrypted data signature: ECDSA", dataSize, dataSize));
+        const UByteArray header = model->header(index);
+        EFI_FFS_FILE_HEADER fileHeader;
+        (void)ByteReader(header).read(0, fileHeader);
+        const UINT32 statedSize = uint24ToUint32(fileHeader.Size);
+        if (header.size() == sizeof(fileHeader) && statedSize != sizeof(fileHeader) + encryptedSize)
+            model->addInfo(index, usprintf("\nSize in the file header: %Xh (%u)", statedSize, statedSize));
+        return U_SUCCESS;
+    }
+
     // Parse sections
-    return parseSections(model->body(index), index);
+    return parseSections(body, index);
 }
 
 // Data of the startup code that some firmware puts into a padding file, with nothing behind it

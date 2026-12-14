@@ -1226,6 +1226,21 @@ typedef struct CPD_EXT_SPS_PLATFORM_ID_ {
 } CPD_EXT_SPS_PLATFORM_ID;
 
 //*****************************************************************************
+// Encrypted volume
+//*****************************************************************************
+// The file of the main volume can hold this header, the encrypted data and an ECDSA signature. The size in the
+// header of such a file is the one it had before the encryption, which is smaller
+#define ENCRYPTED_DATA_SIGNATURE      0x534F4942UL // BIOS
+#define ENCRYPTED_DATA_BLOCK_SIZE     16
+#define ENCRYPTED_DATA_SIGNATURE_SIZE 0x48 // Room for the longest signature with a key of 256 bits
+
+typedef struct ENCRYPTED_DATA_HEADER_ {
+    UINT32 Signature;
+    UINT32 TotalSize; // With this header and the signature
+    UINT8 Unknown[8];
+} ENCRYPTED_DATA_HEADER;
+
+//*****************************************************************************
 // Protected range
 //*****************************************************************************
 extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX; // 389CC6F2-1EA8-467B-AB8A-78E769AE2A15
