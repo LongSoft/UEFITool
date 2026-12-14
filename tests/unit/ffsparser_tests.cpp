@@ -370,17 +370,20 @@ TEST_CASE("The FIT pointer and the FIT entries are references to their items")
     CHECK(pointer[0].notFound == 0);
     ReferenceTarget target;
     REQUIRE(resolveReference(&model, vtf, pointer[0], target));
-    CHECK(target.item == fitFile);
-    CHECK(target.offset == 0x18);
+    const UModelIndex fit = model.index(0, 0, fitFile);
+    CHECK(model.subtype(fit) == Subtypes::FitTable);
+    CHECK(target.item == fit);
+    CHECK(target.offset == 0);
 
-    const std::vector<REFERENCE_RECORD> fitEntries = referencesOf(model, fitFile);
+    const UModelIndex fitEntry = model.index(0, 0, fit);
+    const std::vector<REFERENCE_RECORD> fitEntries = referencesOf(model, fitEntry);
     REQUIRE(fitEntries.size() == 1);
-    CHECK(fitEntries[0].field == 0x18 + 0x10);
+    CHECK(fitEntries[0].field == 0);
     CHECK(fitEntries[0].width == 8);
     CHECK(fitEntries[0].encoding == ReferenceEncodings::PhysicalAddress);
     CHECK(fitEntries[0].value == topAddress(0x10000, 0x60));
     CHECK(fitEntries[0].notFound == 0);
-    REQUIRE(resolveReference(&model, fitFile, fitEntries[0], target));
+    REQUIRE(resolveReference(&model, fitEntry, fitEntries[0], target));
     CHECK(target.item == dataFile);
     CHECK(target.offset == 0x18);
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -400,15 +403,20 @@ TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and 
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex fitFile = model.index(0, 0, firstItem(model, Types::Volume));
-    const std::vector<REFERENCE_RECORD> references = referencesOf(model, fitFile);
-    REQUIRE(references.size() == 2);
-    CHECK(references[0].field == 0x18 + 0x10);
-    CHECK(references[0].value == 0x100000000ULL - 0x20000);
-    CHECK(references[0].notFound == 1);
-    CHECK(references[1].field == 0x18 + 0x20);
-    CHECK(references[1].value == 0x100001000ULL);
-    CHECK(references[1].notFound == 1);
+    const UModelIndex fit = firstItem(model, Types::DirectoryTable);
+    REQUIRE(model.rowCount(fit) == 4);
+    const UINT64 values[] = { 0x100000000ULL - 0x20000, 0x100001000ULL };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::vector<REFERENCE_RECORD> references = referencesOf(model, model.index(i, 0, fit));
+        REQUIRE(references.size() == 1);
+        CHECK(references[0].field == 0);
+        CHECK(references[0].value == values[i]);
+        CHECK(references[0].notFound == 1);
+    }
+    // The unused entry and the placeholder hold no reference
+    CHECK(referencesOf(model, model.index(2, 0, fit)).empty());
+    CHECK(referencesOf(model, model.index(3, 0, fit)).empty());
     CHECK(hasMessage(parser, "FIT entry #1 of type 01h points to 00000000FFFE0000h, outside of the opened image"));
     CHECK(hasMessage(parser, "FIT entry #2 of type 07h points to 0000000100001000h, outside of the opened image"));
     CHECK(messageCount(parser, "outside of the opened image") == 2);
@@ -1671,6 +1679,115 @@ TEST_CASE("An OEM FIT entry at FASR manifests is named after them, and their PCR
     CHECK(matches == 3);
     CHECK(hasMessage(parser, "PCR2 of the FASR manifest at"));
     CHECK_FALSE(hasMessage(parser, "PCR0 of the FASR manifest at"));
+}
+
+TEST_CASE("A FIT in a raw area is a table with an item for each entry")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x47, EFI_FV_FILETYPE_RAW, update));
+    const size_t fitOffset = 0x48 + ((files[0].size() + 7) & ~(size_t)7) + 0x18 + 0x10;
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    entries.push_back(std::make_pair((UINT64)0, (UINT8)INTEL_FIT_TYPE_EMPTY));
+    // The pointer leads to the first table, nothing to the second
+    const std::string table = fitTable(entries);
+    files.push_back(
+        ffsFile(0x46, EFI_FV_FILETYPE_RAW, std::string(0x10, '\x5A') + table + std::string(8, '\x3C')));
+    files.push_back(ffsFile(0x45, EFI_FV_FILETYPE_RAW, table + std::string(8, '\x3C')));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex fitFile = model.index(1, 0, volume);
+    REQUIRE(model.rowCount(fitFile) == 3);
+    const UModelIndex tableItem = model.index(1, 0, fitFile);
+    CHECK(model.type(tableItem) == Types::DirectoryTable);
+    CHECK(model.subtype(tableItem) == Subtypes::FitTable);
+    CHECK(model.name(tableItem) == UString("FIT"));
+    CHECK(model.text(tableItem).isEmpty());
+    CHECK(model.header(tableItem).size() == 0x10);
+    CHECK(str(model.info(tableItem)).find("Entry count: 2\n") != std::string::npos);
+    CHECK(model.fixed(tableItem));
+    REQUIRE(model.rowCount(tableItem) == 2);
+    const UModelIndex entryItem = model.index(0, 0, tableItem);
+    CHECK(model.type(entryItem) == Types::DirectoryTableEntry);
+    CHECK(model.name(entryItem) == UString("Microcode"));
+    CHECK(str(model.info(entryItem)).find(str(usprintf("Address: %016" PRIX64 "h", entries[0].first)))
+          != std::string::npos);
+
+    // The FIT tab still reads the table, its entry leads to the update and the reference starts at the entry
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> rows = parser.getFitTable();
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].second == tableItem);
+    CHECK(model.type(rows[1].second) == Types::IntelMicrocode);
+    // The entry's item says all the tab says: the size of the update, which the entry leaves out, and its info
+    REQUIRE_FALSE(rows[1].first[5].isEmpty());
+    const std::string entryInfo = str(model.info(entryItem));
+    CHECK(entryInfo.find("\nSize: 1h (1)\n") != std::string::npos);
+    CHECK(entryInfo.find("\nComponent size: 400h (1024)\n") != std::string::npos);
+    CHECK(entryInfo.find("\nInformation: " + str(rows[1].first[5])) != std::string::npos);
+    // An entry the tab says nothing about gets nothing added
+    CHECK(str(model.info(model.index(1, 0, tableItem))).find("Information: ") == std::string::npos);
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, entryItem);
+    REQUIRE(references.size() == 1);
+    CHECK(references[0].field == 0);
+
+    // The table nothing points to is shown the same way and doesn't fix its file
+    const UModelIndex otherFile = model.index(2, 0, volume);
+    REQUIRE(model.rowCount(otherFile) == 2);
+    CHECK(model.subtype(model.index(0, 0, otherFile)) == Subtypes::FitTable);
+    CHECK_FALSE(model.fixed(otherFile));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A FIT outside of files and one in a padding file are fixed at their places")
+{
+    const std::vector<std::pair<UINT64, UINT8>> entries(1, std::make_pair((UINT64)0, (UINT8)INTEL_FIT_TYPE_EMPTY));
+    const std::string table = fitTable(entries);
+    const std::vector<std::string> files(1, ffsFile(0x22, EFI_FV_FILETYPE_PAD, table + std::string(8, '\x3C')));
+    const UByteArray image =
+        toBytes(table + std::string(0x1000 - table.size(), '\xFF') + ffsVolume(files, 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::DirectoryTable) == 2);
+    const UModelIndex second = firstItem(model, Types::DirectoryTable, firstItem(model, Types::Volume));
+    const UModelIndex tables[] = { firstItem(model, Types::DirectoryTable), second };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        REQUIRE(tables[i].isValid());
+        CHECK(model.base(tables[i]) == (i == 0 ? 0 : 0x1000 + 0x48 + 0x18));
+        CHECK(model.fixed(tables[i]));
+        CHECK(model.fixed(model.index(0, 0, tables[i])));
+    }
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The FIT signature alone makes no table")
+{
+    std::vector<std::pair<UINT64, UINT8>> entries(2, std::make_pair((UINT64)0, (UINT8)INTEL_FIT_TYPE_EMPTY));
+    const std::string table = fitTable(entries);
+    std::string version = table, type = table, size = table, header = table, count = table;
+    put(version, 12, 0x4C3B, 2);
+    version.append(16, '\0');
+    type[14] = 0x0D;
+    put(size, 8, 5, 3);
+    header[0x1E] = 0;
+    put(count, 8, 1, 3);
+    // More entries than any real table has would only fill the tree
+    const std::string large = fitTable(std::vector<std::pair<UINT64, UINT8>>(256, entries[0]));
+    const std::string broken[] = { version, type, size, header, count, large };
+    for (size_t i = 0; i < sizeof(broken) / sizeof(broken[0]); i++) {
+        CAPTURE(i);
+        const std::vector<std::string> files(1, ffsFile(0x46, EFI_FV_FILETYPE_RAW, broken[i]));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume(files, 0x2000))) == U_SUCCESS);
+        CHECK(countItems(model, Types::DirectoryTable) == 0);
+    }
 }
 
 TEST_CASE("An OEM FIT entry at a whole microcode update is read as one, and one with a bad checksum isn't")

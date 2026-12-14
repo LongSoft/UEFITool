@@ -117,6 +117,12 @@ static FitManifests findManifests(const TreeModel* model, const UModelIndex & in
     return manifests;
 }
 
+// A FIT found in a raw area is a table in the tree, with an item for each entry after the header
+static bool isFitTable(const TreeModel* model, const UModelIndex & index)
+{
+    return model->type(index) == Types::DirectoryTable && model->subtype(index) == Subtypes::FitTable;
+}
+
 // The ranges a _FBM table lists: a UINT64 count, then a UINT64 base and size for each. A count the region can't
 // hold is shown, and no range is read then
 static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UINT32 regionSize)
@@ -225,8 +231,8 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     }
 
     // The FIT is an array of entries, the first of which is the header with the number of entries
-    UByteArray fitBody = model->body(fitIndex);
-    const ByteReader reader(fitBody);
+    const UByteArray fitItem = model->full(fitIndex);
+    const ByteReader reader(fitItem);
     INTEL_FIT_ENTRY fitHeader;
     std::vector<INTEL_FIT_ENTRY> fitEntries;
     if (!reader.read(fitOffset, fitHeader) || !reader.readArray(fitOffset, fitHeader.Size, fitEntries)) {
@@ -243,7 +249,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     // Check FIT checksum, if present
     if (fitHeader.ChecksumValid) {
         // Calculate FIT entry checksum
-        UByteArray tempFIT = model->body(fitIndex).mid(fitOffset, fitSize);
+        UByteArray tempFIT = fitItem.mid(fitOffset, fitSize);
         INTEL_FIT_ENTRY* tempFitHeader = reinterpret_cast<INTEL_FIT_ENTRY*>(tempFIT.data());
         tempFitHeader->Checksum = 0;
         UINT8 calculated = calculateChecksum8(reinterpret_cast<const UINT8*>(tempFitHeader), fitSize);
@@ -313,6 +319,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         bool namedByTarget = false;
         UString address = usprintf("%016" PRIX64 "h", currentEntry.Address);
         UINT32 currentEntrySize = currentEntry.Size;
+        // The entry's own item, where the FIT is a table in the tree
+        const UModelIndex entryIndex =
+            isFitTable(model, fitIndex) ? model->index((int)i - 1, 0, fitIndex) : UModelIndex();
 
         // Check sanity
         if (currentEntry.Type == INTEL_FIT_TYPE_HEADER) {
@@ -343,9 +352,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
             // Every address an entry holds is a reference the builder keeps right, wherever it points; an unused
             // entry holds none
             if (inImage || currentEntry.Type != INTEL_FIT_TYPE_EMPTY) {
-                const UINT32 field = model->headerSize(fitIndex) + fitOffset + i * (UINT32)sizeof(INTEL_FIT_ENTRY);
-                (void)ffsParser->addReference(fitIndex, field, 8, currentEntry.Address,
-                                              ReferenceEncodings::PhysicalAddress);
+                const UINT32 field = entryIndex.isValid() ? 0 : fitOffset + i * (UINT32)sizeof(INTEL_FIT_ENTRY);
+                (void)ffsParser->addReference(entryIndex.isValid() ? entryIndex : fitIndex, field, 8,
+                                              currentEntry.Address, ReferenceEncodings::PhysicalAddress);
             }
             if (found) {
                 itemIndex = target.item;
@@ -444,6 +453,12 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
             model->setFixed(itemIndex, true);
         }
 
+        // Many entries leave out the size, or state another one than their component
+        if (currentEntrySize != currentEntry.Size) {
+            model->addInfoLine(entryIndex,
+                               usprintf("Component size: %Xh (%u)", currentEntrySize, currentEntrySize));
+        }
+
         // Add entry to fitTable
         currentStrings.push_back(address);
         currentStrings.push_back(usprintf("%08Xh", currentEntrySize));
@@ -497,6 +512,15 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         }
     }
 
+    // The items of the entries say what the table says of their components
+    for (size_t i = 1; i < fitTable.size() && isFitTable(model, fitIndex); i++) {
+        const std::vector<UString> & row = fitTable[i].first;
+        const UModelIndex entryIndex = model->index((int)i - 1, 0, fitIndex);
+        model->setName(entryIndex, row[4]);
+        if (!row[5].isEmpty())
+            model->addInfoLine(entryIndex, UString("Information: ") + row[5]);
+    }
+
     // Perform validation of BootGuard components
     if (bgAcmFound) {
         if (!bgKeyManifestFound) {
@@ -529,8 +553,9 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
         return;
     }
 
-    // Process child items
-    for (int i = 0; i < model->rowCount(index); i++) {
+    // Process child items, but take a FIT as a whole
+    const bool fitItem = isFitTable(model, index);
+    for (int i = 0; i < model->rowCount(index) && !fitItem; i++) {
         findFitRecursive(index.model()->index(i, 0, index), found, fitOffset);
 
         if (found.isValid()) {
@@ -539,24 +564,22 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
         }
     }
 
-    // Check for all FIT signatures in item body
+    // Check for all FIT signatures in the item, the offsets of which count from its start
     UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
     UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
 
     // The second pass found the FIT pointer, at the end of the last VTF or of the image
     UINT32 storedFitAddress = ffsParser->fitPointer;
-    for (INT32 offset = (INT32)model->body(index).indexOf(fitSignature); offset >= 0;
-         offset = (INT32)model->body(index).indexOf(fitSignature, offset + 1)) {
+    const UByteArray data = model->full(index);
+    for (INT32 offset = (INT32)data.indexOf(fitSignature); offset >= 0;
+         offset = (INT32)data.indexOf(fitSignature, offset + 1)) {
         // FIT candidate found, calculate its physical address
-        UINT32 fitAddress = (UINT32)(model->base(index)
-                                     + (UINT32)ffsParser->addressDiff
-                                     + model->headerSize(index)
-                                     + (UINT32)offset);
+        UINT32 fitAddress = (UINT32)(model->base(index) + (UINT32)ffsParser->addressDiff + (UINT32)offset);
 
         // Check FIT address to be stored in the last VTF
         if (fitAddress == storedFitAddress) {
             // Valid FIT table must have at least two entries
-            if (model->bodySize(index) < offset + 2 * sizeof(INTEL_FIT_ENTRY)) {
+            if ((UINT64)data.size() < (UINT64)offset + 2 * sizeof(INTEL_FIT_ENTRY)) {
                 msg(usprintf("%s: FIT table candidate found, too small to contain real FIT", __FUNCTION__), index);
             }
             else {
@@ -568,7 +591,7 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
                 break;
             }
         }
-        else if (model->rowCount(index) == 0) { // Show messages only to leaf items
+        else if (model->rowCount(index) == 0 || fitItem) { // Show messages only to leaf items and FITs
             msg(usprintf("%s: FIT table candidate found, but not referenced from the last VTF", __FUNCTION__),
                 index);
         }

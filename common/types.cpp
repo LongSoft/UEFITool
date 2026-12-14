@@ -258,6 +258,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::LenvStore)                    return UString("LENV store");
             if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout");
             if (subtype == Subtypes::NsdbStore)                    return UString("NSDB store");
+            if (subtype == Subtypes::FitTable)                     return UString("FIT");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -269,6 +270,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::LenvStore)                    return UString("LENV record");
             if (subtype == Subtypes::HpRomLayout)                  return UString("HP ROM layout entry");
             if (subtype == Subtypes::NsdbStore)                    return UString("NSDB record");
+            if (subtype == Subtypes::FitTable)                     return UString("FIT entry");
             // clang-format on
             break;
         case Types::DirectoryRegion:

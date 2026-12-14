@@ -83,6 +83,9 @@ typedef struct INTEL_FIT_ENTRY_ {
 // If ChecksumValid bit is set, the whole FIT table must checksum8 to zero.
 // Version must be 0x0100
 #define INTEL_FIT_SIGNATURE 0x2020205F5449465FULL // '_FIT_   '
+#define INTEL_FIT_HEADER_VERSION 0x0100
+// Larger tables are damaged or made up, and an item for each entry would only fill the tree
+#define INTEL_FIT_MAX_ITEM_ENTRIES 0x100
 
 //
 // Microcode (0x01)

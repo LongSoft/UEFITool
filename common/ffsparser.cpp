@@ -1799,7 +1799,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
     }
 
-    // Paddings fix the items above them in place, which an area with nothing but NSDB stores doesn't need
+    // Paddings fix the items above them in place, which an area with nothing but NSDB stores and FITs doesn't need
     const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
 
     // First item is not at the beginning of this raw area
@@ -1815,13 +1815,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 itemSize = prevItemSize;
     UINT32 itemAltSize = prevItemAltSize;
     std::vector<SPLIT_PARTITION_INFO> splitPartitions;
-    bool onlyNsdbStores = true;
+    bool onlyMovableTables = true;
 
     while (!result) {
         UINT32 itemSignature = 0;
         (void)ByteReader(data).read(itemOffset, itemSignature);
         const bool nsdbStore = itemType == Types::DirectoryTable && itemSignature == NSDB_STORE_SIGNATURE;
-        onlyNsdbStores = onlyNsdbStores && nsdbStore;
+        const bool fit = itemType == Types::DirectoryTable && itemSignature == (UINT32)INTEL_FIT_SIGNATURE;
+        onlyMovableTables = onlyMovableTables && (nsdbStore || fit);
 
         // Padding between items, the size of the first item isn't checked yet and its end can wrap 32 bits
         if ((UINT64)itemOffset > (UINT64)prevItemOffset + prevItemSize) {
@@ -1951,10 +1952,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
-            result = nsdbStore ? parseNsdbStore(store, headerSize + itemOffset, index)
-                               : parseLenvStore(store, headerSize + itemOffset, index);
+            result = fit    ? parseFitTable(store, headerSize + itemOffset, index)
+                : nsdbStore ? parseNsdbStore(store, headerSize + itemOffset, index)
+                            : parseLenvStore(store, headerSize + itemOffset, index);
             if (result) {
-                msg(usprintf("%s: %s store parsing failed with error ", __FUNCTION__, nsdbStore ? "NSDB" : "LENV")
+                msg(usprintf("%s: %s parsing failed with error ", __FUNCTION__,
+                             fit ? "FIT"
+                                 : nsdbStore ? "NSDB store"
+                                             : "LENV store")
                         + errorCodeToUString(result),
                     index);
                 addPadding(model, headerSize + itemOffset, store, index);
@@ -2327,7 +2332,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         addPadding(model, headerSize + itemOffset, padding, index);
     }
 
-    if (onlyNsdbStores)
+    if (onlyMovableTables)
         restoreAncestorStates(ancestorStates);
     parseSplitPartitions(splitPartitions);
     return U_SUCCESS;
@@ -2734,6 +2739,13 @@ static UString lenvRecordData(const UByteArray & data)
     return data.isEmpty() ? UString() : UString("\nText: ") + paddedString(data.constData(), (UINT32)data.size());
 }
 
+// Data in a file is found by the file's GUID and can move with it, data anywhere else in the image can't
+static ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent)
+{
+    const UINT8 parentType = model->type(parent);
+    return (parentType == Types::File || parentType == Types::Section) ? Movable : Fixed;
+}
+
 // A copy of a Lenovo LENV store keeps its records XORed with the key in its header. The decoded records are the
 // copy's uncompressed data, so they are items of decoded bytes, as those of decompressed data are
 USTATUS FfsParser::parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent)
@@ -2896,9 +2908,7 @@ USTATUS FfsParser::parseNsdbStore(const UByteArray & store, const UINT32 localOf
     const UString info =
         usprintf("Length: %Xh (%u)\nMax length: %Xh (%u)\nReserved: %Xh\nRecords: %u", header.Length,
                  header.Length, header.MaxLength, header.MaxLength, header.Reserved, (UINT32)offsets.size());
-    // A file that holds the store is found by its GUID and can move with it, anywhere else the store can't
-    const UINT8 parentType = model->type(parent);
-    const ItemFixedState fixed = (parentType == Types::File || parentType == Types::Section) ? Movable : Fixed;
+    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UModelIndex index = model->addItem(
         localOffset, Types::DirectoryTable, Subtypes::NsdbStore, UString("NSDB store"), UString(), info,
         store.left(sizeof(NSDB_STORE_HEADER)), store.mid(sizeof(NSDB_STORE_HEADER)), UByteArray(), fixed, parent);
@@ -3018,6 +3028,70 @@ USTATUS FfsParser::parseHpRomLayout(const UModelIndex & index)
     const UINT32 tableSize = HP_ROM_LAYOUT_SIGNATURE_SIZE + entriesSize + tailSize;
     if (tableSize < (UINT32)body.size())
         addPadding(model, model->headerSize(index) + tableSize, body.mid(tableSize), index);
+    return U_SUCCESS;
+}
+
+// The size of the FIT at the given offset, or 0 if there is none. The signature stands in code that searches for a
+// FIT as well. The checksum proves nothing: real tables have it wrong, or say that they have none
+static UINT32 fitTableSize(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    INTEL_FIT_ENTRY header;
+    std::vector<INTEL_FIT_ENTRY> entries;
+    if (!reader.read(offset, header)
+        || header.Address != INTEL_FIT_SIGNATURE
+        || header.Version != INTEL_FIT_HEADER_VERSION
+        || header.Type != INTEL_FIT_TYPE_HEADER
+        || header.Size < 2
+        || header.Size > INTEL_FIT_MAX_ITEM_ENTRIES
+        || !reader.readArray(offset, header.Size, entries)) {
+        return 0;
+    }
+    // Only the first entry is a header
+    for (size_t i = 1; i < entries.size(); i++) {
+        if (entries[i].Type == INTEL_FIT_TYPE_HEADER)
+            return 0;
+    }
+    return (UINT32)(entries.size() * sizeof(INTEL_FIT_ENTRY));
+}
+
+// The table shows what its bytes say. What the entries lead to is found once the image's place in the address
+// space is known, and is shown in the FIT tab for the table the processor reads
+USTATUS FfsParser::parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent)
+{
+    std::vector<INTEL_FIT_ENTRY> entries;
+    if (!ByteReader(table).readArray(0, table.size() / sizeof(INTEL_FIT_ENTRY), entries) || entries.empty())
+        return U_INVALID_FIT;
+
+    UString info = usprintf("Entry count: %u\nVersion: %04Xh\nChecksum: %02Xh", (UINT32)entries.size() - 1,
+                            entries[0].Version, entries[0].Checksum);
+    const UINT8 sum = calculateChecksum8(reinterpret_cast<const UINT8*>(table.constData()), (UINT32)table.size());
+    if (!entries[0].ChecksumValid)
+        info += UString(", not used");
+    else if (sum == 0)
+        info += UString(", valid");
+    else
+        info += usprintf(", invalid, should be %02Xh", (UINT8)(entries[0].Checksum + sum));
+    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
+    const UModelIndex index = model->addItem(localOffset, Types::DirectoryTable, Subtypes::FitTable,
+                                             UString("FIT"), UString(), info, table.left(sizeof(INTEL_FIT_ENTRY)),
+                                             table.mid(sizeof(INTEL_FIT_ENTRY)), UByteArray(), fixed, parent);
+    for (size_t i = 1; i < entries.size(); i++) {
+        const INTEL_FIT_ENTRY & entry = entries[i];
+        const UINT32 entryOffset = (UINT32)(i * sizeof(INTEL_FIT_ENTRY));
+        // Version 0 policies hold an index and the I/O ports to reach it in place of the address
+        const bool indexIo = entry.Version == 0
+            && (entry.Type == INTEL_FIT_TYPE_TXT_POLICY || entry.Type == INTEL_FIT_TYPE_TPM_POLICY);
+        info = usprintf("Type: %02Xh\n", (UINT32)entry.Type)
+            + UString(indexIo ? "Index and I/O ports" : "Address")
+            + usprintf(": %016" PRIX64 "h\nSize: %Xh (%u)\nVersion: %04Xh\nChecksum: %02Xh", entry.Address,
+                       (UINT32)entry.Size, (UINT32)entry.Size, entry.Version, entry.Checksum);
+        if (!entry.ChecksumValid)
+            info += UString(", not used");
+        model->addItem(entryOffset, Types::DirectoryTableEntry, Subtypes::FitTable,
+                       fitEntryTypeToUString(entry.Type), UString(), info,
+                       table.mid(entryOffset, sizeof(INTEL_FIT_ENTRY)), UByteArray(), UByteArray(), fixed, index);
+    }
     return U_SUCCESS;
 }
 
@@ -3159,12 +3233,23 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
+        else if (signature == (UINT32)INTEL_FIT_SIGNATURE) {
+            const UINT32 fitSize = fitTableSize(data, offset);
+            if (fitSize == 0)
+                continue;
+
+            nextItemType = Types::DirectoryTable;
+            nextItemSize = fitSize;
+            nextItemAlternativeSize = fitSize;
+            nextItemOffset = offset;
+            break;
+        }
         else if (signature == LENV_STORE_SIGNATURE) {
             // A copy of a LENV store fills a 4 KB block, and the signature anywhere else is text in code or data
             if (offset % LENV_STORE_COPY_SIZE != 0 || restSize < LENV_STORE_COPY_SIZE)
                 continue;
 
-            // The tables found in raw areas are LENV store copies and NSDB stores, told apart by their signatures
+            // The tables found in raw areas are told apart by their signatures
             nextItemType = Types::DirectoryTable;
             nextItemSize = LENV_STORE_COPY_SIZE;
             nextItemAlternativeSize = LENV_STORE_COPY_SIZE;

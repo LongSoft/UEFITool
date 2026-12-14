@@ -366,6 +366,7 @@ private:
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     USTATUS parseLenvStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseNsdbStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent);
+    USTATUS parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseHpRomLayout(const UModelIndex & index);
     // The regions HP's ROM layout table names in the bank parsed, as offsets and sizes in it
     std::vector<std::pair<UINT32, UINT32>> hpBankRegions;

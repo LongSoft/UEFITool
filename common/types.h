@@ -161,6 +161,8 @@ enum DirectoryTableSubtypes {
     HpRomLayout,
     // An EDK2 store of default settings, whose records are its entries, each for a SKU and a set of defaults
     NsdbStore,
+    // Intel's Firmware Interface Table, the header entry of which is the table's header
+    FitTable,
 };
 
 enum PaddingSubtypes {
