@@ -709,16 +709,18 @@ static UString printableText(const UByteArray & data, const UINT32 offset, const
     return UString(text.size() < CONTROLLER_MIN_TEXT_SIZE ? "" : text.c_str());
 }
 
-static UString controllerKindText(const ControllerKind & kind)
+static UINT8 controllerKindSubtype(const ControllerKind & kind, const UINT8 otherwise)
 {
-    return UString(kind.superIo ? "Super I/O" : kind.embeddedController ? "Embedded controller" : "");
+    return kind.superIo           ? (UINT8)Subtypes::SuperIoControllerFirmware
+        : kind.embeddedController ? (UINT8)Subtypes::EmbeddedControllerFirmware
+                                  : otherwise;
 }
 
-static UString controllerKindInfo(const UString & kindText, const ControllerKind & kind)
+static UString controllerKindInfo(const ControllerKind & kind)
 {
     UString info;
-    if (!kindText.isEmpty())
-        info += UString("Kind: ") + kindText + UString("\n");
+    if (kind.superIo || kind.embeddedController)
+        info += UString("Kind: ") + UString(kind.superIo ? "Super I/O\n" : "Embedded controller\n");
     if (!kind.chip.isEmpty())
         info += UString("Chip: ") + kind.chipVendor + kind.chip + UString("\n");
     return info;
@@ -737,14 +739,14 @@ bool controllerSignatureValid(const std::string & key, const std::string & signa
         == RSA_SIGNATURE_VALID;
 }
 
-// The texts of the code tell the kind, the chip and the compile date, for firmware that isn't encrypted
+// The texts of the code tell the kind, the chip and the compile date, for firmware that isn't encrypted. Without
+// them the item keeps the subtype it has
 static void describeControllerCode(const UByteArray & code, CONTROLLER_FIRMWARE_INFO & item)
 {
     const ControllerKind kind = controllerKind(code);
-    item.text = controllerKindText(kind);
-    item.info += controllerKindInfo(item.text, kind);
-    if (!kind.chip.isEmpty())
-        item.text += UString(item.text.isEmpty() ? "" : ", ") + kind.chip;
+    item.subtype = controllerKindSubtype(kind, item.subtype);
+    item.text = kind.chip;
+    item.info += controllerKindInfo(kind);
     const UString compileDate = controllerCompileDate(code);
     if (!compileDate.isEmpty())
         item.info += UString("Compile date: ") + compileDate + UString("\n");
@@ -756,7 +758,7 @@ static void describeSmsc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO &
     (void)ByteReader(firmware).read(0, header);
     const UINT32 payloadSize = (UINT32)header.PayloadBlocks * SMSC_CONTROLLER_PAYLOAD_BLOCK_SIZE;
     const UByteArray payload = firmware.mid(sizeof(header), payloadSize);
-    item.subtype = Subtypes::SmscControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("SMSC controller firmware");
     item.headerSize = sizeof(header);
     item.tailSize = SMSC_CONTROLLER_KEY_SIZE;
@@ -808,7 +810,7 @@ static void describeSmscKeyboard(const UByteArray & firmware, CONTROLLER_FIRMWAR
     SMSC_KEYBOARD_HEADER header;
     (void)ByteReader(firmware).read(0, header);
     const bool samsung = header.Code[0] == 0x75;
-    item.subtype = Subtypes::SmscControllerFirmware;
+    item.subtype = Subtypes::KeyboardControllerFirmware;
     item.name = UString("SMSC keyboard controller firmware");
     item.headerSize = SMSC_KEYBOARD_CODE_OFFSET;
     if (findText(firmware, "MEC5004") >= 0) {
@@ -830,15 +832,13 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
     (void)microchipLayout(reader, 0, layout);
     const UByteArray code = firmware.mid(layout.codeOffset, layout.codeSize);
     const UByteArray tail = firmware.mid(layout.codeOffset + layout.codeSize);
-    item.subtype = Subtypes::MicrochipControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("Microchip controller firmware");
     item.headerSize = layout.codeOffset;
     item.tailSize = layout.tailSize;
     item.info = usprintf("Header version: %u\nFlags: %02X%02X%02Xh\nEncrypted: %s\n", header.Version,
                          header.Flags[2], header.Flags[1], header.Flags[0], layout.encrypted ? "yes" : "no");
-    if (layout.encrypted)
-        item.text = UString("Encrypted");
-    else
+    if (!layout.encrypted)
         describeControllerCode(code, item);
     item.info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nCode size: %Xh (%u)\n", header.LoadAddress,
                           header.EntryPoint, layout.codeSize, layout.codeSize);
@@ -905,18 +905,21 @@ static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & 
     const UINT32 markerOffset = iteMarkerOffset(reader, 0);
     ITE_CODE_HEADER header;
     const bool hasHeader = readIteCodeHeader(reader, markerOffset, header);
-    item.subtype = Subtypes::IteControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("ITE controller firmware");
     // Without the header behind it the name can be longer
     item.text = printableText(firmware, markerOffset + (UINT32)sizeof(ITE_MARKER),
                               hasHeader ? ITE_NAME_SIZE : 2 * ITE_NAME_SIZE);
     if (!item.text.isEmpty())
         item.info = UString("Firmware name: ") + item.text + UString("\n");
+    if (findText(firmware.mid(markerOffset + sizeof(ITE_MARKER), ITE_NAME_SIZE), "-ESIO") >= 0)
+        item.subtype = Subtypes::SuperIoControllerFirmware;
     if (!hasHeader) {
         item.info += UString("Size: not stated in the firmware\n");
         return;
     }
     if (header.CodeOffset != 0) {
+        item.subtype = Subtypes::ControllerFirmwareLoader;
         item.info += usprintf("Kind: Loader\nCode offset: %Xh\nCode size: %Xh (%u)\nSignature offset: %Xh\n",
                               header.CodeOffset, header.CodeSize, header.CodeSize, header.SignatureSize);
         return;
@@ -937,7 +940,7 @@ static void describeEne(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & 
     ENE_HARU_HEADER haru;
     (void)reader.read(ENE_HEADER_OFFSET, header);
     (void)reader.read(0, haru);
-    item.subtype = Subtypes::EneControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("ENE controller firmware");
     if (haru.Code[0] == 0x80) {
         item.text = UString(ENE_HARU_NAME);
@@ -971,10 +974,8 @@ static void describeKeyboard(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
     item.subtype = Subtypes::KeyboardControllerFirmware;
     item.name = UString("Keyboard controller firmware");
     item.headerSize = sizeof(header);
-    if (hasInsydeText(firmware)) {
-        item.text = UString("Insyde");
+    if (hasInsydeText(firmware))
         item.info = UString("Vendor: Insyde\n");
-    }
     if (header.Project[0] == '$' && header.Project[KEYBOARD_CONTROLLER_PROJECT - 1] == '$') {
         const std::string project(header.Project + 1, KEYBOARD_CONTROLLER_PROJECT - 2);
         item.info += UString("Project: ") + UString(project.c_str()) + UString("\n");
@@ -1004,10 +1005,8 @@ static void describeInsyde(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO
     item.subtype = Subtypes::KeyboardControllerFirmware;
     item.name = UString("Keyboard controller firmware");
     item.info = usprintf("Checked size: %Xh (%u)\n", header.Size, header.Size);
-    if (hasInsydeText(firmware)) {
-        item.text = UString("Insyde");
+    if (hasInsydeText(firmware))
         item.info = UString("Vendor: Insyde\n") + item.info;
-    }
     const UINT32 start = offsetof(INSYDE_KEYBOARD_HEADER, Unknown2);
     if ((UINT8)sumOfBytes(firmware, start, header.Size - start) == 0) {
         item.info += UString("Checksum: valid\n");
@@ -1042,12 +1041,6 @@ static UString infineonVendor(const UByteArray & firmware, const UINT32 offset)
                          (UINT32)sizeof(((INFINEON_FIRMWARE_HEADER*)0)->Vendor));
 }
 
-// Most firmware names Infineon as its vendor, which the name of the item says already
-static UString infineonVendorText(const UString & vendor)
-{
-    return vendor == UString("Infineon") ? UString() : vendor;
-}
-
 static void describeInfineon(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
 {
     INFINEON_FIRMWARE_FOOTER footer;
@@ -1056,7 +1049,6 @@ static void describeInfineon(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
     const UString vendor = infineonVendor(firmware, sizeof(UINT32));
     item.subtype = Subtypes::UsbcControllerFirmware;
     item.name = UString("Infineon USB-C controller firmware");
-    item.text = infineonVendorText(vendor);
     item.info = UString("Vendor: ") + vendor + UString("\n") + infineonFooterInfo(footer);
 }
 
@@ -1067,7 +1059,6 @@ static void describeInfineonFlash(const UByteArray & firmware, CONTROLLER_FIRMWA
     const UString vendor = infineonVendor(firmware, flash.second.Start);
     item.subtype = Subtypes::UsbcControllerFirmware;
     item.name = UString("Infineon USB-C controller flash");
-    item.text = infineonVendorText(vendor);
     item.info = UString("Vendor: ") + vendor + UString("\n");
 
     const CONTROLLER_FIRMWARE_PART bootCode = { 0, flash.first.Start, UString("Boot code"), UString(), UString() };
@@ -1076,8 +1067,7 @@ static void describeInfineonFlash(const UByteArray & firmware, CONTROLLER_FIRMWA
     for (size_t i = 0; i < 2; i++) {
         const UString partVendor = infineonVendor(firmware, footers[i]->Start);
         const CONTROLLER_FIRMWARE_PART part = { footers[i]->Start, footers[i]->Size,
-                                                UString("Infineon USB-C controller firmware"),
-                                                infineonVendorText(partVendor),
+                                                UString("Infineon USB-C controller firmware"), UString(),
                                                 UString("Vendor: ") + partVendor + UString("\n") };
         item.parts.push_back(part);
     }
@@ -1198,7 +1188,7 @@ static UINT64 amdImcSize(const ByteReader & reader, const UINT32 offset)
 
 static void describeAmdImc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
 {
-    item.subtype = Subtypes::AmdControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("AMD IMC firmware");
     const std::string text(firmware.constData() + AMD_IMC_TEXT_OFFSET, 0x40);
     std::istringstream words(text.substr(0, text.find('\0')));
@@ -1247,7 +1237,7 @@ static void describeAmdXhci(const UByteArray & firmware, CONTROLLER_FIRMWARE_INF
     const bool parts = amdXhciPartsSize(reader, 0) != 0;
     AMD_XHCI_HEADER header;
     (void)reader.read(parts ? AMD_XHCI_FIRST_PART_SIZE : 0, header);
-    item.subtype = Subtypes::AmdControllerFirmware;
+    item.subtype = Subtypes::UsbControllerFirmware;
     item.name = UString("AMD xHCI firmware");
     item.info =
         usprintf("Number of parts: %u\nCode size: %Xh (%u)\n", parts ? 2 : 1, header.CodeSize, header.CodeSize);
@@ -1271,7 +1261,7 @@ static void describeAmdPromontory(const UByteArray & firmware, CONTROLLER_FIRMWA
 {
     AMD_PROMONTORY_HEADER header;
     (void)ByteReader(firmware).read(0, header);
-    item.subtype = Subtypes::AmdControllerFirmware;
+    item.subtype = Subtypes::ChipsetControllerFirmware;
     item.name = UString("AMD Promontory firmware");
     item.text = UString(std::string(header.Chip, sizeof(header.Chip)).c_str());
     item.info = UString("Chip: ") + item.text + UString("\n");
@@ -1375,7 +1365,7 @@ static UINT64 nuvotonSize(const ByteReader & reader, const UINT32 offset)
 static void describeNuvoton(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
 {
     const ByteReader reader(firmware);
-    item.subtype = Subtypes::NuvotonControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("Nuvoton controller firmware");
     item.headerSize = nuvotonHeaderSize(reader, 0);
     if (item.headerSize != sizeof(NUVOTON_HEADER)) {
@@ -1396,7 +1386,7 @@ static void describeNuvoton(const UByteArray & firmware, CONTROLLER_FIRMWARE_INF
         && version.Signature == CHROME_EC_VERSION_SIGNATURE
         && version.Signature2 == CHROME_EC_VERSION_SIGNATURE2) {
         const UString text(fieldText(version.Version, sizeof(version.Version)).c_str());
-        item.text += UString(item.text.isEmpty() ? "" : " ") + text;
+        item.text += UString(item.text.isEmpty() ? "" : ", ") + text;
         item.info += UString("Version: ") + text + UString("\n");
     }
     if (header.Type != NUVOTON_TYPE_CHECKED)
@@ -1460,7 +1450,7 @@ static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMW
     const ByteReader reader(firmware);
     ASUS_CONTROLLER_HEADER header;
     (void)reader.read(0, header);
-    item.subtype = Subtypes::AsusControllerFirmware;
+    item.subtype = Subtypes::UnknownControllerFirmware;
     item.name = UString("ASUS controller firmware");
     item.text = UString(fieldText(firmware.constData(), sizeof(header.Signature)).c_str());
     item.headerSize = sizeof(header);
@@ -1529,7 +1519,7 @@ static void describeHuaweiArea(const UByteArray & firmware, CONTROLLER_FIRMWARE_
     const std::string hash(reinterpret_cast<const char*>(table.Hash), sizeof(table.Hash));
     const bool valid =
         hash == sha2Hash(byteString(firmware.left(offsetof(HUAWEI_AREA_TABLE, Hash))), SHA256_HASH_SIZE);
-    item.subtype = Subtypes::HuaweiControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("Huawei controller area table");
     item.headerSize = sizeof(table);
     item.info =
@@ -1558,7 +1548,7 @@ static void describeHuaweiFirmware(const UByteArray & firmware, CONTROLLER_FIRMW
 {
     HUAWEI_FIRMWARE_HEADER header;
     (void)ByteReader(firmware).read(0, header);
-    item.subtype = Subtypes::HuaweiControllerFirmware;
+    item.subtype = Subtypes::EmbeddedControllerFirmware;
     item.name = UString("Huawei controller firmware");
     item.headerSize = sizeof(header);
     const UINT32 codeSize = (UINT32)firmware.size() - (UINT32)sizeof(header);
@@ -1836,14 +1826,14 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
     if (signature == HP_CONTROLLER_PARTS_SIGNATURE) {
         const UINT32 headerSize = sizeof(HP_CONTROLLER_PARTS_HEADER);
         const UModelIndex index =
-            model->addItem(localOffset, Types::ControllerFirmware, Subtypes::HpControllerParts,
+            model->addItem(localOffset, Types::ControllerFirmware, Subtypes::ControllerFirmwareParts,
                            UString("HP controller parts"), UString(), usprintf("Number of parts: %u", type),
                            firmware.left(headerSize), firmware.mid(headerSize), UByteArray(), fixed, parent);
         HP_CONTROLLER_PART_HEADER part;
         for (UINT64 offset = headerSize; reader.read(offset, part); offset = (UINT64)part.Offset + part.Size) {
             const UByteArray data = firmware.mid(part.Offset, part.Size);
             const UModelIndex partIndex =
-                model->addItem((UINT32)offset, Types::ControllerFirmware, Subtypes::HpControllerPart,
+                model->addItem((UINT32)offset, Types::ControllerFirmware, Subtypes::ControllerFirmwarePart,
                                hpControllerPartTag(part.Tag), UString(),
                                usprintf("Tag: %08Xh\nData offset: %Xh\nData size: %Xh (%u)", part.Tag, part.Offset,
                                         part.Size, part.Size),
@@ -1863,7 +1853,7 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
             info += UString("Version: ") + version + UString("\n");
         info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nCode size: %Xh (%u)", loader.LoadAddress,
                          loader.EntryPoint, loader.CodeSize, loader.CodeSize);
-        model->addItem(localOffset, Types::ControllerFirmware, Subtypes::HpControllerLoader,
+        model->addItem(localOffset, Types::ControllerFirmware, Subtypes::ControllerFirmwareLoader,
                        UString("HP controller loader"), version, info, firmware.left(sizeof(loader)),
                        firmware.mid(sizeof(loader)), UByteArray(), fixed, parent);
         return U_SUCCESS;
@@ -1887,16 +1877,19 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
     const UByteArray code = firmware.mid(layout->codeOffset);
     const ControllerKind kind = controllerKind(code);
     const bool controller = kind.superIo || kind.embeddedController;
-    UString text = controllerKindText(kind);
-    if (!controller && kind.chip.isEmpty() && partsSize != 0)
-        text = UString("Parts only");
-    UString info = usprintf("Type: %08Xh\n", type) + controllerKindInfo(text, kind);
+    const bool partsOnly = !controller && kind.chip.isEmpty() && partsSize != 0;
+    const UINT8 subtype = controllerKindSubtype(
+        kind, partsOnly ? (UINT8)Subtypes::ControllerFirmwareParts : (UINT8)Subtypes::UnknownControllerFirmware);
+    UString text;
+    UString info = usprintf("Type: %08Xh\n", type) + controllerKindInfo(kind);
+    if (partsOnly)
+        info += UString("Kind: Parts only\n");
 
     // The version is written in the way the firmware of each kind is known by
     if (table.Version != 0 && controller) {
         const UString version = usprintf(kind.superIo ? "%X.%X.%X" : "%02X.%02X.%02X", table.Version >> 16,
                                          (table.Version >> 8) & 0xFF, table.Version & 0xFF);
-        text += UString(" ") + version;
+        text = version;
         info += UString("Version: ") + version + usprintf(" (%08Xh)\n", table.Version);
     }
     else {
@@ -1917,10 +1910,9 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
     const std::string stored(firmware.constData() + layout->signatureOffset, layout->keySize);
     const bool valid = controllerSignatureValid(key, stored, firmware.mid(layout->signedOffset));
     const UString check = UString("Signature check: ") + UString(valid ? "passed" : "failed");
-    const UModelIndex index =
-        model->addItem(localOffset, Types::ControllerFirmware, Subtypes::HpControllerFirmware,
-                       UString("HP controller firmware"), text, info + check, firmware.left(layout->codeOffset),
-                       firmware.mid(layout->codeOffset), UByteArray(), fixed, parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::ControllerFirmware, subtype, UString("HP controller firmware"), text, info + check,
+        firmware.left(layout->codeOffset), firmware.mid(layout->codeOffset), UByteArray(), fixed, parent);
 
     addControllerKey(key, index);
     UString keys = UString("RSA public key:")

@@ -312,34 +312,26 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             // clang-format on
             break;
         case Types::ControllerFirmware:
-            if (subtype == Subtypes::HpControllerFirmware)
-                return UString("HP");
-            else if (subtype == Subtypes::HpControllerLoader)
-                return UString("HP loader");
-            else if (subtype == Subtypes::HpControllerParts)
-                return UString("HP parts");
-            else if (subtype == Subtypes::HpControllerPart)
-                return UString("HP part");
-            else if (subtype == Subtypes::SmscControllerFirmware)
-                return UString("SMSC");
-            else if (subtype == Subtypes::IteControllerFirmware)
-                return UString("ITE");
-            else if (subtype == Subtypes::EneControllerFirmware)
-                return UString("ENE");
+            if (subtype == Subtypes::UnknownControllerFirmware)
+                return UString("Unknown");
+            else if (subtype == Subtypes::EmbeddedControllerFirmware)
+                return UString("Embedded controller");
+            else if (subtype == Subtypes::SuperIoControllerFirmware)
+                return UString("Super I/O");
             else if (subtype == Subtypes::KeyboardControllerFirmware)
-                return UString("Keyboard");
-            else if (subtype == Subtypes::MicrochipControllerFirmware)
-                return UString("Microchip");
+                return UString("Keyboard controller");
+            else if (subtype == Subtypes::UsbControllerFirmware)
+                return UString("USB controller");
             else if (subtype == Subtypes::UsbcControllerFirmware)
-                return UString("USB-C");
-            else if (subtype == Subtypes::AmdControllerFirmware)
-                return UString("AMD");
-            else if (subtype == Subtypes::NuvotonControllerFirmware)
-                return UString("Nuvoton");
-            else if (subtype == Subtypes::AsusControllerFirmware)
-                return UString("ASUS");
-            else if (subtype == Subtypes::HuaweiControllerFirmware)
-                return UString("Huawei");
+                return UString("USB-C controller");
+            else if (subtype == Subtypes::ChipsetControllerFirmware)
+                return UString("Chipset");
+            else if (subtype == Subtypes::ControllerFirmwareLoader)
+                return UString("Loader");
+            else if (subtype == Subtypes::ControllerFirmwareParts)
+                return UString("Parts");
+            else if (subtype == Subtypes::ControllerFirmwarePart)
+                return UString("Part");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

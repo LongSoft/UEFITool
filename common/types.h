@@ -353,20 +353,16 @@ enum BootGuardManifestSubtypes {
 };
 
 enum ControllerFirmwareSubtypes {
-    HpControllerFirmware = 20,
-    HpControllerLoader,
-    HpControllerParts,
-    HpControllerPart,
-    SmscControllerFirmware,
-    IteControllerFirmware,
-    EneControllerFirmware,
+    UnknownControllerFirmware = 20,
+    EmbeddedControllerFirmware,
+    SuperIoControllerFirmware,
     KeyboardControllerFirmware,
-    MicrochipControllerFirmware,
+    UsbControllerFirmware,
     UsbcControllerFirmware,
-    AmdControllerFirmware,
-    NuvotonControllerFirmware,
-    AsusControllerFirmware,
-    HuaweiControllerFirmware,
+    ChipsetControllerFirmware,
+    ControllerFirmwareLoader,
+    ControllerFirmwareParts,
+    ControllerFirmwarePart,
 };
 
 enum StartupApDataEntrySubtypes {

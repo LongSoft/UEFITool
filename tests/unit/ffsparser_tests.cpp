@@ -9041,7 +9041,7 @@ TEST_CASE("HP controller firmware in non-UEFI data is an item, and its signature
         REQUIRE(parser.parse(image) == U_SUCCESS);
         REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::HpControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::UnknownControllerFirmware);
         CHECK(model.name(item) == UString("HP controller firmware"));
         CHECK(model.base(item) == 0x100);
         CHECK(model.headerSize(item) == 0x330);
@@ -9068,21 +9068,26 @@ TEST_CASE("The texts in HP controller firmware tell its kind, chip, version and 
     const struct {
         std::string code;
         UINT32 version;
+        UINT8 subtype;
         const char* text;
         const char* info;
     } cases[] = {
-        { "SIO FW version: %X.%X.%X", 0x00090826, "Super I/O 9.8.26",
+        { "SIO FW version: %X.%X.%X", 0x00090826, Subtypes::SuperIoControllerFirmware, "9.8.26",
           "Kind: Super I/O\nVersion: 9.8.26 (00090826h)\nLoad address" },
-        { "ThreadX version\nFW version: NPCD324H", 0x00142700, "Super I/O 14.27.0, NPCD324H",
+        { "ThreadX version\nFW version: NPCD324H", 0x00142700, Subtypes::SuperIoControllerFirmware,
+          "14.27.0, NPCD324H",
           "Kind: Super I/O\nChip: Nuvoton NPCD324H\nVersion: 14.27.0 (00142700h)\nOperating system: ThreadX\n" },
-        { "EC Battery **** NPCX4MNX RESET ****" + date, 0x00161D00, "Embedded controller 16.1D.00, NPCX4MNX",
+        { "EC Battery **** NPCX4MNX RESET ****" + date, 0x00161D00, Subtypes::EmbeddedControllerFirmware,
+          "16.1D.00, NPCX4MNX",
           "Kind: Embedded controller\nChip: Nuvoton NPCX4MNX\nVersion: 16.1D.00 (00161D00h)\n"
           "Compile date: Jul 14 2026\n" },
         // The controller's code can hold the firmware of other chips, and the date of a library isn't its own
         { "EC Battery FW version: LPC55S16 Jul 14 2026" + std::string(1, '\0') + "fblib Compile Date:%s", 0,
-          "Embedded controller", "Kind: Embedded controller\nVersion: 00000000h\nLoad address" },
-        { "devices/LPC55S16/drivers", 0, "LPC55S16", "Chip: NXP LPC55S16\nVersion: 00000000h\nLoad address" },
-        { "Jul 14 2O26" + std::string(1, '\0') + "\nCompile Date:%s", 0, "",
+          Subtypes::EmbeddedControllerFirmware, "",
+          "Kind: Embedded controller\nVersion: 00000000h\nLoad address" },
+        { "devices/LPC55S16/drivers", 0, Subtypes::UnknownControllerFirmware, "LPC55S16",
+          "Chip: NXP LPC55S16\nVersion: 00000000h\nLoad address" },
+        { "Jul 14 2O26" + std::string(1, '\0') + "\nCompile Date:%s", 0, Subtypes::UnknownControllerFirmware, "",
           "Type: 01F14444h\nVersion: 00000000h\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -9096,6 +9101,7 @@ TEST_CASE("The texts in HP controller firmware tell its kind, chip, version and 
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
         REQUIRE(item.isValid());
+        CHECK(model.subtype(item) == cases[i].subtype);
         CHECK(str(model.text(item)) == cases[i].text);
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
     }
@@ -9118,7 +9124,7 @@ TEST_CASE("The loader and the parts of HP controller firmware are items next to 
         REQUIRE(parser.parse(image) == U_SUCCESS);
         REQUIRE(countItems(model, Types::ControllerFirmware) == (withParts ? 5 : 2));
         const UModelIndex loader = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(loader) == Subtypes::HpControllerLoader);
+        CHECK(model.subtype(loader) == Subtypes::ControllerFirmwareLoader);
         CHECK(model.headerSize(loader) == 0x40);
         CHECK(model.bodySize(loader) == 0x200);
         CHECK(model.text(loader) == UString("HP EpSC 24 L1 FW v14.00.00.00"));
@@ -9127,7 +9133,7 @@ TEST_CASE("The loader and the parts of HP controller firmware are items next to 
                         "Entry point: 100D2010h\n")
               != std::string::npos);
         const UModelIndex block = model.index(1, 0, loader.parent());
-        CHECK(model.subtype(block) == Subtypes::HpControllerFirmware);
+        CHECK(model.subtype(block) == Subtypes::UnknownControllerFirmware);
         CHECK(model.headerSize(block) == 0x2C60);
         CHECK(model.bodySize(block) == 0x340);
         const std::string security = str(parser.getSecurityInfo());
@@ -9135,9 +9141,10 @@ TEST_CASE("The loader and the parts of HP controller firmware are items next to 
         CHECK(security.find("HSS signatures: not checked\n") != std::string::npos);
         if (withParts) {
             const UModelIndex parts = model.index(2, 0, loader.parent());
-            CHECK(model.subtype(parts) == Subtypes::HpControllerParts);
+            CHECK(model.subtype(parts) == Subtypes::ControllerFirmwareParts);
             CHECK(str(model.info(parts)).find("Number of parts: 2") != std::string::npos);
             REQUIRE(model.rowCount(parts) == 2);
+            CHECK(model.subtype(model.index(0, 0, parts)) == Subtypes::ControllerFirmwarePart);
             CHECK(model.name(model.index(0, 0, parts)) == UString("DICT"));
             CHECK(model.name(model.index(1, 0, parts)) == UString("TDPT"));
             CHECK(model.bodySize(model.index(1, 0, parts)) == 0x11);
@@ -9160,15 +9167,15 @@ TEST_CASE("The parts inside the code area of HP controller firmware split it")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex block = firstItem(model, Types::ControllerFirmware);
     REQUIRE(block.isValid());
-    CHECK(model.subtype(block) == Subtypes::HpControllerFirmware);
+    CHECK(model.subtype(block) == Subtypes::ControllerFirmwareParts);
     REQUIRE(model.rowCount(block) == 3);
-    CHECK(model.text(block) == UString("Parts only"));
+    CHECK(model.text(block).isEmpty());
     CHECK(str(model.info(block)).find("Type: 01F14444h\nKind: Parts only\nVersion: ") != std::string::npos);
     CHECK(model.type(model.index(0, 0, block)) == Types::Padding);
     CHECK(model.subtype(model.index(0, 0, block)) == Subtypes::OnePadding);
     CHECK(model.bodySize(model.index(0, 0, block)) == 0x40);
     const UModelIndex list = model.index(1, 0, block);
-    CHECK(model.subtype(list) == Subtypes::HpControllerParts);
+    CHECK(model.subtype(list) == Subtypes::ControllerFirmwareParts);
     CHECK(model.offset(list) == 0x330 + 0x40);
     REQUIRE(model.rowCount(list) == 2);
     CHECK(model.name(model.index(0, 0, list)) == UString("RGBK"));
@@ -9240,7 +9247,7 @@ TEST_CASE("SMSC controller firmware is an item, and the signature of its payload
         REQUIRE(parser.parse(image) == U_SUCCESS);
         REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::SmscControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(model.name(item) == UString("SMSC controller firmware"));
         CHECK(model.base(item) == 0x100);
         CHECK(model.headerSize(item) == 0x240);
@@ -9274,7 +9281,8 @@ TEST_CASE("The texts in SMSC controller firmware tell its kind, chip and compile
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex item = firstItem(model, Types::ControllerFirmware);
     REQUIRE(item.isValid());
-    CHECK(model.text(item) == UString("Embedded controller, MEC1322"));
+    CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
+    CHECK(model.text(item) == UString("MEC1322"));
     CHECK(str(model.info(item))
               .find("Flags: 020300h\nKind: Embedded controller\n"
                     "Chip: Microchip MEC1322\nCompile date: Jul 14 2026\nLoad address")
@@ -9790,7 +9798,7 @@ TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next
             REQUIRE(parser.parse(image) == U_SUCCESS);
             REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
             const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-            CHECK(model.subtype(item) == Subtypes::IteControllerFirmware);
+            CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
             CHECK(model.name(item) == UString("ITE controller firmware"));
             CHECK(model.text(item) == UString("ITE EC-V14.4"));
             CHECK(str(model.info(item)).find("Firmware name: ITE EC-V14.4\nSize: not stated in the firmware")
@@ -9857,6 +9865,7 @@ TEST_CASE("The header of newer ITE controller firmware gives its size, and the o
     REQUIRE(parser.parse(image) == U_SUCCESS);
     REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
     const UModelIndex first = firstItem(model, Types::ControllerFirmware);
+    CHECK(model.subtype(first) == Subtypes::ControllerFirmwareLoader);
     CHECK(model.text(first) == UString("ITELA1S-SB-V0.0720250312-NBD2"));
     CHECK(model.bodySize(first) == 0x2000);
     CHECK(str(model.info(first))
@@ -9936,7 +9945,7 @@ TEST_CASE("ENE controller firmware is an item whose size follows from the chip f
         REQUIRE(parser.parse(image) == U_SUCCESS);
         REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::EneControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(model.name(item) == UString("ENE controller firmware"));
         CHECK(model.text(item) == UString(haru ? "ENE Haru" : cases[i].family));
         CHECK(model.base(item) == 0x1000);
@@ -10109,7 +10118,8 @@ TEST_CASE("The second block of Insyde's keyboard controller firmware is an item 
         const UModelIndex item = model.index(before.row() + 1, 0, before.parent());
         CHECK(model.subtype(item) == Subtypes::KeyboardControllerFirmware);
         CHECK(model.name(item) == UString("Keyboard controller firmware"));
-        CHECK(model.text(item) == UString("Insyde"));
+        CHECK(model.text(item).isEmpty());
+        CHECK(str(model.info(item)).find("Vendor: Insyde\n") != std::string::npos);
         CHECK(model.base(item) == first.size());
         CHECK(model.bodySize(item) == (i == 3 ? 0x1234 : second.size()));
         CHECK(str(model.info(item))
@@ -10225,9 +10235,12 @@ TEST_CASE("Microchip controller firmware is an item whose hashes are checked")
         REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
         const bool encrypted = (expected.flags & 0x80) != 0;
-        CHECK(model.subtype(item) == Subtypes::MicrochipControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(model.name(item) == UString("Microchip controller firmware"));
-        CHECK(model.text(item) == UString(encrypted ? "Encrypted" : "Embedded controller"));
+        CHECK(model.text(item).isEmpty());
+        CHECK(str(model.info(item))
+                  .find(encrypted ? "Encrypted: yes\n" : "Encrypted: no\nKind: Embedded controller\n")
+              != std::string::npos);
         CHECK(model.base(item) == 0x40);
         CHECK(model.headerSize(item) == expected.payloadOffset);
         CHECK(model.bodySize(item) == 0x100);
@@ -10317,7 +10330,7 @@ TEST_CASE("The items in an AMI ROM hole file are shown")
     const UModelIndex volume = model.index(0, 0, file);
     CHECK(model.type(volume) == Types::Volume);
     CHECK(model.type(model.index(1, 0, file)) == Types::Padding);
-    CHECK(model.subtype(model.index(2, 0, file)) == Subtypes::MicrochipControllerFirmware);
+    CHECK(model.subtype(model.index(2, 0, file)) == Subtypes::EmbeddedControllerFirmware);
     const std::vector<PIN_RECORD> pins = pinsOf(model, file);
     REQUIRE(pins.size() == 1);
     CHECK(pins[0].reason == PinReasons::RomHole);
@@ -10541,7 +10554,7 @@ TEST_CASE("Known controller firmware at the start of a part of HP controller fir
         CHECK(ParserInvariants(&model).verify(image).empty());
         const UModelIndex list = firstItem(model, Types::ControllerFirmware);
         REQUIRE(list.isValid());
-        REQUIRE(model.subtype(list) == Subtypes::HpControllerParts);
+        REQUIRE(model.subtype(list) == Subtypes::ControllerFirmwareParts);
         const UModelIndex part = model.index(0, 0, list);
         CHECK(str(model.name(part)) == "TDPT");
         REQUIRE(model.rowCount(part) == (i == 0 ? 2 : i == 1 ? 3 : 0));
@@ -10580,7 +10593,7 @@ TEST_CASE("AMD IMC firmware is found by the marker in it")
         if (i >= 2)
             continue;
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(str(model.name(item)) == "AMD IMC firmware");
         CHECK(str(model.text(item)) == "KABINI 1.0.3");
         CHECK(model.base(item) == 0x41);
@@ -10627,7 +10640,7 @@ TEST_CASE("AMD Promontory firmware is checked by its size, chip and checksum")
         if (i >= 3)
             continue;
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::ChipsetControllerFirmware);
         CHECK(str(model.name(item)) == "AMD Promontory firmware");
         CHECK(str(model.text(item)) == (i == 1 ? "3328A" : "3306B"));
         CHECK(model.bodySize(item) == firmware.size());
@@ -10682,7 +10695,7 @@ TEST_CASE("AMD xHCI firmware is one part, or 8000h bytes of another part and tha
         if (cases[i].size == 0)
             continue;
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::UsbControllerFirmware);
         CHECK(str(model.name(item)) == "AMD xHCI firmware");
         CHECK(model.bodySize(item) == cases[i].size);
         CHECK(model.base(item) == 0x41 + cases[i].data.size() - cases[i].size);
@@ -10799,7 +10812,7 @@ TEST_CASE("Nuvoton controller firmware has one of two headers, and its checksums
         CHECK(hasMessage(parser, "Nuvoton controller firmware checksum is invalid") == (i == 1));
         if (!cases[i].item)
             continue;
-        CHECK(model.subtype(item) == Subtypes::NuvotonControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(str(model.name(item)) == "Nuvoton controller firmware");
         CHECK(str(model.text(item)) == (cases[i].type == 0x54E1 ? "azalea_v3.4.113376-ec:55046b,os" : ""));
         CHECK(model.headerSize(item) == header.size());
@@ -10882,7 +10895,7 @@ TEST_CASE("The parts of ASUS controller firmware have a signature, a checksum or
         REQUIRE(item.isValid() == cases[i].item);
         if (!cases[i].item)
             continue;
-        CHECK(model.subtype(item) == Subtypes::AsusControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::UnknownControllerFirmware);
         CHECK(str(model.name(item)) == "ASUS controller firmware");
         CHECK(str(model.text(item)) == part);
         CHECK(model.headerSize(item) == 0x20);
@@ -10918,7 +10931,7 @@ TEST_CASE("The area table in front of Huawei controller firmware is an item with
         CHECK(hasMessage(parser, "Huawei controller area table hash is invalid") == (i == 1));
         if (i == 2)
             continue;
-        CHECK(model.subtype(item) == Subtypes::HuaweiControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(str(model.name(item)) == "Huawei controller area table");
         CHECK(model.headerSize(item) == 0x64);
         CHECK(model.fullSize(item) == 0x1000);
@@ -10968,7 +10981,7 @@ TEST_CASE("Huawei controller firmware has two hashes, or two signatures when it 
         REQUIRE(item.isValid() == cases[i].item);
         if (!cases[i].item)
             continue;
-        CHECK(model.subtype(item) == Subtypes::HuaweiControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(str(model.name(item)) == "Huawei controller firmware");
         CHECK(model.headerSize(item) == 0x83C);
         CHECK(model.fullSize(item) == firmware.size());
@@ -10978,6 +10991,18 @@ TEST_CASE("Huawei controller firmware has two hashes, or two signatures when it 
         CHECK((str(parser.getSecurityInfo()).find("RSA public key of the firmware:") != std::string::npos)
               == cases[i].hasKey);
     }
+}
+
+TEST_CASE("The name of ITE controller firmware tells that the chip is a Super I/O")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string firmware = iteFirmware("IT863X-ESIO-ITE Tech. Inc.", 0x8000);
+    REQUIRE(parser.parse(imageWithControllerFirmware(std::string(0x1000, '\xFF') + firmware)) == U_SUCCESS);
+    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(model.subtype(item) == Subtypes::SuperIoControllerFirmware);
+    CHECK(model.text(item) == UString("IT863X-ESIO-ITE Tech. Inc."));
 }
 
 TEST_CASE("ITE controller firmware doesn't end at other firmware inside its code")
@@ -11002,7 +11027,7 @@ TEST_CASE("ITE controller firmware doesn't end at other firmware inside its code
         CHECK(countItems(model, Types::ControllerFirmware) == i + 1);
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
         REQUIRE(item.isValid());
-        CHECK(model.subtype(item) == Subtypes::IteControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::EmbeddedControllerFirmware);
         CHECK(model.bodySize(item) == code.size());
     }
 }
@@ -11081,7 +11106,8 @@ TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares
     const UModelIndex item = firstItem(model, Types::ControllerFirmware);
     REQUIRE(item.isValid());
     CHECK(model.name(item) == UString("Infineon USB-C controller flash"));
-    CHECK(model.text(item) == UString("Framework"));
+    CHECK(model.text(item).isEmpty());
+    CHECK(str(model.info(item)).find("Vendor: Framework") != std::string::npos);
     CHECK(model.base(item) == 0x1000);
     CHECK(model.bodySize(item) == 0x20000);
     const char* const names[] = { "Boot code", "Infineon USB-C controller firmware",
@@ -11094,7 +11120,8 @@ TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares
         CHECK(model.name(model.index(i, 0, item)) == UString(names[i]));
     CHECK(model.bodySize(model.index(0, 0, item)) == 0x200);
     CHECK(model.bodySize(model.index(3, 0, item)) == 0x13A34);
-    CHECK(model.text(model.index(3, 0, item)) == UString("Framework"));
+    CHECK(model.text(model.index(3, 0, item)).isEmpty());
+    CHECK(str(model.info(model.index(3, 0, item))).find("Vendor: Framework") != std::string::npos);
     CHECK(model.base(model.index(5, 0, item)) == 0x1000 + 0x20000 - 0x180);
     CHECK(str(model.info(model.index(5, 0, item))).find("Start address: 6700h\n") != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
@@ -12567,7 +12594,7 @@ TEST_CASE("The two blocks of SMSC keyboard controller firmware in HP laptops are
     REQUIRE(parser.parse(image) == U_SUCCESS);
     REQUIRE(countItems(model, Types::ControllerFirmware) == 2);
     const UModelIndex first = firstItem(model, Types::ControllerFirmware);
-    CHECK(model.subtype(first) == Subtypes::SmscControllerFirmware);
+    CHECK(model.subtype(first) == Subtypes::KeyboardControllerFirmware);
     CHECK(model.name(first) == UString("SMSC keyboard controller firmware"));
     CHECK(model.text(first).isEmpty());
     CHECK(model.base(first) == 0x100);
@@ -12595,7 +12622,7 @@ TEST_CASE("SMSC keyboard controller firmware in Samsung laptops takes 64 KB")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
     const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-    CHECK(model.subtype(item) == Subtypes::SmscControllerFirmware);
+    CHECK(model.subtype(item) == Subtypes::KeyboardControllerFirmware);
     CHECK(model.name(item) == UString("SMSC keyboard controller firmware"));
     CHECK(model.text(item) == UString("MEC5004"));
     CHECK(model.headerSize(item) == 4);
