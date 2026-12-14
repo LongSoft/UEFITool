@@ -11810,6 +11810,34 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
     return U_SUCCESS;
 }
 
+// Parses the directories no other table of a ROM names, such as backup copies only the BIOS knows. They start at
+// multiples of 4 KB, and their checksum has to be valid. What looks like one in a volume is data of a file
+void FfsParser::pspParseUnnamedDirectories(const UByteArray & amdImage, const UModelIndex & index)
+{
+    const ByteReader reader(amdImage);
+    UINT32 cookie = 0;
+    for (UINT64 offset = 0; reader.read(offset, cookie); offset += AMD_DIRECTORY_ALIGNMENT) {
+        const UINT32 directory = (UINT32)offset;
+        if (!isAmdDirectoryCookie(cookie)
+            || inAmdVolume(directory, sizeof(AMD_PSPBIOS_COMMON_HEADER))
+            || !pspDirectoryChecksumValid(amdImage, directory))
+            continue;
+        const UINT32 base = model->base(index) + directory;
+        const UModelIndex found = model->findByBase(base, index);
+        if (found.isValid()
+            && model->base(found) == base
+            && (model->type(found) == Types::DirectoryTable || model->type(found) == Types::DirectoryRegion))
+            continue;
+        UModelIndex directoryIndex;
+        if (pspParseDirectory(amdImage, directory, Subtypes::AnyDirectory, index, directoryIndex) == U_SUCCESS)
+            msg(usprintf("%s: ", __FUNCTION__)
+                    + model->name(directoryIndex)
+                    + usprintf(" at offset %Xh, which no other table names", directory),
+                directoryIndex);
+    }
+}
+
+
 const UINT32 FfsParser::amdEfsOffsets[8] = { 0x20000,  0xFA0000, 0xF20000, 0xE20000,
                                              0xC20000, 0x820000, 0x120000, 0x1000 };
 
@@ -12026,6 +12054,7 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
                     bankIndex);
             }
         }
+        pspParseUnnamedDirectories(bankImage, bankIndex);
         pspAddListedFiles(bankImage, bankIndex);
         for (size_t k = 0; k < parsedStructures.size(); k++)
             pspAddEFSTable(bankImage, parsedStructures[k], bankIndex);

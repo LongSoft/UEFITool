@@ -457,6 +457,7 @@ private:
                                    UModelIndex & index, AMD_EFS_ITEM & efs, const bool probe = false);
     void pspAddListedFiles(const UByteArray & amdImage, const UModelIndex & index);
     void pspAddEFSTable(const UByteArray & amdImage, const AMD_EFS_ITEM & efs, const UModelIndex & index);
+    void pspParseUnnamedDirectories(const UByteArray & amdImage, const UModelIndex & index);
     USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
                           UModelIndex & index, const bool wholeBody = false);
     bool amdRomAt(const UByteArray & image, const UINT32 efsOffset);

@@ -262,6 +262,7 @@ typedef struct IMD_RECORD_ {
 
 #define AMD_EMBEDDED_FIRMWARE_OFFSET    0x20000
 #define AMD_EMBEDDED_FIRMWARE_COPY_SIZE 0x1000
+#define AMD_DIRECTORY_ALIGNMENT         0x1000
 
 typedef enum AMD_ADDR_MODE_ {
     AMD_ADDR_PHYSICAL = 0, // Physical address

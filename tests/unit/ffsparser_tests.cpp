@@ -6580,6 +6580,47 @@ TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads th
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A directory no table of an AMD image names is parsed when it is aligned and its checksum is valid")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const std::string directory = amdDirectory(
+        AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+        std::vector<std::string>(1, pspEntry(AMD_FW_PSP_SMU_FIRMWARE, 0x800, imageAddress + 0x2C000)));
+    const struct {
+        UINT32 offset;
+        bool validChecksum;
+        bool inVolume;
+        bool found;
+    } cases[] = { { 0x2A000, true, false, true },
+                  { 0x2A000, false, false, false },
+                  { 0x2A100, true, false, false },
+                  { 0x2A000, true, true, false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes(0x40000, '\xFF');
+        placeAmdDirectories(bytes, std::vector<std::string>());
+        if (cases[i].inVolume) {
+            const std::string volume = ffsVolume(
+                std::vector<std::string>(1, ffsFile(0x53, EFI_FV_FILETYPE_RAW, std::string(0x3000, 'x'))));
+            bytes.replace(0x29000, volume.size(), volume);
+        }
+        bytes.replace(0x2C000, 0x800, std::string(0x800, 'p'));
+        bytes.replace(cases[i].offset, directory.size(), directory);
+        if (!cases[i].validChecksum)
+            bytes[cases[i].offset + 4] ^= 1;
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == (cases[i].found ? 1 : 0));
+        const UModelIndex found = model.findByBase(cases[i].offset);
+        CHECK((model.type(found) == Types::DirectoryTable) == cases[i].found);
+        CHECK(messageCount(parser, "PSP directory table at offset 2A000h, which no other table names")
+              == (cases[i].found ? 1 : 0));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The directories of every firmware entry table of an AMD ROM come before the files of the first one")
 {
     // The first table's BIOS directory calls everything from A00000h on the BIOS binary, the second table's
@@ -6669,16 +6710,19 @@ TEST_CASE("The directories of an AMD structure are parsed in the copy HP's ROM l
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A copy of an AMD directory is parsed only in a region of the same size, with a valid checksum")
+TEST_CASE("A directory is a copy of another one only in a region of the same size, with a valid checksum")
 {
-    // A copy region of another size names no copy
+    // A region of another size names no copy, so the directories in it are ones no table names
     {
         const UByteArray image = toBytes(amdImageWithHpCopy(0x3000));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK_FALSE(directoryTableAt(model, 0x24000).isValid());
-        CHECK_FALSE(directoryTableAt(model, 0x25000).isValid());
+        const UModelIndex directory = directoryTableAt(model, 0x24000);
+        REQUIRE(directory.isValid());
+        CHECK(model.text(directory).isEmpty());
+        CHECK(directoryTableAt(model, 0x25000).isValid());
+        CHECK(messageCount(parser, ", which no other table names") == 2);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
     // A copy whose checksum is wrong isn't one
