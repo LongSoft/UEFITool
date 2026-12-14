@@ -237,6 +237,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         UString info;
         UModelIndex itemIndex;
         const INTEL_FIT_ENTRY & currentEntry = fitEntries[i];
+        // An OEM entry is named after what its target holds, when that proves what it is
+        UString typeName = fitEntryTypeToUString(currentEntry.Type);
+        bool namedByTarget = false;
         UString address = usprintf("%016" PRIX64 "h", currentEntry.Address);
         UINT32 currentEntrySize = currentEntry.Size;
 
@@ -305,7 +308,26 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
 
                     default:
                         if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type)) {
-                            info = usprintf("LocalOffset: %08Xh", localOffset);
+                            // A platform manufacturer can give microcode updates a type of its own, which the
+                            // processor's load from the FIT skips. Only a whole update that sums to zero is one
+                            UString microcodeInfo;
+                            UINT32 microcodeSize = 0;
+                            if (parseFitEntryMicrocode(item, localOffset, itemIndex, microcodeInfo, microcodeSize)
+                                    == U_SUCCESS
+                                && microcodeSize > 0) {
+                                const UByteArray update = item.mid(localOffset, microcodeSize);
+                                if (calculateChecksum32(reinterpret_cast<const UINT32*>(update.constData()),
+                                                        microcodeSize)
+                                    == 0) {
+                                    typeName = fitEntryTypeToUString(INTEL_FIT_TYPE_MICROCODE);
+                                    namedByTarget = true;
+                                    info = usprintf("Type: %02Xh, ", (UINT32)currentEntry.Type) + microcodeInfo;
+                                    currentEntrySize = microcodeSize;
+                                }
+                            }
+                            if (info.isEmpty()) {
+                                info = usprintf("LocalOffset: %08Xh", localOffset);
+                            }
                         }
                         break;
                 }
@@ -331,9 +353,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         currentStrings.push_back(usprintf("%08Xh", currentEntrySize));
         currentStrings.push_back(usprintf("%04Xh", currentEntry.Version));
         currentStrings.push_back(usprintf("%02Xh", currentEntry.Checksum));
-        currentStrings.push_back(fitEntryTypeToUString(currentEntry.Type));
+        currentStrings.push_back(typeName);
         currentStrings.push_back(info);
-        if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type)) {
+        if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type) && !namedByTarget) {
             oemRows.push_back(std::make_pair(fitTable.size(), i));
         }
         fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, itemIndex));

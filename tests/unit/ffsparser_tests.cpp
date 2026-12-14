@@ -709,9 +709,8 @@ static UByteArray phoenixImage(const std::string & maps)
     return toBytes(std::string(0x1000, '\xFF') + topVolume(files));
 }
 
-// An Intel microcode update of the given data and total size with a right checksum, then FFh up to 1000h and an
-// empty volume
-static UByteArray microcodeImage(const UINT32 dataSize, const UINT32 totalSize)
+// An Intel microcode update of the given data and total size with a right checksum
+static std::string microcodeUpdate(const UINT32 dataSize, const UINT32 totalSize)
 {
     std::string update(totalSize, '\0');
     put(update, 0, 1, 4);
@@ -731,6 +730,13 @@ static UByteArray microcodeImage(const UINT32 dataSize, const UINT32 totalSize)
                         | ((UINT8)update[i + 2] << 16)
                         | ((UINT32)(UINT8)update[i + 3] << 24));
     put(update, 16, (UINT32)(0 - sum), 4);
+    return update;
+}
+
+// A microcode update as above, then FFh up to 1000h and an empty volume
+static UByteArray microcodeImage(const UINT32 dataSize, const UINT32 totalSize)
+{
+    const std::string update = microcodeUpdate(dataSize, totalSize);
     return toBytes(update + std::string(0x1000 - update.size(), '\xFF') + ffsVolume(std::vector<std::string>()));
 }
 
@@ -1144,6 +1150,35 @@ TEST_CASE("An OEM FIT entry is named after the PMDA region at its address and si
     CHECK(table[2].first[5] == UString("Type: 4Eh, LocalOffset: 00000018h"));
     CHECK(table[3].first[4] == UString("Platform Manufacturer 4Fh"));
     CHECK(table[3].first[5] == UString("LocalOffset: 00000018h"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An OEM FIT entry at a whole microcode update is read as one, and one with a bad checksum isn't")
+{
+    // The good update's file body is at 60h, the broken one's at 478h, and the FIT's at 890h
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    std::string broken = update;
+    broken[0x100] ^= 1;
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, update));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, broken));
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)0x70));
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, 0x478), (UINT8)0x70));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, 0)));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, 0x890)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+    REQUIRE(table.size() == 3);
+    CHECK(table[1].first[1] == UString("00000400h"));
+    CHECK(table[1].first[4] == UString("Microcode"));
+    CHECK(table[1].first[5]
+          == UString("Type: 70h, CpuSignature: 000906A3h, Revision: 00000000h, Date: 15.06.2020"));
+    CHECK(table[2].first[1] == UString("00000000h"));
+    CHECK(table[2].first[4] == UString("Platform Manufacturer 70h"));
+    CHECK(table[2].first[5] == UString("LocalOffset: 00000000h"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
