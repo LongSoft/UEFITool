@@ -304,6 +304,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Microchip");
             else if (subtype == Subtypes::UsbcControllerFirmware)
                 return UString("USB-C");
+            else if (subtype == Subtypes::AmdControllerFirmware)
+                return UString("AMD");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

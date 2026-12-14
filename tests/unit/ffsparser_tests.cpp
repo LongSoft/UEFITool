@@ -9591,6 +9591,91 @@ TEST_CASE("Known controller firmware at the start of a part of HP controller fir
     }
 }
 
+TEST_CASE("AMD IMC firmware is found by the marker in it")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string firmware(0x10000, '\x5A');
+        const std::string marker = std::string("_AMD_IMC_C\0\0KABINI 2013-02-01  Revision: 1.0.3 \0", 48);
+        firmware.replace(0x2000, marker.size(), marker);
+        firmware[0x200A] = (char)(0x100 - (UINT8)sumOfBytes(firmware, 0, firmware.size()));
+        if (i == 1)
+            firmware[0x9000] ^= 1;
+        else if (i == 2)
+            firmware[0x2007] = 'X'; // In the marker
+        else if (i == 3)
+            firmware.erase(0, 0x10); // The marker stands too close to the start of the area
+        const UByteArray image = i == 3
+            ? imageWithControllerFirmware(firmware)
+            : imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (i < 2 ? 1 : 0));
+        CHECK(hasMessage(parser, "AMD IMC firmware checksum is invalid") == (i == 1));
+        if (i >= 2)
+            continue;
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
+        CHECK(str(model.name(item)) == "AMD IMC firmware");
+        CHECK(str(model.text(item)) == "KABINI 1.0.3");
+        CHECK(model.base(item) == 0x41);
+        CHECK(model.bodySize(item) == 0x10000);
+        CHECK(str(model.info(item))
+                  .find(std::string("Chip: KABINI\nDate: 2013-02-01\nRevision: 1.0.3\nChecksum: ")
+                        + (i == 0 ? "valid" : "invalid"))
+              != std::string::npos);
+    }
+}
+
+// Firmware of AMD's desktop chipsets. In the larger form 40h bytes behind the code are not in the checksum
+static std::string promontoryFirmware(const bool large)
+{
+    const size_t codeSize = large ? 0x20000 : 0x1C000;
+    std::string firmware(12 + codeSize + (large ? 0x40 : 0), '\x5A');
+    firmware.replace(0, 4, "_PT_");
+    put(firmware, 4, firmware.size(), 4);
+    firmware.replace(0x8C, 3, "\x21\x04\x28");
+    firmware.replace(0x93, 8, large ? "3328A_FW" : "3306B_FW");
+    put(firmware, 8, sumOfBytes(firmware, 12, codeSize), 4);
+    return firmware;
+}
+
+TEST_CASE("AMD Promontory firmware is checked by its size, chip and checksum")
+{
+    for (int i = 0; i < 5; i++) {
+        CAPTURE(i);
+        std::string firmware = promontoryFirmware(i == 1);
+        if (i == 2)
+            firmware[0x9000] ^= 1;
+        else if (i == 3)
+            firmware[0x93] = '\0'; // In the name of the chip
+        else if (i == 4)
+            firmware[4] ^= 1; // In the size
+        const UByteArray image =
+            imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (i < 3 ? 1 : 0));
+        CHECK(hasMessage(parser, "AMD Promontory firmware checksum is invalid") == (i == 2));
+        if (i >= 3)
+            continue;
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
+        CHECK(str(model.name(item)) == "AMD Promontory firmware");
+        CHECK(str(model.text(item)) == (i == 1 ? "3328A" : "3306B"));
+        CHECK(model.bodySize(item) == firmware.size());
+        const std::string info = str(model.info(item));
+        CHECK(info.find(i == 1 ? "Chip: 3328A\nDate: 28.04.2021\nChecksum: "
+                               : "Chip: 3306B\nDate: 28.04.2021\nChecksum: ")
+              != std::string::npos);
+        CHECK((info.find(i == 2 ? "h, invalid" : "h, valid") != std::string::npos));
+    }
+}
+
 // The footer of Infineon USB-C controller firmware
 static std::string infineonFooter(const UINT32 start, const UINT32 size, const UINT32 index)
 {

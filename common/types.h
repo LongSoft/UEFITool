@@ -328,6 +328,7 @@ enum ControllerFirmwareSubtypes {
     KeyboardControllerFirmware,
     MicrochipControllerFirmware,
     UsbcControllerFirmware,
+    AmdControllerFirmware,
 };
 
 enum StartupApDataEntrySubtypes {
@@ -335,7 +336,7 @@ enum StartupApDataEntrySubtypes {
 };
 
 enum FlashDescriptorSubtypes {
-    MainFlashDescriptor = 30,
+    MainFlashDescriptor = 45,
     BackupFlashDescriptor,
     SpareFlashDescriptor,
 };

@@ -15,6 +15,7 @@
 #include "controllerfirmware.h"
 
 #include <algorithm>
+#include <sstream>
 #include <string>
 
 #include "bytereader.h"
@@ -1185,6 +1186,66 @@ static void describeTiBlocks(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
     }
 }
 
+static UINT64 amdImcSize(const ByteReader & reader, const UINT32 offset)
+{
+    std::vector<char> marker;
+    if (!reader.readArray((UINT64)offset + AMD_IMC_MARKER_OFFSET, sizeof(AMD_IMC_MARKER) - 1, marker)
+        || std::string(marker.begin(), marker.end()) != AMD_IMC_MARKER)
+        return 0;
+    return AMD_IMC_SIZE;
+}
+
+static void describeAmdImc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    item.subtype = Subtypes::AmdControllerFirmware;
+    item.name = UString("AMD IMC firmware");
+    const std::string text(firmware.constData() + AMD_IMC_TEXT_OFFSET, 0x40);
+    std::istringstream words(text.substr(0, text.find('\0')));
+    std::string chip, date, label, revision;
+    if (words >> chip >> date >> label >> revision && label == "Revision:") {
+        item.text = UString((chip + " " + revision).c_str());
+        item.info = UString(("Chip: " + chip + "\nDate: " + date + "\nRevision: " + revision + "\n").c_str());
+    }
+    const bool valid = (UINT8)sumOfBytes(firmware, 0, (UINT32)firmware.size()) == 0;
+    item.info += usprintf("Checksum: %s\n", valid ? "valid" : "invalid");
+    if (!valid)
+        item.errors.push_back(UString("checksum is invalid"));
+}
+
+static UINT64 amdPromontorySize(const ByteReader & reader, const UINT32 offset)
+{
+    AMD_PROMONTORY_HEADER header;
+    if (!reader.read(offset, header)
+        || (header.Size != AMD_PROMONTORY_SIZE && header.Size != AMD_PROMONTORY_SIZE2)
+        || std::string(header.ChipSuffix, sizeof(header.ChipSuffix)) != "_FW")
+        return 0;
+    for (size_t i = 0; i < sizeof(header.Chip); i++) {
+        if (header.Chip[i] <= ' ' || header.Chip[i] > '~')
+            return 0;
+    }
+    return header.Size;
+}
+
+static void describeAmdPromontory(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    AMD_PROMONTORY_HEADER header;
+    (void)ByteReader(firmware).read(0, header);
+    item.subtype = Subtypes::AmdControllerFirmware;
+    item.name = UString("AMD Promontory firmware");
+    item.text = UString(std::string(header.Chip, sizeof(header.Chip)).c_str());
+    item.info = UString("Chip: ") + item.text + UString("\n");
+    if (isBcd(header.Date[0], 0x00, 0x99)
+        && isBcd(header.Date[1], 0x01, 0x12)
+        && isBcd(header.Date[2], 0x01, 0x31))
+        item.info += usprintf("Date: %02X.%02X.20%02X\n", header.Date[2], header.Date[1], header.Date[0]);
+    const UINT32 codeSize =
+        header.Size == AMD_PROMONTORY_SIZE ? AMD_PROMONTORY_CODE_SIZE : AMD_PROMONTORY_CODE_SIZE2;
+    const bool valid = sumOfBytes(firmware, offsetof(AMD_PROMONTORY_HEADER, Unknown), codeSize) == header.Checksum;
+    item.info += usprintf("Checksum: %08Xh, %s\n", header.Checksum, valid ? "valid" : "invalid");
+    if (!valid)
+        item.errors.push_back(UString("checksum is invalid"));
+}
+
 // A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
 // stands, how the size is found, and what the item shows. HP's layouts have a parser of their own, which adds
 // items below them
@@ -1219,6 +1280,8 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { TI_FIRMWARE_SIGNATURE,          0xFFFFFFFF, 0,                  tiFirmwareSize,     describeTiFirmware },
     { TI_BLOCKS_SIGNATURE,            0xFFFFFFFF, 0,                  tiBlocksSize,       describeTiBlocks },
     { TI_CONFIGURATION_SIGNATURE,     0xFFFFFFFF, 0,                  tiConfigSize,       describeTiConfig },
+    { AMD_IMC_SIGNATURE,              0xFFFFFFFF, AMD_IMC_MARKER_OFFSET, amdImcSize,      describeAmdImc },
+    { AMD_PROMONTORY_SIGNATURE,       0xFFFFFFFF, 0,                  amdPromontorySize,  describeAmdPromontory },
 };
 // clang-format on
 

@@ -338,6 +338,32 @@ typedef struct TI_CONFIGURATION_HEADER_ {
     TI_CONFIGURATION Configuration;
 } TI_CONFIGURATION_HEADER;
 
+// The IMC is the controller in AMD's older chipsets. Its firmware has a marker, then a text with the chip,
+// the date and the revision, and the sum of all its bytes is zero
+#define AMD_IMC_SIGNATURE     0x444D415FUL // _AMD, the first bytes of the marker
+#define AMD_IMC_MARKER        "_AMD_IMC_C"
+#define AMD_IMC_MARKER_OFFSET 0x2000
+#define AMD_IMC_TEXT_OFFSET   0x200C
+#define AMD_IMC_SIZE          0x10000
+
+// Firmware of AMD's desktop chipsets, which has one of two sizes. The checksum is the sum of the bytes of the code
+#define AMD_PROMONTORY_SIGNATURE  0x5F54505FUL // _PT_
+#define AMD_PROMONTORY_SIZE       0x1C00C
+#define AMD_PROMONTORY_CODE_SIZE  0x1C000
+#define AMD_PROMONTORY_SIZE2      0x2004C
+#define AMD_PROMONTORY_CODE_SIZE2 0x20000
+
+typedef struct AMD_PROMONTORY_HEADER_ {
+    UINT32 Signature;
+    UINT32 Size;
+    UINT32 Checksum;
+    UINT8 Unknown[0x80]; // The checksum covers the code from here on
+    UINT8 Date[3];       // BCD, the year first
+    UINT8 Unknown2[4];
+    char Chip[5]; // "3306B_FW"
+    char ChipSuffix[3];
+} AMD_PROMONTORY_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -395,7 +421,9 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case INFINEON_FIRMWARE_SIGNATURE:
         case TI_FIRMWARE_SIGNATURE:
         case TI_BLOCKS_SIGNATURE:
-        case TI_CONFIGURATION_SIGNATURE:     return true;
+        case TI_CONFIGURATION_SIGNATURE:
+        case AMD_IMC_SIGNATURE:
+        case AMD_PROMONTORY_SIGNATURE:       return true;
         default:
             return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2
                 || (value & 0x00FFFFFF) == CYPRESS_ROW_START;
