@@ -11255,11 +11255,16 @@ static std::string phoenixFile(const std::string & name, const UINT8 type, const
     return header + body;
 }
 
-// A range of the flash in the directory of older Phoenix firmware: what it holds, its address and its size
-static std::string phoenixRange(const bool files, const UINT32 address, const UINT32 size)
+// What a range of the flash holds, by the GUID it has in the directory of older Phoenix firmware
+static const char phoenixFilesGuid[] = "BA1FD9FE7BD3EA4E87292EF29FB37A78";
+static const char phoenixDataGuid[] = "630FAEF68C5F1643A2EA76B9AF762756";
+static const char phoenixBlocksGuid[] = "FDE821FD2525954ABB9047EC5763FF9E";
+static const char phoenixDefaultsGuid[] = "D01023C054D73945B0CF9F9F2618D4A9";
+static const char phoenixVariablesGuid[] = "112BF272ABCEE242958A0DA1622D94E3";
+
+static std::string phoenixRange(const char* guid, const UINT32 address, const UINT32 size)
 {
-    std::string entry =
-        bytesOfHex(files ? "BA1FD9FE7BD3EA4E87292EF29FB37A78" : "630FAEF68C5F1643A2EA76B9AF762756");
+    std::string entry = bytesOfHex(guid);
     entry.resize(24, '\0');
     put(entry, 16, address, 4);
     put(entry, 20, size, 4);
@@ -11301,7 +11306,7 @@ static std::string phoenixFlash(const std::string & ranges)
 }
 
 static const std::string phoenixRanges =
-    phoenixRange(false, 0xFFFE0000, 0x10000) + phoenixRange(true, 0xFFFF0000, 0x10000);
+    phoenixRange(phoenixDataGuid, 0xFFFE0000, 0x10000) + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0x10000);
 
 TEST_CASE("Files of older Phoenix firmware are found by the directory of the flash")
 {
@@ -11392,13 +11397,135 @@ TEST_CASE("Files of older Phoenix firmware are found by the directory of the fla
     }
 }
 
+// Makes the byte at the given place bring the sum of all bytes to 0
+static void putChecksum8(std::string & data, const size_t offset)
+{
+    UINT8 sum = 0;
+    for (size_t i = 0; i < data.size(); i++)
+        sum = (UINT8)(sum + (UINT8)data[i]);
+    data[offset] = (char)(UINT8)((UINT8)data[offset] - sum);
+}
+
+// A variable of older Phoenix firmware: its name, attributes and data, of the first vendor GUID in the store
+static std::string phoenixVariable(const std::string & name, const UINT32 attributes, const std::string & data)
+{
+    std::string variable(10, '\0');
+    for (size_t i = 0; i <= name.size(); i++) {
+        variable += i < name.size() ? name[i] : '\0';
+        variable += '\0';
+    }
+    variable[2] = 1;
+    variable[3] = (char)variable.size();
+    variable[4] = 1;
+    put(variable, 5, attributes, 4);
+    variable += data;
+    put(variable, 0, variable.size(), 2);
+    putChecksum8(variable, 9);
+    return variable;
+}
+
+TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tables")
+{
+    std::string blocks("NAPI\x17\0\0ESCD\x17\0\x0E\0PCID\x25\0\x03\0", 0x17);
+    putChecksum8(blocks, 6);
+    blocks += "block of ESCD.abc";
+    blocks.resize(0x1000, '\0');
+    std::string store = std::string("\x12\0", 2) + std::string(16, '\x31') + std::string("\x02\0", 2);
+    store += phoenixVariable("Lang", 7, "eng") + phoenixVariable("Timeout", 3, std::string("\x05\0", 2));
+    const size_t variablesEnd = store.size();
+    store.resize(0x1000, '\0');
+    putChecksum8(store, variablesEnd);
+
+    std::string flash = phoenixFlash(phoenixRange(phoenixDataGuid, 0xFFFE0000, 0xD000)
+                                     + phoenixRange(phoenixBlocksGuid, 0xFFFED000, 0x1000)
+                                     + phoenixRange(phoenixDefaultsGuid, 0xFFFEE000, 0x1000)
+                                     + phoenixRange(phoenixVariablesGuid, 0xFFFEF000, 0x1000)
+                                     + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0x10000));
+    flash.replace(0xD000, 0x1000, blocks);
+    flash.replace(0xE000, 0x1000, store);
+    for (int damaged = 0; damaged < 2; damaged++) {
+        CAPTURE(damaged);
+        if (damaged)
+            flash[0xE000 + variablesEnd - 1] = '\x11'; // The last byte of the last variable
+        const UByteArray image = toBytes(flash);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(messageCount(parser, "") == 0);
+
+        // The range of variables that is still blank stays blank
+        CHECK(countItems(model, Types::DirectoryTable) == 3);
+        std::vector<UModelIndex> tables;
+        const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
+        for (size_t i = 0; i < items.size(); i++)
+            if (model.type(items[i]) == Types::DirectoryTable)
+                tables.push_back(items[i]);
+        tables.push_back(firstItem(model, Types::DirectoryTable, firstItem(model, Types::Volume)));
+        REQUIRE(tables.size() == 3);
+        CHECK(str(model.name(tables[0])) == "Phoenix block directory");
+        CHECK(model.base(tables[0]) == 0xD000);
+        CHECK(model.headerSize(tables[0]) == 7);
+        CHECK(model.fullSize(tables[0]) == 0x1000);
+        CHECK(str(model.info(tables[0])).find("Blocks: 2\nChecksum: ") != std::string::npos);
+        REQUIRE(model.rowCount(tables[0]) == 5);
+        CHECK(str(model.name(model.index(1, 0, tables[0]))) == "PCID");
+        CHECK(str(model.info(model.index(1, 0, tables[0]))).find("Block offset: 25h\nBlock size: 3h (3)")
+              != std::string::npos);
+        const UModelIndex block = model.index(3, 0, tables[0]);
+        CHECK(str(model.name(block)) == "PCID data");
+        CHECK(model.subtype(block) == Subtypes::PhoenixVendorData);
+        CHECK(model.body(block) == toBytes("abc"));
+
+        CHECK(str(model.name(tables[1])) == "Phoenix variable store");
+        CHECK(model.base(tables[1]) == 0xE000);
+        CHECK(model.headerSize(tables[1]) == 0x14);
+        CHECK(model.fullSize(tables[1]) == 0x1000);
+        CHECK(str(model.info(tables[1])).find("Address: FFFEE000h\nVendor GUIDs: 1\nVariables: 2\nChecksum: ")
+              != std::string::npos);
+        CHECK(str(model.info(tables[1])).find(damaged ? "Checksum: invalid" : "Checksum: valid")
+              != std::string::npos);
+        REQUIRE(model.rowCount(tables[1]) == 3);
+        const UModelIndex lang = model.index(0, 0, tables[1]);
+        CHECK(str(model.name(lang)) == "Lang");
+        CHECK(model.body(lang) == toBytes("eng"));
+        CHECK(str(model.info(lang))
+                  .find("Vendor GUID: 31313131-3131-3131-3131-313131313131\n"
+                        "Attributes: 00000007h (")
+              != std::string::npos);
+        CHECK(str(model.info(lang)).find("h, valid") != std::string::npos);
+        const UModelIndex timeout = model.index(1, 0, tables[1]);
+        CHECK(str(model.name(timeout)) == "Timeout");
+        CHECK(model.bodySize(timeout) == 2);
+        CHECK((str(model.info(timeout)).find(", invalid, should be ") != std::string::npos) == (damaged == 1));
+
+        CHECK(str(model.name(tables[2])) == "Phoenix flash directory");
+        CHECK(model.base(tables[2]) == 0x10018);
+        CHECK(model.headerSize(tables[2]) == 8);
+        REQUIRE(model.rowCount(tables[2]) == 5);
+        const UModelIndex range = model.index(4, 0, tables[2]);
+        CHECK(str(model.name(range)) == "FED91FBA-D37B-4EEA-8729-2EF29FB37A78");
+        CHECK(str(model.info(range)).find("Address: FFFF0000h\nSize: 10000h (65536)") != std::string::npos);
+    }
+
+    // A store whose variables don't fit, or a directory whose blocks don't, is data
+    flash = flash.replace(0xE014, 1, "\xFF").replace(0xD00D, 1, "\xFF");
+    putChecksum8(flash, 0xD006);
+    const UByteArray image = toBytes(flash);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::DirectoryTable) == 1);
+}
+
 TEST_CASE("A directory of older Phoenix firmware that doesn't match the flash is data")
 {
     const std::string flash = phoenixFlash(phoenixRanges);
     const std::string shortRanges =
-        phoenixRange(false, 0xFFFE0000, 0x10000) + phoenixRange(true, 0xFFFF0000, 0xF000);
+        phoenixRange(phoenixDataGuid, 0xFFFE0000, 0x10000) + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0xF000);
     const std::string gapRanges =
-        phoenixRange(false, 0xFFFE0000, 0xF000) + phoenixRange(true, 0xFFFF0000, 0x10000);
+        phoenixRange(phoenixDataGuid, 0xFFFE0000, 0xF000) + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0x10000);
     const std::string images[] = {
         std::string(flash).replace(0x10002, 1, "\x55"), // The checksum of the directory's header
         std::string(flash).replace(0x10003, 1, "\x55"), // The checksum of its data

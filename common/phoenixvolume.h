@@ -62,6 +62,31 @@ typedef struct PHOENIX_CODE_REFERENCE_SECTION_ {
     UINT16 Unknown;
 } PHOENIX_CODE_REFERENCE_SECTION;
 
+// A range with variables starts with the vendor GUIDs of them all, behind the 16-bit size of that list with the
+// size field. Their 16-bit number follows, then the variables, and one byte that makes the range add up to 0
+typedef struct PHOENIX_VARIABLE_HEADER_ {
+    UINT16 Size;      // Of the variable with this header
+    UINT8 Unknown;    // 1
+    UINT8 DataOffset; // In the variable. Its name, in UCS-2 with a final zero, is in front of the data
+    UINT8 Guid;       // Number of the vendor GUID in the list, from 1
+    UINT32 Attributes;
+    UINT8 Checksum; // Makes the variable add up to 0
+} PHOENIX_VARIABLE_HEADER;
+
+// A range with named blocks of data starts with their directory
+#define PHOENIX_BLOCKS_SIGNATURE 0x4950414E // NAPI
+typedef struct PHOENIX_BLOCKS_HEADER_ {
+    UINT32 Signature;
+    UINT16 Size;    // Of the header and the entries
+    UINT8 Checksum; // Makes them add up to 0
+} PHOENIX_BLOCKS_HEADER;
+
+typedef struct PHOENIX_BLOCK_ENTRY_ {
+    char Name[4];
+    UINT16 Offset; // In the range
+    UINT16 Size;
+} PHOENIX_BLOCK_ENTRY;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -72,8 +97,16 @@ typedef struct PHOENIX_CODE_REFERENCE_SECTION_ {
 #define MAX_PHOENIX_NAMES        16
 #define MAX_PHOENIX_RANGES       64
 
-// A range with files
-struct PHOENIX_VOLUME {
+enum PhoenixRangeContents {
+    PhoenixFiles,
+    PhoenixVariables,
+    PhoenixBlocks,
+    PhoenixOtherData,
+};
+
+// A range of the flash
+struct PHOENIX_RANGE {
+    UINT8 contents;
     UINT32 offset;
     UINT32 size;
     UINT32 address;
@@ -84,8 +117,8 @@ struct PHOENIX_VOLUME {
 bool readPhoenixFileHeader(const ByteReader & reader, const UINT32 offset, const UINT32 end,
                            PHOENIX_FILE_HEADER & header);
 
-// The ranges with files in data at the given offset in the image, none when no directory in the data fits it
-std::vector<PHOENIX_VOLUME> findPhoenixVolumes(const UByteArray & data, const UINT32 imageOffset);
+// The ranges in data at the given offset in the image, none when no directory in the data fits it
+std::vector<PHOENIX_RANGE> findPhoenixRanges(const UByteArray & data, const UINT32 imageOffset);
 
 // The name of a file, empty when it has a GUID. Some names have no FFh byte, but zeros behind them
 UString phoenixFileName(const EFI_GUID & name);

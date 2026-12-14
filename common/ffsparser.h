@@ -337,6 +337,10 @@ private:
     bool parsePhoenixFlash(const UModelIndex & index);
     void parsePhoenixVolume(const UModelIndex & index);
     UModelIndex parsePhoenixFileHeader(const UByteArray & volume, const UINT32 offset, const UModelIndex & parent);
+    void parsePhoenixDirectory(const UModelIndex & file);
+    void parsePhoenixVariables(const UByteArray & range, const UINT32 address, const UINT32 localOffset,
+                               const UModelIndex & parent);
+    void parsePhoenixBlocks(const UByteArray & range, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);

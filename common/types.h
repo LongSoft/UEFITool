@@ -191,6 +191,10 @@ enum DirectoryTableSubtypes {
     DellHashTable,
     // Lenovo's table of areas of the image, each an entry with a block of data
     LenovoAreaTable,
+    // Tables of older Phoenix firmware: of the flash's ranges, of variables, and of named blocks of data
+    PhoenixFlashDirectory,
+    PhoenixVariableStore,
+    PhoenixBlockDirectory,
 };
 
 enum PaddingSubtypes {
@@ -268,6 +272,7 @@ enum VendorDataSubtypes {
     SonyVendorData,
     DellVendorData,
     FujitsuVendorData,
+    PhoenixVendorData,
 };
 
 enum PictureSubtypes {

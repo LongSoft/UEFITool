@@ -302,6 +302,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::SonyVendorData)               return UString("Sony");
             if (subtype == Subtypes::DellVendorData)               return UString("Dell");
             if (subtype == Subtypes::FujitsuVendorData)            return UString("Fujitsu");
+            if (subtype == Subtypes::PhoenixVendorData)            return UString("Phoenix");
             // clang-format on
             break;
         case Types::ControllerFirmware:
@@ -355,6 +356,9 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::AmiRomLayout)                 return UString("AMI ROM layout");
             if (subtype == Subtypes::DellHashTable)                return UString("Dell hashes");
             if (subtype == Subtypes::LenovoAreaTable)              return UString("Lenovo areas");
+            if (subtype == Subtypes::PhoenixFlashDirectory)        return UString("Phoenix flash ranges");
+            if (subtype == Subtypes::PhoenixVariableStore)         return UString("Phoenix variables");
+            if (subtype == Subtypes::PhoenixBlockDirectory)        return UString("Phoenix blocks");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -370,6 +374,9 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::LenovoFlashMap)               return UString("Lenovo flash range");
             if (subtype == Subtypes::AmiRomLayout)                 return UString("AMI ROM area");
             if (subtype == Subtypes::LenovoAreaTable)              return UString("Lenovo area");
+            if (subtype == Subtypes::PhoenixFlashDirectory)        return UString("Phoenix flash range");
+            if (subtype == Subtypes::PhoenixVariableStore)         return UString("Phoenix variable");
+            if (subtype == Subtypes::PhoenixBlockDirectory)        return UString("Phoenix block");
             // clang-format on
             break;
         case Types::DirectoryRegion:
