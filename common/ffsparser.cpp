@@ -3466,10 +3466,12 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     if (fileHeader.Attributes & FFS_ATTRIB_FIXED)
         addPin(index, PinReasons::FfsFixedAttribute);
 
-    // Override lastVtf index, if needed. A VTF in compressed data never replaces one outside it, because only
-    // that one ends right below 4 GB, where the image is mapped from
-    const bool keepUncompressedVtf = lastVtf.isValid() && !model->compressed(lastVtf) && model->compressed(index);
-    if (isVtf && !keepUncompressedVtf) {
+    // Override lastVtf index, if needed. Only the highest VTF outside of compressed data ends right below 4 GB,
+    // where the image is mapped from, and files the PSP loads are parsed before the volumes around them
+    const bool keepLastVtf = lastVtf.isValid()
+        && !model->compressed(lastVtf)
+        && (model->compressed(index) || model->base(index) < model->base(lastVtf));
+    if (isVtf && !keepLastVtf) {
         lastVtf = index;
     }
 

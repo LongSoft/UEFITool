@@ -1865,6 +1865,34 @@ TEST_CASE("A BIOS image the PSP decompresses keeps its destination, and a fixed 
     }
 }
 
+TEST_CASE("An AMD image is mapped by its highest volume top file, whatever the order they are parsed in")
+{
+    // A BIOS directory names the last 8000h bytes of the image as the BIOS binary, which is parsed before the
+    // volume at 28000h, a copy for recovery. Both end in a volume top file, and only the binary ends at 4 GB
+    std::string bytes(0x40000, '\xFF');
+    const std::string volume = topVolume(std::vector<std::string>(), 0, 0x8000);
+    bytes.replace(0x28000, volume.size(), volume);
+    bytes.replace(0x38000, volume.size(), volume);
+    bytes.replace(0x3FFF0, 3, "\x90\x90\xE9");
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, 0x8000, 4);
+    put(entry, 8, 0xFFFC0000 + 0x38000, 8);
+    put(entry, 16, 0x9D00000, 8);
+    placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::PspFile) == 1);
+    REQUIRE(countItems(model, Types::Volume) == 2);
+    const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+    REQUIRE(mappings.size() == 1);
+    CHECK(mappings[0].addressDiff == 0x100000000ULL - 0x40000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A version 1 AMD directory header is 16 bytes, whatever bits 23:20 of its additional info hold")
 {
     // Version 1, a header size field of 2, 4 KB erase blocks, physical addresses and a directory of 4 KB
