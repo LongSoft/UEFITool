@@ -262,6 +262,8 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     TE_IMAGE_BASE_TYPE_RECORD teBaseType;
     NVAR_ENTRY_RECORD nvar;
     ADDRESS_MAPPING_RECORD mapping;
+    SPLIT_ITEM_RECORD splitItem;
+    SPLIT_ITEM_REST_RECORD splitItemRest;
     REFERENCE_RECORD reference;
     PAD_FILE_GUID_RECORD padFileGuid;
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
@@ -340,6 +342,10 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
             << hex(nvar.next);
     else if (decode(record, mapping))
         o << "address-mapping addressDiff=" << hex(mapping.addressDiff);
+    else if (decode(record, splitItem))
+        o << "split-item firstSize=" << hex(splitItem.firstSize) << " restBase=" << hex(splitItem.restBase);
+    else if (decode(record, splitItemRest))
+        o << "split-item-rest itemBase=" << hex(splitItemRest.itemBase);
     else if (decode(record, reference)) {
         o
             << "reference encoding="

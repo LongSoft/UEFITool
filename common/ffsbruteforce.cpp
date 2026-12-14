@@ -122,6 +122,11 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
         || bruteForceGaps.count(index.internalPointer()) > 0)
         return false;
 
+    // The rest of split data is searched as part of the whole
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    if (model->record(index, restRecord))
+        return false;
+
     // A parser adds nothing below a leaf at the nesting limit
     int level = 0;
     for (UModelIndex current = index; current.isValid(); current = current.parent())
@@ -170,7 +175,7 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
 void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner,
                                      std::vector<UModelIndex> & found)
 {
-    const UByteArray data = model->body(leaf);
+    const UByteArray data = model->wholeBody(leaf);
     const UINT32 dataSize = (UINT32)data.size();
     const UINT32 headerSize = model->headerSize(leaf);
     BruteForceRawHit rawHit = { false, 0, 0, 0, 0 };
@@ -744,7 +749,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     const int firstRow = model->rowCount(leaf);
     if (find.detector == BfIntelImage || find.detector == BfAmdImage) {
         UModelIndex imageIndex;
-        (void)parseNestedImage(find.detector == BfAmdImage, model->body(leaf).mid(find.offset, find.size),
+        (void)parseNestedImage(find.detector == BfAmdImage, model->wholeBody(leaf).mid(find.offset, find.size),
                                model->headerSize(leaf) + find.offset, leaf, imageIndex);
         if (imageIndex.isValid())
             bruteForceImages.insert(imageIndex.internalPointer());
@@ -752,7 +757,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     else if (find.detector == BfFptStore || find.detector == BfCpdStore) {
         UModelIndex storeIndex;
         bool checksumValid;
-        const UByteArray store = model->body(leaf).mid(find.offset, find.size);
+        const UByteArray store = model->wholeBody(leaf).mid(find.offset, find.size);
         const UINT32 localOffset = model->headerSize(leaf) + find.offset;
         if (find.detector == BfFptStore)
             (void)meParser->parseFptStore(store, localOffset, leaf, storeIndex, checksumValid);
@@ -764,8 +769,8 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     }
     else if (find.detector == BfAcpiTable) {
         UModelIndex tableIndex;
-        (void)parseAcpiTable(model->body(leaf).mid(find.offset, find.size), model->headerSize(leaf) + find.offset,
-                             leaf, tableIndex);
+        (void)parseAcpiTable(model->wholeBody(leaf).mid(find.offset, find.size),
+                             model->headerSize(leaf) + find.offset, leaf, tableIndex);
     }
     else if (find.detector == BfExecutable) {
         bruteForceAddExecutable(leaf, find);
@@ -774,7 +779,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
         bruteForceAddFfsRun(leaf, find);
     }
     else if (find.detector == BfSections) {
-        (void)parseSections(model->body(leaf).mid(find.offset, find.size), leaf, false, find.offset);
+        (void)parseSections(model->wholeBody(leaf).mid(find.offset, find.size), leaf, false, find.offset);
     }
     else if (find.cutSize > 0) {
         bruteForceAddCutVolume(leaf, find);
@@ -785,7 +790,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
 
     // A parser that added nothing leaves the bytes to padding, so the leaf's children still cover its body
     if (model->rowCount(leaf) == firstRow) {
-        const UByteArray bytes = model->body(leaf).mid(find.offset, find.size);
+        const UByteArray bytes = model->wholeBody(leaf).mid(find.offset, find.size);
         const UModelIndex gap = addPadding(model, model->headerSize(leaf) + find.offset, bytes, leaf);
         bruteForceGaps.insert(gap.internalPointer());
         return;
@@ -810,7 +815,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
 void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find)
 {
     UModelIndex volumeIndex;
-    const UByteArray volume = model->body(leaf).mid(find.offset, find.size);
+    const UByteArray volume = model->wholeBody(leaf).mid(find.offset, find.size);
     if (parseVolumeHeader(volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
         return;
 
@@ -1040,7 +1045,7 @@ bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & dat
 // The leaf may itself be a file of another run, whose facts it gets back
 void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find)
 {
-    const UByteArray run = model->body(leaf).mid(find.offset, find.size);
+    const UByteArray run = model->wholeBody(leaf).mid(find.offset, find.size);
     std::vector<UINT8> sums;
     runningSums(run, sums);
     std::vector<std::pair<UINT32, UINT32>> files;
@@ -1366,7 +1371,7 @@ bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 off
 // The image sections' parsers add the info of an image found outside a section, as they read only its body
 void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteForceFind & find)
 {
-    const UByteArray image = model->body(leaf).mid(find.offset, find.size);
+    const UByteArray image = model->wholeBody(leaf).mid(find.offset, find.size);
     UINT16 signature = 0;
     (void)ByteReader(image).read(0, signature);
     const bool te = (signature == EFI_IMAGE_TE_SIGNATURE);
@@ -1377,7 +1382,7 @@ void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteFor
     if (find.cutSize > 0)
         msg(usprintf("%s: image size %Xh is cut short by %Xh bytes ", __FUNCTION__, find.size + find.cutSize,
                      find.cutSize)
-                + UString(find.offset + find.size == (UINT32)model->body(leaf).size()
+                + UString(find.offset + find.size == (UINT32)model->wholeBody(leaf).size()
                               ? "at the end of the data searched"
                               : "where an image or file that runs past it starts"),
             index);

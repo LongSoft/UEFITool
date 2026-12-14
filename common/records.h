@@ -39,6 +39,8 @@ enum : UINT16 {
     ImageRelocations = 33,
     NvarEntry = 40,
     AddressMapping = 50,
+    SplitItem = 51,
+    SplitItemRest = 52,
     PadFileGuid = 100,
     LastSectionPadding = 101,
     Coverage = 110,
@@ -221,6 +223,20 @@ typedef struct ADDRESS_MAPPING_RECORD_ {
     enum { kind = RecordKinds::AddressMapping };
 } ADDRESS_MAPPING_RECORD;
 
+// Added to an item whose data goes on at another place of the image. The first firstSize bytes of the data are the
+// item's body, the rest lies at restBase, and the item's children lie in the whole, kept as its uncompressed data
+typedef struct SPLIT_ITEM_RECORD_ {
+    UINT32   firstSize;
+    UINT32   restBase;
+    enum { kind = RecordKinds::SplitItem };
+} SPLIT_ITEM_RECORD;
+
+// Added to the item of the rest, with the base of the item that has the SPLIT_ITEM_RECORD
+typedef struct SPLIT_ITEM_REST_RECORD_ {
+    UINT32   itemBase;
+    enum { kind = RecordKinds::SplitItemRest };
+} SPLIT_ITEM_REST_RECORD;
+
 // One for each GUID the pad files of a volume use, in the order each first appears: a pad file written anew
 // must take the GUID its volume's pad files use, or some firmware refuses to boot
 typedef struct PAD_FILE_GUID_RECORD_ {
@@ -297,6 +313,8 @@ static_assert(sizeof(PE32_IMAGE_SECTION_RECORD) == 8, "PE32_IMAGE_SECTION_RECORD
 static_assert(sizeof(IMAGE_RELOCATIONS_RECORD) == 4, "IMAGE_RELOCATIONS_RECORD must not have padding");
 static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have padding");
 static_assert(sizeof(ADDRESS_MAPPING_RECORD) == 8, "ADDRESS_MAPPING_RECORD must not have padding");
+static_assert(sizeof(SPLIT_ITEM_RECORD) == 8, "SPLIT_ITEM_RECORD must not have padding");
+static_assert(sizeof(SPLIT_ITEM_REST_RECORD) == 4, "SPLIT_ITEM_REST_RECORD must not have padding");
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
 static_assert(sizeof(COVERAGE_RECORD) == 16, "COVERAGE_RECORD must not have padding");

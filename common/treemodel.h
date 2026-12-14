@@ -172,6 +172,11 @@ public:
     void setAction(const UModelIndex & index, const UINT8 action);
 
     UINT32 base(const UModelIndex & index) const;
+    // The bytes an item's children lie in when they aren't packed: its body, or the whole of its data when that is
+    // split over two places of the image
+    UByteArray wholeBody(const UModelIndex & index) const;
+    // The places in the image of an item's bytes, as base and size: two for an item across the cut of split data
+    std::vector<std::pair<UINT32, UINT32>> imageRanges(const UModelIndex & index) const;
     UINT32 offset(const UModelIndex & index) const;
     void setOffset(const UModelIndex & index, const UINT32 offset);
 
@@ -267,7 +272,9 @@ public:
 
     UModelIndex findParentOfType(const UModelIndex & index, UINT8 type) const;
     UModelIndex findLastParentOfType(const UModelIndex & index, UINT8 type) const;
-    UModelIndex findByBase(const UINT32 base, const UModelIndex & parent = UModelIndex()) const;
+    // The deepest item holding the byte of the image at base, and the byte's offset in it
+    UModelIndex findByBase(const UINT32 base, const UModelIndex & parent = UModelIndex(),
+                           UINT32* offsetInItem = NULL) const;
 
     UModelIndex updatedIndex(const UModelIndex* oldIndex) const;
 };

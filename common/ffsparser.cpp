@@ -258,7 +258,8 @@ void FfsParser::reportFirstPassProgress(const UModelIndex & index)
         || !index.isValid()
         || model->compressed(index))
         return;
-    const UINT64 end = (UINT64)model->base(index) + model->fullSize(index);
+    const std::pair<UINT32, UINT32> range = model->imageRanges(index).front();
+    const UINT64 end = (UINT64)range.first + range.second;
     if (end > progressDone)
         progressDone = end;
     (void)reportProgress(ParsePhaseFirstPass, progressDone, (UINT64)openedImage.size());
@@ -1611,7 +1612,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         return U_SUCCESS;
 
     // Get item data, items of a part of the body are at their offset from the start of the item as well
-    UByteArray data = model->body(index).mid(areaOffset, areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize);
+    UByteArray data = model->wholeBody(index).mid(areaOffset, areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize);
     UINT32 headerSize = model->headerSize(index) + areaOffset;
 
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
@@ -1652,6 +1653,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 itemOffset = prevItemOffset;
     UINT32 itemSize = prevItemSize;
     UINT32 itemAltSize = prevItemAltSize;
+    std::vector<SPLIT_PARTITION_INFO> splitPartitions;
 
     while (!result) {
         // Padding between items, the size of the first item isn't checked yet and its end can wrap 32 bits
@@ -1773,7 +1775,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             // Parse BPDT region
             UModelIndex bpdtPtIndex;
             UString meVersion;
-            result = parseBpdtRegion(bpdtStore, 0, 0, bpdtIndex, bpdtPtIndex, meVersion);
+            result = parseBpdtRegion(bpdtStore, 0, 0, bpdtIndex, bpdtPtIndex, meVersion, &splitPartitions);
             if (result) {
                 msg(usprintf("%s: BPDT store parsing failed with error ", __FUNCTION__)
                         + errorCodeToUString(result),
@@ -2188,6 +2190,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         addPadding(model, headerSize + itemOffset, padding, index);
     }
 
+    parseSplitPartitions(splitPartitions);
     return U_SUCCESS;
 }
 
@@ -5951,7 +5954,14 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
                 }
             }
         }
-        // Add base
+        // Add base, and both places of an item across the cut of split data
+        const std::vector<std::pair<UINT32, UINT32>> ranges = model->imageRanges(index);
+        if (ranges.size() == 2) {
+            model->addInfo(index,
+                           usprintf("Split: %Xh bytes at base %Xh, %Xh bytes at base %Xh\n", ranges[0].second,
+                                    ranges[0].first, ranges[1].second, ranges[1].first),
+                           false);
+        }
         model->addInfo(index, usprintf("Base: %Xh\n", model->base(index)), false);
     }
 
@@ -6554,13 +6564,22 @@ USTATUS FfsParser::markProtectedRangeRecursive(const UModelIndex & index, const 
     }
     // Mark normal items
     else {
-        UINT32 currentOffset = model->base(index);
-        UINT32 currentSize = model->fullSize(index);
+        // An item across the cut of split data has two places, and is fully in range only with both
+        const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
+        bool partiallyInRange = false;
+        bool fullyInRange = true;
+        for (size_t i = 0; i < places.size(); i++) {
+            const UINT32 currentOffset = places[i].first;
+            const UINT32 currentSize = places[i].second;
+            if (std::min(currentOffset + currentSize, range.Offset + range.Size)
+                > std::max(currentOffset, range.Offset))
+                partiallyInRange = true;
+            if (range.Offset > currentOffset || currentOffset + currentSize > range.Offset + range.Size)
+                fullyInRange = false;
+        }
 
-        if (std::min(currentOffset + currentSize, range.Offset + range.Size)
-            > std::max(currentOffset, range.Offset)) {
-            if (range.Offset <= currentOffset
-                && currentOffset + currentSize <= range.Offset + range.Size) { // Mark as fully in range
+        if (partiallyInRange) {
+            if (fullyInRange) { // Mark as fully in range
                 if (range.Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
                     model->setMarking(index, BootGuardMarking::BootGuardFullyInRange);
                 }
@@ -7190,7 +7209,7 @@ UString FfsParser::getMeVersionFromPartition(const UByteArray & partition)
 
 USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 localOffset,
                                    const UINT32 sbpdtOffsetFixup, const UModelIndex & parent, UModelIndex & index,
-                                   UString & meVersion)
+                                   UString & meVersion, std::vector<SPLIT_PARTITION_INFO>* splitPartitions)
 {
     UINT32 regionSize = (UINT32)region.size();
 
@@ -7388,15 +7407,23 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_S_BPDT && !nestedTooDeep(partitionIndex)) {
                 UModelIndex sbpdtIndex;
                 UString meVersion;
-                parseBpdtRegion(
-                    partition, 0, partitions[i].ptEntry.Offset, partitionIndex, sbpdtIndex,
-                    meVersion); // Third parameter is a fixup for S-BPDT offset entries, because they are calculated from the start of BIOS region
+                // Third parameter is a fixup for S-BPDT offset entries, because they are calculated from the start
+                // of BIOS region
+                parseBpdtRegion(partition, 0, partitions[i].ptEntry.Offset, partitionIndex, sbpdtIndex, meVersion,
+                                splitPartitions);
             }
 
             // Parse code partitions
             UINT32 partitionSignature = 0;
             (void)ByteReader(partition).read(0, partitionSignature);
-            if (partitionSignature == CPD_SIGNATURE) {
+            SPLIT_PARTITION_INFO splitPartition;
+            splitPartition.type = partitions[i].ptEntry.Type;
+            splitPartition.isFirst = partitions[i].ptEntry.SplitSubPartitionFirstPart != 0;
+            splitPartition.index = partitionIndex;
+            if (partitionSignature == CPD_SIGNATURE && splitPartition.isFirst && splitPartitions != NULL) {
+                splitPartitions->push_back(splitPartition);
+            }
+            else if (partitionSignature == CPD_SIGNATURE) {
                 // Parse code partition contents
                 UModelIndex cpdIndex;
                 parseCpdRegion(partition, 0, partitionIndex, cpdIndex);
@@ -7408,12 +7435,15 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
                      && !nestedTooDeep(partitionIndex)) {
                 UModelIndex nestedIndex;
                 UString nestedVersion;
-                parseBpdtRegion(partition, 0, 0, partitionIndex, nestedIndex, nestedVersion);
+                parseBpdtRegion(partition, 0, 0, partitionIndex, nestedIndex, nestedVersion, splitPartitions);
             }
             // The second part of a split sub-partition goes on where the first part, listed in another BPDT,
             // stops, so its modules can't be placed from here. Volumes in it, like the NVRAM of an OBB, are found
             else if (partitions[i].ptEntry.SplitSubPartitionSecondPart) {
-                (void)parseRawArea(partitionIndex);
+                if (splitPartitions != NULL && !splitPartition.isFirst)
+                    splitPartitions->push_back(splitPartition);
+                else
+                    (void)parseRawArea(partitionIndex);
             }
 
             // Known types have gaps between them, so the name table decides which ones are known
@@ -7445,6 +7475,69 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
     return U_SUCCESS;
 }
 
+// The two parts of a split partition belong together when the directory in the first one says so: its entries go
+// past the first part and end where both do, up to the padding to a page. Their lengths are real, as none is
+// Huffman compressed, and only code lies across the cut
+static bool isSplitCpd(const UByteArray & bothParts, const UINT32 firstPartSize)
+{
+    const ByteReader reader(bothParts);
+    CPD_REV1_HEADER header;
+    std::vector<CPD_ENTRY> entries;
+    if (!reader.read(0, header))
+        return false;
+    const UINT32 headerSize = header.HeaderVersion == 1 ? sizeof(CPD_REV1_HEADER) : sizeof(CPD_REV2_HEADER);
+    if (headerSize + (UINT64)header.NumEntries * sizeof(CPD_ENTRY) > firstPartSize
+        || !reader.readArray(headerSize, header.NumEntries, entries))
+        return false;
+
+    UINT64 end = 0;
+    for (size_t i = 0; i < entries.size(); i++) {
+        const UINT64 entryEnd = (UINT64)entries[i].Offset.Offset + entries[i].Length;
+        UString name =
+            uFromLatin1(reinterpret_cast<const char*>(entries[i].EntryName), sizeof(entries[i].EntryName));
+        const bool isCut = entries[i].Offset.Offset < firstPartSize && entryEnd > firstPartSize;
+        if (entries[i].Offset.HuffmanCompressed || (isCut && (name.endsWith(".man") || name.endsWith(".met"))))
+            return false;
+        end = std::max(end, entryEnd);
+    }
+    const UINT64 size = (UINT64)bothParts.size();
+    return end > firstPartSize && end <= size && size - end < 0x1000;
+}
+
+// Joins the parts of each partition that is split over two boot partitions, once all of them are in the tree: the
+// second part can come first in the image. Parts that don't make a whole are parsed on their own
+void FfsParser::parseSplitPartitions(const std::vector<SPLIT_PARTITION_INFO> & parts)
+{
+    std::map<UINT32, std::vector<size_t>> partsByType;
+    for (size_t i = 0; i < parts.size(); i++)
+        partsByType[parts[i].type].push_back(i);
+
+    for (size_t i = 0; i < parts.size(); i++) {
+        const std::vector<size_t> & sameType = partsByType[parts[i].type];
+        if (sameType.size() == 2 && parts[sameType[0]].isFirst != parts[sameType[1]].isFirst) {
+            const bool inOrder = parts[sameType[0]].isFirst;
+            const UModelIndex & first = parts[sameType[inOrder ? 0 : 1]].index;
+            const UModelIndex & second = parts[sameType[inOrder ? 1 : 0]].index;
+            const UByteArray bothParts = model->body(first) + model->body(second);
+            const UINT32 firstPartSize = model->bodySize(first);
+            if (isSplitCpd(bothParts, firstPartSize)) {
+                if (i == sameType[0]) {
+                    UModelIndex cpdIndex;
+                    parseCpdRegion(bothParts, 0, first, cpdIndex, firstPartSize, second);
+                }
+                continue;
+            }
+        }
+        if (parts[i].isFirst) {
+            UModelIndex cpdIndex;
+            parseCpdRegion(model->body(parts[i].index), 0, parts[i].index, cpdIndex);
+        }
+        else {
+            (void)parseRawArea(parts[i].index);
+        }
+    }
+}
+
 USTATUS FfsParser::parseCpdFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                                 UModelIndex & index)
 {
@@ -7472,7 +7565,7 @@ USTATUS FfsParser::parseCpdFile(const UByteArray & file, const UINT32 localOffse
 }
 
 USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localOffset, const UModelIndex & parent,
-                                  UModelIndex & index)
+                                  UModelIndex & index, const UINT32 firstPartSize, const UModelIndex & secondPart)
 {
     // Populate partition table header
     const ByteReader reader(region);
@@ -7737,8 +7830,29 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         partitions.push_back(padding);
     }
 
+    // A padding across the cut of a split partition becomes one in each part
+    for (size_t i = 0; i < partitions.size(); i++) {
+        const UINT32 start = partitions[i].ptEntry.Offset.Offset;
+        const UINT32 length = partitions[i].ptEntry.Length;
+        if (partitions[i].type == Types::Padding
+            && start < firstPartSize
+            && (UINT64)start + length > firstPartSize) {
+            partitions[i].ptEntry.Length = firstPartSize - start;
+            padding.ptEntry.Offset.Offset = firstPartSize;
+            padding.ptEntry.Length = length - partitions[i].ptEntry.Length;
+            padding.type = Types::Padding;
+            partitions.insert(partitions.begin() + i + 1, padding);
+            break;
+        }
+    }
+
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
+        // The items behind the cut of a split partition go into its second part
+        const UINT32 start = partitions[i].ptEntry.Offset.Offset;
+        const bool inSecondPart = start >= firstPartSize;
+        const UModelIndex & partParent = inSecondPart ? secondPart : parent;
+        const UINT32 partOffset = inSecondPart ? start - firstPartSize : localOffset + start;
         if (partitions[i].type == Types::CpdPartition) {
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
 
@@ -7778,9 +7892,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
 
                         // Add tree item
                         UModelIndex partitionIndex =
-                            model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition,
-                                           Subtypes::ManifestCpdPartition, name, UString(), info, header, body,
-                                           UByteArray(), Fixed, parent);
+                            model->addItem(partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name,
+                                           UString(), info, header, body, UByteArray(), Fixed, partParent);
                         if (!leakedKey.isEmpty()) {
                             msg(usprintf("%s: CPD manifest is signed with a leaked key (", __FUNCTION__)
                                     + leakedKey
@@ -7800,9 +7913,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                     info = UString("Huffman compressed: ")
                         + (partitions[i].ptEntry.Offset.HuffmanCompressed ? "Yes" : "No");
                     UModelIndex partitionIndex =
-                        model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition,
-                                       Subtypes::ManifestCpdPartition, name, UString(), info, UByteArray(),
-                                       partition, UByteArray(), Fixed, parent);
+                        model->addItem(partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name,
+                                       UString(), info, UByteArray(), partition, UByteArray(), Fixed, partParent);
                     msg(usprintf("%s: CPD manifest partition is compressed or has an invalid header, not parsed",
                                  __FUNCTION__),
                         partitionIndex);
@@ -7820,9 +7932,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
 
                 // Add three item
                 UModelIndex partitionIndex =
-                    model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition,
-                                   Subtypes::MetadataCpdPartition, name, UString(), info, UByteArray(), partition,
-                                   UByteArray(), Fixed, parent);
+                    model->addItem(partOffset, Types::CpdPartition, Subtypes::MetadataCpdPartition, name,
+                                   UString(), info, UByteArray(), partition, UByteArray(), Fixed, partParent);
 
                 // Parse data as extensions area
                 parseCpdExtensionsArea(partitionIndex, 0);
@@ -7842,10 +7953,14 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                 if (!leakedKey.isEmpty())
                     info += UString("\nSigning key is leaked: ") + leakedKey;
 
+                // An entry across the cut of a split partition has its bytes up to there as body
+                const bool isCut = !inSecondPart && (UINT64)start + partitions[i].ptEntry.Length > firstPartSize;
+                const UByteArray body = isCut ? partition.left(firstPartSize - start) : partition;
                 UModelIndex codeIndex =
-                    model->addItem(localOffset + partitions[i].ptEntry.Offset.Offset, Types::CpdPartition,
-                                   Subtypes::CodeCpdPartition, name, UString(), info, UByteArray(), partition,
-                                   UByteArray(), Fixed, parent);
+                    model->addItem(partOffset, Types::CpdPartition, Subtypes::CodeCpdPartition, name, UString(),
+                                   info, UByteArray(), body, UByteArray(), Fixed, partParent);
+                if (isCut)
+                    addSplitItemRest(codeIndex, partition, secondPart);
                 if (!leakedKey.isEmpty()) {
                     msg(usprintf("%s: CPD manifest is signed with a leaked key (", __FUNCTION__)
                             + leakedKey
@@ -7861,7 +7976,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                         parseCpdRegion(partition, 0, codeIndex, nestedIndex);
                     }
                 }
-                else if (!unpackCpdModule(codeIndex, partitions[i], manifest)) {
+                else if (isCut || !unpackCpdModule(codeIndex, partitions[i], manifest)) {
                     (void)parseRawArea(codeIndex);
                 }
             }
@@ -7870,7 +7985,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
 
             // Add tree item
-            addPadding(model, localOffset + partitions[i].ptEntry.Offset.Offset, partition, parent);
+            addPadding(model, partOffset, partition, partParent);
         }
         else {
             msg(usprintf("%s: CPD partition of unknown type found", __FUNCTION__), parent);
@@ -7879,6 +7994,39 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     }
 
     return U_SUCCESS;
+}
+
+// Gives the item of the entry that a split partition is cut in the whole of its data, and adds an item for the
+// rest to the second part. The whole is shown once, below the item that has its start
+void FfsParser::addSplitItemRest(const UModelIndex & index, const UByteArray & whole,
+                                 const UModelIndex & secondPart)
+{
+    const UINT32 firstSize = model->bodySize(index);
+    const UINT32 restSize = (UINT32)whole.size() - firstSize;
+    const UINT32 itemBase = model->base(index);
+    const UINT32 restBase = model->base(secondPart) + model->headerSize(secondPart);
+    const UString info =
+        usprintf("Whole size: %Xh (%u)\nSplit: %Xh bytes at base %Xh, %Xh bytes at base %Xh", (UINT32)whole.size(),
+                 (UINT32)whole.size(), firstSize, itemBase, restSize, restBase);
+
+    model->addInfo(index, UString("\n") + info);
+    model->setUncompressedData(index, whole);
+    SPLIT_ITEM_RECORD splitRecord = { };
+    splitRecord.firstSize = firstSize;
+    splitRecord.restBase = restBase;
+    model->addRecord(index, splitRecord);
+    msg(usprintf("%s: partition is split over two boot partitions, %Xh of its %Xh bytes are in the second part at "
+                 "base %Xh. Its whole contents are shown here",
+                 __FUNCTION__, restSize, (UINT32)whole.size(), restBase),
+        index);
+
+    const UModelIndex restIndex = model->addItem(
+        model->headerSize(secondPart), Types::CpdPartition, Subtypes::CodeCpdPartition, model->name(index),
+        UString("Second part"), info + usprintf("\nThe whole contents are shown at base %Xh", itemBase),
+        UByteArray(), whole.mid((int)firstSize), UByteArray(), Fixed, secondPart);
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    restRecord.itemBase = itemBase;
+    model->addRecord(restIndex, restRecord);
 }
 
 // Adds the unpacked data of a compressed module to its item, and checks the image hash its metadata holds. Huffman

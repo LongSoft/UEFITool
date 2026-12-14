@@ -55,6 +55,7 @@ std::vector<InvariantViolation> ParserInvariants::verify(const UByteArray & imag
 {
     violations.clear();
     ranges.clear();
+    imageData = &image;
     checkRoot(image);
     for (int i = 0; i < model->rowCount(); i++)
         checkItem(model->index(i, 0), false);
@@ -107,8 +108,10 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
     if (compressed && !parentCompressed && it->hasEmptyUncompressedData())
         report("R3-boundary", index, "compressed with an uncompressed parent, but has no uncompressed data");
 
-    // R4: every physically present range appears once, unless one item contains the other
-    if (!removed && (!compressed || !parentCompressed)) {
+    // R4: every physically present range appears once, unless one item contains the other. The rest of split data
+    // is an item of its own and also part of the whole
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    if (!removed && (!compressed || !parentCompressed) && !model->record(index, restRecord)) {
         const std::pair<UINT32, UINT32> key(model->base(index), it->fullSize());
         std::map<std::pair<UINT32, UINT32>, UModelIndex>::const_iterator found = ranges.find(key);
         if (found == ranges.end()) {
@@ -199,6 +202,16 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
     if (!pins.empty() && !model->hasFixedAddress(index))
         report("R6-pins", index, "a pin on an item in data decompressed at run time");
 
+    // R9: split data starts with the item's body and goes on with the bytes of the image at its second place
+    SPLIT_ITEM_RECORD splitRecord = { };
+    if (model->record(index, splitRecord)) {
+        const UByteArray whole = it->uncompressedData();
+        if (splitRecord.firstSize != (UINT32)it->body().size()
+            || !same(it->body(), whole, 0)
+            || !same(whole.mid((int)splitRecord.firstSize), *imageData, splitRecord.restBase))
+            report("R9-split", index, "split data differs from its two parts in the image");
+    }
+
     if (model->rowCount(index) > 0)
         checkChildren(index);
     for (int i = 0; i < model->rowCount(index); i++) {
@@ -207,11 +220,13 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
     }
 }
 
-// R2: children tile the parent's data (body, or uncompressed data at a compression boundary)
+// R2: children tile the parent's data (body, or uncompressed data at a compression boundary and of a split item)
 void ParserInvariants::checkChildren(const UModelIndex & index)
 {
     const TreeItem* it = item(index);
-    const bool boundary = model->compressed(index) && !it->hasEmptyUncompressedData();
+    SPLIT_ITEM_RECORD splitRecord = { };
+    const bool boundary =
+        (model->compressed(index) && !it->hasEmptyUncompressedData()) || model->record(index, splitRecord);
     const UByteArray data = boundary ? it->uncompressedData() : it->body();
     const UINT64 start = it->headerSize();
     const UINT64 end = start + (UINT64)data.size();

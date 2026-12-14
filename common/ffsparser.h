@@ -65,6 +65,13 @@ typedef struct CPD_PARTITION_INFO_ {
     }
 } CPD_PARTITION_INFO;
 
+// One part of a partition that is split over two boot partitions
+typedef struct SPLIT_PARTITION_INFO_ {
+    UINT32 type = 0;
+    bool isFirst = false;
+    UModelIndex index;
+} SPLIT_PARTITION_INFO;
+
 // Protected range
 typedef struct PROTECTED_RANGE_ {
     UINT32 Offset;
@@ -270,13 +277,19 @@ private:
                               UModelIndex & index);
 
     UString getMeVersionFromPartition(const UByteArray & partition);
+    // Leaves the parts of split partitions to a caller that passes a list for them, which joins them at its end
     USTATUS parseBpdtRegion(const UByteArray & region, const UINT32 localOffset, const UINT32 sbpdtOffsetFixup,
-                            const UModelIndex & parent, UModelIndex & index, UString & meVersion);
+                            const UModelIndex & parent, UModelIndex & index, UString & meVersion,
+                            std::vector<SPLIT_PARTITION_INFO>* splitPartitions = NULL);
+    void parseSplitPartitions(const std::vector<SPLIT_PARTITION_INFO> & parts);
+    // The region of a split partition is both its parts, and its items from firstPartSize on go into secondPart
     USTATUS parseCpdRegion(const UByteArray & region, const UINT32 localOffset, const UModelIndex & parent,
-                           UModelIndex & index);
+                           UModelIndex & index, const UINT32 firstPartSize = UINT32_MAX,
+                           const UModelIndex & secondPart = UModelIndex());
     // A file holding one CSE partition, which starts with its CPD
     USTATUS parseCpdFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                          UModelIndex & index);
+    void addSplitItemRest(const UModelIndex & index, const UByteArray & whole, const UModelIndex & secondPart);
     USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
     bool unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition,
                          const CPD_MANIFEST_HEADER & manifest);

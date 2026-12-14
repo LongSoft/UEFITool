@@ -3991,6 +3991,192 @@ TEST_CASE("Only the IBB loader partitions are mapped below 4 GB, each by its own
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A boot partition whose table lists one partition of type 6, an OBB, with the split flags and the data given
+static std::string splitBootPartition(const std::string & data, const UINT32 flags)
+{
+    std::string partition(0x1000, '\xFF');
+    partition.replace(0, 0x24, std::string(0x24, '\0'));
+    put(partition, 0x00, BPDT_GREEN_SIGNATURE, 4);
+    put(partition, 0x04, 1, 2);
+    put(partition, 0x06, BPDT_HEADER_VERSION_1, 1);
+    put(partition, 0x18, BPDT_ENTRY_TYPE_OBBP | flags << 16, 4);
+    put(partition, 0x1C, 0x1000, 4);
+    put(partition, 0x20, data.size(), 4);
+    return partition + data;
+}
+
+static const UINT32 splitFirstPart = 1;
+static const UINT32 splitSecondPart = 2;
+
+// An OBB partition of 5000h bytes: volumes named IBBR at 1000h, OBB at 1800h and NvStorage at 4800h. The files of
+// the second one lie at 48h, 460h and 1C78h
+static std::string obbPartition()
+{
+    const char* names[] = { "IBBR", "OBB", "NvStorage" };
+    const UINT32 offsets[] = { 0x1000, 0x1800, 0x4800 };
+    const UINT32 sizes[] = { 0x800, 0x3000, 0x800 };
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(0x400, 'a')));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, std::string(0x1800, 'b')));
+    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_RAW, std::string(0x400, 'c')));
+
+    std::string partition(0x1000, '\xFF');
+    partition.replace(0, 0x58, std::string(0x58, '\0'));
+    partition.replace(0x00, 4, "$CPD");
+    put(partition, 0x04, 3, 4);
+    put(partition, 0x08, 1, 1);
+    put(partition, 0x09, 1, 1);
+    put(partition, 0x0A, 0x10, 1);
+    partition.replace(0x0C, 4, "OBBP");
+    for (size_t i = 0; i < 3; i++) {
+        partition.replace(0x10 + 24 * i, strlen(names[i]), names[i]);
+        put(partition, 0x10 + 24 * i + 12, offsets[i], 4);
+        put(partition, 0x10 + 24 * i + 16, sizes[i], 4);
+        partition += ffsVolume(i == 1 ? files : std::vector<std::string>(1, files[0]), sizes[i]);
+    }
+    return partition;
+}
+
+TEST_CASE("A partition split over two boot partitions is read as a whole, each item at its place in the image")
+{
+    // The cut 3000h bytes into the partition goes through the OBB volume and its second file. The second part
+    // comes first in the image, at 1000h, and the first part at 4000h
+    const std::string whole = obbPartition();
+    const std::string bytes = splitBootPartition(whole.substr(0x3000), splitSecondPart)
+        + splitBootPartition(whole.substr(0, 0x3000), splitFirstPart);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    const UModelIndex root = model.index(0, 0);
+    REQUIRE(model.rowCount(root) == 2);
+    const UModelIndex second =
+        model.index(model.rowCount(model.index(0, 0, root)) - 1, 0, model.index(0, 0, root));
+    const UModelIndex first = model.index(model.rowCount(model.index(1, 0, root)) - 1, 0, model.index(1, 0, root));
+    REQUIRE(model.base(second) == 0x1000);
+    REQUIRE(model.base(first) == 0x4000);
+
+    // The first part ends with the bytes of the cut entry up to the cut, which holds the whole volume
+    REQUIRE(model.rowCount(first) == 4);
+    const UModelIndex obb = model.index(3, 0, first);
+    CHECK(str(model.name(obb)) == "OBB");
+    CHECK(model.base(obb) == 0x5800);
+    CHECK(model.body(obb) == toBytes(whole.substr(0x1800, 0x1800)));
+    CHECK(model.uncompressedData(obb) == toBytes(whole.substr(0x1800, 0x3000)));
+    REQUIRE(model.rowCount(obb) == 1);
+    const UModelIndex volume = model.index(0, 0, obb);
+    REQUIRE(model.type(volume) == Types::Volume);
+    CHECK(model.fullSize(volume) == 0x3000);
+    CHECK(countItems(model, Types::File, volume) == 3);
+    CHECK_FALSE(model.compressed(volume));
+
+    // Files before, across and after the cut
+    const UINT32 bases[] = { 0x5848, 0x5C60, 0x1478 };
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UModelIndex file = model.index(i, 0, volume);
+        CHECK(model.base(file) == bases[i]);
+        UINT32 offset = 0;
+        CHECK(model.findByBase(bases[i] + 0x20, UModelIndex(), &offset) == file);
+        CHECK(offset == 0x20);
+        const std::string info = str(model.info(file));
+        CHECK(info.find(str(usprintf("Base: %Xh\n", bases[i]))) != std::string::npos);
+        CHECK((info.find("Split: 13A0h bytes at base 5C60h, 478h bytes at base 1000h") != std::string::npos)
+              == (i == 1));
+    }
+    UINT32 offset = 0;
+    CHECK(model.findByBase(0x1010, UModelIndex(), &offset) == model.index(1, 0, volume));
+    CHECK(offset == 0x13B0);
+
+    // The second part holds the rest of the cut entry and the entry behind it
+    REQUIRE(model.rowCount(second) == 2);
+    const UModelIndex rest = model.index(0, 0, second);
+    CHECK(str(model.name(rest)) == "OBB");
+    CHECK(str(model.text(rest)) == "Second part");
+    CHECK(model.rowCount(rest) == 0);
+    CHECK(model.body(rest) == toBytes(whole.substr(0x3000, 0x1800)));
+    const UModelIndex storage = model.index(1, 0, second);
+    CHECK(str(model.name(storage)) == "NvStorage");
+    CHECK(model.base(storage) == 0x2800);
+    CHECK(countItems(model, Types::Volume, storage) == 1);
+
+    // One message tells what happened, at the item that shows the whole
+    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    REQUIRE(messages.size() == 1);
+    CHECK(str(messages[0].first).find("split") != std::string::npos);
+    CHECK(messages[0].second == obb);
+}
+
+TEST_CASE("The brute-force search takes the cut entry of a split partition as a whole")
+{
+    // The last file of the volume lies whole in the second part, where it is shown already. Data of unknown
+    // meaning in place of the volume is searched, and the second file in it goes across the cut
+    const std::string whole = obbPartition();
+    std::string unknown = whole;
+    unknown.replace(0x1800, 0x3000, std::string(0x3000, 'j'));
+    const std::string run =
+        ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(36, 'x')))
+        + ffsFile(0x33, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(36, 'y')));
+    unknown.replace(0x3000 - 0x60, run.size(), run);
+
+    const std::string partitions[] = { whole, unknown };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(splitBootPartition(partitions[i].substr(0x3000), splitSecondPart)
+                                         + splitBootPartition(partitions[i].substr(0, 0x3000), splitFirstPart));
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(true);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+
+        const UModelIndex root = model.index(0, 0);
+        const UModelIndex firstStore = model.index(1, 0, root);
+        const UModelIndex first = model.index(model.rowCount(firstStore) - 1, 0, firstStore);
+        const UModelIndex secondStore = model.index(0, 0, root);
+        const UModelIndex second = model.index(model.rowCount(secondStore) - 1, 0, secondStore);
+        const UModelIndex obb = model.index(model.rowCount(first) - 1, 0, first);
+        REQUIRE(str(model.name(obb)) == "OBB");
+        const UModelIndex rest = model.index(0, 0, second);
+        REQUIRE(str(model.text(rest)) == "Second part");
+        CHECK(model.rowCount(rest) == 0);
+        CHECK(countItems(model, Types::File, obb) == (i == 0 ? 3 : 2));
+        CHECK(parser.getBruteForceFinds().size() == (i == 0 ? 0 : 2));
+    }
+}
+
+TEST_CASE("Parts of a split partition that don't make a whole are read on their own")
+{
+    const std::string whole = obbPartition();
+    const std::string first = splitBootPartition(whole.substr(0, 0x3000), splitFirstPart);
+    const std::string second = splitBootPartition(whole.substr(0x3000), splitSecondPart);
+    // No second part, two of them, one too short for the directory, and one longer than it by a whole page
+    const std::string images[] = {
+        first, second + second + first, splitBootPartition(whole.substr(0x3000, 0x1F00), splitSecondPart) + first,
+        splitBootPartition(whole.substr(0x3000) + std::string(0x1000, '\xFF'), splitSecondPart) + first
+    };
+    for (size_t i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(images[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        // The volume of the first part that isn't cut, and the one in each second part
+        CHECK(countItems(model, Types::Volume) >= (i == 0 ? 1 : 2));
+        bool truncated = false;
+        const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+        for (size_t k = 0; k < messages.size(); k++) {
+            const std::string message = str(messages[k].first);
+            CHECK(message.find("split") == std::string::npos);
+            truncated = truncated || message.find("can't fit into its region, truncated") != std::string::npos;
+        }
+        CHECK(truncated);
+    }
+}
+
 TEST_CASE("The boot path of an Intel image is a recovery path")
 {
     // The ACM file at 48h, both startup ACM entries pointing into its header, then the FIT file at 160h with

@@ -170,7 +170,8 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     // A part of the body is parsed as a store of its own, with its entries at their offsets from the start of
     // the item. The GUID store that ends a whole store is out of its reach
     const bool area = areaSize != UINT32_MAX;
-    UByteArray nvar = area ? model->body(index).mid(areaOffset, areaSize) : model->body(index);
+    const UByteArray body = model->wholeBody(index);
+    UByteArray nvar = area ? body.mid(areaOffset, areaSize) : body;
     const ByteReader reader(nvar);
 
     // Nothing to parse in an empty store
@@ -480,7 +481,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     const UINT32 localOffset = model->headerSize(index) + areaOffset;
 
     // Get item data
-    UByteArray volumeBody = areaSize ? model->body(index).mid(areaOffset, areaSize) : model->body(index);
+    const UByteArray wholeBody = model->wholeBody(index);
+    UByteArray volumeBody = areaSize ? wholeBody.mid(areaOffset, areaSize) : wholeBody;
     const UINT32 volumeBodySize = (UINT32)volumeBody.size();
     const ByteReader reader(volumeBody);
 

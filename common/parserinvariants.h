@@ -61,6 +61,7 @@ public:
 private:
     const TreeModel* model;
     std::vector<InvariantViolation> violations;
+    const UByteArray* imageData = NULL;                      // Only while verify runs
     std::map<std::pair<UINT32, UINT32>, UModelIndex> ranges; // (base, size) -> first item, for R4
 
     void report(const UString & rule, const UModelIndex & index, const UString & text);

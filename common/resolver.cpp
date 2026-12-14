@@ -31,11 +31,12 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
         const UINT64 base = (UINT64)model->base(index) + (address - mappingRecord.addressDiff);
         if (base > 0xFFFFFFFFULL)
             return false;
-        const UModelIndex item = model->findByBase((UINT32)base, index);
+        UINT32 offset = 0;
+        const UModelIndex item = model->findByBase((UINT32)base, index, &offset);
         if (!item.isValid() || item == index)
             return false;
         target.item = item;
-        target.offset = (UINT32)(base - model->base(item));
+        target.offset = offset;
         return true;
     }
     return false;

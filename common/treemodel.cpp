@@ -164,18 +164,53 @@ int TreeModel::rowCount(const UModelIndex & parent) const
     return parentItem->childCount();
 }
 
+// The item above whose split data the given one lies in, if there is one. The offset is counted from there, or
+// from the start of the image
+static UModelIndex splitItemAbove(const TreeModel* model, const UModelIndex & index,
+                                  SPLIT_ITEM_RECORD & splitRecord, UINT32 & offset)
+{
+    offset = 0;
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        offset += model->offset(current);
+        const UModelIndex parent = current.parent();
+        if (model->type(parent) == Types::CpdPartition && model->record(parent, splitRecord))
+            return parent;
+    }
+    return UModelIndex();
+}
+
 UINT32 TreeModel::base(const UModelIndex & current) const
 {
-    // Rewrite this as loop if we ever see an image that is too deep for this naive implementation
-    if (!current.isValid())
-        return 0;
+    SPLIT_ITEM_RECORD splitRecord = { };
+    UINT32 offset = 0;
+    const UModelIndex splitItem = splitItemAbove(this, current, splitRecord, offset);
+    if (!splitItem.isValid())
+        return offset;
+    return offset < splitRecord.firstSize ? base(splitItem) + offset
+                                          : splitRecord.restBase + (offset - splitRecord.firstSize);
+}
 
-    UModelIndex parent = current.parent();
-    if (!parent.isValid())
-        return offset(current);
-    else {
-        return offset(current) + base(parent);
-    }
+UByteArray TreeModel::wholeBody(const UModelIndex & index) const
+{
+    SPLIT_ITEM_RECORD splitRecord = { };
+    return type(index) == Types::CpdPartition && record(index, splitRecord) ? uncompressedData(index)
+                                                                            : body(index);
+}
+
+std::vector<std::pair<UINT32, UINT32>> TreeModel::imageRanges(const UModelIndex & index) const
+{
+    SPLIT_ITEM_RECORD splitRecord = { };
+    UINT32 offset = 0;
+    const UModelIndex splitItem = splitItemAbove(this, index, splitRecord, offset);
+    const UINT32 size = fullSize(index);
+    UINT32 firstSize = size;
+    if (splitItem.isValid() && offset < splitRecord.firstSize && (UINT64)offset + size > splitRecord.firstSize)
+        firstSize = splitRecord.firstSize - offset;
+
+    std::vector<std::pair<UINT32, UINT32>> ranges(1, std::make_pair(base(index), firstSize));
+    if (firstSize < size)
+        ranges.push_back(std::make_pair(splitRecord.restBase, size - firstSize));
+    return ranges;
 }
 
 UINT32 TreeModel::offset(const UModelIndex & index) const
@@ -728,12 +763,13 @@ UModelIndex TreeModel::findLastParentOfType(const UModelIndex & index, UINT8 typ
     return lastParentOfType;
 }
 
-UModelIndex TreeModel::findByBase(const UINT32 base, const UModelIndex & parent) const
+UModelIndex TreeModel::findByBase(const UINT32 base, const UModelIndex & parent, UINT32* offsetInItem) const
 {
     UModelIndex parentIndex = parent.isValid() ? parent : index(0, 0);
     // The base of a child is the base of its parent plus its offset, computing it from the root
     // for every child made searches in wide trees quadratic
     UINT32 parentBase = this->base(parentIndex);
+    UINT32 position = base;
 
 goDeeper:
     int n = rowCount(parentIndex);
@@ -746,15 +782,32 @@ goDeeper:
              || (compressed(currentIndex) == true
                  && compressed(currentIndex.parent())
                      == false)) // Base is meaningful only for true uncompressed items
-            && currentBase <= base
-            && base < currentBase + fullSize) { // Base must be in range [currentBase, currentBase + fullSize)
+            && currentBase <= position
+            && position < currentBase + fullSize) { // It must be in range [currentBase, currentBase + fullSize)
             // Found a better candidate
             parentIndex = currentIndex;
             parentBase = currentBase;
+
+            // The items in the rest of split data are below the item that shows the whole, and the offsets there
+            // count on from its first part
+            SPLIT_ITEM_REST_RECORD restRecord = { };
+            if (type(currentIndex) == Types::CpdPartition && record(currentIndex, restRecord)) {
+                SPLIT_ITEM_RECORD splitRecord = { };
+                UModelIndex splitItem = findByBase(restRecord.itemBase);
+                while (splitItem.isValid() && !record(splitItem, splitRecord))
+                    splitItem = splitItem.parent();
+                if (splitItem.isValid() && rowCount(splitItem) > 0) {
+                    parentIndex = splitItem;
+                    parentBase = restRecord.itemBase;
+                    position = parentBase + splitRecord.firstSize + (position - currentBase);
+                }
+            }
             goto goDeeper;
         }
     }
 
+    if (offsetInItem != NULL)
+        *offsetInItem = position - parentBase;
     return (parentIndex == index(0, 0) ? UModelIndex() : parentIndex);
 }
 
