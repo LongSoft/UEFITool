@@ -1,0 +1,734 @@
+/* intel_pfr_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of the parser of Intel's signed firmware resilience blocks.
+ */
+
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../digest/sha2.h"
+#include "../../ffsparser.h"
+#include "../../parserinvariants.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+
+TEST_SUITE_BEGIN("intel_pfr");
+
+// A signed block of Intel's platform firmware resilience: the header with the hash of the content, the tag of the
+// block with the keys and signatures, and the content at 400h
+static std::string pfrBlock(const UINT32 type, const std::string & content)
+{
+    std::string block(0x400, '\0');
+    put(block, 0x00, 0xB6EAFD19, 4);
+    put(block, 0x04, content.size(), 4);
+    put(block, 0x08, type, 4);
+    sha384(content.data(), (unsigned long)content.size(), reinterpret_cast<UINT8*>(&block[0x30]));
+    put(block, 0x80, 0xF27F28D7, 4);
+    return block + content;
+}
+
+TEST_CASE("Intel's signed firmware resilience blocks are items with their content as the subtype")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string platform = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0xF8, '\xFF');
+    const std::string volumes =
+        std::string("\xD4\xC2\xE7\xA8\x00\x00\x01\x00\x00\x00\x02\x00", 12) + std::string(0xF4, '\xFF');
+    const struct {
+        std::string block;
+        const char* subtype;
+        const char* info;
+    } cases[] = {
+        { pfrBlock(1, platform), "Platform firmware manifest",
+          "Content: Platform firmware manifest\nContent type: 1h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid\n"
+          "SVN: 3\nRevision: 2.33" },
+        { pfrBlock(1, volumes), "Firmware volume manifest",
+          "Content: Firmware volume manifest\nContent type: 1h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid\n"
+          "SVN: 0\nRevision: 1.0\n"
+          "Volume type: 2h" },
+        { pfrBlock(6, std::string(0x100, 'a')), "Attestation firmware manifest",
+          "Content: Attestation firmware manifest\nContent type: 6h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid" },
+        // The pages of an update capsule are packed, so the volume in this one isn't parsed
+        { pfrBlock(2, volume), "PCH update capsule",
+          "Content: PCH update capsule\nContent type: 2h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid" },
+        // Blocks of type 0 hold other firmware
+        { pfrBlock(0, volume), "Unknown",
+          "Content type: 0h\nContent SHA-256 hash: not set\nContent SHA-384 hash: valid" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF') + cases[i].block + std::string(0x40, '\xFF'));
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(model.offset(block) == 0x40);
+        CHECK(model.headerSize(block) == (i < 2 ? 0x420 : 0x400));
+        CHECK(model.fullSize(block) == cases[i].block.size());
+        CHECK(str(model.name(block)) == "Intel PFR block");
+        CHECK(str(itemSubtypeToUString(Types::PfrBlock, model.subtype(block))) == cases[i].subtype);
+        CHECK(str(model.text(block)) == "");
+        CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
+        CHECK(countItems(model, Types::Volume) == (i == 4 ? 1 : 0));
+    }
+
+    // A manifest of nothing but ranges, of which the first ones are read
+    {
+        const std::string range = std::string("\x01\x03", 2) + std::string(0xE, '\0');
+        std::string content = platform.substr(0, 0x20);
+        for (int i = 0; i < 300; i++)
+            content += range;
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + pfrBlock(1, content)));
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(str(model.info(block)).find("Range count: 256\n") != std::string::npos);
+    }
+
+    // Changed content fails the check, and a first tag alone, or a block running past the data, is no block
+    std::string changed = cases[0].block;
+    changed[0x4F0] = 'b';
+    std::string untagged = cases[0].block;
+    untagged[0x80]++;
+    const std::string others[] = { changed, untagged, cases[0].block.substr(0, 0x4F0) };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + others[i]));
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid() == (i == 0));
+        if (i == 0)
+            CHECK(str(model.info(block)).find("Content SHA-384 hash: invalid") != std::string::npos);
+    }
+}
+
+// What the certificate of a device has to say about it: the extension of TCG's DICE with its vendor, model,
+// version, security version, layer and the SHA-384 hash of its firmware
+static const std::string deviceFirmwareHash(48, '\x5A');
+
+static std::string deviceCertificateInfo()
+{
+    return bytesOfHex("0606678105050401"
+                      "0101FF"
+                      "047D"
+                      "307B"
+                      "3079"
+                      "8004")
+        + "ACME"
+        + bytesOfHex("8107")
+        + "Model 1"
+        + bytesOfHex("8210")
+        + "0123456789ABCDEF"
+        + bytesOfHex("830103"
+                     "840101"
+                     "A63F"
+                     "303D"
+                     "0609608648016503040202"
+                     "0430")
+        + deviceFirmwareHash
+        + bytesOfHex("890F")
+        + "Firmware Digest";
+}
+
+static std::string pfrMeasurement(const UINT8 index, const UINT8 kind, const std::string & value,
+                                  const UINT8 possible = 1)
+{
+    std::string measurement(8, '\0');
+    put(measurement, 0, possible, 1);
+    put(measurement, 4, index, 1);
+    put(measurement, 5, kind, 1);
+    put(measurement, 6, value.size() / possible, 2);
+    return measurement + value;
+}
+
+// The manifest of a device with a 384-bit key: its fields, the data of its certificate and its measurements
+static std::string attestationManifest(const std::string & certificate,
+                                       const std::vector<std::string> & measurements)
+{
+    std::string manifest(0xBC, '\0');
+    put(manifest, 0x2E, 2, 1);          // Bus
+    put(manifest, 0x2F, 0x10, 1);       // Address
+    put(manifest, 0x30, 6, 1);          // I3C
+    put(manifest, 0x38, 0x08F07B47, 4); // Curve
+    put(manifest, 0xBA, certificate.size(), 2);
+    manifest += certificate;
+    std::string count(4, '\0');
+    put(count, 0, measurements.size(), 1);
+    manifest += count;
+    for (size_t i = 0; i < measurements.size(); i++)
+        manifest += measurements[i];
+    return manifest + std::string(0x40, '\xFF');
+}
+
+TEST_CASE("Each measurement in a firmware resilience attestation manifest is an item")
+{
+    const std::string digest(48, '\xA1');
+    const std::string raw(32, '\xB2');
+    std::vector<std::string> measurements;
+    measurements.push_back(pfrMeasurement(1, 0x01, digest));
+    measurements.push_back(pfrMeasurement(4, 0x83, raw));
+    measurements.push_back(pfrMeasurement(5, 0x00, digest + std::string(48, '\xC3'), 2));
+    measurements.push_back(pfrMeasurement(0xFF, 0x84, deviceCertificateInfo()));
+    measurements.push_back(pfrMeasurement(6, 0x7E, std::string(0x50, '\xD4')));
+    const struct {
+        const char* name;
+        std::string info;
+    } items[] = {
+        { "Mutable firmware",
+          "Index: 1h\nKind: 1h (hash)\nValue size: 30h (48)\nValue: " + str(hexBytes(digest)) },
+        { "Firmware configuration",
+          "Index: 4h\nKind: 83h (raw data)\nValue size: 20h (32)\nValue: " + str(hexBytes(raw)) },
+        { "Immutable ROM",
+          "Index: 5h\nKind: 0h (hash)\nValue size: 30h (48)\nValue: "
+              + str(hexBytes(digest))
+              + "\nValue: "
+              + str(hexBytes(std::string(48, '\xC3'))) },
+        { "Measurement manifest",
+          "Index: FFh\nKind: 84h (raw data)\nValue size: 8Ah (138)\nVendor: ACME\nModel: Model 1\n"
+          "Version: 0123456789ABCDEF\nFirmware SVN: 3\nFirmware SHA-384 hash: "
+              + str(hexBytes(deviceFirmwareHash)) },
+        // A value of a kind nobody has defined, too long to show
+        { "Unknown measurement", "Index: 6h\nKind: 7Eh (hash)\nValue size: 50h (80)" },
+    };
+    const std::string certificate = deviceCertificateInfo();
+    const std::string manifest = attestationManifest(certificate, measurements);
+    const UByteArray image = toBytes(std::string(0x40, '\xFF') + pfrBlock(6, manifest));
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(image);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex block = firstItem(model, Types::PfrBlock);
+    REQUIRE(block.isValid());
+    CHECK(model.headerSize(block) == 0x400 + 0xBC + certificate.size() + 4);
+    CHECK(str(model.info(block))
+              .find("Content: Attestation firmware manifest\nContent type: 6h\n"
+                    "Content SHA-256 hash: not set\nContent SHA-384 hash: valid\n"
+                    "Bus: 2\n"
+                    "Device address: 10h\nConnection: 6h (I3C)\nKey curve: P-384\nVendor: ACME\nModel: Model 1\n"
+                    "Version: 0123456789ABCDEF\nFirmware SVN: 3\nFirmware SHA-384 hash: "
+                    + str(hexBytes(deviceFirmwareHash))
+                    + "\nMeasurement count: 5")
+          != std::string::npos);
+    const int count = sizeof(items) / sizeof(items[0]);
+    REQUIRE(model.rowCount(block) == count + 1);
+    for (int i = 0; i < count; i++) {
+        CAPTURE(i);
+        const UModelIndex item = model.index(i, 0, block);
+        CHECK(str(itemTypeToUString(model.type(item))) == "PFR block entry");
+        CHECK(str(itemSubtypeToUString(model.type(item), model.subtype(item))) == "Measurement");
+        CHECK(str(model.name(item)) == items[i].name);
+        CHECK(str(model.text(item)) == "");
+        CHECK(model.headerSize(item) == 8);
+        CHECK(model.bodySize(item) == measurements[i].size() - 8);
+        CHECK(str(model.info(item)).find(items[i].info) != std::string::npos);
+    }
+    CHECK(model.type(model.index(count, 0, block)) == Types::Padding);
+}
+
+TEST_CASE("A firmware resilience attestation manifest whose fields don't fit isn't split")
+{
+    const std::vector<std::string> one(1, pfrMeasurement(1, 1, std::string(48, 'a')));
+    const std::string certificate = deviceCertificateInfo();
+    const std::string valid = attestationManifest(certificate, one);
+    const size_t measurement = 0xBC + certificate.size() + 4;
+    std::string cases[7];
+    for (int i = 0; i < 7; i++)
+        cases[i] = valid;
+    put(cases[0], 0x38, 0xC7B88C74, 4);        // A curve whose key has another size
+    put(cases[1], 0xBA, 0xFFFF, 2);            // Certificate data past the end
+    put(cases[2], measurement - 4, 2, 1);      // More measurements than there are
+    put(cases[3], measurement + 6, 0xFFFF, 2); // A value past the end
+    put(cases[4], measurement, 0, 1);          // No value
+    put(cases[5], measurement + 6, 0, 2);      // A value without bytes
+    cases[6] = valid.substr(0, 0xB0);          // The data ends in the fields
+    for (int i = 0; i < 7; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF') + pfrBlock(6, cases[i]));
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(model.headerSize(block) == 0x400);
+        CHECK_FALSE(firstItem(model, Types::PfrBlockEntry).isValid());
+        CHECK(str(model.info(block)).find("Vendor") == std::string::npos);
+    }
+
+    // Certificate data that isn't what TCG defines is left out, also when it is cut at any byte
+    for (size_t size = 0; size < certificate.size(); size++) {
+        CAPTURE(size);
+        const UByteArray image = toBytes(std::string(0x40, '\xFF')
+                                         + pfrBlock(6, attestationManifest(certificate.substr(0, size), one)));
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        CHECK(countItems(model, Types::PfrBlockEntry) == 1);
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        CHECK(str(model.info(block)).find("Vendor") == std::string::npos);
+    }
+}
+
+TEST_CASE("Each content hash that a firmware resilience block has is verified")
+{
+    const std::string content(0x100, 'a');
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(content.data(), (unsigned long)content.size(), hash);
+    const std::string right(reinterpret_cast<const char*>(hash), sizeof(hash));
+    const std::string none(SHA384_HASH_SIZE, '\0');
+    std::string cases[4];
+    for (int i = 0; i < 4; i++)
+        cases[i] = pfrBlock(7, content);
+    cases[1].replace(0x10, right.size(), right);
+    cases[2].replace(0x10, right.size(), std::string(right.size(), 'x'));
+    cases[3].replace(0x30, none.size(), none);
+    const char* const results[] = {
+        "Content SHA-256 hash: not set\nContent SHA-384 hash: valid",
+        "Content SHA-256 hash: valid\nContent SHA-384 hash: valid",
+        "Content SHA-256 hash: invalid\nContent SHA-384 hash: valid",
+        "Content SHA-256 hash: not set\nContent SHA-384 hash: not set",
+    };
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + cases[i]));
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(str(model.info(block)).find(results[i]) != std::string::npos);
+        CHECK(hasMessage(parser, "content hash of the Intel PFR block is invalid") == (i == 2));
+        CHECK(hasMessage(parser, "Intel PFR block has no content hash") == (i == 3));
+    }
+}
+
+// A platform's manifest with the hashes of two flash ranges and the places of the manifests of two volumes
+static std::string platformManifest(const std::string & flash, const UINT32 firstPlace, const UINT32 secondPlace)
+{
+    std::string content = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0x18, '\xFF');
+    for (UINT32 i = 0; i < 2; i++) {
+        std::string range(0x10, '\0');
+        range[0] = 1;
+        range[1] = 1;
+        range[2] = 2;
+        put(range, 0x8, i * 0x1000, 4);
+        put(range, 0xC, (i + 1) * 0x1000, 4);
+        UINT8 hash[SHA384_HASH_SIZE];
+        sha384(flash.data() + i * 0x1000, 0x1000, hash);
+        content += range + std::string(reinterpret_cast<const char*>(hash), sizeof(hash));
+    }
+    for (UINT32 i = 0; i < 2; i++) {
+        std::string place(0xC, '\0');
+        place[0] = 3;
+        place[1] = (char)(i + 1);
+        put(place, 8, i == 0 ? firstPlace : secondPlace, 4);
+        content += place;
+    }
+    return content + std::string(0x40, '\xFF');
+}
+
+TEST_CASE("The places in the manifests tell where the flash starts in an image without its descriptor")
+{
+    const std::string data = std::string(0x1000, '\x5A') + std::string(0x1000, '\x5B');
+    const struct {
+        UINT32 secondPlace;
+        size_t manifests; // How many manifests of volumes are in the image
+        size_t cut;       // Bytes of the flash left out of the image
+        size_t added;     // Bytes in front of the flash
+        const char* first;
+        const char* second;
+        const char* block;
+        const char* warning; // Or NULL
+    } cases[] = {
+        { 0x4000, 2, 0, 0, "Hash: valid", "Hash: valid", "Flash ranges: valid", NULL },
+        { 0x4000, 2, 0, 0x800, "Hash: valid", "Hash: valid", "Flash ranges: valid", NULL },
+        { 0x4000, 1, 0, 0, "Hash: valid", "Hash: valid", "Flash ranges: valid", NULL },
+        { 0x4000, 2, 0x1000, 0, "Hash: not verified, the image doesn't hold the range", "Hash: valid",
+          "Flash ranges: valid, 1 not verified", NULL },
+        { 0x4000, 2, 0x2000, 0, "Hash: not verified, the image doesn't hold the range",
+          "Hash: not verified, the image doesn't hold the range",
+          "Flash ranges: not verified, the image doesn't hold them",
+          "flash ranges of the Intel PFR manifests are not verified, the image doesn't hold them" },
+        // Manifests that tell different places, and none to compare with
+        { 0x5000, 2, 0, 0, "Hash: not verified, the flash start isn't known",
+          "Hash: not verified, the flash start isn't known",
+          "Flash ranges: not verified, the flash start isn't known",
+          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
+        { 0x4000, 0, 0, 0, "Hash: not verified, the flash start isn't known",
+          "Hash: not verified, the flash start isn't known",
+          "Flash ranges: not verified, the flash start isn't known",
+          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string flash = data + pfrBlock(1, platformManifest(data, 0x3000, cases[i].secondPlace));
+        for (size_t j = 0; j < 2; j++) {
+            flash.resize(0x3000 + j * 0x1000, '\xFF');
+            std::string volume =
+                std::string("\xD4\xC2\xE7\xA8\x00\x00\x01\x00\x00\x00", 10) + std::string(0x40, '\xFF');
+            put(volume, 10, j + 1, 2);
+            if (j < cases[i].manifests)
+                flash += pfrBlock(1, volume);
+        }
+        flash.resize(0x5000, '\xFF');
+        flash += ffsVolume(std::vector<std::string>(), 0x1000);
+        const UByteArray image = toBytes(std::string(cases[i].added, '\xFF') + flash.substr(cases[i].cut));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK((str(model.info(block)) + "\n").find(std::string(cases[i].block) + "\n") != std::string::npos);
+        CHECK((str(model.info(model.index(0, 0, block))) + "\n").find(std::string(cases[i].first) + "\n")
+              != std::string::npos);
+        CHECK((str(model.info(model.index(1, 0, block))) + "\n").find(std::string(cases[i].second) + "\n")
+              != std::string::npos);
+        CHECK(hasMessage(parser, "flash range") == (cases[i].warning != NULL));
+        CHECK((cases[i].warning == NULL || hasMessage(parser, cases[i].warning)));
+    }
+}
+
+TEST_CASE("A part of a firmware resilience manifest that can't be read is an error")
+{
+    const std::string header = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0x18, '\xFF');
+    const std::string rule = std::string("\x02\0\0\0\0\x03\x01\x60", 8) + std::string(32, '\xFF');
+    std::string rules;
+    for (int i = 0; i < 257; i++)
+        rules += rule;
+    std::string otherCurve = attestationManifest(std::string(), std::vector<std::string>(1, "\x01"));
+    put(otherCurve, 0x38, 0xC7B88C74, 4);
+    const struct {
+        UINT32 type;
+        std::string content;
+        int items;
+        const char* message; // Or NULL
+    } cases[] = {
+        { 1, header + rule + std::string(0x40, '\xFF'), 1, NULL },
+        { 1, header + rule, 1, NULL },
+        { 1, header + rule + "\x07" + std::string(0x40, '\xFF'), 1,
+          "definition of type 7h in the Intel PFR manifest can't be read, the rest of the manifest is left out" },
+        { 1, header + rule + rule.substr(0, 0x10), 1, "definition of type 2h in the Intel PFR manifest" },
+        { 1, header + rule + "\xFF" + rule, 1, "definition of type FFh in the Intel PFR manifest" },
+        { 1, header + rules, 256, "definition of type 2h in the Intel PFR manifest" },
+        { 6, otherCurve, 0, "Intel PFR attestation manifest can't be read" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(std::string(0x40, '\xFF') + pfrBlock(cases[i].type, cases[i].content)));
+        CHECK(countItems(model, Types::PfrBlockEntry) == cases[i].items);
+        CHECK(hasMessage(parser, "can't be read") == (cases[i].message != NULL));
+        CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
+        CHECK(hasMessage(parser, "please report") == (cases[i].message != NULL));
+    }
+}
+
+TEST_CASE("The blank rest of the flash page a firmware resilience block ends in is its alignment")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string block = pfrBlock(6, std::string(0x100, 'a'));
+    std::string used(0xB00, '\xFF');
+    used[0xAFF] = '\0';
+    const struct {
+        std::string data; // Behind the volume
+        UINT32 alignment;
+        UINT32 padding; // Size of the padding behind the first block, or 0
+        int blocks;
+    } cases[] = {
+        { block + std::string(0xB00, '\xFF') + block, 0xB00, 0, 2 },
+        { block + std::string(0x2B00, '\xFF'), 0xB00, 0x2000, 1 },
+        // A block that fills its page, one with other data behind it, and ones whose page ends after the data
+        { pfrBlock(6, std::string(0xC00, 'a')) + block, 0, 0, 2 },
+        { block + used + block, 0, 0xB00, 2 },
+        { block + std::string(0xA00, '\xFF'), 0, 0xA00, 1 },
+        { block, 0, 0, 1 },
+        // A block that doesn't start at a page
+        { std::string(0x80, '\xFF') + block + std::string(0xA80, '\xFF') + block, 0, 0xA80, 2 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(volume + cases[i].data);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::PfrBlock) == cases[i].blocks);
+        const UModelIndex first = firstItem(model, Types::PfrBlock);
+        REQUIRE(first.isValid());
+        CHECK(model.alignmentBytes(first).size() == cases[i].alignment);
+        const UModelIndex next = model.index(first.row() + 1, 0, model.parent(first));
+        const bool padding = next.isValid() && model.type(next) == Types::Padding;
+        CHECK((padding ? model.fullSize(next) : 0) == cases[i].padding);
+    }
+}
+
+// Signatures of the parts of the block below, made with the key of ecdsaTestKey. Big-endian
+static const char pfrTestKeySignature[] =
+    "4E4C528B60C1B3206A255491363733BBDAFD6054DF37128801589A8CF804C177FE019570B6B82A1EFEC39DAEA2909198"
+    "69DF2125AA1949B9CA8C52AD8CE061D2";
+
+static const char pfrTestHeaderSignature[] =
+    "877E095C73270B3D41FF7D0CF6CED468F1F80615AFD2398E1C34E26576FB27CDEB883F1BCCF88AEB5ED44CAC37C55631"
+    "052296263DC1E61F3494B117FF843885";
+
+// Two numbers of 32 bytes, each in a field of 48
+static std::string pfrNumbers(const char* hex)
+{
+    const std::string numbers = bytesOfHex(hex);
+    return numbers.substr(0, 32) + std::string(16, '\0') + numbers.substr(32) + std::string(16, '\0');
+}
+
+// A manifest of a platform with a SHA-384 hash of the ME region, a SHA-256 hash of the volume behind it and a
+// range without a hash, in a block whose root key and signing key are the same one
+static std::string signedPfrBlock(const std::string & image)
+{
+    std::string content = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0x18, '\xFF');
+    for (UINT32 i = 1; i <= 3; i++) {
+        std::string range(0x10, '\0');
+        range[0] = 1;
+        range[1] = i == 1 ? 0x1D : i == 2 ? (char)0x9F : 0x03;
+        range[2] = i == 1 ? 2 : i == 2 ? 1 : 0;
+        put(range, 0x8, i * 0x1000, 4);
+        put(range, 0xC, (i + 1) * 0x1000, 4);
+        UINT8 hash[SHA384_HASH_SIZE];
+        if (i == 1)
+            sha384(image.data() + 0x1000, 0x1000, hash);
+        else
+            sha256(image.data() + 0x2000, 0x1000, hash);
+        content += range;
+        if (i != 3)
+            content +=
+                std::string(reinterpret_cast<const char*>(hash), i == 1 ? SHA384_HASH_SIZE : SHA256_HASH_SIZE);
+    }
+    // A rule for a bus, the address of a volume's manifest, the capabilities of a volume and the address of the
+    // attestation manifest
+    content += std::string("\x02\0\0\0\0\x03\x01\x60", 8) + std::string(32, '\xFF');
+    std::string volumeManifest("\x03\x02", 2);
+    volumeManifest.resize(12, '\0');
+    put(volumeManifest, 8, 0x3000, 4);
+    std::string capabilities("\x04\0\0\x01\x40", 5);
+    capabilities.resize(64, '\0');
+    put(capabilities, 6, 0x12, 4);
+    put(capabilities, 10, 0x34, 4);
+    put(capabilities, 14, 1, 4);
+    std::string attestation(56, '\0');
+    attestation[0] = 5;
+    put(attestation, 48, 0x1000, 4);
+    put(attestation, 52, 0x4000, 4);
+    content += volumeManifest + capabilities + attestation;
+    content.resize(0x180, '\xFF');
+
+    std::string block = pfrBlock(1, content);
+    std::string key(0x10, '\0');
+    put(key, 0x0, 0xA757A046, 4);
+    put(key, 0x4, 0xC7B88C74, 4);
+    put(key, 0x8, 0x23, 4);
+    put(key, 0xC, 2, 4);
+    key += pfrNumbers(ecdsaTestKey) + std::string(20, '\0');
+    std::string type(4, '\0');
+    put(type, 0, 0xDE64437D, 4);
+    block.replace(0x90, key.size(), key);
+    put(key, 0x0, 0x14711C2F, 4);
+    block.replace(0x114, key.size(), key);
+    block.replace(0x198, 0x64, type + pfrNumbers(pfrTestKeySignature));
+    put(block, 0x1FC, 0x15364367, 4);
+    block.replace(0x200, 0x64, type + pfrNumbers(pfrTestHeaderSignature));
+    return block;
+}
+
+TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ranges in them are checked")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 3));
+    std::string valid = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + ffsVolume(std::vector<std::string>(), 0x1000)
+        + std::string(0x1000, '\xFF');
+    valid.replace(0x3000, 0x580, signedPfrBlock(valid));
+    const struct {
+        size_t changed; // Offset of a changed byte, or 0
+        const char* info;
+        const char* message; // Or NULL
+        int verdicts[2];     // Of the two hashes
+    } cases[] = {
+        { 0, "Range count: 3\nSignature: valid\nFlash ranges: valid\n", NULL, { 1, 1 } },
+        { 0x1010,
+          "Signature: valid\nFlash ranges: invalid\n",
+          "flash range 1000h-2000h in the Intel PFR block has an invalid hash",
+          { 2, 1 } },
+        { 0x2FFF,
+          "Signature: valid\nFlash ranges: invalid\n",
+          "flash range 2000h-3000h in the Intel PFR block has an invalid hash",
+          { 1, 2 } },
+        { 0x3062,
+          "Signature: invalid\nFlash ranges: valid\n",
+          "signature of the Intel PFR block header is invalid",
+          { 1, 1 } },
+        { 0x311C,
+          "Signature: invalid\nFlash ranges: valid\n",
+          "signature of the signing key in the Intel PFR block is invalid",
+          { 1, 1 } },
+        { 0x3094,
+          "Signature: not verified, how the keys are stored isn't known\nFlash ranges: valid\n",
+          NULL,
+          { 1, 1 } },
+        { 0x357F, "Content SHA-384 hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
+        // Without a descriptor, the start of the flash isn't known
+        { 0x10,
+          "Signature: valid\nFlash ranges: not verified, the flash start isn't known\n",
+          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known",
+          { 0, 0 } },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = valid;
+        if (cases[i].changed != 0)
+            bytes[cases[i].changed] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(bytes)).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(model.base(block) == 0x3000);
+        CHECK(model.headerSize(block) == 0x420);
+        const bool checked = cases[i].verdicts[0] != 0;
+        const std::string sha384 = std::string("Hash: ")
+            + (!checked                                              ? "not verified, the flash start isn't known"
+                   : cases[i].verdicts[0] == CoverageVerdicts::Valid ? "valid"
+                                                                     : "invalid")
+            + "\n";
+        const std::string sha256 = std::string("Hash: ")
+            + (!checked                                              ? "not verified, the flash start isn't known"
+                   : cases[i].verdicts[1] == CoverageVerdicts::Valid ? "valid"
+                                                                     : "invalid")
+            + "\n";
+        const struct {
+            UINT32 size;
+            const char* name;
+            std::string start; // Of the lines for the fields of the item
+            std::string end;
+        } items[] = {
+            { 0x40, "Flash range",
+              "Range offset: 1000h\nRange size: 1000h (4096)\n"
+              "Protection: 1Dh (read, recovery 1, recovery 2, recovery 3)\nSHA-384 hash: ",
+              sha384 },
+            { 0x30, "Flash range",
+              "Range offset: 2000h\nRange size: 1000h (4096)\n"
+              "Protection: 9Fh (read, write, recovery 1, recovery 2, recovery 3, unknown 80h)\nSHA-256 hash: ",
+              sha256 },
+            { 0x10, "Flash range",
+              "Range offset: 3000h\nRange size: 1000h (4096)\nProtection: 03h (read, write)\n", "" },
+            { 0x28, "SMBus rule", "Bus: 3\nRule: 1\nDevice address: 60h\nAllowed commands: all\n", "" },
+            { 0x0C, "Firmware volume manifest address", "Volume type: 2h\nManifest offset: 3000h\n", "" },
+            { 0x40, "Firmware volume capabilities",
+              "Revision: 1\nPackage version: 12h\nLayout ID: 34h\nUpdate action: 1h (reboot)\n", "" },
+            { 0x38, "Attestation firmware manifest address",
+              "Device address: 0h\nManifest offset: 4000h\nManifest size: 1000h (4096)\n", "" },
+        };
+        UINT32 offset = 0x420;
+        const int count = sizeof(items) / sizeof(items[0]);
+        REQUIRE(model.rowCount(block) == count + 1);
+        for (int j = 0; j < count; j++) {
+            CAPTURE(j);
+            const UModelIndex item = model.index(j, 0, block);
+            CHECK(str(itemTypeToUString(model.type(item))) == "PFR block entry");
+            CHECK(str(itemSubtypeToUString(model.type(item), model.subtype(item))) == "Definition");
+            CHECK(str(model.name(item)) == items[j].name);
+            CHECK(str(model.text(item)) == "");
+            CHECK(model.offset(item) == offset);
+            CHECK(model.fullSize(item) == items[j].size);
+            CHECK(str(model.info(item)).find(items[j].start) != std::string::npos);
+            CHECK((str(model.info(item)) + "\n").find(items[j].end) != std::string::npos);
+            offset += items[j].size;
+        }
+        CHECK(model.type(model.index(count, 0, block)) == Types::Padding);
+        CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
+        CHECK(hasMessage(parser, "Intel PFR") == (cases[i].message != NULL));
+        CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, block);
+        REQUIRE(coverage.size() == (cases[i].verdicts[0] != 0 ? 2 : 0));
+        for (size_t j = 0; j < coverage.size(); j++) {
+            CHECK(coverage[j].check == CoverageChecks::PfrRanges);
+            CHECK(coverage[j].offset == 0x1000 * (j + 1));
+            CHECK(coverage[j].size == 0x1000);
+            CHECK(coverage[j].verdict == cases[i].verdicts[j]);
+        }
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK(security.find("Intel PFR block found at base 3000h\nContent: Platform firmware manifest\n")
+              != std::string::npos);
+        CHECK(security.find("Flash range: 00003000h-00004000h Protection: 03h\n") != std::string::npos);
+        CHECK((security.find("ECDSA P-256 signing key 2h:\n11A40665") != std::string::npos) == (i != 5));
+    }
+}
+
+TEST_CASE("The keys that Intel's firmware resilience blocks share are in the security text once")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 4));
+    std::string valid = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + ffsVolume(std::vector<std::string>(), 0x1000)
+        + std::string(0x2000, '\xFF');
+    const std::string block = signedPfrBlock(valid);
+    valid.replace(0x3000, block.size(), block);
+    valid.replace(0x4000, block.size(), block);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        // The second block has another root key, and the signing key is still the same
+        std::string bytes = valid;
+        if (i == 1)
+            bytes[0x40A0] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::PfrBlock) == 2);
+        const std::string security = str(parser.getSecurityInfo());
+        const size_t first = security.find("Intel PFR block found at base 3000h\n");
+        const size_t second = security.find("Intel PFR block found at base 4000h\n");
+        REQUIRE(first != std::string::npos);
+        REQUIRE(second != std::string::npos);
+        const std::string firstText = security.substr(first, second - first);
+        const std::string secondText = security.substr(second);
+        CHECK(firstText.find("ECDSA P-256 root key:\n11A40665") != std::string::npos);
+        CHECK(firstText.find("ECDSA P-256 signing key 2h:\n11A40665") != std::string::npos);
+        CHECK(firstText.find("Signing key signature:\n4E4C528B") != std::string::npos);
+        CHECK(secondText.find(i == 0 ? "ECDSA P-256 root key: same as in the block at base 3000h\n"
+                                     : "ECDSA P-256 root key:\n10A40665")
+              != std::string::npos);
+        CHECK(secondText.find("ECDSA P-256 signing key 2h: same as in the block at base 3000h\n"
+                              "Signing key signature: same as in the block at base 3000h\n")
+              != std::string::npos);
+        CHECK(secondText.find(i == 0 ? "Signing key signature: valid\nStored header signature:\n877E095C"
+                                     : "Signing key signature: invalid\nStored header signature:\n877E095C")
+              != std::string::npos);
+    }
+}
+
+TEST_SUITE_END();
