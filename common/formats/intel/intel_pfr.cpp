@@ -462,7 +462,7 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
         || keys.HeaderTag != PFR_HEADER_SIGNATURE_TAG
         || pfrNumberSize(keys.RootKey) == 0
         || pfrNumberSize(keys.SigningKey) == 0) {
-        const UString result("Signature check: not checked, the keys are stored in an unknown way\n");
+        const UString result("Signature: not verified, how the keys are stored isn't known\n");
         model->addInfoLine(item, result);
         context.securityInfo += result;
         return;
@@ -486,10 +486,10 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
         pfrKeyText(UString("Signing key signature:"),
                    pfrNumbers(keys.SigningKeySignature.R, keys.SigningKeySignature.S, rootSize), base, shownKeys);
     context.securityInfo +=
-        usprintf("Signing key signature check: %s\nHeader signature:", keyValid ? "passed" : "failed")
+        usprintf("Signing key signature: %s\nStored header signature:", keyValid ? "valid" : "invalid")
         + hexBytes(pfrNumbers(keys.HeaderSignature.R, keys.HeaderSignature.S, signingSize), true)
-        + usprintf("\nHeader signature check: %s\n", headerValid ? "passed" : "failed");
-    model->addInfoLine(item, usprintf("Signature check: %s\n", keyValid && headerValid ? "passed" : "failed"));
+        + usprintf("\nHeader signature: %s\n", headerValid ? "valid" : "invalid");
+    model->addInfoLine(item, usprintf("Signature: %s\n", keyValid && headerValid ? "valid" : "invalid"));
     if (!keyValid)
         context.msgError(
             usprintf("%s: signature of the signing key in the Intel PFR block is invalid", __FUNCTION__), item);
@@ -548,10 +548,7 @@ static void verifyPfrRanges(ParserContext & context, const UModelIndex & root, c
                                 ++context.coverageGroups, protectedRange.Offset, protectedRange.Size);
             context.markProtectedRange(root, protectedRange);
         }
-        const UString result = usprintf("Hash check: %s\n",
-                                        !canVerify  ? "not checked"
-                                            : valid ? "passed"
-                                                    : "failed");
+        const UString result = usprintf("Hash: %s\n", !canVerify ? "not verified" : valid ? "valid" : "invalid");
         model->addInfoLine(child, result);
         context.securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
         if (canVerify && !valid)
@@ -560,10 +557,10 @@ static void verifyPfrRanges(ParserContext & context, const UModelIndex & root, c
                              child);
     }
     model->addInfoLine(item,
-                       usprintf("Range check: %s\n",
-                                !verified    ? "not checked, no range with a hash lies in the image"
-                                    : failed ? "failed"
-                                             : "passed"));
+                       usprintf("Flash ranges: %s\n",
+                                !verified    ? "not verified, no range with a hash lies in the image"
+                                    : failed ? "invalid"
+                                             : "valid"));
 }
 
 void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)

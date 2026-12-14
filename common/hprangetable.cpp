@@ -349,24 +349,23 @@ void FfsParser::checkHpRangeTables(const UModelIndex & index)
         UString result;
         if (!findHpRangeTableKey(startSignature, bytes.mid(sizeof(UINT32), headerStart - sizeof(UINT32)),
                                  table.start.Version, key, keyPlace)) {
-            result = UString("Signature check: not checked, the image doesn't hold the key");
+            result = UString("Signature: not verified, the image doesn't hold the key");
             model->addInfoLine(item, result);
             for (UINT32 j = 0; j < signatures; j++)
-                model->addInfoLine(
-                    model->index(2 + (int)j, 0, item),
-                    usprintf("Signature %u check: not checked, the image doesn't hold the key", j + 1));
+                model->addInfoLine(model->index(2 + (int)j, 0, item),
+                                   usprintf("Signature %u: not verified, the image doesn't hold the key", j + 1));
             securityInfo += result + UString("\n\n");
             continue;
         }
         const bool tableValid = !key.empty()
             && controllerSignatureValid(key, headerSignature, bytes.mid(headerStart, headerEnd - headerStart));
-        result = UString("Table signature check: ") + UString(tableValid ? "passed" : "failed");
+        result = UString("Table signature: ") + UString(tableValid ? "valid" : "invalid");
         model->addInfoLine(item, result);
         if (!tableValid) {
             for (UINT32 j = 0; j < signatures; j++)
                 model->addInfoLine(
                     model->index(2 + (int)j, 0, item),
-                    usprintf("Signature %u check: not checked, the signature of the table is invalid", j + 1));
+                    usprintf("Signature %u: not verified, the table's signature is invalid", j + 1));
             securityInfo += result + UString("\n\n");
             msgError(usprintf("%s: HP signed range table has an invalid signature of its own", __FUNCTION__),
                      item);
@@ -395,7 +394,7 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
 {
     const UINT32 signatureSize = table.layout->signatureSize;
     const std::string stored(bytes.constData() + sizeof(table.start) + signature * signatureSize, signatureSize);
-    const UString name = usprintf("Signature %u check: ", signature + 1);
+    const UString name = usprintf("Signature %u: ", signature + 1);
 
     // The image can lack the end of the flash, and then only the table's own place tells the addresses: it stands
     // 1000h in front of its first range. A signature that fits proves the ranges, whichever way they were found,
@@ -426,7 +425,7 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
         }
     }
     if (covered.empty())
-        return name + UString("not checked, a range lies outside of the image");
+        return name + UString("not verified, a range lies outside of the image");
 
     // Tables with two signatures come in two copies, one in front of each range. Some boards leave the second copy
     // out of this flash and use its place for other data
@@ -440,7 +439,7 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
                     && model->header(hpRangeTables[i]) == model->header(item)
                     && model->body(hpRangeTables[i]) == model->body(item));
         if (!twin)
-            return name + UString("not checked, the image doesn't hold this copy");
+            return name + UString("not verified, the image doesn't hold this copy");
     }
 
     // The addresses as the table gives them, in the order they are hashed in
@@ -465,12 +464,12 @@ UString FfsParser::checkHpRangeSignature(const UModelIndex & index, const UModel
         markProtectedRange(index, range);
     }
     if (valid)
-        return name + UString("passed");
+        return name + UString("valid");
     // Which other volume is covered is told by its size alone, so a mismatch there proves nothing
     if (innerTable)
-        return name + UString("failed, another table lies inside the signed range");
+        return name + UString("invalid, another table lies inside the signed range");
     msgError(usprintf("%s: signature %u of the HP signed range table is invalid, opened image may refuse to boot",
                       __FUNCTION__, signature + 1),
              rangeIndex);
-    return name + UString("failed");
+    return name + UString("invalid");
 }

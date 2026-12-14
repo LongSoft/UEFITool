@@ -1353,7 +1353,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
                 // The checksum covers Size bytes of the entry, but extended data entries don't need a sane Size
                 EVSA_ENTRY_HEADER entryHeader;
-                UString checksumInfo(", can't be checked, entry size is invalid");
+                UString checksumInfo(", not verified, entry size is invalid");
                 if (reader.read(storeOffset + entryOffset, entryHeader)
                     && entryHeader.Size >= sizeof(EVSA_ENTRY_HEADER)
                     && entryOffset <= storeSize

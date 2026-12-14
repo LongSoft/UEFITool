@@ -939,7 +939,7 @@ TEST_CASE("A Phoenix flash image whose start is cut off has its ranges counted f
     FfsParser cutParser(&cutModel);
     REQUIRE(cutParser.parse(cutImage) == U_SUCCESS);
     CHECK(coverageOf(cutModel, cutModel.index(2, 0, firstItem(cutModel, Types::Volume))).empty());
-    CHECK(hasMessage(cutParser, "is outside of the opened image, its hash can't be checked"));
+    CHECK(hasMessage(cutParser, "is outside of the opened image, its hash can't be verified"));
     CHECK_FALSE(hasMessage(cutParser, "hash mismatch"));
 }
 
@@ -1345,9 +1345,9 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         const char* check;
         bool message;
     } cases[] = {
-        { keyManifestV1(keyManifestSignature17), "passed with exponent 11h, the key states 10001h\n", false },
-        { keyManifestV1(keyManifestSignature65537), "passed\n", false },
-        { changed, "failed\n", true },
+        { keyManifestV1(keyManifestSignature17), "valid with exponent 11h, the key states 10001h\n", false },
+        { keyManifestV1(keyManifestSignature65537), "valid\n", false },
+        { changed, "invalid\n", true },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -1356,14 +1356,13 @@ TEST_CASE("A Boot Guard manifest signed with exponent 17 is valid, though its ke
         REQUIRE(parser.parse(bootPolicyImage(std::vector<std::string>(1, cases[i].manifest), listed,
                                              INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST))
                 == U_SUCCESS);
-        CHECK(str(parser.getSecurityInfo()).find(std::string("Key manifest signature check: ") + cases[i].check)
+        CHECK(str(parser.getSecurityInfo()).find(std::string("Key manifest signature: ") + cases[i].check)
               != std::string::npos);
         CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
         const UModelIndex manifest = parser.getFitTable()[1].second;
         CHECK(model.type(manifest) == Types::BootGuardManifest);
         CHECK(model.fixed(manifest));
-        CHECK((str(model.info(manifest)) + "\n")
-                  .find(std::string("\nKey manifest signature check: ") + cases[i].check)
+        CHECK((str(model.info(manifest)) + "\n").find(std::string("\nKey manifest signature: ") + cases[i].check)
               != std::string::npos);
         const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, manifest);
         REQUIRE(coverage.size() == 1);
@@ -1578,7 +1577,7 @@ TEST_CASE("An SM3 IBB digest of four zero bytes is a placeholder the other diges
     CHECK(ibbVerdicts(model) == std::vector<UINT8>(1, CoverageVerdicts::Valid));
     CHECK_FALSE(hasMessage(parser, "Boot Guard IBB SM3 hash mismatch"));
     CHECK(parser.getSecurityInfo().contains("SM3: AFCC870F"));
-    CHECK(parser.getSecurityInfo().contains(", a placeholder, not checked"));
+    CHECK(parser.getSecurityInfo().contains(", a placeholder, not verified"));
 
     // Any other wrong SM3 digest is a mismatch
     TreeModel otherModel;
@@ -1612,7 +1611,7 @@ TEST_CASE("A version 2 post-IBB digest of no data protects no range")
     TreeModel otherModel;
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(other) == U_SUCCESS);
-    CHECK(hasMessage(otherParser, "post-IBB protected range hash can't be checked"));
+    CHECK(hasMessage(otherParser, "post-IBB protected range hash can't be verified"));
 }
 
 // A volume ending at 4 GB: a data file with the body given at 60h, a Boot Guard v2 policy file whose PMDA lists
@@ -2141,12 +2140,12 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
         const char* check;
         bool message;
     } cases[] = {
-        { rightV1, policyV1, "passed\n", false },
-        { otherV1, policyV1, "failed\n", true },
-        { rightV2, policyV2, "passed\n", false },
-        { otherV2, policyV2, "failed\n", true },
-        { unknown, policyV2, "not supported for SHA512\n", false },
-        { unrelated, policyV2, "not possible, the key manifest holds no hash of a boot policy key\n", false },
+        { rightV1, policyV1, "valid\n", false },
+        { otherV1, policyV1, "invalid\n", true },
+        { rightV2, policyV2, "valid\n", false },
+        { otherV2, policyV2, "invalid\n", true },
+        { unknown, policyV2, "not verified, SHA512 isn't supported\n", false },
+        { unrelated, policyV2, "not verified, the manifest has no hash\n", false },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -2156,7 +2155,7 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
         REQUIRE(table.size() == 3);
-        const std::string line = std::string("\nBoot policy key hash check: ") + cases[i].check;
+        const std::string line = std::string("\nBoot policy key hash: ") + cases[i].check;
         CHECK(str(parser.getSecurityInfo()).find(line) != std::string::npos);
         // Both ends of the link say whether it holds
         for (size_t j = 1; j < table.size(); j++) {
@@ -2863,7 +2862,7 @@ TEST_CASE(
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(hasMessage(parser, "protected ranges given by address (2) can't be checked") == (amd == 0));
+        CHECK(hasMessage(parser, "protected ranges given by address (2) can't be verified") == (amd == 0));
         const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
         const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, model.index(0, 0, hashFile));
         REQUIRE(coverage.size() == (amd ? 2 : 0));
@@ -5664,9 +5663,9 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
     putHpSignature(single, hpBootSignature);
     std::string unsignedBlock = single;
     unsignedBlock.replace(0x10, 0x100, std::string(0x100, '\0'));
-    const char* const volume = "Signature 1 check: passed\nSigned volume: base 4000h, size 1000h (4096)\n";
-    const char* const noVolume = "Signature 1 check: failed, no volume has the signed hash\n";
-    const char* const noKey = "check: not checked, the image doesn't hold the key\n";
+    const char* const volume = "Signature 1: valid\nSigned volume: base 4000h, size 1000h (4096)\n";
+    const char* const noVolume = "Signature 1: invalid, no volume has the signed hash\n";
+    const char* const noKey = ": not verified, the image doesn't hold the key\n";
     const struct {
         std::string block;
         bool key;
@@ -5676,14 +5675,13 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         UINT32 offset; // Of the range that the signature of the block covers, with its size
         UINT32 size;
     } cases[] = {
-        { backup, true, 0, volume, "Signature check: passed\nSigned data: base 3110h, size 38h (56)\n", 0x3110,
-          0x38 },
-        { backup, true, 0x4800, noVolume, "Signature check: passed\n", 0x3110, 0x38 },
-        { backup, true, 0x3110 + 0x18, volume, "Signature check: failed\n", 0x3110, 0x38 },
-        { single, true, 0, volume, "Signature check: passed\nSigned data: base 5000h, size 1000h (4096)\n", 0x5000,
+        { backup, true, 0, volume, "Signature: valid\nSigned data: base 3110h, size 38h (56)\n", 0x3110, 0x38 },
+        { backup, true, 0x4800, noVolume, "Signature: valid\n", 0x3110, 0x38 },
+        { backup, true, 0x3110 + 0x18, volume, "Signature: invalid\n", 0x3110, 0x38 },
+        { single, true, 0, volume, "Signature: valid\nSigned data: base 5000h, size 1000h (4096)\n", 0x5000,
           0x1000 },
-        { single, true, 0x5010, volume, "Signature check: failed\n", 0x5000, 0x1000 },
-        { single, true, 0x4800, noVolume, "Signature check: not checked, the signed data wasn't found\n", 0, 0 },
+        { single, true, 0x5010, volume, "Signature: invalid\n", 0x5000, 0x1000 },
+        { single, true, 0x4800, noVolume, "Signature: not verified, the signed data wasn't found\n", 0, 0 },
         { unsignedBlock, true, 0, volume, "Signature: none\n", 0, 0 },
         { backup, false, 0, noKey, noKey, 0, 0 },
     };
@@ -5702,7 +5700,7 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         REQUIRE(str(model.name(page)) == "HP $FVMNSIG page");
         const std::string pageInfo = str(model.info(page));
         CHECK(pageInfo.find(cases[i].page) != std::string::npos);
-        CHECK(pageInfo.find("Signature 2 check: not checked, the signed data isn't known\n") != std::string::npos);
+        CHECK(pageInfo.find("Signature 2: not verified, the signed data isn't known\n") != std::string::npos);
         const bool volumeValid = cases[i].page == volume;
         CHECK(hasMessage(parser, "no volume has the hash that the HP $FVMNSIG page signs")
               == (cases[i].page == noVolume));
@@ -5718,7 +5716,7 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         const bool isBackup = cases[i].block == backup;
         REQUIRE(str(model.name(item)) == (isBackup ? "HP boot block backup" : "HP boot block signature"));
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
-        const bool failed = std::string(cases[i].info) == "Signature check: failed\n";
+        const bool failed = std::string(cases[i].info) == "Signature: invalid\n";
         CHECK(hasMessage(parser,
                          isBackup ? "signature of the HP boot block backup is invalid"
                                   : "signature of the HP boot block is invalid")
@@ -9441,7 +9439,7 @@ TEST_CASE("HP controller firmware in non-UEFI data is an item, and its signature
                         "Code size: 100h (256)\n")
               != std::string::npos);
         CHECK(model.text(item).isEmpty());
-        const std::string check = std::string("Signature check: ") + (changed ? "failed" : "passed");
+        const std::string check = std::string("Signature: ") + (changed ? "invalid" : "valid");
         CHECK(info.find(check) != std::string::npos);
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("HP controller firmware found at base 100h\n") != std::string::npos);
@@ -9528,7 +9526,7 @@ TEST_CASE("The loader and the parts of HP controller firmware are items next to 
         CHECK(model.bodySize(block) == 0x340);
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("HSS public key 4:\n") != std::string::npos);
-        CHECK(security.find("HSS signatures: not checked\n") != std::string::npos);
+        CHECK(security.find("HSS signatures: not verified, HSS isn't supported\n") != std::string::npos);
         if (withParts) {
             const UModelIndex parts = model.index(2, 0, loader.parent());
             CHECK(model.subtype(parts) == Subtypes::ControllerFirmwareParts);
@@ -9644,7 +9642,7 @@ TEST_CASE("SMSC controller firmware is an item, and the signature of its payload
         CHECK(model.bodySize(item) == 0x80);
         CHECK(model.tailSize(item) == 0x100);
         CHECK(model.text(item).isEmpty());
-        const std::string check = std::string("Signature check: ") + (changed ? "failed" : "passed");
+        const std::string check = std::string("Signature: ") + (changed ? "invalid" : "valid");
         CHECK(str(model.info(item))
                   .find("Header version: 0\nFlags: 020300h\nLoad address: 00100000h\n"
                         "Entry point: 00100164h\nCode size: 80h (128)\n"
@@ -9881,7 +9879,7 @@ static void checkHpRangeItems(const TreeModel & model, const UModelIndex & table
         const std::string info = str(model.info(range));
         CHECK(info.find(ranges[i].info) != std::string::npos);
         CHECK(info.find(ranges[i].check) != std::string::npos);
-        CHECK((info.find("check: ") != std::string::npos) == (i >= 2));
+        CHECK((info.find("Signature ") != std::string::npos) == (i >= 2));
     }
 }
 
@@ -9926,18 +9924,18 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         const std::string checks[] = {
             "Signature covers: address FFFF3000h, size 1000h\n"
                 + others
-                + "Signature 1 check: "
-                + (cases[i].first ? "passed" : "failed"),
+                + "Signature 1: "
+                + (cases[i].first ? "valid" : "invalid"),
             "Signature covers: address FFFF0000h, size 1000h\n"
                 + others
-                + "Signature 2 check: "
-                + (cases[i].second ? "passed" : "failed"),
+                + "Signature 2: "
+                + (cases[i].second ? "valid" : "invalid"),
         };
         if (cases[i].changed != 0x2241 && cases[i].changed != 0x10)
             checkHpRangeItems(model, item, checks[0], checks[1]);
         else if (cases[i].changed == 0x2241)
-            checkHpRangeItems(model, item, "Signature 1 check: not checked, the signature of the table is invalid",
-                              "Signature 2 check: not checked, the signature of the table is invalid");
+            checkHpRangeItems(model, item, "Signature 1: not verified, the table's signature is invalid",
+                              "Signature 2: not verified, the table's signature is invalid");
         const std::vector<Message> messages = parser.getMessages();
         for (size_t j = 0; j < messages.size(); j++) {
             for (int k = 1; k <= 2; k++) {
@@ -9946,13 +9944,12 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
                            && messages[j].index.row() == 1 + k));
             }
         }
-        CHECK(info.find(cases[i].table ? "Table signature check: passed" : "Table signature check: failed")
+        CHECK(info.find(cases[i].table ? "Table signature: valid" : "Table signature: invalid")
               != std::string::npos);
         CHECK(hasMessage(parser, "HP signed range table has an invalid signature of its own") != cases[i].table);
         // Without a right signature of the table's own, nothing proves the key or the ranges
-        CHECK((info.find("Signature 1 check: passed") != std::string::npos) == (cases[i].table && cases[i].first));
-        CHECK((info.find("Signature 2 check: passed") != std::string::npos)
-              == (cases[i].table && cases[i].second));
+        CHECK((info.find("Signature 1: valid") != std::string::npos) == (cases[i].table && cases[i].first));
+        CHECK((info.find("Signature 2: valid") != std::string::npos) == (cases[i].table && cases[i].second));
         CHECK(hasMessage(parser, "signature 1 of the HP signed range table is invalid") != cases[i].first);
         CHECK(hasMessage(parser, "signature 2 of the HP signed range table is invalid") != cases[i].second);
         if (cases[i].table) {
@@ -9996,13 +9993,13 @@ TEST_CASE("HP's signed range table of version 1 finds its key in SMSC controller
         REQUIRE(item.isValid());
         const std::string info = str(model.info(item));
         CHECK(info.find("Version: 1\n") != std::string::npos);
-        CHECK(info.find("Signature 1 check: passed") != std::string::npos);
-        CHECK(info.find(i == 0 ? "Signature 2 check: passed" : "Signature 2 check: failed") != std::string::npos);
+        CHECK(info.find("Signature 1: valid") != std::string::npos);
+        CHECK(info.find(i == 0 ? "Signature 2: valid" : "Signature 2: invalid") != std::string::npos);
         CHECK(hasMessage(parser, "signature 2 of the HP signed range table is invalid") == (i == 1));
     }
 }
 
-TEST_CASE("HP's signed range table is not checked without a key, and only its ranges in the image are")
+TEST_CASE("HP's signed range table is not verified without a key, and only its ranges in the image are")
 {
     const std::string whole = hpRangeImage(hpControllerFirmware(), hpRangeTableV2());
     SUBCASE("No controller firmware, so no key")
@@ -10012,10 +10009,10 @@ TEST_CASE("HP's signed range table is not checked without a key, and only its ra
         REQUIRE(parser.parse(toBytes(hpRangeImage(std::string(), hpRangeTableV2()))) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::DirectoryTable);
         REQUIRE(item.isValid());
-        CHECK(str(model.info(item)).find("Signature check: not checked, the image doesn't hold the key")
+        CHECK(str(model.info(item)).find("Signature: not verified, the image doesn't hold the key")
               != std::string::npos);
-        checkHpRangeItems(model, item, "Signature 1 check: not checked, the image doesn't hold the key",
-                          "Signature 2 check: not checked, the image doesn't hold the key");
+        checkHpRangeItems(model, item, "Signature 1: not verified, the image doesn't hold the key",
+                          "Signature 2: not verified, the image doesn't hold the key");
         CHECK_FALSE(hasMessage(parser, "HP signed range table"));
         CHECK(coverageOf(model, item).empty());
     }
@@ -10027,8 +10024,8 @@ TEST_CASE("HP's signed range table is not checked without a key, and only its ra
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
-        checkHpRangeItems(model, firstItem(model, Types::DirectoryTable), "Signature 1 check: passed",
-                          "Signature 2 check: passed");
+        checkHpRangeItems(model, firstItem(model, Types::DirectoryTable), "Signature 1: valid",
+                          "Signature 2: valid");
         CHECK(messageCount(parser, "HP signed range table") == 0);
         CHECK(str(parser.getSecurityInfo())
                   .find("HP signed range table found at base 2000h\nS95 01.25.00\n"
@@ -10041,8 +10038,8 @@ TEST_CASE("HP's signed range table is not checked without a key, and only its ra
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(whole + std::string(0x1000, '\xFF'))) == U_SUCCESS);
         const std::string info = str(model.info(firstItem(model, Types::DirectoryTable)));
-        CHECK(info.find("Signature 1 check: passed") != std::string::npos);
-        CHECK(info.find("Signature 2 check: passed") != std::string::npos);
+        CHECK(info.find("Signature 1: valid") != std::string::npos);
+        CHECK(info.find("Signature 2: valid") != std::string::npos);
         // They are shown as the table gives them
         std::string security = str(parser.getSecurityInfo());
         security = security.substr(0, security.find("HP signed range table found at base 6000h"));
@@ -10057,8 +10054,8 @@ TEST_CASE("HP's signed range table is not checked without a key, and only its ra
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(whole.substr(0x1000))) == U_SUCCESS);
         const std::string info = str(model.info(firstItem(model, Types::DirectoryTable)));
-        CHECK(info.find("Signature 1 check: passed") != std::string::npos);
-        CHECK(info.find("Signature 2 check: not checked, a range lies outside of the image") != std::string::npos);
+        CHECK(info.find("Signature 1: valid") != std::string::npos);
+        CHECK(info.find("Signature 2: not verified, a range lies outside of the image") != std::string::npos);
         CHECK_FALSE(hasMessage(parser, "signature 2 of the HP signed range table is invalid"));
     }
 }
@@ -10078,9 +10075,9 @@ TEST_CASE("A signed range without the table in front of it isn't in the image, b
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::DirectoryTable);
         const std::string info = str(model.info(item));
-        CHECK(info.find(i == 0 ? "Signature 1 check: passed" : "Signature 1 check: failed") != std::string::npos);
-        CHECK(info.find(i == 0 ? "Signature 2 check: not checked, the image doesn't hold this copy"
-                               : "Signature 2 check: passed")
+        CHECK(info.find(i == 0 ? "Signature 1: valid" : "Signature 1: invalid") != std::string::npos);
+        CHECK(info.find(i == 0 ? "Signature 2: not verified, the image doesn't hold this copy"
+                               : "Signature 2: valid")
               != std::string::npos);
         CHECK(hasMessage(parser, "of the HP signed range table is invalid") == (i == 1));
         CHECK(coverageOf(model, item).size() == (i == 0 ? 5 : 10));
@@ -10112,8 +10109,8 @@ TEST_CASE("A signed range with another table inside covers two volumes, and a mi
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::DirectoryTable);
         const std::string info = str(model.info(item));
-        CHECK(info.find(i == 0 ? "Signature 1 check: passed"
-                               : "Signature 1 check: failed, another table lies inside the signed range")
+        CHECK(info.find(i == 0 ? "Signature 1: valid"
+                               : "Signature 1: invalid, another table lies inside the signed range")
               != std::string::npos);
         // Two of its ranges aren't used, and the signature covers less than the range it is for
         CHECK(str(model.name(model.index(1, 0, item))) == "Unused flash range");
@@ -10583,31 +10580,31 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         const char* message; // Or NULL
         int verdicts[2];     // Of the two hashes
     } cases[] = {
-        { 0, "Range count: 3\nSignature check: passed\nRange check: passed\n", NULL, { 1, 1 } },
+        { 0, "Range count: 3\nSignature: valid\nFlash ranges: valid\n", NULL, { 1, 1 } },
         { 0x1010,
-          "Signature check: passed\nRange check: failed\n",
+          "Signature: valid\nFlash ranges: invalid\n",
           "flash range 1000h-2000h in the Intel PFR block has an invalid hash",
           { 2, 1 } },
         { 0x2FFF,
-          "Signature check: passed\nRange check: failed\n",
+          "Signature: valid\nFlash ranges: invalid\n",
           "flash range 2000h-3000h in the Intel PFR block has an invalid hash",
           { 1, 2 } },
         { 0x3062,
-          "Signature check: failed\nRange check: passed\n",
+          "Signature: invalid\nFlash ranges: valid\n",
           "signature of the Intel PFR block header is invalid",
           { 1, 1 } },
         { 0x311C,
-          "Signature check: failed\nRange check: passed\n",
+          "Signature: invalid\nFlash ranges: valid\n",
           "signature of the signing key in the Intel PFR block is invalid",
           { 1, 1 } },
         { 0x3094,
-          "Signature check: not checked, the keys are stored in an unknown way\nRange check: passed\n",
+          "Signature: not verified, how the keys are stored isn't known\nFlash ranges: valid\n",
           NULL,
           { 1, 1 } },
         { 0x357F, "Content hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
         // Without a descriptor, the start of the flash isn't known
         { 0x10,
-          "Signature check: passed\nRange check: not checked, no range with a hash lies in the image\n",
+          "Signature: valid\nFlash ranges: not verified, no range with a hash lies in the image\n",
           NULL,
           { 0, 0 } },
     };
@@ -10625,15 +10622,15 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         CHECK(model.base(block) == 0x3000);
         CHECK(model.headerSize(block) == 0x420);
         const bool checked = cases[i].verdicts[0] != 0;
-        const std::string sha384 = std::string("Hash check: ")
-            + (!checked                                              ? "not checked"
-                   : cases[i].verdicts[0] == CoverageVerdicts::Valid ? "passed"
-                                                                     : "failed")
+        const std::string sha384 = std::string("Hash: ")
+            + (!checked                                              ? "not verified"
+                   : cases[i].verdicts[0] == CoverageVerdicts::Valid ? "valid"
+                                                                     : "invalid")
             + "\n";
-        const std::string sha256 = std::string("Hash check: ")
-            + (!checked                                              ? "not checked"
-                   : cases[i].verdicts[1] == CoverageVerdicts::Valid ? "passed"
-                                                                     : "failed")
+        const std::string sha256 = std::string("Hash: ")
+            + (!checked                                              ? "not verified"
+                   : cases[i].verdicts[1] == CoverageVerdicts::Valid ? "valid"
+                                                                     : "invalid")
             + "\n";
         const struct {
             UINT32 size;
@@ -10733,8 +10730,8 @@ TEST_CASE("The keys that Intel's firmware resilience blocks share are in the sec
         CHECK(secondText.find("ECDSA P-256 signing key 2h: same as in the block at base 3000h\n"
                               "Signing key signature: same as in the block at base 3000h\n")
               != std::string::npos);
-        CHECK(secondText.find(i == 0 ? "Signing key signature check: passed\nHeader signature:\n877E095C"
-                                     : "Signing key signature check: failed\nHeader signature:\n877E095C")
+        CHECK(secondText.find(i == 0 ? "Signing key signature: valid\nStored header signature:\n877E095C"
+                                     : "Signing key signature: invalid\nStored header signature:\n877E095C")
               != std::string::npos);
     }
 }
@@ -10834,7 +10831,7 @@ TEST_CASE("The header of newer ITE controller firmware gives its size, and the o
     CHECK(model.bodySize(second) == 0x3000);
     CHECK(model.tailSize(second) == 0x400);
     CHECK(str(model.info(second))
-              .find("Code size: 3000h (12288)\nSignature check: not checked, the firmware doesn't hold the key")
+              .find("Code size: 3000h (12288)\nSignature: not verified, the firmware doesn't hold the key")
           != std::string::npos);
     const std::string security = str(parser.getSecurityInfo());
     CHECK(security.find("ITE controller firmware found at base 2000h\n") != std::string::npos);
@@ -10971,8 +10968,8 @@ TEST_CASE("MSI's signature of ENE controller firmware is checked with the key in
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
         CHECK(model.bodySize(item) == 0x27F00);
         CHECK(model.tailSize(item) == 0x100);
-        const char* const results[] = { "Signature check: passed", "Signature check: failed",
-                                        "Signature check: not checked, the image doesn't hold the key" };
+        const char* const results[] = { "Signature: valid", "Signature: invalid",
+                                        "Signature: not verified, the image doesn't hold the key" };
         CHECK(str(model.info(item)).find(results[i]) != std::string::npos);
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("ENE controller firmware found at base 0h\n") != std::string::npos);
@@ -11121,9 +11118,9 @@ struct MicrochipCase {
     const char* checks;
 };
 
-static const char microchipHashes[] = "Header hash check: passed\nCode hash check: passed";
-static const char microchipNoKey[] = "Signature check: not checked, the firmware doesn't hold the key";
-static const char microchipSigned[] = "Code hash check: passed\nSignature check: not checked";
+static const char microchipHashes[] = "Header hash: valid\nCode hash: valid";
+static const char microchipNoKey[] = "Signature: not verified, the firmware doesn't hold the key";
+static const char microchipSigned[] = "Code hash: valid\nSignature: not verified, ECDSA isn't supported yet";
 static const MicrochipCase microchipCases[] = {
     { 0, 0x40, 0x00, false, 0, 4, "Code checksum: " },
     { 0, 0x40, 0x80, false, 0, 4, NULL },
@@ -11131,7 +11128,7 @@ static const MicrochipCase microchipCases[] = {
     { 0, 0x80, 0x80, false, 0x40, 0x60, microchipHashes },
     { 0, 0x80, 0x80, true, 0x40, 0x80, microchipNoKey },
     { 1, 0xC0, 0x80, false, 0x40, 0x60, microchipHashes },
-    { 1, 0xC0, 0x40, false, 0x40, 0x60, "Hash check: not checked" },
+    { 1, 0xC0, 0x40, false, 0x40, 0x60, "Hashes: not verified, how they are made isn't known" },
     { 2, 0x140, 0x00, false, 0xE0, 0x110, microchipHashes },
     { 3, 0x140, 0x00, true, 0xE0, 0x170, microchipSigned },
     { 3, 0x180, 0x80, true, 0x160, 0x1F0, microchipSigned },
@@ -11212,7 +11209,6 @@ TEST_CASE("Microchip controller firmware is an item whose hashes are checked")
         if (expected.checks)
             CHECK(info.find(expected.checks) != std::string::npos);
         CHECK(info.find("invalid") == std::string::npos);
-        CHECK(info.find("failed") == std::string::npos);
         const std::string security = str(parser.getSecurityInfo());
         CHECK((security.find("Microchip controller firmware found at base 40h\n") != std::string::npos)
               == (expected.payloadOffset != 0x40 && expected.flags != 0x40));
@@ -11240,8 +11236,8 @@ TEST_CASE("A changed byte of Microchip controller firmware makes its hash or che
         REQUIRE(item.isValid());
         const std::string info = str(model.info(item));
         CHECK(info.find(i == 0         ? ", invalid, should be "
-                            : inHeader ? "Header hash check: failed"
-                                       : "Code hash check: failed")
+                            : inHeader ? "Header hash: invalid"
+                                       : "Code hash: invalid")
               != std::string::npos);
         CHECK(hasMessage(parser,
                          i == 0         ? "Microchip controller firmware code checksum is invalid"
@@ -11788,8 +11784,8 @@ TEST_CASE("The parts of ASUS controller firmware have a signature, a checksum or
     const Case cases[] = {
         { "KTLR", -1, true,
           "Part: KTLR\nLoad address: 2004B0E0h\nData size: 1000h (4096)\nFlags: 00000020h\nVersion: 1.2.3.4\n"
-          "Hash: valid\nSignature check: passed" },
-        { "KTLR", 0x800, true, "Hash: invalid\nSignature check: failed" },
+          "Hash: valid\nSignature: valid" },
+        { "KTLR", 0x800, true, "Hash: invalid\nSignature: invalid" },
         { "KTLR", 0x1022, false, "" }, // The size of what is behind the data
         { "6953", -1, true,
           "Part: 6953\nLoad address: 2004B0E0h\nData size: 1000h (4096)\nFlags: FFFFFFFFh\nChecksum: " },
@@ -11901,7 +11897,7 @@ TEST_CASE("Huawei controller firmware has two hashes, or two signatures when it 
         { false, 0x9000, true, "Firmware hash: invalid\nHeader hash: valid" },
         { false, 0x700, true,
           "Firmware hash: invalid\nHeader hash: invalid" }, // The first hash covers the header too
-        { true, -1, true, "Firmware signature check: failed\nHeader signature check: failed" },
+        { true, -1, true, "Firmware signature: invalid\nHeader signature: invalid" },
         { false, 0x2A, false, "" }, // In the size, which is then larger than any controller's
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -13420,17 +13416,17 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         const char* result;
         bool message;
     } cases[] = {
-        { dellHashRecord(0, start, first) + dellHashRecord(1, 0xFFF000, last) + me, "passed", false },
-        { dellHashRecord(0, start, other) + dellHashRecord(1, 0xFFF000, last) + me, "failed", true },
+        { dellHashRecord(0, start, first) + dellHashRecord(1, 0xFFF000, last) + me, "valid", false },
+        { dellHashRecord(0, start, other) + dellHashRecord(1, 0xFFF000, last) + me, "invalid", true },
         // The same range at its place in a smaller flash
         { dellHashRecord(0, start, first)
               + dellHashRecord(1, start + 0x1000, first)
               + dellHashRecord(2, 0xFFF000, last),
-          "passed", false },
+          "valid", false },
         // Nothing tells where the image lies in the flash
         { dellHashRecord(0, start, other) + dellHashRecord(1, 0xFFF000, other),
-          "not checked, no range fits the image", false },
-        { me, "not checked, no range fits the image", false },
+          "not verified, no range fits the image", false },
+        { me, "not verified, no range fits the image", false },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -13455,9 +13451,9 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK(info.find(str(usprintf("Range count: %u\n", (UINT32)(cases[i].records.size() / 0x38))))
               != std::string::npos);
         // Dell's key didn't make the signature of this table
-        CHECK(info.find("Signature check: failed\n") != std::string::npos);
+        CHECK(info.find("Signature: invalid\n") != std::string::npos);
         CHECK(hasMessage(parser, "signature of the Dell hash table is invalid"));
-        CHECK((info + "\n").find(std::string("BIOS range check: ") + cases[i].result + "\n") != std::string::npos);
+        CHECK((info + "\n").find(std::string("BIOS ranges: ") + cases[i].result + "\n") != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
 
         // An item for each record, zeros up to the data that the header leads to, and that data
@@ -13471,7 +13467,7 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
             CHECK(str(model.name(record)) == "Flash range");
             CHECK(model.offset(record) == 0x60 + (UINT32)j * 0x38);
             CHECK(model.fullSize(record) == 0x38);
-            CHECK(str(model.info(record)).find("Hash check: ") != std::string::npos);
+            CHECK(str(model.info(record)).find("Hash: ") != std::string::npos);
         }
         CHECK(model.type(model.index(count, 0, table)) == Types::Padding);
         const UModelIndex tableData = model.index(count + 1, 0, table);
@@ -13482,13 +13478,14 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK(model.offset(tableData) == 0x610);
         CHECK(model.fullSize(tableData) == 0xA30);
         const std::string firstInfo = str(model.info(model.index(0, 0, table))) + "\n";
-        const char* const results[] = { "passed", "failed", "passed", "not checked, no range fits the image",
-                                        "not checked, no range fits the image" };
-        CHECK(firstInfo.find(std::string("Hash check: ") + results[i] + "\n") != std::string::npos);
+        const char* const results[] = { "valid", "invalid", "valid", "not verified, no range fits the image",
+                                        "not verified, no range fits the image" };
+        CHECK(firstInfo.find(std::string("Hash: ") + results[i] + "\n") != std::string::npos);
         const bool isMeRange = i == 4;
         CHECK((firstInfo.find("ME version: ") != std::string::npos) == isMeRange);
         if (!isMeRange)
-            CHECK(firstInfo.find("Range offset: FFA000h\nRange size: 1000h (4096)\nHash: ") != std::string::npos);
+            CHECK(firstInfo.find("Range offset: FFA000h\nRange size: 1000h (4096)\nSHA-256 hash: ")
+                  != std::string::npos);
     }
 }
 
@@ -13522,18 +13519,18 @@ TEST_CASE("Dell's page ECC table tells which pages of a range with a wrong hash 
         size_t changed[2]; // Offsets of changed bytes of the pages, or 0
         const char* info;  // The end of the info
     } cases[] = {
-        { bios, entries, { 0, 0 }, "\nHash check: passed\n" },
-        { bios, entries, { 0x1400, 0 }, "\nHash check: failed\nPages that differ: 1 of 2, first at 7000h\n" },
-        { bios, entries, { 0x1400, 0x10 }, "\nHash check: failed\nPages that differ: 2 of 2, first at 6000h\n" },
+        { bios, entries, { 0, 0 }, "\nHash: valid\n" },
+        { bios, entries, { 0x1400, 0 }, "\nHash: invalid\nPages that differ: 1 of 2, first at 7000h\n" },
+        { bios, entries, { 0x1400, 0x10 }, "\nHash: invalid\nPages that differ: 2 of 2, first at 6000h\n" },
         // A range of a single page
-        { me, entries, { 0x47, 0 }, "\nHash check: failed, the image has other ME data\n" },
+        { me, entries, { 0x47, 0 }, "\nHash: invalid, the image has other ME data\n" },
         // Entries that were made for other data than the hash
         { dellHashRecord(1, 0x6000, std::string(0x2000, 'x')),
           entries,
           { 0, 0 },
-          "\nHash check: failed\nPages that differ: 0 of 2\n" },
+          "\nHash: invalid\nPages that differ: 0 of 2\n" },
         // The entry of the last page ends behind the table
-        { dellHashRecord(0x31, 0x6000, pages), entries, { 0x1400, 0 }, "\nHash check: failed\n" },
+        { dellHashRecord(0x31, 0x6000, pages), entries, { 0x1400, 0 }, "\nHash: invalid\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -13593,7 +13590,7 @@ TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex table = firstItem(model, Types::DirectoryTable);
         REQUIRE(table.isValid());
-        CHECK(str(model.info(table)).find(i == 0 ? "BIOS range check: passed" : "BIOS range check: failed")
+        CHECK(str(model.info(table)).find(i == 0 ? "BIOS ranges: valid" : "BIOS ranges: invalid")
               != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == (i == 1));
     }
@@ -13615,18 +13612,18 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
         UINT32 coverage; // The size of the range that is recorded as checked, or 0
     } cases[] = {
         { dellHashRecord(1, 0x1000, first, true, 0x48),
-          "Range size: 1000h (4096)\nHashed size: 48h (72)\nME version: 15.0.41.2158\nHash: ", 0x48 },
+          "Range size: 1000h (4096)\nHashed size: 48h (72)\nME version: 15.0.41.2158\nSHA-256 hash: ", 0x48 },
         { dellHashRecord(1, 0x1000, first, true),
-          "Range size: 1000h (4096)\nME version: 15.0.41.2158\nHash: ", 0x1000 },
+          "Range size: 1000h (4096)\nME version: 15.0.41.2158\nSHA-256 hash: ", 0x1000 },
         { dellHashRecord(1, 0, descriptor + first, true), "Range size: 2000h (8192)\nME version: ", 0x2000 },
-        { dellHashRecord(1, 0x1000, other, true, 0x48), "\nHash check: failed, the image has other ME data\n", 0 },
-        { dellHashRecord(1, 0x100000, other, true),
-          "\nHash check: not checked, the image doesn't hold the range\n", 0 },
+        { dellHashRecord(1, 0x1000, other, true, 0x48), "\nHash: invalid, the image has other ME data\n", 0 },
+        { dellHashRecord(1, 0x100000, other, true), "\nHash: not verified, the image doesn't hold the range\n",
+          0 },
         // Only single pages are known to be hashed in part, and a part isn't longer than a page
         { dellHashRecord(1, 0, descriptor + first, true, 0x48),
-          "\nHash check: not checked, the size of the hashed data isn't known\n", 0 },
+          "\nHash: not verified, the size of the hashed data isn't known\n", 0 },
         { dellHashRecord(1, 0x1000, first, true, 0x48).replace(20, 4, std::string("\xFF\xFF\xFF\xFF", 4)),
-          "\nHash check: not checked, the size of the hashed data isn't known\n", 0 },
+          "\nHash: not verified, the size of the hashed data isn't known\n", 0 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -13638,11 +13635,11 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex table = firstItem(model, Types::DirectoryTable);
         REQUIRE(table.isValid());
-        CHECK(str(model.info(table)).find("BIOS range check: passed") != std::string::npos);
+        CHECK(str(model.info(table)).find("BIOS ranges: valid") != std::string::npos);
         const UModelIndex entry = model.index(1, 0, table);
         const std::string info = str(model.info(entry)) + "\n";
         CHECK(info.find(cases[i].info) != std::string::npos);
-        const bool mismatch = info.find("Hash check: failed") != std::string::npos;
+        const bool mismatch = info.find("Hash: invalid") != std::string::npos;
         int warnings = 0;
         const std::vector<Message> messages = parser.getMessages();
         for (size_t j = 0; j < messages.size(); j++) {
@@ -13654,7 +13651,7 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
             CHECK(str(messages[j].text).find("ME range at flash offset 1000h in") != std::string::npos);
         }
         CHECK(warnings == (mismatch ? 1 : 0));
-        CHECK((info.find("Hash check: passed\n") != std::string::npos) == (cases[i].coverage != 0));
+        CHECK((info.find("Hash: valid\n") != std::string::npos) == (cases[i].coverage != 0));
         const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, table);
         REQUIRE(coverage.size() == (cases[i].coverage != 0 ? 2 : 1));
         if (cases[i].coverage != 0)
@@ -13694,9 +13691,9 @@ TEST_CASE("Dell's other tables are items of the volume they lie in")
           "Volume GUID: 41218296-CE80-41FC-BDF3-001CBD0395C7\nRecord offset: A000F6h\nRecord count: 2\n" },
         { sist, 0xFC0, Types::VendorData, Subtypes::DellVendorData, "Dell SIST block",
           "Version: 2\nData size: 810h (2064)\n"
-          "Signature check: not checked, the way version 2 is signed isn't known\n" },
+          "Signature: not verified, how version 2 is signed isn't known\n" },
         { firstSist, 0xFC0, Types::VendorData, Subtypes::DellVendorData, "Dell SIST block",
-          "Version: 1\nData size: 810h (2064)\nSignature check: failed\n" },
+          "Version: 1\nData size: 810h (2064)\nSignature: invalid\n" },
         { empty, 0x1000, Types::DirectoryTable, Subtypes::DellHashTable, "Dell hash table",
           "Version: 0\nRange count: 0\n" },
         { wrongCount, 0x48, 0, 0, NULL, NULL },
@@ -13771,7 +13768,7 @@ TEST_CASE("HP's table of the differences between the two BIOS copies is an item 
         { more, second, "Copies match: yes" },
         { table, changed, "Copies match: no, 1 byte differs, first at 1234h" },
         { table, changedMore, "Copies match: no, 2 bytes differ, first at 1234h" },
-        { table, std::string(0x12000, 'x'), "Copies match: can't be checked, the two copies weren't found" },
+        { table, std::string(0x12000, 'x'), "Copies: not compared, the two copies weren't found" },
         { hpDifferenceTable(248, "\x35\x01"), second, NULL }, // The second one has no place
         { unused, second, NULL },
         { hpDifferenceTable(190), second, NULL },                     // Too few places
@@ -13907,10 +13904,10 @@ TEST_CASE("Intel's FSP boot manifest is an item with its signature and the hash 
         bool signatureMessage;
         bool hashMessage;
     } cases[] = {
-        { manifest, page, "passed", "passed", false, false },
-        { manifest, leftOut, "passed", "passed", false, false },
-        { manifest, changed, "passed", "failed", false, true },
-        { changedManifest, page, "failed", "passed", true, false },
+        { manifest, page, "valid", "valid", false, false },
+        { manifest, leftOut, "valid", "valid", false, false },
+        { manifest, changed, "valid", "invalid", false, true },
+        { changedManifest, page, "invalid", "valid", true, false },
         { otherVersion, page, NULL, NULL, false, false },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -13930,11 +13927,8 @@ TEST_CASE("Intel's FSP boot manifest is an item with its signature and the hash 
         CHECK(model.subtype(index) == Subtypes::FspManifest);
         CHECK(model.name(index) == UString("Intel FSP boot manifest"));
         CHECK(model.fullSize(index) == manifest.size());
-        const std::string results = std::string("Signature check: ")
-            + cases[i].signatureCheck
-            + "\nFSP-T hash check: "
-            + cases[i].hashCheck
-            + "\n";
+        const std::string results =
+            std::string("Signature: ") + cases[i].signatureCheck + "\nFSP-T hash: " + cases[i].hashCheck + "\n";
         CHECK((str(model.info(index)) + "\n").find("Version: 10h\nFSP version: 02.11.0026.1431\n" + results)
               != std::string::npos);
         const std::string security = str(parser.getSecurityInfo());
@@ -13967,8 +13961,8 @@ TEST_CASE("The FSP boot manifest of another copy of the boot block is checked ag
     const size_t second = security.find("Intel FSP boot manifest found at base 3000h\n");
     REQUIRE(first < second);
     REQUIRE(second != std::string::npos);
-    CHECK(security.find("FSP-T hash check: failed\n", first) < second);
-    CHECK(security.find("FSP-T hash check: passed\n", second) != std::string::npos);
+    CHECK(security.find("FSP-T hash: invalid\n", first) < second);
+    CHECK(security.find("FSP-T hash: valid\n", second) != std::string::npos);
 }
 
 TEST_CASE("Every kind of vendor data and picture has a subtype name")

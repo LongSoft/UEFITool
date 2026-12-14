@@ -943,7 +943,7 @@ static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & it
         if (!isDellBiosRange(record))
             entry.info += usprintf("ME version: %u.%u.%u.%u\n", record.MeVersion[0], record.MeVersion[1],
                                    record.MeVersion[2], record.MeVersion[3]);
-        entry.info += UString("Hash: ")
+        entry.info += UString("SHA-256 hash: ")
             + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)))
             + UString("\n");
         entry.dataSubtype = 0;
@@ -993,7 +993,7 @@ static void describeDellSist(const UByteArray & data, VENDOR_DATA_INFO & item)
     if (header.Version == DELL_SIST_VERSION_1)
         item.check = DellSistCheck;
     else
-        item.info += UString("Signature check: not checked, the way version 2 is signed isn't known\n");
+        item.info += UString("Signature: not verified, how version 2 is signed isn't known\n");
 }
 
 static UINT32 dellRecordTableSize(const ByteReader & reader, const UINT32 offset)
@@ -1526,7 +1526,7 @@ void FfsParser::checkDellSignature(const UModelIndex & item)
 {
     const UByteArray bytes = model->header(item) + model->body(item);
     const bool valid = isDellSignatureValid(bytes, dellPublicKey);
-    const UString result = usprintf("Signature check: %s\n", valid ? "passed" : "failed");
+    const UString result = usprintf("Signature: %s\n", valid ? "valid" : "invalid");
     model->addInfoLine(item, result);
     securityInfo += model->name(item)
         + usprintf(" found at base %Xh\nECDSA signature:", model->base(item))
@@ -1658,18 +1658,18 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
                 || (verdicts[k] == CoverageVerdicts::Valid
                     && memcmp(records[k].Hash, record.Hash, sizeof(record.Hash)) == 0);
 
-        UString result("passed");
+        UString result("valid");
         if (!placed)
-            result = UString("not checked, no range fits the image");
+            result = UString("not verified, no range fits the image");
         else if (dellHashedSize(record) == 0)
-            result = UString("not checked, the size of the hashed data isn't known");
+            result = UString("not verified, the size of the hashed data isn't known");
         else if (otherPlace)
-            result = UString("not checked, the data is at the place of another entry");
+            result = UString("not verified, the data belongs to another entry");
         else if (invalid)
-            result = UString(isBiosRange ? "failed" : "failed, the image has other ME data");
+            result = UString(isBiosRange ? "invalid" : "invalid, the image has other ME data");
         else if (!valid)
-            result = UString("not checked, the image doesn't hold the range");
-        result = UString("Hash check: ") + result + UString("\n");
+            result = UString("not verified, the image doesn't hold the range");
+        result = UString("Hash: ") + result + UString("\n");
         if (invalid && !otherPlace)
             result += dellChangedPages(bytes, openedImage, flashStart, record);
         const UModelIndex entry = model->index((int)j, 0, item);
@@ -1680,7 +1680,7 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         if (!isBiosRange)
             securityInfo += usprintf(" ME version: %u.%u.%u.%u", record.MeVersion[0], record.MeVersion[1],
                                      record.MeVersion[2], record.MeVersion[3]);
-        securityInfo += UString("\nHash: ")
+        securityInfo += UString("\nSHA-256 hash: ")
             + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)), false)
             + UString("\n")
             + result;
@@ -1708,10 +1708,10 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
                      entry);
         }
     }
-    const UString result = UString("BIOS range check: ")
-        + UString(!checked     ? "not checked, no range fits the image"
-                      : failed ? "failed"
-                               : "passed");
+    const UString result = UString("BIOS ranges: ")
+        + UString(!checked     ? "not verified, no range fits the image"
+                      : failed ? "invalid"
+                               : "valid");
     model->addInfoLine(item, result);
     securityInfo += result + UString("\n\n");
 }
@@ -1784,7 +1784,7 @@ void FfsParser::checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft)
     UINT32 first = 0;
     UINT32 distance = 0;
     if (table.copySize > sizeLeft || !findHpCopies(openedImage, table, first, distance)) {
-        model->addInfoLine(item, UString("Copies match: can't be checked, the two copies weren't found"));
+        model->addInfoLine(item, UString("Copies: not compared, the two copies weren't found"));
         return;
     }
     sizeLeft -= table.copySize;
@@ -1836,7 +1836,7 @@ void FfsParser::checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft)
             msgError(usprintf("%s: hash of the ME recovery capsule is invalid", __FUNCTION__), item);
         return;
     }
-    model->addInfoLine(item, UString("Capsule hash: can't be checked, the file wasn't found"));
+    model->addInfoLine(item, UString("Capsule hash: not verified, the file wasn't found"));
 }
 
 // The hash that one of HP's signatures holds, or nothing if no key of the image opens it. A signature is
@@ -1910,7 +1910,7 @@ void FfsParser::checkHpSignaturePage(const UModelIndex & index, const UModelInde
     securityInfo += usprintf("HP $FVMNSIG page found at base %Xh\n", model->base(item));
     UString result;
     if (hash.isEmpty()) {
-        result = UString("Signature 1 check: not checked, the image doesn't hold the key\n");
+        result = UString("Signature 1: not verified, the image doesn't hold the key\n");
     }
     else {
         securityInfo += keyPlace;
@@ -1922,18 +1922,17 @@ void FfsParser::checkHpSignaturePage(const UModelIndex & index, const UModelInde
         if (i < volumes.size()) {
             const UINT32 offset = model->base(volumes[i].first);
             const UINT32 size = model->fullSize(volumes[i].first);
-            result = usprintf("Signature 1 check: passed\nSigned volume: base %Xh, size %Xh (%u)\n", offset, size,
-                              size);
+            result = usprintf("Signature 1: valid\nSigned volume: base %Xh, size %Xh (%u)\n", offset, size, size);
             addHpSignedRange(index, item, offset, size, true);
         }
         else {
-            result = UString("Signature 1 check: failed, no volume has the signed hash\n");
+            result = UString("Signature 1: invalid, no volume has the signed hash\n");
             msgError(usprintf("%s: no volume has the hash that the HP $FVMNSIG page signs", __FUNCTION__), item);
         }
     }
     securityInfo += UString("RSA signature 1:") + hexBytes(signature, true) + UString("\n");
     if (hasSecond && ByteReader(bytes).read(sizeof(header), second)) {
-        result += UString("Signature 2 check: not checked, the signed data isn't known\n");
+        result += UString("Signature 2: not verified, the signed data isn't known\n");
         securityInfo += UString("RSA signature 2:")
             + hexBytes(std::string(reinterpret_cast<const char*>(second.Signature), sizeof(second.Signature)),
                        true)
@@ -1979,10 +1978,10 @@ void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & 
     securityInfo += model->name(item) + usprintf(" found at base %Xh\n", model->base(item));
     UString result;
     if (signedHash.isEmpty()) {
-        result = UString("Signature check: not checked, the image doesn't hold the key\n");
+        result = UString("Signature: not verified, the image doesn't hold the key\n");
     }
     else if (offset == end || end - offset > sizeLeft) {
-        result = UString("Signature check: not checked, the signed data wasn't found\n");
+        result = UString("Signature: not verified, the signed data wasn't found\n");
     }
     else {
         securityInfo += keyPlace;
@@ -1991,8 +1990,8 @@ void FfsParser::checkHpBootBlock(const UModelIndex & index, const UModelIndex & 
         UINT8 hash[SHA256_HASH_SIZE];
         sha256(data.constData(), (size_t)data.size(), hash);
         const bool valid = memcmp(hash, signedHash.constData(), sizeof(hash)) == 0;
-        result = usprintf("Signature check: %s\nSigned data: base %Xh, size %Xh (%u)\n",
-                          valid ? "passed" : "failed", offset, (UINT32)data.size(), (UINT32)data.size());
+        result = usprintf("Signature: %s\nSigned data: base %Xh, size %Xh (%u)\n", valid ? "valid" : "invalid",
+                          offset, (UINT32)data.size(), (UINT32)data.size());
         addHpSignedRange(index, item, offset, (UINT32)data.size(), valid);
         if (!valid)
             msgError(usprintf("%s: signature of the HP boot block%s is invalid", __FUNCTION__,

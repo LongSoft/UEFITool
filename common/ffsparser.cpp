@@ -7398,7 +7398,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         if ((UINT64)range.Offset + range.Size <= (UINT64)openedImage.size())
             return false;
         msgWarning(
-            usprintf("%s: %s protected range [%Xh:%Xh] is outside of the opened image, its hash can't be checked",
+            usprintf("%s: %s protected range [%Xh:%Xh] is outside of the opened image, its hash can't be verified",
                      function, kind, range.Offset, range.Offset + range.Size),
             index);
         return true;
@@ -7523,7 +7523,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             if (!dxeCore.isValid()) {
                 msgWarning(
                     usprintf(
-                        "%s: can't determine DXE volume offset, post-IBB protected range hash can't be checked",
+                        "%s: can't determine DXE volume offset, post-IBB protected range hash can't be verified",
                         __FUNCTION__),
                     index);
             }
@@ -7532,9 +7532,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(dxeCore, Types::Volume);
                 if (!dxeRootVolumeIndex.isValid()) {
                     msgWarning(
-                        usprintf(
-                            "%s: can't determine DXE volume offset, post-IBB protected range hash can't be checked",
-                            __FUNCTION__),
+                        usprintf("%s: can't determine DXE volume offset, post-IBB protected range hash can't be "
+                                 "verified",
+                                 __FUNCTION__),
                         index);
                 }
                 else {
@@ -7604,8 +7604,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1) {
             if (!dxeCore.isValid()) {
                 msgWarning(
-                    usprintf("%s: can't determine DXE volume offset, AMI v1 protected range hash can't be checked",
-                             __FUNCTION__),
+                    usprintf(
+                        "%s: can't determine DXE volume offset, AMI v1 protected range hash can't be verified",
+                        __FUNCTION__),
                     index);
             }
             else {
@@ -7614,7 +7615,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (!dxeRootVolumeIndex.isValid()) {
                     msgWarning(
                         usprintf(
-                            "%s: can't determine DXE volume offset, AMI v1 protected range hash can't be checked",
+                            "%s: can't determine DXE volume offset, AMI v1 protected range hash can't be verified",
                             __FUNCTION__),
                         index);
                 }
@@ -7929,9 +7930,10 @@ void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
     }
     if (found.size() != protectedRanges.size())
         msgWarning(
-            usprintf("%s: protected ranges given by address (%u) can't be checked, as no volume top file maps the "
-                     "image",
-                     __FUNCTION__, (UINT32)(protectedRanges.size() - found.size())),
+            usprintf(
+                "%s: protected ranges given by address (%u) can't be verified, as no volume top file maps the "
+                "image",
+                __FUNCTION__, (UINT32)(protectedRanges.size() - found.size())),
             index);
     protectedRanges.swap(found);
     checkProtectedRanges(index);

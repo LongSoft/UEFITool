@@ -777,7 +777,7 @@ static void describeSmsc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO &
         + UString("\nRSA signature:")
         + hexBytes(stored, true)
         + UString("\n");
-    item.checks = UString("Signature check: ") + UString(valid ? "passed\n" : "failed\n");
+    item.checks = UString("Signature: ") + UString(valid ? "valid\n" : "invalid\n");
     if (!valid)
         item.errors.push_back(UString("signature is invalid"));
 }
@@ -861,7 +861,7 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
     }
 
     if (layout.unknownHashes)
-        item.checks = UString("Hash check: not checked\n");
+        item.checks = UString("Hashes: not verified, how they are made isn't known\n");
     else if (layout.hashSize != 0) {
         const std::string headerHash = byteString(firmware.mid(layout.headerHashOffset, layout.hashSize));
         const std::string codeHash = byteString(tail.mid(layout.codeHashOffset, layout.hashSize));
@@ -869,15 +869,15 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
             headerHash == sha2Hash(byteString(firmware.left(layout.headerHashOffset)), layout.hashSize);
         const bool codeValid =
             codeHash == sha2Hash(byteString(code + tail.left(layout.codeHashOffset)), layout.hashSize);
-        item.keys = UString("Header hash:")
+        item.keys = UString("Stored header hash:")
             + hexBytes(headerHash, true)
-            + UString("\nCode hash:")
+            + UString("\nStored code hash:")
             + hexBytes(codeHash, true)
             + UString("\n");
-        item.checks = UString("Header hash check: ")
-            + UString(headerValid ? "passed\n" : "failed\n")
-            + UString("Code hash check: ")
-            + UString(codeValid ? "passed\n" : "failed\n");
+        item.checks = UString("Header hash: ")
+            + UString(headerValid ? "valid\n" : "invalid\n")
+            + UString("Code hash: ")
+            + UString(codeValid ? "valid\n" : "invalid\n");
         if (!headerValid)
             item.errors.push_back(UString("header hash is invalid"));
         if (!codeValid)
@@ -894,9 +894,8 @@ static void describeMicrochip(const UByteArray & firmware, CONTROLLER_FIRMWARE_I
         + UString("\nECDSA code signature:")
         + hexBytes(byteString(tail.mid(layout.codeSignatureOffset, layout.signatureSize)), true)
         + UString("\n");
-    item.checks += layout.keyOffset != 0
-        ? UString("Signature check: not checked\n")
-        : UString("Signature check: not checked, the firmware doesn't hold the key\n");
+    item.checks += layout.keyOffset != 0 ? UString("Signature: not verified, ECDSA isn't supported yet\n")
+                                         : UString("Signature: not verified, the firmware doesn't hold the key\n");
 }
 
 static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
@@ -930,7 +929,7 @@ static void describeIte(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & 
     item.keys = UString("RSA signature:")
         + hexBytes(std::string(firmware.constData() + header.CodeSize, signatureSize), true)
         + UString("\n");
-    item.checks = UString("Signature check: not checked, the firmware doesn't hold the key\n");
+    item.checks = UString("Signature: not verified, the firmware doesn't hold the key\n");
 }
 
 static void describeEne(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
@@ -1479,7 +1478,7 @@ static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMW
         + UString("\nRSA signature:")
         + hexBytes(signature)
         + UString("\n");
-    item.checks += usprintf("Signature check: %s\n", valid ? "passed" : "failed");
+    item.checks += usprintf("Signature: %s\n", valid ? "valid" : "invalid");
     if (!valid)
         item.errors.push_back(UString("signature is invalid"));
 }
@@ -1563,7 +1562,7 @@ static void describeHuaweiFirmware(const UByteArray & firmware, CONTROLLER_FIRMW
                 + usprintf("\nRSA signature of the %s:", checks[i].keyName)
                 + hexBytes(check)
                 + UString("\n");
-            item.checks += usprintf("%s signature check: %s\n", checks[i].name, valid ? "passed" : "failed");
+            item.checks += usprintf("%s signature: %s\n", checks[i].name, valid ? "valid" : "invalid");
         }
         else {
             valid = check == sha2Hash(byteString(checks[i].data), SHA256_HASH_SIZE);
@@ -1699,9 +1698,8 @@ void FfsParser::checkEneSignatures()
                 key = keys[j];
         }
         const bool valid = !key.empty();
-        const UString check = keys.empty()
-            ? UString("Signature check: not checked, the image doesn't hold the key")
-            : UString("Signature check: ") + UString(valid ? "passed" : "failed");
+        const UString check = keys.empty() ? UString("Signature: not verified, the image doesn't hold the key")
+                                           : UString("Signature: ") + UString(valid ? "valid" : "invalid");
         model->addInfoLine(index, check);
         securityInfo += model->name(index) + usprintf(" found at base %Xh\n", model->base(index));
         if (!keys.empty())
@@ -1891,7 +1889,7 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
     const std::string key(firmware.constData() + layout->keyOffset, layout->keySize);
     const std::string stored(firmware.constData() + layout->signatureOffset, layout->keySize);
     const bool valid = controllerSignatureValid(key, stored, firmware.mid(layout->signedOffset));
-    const UString check = UString("Signature check: ") + UString(valid ? "passed" : "failed");
+    const UString check = UString("Signature: ") + UString(valid ? "valid" : "invalid");
     const UModelIndex index = model->addItem(
         localOffset, Types::ControllerFirmware, subtype, UString("HP controller firmware"), text, info + check,
         firmware.left(layout->codeOffset), firmware.mid(layout->codeOffset), UByteArray(), fixed, parent);
@@ -1909,7 +1907,7 @@ USTATUS FfsParser::parseHpControllerFirmware(const UByteArray & firmware, const 
                 + hexBytes(std::string(firmware.constData() + keyOffset, HP_CONTROLLER_HSS_KEY_SIZE), true)
                 + UString("\n");
         }
-        keys += UString("HSS signatures: not checked\n");
+        keys += UString("HSS signatures: not verified, HSS isn't supported\n");
     }
     securityInfo += usprintf("HP controller firmware found at base %Xh\n", model->base(index))
         + info

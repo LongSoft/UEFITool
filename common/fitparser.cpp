@@ -1052,25 +1052,25 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 cov
                                     (UINT32)signedData.size());
     }
     UINT8 verdict = CoverageVerdicts::NotChecked;
-    UString line = label + UString(" signature check: ");
+    UString line = label + UString(" signature: ");
     if (check == RSA_SIGNATURE_VALID) {
         verdict = CoverageVerdicts::Valid;
-        line += UString("passed");
+        line += UString("valid");
         if (usedExponent != exponent)
             line += usprintf(" with exponent %Xh, the key states %Xh", usedExponent, exponent);
     }
     else if (check == RSA_SIGNATURE_INVALID) {
         verdict = CoverageVerdicts::Invalid;
-        line += UString("failed");
+        line += UString("invalid");
         msgError(usprintf("%s: Boot Guard ", __FUNCTION__)
                      + manifest
                      + UString(" signature is invalid, opened image may refuse to boot"),
                  index);
     }
     else {
-        line += usprintf("not supported for signature scheme %04Xh with ", scheme)
+        line += usprintf("not verified, it isn't supported\nUnsupported type: scheme %04Xh, ", scheme)
             + hashTypeToUString(hashAlgorithm)
-            + usprintf(" and a %u-bit key", (UINT32)modulus.size() * 8);
+            + usprintf(", %u-bit key", (UINT32)modulus.size() * 8);
     }
     info += line + "\n";
     addComponentInfo(index, line);
@@ -1083,7 +1083,7 @@ void FitParser::checkManifestSignature(const UString & manifest, const UINT8 cov
 // the Security tab and the items of both manifests tell whether it holds
 void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UModelIndex & bootPolicy)
 {
-    UString line("Boot policy key hash check: ");
+    UString line("Boot policy key hash: ");
     UINT8 hash[SHA384_HASH_SIZE] = { };
     UINT32 hashSize = 0;
     if (bgKmHashAlgorithm == TCG_HASH_ALGORITHM_ID_SHA256) {
@@ -1100,19 +1100,19 @@ void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UM
     }
 
     if (bgKmHash.isEmpty()) {
-        line += UString("not possible, the key manifest holds no hash of a boot policy key");
+        line += UString("not verified, the manifest has no hash");
     }
     else if (bgBpKey.isEmpty()) {
-        line += UString("not possible, the boot policy holds no key");
+        line += UString("not verified, the policy has no key");
     }
     else if (hashSize == 0) {
-        line += UString("not supported for ") + hashTypeToUString(bgKmHashAlgorithm);
+        line += UString("not verified, ") + hashTypeToUString(bgKmHashAlgorithm) + UString(" isn't supported");
     }
     else if (bgKmHash == UByteArray(reinterpret_cast<const char*>(hash), hashSize)) {
-        line += UString("passed");
+        line += UString("valid");
     }
     else {
-        line += UString("failed");
+        line += UString("invalid");
         msgError(
             usprintf("%s: Boot Policy key hash stored in Key Manifest differs from the hash of the public key "
                      "stored in Boot Policy",
@@ -1441,9 +1441,9 @@ void FitParser::addEccKeySignature(const UString & manifest, const std::string &
     info += label + UString(" signature R:") + hexBytes(r, true) + "\n";
     info += label + UString(" signature S:") + hexBytes(s, true) + "\n";
     info += label
-        + usprintf(" signature check: not supported for signature scheme %04Xh with ", scheme)
+        + usprintf(" signature: not verified, it isn't supported\nUnsupported type: scheme %04Xh, ", scheme)
         + hashTypeToUString(hashAlgorithm)
-        + usprintf(" and a %u-bit ECC key\n", (UINT32)qx.size() * 8);
+        + usprintf(", %u-bit ECC key\n", (UINT32)qx.size() * 8);
 }
 
 USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
@@ -1866,7 +1866,7 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                         ibbDigest.IbbSet = ibbs_body->set_number();
                         ibbDigest.Hash = UByteArray(hash.data(), (int)hash.size());
                         const bool placeholder = isSm3Placeholder(ibbDigest.AlgorithmId, ibbDigest.Hash);
-                        bpInfo += placeholder ? ", a placeholder, not checked\n" : "\n";
+                        bpInfo += placeholder ? ", a placeholder, not verified\n" : "\n";
                         if (checkedManifest && !placeholder)
                             ffsParser->ibbDigests.push_back(ibbDigest);
                     }

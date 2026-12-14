@@ -122,7 +122,7 @@ static UString fspComponentInfo(const FspComponent & component)
 static UString checkFspSignature(const UByteArray & bytes, const UINT32 keyOffset, UString & keyInfo,
                                  UINT16 & algorithm, UINT8 & verdict)
 {
-    const UString label("Signature check: ");
+    const UString label("Signature: ");
     const ByteReader reader(bytes);
     INTEL_BOOT_GUARD_KEY_HEADER key;
     INTEL_BOOT_GUARD_SIGNATURE_HEADER signatureHeader;
@@ -131,19 +131,19 @@ static UString checkFspSignature(const UByteArray & bytes, const UINT32 keyOffse
     std::vector<char> signature;
     verdict = CoverageVerdicts::NotChecked;
     if (!reader.read(keyOffset, key) || key.KeyAlgorithm != INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA)
-        return label + UString("not supported for this key");
+        return label + UString("not verified, the key isn't supported");
     const UINT32 keySize = key.KeySize / 8;
     const UINT32 modulusOffset = keyOffset + sizeof(key) + sizeof(exponent);
     if (!reader.read(keyOffset + sizeof(key), exponent)
         || !reader.readArray(modulusOffset, keySize, modulus)
         || !reader.read(modulusOffset + keySize, signatureHeader)
         || !reader.readArray(modulusOffset + keySize + sizeof(signatureHeader), keySize, signature)) {
-        return label + UString("not supported for this key");
+        return label + UString("not verified, the key isn't supported");
     }
     algorithm = signatureHeader.HashAlgorithm;
     keyInfo = usprintf("Public key exponent: %Xh\nPublic key:", exponent)
         + hexBytes(std::string(modulus.begin(), modulus.end()), true)
-        + usprintf("\nSignature scheme: %04Xh\nSignature:", signatureHeader.Scheme)
+        + usprintf("\nSignature scheme: %04Xh\nRSA signature:", signatureHeader.Scheme)
         + hexBytes(std::string(signature.begin(), signature.end()), true)
         + UString("\n");
 
@@ -154,16 +154,16 @@ static UString checkFspSignature(const UByteArray & bytes, const UINT32 keyOffse
         algorithm, reinterpret_cast<const UINT8*>(bytes.constData()), keyOffset);
     if (check == RSA_SIGNATURE_NOT_SUPPORTED)
         return label
-            + UString("not supported for ")
+            + UString("not verified, it isn't supported\nUnsupported type: ")
             + hashTypeToUString(algorithm)
-            + usprintf(" and a %u-bit key", key.KeySize);
+            + usprintf(", %u-bit key", key.KeySize);
     verdict = check == RSA_SIGNATURE_VALID ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
-    return label + UString(check == RSA_SIGNATURE_VALID ? "passed" : "failed");
+    return label + UString(check == RSA_SIGNATURE_VALID ? "valid" : "invalid");
 }
 
 UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress)
 {
-    const UString label("FSP-T hash check: ");
+    const UString label("FSP-T hash: ");
     const FspDigest* digest = NULL;
     for (size_t i = 0; i < component.digests.size() && !digest; i++) {
         const FspDigest & candidate = component.digests[i];
@@ -172,7 +172,7 @@ UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & c
             digest = &candidate;
     }
     if (!digest)
-        return label + UString("not supported for its hash algorithms");
+        return label + UString("not verified, its algorithm isn't supported");
 
     // Ranges can name the same data again and again, so together they can't be larger than the image
     UByteArray data;
@@ -185,13 +185,13 @@ UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & c
         if (offset < 0
             || (UINT64)offset + range.Size > (UINT64)openedImage.size()
             || (UINT64)data.size() + range.Size > (UINT64)openedImage.size()) {
-            return label + UString("not checked, a range lies outside of the image");
+            return label + UString("not verified, a range lies outside of the image");
         }
         data += openedImage.mid((int)offset, (int)range.Size);
         covered.push_back(std::make_pair((UINT32)offset, range.Size));
     }
     if (covered.empty())
-        return label + UString("not checked, it has no ranges");
+        return label + UString("not verified, it has no ranges");
 
     UINT8 hash[SHA384_HASH_SIZE];
     if (digest->algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
@@ -206,7 +206,7 @@ UString FfsParser::checkFspHash(const UModelIndex & item, const FspComponent & c
                     covered[i].second);
     if (!valid)
         msgError(usprintf("%s: FSP-T has an invalid hash in the Intel FSP boot manifest", __FUNCTION__), item);
-    return label + UString(valid ? "passed" : "failed");
+    return label + UString(valid ? "valid" : "invalid");
 }
 
 void FfsParser::checkFspManifests()
