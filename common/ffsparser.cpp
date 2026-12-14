@@ -5273,11 +5273,73 @@ static bool inImageInFile(const TreeModel* model, const UModelIndex & index)
     return false;
 }
 
+// The last VTF below an item, outside of compressed data
+static UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index)
+{
+    UModelIndex last;
+    for (int row = 0; row < model->rowCount(index); row++) {
+        const UModelIndex child = model->index(row, 0, index);
+        if (model->compressed(child))
+            continue;
+        const bool isVtf = model->type(child) == Types::File
+            && model->header(child).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID;
+        const UModelIndex vtf = isVtf ? child : lastVtfBelow(model, child);
+        if (vtf.isValid()
+            && (!last.isValid()
+                || (UINT64)model->base(vtf) + model->fullSize(vtf)
+                    > (UINT64)model->base(last) + model->fullSize(last)))
+            last = vtf;
+    }
+    return last;
+}
+
+// The IBB loader partitions below an item, each with its last VTF
+static void findIbbLoaders(const TreeModel* model, const UModelIndex & index,
+                           std::vector<std::pair<UModelIndex, UModelIndex>> & loaders)
+{
+    if (model->compressed(index))
+        return;
+    if (model->type(index) == Types::CpdPartition
+        && model->subtype(index) == Subtypes::CodeCpdPartition
+        && model->name(index) == UString("IBBL")) {
+        const UModelIndex vtf = lastVtfBelow(model, index);
+        if (vtf.isValid())
+            loaders.push_back(std::make_pair(index, vtf));
+        return;
+    }
+    for (int i = 0; i < model->rowCount(index); i++)
+        findIbbLoaders(model, model->index(i, 0, index), loaders);
+}
+
+// Maps an IBB loader partition, whose last VTF ends at 4 GB, and does the checks that need addresses in it
+void FfsParser::mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf)
+{
+    const UINT64 diff = 0x100000000ULL - model->base(vtf) - model->fullSize(vtf);
+    indexesAddressDiffs.push_back(std::make_pair(partition, diff));
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    mappingRecord.addressDiff = diff + model->base(partition);
+    model->addRecord(partition, mappingRecord);
+    addRecoveryPath(model->findParentOfType(vtf, Types::Volume), RecoveryPathReasons::ResetVectorVolume);
+    parseResetVectorData(vtf);
+    checkImageBases(partition, diff);
+}
+
 USTATUS FfsParser::performSecondPass(const UModelIndex & index)
 {
     // Sanity check
     if (!index.isValid() || !lastVtf.isValid())
         return U_INVALID_PARAMETER;
+
+    // The CSE of Apollo Lake and Gemini Lake loads the startup code from the flash itself: an IBB loader partition
+    // to right below 4 GB, and the IBB partition to another address. So the loader's VTF maps only its partition,
+    // and each of several boot partitions has a loader of its own
+    std::vector<std::pair<UModelIndex, UModelIndex>> loaders;
+    findIbbLoaders(model, index, loaders);
+    if (!loaders.empty()) {
+        for (size_t i = 0; i < loaders.size(); i++)
+            mapIbbLoader(loaders[i].first, loaders[i].second);
+        return U_SUCCESS;
+    }
 
     // Check for compressed lastVtf
     if (model->compressed(lastVtf)) {
@@ -5347,7 +5409,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     addRecoveryPath(model->findParentOfType(lastVtf, Types::Volume), RecoveryPathReasons::ResetVectorVolume);
 
     // Parse reset vector data
-    parseResetVectorData();
+    parseResetVectorData(lastVtf);
 
     // Find and parse FIT
     fitParser->parseFit(index);
@@ -5356,7 +5418,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     checkProtectedRanges(index);
 
     // Check TE and PE32 images to have their base where they lie, and pin those that run in place
-    checkImageBases(index);
+    checkImageBases(index, addressDiff);
 
     return U_SUCCESS;
 }
@@ -5369,17 +5431,17 @@ bool FfsParser::fitSignatureAt(const UINT32 address, const UINT64 diff) const
         && signature == INTEL_FIT_SIGNATURE;
 }
 
-USTATUS FfsParser::parseResetVectorData()
+USTATUS FfsParser::parseResetVectorData(const UModelIndex & vtf)
 {
     // Sanity check
-    if (!lastVtf.isValid())
+    if (!vtf.isValid())
         return U_SUCCESS;
 
     // Check VTF to have enough space at the end to fit Reset Vector Data
-    const UByteArray vtf = model->full(lastVtf);
+    const UByteArray data = model->full(vtf);
     X86_RESET_VECTOR_DATA resetVectorData;
-    if ((UINT32)vtf.size() < sizeof(X86_RESET_VECTOR_DATA)
-        || !ByteReader(vtf).read(vtf.size() - sizeof(X86_RESET_VECTOR_DATA), resetVectorData))
+    if ((UINT32)data.size() < sizeof(X86_RESET_VECTOR_DATA)
+        || !ByteReader(data).read(data.size() - sizeof(X86_RESET_VECTOR_DATA), resetVectorData))
         return U_SUCCESS;
     const UINT8* ap = resetVectorData.ApEntryVector;
     const UINT8* reset = resetVectorData.ResetVector;
@@ -5394,7 +5456,7 @@ USTATUS FfsParser::parseResetVectorData()
                             reset[3], reset[4], reset[5], reset[6], reset[7], resetVectorData.PeiCoreEntryPoint,
                             resetVectorData.ApStartupSegment, resetVectorData.BootFvBaseAddress);
 
-    model->addInfo(lastVtf, info);
+    model->addInfo(vtf, info);
     return U_SUCCESS;
 }
 
@@ -5673,14 +5735,14 @@ static UINT32 commonTeDistance(const std::vector<TeImageBase> & images, TeImages
     return distance;
 }
 
-USTATUS FfsParser::checkImageBases(const UModelIndex & index)
+USTATUS FfsParser::checkImageBases(const UModelIndex & index, const UINT64 diff)
 {
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
     // Take the images by volume, in tree order
     std::vector<UModelIndex> teImages;
-    findImagesWithBases(index, teImages);
+    findImagesWithBases(index, diff, teImages);
     std::vector<std::pair<UModelIndex, std::vector<UModelIndex>>> volumes;
     std::map<UModelIndex, size_t> volumeNumbers;
     for (size_t i = 0; i < teImages.size(); i++) {
@@ -5703,8 +5765,7 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index)
             TE_IMAGE_SECTION_RECORD teRecord = { };
             (void)model->record(image, teRecord);
             if (teRecord.originalImageBase != 0) {
-                const TeImageBase base = { image,
-                                           (UINT32)(addressDiff + model->base(image) + model->headerSize(image)),
+                const TeImageBase base = { image, (UINT32)(diff + model->base(image) + model->headerSize(image)),
                                            teRecord.originalImageBase, teRecord.adjustedImageBase };
                 linked.push_back(base);
             }
@@ -5726,7 +5787,7 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index)
         const bool commonSwap = common.swapped == common.images;
         if (together && commonDistance != 0 && !commonSwap) {
             const size_t total = volumes[v].second.size();
-            const UINT32 address = (UINT32)(addressDiff + model->base(volumes[v].first));
+            const UINT32 address = (UINT32)(diff + model->base(volumes[v].first));
             const UString images = common.images == total ? usprintf("all %u", common.images)
                                                           : usprintf("%u of %u", common.images, (UINT32)total);
             const UString atZero =
@@ -5787,7 +5848,8 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index)
 }
 
 // Finds the uncompressed TE images, and pins the uncompressed PE32 images that run in place
-void FfsParser::findImagesWithBases(const UModelIndex & index, std::vector<UModelIndex> & teImages)
+void FfsParser::findImagesWithBases(const UModelIndex & index, const UINT64 diff,
+                                    std::vector<UModelIndex> & teImages)
 {
     if (model->compressed(index) == false && model->type(index) == Types::Section) {
         if (model->subtype(index) == EFI_SECTION_TE) {
@@ -5797,7 +5859,7 @@ void FfsParser::findImagesWithBases(const UModelIndex & index, std::vector<UMode
         else if (model->subtype(index) == EFI_SECTION_PE32) {
             PE32_IMAGE_SECTION_RECORD peRecord = { };
             if (model->record(index, peRecord)) {
-                const UINT64 address = addressDiff + model->base(index) + model->headerSize(index);
+                const UINT64 address = diff + model->base(index) + model->headerSize(index);
                 if (peRecord.imageBase == address || topSwapped(address, peRecord.imageBase))
                     addPin(index, PinReasons::RunsInPlace, imageRelocations(model, index));
             }
@@ -5805,7 +5867,24 @@ void FfsParser::findImagesWithBases(const UModelIndex & index, std::vector<UMode
     }
 
     for (int i = 0; i < model->rowCount(index); i++)
-        findImagesWithBases(model->index(i, 0, index), teImages);
+        findImagesWithBases(model->index(i, 0, index), diff, teImages);
+}
+
+// The address of an item's first byte: by the mapping of the IBB loader partition it lies in, the AMD bank, or the
+// whole image. A loader maps nothing behind it, and the address is 4 GB or above where none is known
+UINT64 FfsParser::itemAddress(const UModelIndex & index) const
+{
+    const UINT64 base = model->base(index);
+    UINT64 address = addressDiff + base;
+    for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
+        const UModelIndex & mapped = indexesAddressDiffs.at(i).first;
+        const UINT64 start = model->base(mapped);
+        if (base < start
+            || (model->type(mapped) == Types::CpdPartition && base >= start + model->fullSize(mapped)))
+            continue;
+        address = indexesAddressDiffs.at(i).second + base;
+    }
+    return address;
 }
 
 // Brute-force search finds Intel and AMD images in data of the image, which the image's own address mapping
@@ -5850,17 +5929,15 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
     // Add current base if the element is not compressed
     // or it's compressed, but its parent isn't
     if ((!model->compressed(index)) || (index.parent().isValid() && !model->compressed(index.parent()))) {
+        ADDRESS_MAPPING_RECORD mappingRecord = { };
         if (!enableCpuAddresses)
             enableCpuAddresses =
                 (model->type(index) == Types::Image && model->subtype(index) == Subtypes::UefiImage)
-                || (model->type(index) == Types::Region && model->subtype(index) == Subtypes::BiosRegion);
+                || (model->type(index) == Types::Region && model->subtype(index) == Subtypes::BiosRegion)
+                || (model->type(index) == Types::CpdPartition && model->record(index, mappingRecord));
         if (enableCpuAddresses && cpuAddressesAllowed) {
             // Add physical address of the whole item or its header and data portions separately
-            UINT64 address = addressDiff + model->base(index);
-            for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
-                if (model->base(index) >= model->base(indexesAddressDiffs.at(i).first))
-                    address = indexesAddressDiffs.at(i).second + model->base(index);
-            }
+            const UINT64 address = itemAddress(index);
             if (address <= 0xFFFFFFFFUL) {
                 UINT32 headerSize = model->headerSize(index);
                 if (headerSize) {
@@ -5909,18 +5986,8 @@ static UINT32 volumeUsedSize(const TreeModel* model, const UModelIndex & volume)
 // The end of the last VTF below an item, outside of compressed data, or 0 without one
 static UINT64 lastVtfEnd(const TreeModel* model, const UModelIndex & index)
 {
-    UINT64 end = 0;
-    for (int row = 0; row < model->rowCount(index); row++) {
-        const UModelIndex child = model->index(row, 0, index);
-        if (model->compressed(child))
-            continue;
-        if (model->type(child) == Types::File
-            && model->header(child).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID)
-            end = std::max(end, (UINT64)model->base(child) + model->fullSize(child));
-        else
-            end = std::max(end, lastVtfEnd(model, child));
-    }
-    return end;
+    const UModelIndex vtf = lastVtfBelow(model, index);
+    return vtf.isValid() ? (UINT64)model->base(vtf) + model->fullSize(vtf) : 0;
 }
 
 // Phoenix hash file ranges count from the start of the flash image, held by a BIOS region, an image or a

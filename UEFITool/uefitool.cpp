@@ -736,6 +736,9 @@ void UEFITool::goToAddress()
     UINT32 address;
     QModelIndex index;
     auto indexesAddressDiffs = ffsParser->getIndexesAddressDiffs();
+    // Without a mapping of the whole image, only the IBB loader partitions hold addresses
+    const bool partitionsOnly = ffsParser->getAddressDiff() > 0xFFFFFFFFUL;
+    ReferenceTarget target;
     if (indexesAddressDiffs.size() < 2) {
         goToAddressDialog->ui->bankLabel->setVisible(false);
         goToAddressDialog->ui->bankComboBox->setVisible(false);
@@ -743,13 +746,20 @@ void UEFITool::goToAddress()
             return;
 
         address = (UINT32)goToAddressDialog->ui->hexSpinBox->value();
-        index = model->findByBase(address - (UINT32)ffsParser->getAddressDiff());
+        if (!partitionsOnly)
+            index = model->findByBase(address - (UINT32)ffsParser->getAddressDiff());
+        else if (!indexesAddressDiffs.empty()
+                 && resolvePhysicalAddress(model, indexesAddressDiffs.at(0).first, address, target))
+            index = target.item;
     }
     else {
         for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
             index = indexesAddressDiffs.at(i).first;
-            goToAddressDialog->ui->bankComboBox->addItem(
-                model->name(model->parent(index)) + " / " + model->name(index));
+            QString bank = model->name(model->parent(index)) + " / " + model->name(index);
+            // Boot partitions and their loaders have the same names
+            if (partitionsOnly)
+                bank += tr(" at base %1h").arg(QString::number(model->base(index), 16).toUpper());
+            goToAddressDialog->ui->bankComboBox->addItem(bank);
         }
         goToAddressDialog->ui->bankLabel->setVisible(true);
         goToAddressDialog->ui->bankComboBox->setVisible(true);
@@ -758,8 +768,11 @@ void UEFITool::goToAddress()
 
         int selected = goToAddressDialog->ui->bankComboBox->currentIndex();
         address = (UINT32)goToAddressDialog->ui->hexSpinBox->value();
-        index = model->findByBase((UINT32)(address - indexesAddressDiffs.at(selected).second),
-                                  indexesAddressDiffs.at(selected).first);
+        index = indexesAddressDiffs.at(selected).first;
+        if (partitionsOnly)
+            index = resolvePhysicalAddress(model, index, address, target) ? target.item : QModelIndex();
+        else
+            index = model->findByBase((UINT32)(address - indexesAddressDiffs.at(selected).second), index);
     }
 
     if (index.isValid()) {
@@ -1278,7 +1291,7 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
 
     // Enable goToBase and goToAddress
     ui->actionGoToBase->setEnabled(true);
-    if (ffsParser->getAddressDiff() <= 0xFFFFFFFFUL)
+    if (ffsParser->getAddressDiff() <= 0xFFFFFFFFUL || !ffsParser->getIndexesAddressDiffs().empty())
         ui->actionGoToAddress->setEnabled(true);
 
     // Enable generateReport

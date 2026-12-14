@@ -509,8 +509,8 @@ private:
     void verifyParserInvariants(const UByteArray & buffer);
     USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false,
                              bool cpuAddressesAllowed = true);
-    USTATUS checkImageBases(const UModelIndex & index);
-    void findImagesWithBases(const UModelIndex & index, std::vector<UModelIndex> & teImages);
+    USTATUS checkImageBases(const UModelIndex & index, const UINT64 diff);
+    void findImagesWithBases(const UModelIndex & index, const UINT64 diff, std::vector<UModelIndex> & teImages);
 
     // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
     // addresses
@@ -552,8 +552,10 @@ private:
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
     USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
 
-    USTATUS parseResetVectorData();
+    USTATUS parseResetVectorData(const UModelIndex & vtf);
     bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;
+    void mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf);
+    UINT64 itemAddress(const UModelIndex & index) const;
 
     UModelIndex imageIndex(const UModelIndex & index) const
     {

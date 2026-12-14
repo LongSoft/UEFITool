@@ -3517,6 +3517,72 @@ TEST_CASE("A file holding one CSE partition is an ME partition named as its CPD"
     CHECK(rootSubtype(cpdFile(2, 0x1000)) == Subtypes::UefiImage);
 }
 
+// A boot partition of the named 4000h-byte code partitions from 1000h on, each a volume ending in a volume top
+// file, as a version 2 CPD
+static std::string bootPartition(const std::vector<std::string> & names)
+{
+    std::string file(0x1000, '\xFF');
+    file.replace(0, 0x14 + 24 * names.size(), std::string(0x14 + 24 * names.size(), '\0'));
+    file.replace(0x00, 4, "$CPD");
+    put(file, 0x04, names.size(), 4);
+    put(file, 0x08, 2, 1);
+    put(file, 0x09, 1, 1);
+    put(file, 0x0A, 0x14, 1);
+    file.replace(0x0C, 4, "IBBP");
+    for (size_t i = 0; i < names.size(); i++) {
+        const size_t entry = 0x14 + 24 * i;
+        file.replace(entry, names[i].size(), names[i]);
+        put(file, entry + 12, 0x1000 + 0x4000 * i, 4);
+        put(file, entry + 16, 0x4000, 4);
+        file += topVolume(std::vector<std::string>(), 0, 0x4000);
+    }
+    return file;
+}
+
+TEST_CASE("Only the IBB loader partitions are mapped below 4 GB, each by its own volume top file")
+{
+    // The CSE loads the IBB partition to another address, though it lies higher in the image, and a second boot
+    // partition holds a second loader
+    std::vector<std::string> names;
+    names.push_back("IBBL");
+    names.push_back("IBB");
+    names.push_back("IBBL");
+    const UByteArray image = toBytes(bootPartition(names));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(parser.getAddressDiff() == 0x100000000ULL);
+    CHECK(mappingsOf(model, model.index(0, 0)).empty());
+    const std::vector<std::pair<UModelIndex, UINT64>> diffs = parser.getIndexesAddressDiffs();
+    REQUIRE(diffs.size() == 2);
+
+    const UModelIndex root = model.index(0, 0);
+    size_t partitions = 0;
+    for (int i = 0; i < model.rowCount(root); i++) {
+        const UModelIndex partition = model.index(i, 0, root);
+        if (model.type(partition) != Types::CpdPartition)
+            continue;
+        CAPTURE(i);
+        partitions++;
+        const bool loader = str(model.name(partition)) == "IBBL";
+        const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, partition);
+        REQUIRE(mappings.size() == (loader ? 1 : 0));
+        const UModelIndex volume = model.index(0, 0, partition);
+        REQUIRE(model.type(volume) == Types::Volume);
+        const std::string info = str(model.info(volume));
+        CHECK((info.find("Header address: FFFFC000h") != std::string::npos) == loader);
+        CHECK((info.find("address:") != std::string::npos) == loader);
+        if (loader) {
+            CHECK(mappings[0].addressDiff == 0x100000000ULL - 0x4000);
+            ReferenceTarget target;
+            REQUIRE(resolvePhysicalAddress(&model, volume, 0xFFFFC000, target));
+            CHECK(target.item == volume);
+        }
+    }
+    CHECK(partitions == 3);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("The boot path of an Intel image is a recovery path")
 {
     // The ACM file at 48h, both startup ACM entries pointing into its header, then the FIT file at 160h with

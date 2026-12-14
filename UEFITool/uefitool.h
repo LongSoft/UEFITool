@@ -49,6 +49,7 @@
 #include "../common/ffsreport.h"
 #include "../common/guiddatabase.h"
 #include "../common/keydatabase.h"
+#include "../common/resolver.h"
 
 #include "searchdialog.h"
 #include "gotobasedialog.h"
