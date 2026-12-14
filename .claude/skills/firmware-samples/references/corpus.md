@@ -87,6 +87,9 @@ containers: those are unpacked here, and the images they hold go into the corpus
 - **Flash images behind controller firmware:** a BIOS update file that starts with the firmware of the
   embedded controller, followed by a complete Intel flash image at a 4 KB boundary from 10000h to 100000h. The
   image comes out as `<name>-flash.bin`; pick it instead of the file it came from.
+- **Intel `.BIO` updates** aren't unpacked by `samples.py`, because they don't hold a whole image: pick the
+  update itself. `scripts/intel_bio.py` makes an image from it and a dump of the same board, see `intel-bio.md`.
+  Don't pick such an image: no board ever held it.
 
 ## Intel descriptors before the 5 series
 

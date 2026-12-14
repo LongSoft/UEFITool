@@ -53,7 +53,9 @@ path per line. The corpus layout is in `references/corpus.md`.
    with 7zz (Intel's ME update tool with its `me.bin`), and decodes five vendor formats itself: ThinkPad
    `.FL1`, Dell `$RBUT`, HP's signed BIOS packages, Microsoft's Surface capsules, and Intel flash images behind
    controller firmware (see `references/corpus.md`). For a format nothing opens, unpack it by hand into `x/`
-   and add an unpacker with a test. Folders in `dl/`, such as the one megadl leaves, are skipped.
+   and add an unpacker with a test. Intel's `.BIO` updates need a dump of the same board to become an image:
+   `scripts/intel_bio.py`, see `references/intel-bio.md`. Folders in `dl/`, such as the one megadl leaves, are
+   skipped.
 3. **Collect:** `samples.py collect ROOT --out ROOT/candidates.txt --exclude <earlier lists>`. It keeps files
    of 64 KB to 256 MB that aren't executables, pictures, text or archives, and aren't already in the corpus or
    an earlier list.
