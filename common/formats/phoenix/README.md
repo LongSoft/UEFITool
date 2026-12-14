@@ -9,3 +9,6 @@ FFS volumes, and a file with the hashes of parts of the flash.
 |--------|------------|
 | [Phoenix volumes](phoenix_volume.md) | ranges, files, variables and blocks of older images |
 | [Phoenix hash files](phoenix_hash_file.md) | hashes of parts of the flash in newer images |
+| [Phoenix flash map](phoenix_flash_map.md) | ranges of the flash in newer images |
+| [EVSA store](phoenix_evsa.md) | UEFI variables |
+| [CMDB store](phoenix_cmdb.md) | chunks and strings of unknown meaning |

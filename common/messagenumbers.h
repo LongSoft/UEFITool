@@ -514,24 +514,6 @@ enum PhoenixMessage {
 };
 }
 
-// Phoenix EVSA stores
-namespace EvsaMessages {
-enum EvsaMessage {
-    GuidAndNameInvalid = MessageFormats::Evsa + 1,
-    GuidInvalid = MessageFormats::Evsa + 2,
-    NameInvalid = MessageFormats::Evsa + 3,
-    Unreadable = MessageFormats::Evsa + 4,
-};
-}
-
-// Phoenix CMDB stores
-namespace CmdbMessages {
-enum CmdbMessage {
-    SizeInvalid = MessageFormats::Cmdb + 1,
-    Unreadable = MessageFormats::Cmdb + 2,
-};
-}
-
 // Dell hash tables and signatures
 namespace DellMessages {
 enum DellMessage {

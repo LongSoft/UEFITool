@@ -40,7 +40,5 @@ public:
 private:
     TreeModel* model;
     FfsParser* ffsParser;
-
-    void parsePhoenixFlashMapVariable(const UModelIndex & index);
 };
 #endif // NVRAMPARSER_H

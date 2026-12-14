@@ -23,11 +23,11 @@
 #include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
-#include "../../nvram.h"
 #include "../../protectedranges.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "phoenix_flash_map.h"
 
 // Real images hold up to four flash maps, so no more of them than this are read: a crafted image could hold
 // millions, each of up to 65535 entries
@@ -174,7 +174,7 @@ static bool readFlashMapEnd(const ByteReader & reader, const UINT64 offset, UINT
 static bool readFlashSize(const UByteArray & data, UINT64 & size)
 {
     const ByteReader reader(data);
-    const UByteArray & signature = NVRAM_PHOENIX_FLASH_MAP_SIGNATURE;
+    const UByteArray & signature = PHOENIX_FLASH_MAP_SIGNATURE;
     UINT32 maps = 0;
     size = 0;
     for (int found = data.indexOf(signature); found >= 0; found = data.indexOf(signature, found + 1)) {

@@ -67,6 +67,9 @@
 #include "microsoft/microsoft_slic.h"
 #include "misc/fasr_manifest.h"
 #include "misc/pictures.h"
+#include "phoenix/phoenix_cmdb.h"
+#include "phoenix/phoenix_evsa.h"
+#include "phoenix/phoenix_flash_map.h"
 #include "sony/sony_picture.h"
 #include "uefi/uefi_image_descriptor.h"
 #include "uefi/uefi_nsdb.h"
@@ -261,6 +264,12 @@ static const RawAreaFormat nvramFormatTable[] = {
       appleSysfStoreSize, parseAppleSysfStore },
     { APPLE_DIAG_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::SysFStore, 0,
       appleSysfStoreSize, parseAppleSysfStore },
+    { PHOENIX_FLASH_MAP_SIGNATURE_START, WHOLE_VALUE, 0, Types::PhoenixFlashMapStore, 0,
+      phoenixFlashMapSize, parsePhoenixFlashMap },
+    { EVSA_STORE_START, EVSA_STORE_START_MASK, 0, Types::EvsaStore, 0,
+      phoenixEvsaSize, parsePhoenixEvsa },
+    { PHOENIX_CMDB_SIGNATURE, WHOLE_VALUE, 0, Types::CmdbStore, 0,
+      phoenixCmdbSize, parsePhoenixCmdb },
     { SLIC_PUBKEY_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
       slicPubkeySize, parseSlicPubkey },
     { SLIC_MARKER_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,

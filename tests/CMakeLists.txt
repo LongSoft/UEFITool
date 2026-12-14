@@ -214,6 +214,9 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/misc/fasr_manifest_tests.cpp
                ${COMMON}/formats/misc/pictures_tests.cpp
                ${COMMON}/formats/msi/msi_data_tests.cpp
+               ${COMMON}/formats/phoenix/phoenix_cmdb_tests.cpp
+               ${COMMON}/formats/phoenix/phoenix_evsa_tests.cpp
+               ${COMMON}/formats/phoenix/phoenix_flash_map_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_hash_file_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_volume_tests.cpp
                ${COMMON}/formats/sony/sony_picture_tests.cpp

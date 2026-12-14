@@ -111,6 +111,9 @@ HEADERS += uefitool.h \
  ../common/formats/misc/fasr_manifest.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/msi/msi_data.h \
+ ../common/formats/phoenix/phoenix_cmdb.h \
+ ../common/formats/phoenix/phoenix_evsa.h \
+ ../common/formats/phoenix/phoenix_flash_map.h \
  ../common/formats/phoenix/phoenix_hash_file.h \
  ../common/formats/phoenix/phoenix_volume.h \
  ../common/formats/sony/sony_picture.h \
@@ -144,8 +147,6 @@ HEADERS += uefitool.h \
  ../common/generated/kaitai_edk2_ftw.h \
  ../common/generated/kaitai_insyde_fdc.h \
  ../common/generated/kaitai_insyde_fdm.h \
- ../common/generated/kaitai_phoenix_flm.h \
- ../common/generated/kaitai_phoenix_evsa.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
@@ -256,6 +257,9 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/misc/fasr_manifest.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/msi/msi_data.cpp \
+ ../common/formats/phoenix/phoenix_cmdb.cpp \
+ ../common/formats/phoenix/phoenix_evsa.cpp \
+ ../common/formats/phoenix/phoenix_flash_map.cpp \
  ../common/formats/phoenix/phoenix_hash_file.cpp \
  ../common/formats/phoenix/phoenix_volume.cpp \
  ../common/formats/sony/sony_picture.cpp \
@@ -309,8 +313,6 @@ SOURCES += uefitool_main.cpp \
  ../common/generated/kaitai_edk2_ftw.cpp \
  ../common/generated/kaitai_insyde_fdc.cpp \
  ../common/generated/kaitai_insyde_fdm.cpp \
- ../common/generated/kaitai_phoenix_flm.cpp \
- ../common/generated/kaitai_phoenix_evsa.cpp \
  ../common/kaitai/kaitaistream.cpp \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \

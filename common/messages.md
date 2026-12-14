@@ -69,8 +69,8 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FDC | Insyde FDC stores | below |
 | FDM | Insyde flash device maps | below |
 | PHX | Phoenix flash maps and hash files | below |
-| EVSA | Phoenix EVSA stores | below |
-| CMDB | Phoenix CMDB stores | below |
+| EVSA | Phoenix EVSA stores | [phoenix_evsa.md](formats/phoenix/phoenix_evsa.md) |
+| CMDB | Phoenix CMDB stores | [phoenix_cmdb.md](formats/phoenix/phoenix_cmdb.md) |
 | DELL | Dell hash tables and signatures | below |
 | DVAR | Dell DVAR stores | below |
 | HP | HP tables, signatures and the backup of the boot block | below |
@@ -545,22 +545,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PHX-003 | warning | Phoenix protected ranges hash file entries fit ... layout, no hash is checked |
 | PHX-004 | error | Phoenix SCT flash map in variable data can't be parsed: ... |
 | PHX-005 | error | Phoenix SCT flash map candidate at offset ... can't be parsed: ... |
-
-## EVSA: Phoenix EVSA stores
-
-| Number | Level | Message |
-|---|---|---|
-| EVSA-001 | error | Data variable with invalid GUID ID and invalid variable ID |
-| EVSA-002 | error | Data variable with invalid GUID ID |
-| EVSA-003 | error | Data variable with invalid variable ID |
-| EVSA-004 | error | Phoenix EVSA store candidate at offset ... can't be parsed: ... |
-
-## CMDB: Phoenix CMDB stores
-
-| Number | Level | Message |
-|---|---|---|
-| CMDB-001 | error | Phoenix CMDB store candidate at offset ... has invalid TotalSize ..., skipped |
-| CMDB-002 | error | Phoenix CMDB store candidate at offset ... can't be parsed: ... |
 
 ## DELL: Dell hash tables and signatures
 

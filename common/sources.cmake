@@ -88,6 +88,9 @@ SET(COMMON_SOURCES
  formats/misc/fasr_manifest.cpp
  formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
+ formats/phoenix/phoenix_cmdb.cpp
+ formats/phoenix/phoenix_evsa.cpp
+ formats/phoenix/phoenix_flash_map.cpp
  formats/phoenix/phoenix_hash_file.cpp
  formats/phoenix/phoenix_volume.cpp
  formats/sony/sony_picture.cpp
@@ -124,8 +127,6 @@ SET(COMMON_SOURCES
  generated/kaitai_edk2_ftw.cpp
  generated/kaitai_insyde_fdc.cpp
  generated/kaitai_insyde_fdm.cpp
- generated/kaitai_phoenix_flm.cpp
- generated/kaitai_phoenix_evsa.cpp
  kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c
