@@ -6956,3 +6956,25 @@ TEST_CASE("The brute-force search counts the steps between files from the first 
         CHECK(parser.getBruteForceFinds().size() == 2);
     }
 }
+
+TEST_CASE("A region no parser is made for is searched for volumes like other raw data")
+{
+    const UINT8 types[] = { Subtypes::EcRegion, Subtypes::Reserved2Region };
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::vector<UINT16>> regions;
+        regions.push_back(region(types[i], 1, 2));
+        regions.push_back(region(Subtypes::BiosRegion, 3, 3));
+        const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+        const UByteArray image = toBytes(
+            intelDescriptor(regions) + std::string(0x800, '\x5A') + volume + std::string(0x800, '\xFF') + volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        REQUIRE(countItems(model, Types::Volume) == 2);
+        const UModelIndex found = firstItem(model, Types::Volume);
+        CHECK(model.subtype(found.parent()) == types[i]);
+        CHECK(model.offset(found) == 0x800);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}

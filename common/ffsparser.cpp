@@ -1405,6 +1405,9 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             case Subtypes::PaddingRegion:
             case Subtypes::EseRegion:
                 result = parseGenericRegion(region.type, region.data, region.offset, index, regionIndex);
+                // Vendors keep copies of volumes and other firmware in them, and finding none is no error
+                if (!result)
+                    (void)parseRawArea(regionIndex);
                 break;
             case Subtypes::ZeroPadding:
             case Subtypes::OnePadding:
