@@ -3364,24 +3364,43 @@ static UINT32 bootGuardManifestSize(const UByteArray & data, const UINT32 offset
     return end == 0 ? 0 : (UINT32)(end - offset);
 }
 
+// Reads the header of a file that fits into the data and has a right header checksum
+static bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS_FILE_HEADER & header)
+{
+    if (!reader.read(offset, header))
+        return false;
+    const UINT32 fileSize = uint24ToUint32(header.Size);
+    if (fileSize < sizeof(header) || !reader.fits(offset, fileSize))
+        return false;
+    // The checksum leaves out the one of the body and the state
+    EFI_FFS_FILE_HEADER summed = header;
+    summed.IntegrityCheck.Checksum.File = 0;
+    summed.State = 0;
+    return calculateSum8(reinterpret_cast<const UINT8*>(&summed), sizeof(summed)) == 0;
+}
+
 // Whether a manifest is the body of a raw file outside a volume. To the normal parse such files are data, and what
 // one holds stays with it: the brute-force search, which finds the files, would miss one cut into pieces
 static bool isBodyOfStrayFile(const UByteArray & data, const UINT32 offset, const UINT32 size)
 {
-    const ByteReader reader(data);
     EFI_FFS_FILE_HEADER header;
-    if (offset < sizeof(header)
-        || !reader.read(offset - sizeof(header), header)
-        || header.Type != EFI_FV_FILETYPE_RAW) {
-        return false;
-    }
-    const UINT32 fileSize = uint24ToUint32(header.Size);
-    if (fileSize < sizeof(header) + (UINT64)size || !reader.fits(offset - sizeof(header), fileSize))
-        return false;
-    // The checksum leaves out the one of the body and the state
-    header.IntegrityCheck.Checksum.File = 0;
-    header.State = 0;
-    return calculateSum8(reinterpret_cast<const UINT8*>(&header), sizeof(header)) == 0;
+    return offset >= sizeof(header)
+        && readValidFileHeader(ByteReader(data), offset - sizeof(header), header)
+        && header.Type == EFI_FV_FILETYPE_RAW
+        && uint24ToUint32(header.Size) >= sizeof(header) + (UINT64)size;
+}
+
+// Whether the next file starts right at the end of the one before, where the bytes up to the aligned place should
+// be blank. Some old volumes are built like that. A file at the aligned place comes first
+static bool nextFileIsUnaligned(const UByteArray & volumeBody, const UINT32 fileEnd, const UINT8 emptyByte)
+{
+    const UINT32 aligned = ALIGN8(fileEnd);
+    const ByteReader reader(volumeBody);
+    EFI_FFS_FILE_HEADER header;
+    return aligned != fileEnd
+        && !isUniformByte(volumeBody.mid(fileEnd, aligned - fileEnd), emptyByte)
+        && readValidFileHeader(reader, fileEnd, header)
+        && !readValidFileHeader(reader, aligned, header);
 }
 
 // The items of the components show their main fields only, the Security tab tells the rest of those the FIT lists
@@ -4032,6 +4051,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
     // Search for and parse all files
     UINT32 volumeBodySize = (UINT32)volumeBody.size();
     UINT32 fileOffset = 0;
+    bool unalignedFiles = false;
 
     while (fileOffset < volumeBodySize) {
         UINT32 fileSize = getFileSize(volumeBody, fileOffset, ffsVersion, revision);
@@ -4143,6 +4163,12 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 
         // Move to next file
         fileOffset += fileSize;
+        if (nextFileIsUnaligned(volumeBody, fileOffset, emptyByte)) {
+            if (!probe && !unalignedFiles)
+                msg(usprintf("%s: files follow each other without alignment to 8 bytes", __FUNCTION__), index);
+            unalignedFiles = true;
+            continue;
+        }
 
         if (!probe) {
             // Check for alignment bytes after the current file

@@ -4453,6 +4453,37 @@ TEST_CASE("An erased master of a legacy descriptor shows as erased")
     CHECK(info.find("\nBIOS access table:\n") != std::string::npos);
 }
 
+TEST_CASE("Files that follow each other without alignment are found")
+{
+    // The first file has 1Bh bytes, so the second one starts at 63h, five bytes before the aligned place
+    const std::string first = ffsFile(0x72, EFI_FV_FILETYPE_RAW, "abc");
+    const std::string second = ffsFile(0x73, EFI_FV_FILETYPE_RAW, "defgh");
+    const std::string third = ffsFile(0x74, EFI_FV_FILETYPE_RAW, "ijkl");
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string volume = ffsVolume(std::vector<std::string>(1, first + second + third), 0x1000);
+        if (i == 1) {
+            // A file at the aligned place, with bytes in front that make a second header there right as well
+            volume.replace(0x63, 5, std::string("\1\2\3\4\0", 5));
+            volume.replace(0x68, second.size(), second);
+            UINT8 sum = 0;
+            for (size_t j = 0; j < sizeof(EFI_FFS_FILE_HEADER) - 1; j++)
+                sum = (UINT8)(sum + (j == 17 ? 0 : (UINT8)volume[0x63 + j]));
+            volume[0x67] = (char)(0x100 - sum);
+            volume.replace(0x68 + second.size(), 0x100, std::string(0x100, '\xFF'));
+        }
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(volume);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::File) == (i == 0 ? 3 : 2));
+        CHECK(hasMessage(parser, "files follow each other without alignment to 8 bytes") == (i == 0));
+        CHECK(hasMessage(parser, "unexpected bytes found in file alignment area") == (i == 1));
+        CHECK(!hasMessage(parser, "invalid header checksum"));
+    }
+}
+
 TEST_CASE("Data between volumes and odd alignment bytes are not understood")
 {
     // A file of 1Bh bytes at 48h leaves five alignment bytes before the next file at 68h
