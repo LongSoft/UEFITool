@@ -31,11 +31,14 @@ SET(COMMON_SOURCES
  types.cpp
  ustring.cpp
  utility.cpp
- vendordata.cpp
  formats/ami/ami_rom_layout.cpp
  formats/asus/asus_backup_store.cpp
  formats/controllers/microchip_manifest.cpp
  formats/formats.cpp
+ formats/dell/dell_hash_table.cpp
+ formats/dell/dell_record_table.cpp
+ formats/dell/dell_signature.cpp
+ formats/dell/dell_sist_block.cpp
  formats/fujitsu/fujitsu_packed.cpp
  formats/hp/hp_boot_block.cpp
  formats/hp/hp_copy_table.cpp

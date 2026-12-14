@@ -155,6 +155,10 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/ami/ami_rom_layout_tests.cpp
                ${COMMON}/formats/asus/asus_backup_store_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
+               ${COMMON}/formats/dell/dell_hash_table_tests.cpp
+               ${COMMON}/formats/dell/dell_record_table_tests.cpp
+               ${COMMON}/formats/dell/dell_signature_tests.cpp
+               ${COMMON}/formats/dell/dell_sist_block_tests.cpp
                ${COMMON}/formats/fujitsu/fujitsu_packed_tests.cpp
                ${COMMON}/formats/hp/hp_boot_block_tests.cpp
                ${COMMON}/formats/hp/hp_copy_table_tests.cpp

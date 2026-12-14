@@ -110,6 +110,10 @@ std::string pspEntry(const UINT8 type, const UINT32 size, const UINT64 address);
 
 // HP's backup of the boot block: a marker, the size of the block and a signature in front of the content
 std::string hpBootBlock(const std::string & marker, const std::string & content, const size_t size);
+// The table of 1000h bytes with its signature in front
+std::string dellHashTable(const std::string & records);
+// A volume of the name Dell uses for its tables, without files and with the data given at the offsets given
+std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> & blocks);
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 

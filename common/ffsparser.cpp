@@ -21,6 +21,7 @@
 #include <iostream>
 #include <iterator>
 
+#include "Tiano/EfiTianoDecompress.h"
 #include "descriptor.h"
 #include "ffs.h"
 #include "gbe.h"
@@ -29,6 +30,8 @@
 #include "embeddeddata.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
+#include "formats/dell/dell_hash_table.h"
+#include "formats/dell/dell_sist_block.h"
 #include "formats/hp/hp_boot_block.h"
 #include "formats/hp/hp_copy_table.h"
 #include "formats/hp/hp_signature_page.h"
@@ -47,7 +50,6 @@
 #include "records.h"
 #include "types.h"
 #include "utility.h"
-#include "vendordata.h"
 #include "keydatabase.h"
 
 #include "nvramparser.h"
@@ -148,7 +150,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     reset(buffer);
     protectedRanges.clear();
     hpRangeTables.clear();
-    vendorChecks.clear();
     fspManifests.clear();
     controllerKeys.clear();
     signedEneControllers.clear();
@@ -171,7 +172,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
-        checkVendorData(root);
+        verifyDellHashTables(*this, root);
+        verifyDellSistBlocks(*this);
         verifyHpSignaturePages(*this, root);
         verifyHpBootBlocks(*this, root);
         verifyHpCopies(*this);
@@ -1997,12 +1999,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                            block.left(item.headerSize), block.mid(item.headerSize), UByteArray(),
                            fixedStateInRawArea(model, index), index);
         }
-        else if (itemType == Types::VendorData) {
-            const UByteArray block = data.mid(itemOffset, itemSize);
-            result = parseVendorData(block, headerSize + itemOffset, index);
-            if (result)
-                addPadding(model, headerSize + itemOffset, block, index);
-        }
         else if (itemType == Types::StartupApDataEntry) {
             // The other processors start at its address in the flash, whatever item it lies in
             const UModelIndex startupIndex = model->addItem(
@@ -3772,18 +3768,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.offset = firmware.offset;
             break;
         }
-        else if (isVendorDataValue(signature)) {
-            UINT32 blockOffset = 0;
-            const UINT32 blockSize = findVendorData(data, start, offset, blockOffset);
-            if (blockSize == 0)
-                continue;
-
-            item.type = Types::VendorData;
-            item.size = blockSize;
-            item.alternativeSize = blockSize;
-            item.offset = blockOffset;
-            break;
-        }
         else if (offset >= search.coveredEnd && isEmbeddedDataValue(signature)) {
             UINT32 coveredSize = 0;
             EMBEDDED_DATA_INFO block;
@@ -3978,12 +3962,13 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Blocks vendors put at the end of a volume are known data, and so is HP's signature in front of one
+    // Data of a known format at the end of a volume need no padding around them. HP's signature can stand in front
+    // of such data
     RawAreaSearch search(*this, data, index);
     search.placeOnly = true;
     RawAreaItem item;
     if (findNextRawAreaItem(search, 0, item) == U_SUCCESS
-        && item.type == Types::VendorData
+        && item.format
         && (item.offset == 0 || item.offset == HP_VERSION_SIGNATURE_SIZE))
         return parseRawArea(index, localOffset - model->headerSize(index), (UINT32)data.size());
 
@@ -4155,8 +4140,9 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         if (fileSize < sizeof(EFI_FFS_FILE_HEADER)) {
             if (probe)
                 return U_STORES_NOT_FOUND;
-            // Dell has a volume with a table in place of files
-            if (vendorDataSize(volumeBody, fileOffset) == 0)
+            // A volume can hold a vendor's table in place of files
+            RawAreaSearch search(*this, volumeBody, index);
+            if (!rawAreaFormats.startAt(search, fileOffset))
                 msgError(FileMessages::SizeInvalid, UString("File header parsing failed with invalid size"),
                          index);
             parseVolumeNonUefiData(volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);

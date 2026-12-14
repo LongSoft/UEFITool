@@ -91,6 +91,8 @@ struct ImageState {
 namespace ItemLists {
 enum {
     IntelPfrBlocks,
+    DellHashTables,
+    DellSistBlocks,
     HpSignaturePages,
     HpBootBlocks,
     HpCopyTables,

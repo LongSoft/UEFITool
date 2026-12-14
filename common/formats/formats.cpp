@@ -18,6 +18,9 @@
 #include "ami/ami_rom_layout.h"
 #include "asus/asus_backup_store.h"
 #include "controllers/microchip_manifest.h"
+#include "dell/dell_hash_table.h"
+#include "dell/dell_record_table.h"
+#include "dell/dell_sist_block.h"
 #include "fujitsu/fujitsu_packed.h"
 #include "hp/hp_boot_block.h"
 #include "hp/hp_copy_table.h"
@@ -47,6 +50,14 @@ static const RawAreaFormat formatTable[] = {
       amiRomLayoutSize, parseAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       asusBackupStoreSize, parseAsusBackupStore },
+    { DELL_HASH_TABLE_SIGNATURE, WHOLE_VALUE, DELL_SIGNATURE_SIZE, Types::DirectoryTable, 0,
+      dellHashTableSize, parseDellHashTable },
+    { DELL_HASH_TABLE_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      dellEmptyHashTableSize, parseDellEmptyHashTable },
+    { DELL_RECORD_TABLE_GUID_VALUE, WHOLE_VALUE, DELL_RECORD_TABLE_GUID_OFFSET, Types::VendorData, 0,
+      dellRecordTableSize, parseDellRecordTable },
+    { DELL_SIST_SIGNATURE, WHOLE_VALUE, DELL_SIGNATURE_SIZE, Types::VendorData, 0,
+      dellSistBlockSize, parseDellSistBlock },
     { HP_BOOT_BLOCK_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
       hpBootBlockSize, parseHpBootBlock },
     { HP_BOOT_BLOCK_VALUE2, WHOLE_VALUE, 0, Types::VendorData, 0,
@@ -96,6 +107,7 @@ const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(fo
 RawAreaFormats::RawAreaFormats(const RawAreaFormat* formats, const size_t count)
 {
     for (size_t i = 0; i < count; i++) {
+        all.push_back(&formats[i]);
         for (UINT32 firstByte = 0; firstByte < BYTE_VALUES; firstByte++) {
             if ((UINT8)((firstByte ^ formats[i].value) & formats[i].mask) == 0)
                 byFirstByte[firstByte].push_back(&formats[i]);
@@ -124,6 +136,19 @@ bool RawAreaFormats::find(RawAreaSearch & search, const UINT32 start, const UINT
         item.size = size;
         item.alternativeSize = size;
         return true;
+    }
+    return false;
+}
+
+bool RawAreaFormats::startAt(RawAreaSearch & search, const UINT32 offset) const
+{
+    for (size_t i = 0; i < all.size(); i++) {
+        const RawAreaFormat & format = *all[i];
+        UINT32 value = 0;
+        if (search.reader.read((UINT64)offset + format.valueOffset, value)
+            && ((value ^ format.value) & format.mask) == 0
+            && format.size(search, offset) != 0)
+            return true;
     }
     return false;
 }

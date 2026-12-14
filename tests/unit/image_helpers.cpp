@@ -312,6 +312,26 @@ std::string hpBootBlock(const std::string & marker, const std::string & content,
     return block;
 }
 
+std::string dellHashTable(const std::string & records)
+{
+    std::string table("ECCMBIST", 8);
+    table += std::string(0x18, '\0');
+    put(table, 0x08, 13, 4);
+    put(table, 0x0C, 0x1000, 4);
+    put(table, 0x10, 0x20, 4);
+    put(table, 0x14, 0x5D0, 4);
+    table += records;
+    return std::string(0x40, '\xA5') + table + std::string(0x1000 - table.size(), '\0');
+}
+
+std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> & blocks)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x4000);
+    for (size_t i = 0; i < blocks.size(); i++)
+        volume.replace(blocks[i].first, blocks[i].second.size(), blocks[i].second);
+    return volume;
+}
+
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)
 {
     int count = index.isValid() && model.type(index) == type ? 1 : 0;

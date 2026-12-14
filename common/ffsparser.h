@@ -167,8 +167,6 @@ private:
     std::vector<PROTECTED_RANGE> protectedRanges;
     // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
     std::vector<UModelIndex> hpRangeTables;
-    // Vendor data to check once the image is parsed, with the kind of the check
-    std::vector<std::pair<UModelIndex, UINT8>> vendorChecks;
     // The boot manifests of Intel's FSP, checked once the addresses are known
     std::vector<UModelIndex> fspManifests;
     std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
@@ -341,10 +339,6 @@ private:
     void parseHpControllerPart(const UByteArray & data, const UModelIndex & part);
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
-    USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
-    void checkVendorData(const UModelIndex & index);
-    void checkDellSignature(const UModelIndex & item);
-    void checkDellHashTable(const UModelIndex & index, const UModelIndex & item);
     bool parseHpBootBlockSection(const UModelIndex & index);
     void checkFspManifests();
     UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);

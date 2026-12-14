@@ -35,7 +35,6 @@ HEADERS += uefitool.h \
  ../common/controllerfirmware.h \
  ../common/embeddeddata.h \
  ../common/phoenixvolume.h \
- ../common/vendordata.h \
  ../common/fspmanifest.h \
  ../common/hprangetable.h \
  ../common/me.h \
@@ -61,6 +60,10 @@ HEADERS += uefitool.h \
  ../common/formats/ami/ami_rom_layout.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/controllers/microchip_manifest.h \
+ ../common/formats/dell/dell_hash_table.h \
+ ../common/formats/dell/dell_record_table.h \
+ ../common/formats/dell/dell_signature.h \
+ ../common/formats/dell/dell_sist_block.h \
  ../common/formats/fujitsu/fujitsu_packed.h \
  ../common/formats/hp/hp_boot_block.h \
  ../common/formats/hp/hp_copy_table.h \
@@ -161,7 +164,6 @@ SOURCES += uefitool_main.cpp \
  ../common/controllerfirmware.cpp \
  ../common/embeddeddata.cpp \
  ../common/phoenixvolume.cpp \
- ../common/vendordata.cpp \
  ../common/fspmanifest.cpp \
  ../common/messages.cpp \
  ../common/iteminfo.cpp \
@@ -170,6 +172,10 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
+ ../common/formats/dell/dell_hash_table.cpp \
+ ../common/formats/dell/dell_record_table.cpp \
+ ../common/formats/dell/dell_signature.cpp \
+ ../common/formats/dell/dell_sist_block.cpp \
  ../common/formats/fujitsu/fujitsu_packed.cpp \
  ../common/formats/hp/hp_boot_block.cpp \
  ../common/formats/hp/hp_copy_table.cpp \
