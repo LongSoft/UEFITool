@@ -110,6 +110,8 @@ typedef struct INTEL_FIT_ENTRY_ {
 // Size is not used, should be set to 0
 // Version must be 0x0100
 #define INTEL_ACM_HARDCODED_RSA_EXPONENT 0x10001
+// The offset of the module's size, in dwords, in its header
+#define INTEL_ACM_MODULE_SIZE_OFFSET 0x18
 
 //
 // Platform Boot Policy (0x04)

@@ -148,6 +148,22 @@ static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UIN
     return ranges;
 }
 
+// The bytes from an item's start to the end of the closest ancestor that holds size bytes at offset in the item.
+// A module can run past the end of the item it starts in, such as an ACM past the end of its volume. The search
+// stops at decompressed data, whose offsets don't count from its parent's bytes
+static UByteArray bytesHolding(const TreeModel* model, const UModelIndex & item, const UINT32 offset,
+                               const UINT64 size)
+{
+    UModelIndex holder = item;
+    UINT64 start = 0;
+    while (
+        start + offset + size > model->fullSize(holder) && model->inImage(holder) && holder.parent().isValid()) {
+        start += model->base(holder) - model->base(holder.parent());
+        holder = holder.parent();
+    }
+    return model->full(holder).mid((UINT32)start);
+}
+
 USTATUS FitParser::parseFit(const UModelIndex & index)
 {
     // Reset parser state
@@ -321,11 +337,17 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                         (void)parseFitEntryMicrocode(item, localOffset, itemIndex, info, currentEntrySize);
                         break;
 
-                    case INTEL_FIT_TYPE_STARTUP_AC_MODULE:
-                        (void)parseFitEntryAcm(item, localOffset, itemIndex, info, currentEntrySize);
+                    case INTEL_FIT_TYPE_STARTUP_AC_MODULE: {
+                        UINT32 moduleDwords = 0;
+                        const ByteReader itemReader(item);
+                        (void)itemReader.read((UINT64)localOffset + INTEL_ACM_MODULE_SIZE_OFFSET, moduleDwords);
+                        const UINT64 moduleSize = 4 * (UINT64)moduleDwords;
+                        const UByteArray acm = bytesHolding(model, itemIndex, localOffset, moduleSize);
+                        (void)parseFitEntryAcm(acm, localOffset, itemIndex, info, currentEntrySize);
                         ffsParser->addRecoveryPath(itemIndex, RecoveryPathReasons::Acm);
                         acmIndex = itemIndex;
                         break;
+                    }
 
                     case INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST:
                         checkedManifest = (i == keyManifests.checked);

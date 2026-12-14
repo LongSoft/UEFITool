@@ -1386,6 +1386,36 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
           == UString("Type: 4Eh, LocalOffset: 00000018h, Ranges: 3, more than the region holds"));
 }
 
+TEST_CASE("A FIT startup ACM that runs past the file it starts in is read from the volume")
+{
+    // A version 3.0 ACM header of E1h dwords, which a 3072-bit key fills, in a raw file that holds only the
+    // header, while the module is 100h bytes longer
+    const UINT32 headerSize = 0xE1;
+    std::string acm(4 * headerSize, '\0');
+    put(acm, 0, 2, 2);
+    put(acm, 2, 1, 2);
+    put(acm, 4, headerSize, 4);
+    put(acm, 8, 0x30000, 4);
+    put(acm, 0x10, 0x8086, 4);
+    put(acm, INTEL_ACM_MODULE_SIZE_OFFSET, headerSize + 0x40, 4);
+    put(acm, 0x78, 0x60, 4);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x47, EFI_FV_FILETYPE_RAW, acm));
+    const size_t fitOffset = 0x48 + ((0x18 + acm.size() + 7) & ~(size_t)7) + 0x18;
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        1, std::make_pair(topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(hasMessage(parser, "unable to parse ACM"));
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+    REQUIRE(table.size() == 2);
+    CHECK(str(table[1].first[5]).find("EntryPoint") != std::string::npos);
+    CHECK(model.type(table[1].second) != Types::Volume);
+}
+
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")
 {
     std::vector<std::string> files;
