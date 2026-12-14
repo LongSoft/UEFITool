@@ -1212,6 +1212,46 @@ static void describeAmdImc(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO
         item.errors.push_back(UString("checksum is invalid"));
 }
 
+static UINT64 amdXhciSize(const ByteReader & reader, const UINT32 offset)
+{
+    AMD_XHCI_HEADER header;
+    UINT32 signature = 0;
+    UINT16 signature2 = 0;
+    if (!reader.read(offset, header)
+        || header.Magic != AMD_XHCI_HEADER_MAGIC
+        || (header.SignatureOffset != AMD_XHCI_OFFSET && header.SignatureOffset != AMD_XHCI_OFFSET2)
+        || !reader.read((UINT64)offset + header.SignatureOffset, signature)
+        || !reader.read((UINT64)offset + header.SignatureOffset + sizeof(signature), signature2)
+        || signature != AMD_XHCI_SIGNATURE
+        || signature2 != AMD_XHCI_SIGNATURE2)
+        return 0;
+    return (UINT64)0x10 + header.SignatureOffset + header.CodeSize;
+}
+
+// The same with the other part in front
+static UINT64 amdXhciPartsSize(const ByteReader & reader, const UINT32 offset)
+{
+    UINT32 signature = 0;
+    if (!reader.read(offset, signature)
+        || signature != AMD_XHCI_FIRST_PART
+        || !reader.fits(offset, AMD_XHCI_FIRST_PART_SIZE))
+        return 0;
+    const UINT64 size = amdXhciSize(reader, offset + AMD_XHCI_FIRST_PART_SIZE);
+    return size == 0 ? 0 : AMD_XHCI_FIRST_PART_SIZE + size;
+}
+
+static void describeAmdXhci(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ByteReader reader(firmware);
+    const bool parts = amdXhciPartsSize(reader, 0) != 0;
+    AMD_XHCI_HEADER header;
+    (void)reader.read(parts ? AMD_XHCI_FIRST_PART_SIZE : 0, header);
+    item.subtype = Subtypes::AmdControllerFirmware;
+    item.name = UString("AMD xHCI firmware");
+    item.info =
+        usprintf("Number of parts: %u\nCode size: %Xh (%u)\n", parts ? 2 : 1, header.CodeSize, header.CodeSize);
+}
+
 static UINT64 amdPromontorySize(const ByteReader & reader, const UINT32 offset)
 {
     AMD_PROMONTORY_HEADER header;
@@ -1281,6 +1321,10 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { TI_BLOCKS_SIGNATURE,            0xFFFFFFFF, 0,                  tiBlocksSize,       describeTiBlocks },
     { TI_CONFIGURATION_SIGNATURE,     0xFFFFFFFF, 0,                  tiConfigSize,       describeTiConfig },
     { AMD_IMC_SIGNATURE,              0xFFFFFFFF, AMD_IMC_MARKER_OFFSET, amdImcSize,      describeAmdImc },
+    { AMD_XHCI_SIGNATURE,             0xFFFFFFFF, AMD_XHCI_PARTS_OFFSET,  amdXhciPartsSize, describeAmdXhci },
+    { AMD_XHCI_SIGNATURE,             0xFFFFFFFF, AMD_XHCI_PARTS_OFFSET2, amdXhciPartsSize, describeAmdXhci },
+    { AMD_XHCI_SIGNATURE,             0xFFFFFFFF, AMD_XHCI_OFFSET,    amdXhciSize,        describeAmdXhci },
+    { AMD_XHCI_SIGNATURE,             0xFFFFFFFF, AMD_XHCI_OFFSET2,   amdXhciSize,        describeAmdXhci },
     { AMD_PROMONTORY_SIGNATURE,       0xFFFFFFFF, 0,                  amdPromontorySize,  describeAmdPromontory },
 };
 // clang-format on

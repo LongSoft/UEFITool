@@ -9676,6 +9676,57 @@ TEST_CASE("AMD Promontory firmware is checked by its size, chip and checksum")
     }
 }
 
+// AMD xHCI firmware whose second signature stands at the offset the first one is followed by
+static std::string xhciFirmware(const UINT16 signatureOffset, const UINT16 codeSize)
+{
+    std::string firmware(0x10 + signatureOffset + codeSize, '\x5A');
+    firmware.replace(0, 2, "\xAA\x55");
+    put(firmware, 2, signatureOffset, 2);
+    put(firmware, 8, codeSize, 2);
+    firmware.replace(signatureOffset, 6, "\x69\x04\x6E\xC3\x6F\xC9");
+    return firmware;
+}
+
+TEST_CASE("AMD xHCI firmware is one part, or 8000h bytes of another part and that one")
+{
+    std::string first(0x8000, '\x33');
+    put(first, 0, 0x00F80780, 4);
+    std::string other = first;
+    other[0] = '\x81';
+    std::string broken = xhciFirmware(0x0E, 0x300);
+    broken[0x12] ^= 1; // In the second signature
+    const struct {
+        std::string data;
+        size_t size; // 0 for no item
+        const char* info;
+    } cases[] = {
+        { xhciFirmware(0x0E, 0x300), 0x31E, "Number of parts: 1\nCode size: 300h (768)" },
+        { xhciFirmware(0x18, 0x400), 0x428, "Number of parts: 1\nCode size: 400h (1024)" },
+        { first + xhciFirmware(0x18, 0x400), 0x8428, "Number of parts: 2\nCode size: 400h (1024)" },
+        { first + xhciFirmware(0x0E, 0x300), 0x831E, "Number of parts: 2\nCode size: 300h (768)" },
+        { other + xhciFirmware(0x0E, 0x300), 0x31E, "Number of parts: 1\nCode size: 300h (768)" },
+        { broken, 0, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image =
+            imageWithControllerFirmware(std::string(0x41, '\x11') + cases[i].data + std::string(0x20, '\x22'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::ControllerFirmware) == (cases[i].size != 0 ? 1 : 0));
+        if (cases[i].size == 0)
+            continue;
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
+        CHECK(str(model.name(item)) == "AMD xHCI firmware");
+        CHECK(model.bodySize(item) == cases[i].size);
+        CHECK(model.base(item) == 0x41 + cases[i].data.size() - cases[i].size);
+        CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
+    }
+}
+
 // The footer of Infineon USB-C controller firmware
 static std::string infineonFooter(const UINT32 start, const UINT32 size, const UINT32 index)
 {

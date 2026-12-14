@@ -346,6 +346,26 @@ typedef struct TI_CONFIGURATION_HEADER_ {
 #define AMD_IMC_TEXT_OFFSET   0x200C
 #define AMD_IMC_SIZE          0x10000
 
+// Firmware of the USB controller in AMD's older chipsets is this part, on newer ones with another part in front,
+// which has no size of its own
+#define AMD_XHCI_SIGNATURE       0xC36E0469UL // At the offset the header states, and C96Fh behind it
+#define AMD_XHCI_SIGNATURE2      0xC96F
+#define AMD_XHCI_HEADER_MAGIC    0x55AA
+#define AMD_XHCI_OFFSET          0x0E
+#define AMD_XHCI_OFFSET2         0x18
+#define AMD_XHCI_FIRST_PART      0x00F80780UL
+#define AMD_XHCI_FIRST_PART_SIZE 0x8000
+#define AMD_XHCI_PARTS_OFFSET    (AMD_XHCI_FIRST_PART_SIZE + AMD_XHCI_OFFSET)
+#define AMD_XHCI_PARTS_OFFSET2   (AMD_XHCI_FIRST_PART_SIZE + AMD_XHCI_OFFSET2)
+
+typedef struct AMD_XHCI_HEADER_ {
+    UINT16 Magic;
+    UINT16 SignatureOffset;
+    UINT16 Unknown[2];
+    UINT16 CodeSize; // Of what follows 10h bytes behind the signature
+    UINT16 Unknown2[2];
+} AMD_XHCI_HEADER;
+
 // Firmware of AMD's desktop chipsets, which has one of two sizes. The checksum is the sum of the bytes of the code
 #define AMD_PROMONTORY_SIGNATURE  0x5F54505FUL // _PT_
 #define AMD_PROMONTORY_SIZE       0x1C00C
@@ -423,6 +443,7 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case TI_BLOCKS_SIGNATURE:
         case TI_CONFIGURATION_SIGNATURE:
         case AMD_IMC_SIGNATURE:
+        case AMD_XHCI_SIGNATURE:
         case AMD_PROMONTORY_SIGNATURE:       return true;
         default:
             return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2
