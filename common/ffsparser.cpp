@@ -181,6 +181,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     bruteForceWork.clear();
     bruteForceGaps.clear();
     bruteForceImages.clear();
+    bruteForceImageBodies.clear();
+    bruteForceImageBodiesTried = 0;
     bruteForceFileFacts.clear();
     progressPhase = ParsePhaseFirstPass;
     progressDone = 0;
@@ -3431,8 +3433,9 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             return U_SUCCESS;
         }
 
-        if (bruteForce && tryImageParsersFirst(index) == U_SUCCESS)
-            return U_SUCCESS;
+        // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
+        if (bruteForce)
+            bruteForceImageBodies.push_back(index);
         if (parseSections(model->body(index), index, true) != U_SUCCESS) {
             // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
             // NVAR stores and ACPI tables into raw files without a section around them
@@ -4729,10 +4732,11 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         // Parse AMI vendor hash file
         return parseVendorHashFile(parentFileGuid, index);
     }
-    else if (bruteForce && tryImageParsersFirst(index) == U_SUCCESS) {
-        return U_SUCCESS;
-    }
-    else if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
+
+    // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
+    if (bruteForce)
+        bruteForceImageBodies.push_back(index);
+    if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
         // Rename parent file
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with NVAR store"));
         return U_SUCCESS;

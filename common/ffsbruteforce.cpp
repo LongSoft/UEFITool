@@ -62,6 +62,7 @@ USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
                         pspSlotBase, pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories,
                         indexesAddressDiffs, pspFilesList, amdVolumeRanges, pspDeferredFiles, securityInfo,
                         protectedRanges, ibbDigests, protectedRegionsBase, dxeCore);
+    bruteForceParseImageBodies();
     bruteForceSearch(root);
     std::tie(lastVtf, x86SecCoreFound, imageBase, addressDiff, fitPointer, pspMaxOffset, pspRomSize, pspSlotBase,
              pspOutOfRange, pspInsertAnywhere, pspDirectoryDepth, pspProbedDirectories, indexesAddressDiffs,
@@ -90,6 +91,7 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
     for (size_t i = 0; i < leaves.size() && !bruteForceStopped; i++) {
         std::vector<UModelIndex> found;
         bruteForceSearchLeaf(leaves[i], scanner, found);
+        bruteForceParseImageBodies();
         const size_t queued = leaves.size();
         for (size_t j = 0; j < found.size(); j++)
             collectBruteForceLeaves(found[j], leaves);
@@ -102,6 +104,8 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
 
 void FfsParser::collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const
 {
+    if (model->action(index) == Actions::Remove)
+        return;
     if (bruteForceSearchable(index))
         leaves.push_back(index);
     for (int i = 0; i < model->rowCount(index); i++)
@@ -191,14 +195,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         leafIndex.facts.ffsVersion = 2;
         leafIndex.facts.emptyByte = 0xFF;
     }
-    std::vector<UModelIndex> ancestors;
-    std::vector<bool> fixedStates;
-    std::vector<UString> texts;
-    for (UModelIndex current = leaf; current.isValid(); current = current.parent()) {
-        ancestors.push_back(current);
-        fixedStates.push_back(model->fixed(current));
-        texts.push_back(model->text(current));
-    }
+    const std::vector<BruteForceAncestorState> ancestorStates = bruteForceAncestorStates(leaf);
     bool anyFind = false;
     UINT32 gapOffset = 0;
     UINT32 offset = 0;
@@ -246,13 +243,33 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
                          headerSize + leafIndex.workOutAt[detector], BRUTE_FORCE_WORK_FACTOR),
                 leaf);
     }
+    if (anyFind)
+        bruteForceRestoreAncestorStates(ancestorStates);
+}
 
-    // A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are
-    // read-only, so the leaf and the items above it keep the state and text the normal parse gave them. Restored
-    // from the root down, as a fixed item's parent is fixed
-    for (size_t i = ancestors.size(); anyFind && i > 0; i--) {
-        model->setFixed(ancestors[i - 1], fixedStates[i - 1]);
-        model->setText(ancestors[i - 1], texts[i - 1]);
+// A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are read-only,
+// so the item a find is added to and the items above it keep the state and text the normal parse gave them
+std::vector<FfsParser::BruteForceAncestorState>
+FfsParser::bruteForceAncestorStates(const UModelIndex & index) const
+{
+    std::vector<BruteForceAncestorState> states;
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        BruteForceAncestorState state;
+        state.index = current;
+        state.fixed = model->fixed(current);
+        state.text = model->text(current);
+        states.push_back(state);
+    }
+    return states;
+}
+
+// Restored from the item up: fixing an item fixes the items above it again, which are restored after it. A find
+// stays fixed under an item that is not, so the order from the root down would leave the find's flag above it
+void FfsParser::bruteForceRestoreAncestorStates(const std::vector<BruteForceAncestorState> & states)
+{
+    for (size_t i = 0; i < states.size(); i++) {
+        model->setFixed(states[i].index, states[i].fixed);
+        model->setText(states[i].index, states[i].text);
     }
 }
 
@@ -720,12 +737,40 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
     (void)parseVolumeBody(volumeIndex);
 }
 
-// A flash image in a raw file or section spans the volumes and stores the raw-area parser would split it into, so
-// brute-force mode tries such a body as an Intel and then an AMD image first. It is parsed only when a scratch
-// parser accepts it, as an image parser that fails can leave its image in the tree
-USTATUS FfsParser::tryImageParsersFirst(const UModelIndex & index)
+// The raw file and section bodies the normal parse saw are tried as images, those in finds too, before the
+// leaves below them are queued. An image parsed adds bodies of its own to the list, which the loop then reaches
+void FfsParser::bruteForceParseImageBodies()
 {
+    for (; bruteForceImageBodiesTried < bruteForceImageBodies.size() && !bruteForceStopped;
+         bruteForceImageBodiesTried++) {
+        const UModelIndex stored = bruteForceImageBodies[bruteForceImageBodiesTried];
+        const UModelIndex index = model->updatedIndex(&stored);
+        UModelIndex imageIndex;
+        if (!bruteForceRemoved(index))
+            (void)bruteForceParseBodyAsImage(index, imageIndex);
+    }
+}
+
+// An item is removed when it or an item above it is marked for removal
+bool FfsParser::bruteForceRemoved(const UModelIndex & index) const
+{
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        if (model->action(current) == Actions::Remove)
+            return true;
+    }
+    return false;
+}
+
+// A flash image in a raw file or section spans the volumes and stores the raw-area parser split it into, so
+// brute-force mode parses such a body as an Intel and then an AMD image after the normal parse. The normal items
+// of the body stay, marked for removal, and the image follows them. It is parsed only when a scratch parser
+// accepts it, as an image parser that fails can leave its image in the tree
+USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex)
+{
+    imageIndex = UModelIndex();
     const UByteArray body = model->body(index);
+    const int normalRows = model->rowCount(index);
+    const std::vector<BruteForceAncestorState> ancestorStates = bruteForceAncestorStates(index);
     for (int vendor = 0; vendor < 2; vendor++) {
         TreeModel scratchModel;
         FfsParser scratchParser(&scratchModel);
@@ -736,11 +781,12 @@ USTATUS FfsParser::tryImageParsersFirst(const UModelIndex & index)
         if (scratchResult != U_SUCCESS)
             continue;
 
-        // Once the image is in the tree, the body is parsed, so the caller doesn't parse it in another way too
-        UModelIndex imageIndex;
         const USTATUS result = parseNestedImage(vendor == 1, body, model->headerSize(index), index, imageIndex);
         if (!imageIndex.isValid())
             return result;
+        for (int row = 0; row < normalRows; row++)
+            model->setAction(model->index(row, 0, index), Actions::Remove);
+        bruteForceRestoreAncestorStates(ancestorStates);
         if (result != U_SUCCESS)
             msg(usprintf("%s: image parsing failed with error ", __FUNCTION__)
                     + errorCodeToUString(result)

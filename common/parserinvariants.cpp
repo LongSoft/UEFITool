@@ -57,7 +57,7 @@ std::vector<InvariantViolation> ParserInvariants::verify(const UByteArray & imag
     ranges.clear();
     checkRoot(image);
     for (int i = 0; i < model->rowCount(); i++)
-        checkItem(model->index(i, 0));
+        checkItem(model->index(i, 0), false);
     return violations;
 }
 
@@ -94,7 +94,7 @@ void ParserInvariants::checkRoot(const UByteArray & image)
         report("R1-data", root, "bytes differ from the input image");
 }
 
-void ParserInvariants::checkItem(const UModelIndex & index)
+void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
 {
     const TreeItem* it = item(index);
     const UModelIndex parent = index.parent();
@@ -108,7 +108,7 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         report("R3-boundary", index, "compressed with an uncompressed parent, but has no uncompressed data");
 
     // R4: every physically present range appears once, unless one item contains the other
-    if (!compressed || !parentCompressed) {
+    if (!removed && (!compressed || !parentCompressed)) {
         const std::pair<UINT32, UINT32> key(model->base(index), it->fullSize());
         std::map<std::pair<UINT32, UINT32>, UModelIndex>::const_iterator found = ranges.find(key);
         if (found == ranges.end()) {
@@ -201,8 +201,10 @@ void ParserInvariants::checkItem(const UModelIndex & index)
 
     if (model->rowCount(index) > 0)
         checkChildren(index);
-    for (int i = 0; i < model->rowCount(index); i++)
-        checkItem(model->index(i, 0, index));
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        checkItem(child, removed || model->action(child) == Actions::Remove);
+    }
 }
 
 // R2: children tile the parent's data (body, or uncompressed data at a compression boundary)
@@ -216,8 +218,11 @@ void ParserInvariants::checkChildren(const UModelIndex & index)
     const UString where = boundary ? UString("uncompressed data") : UString("body");
 
     std::vector<std::pair<UINT64, int>> order;
-    for (int i = 0; i < model->rowCount(index); i++)
-        order.push_back(std::make_pair((UINT64)model->offset(model->index(i, 0, index)), i));
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        if (model->action(child) != Actions::Remove)
+            order.push_back(std::make_pair((UINT64)model->offset(child), i));
+    }
     if (!std::is_sorted(order.begin(), order.end()))
         report("R2-order", index, "children are not in offset order");
     std::stable_sort(order.begin(), order.end());

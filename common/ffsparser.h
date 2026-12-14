@@ -249,6 +249,10 @@ private:
     // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
     std::set<const void*> bruteForceGaps;
     std::set<const void*> bruteForceImages;
+    // Raw file and section bodies the normal parse saw, for the brute-force pass to try as images, and how many
+    // of them it tried
+    std::vector<UModelIndex> bruteForceImageBodies;
+    size_t bruteForceImageBodiesTried;
     std::map<const void*, VOLUME_RECORD> bruteForceFileFacts;
 
     // First pass
@@ -428,6 +432,12 @@ private:
         UINT32 size;
         UINT32 altSize;
     };
+    // The fixed flag and text of an item above a find, which the find leaves as the normal parse set them
+    struct BruteForceAncestorState {
+        UModelIndex index;
+        bool fixed;
+        UString text;
+    };
     USTATUS performBruteForcePass(const UModelIndex & root);
     void bruteForceSearch(const UModelIndex & root);
     bool bruteForceSearchable(const UModelIndex & index) const;
@@ -477,7 +487,11 @@ private:
     void bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find);
     void bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find);
     void bruteForceRecordFind(const UModelIndex & index);
-    USTATUS tryImageParsersFirst(const UModelIndex & index);
+    void bruteForceParseImageBodies();
+    std::vector<BruteForceAncestorState> bruteForceAncestorStates(const UModelIndex & index) const;
+    void bruteForceRestoreAncestorStates(const std::vector<BruteForceAncestorState> & states);
+    bool bruteForceRemoved(const UModelIndex & index) const;
+    USTATUS bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex);
     USTATUS parseNestedImage(const bool amd, const UByteArray & image, const UINT32 localOffset,
                              const UModelIndex & parent, UModelIndex & imageIndex);
 

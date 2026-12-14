@@ -2101,11 +2101,21 @@ TEST_CASE("An Intel image found by the brute-force search gets no recovery paths
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// The records of one kind on the items at or below index
+static size_t recordsBelow(const TreeModel & model, const UModelIndex & index, const UINT16 kind)
+{
+    size_t count = model.records(index, kind).size();
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += recordsBelow(model, model.index(i, 0, index), kind);
+    return count;
+}
+
 TEST_CASE("The boot path of an image found by the brute-force search in a file is no recovery path")
 {
-    // An Intel image in a raw file, its BIOS region a volume with a volume top file, which brute-force mode
-    // parses before the second pass, so the image is mapped through that file. The volume holds an ACM file at
-    // 48h, and the FIT file at 160h with its table at 178h
+    // An Intel image in a raw file, its BIOS region a volume with a volume top file. The normal parse finds that
+    // volume in the file's body, so the image is mapped through its top file and the FIT is read from it; the
+    // brute-force pass parses the body as an image afterwards. The volume holds an ACM file at 48h, and the FIT
+    // file at 160h with its table at 178h
     std::vector<std::vector<UINT16>> regions;
     regions.push_back(region(0, 0, 0));
     regions.push_back(region(2, 1, 1));
@@ -2125,17 +2135,127 @@ TEST_CASE("The boot path of an image found by the brute-force search in a file i
     parser.setBruteForce(true);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     REQUIRE(mappingsOf(model, model.index(0, 0)).size() == 1);
-    const UModelIndex foundImage = firstItem(model, Types::Image, firstItem(model, Types::File));
-    REQUIRE(foundImage.isValid());
-    const UModelIndex innerVolume = firstItem(model, Types::Volume, foundImage);
-    REQUIRE(innerVolume.isValid());
-    CHECK(model.records(innerVolume, RecordKinds::RecoveryPath).empty());
+    const UModelIndex rawFile = firstItem(model, Types::File);
+    const UModelIndex foundImage = model.index(model.rowCount(rawFile) - 1, 0, rawFile);
+    REQUIRE(model.type(foundImage) == Types::Image);
+    REQUIRE(firstItem(model, Types::Volume, foundImage).isValid());
+    CHECK(recordsBelow(model, foundImage, RecordKinds::RecoveryPath) == 0);
+
+    // The FIT names the normal items, which carry the boot path as in a parse without the brute-force mode
     const std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
     REQUIRE(fit.size() == 2);
-    CHECK(model.records(fit[0].second, RecordKinds::RecoveryPath).empty());
-    REQUIRE(fit[1].second == model.index(0, 0, innerVolume));
-    CHECK(model.records(fit[1].second, RecordKinds::RecoveryPath).empty());
+    bool removed = false;
+    for (UModelIndex i = fit[0].second; i.isValid(); i = i.parent())
+        removed = removed || model.action(i) == Actions::Remove;
+    CHECK(removed);
+    CHECK_FALSE(model.records(fit[0].second, RecordKinds::RecoveryPath).empty());
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// Every item of the normal tree is at the same place in the brute-force tree, with the same kind, name, range
+// and fixed flag. The brute-force tree may hold more: children of normal leaves, and items after normal children
+static bool keepsNormalItems(const TreeModel & normal, const UModelIndex & normalIndex, const TreeModel & bf,
+                             const UModelIndex & bfIndex)
+{
+    if (normal.rowCount(normalIndex) > bf.rowCount(bfIndex))
+        return false;
+    for (int i = 0; i < normal.rowCount(normalIndex); i++) {
+        const UModelIndex a = normal.index(i, 0, normalIndex);
+        const UModelIndex b = bf.index(i, 0, bfIndex);
+        if (normal.type(a) != bf.type(b)
+            || normal.subtype(a) != bf.subtype(b)
+            || normal.name(a) != bf.name(b)
+            || normal.offset(a) != bf.offset(b)
+            || normal.fullSize(a) != bf.fullSize(b)
+            || normal.fixed(a) != bf.fixed(b)
+            || !keepsNormalItems(normal, a, bf, b))
+            return false;
+    }
+    return true;
+}
+
+// Parses an image without and with the brute-force mode, and checks that its tree keeps the normal one
+static void checkBruteForceKeepsNormalTree(const UByteArray & image, TreeModel & bf, FfsParser & bfParser)
+{
+    TreeModel normal;
+    FfsParser normalParser(&normal);
+    REQUIRE(normalParser.parse(image) == U_SUCCESS);
+    bfParser.setBruteForce(true);
+    REQUIRE(bfParser.parse(image) == U_SUCCESS);
+    CHECK(keepsNormalItems(normal, UModelIndex(), bf, UModelIndex()));
+    CHECK(ParserInvariants(&bf).verify(image).empty());
+}
+
+TEST_CASE("Brute-force mode parses a raw file holding an image normally, then marks those items for removal")
+{
+    const std::string file = ffsFile(0x74, EFI_FV_FILETYPE_RAW, intelImage(false));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
+    TreeModel model;
+    FfsParser parser(&model);
+    checkBruteForceKeepsNormalTree(image, model, parser);
+
+    const UModelIndex rawFile = firstItem(model, Types::File);
+    REQUIRE(rawFile.isValid());
+    const int rows = model.rowCount(rawFile);
+    REQUIRE(rows >= 2);
+    for (int i = 0; i + 1 < rows; i++)
+        CHECK(model.action(model.index(i, 0, rawFile)) == Actions::Remove);
+    const UModelIndex found = model.index(rows - 1, 0, rawFile);
+    CHECK(model.type(found) == Types::Image);
+    CHECK(model.subtype(found) == Subtypes::IntelImage);
+    CHECK(model.offset(found) == model.headerSize(rawFile));
+    CHECK(model.action(found) == Actions::NoAction);
+}
+
+TEST_CASE("A find inside an image parsed from a raw file leaves the fixed flags of the normal items alone")
+{
+    // The image's BIOS region holds a section of unknown type 30h with a volume in it, which the search finds
+    // after the image is parsed. The descriptor's first bytes, which the image parser skips, read as a section
+    // of that type over the whole body, so the normal parse fixes nothing in the raw file. The image is fixed
+    const std::string inner = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
+    const std::string bios =
+        ffsVolume(std::vector<std::string>(
+                      1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner))),
+                  0x2000);
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 3));
+    std::string intel = intelDescriptor(regions) + std::string(0x1000, '\x5A') + bios;
+    put(intel, 0, (UINT32)intel.size() | 0x30000000, 4);
+    const std::string file = ffsFile(0x74, EFI_FV_FILETYPE_RAW, intel);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
+    TreeModel model;
+    FfsParser parser(&model);
+    checkBruteForceKeepsNormalTree(image, model, parser);
+
+    const UModelIndex rawFile = firstItem(model, Types::File);
+    const UModelIndex found = model.index(model.rowCount(rawFile) - 1, 0, rawFile);
+    REQUIRE(model.type(found) == Types::Image);
+    CHECK(model.fixed(found));
+    CHECK_FALSE(model.fixed(rawFile));
+    CHECK(countItems(model, Types::Volume) == 3);
+}
+
+TEST_CASE("Brute-force mode parses a raw section holding an image normally, then marks those items for removal")
+{
+    const std::string file =
+        ffsFile(0x74, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, intelImage(false)));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
+    TreeModel model;
+    FfsParser parser(&model);
+    checkBruteForceKeepsNormalTree(image, model, parser);
+
+    const UModelIndex rawSection = firstItem(model, Types::Section);
+    REQUIRE(rawSection.isValid());
+    const int rows = model.rowCount(rawSection);
+    REQUIRE(rows >= 1);
+    for (int i = 0; i + 1 < rows; i++)
+        CHECK(model.action(model.index(i, 0, rawSection)) == Actions::Remove);
+    const UModelIndex found = model.index(rows - 1, 0, rawSection);
+    CHECK(model.type(found) == Types::Image);
+    CHECK(model.action(found) == Actions::NoAction);
 }
 
 static size_t recoveryPathCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason)

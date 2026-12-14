@@ -30,6 +30,8 @@
 // R3 The children of a compressed item are marked compressed, and a compressed item with an uncompressed
 //    parent carries its uncompressed data. Only items physically present in the image have a valid base.
 // R4 A byte range of the image belongs to one item only, unless one of the items contains the other.
+//    R2 and R4 leave out items marked for removal and the items below them: brute-force mode keeps the
+//    normal parse of a body it parses again as an image, and the image covers the body instead.
 // R5 An item holds at most one record of each kind, as records are never changed: a fact recorded twice
 //    means two parses disagree on it. The pad file GUIDs of a volume are the one list, one record per GUID,
 //    an item may have several pins, but no two alike, several references, but one per field, several
@@ -63,7 +65,7 @@ private:
 
     void report(const UString & rule, const UModelIndex & index, const UString & text);
     void checkRoot(const UByteArray & image);
-    void checkItem(const UModelIndex & index);
+    void checkItem(const UModelIndex & index, const bool removed);
     void checkChildren(const UModelIndex & index);
 };
 
