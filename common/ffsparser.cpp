@@ -9274,34 +9274,10 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
                         UByteArray header = partition.left(manifestHeader.HeaderLength * sizeof(UINT32));
                         UByteArray body = partition.mid(manifestHeader.HeaderLength * sizeof(UINT32));
 
-                        const UINT32 headerLength = manifestHeader.HeaderLength * (UINT32)sizeof(UINT32);
-                        const UINT32 manifestSize = manifestHeader.Size * (UINT32)sizeof(UINT32);
-                        const UINT32 modulusSize = manifestHeader.ModulusSize * (UINT32)sizeof(UINT32);
-                        const UINT32 exponentSize = manifestHeader.ExponentSize * (UINT32)sizeof(UINT32);
-                        info = usprintf(
-                            "Header type: %u\nHeader length: %Xh (%u)\nHeader version: %Xh\n"
-                            "Flags: %08Xh\nVendor: %Xh\nDate: %Xh\nSize: %Xh (%u)\n"
-                            "Version: %u.%u.%u.%u\nSecurity version number: %u\n"
-                            "Modulus size: %Xh (%u)\nExponent size: %Xh (%u)",
-                            manifestHeader.HeaderType, headerLength, headerLength, manifestHeader.HeaderVersion,
-                            manifestHeader.Flags, manifestHeader.Vendor, manifestHeader.Date, manifestSize,
-                            manifestSize, manifestHeader.VersionMajor, manifestHeader.VersionMinor,
-                            manifestHeader.VersionBugfix, manifestHeader.VersionBuild,
-                            manifestHeader.SecurityVersion, modulusSize, modulusSize, exponentSize, exponentSize);
-                        const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(header));
-                        if (!leakedKey.isEmpty())
-                            info += UString("\nSigning key is leaked: ") + leakedKey;
-
                         // Add tree item
                         UModelIndex partitionIndex =
-                            model->addItem(partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name,
-                                           UString(), info, header, body, UByteArray(), Fixed, partParent);
-                        if (!leakedKey.isEmpty()) {
-                            msg(usprintf("%s: CPD manifest is signed with a leaked key (", __FUNCTION__)
-                                    + leakedKey
-                                    + UString("), anyone can sign a modified one"),
-                                partitionIndex);
-                        }
+                            addMeManifest(partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name,
+                                          header, body, partParent);
 
                         // Parse data as extensions area
                         // Add the header size as a local offset
@@ -9398,6 +9374,41 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     return U_SUCCESS;
 }
 
+// Adds the item of a manifest, whose header ends with its key and signature, and reports a leaked key
+UModelIndex FfsParser::addMeManifest(const UINT32 offset, const UINT8 type, const UINT8 subtype,
+                                     const UString & name, const UByteArray & header, const UByteArray & body,
+                                     const UModelIndex & parent)
+{
+    CPD_MANIFEST_HEADER manifestHeader = { };
+    (void)ByteReader(header).read(0, manifestHeader);
+    const UINT32 headerLength = manifestHeader.HeaderLength * (UINT32)sizeof(UINT32);
+    const UINT32 manifestSize = manifestHeader.Size * (UINT32)sizeof(UINT32);
+    const UINT32 modulusSize = manifestHeader.ModulusSize * (UINT32)sizeof(UINT32);
+    const UINT32 exponentSize = manifestHeader.ExponentSize * (UINT32)sizeof(UINT32);
+    UString info = usprintf("Header type: %u\nHeader length: %Xh (%u)\nHeader version: %Xh\n"
+                            "Flags: %08Xh\nVendor: %Xh\nDate: %Xh\nSize: %Xh (%u)\n"
+                            "Version: %u.%u.%u.%u\nSecurity version number: %u\n"
+                            "Modulus size: %Xh (%u)\nExponent size: %Xh (%u)",
+                            manifestHeader.HeaderType, headerLength, headerLength, manifestHeader.HeaderVersion,
+                            manifestHeader.Flags, manifestHeader.Vendor, manifestHeader.Date, manifestSize,
+                            manifestSize, manifestHeader.VersionMajor, manifestHeader.VersionMinor,
+                            manifestHeader.VersionBugfix, manifestHeader.VersionBuild,
+                            manifestHeader.SecurityVersion, modulusSize, modulusSize, exponentSize, exponentSize);
+    const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(header));
+    if (!leakedKey.isEmpty())
+        info += UString("\nSigning key is leaked: ") + leakedKey;
+
+    const UModelIndex index =
+        model->addItem(offset, type, subtype, name, UString(), info, header, body, UByteArray(), Fixed, parent);
+    if (!leakedKey.isEmpty()) {
+        msg(usprintf("%s: manifest is signed with a leaked key (", __FUNCTION__)
+                + leakedKey
+                + UString("), anyone can sign a modified one"),
+            index);
+    }
+    return index;
+}
+
 // Gives the item of the entry that a split partition is cut in the whole of its data, and adds an item for the
 // rest to the second part. The whole is shown once, below the item that has its start
 void FfsParser::addSplitItemRest(const UModelIndex & index, const UByteArray & whole,
@@ -9483,13 +9494,24 @@ bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_I
             index);
     }
 
-    // The image hash covers the packed or the unpacked data, and no field tells which
     UByteArray stored = partition.attributes.mid(CpdExtModuleImageHashOffset);
     std::reverse(stored.begin(), stored.end());
-    if (stored.size() == SHA256_HASH_SIZE || stored.size() == SHA384_HASH_SIZE) {
-        UByteArray packedHash(stored.size(), '\x00');
-        UByteArray unpackedHash(stored.size(), '\x00');
-        if (stored.size() == SHA256_HASH_SIZE) {
+    model->addInfo(index, info);
+    addUnpackedMeModule(index, unpacked, stored);
+    return true;
+}
+
+// Adds the unpacked data of a module to its item, and checks the image hash, given in digest order. It covers the
+// packed or the unpacked data, and no field tells which. Returns false when it matches neither
+bool FfsParser::addUnpackedMeModule(const UModelIndex & index, const UByteArray & unpacked,
+                                    const UByteArray & hash)
+{
+    bool valid = true;
+    if (hash.size() == SHA256_HASH_SIZE || hash.size() == SHA384_HASH_SIZE) {
+        const UByteArray module = model->body(index);
+        UByteArray packedHash(hash.size(), '\x00');
+        UByteArray unpackedHash(hash.size(), '\x00');
+        if (hash.size() == SHA256_HASH_SIZE) {
             sha256(module.constData(), module.size(), packedHash.data());
             sha256(unpacked.constData(), unpacked.size(), unpackedHash.data());
         }
@@ -9497,14 +9519,15 @@ bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_I
             sha384(module.constData(), module.size(), packedHash.data());
             sha384(unpacked.constData(), unpacked.size(), unpackedHash.data());
         }
-        info += UString("\nImage hash: ") + UString(stored.toHex().constData());
-        if (stored == unpackedHash) {
+        UString info = UString("\nImage hash: ") + UString(hash.toHex().constData());
+        if (hash == unpackedHash) {
             info += UString(", valid for the uncompressed data");
         }
-        else if (stored == packedHash) {
+        else if (hash == packedHash) {
             info += UString(", valid for the compressed data");
         }
         else {
+            valid = false;
             info += UString(", invalid, should be ")
                 + UString(unpackedHash.toHex().constData())
                 + UString(" for the uncompressed or ")
@@ -9513,14 +9536,14 @@ bool FfsParser::unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_I
             msg(usprintf("%s: module matches its image hash neither compressed nor uncompressed", __FUNCTION__),
                 index);
         }
+        model->addInfo(index, info);
     }
-    model->addInfo(index, info);
 
     model->setUncompressedData(index, unpacked);
     model->setCompressed(index, true);
-    model->addItem(0, Types::CpdPartition, Subtypes::CodeCpdPartition, model->name(index), UString("Uncompressed"),
+    model->addItem(0, model->type(index), model->subtype(index), model->name(index), UString("Uncompressed"),
                    UString(), UByteArray(), unpacked, UByteArray(), Fixed, index);
-    return true;
+    return valid;
 }
 
 // Lists the names of the bits set in a flags value, names[0] for bit 0; bits without a name are left out

@@ -107,6 +107,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::OptionRom:                 return UString("Option ROM");
         case Types::Picture:                   return UString("Picture");
         case Types::BootPolicyElement:         return UString("Boot policy element");
+        case Types::MeModule:                  return UString("ME module");
+        case Types::MeManifestEntry:           return UString("ME manifest entry");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -250,6 +252,22 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Key");
             else if (subtype == Subtypes::CodeCpdPartition)
                 return UString("Code");
+            break;
+        case Types::MeModule:
+            if (subtype == Subtypes::ManifestMeModule)
+                return UString("Manifest");
+            else if (subtype == Subtypes::ChunkTableMeModule)
+                return UString("Chunk table");
+            else if (subtype == Subtypes::HuffmanDataMeModule)
+                return UString("Huffman data");
+            else if (subtype == Subtypes::CodeMeModule)
+                return UString("Code");
+            break;
+        case Types::MeManifestEntry:
+            if (subtype == Subtypes::ModuleMeManifestEntry)
+                return UString("Module");
+            else if (subtype == Subtypes::ExtensionMeManifestEntry)
+                return UString("Extension");
             break;
         case Types::IntelAcm:
             if (subtype == Subtypes::TxtAcm)

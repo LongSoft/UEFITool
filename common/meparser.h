@@ -22,6 +22,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ubytearray.h"
 #include "treemodel.h"
 #include "ffsparser.h"
+#include "me.h"
 
 #include "digest/sha2.h"
 
@@ -74,6 +75,11 @@ private:
     UModelIndex addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry, const UINT32 ownSize,
                                 const UINT32 offset, const UModelIndex & parent, UString & meVersion,
                                 const bool unlisted = false);
+    void parseMeCodePartition(const UByteArray & partition, const UModelIndex & index);
+    bool parseMeManifestExtensions(const UByteArray & partition, const UINT32 start, const UINT32 manifestSize,
+                                   const UModelIndex & manifest);
+    bool addMeModule(const UByteArray & module, const UINT32 offset, const ME_MODULE_ENTRY & entry,
+                     const bool isTxe, const UModelIndex & parent);
     USTATUS parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
                               UString & meVersion);
     USTATUS parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,

@@ -508,6 +508,8 @@ void UEFITool::populateUi(const QModelIndex & current)
                                      || type == Types::IntelAcm
                                      || type == Types::BootGuardManifest
                                      || type == Types::BootPolicyElement
+                                     || type == Types::MeModule
+                                     || type == Types::MeManifestEntry
                                      || type == Types::ControllerFirmware
                                      || type == Types::PfrBlock
                                      || type == Types::VendorData

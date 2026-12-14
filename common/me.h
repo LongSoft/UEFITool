@@ -118,16 +118,63 @@ typedef struct IFWI_17_LAYOUT_HEADER_ {
 
 #define ME_MANIFEST_HEADER_ID 0x324E4D24 //$MN2
 
-// ME 6 and 7 code partitions start with a manifest: the header of CPD_MANIFEST_HEADER with the number of module
+// ME 6 to 10 code partitions start with a manifest: the header of CPD_MANIFEST_HEADER with the number of module
 // entries in Reserved1, the RSA key and signature, the partition name and 8 bytes, the module entries of 60h
-// bytes, then the extensions, each a signature and a length in dwords, with unused bytes between some of them
-#define ME_MANIFEST_HEADER_TYPE    4
-#define ME_MANIFEST_VENDOR_INTEL   0x8086
-#define ME_MANIFEST_MODULE_SIZE    0x60
-#define ME_MANIFEST_NAME_AREA_SIZE 0x0C
-#define ME_UDC_SIGNATURE           0x43445524 //$UDC
-#define ME_MCP_SIGNATURE           0x50434D24 //$MCP
-#define ME_GLT_SIGNATURE           0x544C4724 //$GLT
+// bytes, then the extensions, each a signature and a length in dwords, with unused bytes between some of them.
+// TXE 1 and 2 use the same layout with longer entries, which end with zeros
+#define ME_MANIFEST_HEADER_TYPE     4
+#define ME_MANIFEST_VENDOR_INTEL    0x8086
+#define ME_MANIFEST_MODULE_SIZE     0x60
+#define ME_MANIFEST_TXE_MODULE_SIZE 0x80
+#define ME_MANIFEST_NAME_AREA_SIZE  0x0C
+#define ME_MODULE_SIGNATURE         0x454D4D24 //$MME
+#define ME_UDC_SIGNATURE            0x43445524 //$UDC
+#define ME_MCP_SIGNATURE            0x50434D24 //$MCP
+#define ME_GLT_SIGNATURE            0x544C4724 //$GLT
+#define ME_UPV_SIGNATURE            0x56505524 //$UPV
+#define ME_CHUNK_TABLE_SIGNATURE    0x54554C4C //LLUT
+
+// What the extensions of a manifest start with. All known signatures start with a dollar sign
+typedef struct ME_EXTENSION_HEADER_ {
+    UINT32 Signature;
+    UINT32 Length; // In dwords, this header included
+} ME_EXTENSION_HEADER;
+
+// An entry of the manifest for a module of the partition
+typedef struct ME_MODULE_ENTRY_ {
+    UINT32 Signature;
+    CHAR8 Name[16];
+    UINT8 Hash[32]; // SHA-256 of the unpacked module, stored byte-reversed
+    UINT32 MemoryAddress;
+    UINT32 Offset; // From the start of the partition. Huffman modules have the one of their chunk table
+    UINT32 CodeSize;
+    UINT32 PackedSize; // 0 in some modules that aren't packed, and in the Huffman ones of ME 6
+    UINT32 MemorySize;
+    UINT32 Unknown;
+    UINT32 EntryPoint;
+    UINT32 Flags;
+    UINT32 Unknown2[3];
+} ME_MODULE_ENTRY;
+
+#define ME_MODULE_COMPRESSION(flags)  (((flags) >> 4) & 7)
+#define ME_MODULE_COMPRESSION_NONE    0
+#define ME_MODULE_COMPRESSION_HUFFMAN 1
+#define ME_MODULE_COMPRESSION_LZMA    2
+
+// The Huffman modules of a partition share one table with the places of their chunks, which are mixed in the data
+// behind it. An entry is 4 bytes long
+typedef struct ME_CHUNK_TABLE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Count;
+    UINT32 MemoryAddress;
+    UINT32 Unknown;
+    UINT32 DataSize;
+    UINT32 DataOffset; // From the start of the ME region
+    UINT32 Unknown2[6];
+    UINT32 ChunkSize;
+    UINT32 Unknown3;
+    CHAR8 Chipset[8];
+} ME_CHUNK_TABLE_HEADER;
 
 // An extension of an ME 6 update partition's manifest naming a code partition of the update image
 typedef struct ME_UDC_ENTRY_ {
@@ -150,14 +197,35 @@ typedef struct ME_GLT_ENTRY_ {
     UINT32 Size;
 } ME_GLT_ENTRY;
 
-// An extension of a code partition's manifest since ME 7, with the sizes the partition consists of
+// An extension of a code partition's manifest since ME 7, with the sizes the partition consists of. Since ME 8,
+// the version of the partition follows it
 typedef struct ME_MCP_EXTENSION_ {
     UINT32 Signature;
     UINT32 Length;   // In dwords
     UINT32 CodeSize; // Of all that follows the manifest
     UINT32 ManifestSize;
-    UINT8 Reserved[40];
+    UINT32 PartitionOffset; // From the start of the ME region
+    UINT8 CodeHash[32];     // SHA-256 of all that follows the manifest
+    UINT32 Unknown;
 } ME_MCP_EXTENSION;
+
+typedef struct ME_MCP_EXTENSION_VERSION_ {
+    UINT32 Unknown;
+    UINT32 PartitionVersion;
+    UINT32 Unknown2;
+} ME_MCP_EXTENSION_VERSION;
+
+// An extension of the manifest with the partitions an update can replace on their own, and their versions
+typedef struct ME_UPV_EXTENSION_ {
+    UINT32 Signature;
+    UINT32 Length; // In dwords
+    UINT32 Count;
+} ME_UPV_EXTENSION;
+
+typedef struct ME_UPV_ENTRY_ {
+    CHAR8 Name[4];
+    UINT32 Version;
+} ME_UPV_ENTRY;
 
 // Restore previous packing rules
 #pragma pack(pop)

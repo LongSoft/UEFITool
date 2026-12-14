@@ -6276,6 +6276,284 @@ TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
     }
 }
 
+// An entry of an ME 6 to 10 manifest describing a module, whose flags hold its compression in bits 4 to 6
+static std::string meModuleEntry(const std::string & name, const std::string & unpacked, const UINT32 offset,
+                                 const size_t packedSize, const UINT8 compression, const size_t entrySize)
+{
+    std::string entry(entrySize, '\0');
+    entry.replace(0x00, 4, "$MME");
+    entry.replace(0x04, name.size(), name);
+    entry.replace(0x14, SHA256_HASH_SIZE, reversedDigest(unpacked, SHA256_HASH_SIZE));
+    put(entry, 0x34, 0x20040000, 4);
+    put(entry, 0x38, offset, 4);
+    put(entry, 0x3C, unpacked.size(), 4);
+    put(entry, 0x40, packedSize, 4);
+    put(entry, 0x44, 0x1234, 4);
+    put(entry, 0x4C, 0x20041000, 4);
+    put(entry, 0x50, 0x3C006 | compression << 4, 4);
+    put(entry, 0x54, 3, 4);
+    return entry;
+}
+
+// The code partition of meRegionFile with the modules of ME 6 to 10: two Huffman ones with their chunk table at
+// 600h and data at 650h, an LZMA one at 750h and a stored one at 900h. In TXE, entries are longer, LZMA streams
+// have three more zero bytes, and no module is a Huffman one
+static std::string meCodePartition(const bool txe)
+{
+    const size_t entrySize = txe ? 0x80 : 0x60;
+    const std::string stored(0x80, 's');
+    std::string lzma = cseModule();
+    if (!txe)
+        lzma.erase(13, 3);
+    std::string entries;
+    if (!txe) {
+        entries += meModuleEntry("BUP", std::string(0x400, 'b'), 0x600, 0x80, 1, entrySize);
+        entries += meModuleEntry("KERNEL", std::string(0x800, 'k'), 0x600, 0x80, 1, entrySize);
+    }
+    entries += meModuleEntry("HOSTCOMM", unpackedCseModule(), 0x750, lzma.size(), 2, entrySize);
+    entries += meModuleEntry("TDT", stored, 0x900, 0, 0, entrySize);
+    const UINT32 count = (UINT32)(entries.size() / entrySize);
+
+    std::string versions(0x24, '\0');
+    versions.replace(0, 4, "$UPV");
+    put(versions, 0x04, 0x24 / 4, 4);
+    put(versions, 0x08, 2, 4);
+    versions.replace(0x0C, 4, "LOCL");
+    put(versions, 0x10, 1, 4);
+    versions.replace(0x14, 4, "MDMV");
+    put(versions, 0x18, 0x10001, 4);
+    std::string sizes = mcpExtension(0, 0) + std::string(0xC, '\0');
+    put(sizes, 0x04, 0x44 / 4, 4);
+    const size_t sizesOffset = 0x290 + entries.size() + entrySize;
+    std::string partition = meManifest("FTPR", entries + std::string(entrySize, '\xFF') + sizes + versions);
+    const size_t manifestSize = partition.size();
+    put(partition, 0x20, count, 4);
+
+    partition.resize(0x1000, '\xFF');
+    if (!txe) {
+        std::string table(0x50, '\0');
+        table.replace(0, 4, "LLUT");
+        put(table, 0x04, 4, 4);
+        put(table, 0x08, 0x10D00000, 4);
+        put(table, 0x10, 0x100, 4);
+        put(table, 0x14, 0x1650, 4);
+        put(table, 0x30, 0x400, 4);
+        table.replace(0x38, 6, "PCH A0");
+        partition.replace(0x600, 0x150, table + std::string(0x100, 'h'));
+    }
+    partition.replace(0x750, lzma.size(), lzma);
+    partition.replace(0x900, stored.size(), stored);
+
+    put(partition, sizesOffset + 0x08, 0x1000 - manifestSize, 4);
+    put(partition, sizesOffset + 0x0C, manifestSize, 4);
+    put(partition, sizesOffset + 0x10, 0x1000, 4);
+    const std::string hash = reversedDigest(partition.substr(manifestSize), SHA256_HASH_SIZE);
+    partition.replace(sizesOffset + 0x14, hash.size(), std::string(hash.rbegin(), hash.rend()));
+    put(partition, sizesOffset + 0x3C, 0x10001, 4);
+    return partition;
+}
+
+// Parses an ME region with that partition and returns the partition's item and the messages
+static UModelIndex parseMeCodePartition(const std::string & partition, TreeModel & model,
+                                        std::vector<std::string> & messages)
+{
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file.replace(0x1000, 0x1000, partition);
+    const UByteArray image = toBytes(file);
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const std::vector<std::pair<UString, UModelIndex>> found = parser.getMessages();
+    for (size_t i = 0; i < found.size(); i++)
+        messages.push_back(str(found[i].first));
+    const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
+    for (size_t i = 0; i < items.size(); i++) {
+        if (model.type(items[i]) == Types::FptPartition)
+            return items[i];
+    }
+    return UModelIndex();
+}
+
+// The name, offset and size of each child of an item
+static std::vector<std::string> childItems(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<std::string> items;
+    const std::vector<UModelIndex> children = childrenOf(model, index);
+    for (size_t i = 0; i < children.size(); i++)
+        items.push_back(
+            str(model.name(children[i])
+                + usprintf(" %Xh %Xh", model.offset(children[i]), (UINT32)model.fullSize(children[i]))));
+    return items;
+}
+
+TEST_CASE("A code partition of ME 6 to 10 shows its manifest and modules")
+{
+    const std::string partition = meCodePartition(false);
+    TreeModel model;
+    std::vector<std::string> messages;
+    const UModelIndex index = parseMeCodePartition(partition, model, messages);
+    REQUIRE(index.isValid());
+    CHECK(messages.empty());
+    CHECK(str(model.info(index)).find("Version: 6.2.50.1062\nModules: 4") != std::string::npos);
+    const std::vector<std::string> items = childItems(model, index);
+    REQUIRE(items.size() == 8);
+    CHECK(items[0] == "Manifest 0h 4D8h");
+    CHECK(items[1] == "Padding 4D8h 128h");
+    CHECK(items[2] == "Chunk table 600h 50h");
+    CHECK(items[3] == "Huffman data 650h 100h");
+    CHECK(items[4].find("HOSTCOMM 750h ") == 0);
+    CHECK(items[5].find("Padding ") == 0);
+    CHECK(items[6] == "TDT 900h 80h");
+    CHECK(items[7] == "Padding 980h 680h");
+    const std::vector<UModelIndex> children = childrenOf(model, index);
+
+    // The manifest holds an entry for each module, a blank one and the extensions
+    CHECK(model.type(children[0]) == Types::MeModule);
+    CHECK(model.subtype(children[0]) == Subtypes::ManifestMeModule);
+    const std::vector<std::string> entries = childItems(model, children[0]);
+    REQUIRE(entries.size() == 7);
+    CHECK(entries[0] == "BUP 290h 60h");
+    CHECK(entries[3] == "TDT 3B0h 60h");
+    CHECK(entries[4] == "Padding 410h 60h");
+    CHECK(entries[5] == "$MCP 470h 44h");
+    CHECK(entries[6] == "$UPV 4B4h 24h");
+    const std::vector<UModelIndex> entryItems = childrenOf(model, children[0]);
+    CHECK(model.type(entryItems[0]) == Types::MeManifestEntry);
+    CHECK(model.subtype(entryItems[0]) == Subtypes::ModuleMeManifestEntry);
+    const std::string entry = str(model.info(entryItems[0]));
+    CHECK(entry.find("Compression algorithm: Huffman\nModule offset: 600h\nPacked size: 80h (128)\n"
+                     "Code size: 400h (1024)\nMemory size: 1234h (4660)\nMemory address: 20040000h\n"
+                     "Entry point: 20041000h\nFlags: 0003C016h\nUnknown: 3h\nImage hash: ")
+          != std::string::npos);
+    CHECK(model.subtype(entryItems[5]) == Subtypes::ExtensionMeManifestEntry);
+    const std::string sizes = str(model.info(entryItems[5]));
+    CHECK(sizes.find("Code size: B28h (2856)\nManifest size: 4D8h (1240)\nPartition offset: 1000h\n"
+                     "Partition version: 10001h\nCode hash: ")
+          != std::string::npos);
+    CHECK(sizes.find(", valid") != std::string::npos);
+    CHECK(str(model.info(entryItems[6])).find("LOCL version: 1h\nMDMV version: 10001h") != std::string::npos);
+
+    CHECK(model.subtype(children[2]) == Subtypes::ChunkTableMeModule);
+    CHECK(str(model.info(children[2]))
+              .find("Chunks: 4\nChunk size: 400h (1024)\nMemory address: 10D00000h\nData offset: 1650h\n"
+                    "Data size: 100h (256)\nChipset: PCH A0")
+          != std::string::npos);
+    CHECK(model.subtype(children[3]) == Subtypes::HuffmanDataMeModule);
+    CHECK(str(model.info(children[3])).find("Compression algorithm: Huffman") != std::string::npos);
+
+    // An LZMA module holds its unpacked data, and the hash covers that
+    CHECK(model.type(children[4]) == Types::MeModule);
+    CHECK(model.subtype(children[4]) == Subtypes::CodeMeModule);
+    CHECK(str(model.info(children[4])).find("Compression algorithm: LZMA") != std::string::npos);
+    CHECK(str(model.info(children[4])).find(", valid for the uncompressed data") != std::string::npos);
+    REQUIRE(model.rowCount(children[4]) == 1);
+    const UModelIndex unpacked = model.index(0, 0, children[4]);
+    CHECK(model.type(unpacked) == Types::MeModule);
+    CHECK(str(model.name(unpacked)) == "HOSTCOMM");
+    CHECK(str(model.text(unpacked)) == "Uncompressed");
+    CHECK(model.body(unpacked) == toBytes(unpackedCseModule()));
+    CHECK(str(model.info(children[6])).find("Compression algorithm: None\nImage hash: ") != std::string::npos);
+    CHECK(str(model.info(children[6])).find(", valid") != std::string::npos);
+}
+
+TEST_CASE("A code partition of TXE 1 and 2 shows its modules")
+{
+    // With one module, the blank entry tells how long entries are
+    std::string single = meCodePartition(true);
+    put(single, 0x20, 1, 4);
+    single.replace(0x290 + 0x80, 0x80, std::string(0x80, '\xFF'));
+    const std::string partitions[] = { meCodePartition(true), single };
+    for (size_t i = 0; i < 2; i++) {
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex index = parseMeCodePartition(partitions[i], model, messages);
+        REQUIRE(index.isValid());
+        CHECK(messages.empty());
+        const std::vector<UModelIndex> children = childrenOf(model, index);
+        REQUIRE(children.size() == (i == 0 ? 6 : 4));
+        const std::vector<std::string> entries = childItems(model, children[0]);
+        REQUIRE(entries.size() == (i == 0 ? 5 : 4));
+        CHECK(entries[0] == "HOSTCOMM 290h 80h");
+        CHECK(entries[i == 0 ? 2 : 1] == (i == 0 ? "Padding 390h 80h" : "Padding 310h 100h"));
+        CHECK(entries[i == 0 ? 3 : 2] == "$MCP 410h 44h");
+        CHECK(str(model.info(children[2])).find(", valid for the uncompressed data") != std::string::npos);
+        REQUIRE(model.rowCount(children[2]) == 1);
+        CHECK(model.body(model.index(0, 0, children[2])) == toBytes(unpackedCseModule()));
+    }
+}
+
+TEST_CASE("Damaged modules of an ME code partition get a message, erased ones don't")
+{
+    // A changed byte in the stored module
+    std::string changed = meCodePartition(false);
+    changed[0x910] = 'x';
+    // LZMA data that doesn't unpack
+    std::string broken = meCodePartition(false);
+    broken.replace(0x750, 0x20, std::string(0x20, 'x'));
+    // LZMA data that unpacks to nothing
+    std::string empty = meCodePartition(false);
+    empty.replace(0x750, 0x20, std::string(0x20, '\0'));
+    // A changed byte in the Huffman data, which only the hash of all the code covers
+    std::string huffman = meCodePartition(false);
+    huffman[0x700] = 'x';
+    // A module that ends behind the partition, and one that starts in another module
+    std::string outside = meCodePartition(false);
+    put(outside, 0x290 + 3 * 0x60 + 0x38, 0xFC0, 4);
+    std::string inside = meCodePartition(false);
+    put(inside, 0x290 + 3 * 0x60 + 0x38, 0x760, 4);
+    const struct {
+        std::string partition;
+        std::vector<std::string> expected;
+    } cases[] = { { changed, { "module doesn't match its image hash" } },
+                  { broken, { "decompression failed" } },
+                  { empty, { "decompressed data is empty" } },
+                  { huffman, { "code hash of the partition is invalid" } },
+                  { outside, { "TDT doesn't fit into its partition, skipped" } },
+                  { inside, { "TDT starts in another module, skipped" } } };
+    for (size_t i = 0; i < 6; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        std::vector<std::string> messages;
+        REQUIRE(parseMeCodePartition(cases[i].partition, model, messages).isValid());
+        REQUIRE(messages.size() == cases[i].expected.size());
+        for (size_t j = 0; j < messages.size(); j++) {
+            bool found = false;
+            for (size_t k = 0; k < messages.size(); k++)
+                found = found || messages[k].find(cases[i].expected[j]) != std::string::npos;
+            CHECK(found);
+        }
+    }
+
+    // Tools that clean an ME erase whole modules, which makes the code hash invalid as well
+    std::string erased = meCodePartition(false);
+    erased.replace(0x750, 0x1B0, std::string(0x1B0, '\xFF'));
+    TreeModel model;
+    std::vector<std::string> messages;
+    const UModelIndex index = parseMeCodePartition(erased, model, messages);
+    REQUIRE(index.isValid());
+    CHECK(messages.empty());
+    const std::vector<std::string> items = childItems(model, index);
+    REQUIRE(items.size() == 8);
+    CHECK(items[4].find("HOSTCOMM 750h ") == 0);
+    const UModelIndex manifest = model.index(0, 0, index);
+    CHECK(str(model.info(model.index(5, 0, manifest))).find(", invalid, should be ") != std::string::npos);
+}
+
+TEST_CASE("Huffman modules of an ME code partition without a chunk table stay a padding")
+{
+    std::string partition = meCodePartition(false);
+    partition.replace(0x600, 4, "XXXX");
+    TreeModel model;
+    std::vector<std::string> messages;
+    const UModelIndex index = parseMeCodePartition(partition, model, messages);
+    REQUIRE(index.isValid());
+    const std::vector<std::string> items = childItems(model, index);
+    REQUIRE(items.size() == 6);
+    CHECK(items[0] == "Manifest 0h 4D8h");
+    CHECK(items[1] == "Padding 4D8h 278h");
+    CHECK(items[2].find("HOSTCOMM 750h ") == 0);
+}
+
 TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn't unpack gets a message")
 {
     TreeModel model;

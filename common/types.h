@@ -102,6 +102,9 @@ enum ItemTypes {
     Picture,
     // An element of a Boot Guard boot policy, the last of which is its key signature
     BootPolicyElement,
+    // A part of an ME 6 to 10 or TXE 1 and 2 code partition, whose manifest lists the modules without a CPD
+    MeModule,
+    MeManifestEntry,
 };
 }
 
@@ -304,6 +307,18 @@ enum CpdPartitionSubtypes {
     MetadataCpdPartition,
     KeyCpdPartition,
     CodeCpdPartition,
+};
+
+enum MeModuleSubtypes {
+    ManifestMeModule = 34,
+    ChunkTableMeModule,
+    HuffmanDataMeModule,
+    CodeMeModule,
+};
+
+enum MeManifestEntrySubtypes {
+    ModuleMeManifestEntry = 48,
+    ExtensionMeManifestEntry,
 };
 
 enum IntelAcmSubtypes {

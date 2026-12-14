@@ -92,6 +92,59 @@ static bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIF
     return true;
 }
 
+static UString meManifestInfo(const CPD_MANIFEST_HEADER & header)
+{
+    return usprintf("Version: %u.%u.%u.%u\nModules: %u", header.VersionMajor, header.VersionMinor,
+                    header.VersionBugfix, header.VersionBuild, header.Reserved1);
+}
+
+// A SHA-256, given in digest order, as an info shows it, with whether the data matches it
+static UString meHashInfo(const UByteArray & stored, const UByteArray & data, bool & valid)
+{
+    UByteArray calculated(SHA256_HASH_SIZE, '\x00');
+    sha256(data.constData(), (unsigned long)data.size(), calculated.data());
+    valid = stored == calculated;
+    return UString(stored.toHex().constData())
+        + (valid ? UString(", valid")
+                 : UString(", invalid, should be ") + UString(calculated.toHex().constData()));
+}
+
+static UString meModuleName(const ME_MODULE_ENTRY & entry)
+{
+    return uFromLatin1(reinterpret_cast<const char*>(entry.Name), sizeof(entry.Name));
+}
+
+static UString meCompressionToUString(const UINT32 flags)
+{
+    const UINT32 compression = ME_MODULE_COMPRESSION(flags);
+    switch (compression) {
+        case ME_MODULE_COMPRESSION_NONE:    return UString("None");
+        case ME_MODULE_COMPRESSION_HUFFMAN: return UString("Huffman");
+        case ME_MODULE_COMPRESSION_LZMA:    return UString("LZMA");
+    }
+    return usprintf("Unknown %u", compression);
+}
+
+// The hash of a module in digest order
+static UByteArray meModuleHash(const ME_MODULE_ENTRY & entry)
+{
+    UByteArray hash(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
+    std::reverse(hash.begin(), hash.end());
+    return hash;
+}
+
+// The length of the manifest extension at the offset in bytes, or 0 when none is there
+static UINT32 meExtensionSize(const ByteReader & reader, const UINT64 offset, const UINT64 end)
+{
+    ME_EXTENSION_HEADER header;
+    return reader.read(offset, header)
+            && (header.Signature & 0xFF) == '$'
+            && header.Length >= sizeof(header) / sizeof(UINT32)
+            && offset + (UINT64)header.Length * sizeof(UINT32) <= end
+        ? header.Length * (UINT32)sizeof(UINT32)
+        : 0;
+}
+
 // The size of the code partition at the offset given, which the partition info in its manifest holds, in one
 // extension or a newer one. It is 0 without a manifest that gives one, or when the partition doesn't fit
 static UINT32 cpdPartitionSize(const UByteArray & region, const UINT64 offset)
@@ -280,7 +333,13 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
     UByteArray partition = region.mid(entry.Offset, entry.Size);
     UString name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4);
     const UINT8 subtype = (UINT8)(Subtypes::CodeFptPartition + entry.Type);
-    const UString info = unlisted ? UString("FPT entry: absent") : usprintf("Partition type: %02Xh", entry.Type);
+    const UByteArray contents = partition.left(ownSize);
+    UString info = unlisted ? UString("FPT entry: absent") : usprintf("Partition type: %02Xh", entry.Type);
+    CPD_MANIFEST_HEADER manifest;
+    UByteArray manifestName;
+    const bool hasManifest = entry.Type == 0 && meManifestAt(contents, 0, manifest, manifestName);
+    if (hasManifest)
+        info += UString("\n") + meManifestInfo(manifest);
     UModelIndex index = model->addItem(offset, Types::FptPartition, subtype, name, UString(), info, UByteArray(),
                                        partition, UByteArray(), Fixed, parent);
 
@@ -290,10 +349,12 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
     }
 
     // Parse code partition contents
-    const UByteArray contents = partition.left(ownSize);
     if (ownSize > 0 && fptPartitionHasCpd(region, entry)) {
         UModelIndex cpdIndex;
         ffsParser->parseCpdRegion(contents, 0, index, cpdIndex);
+    }
+    else if (hasManifest) {
+        parseMeCodePartition(contents, index);
     }
     else if (entry.Type == 0 && startsWithBpdt(contents)) {
         UModelIndex bpdtIndex;
@@ -1047,6 +1108,233 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     return U_SUCCESS;
 }
 
+struct ME_CODE_PART {
+    UINT64 offset;
+    UINT64 size;
+    UINT8 subtype;
+    ME_MODULE_ENTRY module;
+    friend bool operator<(const ME_CODE_PART & lhs, const ME_CODE_PART & rhs) { return lhs.offset < rhs.offset; }
+};
+
+// The contents of an ME 6 to 10 or TXE 1 and 2 code partition: the manifest, the modules it lists, and in front of
+// them the chunk table and the data that all Huffman modules share
+void MeParser::parseMeCodePartition(const UByteArray & partition, const UModelIndex & index)
+{
+    CPD_MANIFEST_HEADER header;
+    UByteArray partitionName;
+    if (!meManifestAt(partition, 0, header, partitionName))
+        return;
+    const ByteReader reader(partition);
+    const UINT32 manifestSize = header.Size * (UINT32)sizeof(UINT32);
+    UINT32 offset = header.HeaderLength * (UINT32)sizeof(UINT32) + ME_MANIFEST_NAME_AREA_SIZE;
+    const UModelIndex manifest =
+        ffsParser->addMeManifest(0, Types::MeModule, Subtypes::ManifestMeModule, UString("Manifest"),
+                                 partition.left(offset), partition.mid(offset, manifestSize - offset), index);
+    model->addInfo(manifest, usprintf("\nModules: %u", header.Reserved1));
+
+    // The place of the second entry, or of the blank one behind the last, tells how long entries are
+    UINT32 next = 0;
+    const bool isTxe = reader.read((UINT64)offset + ME_MANIFEST_MODULE_SIZE, next)
+        && next != ME_MODULE_SIGNATURE
+        && next != 0xFFFFFFFF;
+    const UINT32 entrySize = isTxe ? ME_MANIFEST_TXE_MODULE_SIZE : ME_MANIFEST_MODULE_SIZE;
+    std::vector<ME_CODE_PART> parts;
+    UINT32 chunkTableOffset = 0;
+    for (UINT32 i = 0; i < header.Reserved1 && (UINT64)offset + entrySize <= manifestSize; i++) {
+        ME_MODULE_ENTRY entry;
+        if (!reader.read(offset, entry) || entry.Signature != ME_MODULE_SIGNATURE)
+            break;
+        UString info = UString("Compression algorithm: ") + meCompressionToUString(entry.Flags);
+        info += usprintf("\nModule offset: %Xh\nPacked size: %Xh (%u)\nCode size: %Xh (%u)\nMemory size: %Xh (%u)"
+                         "\nMemory address: %08Xh\nEntry point: %08Xh\nFlags: %08Xh\nUnknown: %Xh\nImage hash: ",
+                         entry.Offset, entry.PackedSize, entry.PackedSize, entry.CodeSize, entry.CodeSize,
+                         entry.MemorySize, entry.MemorySize, entry.MemoryAddress, entry.EntryPoint, entry.Flags,
+                         entry.Unknown2[0]);
+        info += UString(meModuleHash(entry).toHex().constData());
+        model->addItem(offset, Types::MeManifestEntry, Subtypes::ModuleMeManifestEntry, meModuleName(entry),
+                       UString(), info, UByteArray(), partition.mid(offset, entrySize), UByteArray(), Fixed,
+                       manifest);
+        offset += entrySize;
+
+        if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_HUFFMAN) {
+            const ME_CODE_PART part = { entry.Offset, entry.PackedSize != 0 ? entry.PackedSize : entry.CodeSize,
+                                        Subtypes::CodeMeModule, entry };
+            parts.push_back(part);
+            continue;
+        }
+        // Without a chunk table, nothing tells where the Huffman data ends
+        ME_CHUNK_TABLE_HEADER table;
+        if (entry.Offset == chunkTableOffset
+            || !reader.read(entry.Offset, table)
+            || table.Signature != ME_CHUNK_TABLE_SIGNATURE)
+            continue;
+        chunkTableOffset = entry.Offset;
+        const UINT64 tableSize = sizeof(table) + (UINT64)table.Count * sizeof(UINT32);
+        const ME_CODE_PART tablePart = { entry.Offset, tableSize, Subtypes::ChunkTableMeModule, entry };
+        const ME_CODE_PART dataPart = { entry.Offset + tableSize, table.DataSize, Subtypes::HuffmanDataMeModule,
+                                        entry };
+        parts.push_back(tablePart);
+        parts.push_back(dataPart);
+    }
+    const bool codeHashValid = parseMeManifestExtensions(partition, offset, manifestSize, manifest);
+
+    std::stable_sort(parts.begin(), parts.end());
+    bool modulesValid = true;
+    UINT64 end = manifestSize;
+    for (size_t i = 0; i < parts.size(); i++) {
+        const ME_CODE_PART & part = parts[i];
+        const UString name = part.subtype == Subtypes::ChunkTableMeModule ? UString("Chunk table")
+            : part.subtype == Subtypes::HuffmanDataMeModule               ? UString("Huffman data")
+                                                                          : meModuleName(part.module);
+        if (part.offset + part.size > (UINT64)partition.size()) {
+            msg(usprintf("%s: ", __FUNCTION__) + name + UString(" doesn't fit into its partition, skipped"),
+                index);
+            modulesValid = false;
+            continue;
+        }
+        if (part.offset < end) {
+            msg(usprintf("%s: ", __FUNCTION__) + name + UString(" starts in another module, skipped"), index);
+            modulesValid = false;
+            continue;
+        }
+        if (part.offset > end)
+            addPadding(model, (UINT32)end, partition.mid((int)end, (int)(part.offset - end)), index);
+        end = part.offset + part.size;
+        const UByteArray data = partition.mid((int)part.offset, (int)part.size);
+        if (part.subtype == Subtypes::CodeMeModule) {
+            modulesValid = addMeModule(data, (UINT32)part.offset, part.module, isTxe, index) && modulesValid;
+            continue;
+        }
+        if (part.subtype == Subtypes::HuffmanDataMeModule) {
+            model->addItem((UINT32)part.offset, Types::MeModule, part.subtype, name, UString(),
+                           UString("Compression algorithm: Huffman"), UByteArray(), data, UByteArray(), Fixed,
+                           index);
+            continue;
+        }
+        ME_CHUNK_TABLE_HEADER table;
+        (void)reader.read(part.offset, table);
+        const UString info = usprintf("Chunks: %u\nChunk size: %Xh (%u)\nMemory address: %08Xh\nData offset: %Xh\n"
+                                      "Data size: %Xh (%u)\nChipset: ",
+                                      table.Count, table.ChunkSize, table.ChunkSize, table.MemoryAddress,
+                                      table.DataOffset, table.DataSize, table.DataSize)
+            + uFromLatin1(reinterpret_cast<const char*>(table.Chipset), sizeof(table.Chipset));
+        model->addItem((UINT32)part.offset, Types::MeModule, part.subtype, name, UString(), info,
+                       data.left(sizeof(table)), data.mid(sizeof(table)), UByteArray(), Fixed, index);
+    }
+    if (end < (UINT64)partition.size())
+        addPadding(model, (UINT32)end, partition.mid((int)end), index);
+
+    // Only this hash covers the Huffman modules. Tools that clean an ME erase whole modules, so the hash says
+    // nothing new about a partition with one of them, or with a module that has a message of its own
+    if (!codeHashValid && modulesValid)
+        msg(usprintf("%s: code hash of the partition is invalid", __FUNCTION__), index);
+}
+
+// Adds the extensions behind the module entries, with paddings for the unused bytes between them. Returns false
+// when the code of the partition doesn't match the hash one of them holds
+bool MeParser::parseMeManifestExtensions(const UByteArray & partition, const UINT32 start,
+                                         const UINT32 manifestSize, const UModelIndex & manifest)
+{
+    const ByteReader reader(partition);
+    bool codeHashValid = true;
+    bool codeHashChecked = false;
+    UINT32 offset = start;
+    while (offset < manifestSize) {
+        UINT32 next = offset;
+        while (next < manifestSize && meExtensionSize(reader, next, manifestSize) == 0)
+            next = std::min(next + (UINT32)sizeof(UINT32), manifestSize);
+        if (next > offset)
+            addPadding(model, offset, partition.mid(offset, next - offset), manifest);
+        offset = next;
+        if (offset == manifestSize)
+            break;
+
+        const UINT32 size = meExtensionSize(reader, offset, manifestSize);
+        ME_EXTENSION_HEADER header;
+        (void)reader.read(offset, header);
+        UString info;
+        ME_MCP_EXTENSION sizes;
+        ME_UPV_EXTENSION versions;
+        if (header.Signature == ME_MCP_SIGNATURE && size >= sizeof(sizes) && reader.read(offset, sizes)) {
+            info = usprintf("Code size: %Xh (%u)\nManifest size: %Xh (%u)\nPartition offset: %Xh", sizes.CodeSize,
+                            sizes.CodeSize, sizes.ManifestSize, sizes.ManifestSize, sizes.PartitionOffset);
+            ME_MCP_EXTENSION_VERSION version;
+            if (size >= sizeof(sizes) + sizeof(version) && reader.read(offset + sizeof(sizes), version))
+                info += usprintf("\nPartition version: %Xh", version.PartitionVersion);
+            // A manifest has one, and only the first is checked
+            const UByteArray hash(reinterpret_cast<const char*>(sizes.CodeHash), sizeof(sizes.CodeHash));
+            info += UString("\nCode hash: ");
+            if (!codeHashChecked && reader.fits(manifestSize, sizes.CodeSize)) {
+                info += meHashInfo(hash, partition.mid(manifestSize, sizes.CodeSize), codeHashValid);
+                codeHashChecked = true;
+            }
+            else {
+                info += UString(hash.toHex().constData());
+            }
+        }
+        else if (header.Signature == ME_UPV_SIGNATURE && reader.read(offset, versions)) {
+            for (UINT32 i = 0; i < versions.Count; i++) {
+                const UINT64 entryOffset = sizeof(versions) + (UINT64)i * sizeof(ME_UPV_ENTRY);
+                ME_UPV_ENTRY entry;
+                if (entryOffset + sizeof(entry) > size || !reader.read(offset + entryOffset, entry))
+                    break;
+                if (i > 0)
+                    info += UString("\n");
+                info += visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), sizeof(entry.Name))
+                    + usprintf(" version: %Xh", entry.Version);
+            }
+        }
+        const UString name =
+            visibleAsciiOrHex(reinterpret_cast<const UINT8*>(&header.Signature), sizeof(header.Signature));
+        model->addItem(offset, Types::MeManifestEntry, Subtypes::ExtensionMeManifestEntry, name, UString(), info,
+                       UByteArray(), partition.mid(offset, size), UByteArray(), Fixed, manifest);
+        offset += size;
+    }
+    return codeHashValid;
+}
+
+// Adds a module that isn't a Huffman one, with its unpacked data below it, and checks its hash, which covers the
+// unpacked data. Returns false for a damaged or erased one
+bool MeParser::addMeModule(const UByteArray & module, const UINT32 offset, const ME_MODULE_ENTRY & entry,
+                           const bool isTxe, const UModelIndex & parent)
+{
+    UString info = UString("Compression algorithm: ") + meCompressionToUString(entry.Flags);
+    const UModelIndex index = model->addItem(offset, Types::MeModule, Subtypes::CodeMeModule, meModuleName(entry),
+                                             UString(), info, UByteArray(), module, UByteArray(), Fixed, parent);
+    if (isUniformByte(module, 0xFF))
+        return false;
+
+    const UByteArray hash = meModuleHash(entry);
+    if (ME_MODULE_COMPRESSION(entry.Flags) == ME_MODULE_COMPRESSION_NONE) {
+        bool valid = true;
+        model->addInfo(index, UString("\nImage hash: ") + meHashInfo(hash, module, valid));
+        if (!valid)
+            msg(usprintf("%s: module doesn't match its image hash", __FUNCTION__), index);
+        return valid;
+    }
+    if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_LZMA)
+        return true;
+
+    // TXE has the three zero bytes behind the LZMA header that newer partitions have
+    UByteArray unpacked;
+    UByteArray efiUnpacked;
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UINT32 dictionarySize = 0;
+    const USTATUS result = isTxe
+        ? cseLzmaDecompress(module, dictionarySize, unpacked)
+        : decompress(module, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked, efiUnpacked);
+    if (result) {
+        msg(usprintf("%s: decompression failed with error ", __FUNCTION__) + errorCodeToUString(result), index);
+        return false;
+    }
+    if (unpacked.isEmpty()) {
+        msg(usprintf("%s: decompressed data is empty", __FUNCTION__), index);
+        return false;
+    }
+    model->addInfo(index, usprintf("\nLZMA dictionary size: %Xh", dictionarySize));
+    return ffsParser->addUnpackedMeModule(index, unpacked, hash);
+}
+
 // The offsets of a manifest's extensions with the signature and length given, at dword offsets past its module
 // entries, as some extensions have unused bytes before them
 static std::vector<UINT64> meManifestExtensions(const UByteArray & data, const UINT64 offset,
@@ -1186,8 +1474,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
         if (partition.subtype == Subtypes::CodeFptPartition) {
             (void)meManifestAt(image, partition.offset, header, name);
             partitionName = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(name.constData()), 4);
-            info = usprintf("Version: %u.%u.%u.%u\nModules: %u", header.VersionMajor, header.VersionMinor,
-                            header.VersionBugfix, header.VersionBuild, header.Reserved1);
+            info = meManifestInfo(header);
         }
         bool hashValid = true;
         if (partition.codeSize != 0) {
@@ -1199,14 +1486,7 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
             (void)reader.read(partition.entryOffset, entry);
             UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
             std::reverse(stored.begin(), stored.end());
-            UINT8 digest[SHA256_HASH_SIZE];
-            sha256(body.constData(), (unsigned long)body.size(), digest);
-            const UByteArray calculated(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE);
-            hashValid = stored == calculated;
-            info += UString("\nHash: ")
-                + UString(stored.toHex().constData())
-                + (hashValid ? UString(", valid")
-                             : UString(", invalid, should be ") + UString(calculated.toHex().constData()));
+            info += UString("\nHash: ") + meHashInfo(stored, body, hashValid);
         }
         const UModelIndex partitionIndex =
             model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName, UString(), info,
@@ -1214,6 +1494,8 @@ USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 loca
         if (!hashValid)
             msg(usprintf("%s: ", __FUNCTION__) + partitionName + UString(" partition hash is invalid"),
                 partitionIndex);
+        if (partition.subtype == Subtypes::CodeFptPartition)
+            parseMeCodePartition(body, partitionIndex);
         end = partition.offset + partition.size;
     }
     if (end < (UINT32)image.size())
