@@ -1254,6 +1254,37 @@ TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest
     CHECK(hasMessage(otherParser, "Platform Boot Policy key hash differs"));
 }
 
+TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, if the region holds them")
+{
+    std::string fbm(8 + 2 * 16, '\0');
+    put(fbm, 0, 2, 8);
+    put(fbm, 8, 0xFF000000, 8);
+    put(fbm, 16, 0x3C000, 8);
+    put(fbm, 24, 0xFF040000, 8);
+    put(fbm, 32, 0x40000, 8);
+    const UByteArray image = pmdaRegionImage("_FBM", fbm);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+    REQUIRE(table.size() == 4);
+    CHECK(table[2].first[4] == UString("PMDA region _FBM"));
+    CHECK(table[2].first[5]
+          == UString("Type: 4Eh, LocalOffset: 00000018h, Ranges: FF000000h+3C000h, FF040000h+40000h"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // A count of three pairs in a region of two
+    std::string tooMany = fbm;
+    put(tooMany, 0, 3, 8);
+    TreeModel tooManyModel;
+    FfsParser tooManyParser(&tooManyModel);
+    REQUIRE(tooManyParser.parse(pmdaRegionImage("_FBM", tooMany)) == U_SUCCESS);
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> tooManyTable = tooManyParser.getFitTable();
+    REQUIRE(tooManyTable.size() == 4);
+    CHECK(tooManyTable[2].first[5]
+          == UString("Type: 4Eh, LocalOffset: 00000018h, Ranges: 3, more than the region holds"));
+}
+
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")
 {
     std::vector<std::string> files;

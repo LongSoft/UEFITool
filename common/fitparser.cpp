@@ -116,6 +116,37 @@ static FitManifests findManifests(const TreeModel* model, const UModelIndex & in
     return manifests;
 }
 
+// The ranges a _FBM table lists: a UINT64 count, then a UINT64 base and size for each. A count the region can't
+// hold is shown, and no range is read then
+static UString fbmRanges(const UByteArray & data, const UINT32 offset, const UINT32 regionSize)
+{
+    const ByteReader reader(data);
+    UINT64 count = 0;
+    if (!reader.read(offset, count)) {
+        return UString();
+    }
+    const UINT64 pairSize = 2 * sizeof(UINT64);
+    if (regionSize < sizeof(count) || count > (regionSize - sizeof(count)) / pairSize) {
+        return usprintf(", Ranges: %" PRIu64 ", more than the region holds", count);
+    }
+
+    UString ranges = UString(", Ranges:");
+    if (count == 0) {
+        ranges += UString(" none");
+    }
+    for (UINT64 i = 0; i < count; i++) {
+        const UINT64 pair = (UINT64)offset + sizeof(count) + pairSize * i;
+        UINT64 base = 0;
+        UINT64 size = 0;
+        if (!reader.read(pair, base) || !reader.read(pair + sizeof(base), size)) {
+            ranges += UString(", the rest runs past the item");
+            break;
+        }
+        ranges += usprintf("%s %" PRIX64 "h+%" PRIX64 "h", i == 0 ? "" : ",", base, size);
+    }
+    return ranges;
+}
+
 USTATUS FitParser::parseFit(const UModelIndex & index)
 {
     // Reset parser state
@@ -402,6 +433,12 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                 row[4] = UString("PMDA region ") + pmdaRegions[j].tag;
                 row[5] = usprintf("Type: %02Xh", (UINT32)entry.Type)
                     + (row[5].isEmpty() ? UString() : UString(", ") + row[5]);
+                // A _FBM region starts with a table of ranges, which only its tag tells from other data
+                ReferenceTarget target;
+                if (pmdaRegions[j].tag == UString("_FBM")
+                    && resolvePhysicalAddress(model, index, entry.Address, target)) {
+                    row[5] += fbmRanges(model->full(target.item), target.offset, entry.Size);
+                }
                 break;
             }
         }
