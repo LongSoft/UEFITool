@@ -4975,6 +4975,102 @@ TEST_CASE("A code partition of an ME partition table that starts with a BPDT sho
     CHECK(countItems(versionModel, Types::BpdtStore) == 0);
 }
 
+TEST_CASE("The backup of an ME partition table in a partition of its own is shown as a table")
+{
+    // FTPR becomes the partition FPTB, which holds a copy of the table without the 16 bytes in front of it
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file.replace(0x30, 4, "FPTB");
+    file[0x30 + 0x1C] = 1;
+    file.replace(0x1000, 0x1000, std::string(0x1000, '\xFF'));
+    const std::string plain = file;
+    file.replace(0x1000, 0x40, file.substr(0x10, 0x40));
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        // The second time the copy names another partition. It still is a table, and no partition comes from it
+        if (i == 1)
+            file.replace(0x1020, 4, "OTHR");
+        TreeModel model;
+        const std::vector<std::string> items = regionItems(file, model);
+        REQUIRE(items.size() == 3);
+        const UModelIndex partition = model.index(2, 0, model.index(0, 0));
+        REQUIRE(model.rowCount(partition) == 2);
+        const UModelIndex backup = model.index(0, 0, partition);
+        CHECK(model.type(backup) == Types::FptStore);
+        CHECK(model.fullSize(backup) == 0x40);
+        CHECK(str(model.text(backup)) == "Backup");
+        CHECK(model.rowCount(backup) == 1);
+        const std::string info = str(model.info(backup));
+        CHECK(info.find("Copy: backup") != std::string::npos);
+        CHECK((info.find("Matches the main table: yes") != std::string::npos) == (i == 0));
+        CHECK((info.find("Matches the main table: no") != std::string::npos) == (i == 1));
+        CHECK(model.type(model.index(1, 0, partition)) == Types::Padding);
+        CHECK(countItems(model, Types::FptPartition) == 1);
+        CHECK(str(model.text(model.index(0, 0, model.index(0, 0)))) == "");
+    }
+
+    // An erased one stays as it is
+    TreeModel plainModel;
+    (void)regionItems(plain, plainModel);
+    CHECK(countItems(plainModel, Types::FptStore) == 1);
+}
+
+// An Intel image whose ME region at 1000h is an IFWI 1.7 layout with the flags given. Its data partition starts
+// with a partition table of two entries, FTPR at 2000h and RSTR behind the table, and has a copy of the table
+// 1000h behind it when asked for
+static std::string ifwi17Image(const UINT8 flags, const bool copy)
+{
+    std::string region(0x5000, '\xFF');
+    region.replace(0, 0x1000, std::string(0x1000, '\0'));
+    put(region, 0x10, sizeof(IFWI_17_LAYOUT_HEADER) - 0x10, 2);
+    put(region, 0x12, flags, 1);
+    put(region, 0x18, 0x1000, 4);
+    put(region, 0x1C, 0x4000, 4);
+    std::string table = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10, 0x40);
+    put(table, 0x04, 2, 4);
+    put(table, 0x28, 0x2000, 4);
+    table += table.substr(0x20);
+    table.replace(0x40, 4, "RSTR");
+    put(table, 0x48, 0xF80, 4);
+    put(table, 0x4C, 0x18, 4);
+    region.replace(0x1000, table.size(), table);
+    if (copy)
+        region.replace(0x2000, table.size(), table);
+    region.replace(0x3000, 0x1000, std::string(0x1000, 'f'));
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(::region(1, 6, 7));
+    regions.push_back(::region(2, 1, 5));
+    return intelDescriptor(regions) + region + ffsVolume(std::vector<std::string>(), 0x2000);
+}
+
+TEST_CASE("The second partition table of an IFWI 1.7 layout with the redundancy flag is shown as a backup")
+{
+    const struct {
+        UINT8 flags;
+        bool copy;
+        size_t tables;
+    } cases[] = { { 1, true, 2 }, { 0, true, 1 }, { 1, false, 1 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(ifwi17Image(cases[i].flags, cases[i].copy));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::FptStore) == cases[i].tables);
+        CHECK(countItems(model, Types::FptPartition) == 2);
+        // The copy at 2000h of the layout lies between two paddings, and its entries lead to no more partitions
+        const UModelIndex dataPartition = model.parent(firstItem(model, Types::FptStore));
+        REQUIRE(model.rowCount(dataPartition) == (cases[i].tables == 2 ? 8 : 6));
+        const UModelIndex copy = model.index(4, 0, dataPartition);
+        CHECK((model.type(copy) == Types::FptStore) == (cases[i].tables == 2));
+        if (cases[i].tables == 2) {
+            CHECK(model.base(copy) == 0x3000);
+            CHECK(str(model.text(copy)) == "Backup");
+            CHECK(str(model.info(copy)).find("Matches the main table: yes") != std::string::npos);
+        }
+    }
+}
+
 TEST_CASE("Bytes behind the last partition of an ME partition table without a size that fits stay padding")
 {
     // A partition running past the end of the file, one whose manifest gives no size, and one shorter than its

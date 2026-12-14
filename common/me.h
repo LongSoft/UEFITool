@@ -112,6 +112,10 @@ typedef struct IFWI_17_LAYOUT_HEADER_ {
     IFWI_HEADER_ENTRY TempPage;
 } IFWI_17_LAYOUT_HEADER;
 
+// The partition tables of the layout stand twice, the second copy this far behind the first
+#define IFWI_17_FLAG_REDUNDANT 0x01
+#define FPT_BACKUP_DISTANCE    0x1000
+
 #define ME_MANIFEST_HEADER_ID 0x324E4D24 //$MN2
 
 // ME 6 and 7 code partitions start with a manifest: the header of CPD_MANIFEST_HEADER with the number of module

@@ -54,6 +54,18 @@ static bool fptEntryValid(const FPT_HEADER_ENTRY & entry)
     return entry.Offset != 0 && entry.Offset != 0xFFFFFFFF && entry.Size != 0 && entry.EntryValid != 0xFF;
 }
 
+// The header and the entries of the partition table at the offset, or nothing when none is there
+static UByteArray fptBytes(const UByteArray & data, const UINT64 offset)
+{
+    FPT_HEADER header;
+    if (!ByteReader(data).read(offset, header)
+        || header.Signature != FPT_HEADER_SIGNATURE
+        || header.NumEntries >= 0x100)
+        return UByteArray();
+    const UINT64 size = sizeof(FPT_HEADER) + (UINT64)header.NumEntries * sizeof(FPT_HEADER_ENTRY);
+    return offset + size <= (UINT64)data.size() ? data.mid((int)offset, (int)size) : UByteArray();
+}
+
 // Code partitions of newer update images can hold boot partitions, with a BPDT at the start that lists them
 static bool startsWithBpdt(const UByteArray & partition)
 {
@@ -259,7 +271,8 @@ USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
     return parseIfwi17Region(model->body(index), index, ptIndex, version);
 }
 
-// Adds an FPT partition, and the CPD or BPDT of a code partition in its first ownSize bytes
+// Adds an FPT partition, and what its first ownSize bytes hold: the CPD or BPDT of a code partition, or a backup
+// of the partition table
 UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry,
                                       const UINT32 ownSize, const UINT32 offset, const UModelIndex & parent,
                                       UString & meVersion, const bool unlisted)
@@ -287,46 +300,37 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
         UString bpdtVersion;
         ffsParser->parseBpdtRegion(contents, 0, 0, index, bpdtIndex, bpdtVersion);
     }
+    // Server firmware keeps a backup of the partition table in a partition of its own
+    else if (name == UString("FPTB")) {
+        const UByteArray backup = fptBytes(contents, 0);
+        if (!backup.isEmpty()) {
+            UByteArray mainTable = fptBytes(region, 0);
+            if (mainTable.isEmpty())
+                mainTable = fptBytes(region, ME_ROM_BYPASS_VECTOR_SIZE);
+            addFptBackup(backup, mainTable, 0, index);
+            if (backup.size() < contents.size())
+                addPadding(model, (UINT32)backup.size(), contents.mid(backup.size()), index);
+        }
+    }
     return index;
 }
 
-USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
-                                 UString & meVersion, const UINT32 localOffset, bool* checksumValid)
+// Adds the item of the partition table at the start of the region, behind the ROM bypass vector. For a backup, the
+// info says whether it is a copy of the main table
+UModelIndex MeParser::addFptStore(const UByteArray & region, const UINT32 romBypassVectorSize,
+                                  const UINT32 localOffset, const UModelIndex & parent,
+                                  const UByteArray* mainTable, bool* checksumValid)
 {
-    if (checksumValid)
-        *checksumValid = false;
-
-    // The partition table header starts the region or follows the ROM bypass vector
     const ByteReader reader(region);
-    UINT32 signature = 0;
-    const UINT32 romBypassVectorSize =
-        (reader.read(0, signature) && signature == FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE;
     FPT_HEADER ptHeader;
-    if (!reader.read(romBypassVectorSize, ptHeader)) {
-        msg(usprintf("%s: region too small to fit the FPT partition table header", __FUNCTION__), parent);
-        return U_INVALID_ME_PARTITION_TABLE;
-    }
-
-    // Check numEntries to be sane
-    if (ptHeader.NumEntries >= 0x100) {
-        msg(usprintf("%s: too many FPT partition table entries", __FUNCTION__), parent);
-        return U_INVALID_ME_PARTITION_TABLE;
-    }
-
-    // Read the entries after the header
-    UINT32 ptBodySize = ptHeader.NumEntries * sizeof(FPT_HEADER_ENTRY);
-    UINT32 ptSize = romBypassVectorSize + sizeof(FPT_HEADER) + ptBodySize;
-    std::vector<FPT_HEADER_ENTRY> entries;
-    if (!reader.readArray(romBypassVectorSize + sizeof(FPT_HEADER), ptHeader.NumEntries, entries)) {
-        msg(usprintf("%s: ME region too small to fit the FPT partition table", __FUNCTION__), parent);
-        return U_INVALID_ME_PARTITION_TABLE;
-    }
+    if (!reader.read(romBypassVectorSize, ptHeader))
+        return UModelIndex();
+    const UINT32 ptBodySize = ptHeader.NumEntries * sizeof(FPT_HEADER_ENTRY);
 
     // Get info
     UByteArray header = region.left(romBypassVectorSize + sizeof(FPT_HEADER));
     UByteArray body = region.mid(header.size(), ptBodySize);
 
-    UString name = UString("FPT partition table");
     UString info;
 
     // Special case of FPT header version 2.1, which is as long as the others
@@ -378,51 +382,118 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
         }
     }
 
+    if (mainTable != NULL) {
+        info = UString("Copy: backup\nMatches the main table: ")
+            + UString(region.mid(romBypassVectorSize, mainTable->size()) == *mainTable ? "yes\n" : "no\n")
+            + info;
+    }
+
     // Add tree item
-    index = model->addItem(localOffset, Types::FptStore, 0, name, UString(), info, header, body, UByteArray(),
-                           Fixed, parent);
+    return model->addItem(localOffset, Types::FptStore, 0, UString("FPT partition table"),
+                          UString(mainTable != NULL ? "Backup" : ""), info, header, body, UByteArray(), Fixed,
+                          parent);
+}
+
+// Adds an entry of a partition table
+UModelIndex MeParser::addFptEntry(const FPT_HEADER_ENTRY & entry, const UINT32 offset, const UModelIndex & table)
+{
+    const UString info = usprintf("Partition offset: %Xh\nPartition length: %Xh\nPartition type: %02Xh",
+                                  entry.Offset, entry.Size, entry.Type);
+    return model->addItem(
+        offset, Types::FptEntry, fptEntryValid(entry) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry,
+        visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4), UString(), info, UByteArray(),
+        UByteArray(reinterpret_cast<const char*>(&entry), sizeof(FPT_HEADER_ENTRY)), UByteArray(), Fixed, table);
+}
+
+// Adds a backup of the partition table with its entries. The partitions come from the main table only
+void MeParser::addFptBackup(const UByteArray & backup, const UByteArray & mainTable, const UINT32 localOffset,
+                            const UModelIndex & parent)
+{
+    const UModelIndex index = addFptStore(backup, 0, localOffset, parent, &mainTable, NULL);
+    const ByteReader reader(backup);
+    FPT_HEADER_ENTRY entry;
+    for (UINT32 offset = sizeof(FPT_HEADER); reader.read(offset, entry); offset += sizeof(FPT_HEADER_ENTRY))
+        addFptEntry(entry, offset, index);
+}
+
+USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
+                                 UString & meVersion, const UINT32 localOffset, bool* checksumValid,
+                                 const bool hasBackup)
+{
+    if (checksumValid)
+        *checksumValid = false;
+
+    // The partition table header starts the region or follows the ROM bypass vector
+    const ByteReader reader(region);
+    UINT32 signature = 0;
+    const UINT32 romBypassVectorSize =
+        (reader.read(0, signature) && signature == FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE;
+    FPT_HEADER ptHeader;
+    if (!reader.read(romBypassVectorSize, ptHeader)) {
+        msg(usprintf("%s: region too small to fit the FPT partition table header", __FUNCTION__), parent);
+        return U_INVALID_ME_PARTITION_TABLE;
+    }
+
+    // Check numEntries to be sane
+    if (ptHeader.NumEntries >= 0x100) {
+        msg(usprintf("%s: too many FPT partition table entries", __FUNCTION__), parent);
+        return U_INVALID_ME_PARTITION_TABLE;
+    }
+
+    // Read the entries after the header
+    UINT32 ptBodySize = ptHeader.NumEntries * sizeof(FPT_HEADER_ENTRY);
+    UINT32 ptSize = romBypassVectorSize + sizeof(FPT_HEADER) + ptBodySize;
+    std::vector<FPT_HEADER_ENTRY> entries;
+    if (!reader.readArray(romBypassVectorSize + sizeof(FPT_HEADER), ptHeader.NumEntries, entries)) {
+        msg(usprintf("%s: ME region too small to fit the FPT partition table", __FUNCTION__), parent);
+        return U_INVALID_ME_PARTITION_TABLE;
+    }
+
+    // Add tree item
+    index = addFptStore(region, romBypassVectorSize, localOffset, parent, NULL, checksumValid);
 
     // Add partition table entries
     std::vector<FPT_PARTITION_INFO> partitions;
-    UINT32 offset = (UINT32)header.size();
+    UINT32 offset = romBypassVectorSize + sizeof(FPT_HEADER);
     if ((UINT64)ptSize >= reader.size()) {
         msg(usprintf("%s: corrupted ME region, too many header entries", __FUNCTION__), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
     for (size_t i = 0; i < entries.size(); i++) {
-        const FPT_HEADER_ENTRY & ptEntry = entries[i];
-
-        // Get info
-        name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(ptEntry.Name), 4);
-        info = usprintf("Partition offset: %Xh\nPartition length: %Xh\nPartition type: %02Xh", ptEntry.Offset,
-                        ptEntry.Size, ptEntry.Type);
-
-        // Add tree item
-        const UINT8 type = (ptEntry.Offset != 0
-                            && ptEntry.Offset != 0xFFFFFFFF
-                            && ptEntry.Size != 0
-                            && ptEntry.EntryValid != 0xFF)
-            ? Subtypes::ValidFptEntry
-            : Subtypes::InvalidFptEntry;
-        UModelIndex entryIndex =
-            model->addItem(offset, Types::FptEntry, type, name, UString(), info, UByteArray(),
-                           UByteArray(reinterpret_cast<const char*>(&ptEntry), sizeof(FPT_HEADER_ENTRY)),
-                           UByteArray(), Fixed, index);
-
-        // Adjust offset
+        const UModelIndex entryIndex = addFptEntry(entries[i], offset, index);
         offset += sizeof(FPT_HEADER_ENTRY);
 
         // Add valid partitions
-        if (type == Subtypes::ValidFptEntry) { // Skip absent and invalid partitions
+        if (fptEntryValid(entries[i])) { // Skip absent and invalid partitions
             // Add to partitions vector
             FPT_PARTITION_INFO partition = { };
             partition.type = Types::FptPartition;
-            partition.ptEntry = ptEntry;
+            partition.ptEntry = entries[i];
             partition.index = entryIndex;
             partitions.push_back(partition);
         }
     }
+
+    // The backup goes into the partition map like a partition, when it overlaps none of them
+    const UByteArray mainTable = region.mid(romBypassVectorSize, sizeof(FPT_HEADER) + ptBodySize);
+    const UINT64 backupOffset = (UINT64)romBypassVectorSize + FPT_BACKUP_DISTANCE;
+    const UByteArray backup = hasBackup ? fptBytes(region, backupOffset) : UByteArray();
+    bool backupFits = !backup.isEmpty() && backupOffset >= ptSize;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
+        backupFits = backupFits
+            && (entry.Offset >= backupOffset + backup.size() || (UINT64)entry.Offset + entry.Size <= backupOffset);
+    }
+    if (backupFits) {
+        FPT_PARTITION_INFO partition = { };
+        partition.type = Types::FptStore;
+        partition.ptEntry.Offset = (UINT32)backupOffset;
+        partition.ptEntry.Size = (UINT32)backup.size();
+        partition.index = index;
+        partitions.push_back(partition);
+    }
+
     // Sort partitions by offset, equal ones in table order, then keep the ones that fit into the region and don't
     // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
     // entries from taking quadratic time
@@ -575,6 +646,9 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             if (end < partitions[i].ptEntry.Size) {
                 addPadding(model, end, region.mid(start + end, partitions[i].ptEntry.Size - end), partitionIndex);
             }
+        }
+        else if (partitions[i].type == Types::FptStore) {
+            addFptBackup(backup, mainTable, localOffset + partitions[i].ptEntry.Offset, parent);
         }
         else if (partitions[i].type == Types::Padding) {
             const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
@@ -910,6 +984,9 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         partitions.push_back(padding);
     }
 
+    // The redundancy flag means that the partition tables stand twice
+    const bool redundant = (ifwiHeader.Flags & IFWI_17_FLAG_REDUNDANT) != 0;
+
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
         UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
@@ -941,7 +1018,8 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
             if (partitions[i].subtype == Subtypes::DataIfwiPartition) {
                 if (emptyByte > UINT8_MAX) {
                     UModelIndex dataPartitionFptRegionIndex;
-                    parseFptRegion(partition, partitionIndex, dataPartitionFptRegionIndex, meVersion);
+                    parseFptRegion(partition, partitionIndex, dataPartitionFptRegionIndex, meVersion, 0, NULL,
+                                   redundant);
                 }
             }
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
@@ -950,7 +1028,8 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                 UINT32 signature = 0;
                 if (ByteReader(partition).read(0, signature) && signature == FPT_HEADER_SIGNATURE) {
                     // Parse as FptRegion
-                    parseFptRegion(partition, partitionIndex, bootPartitionRegionIndex, meVersion);
+                    parseFptRegion(partition, partitionIndex, bootPartitionRegionIndex, meVersion, 0, NULL,
+                                   redundant);
                 }
                 else {
                     // Parse as BpdtRegion
