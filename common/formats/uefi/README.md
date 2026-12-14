@@ -1,0 +1,12 @@
+# Formats of UEFI
+
+Formats that EDK2 or the UEFI specifications define and that any vendor can use. Volumes, files and sections aren't in this
+folder yet. None of these formats leads to another one.
+
+## Formats
+
+| Format | What it is |
+|--------|------------|
+| [Option ROMs](uefi_option_rom.md) | drivers for a device from before UEFI |
+| [NSDB store](uefi_nsdb.md) | default settings for variants of a board |
+| [Startup AP data](uefi_startup_ap.md) | jump that starts the other processors |

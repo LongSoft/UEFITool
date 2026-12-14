@@ -1,0 +1,23 @@
+# Formats of Intel
+
+Formats of Intel's platforms. The parsers of the flash descriptor, the ME, the FIT and the manifests of Boot Guard aren't in
+this folder yet.
+
+## Which format leads to which
+
+- The [FSP boot manifest](intel_fsp.md) covers what the ranges of a Boot Policy leave out, and ends with a
+  [key signature](intel_key_signature.md), as the manifests of Boot Guard do.
+- The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the FIT does.
+- The hash of the key that signs [PFR blocks](intel_pfr.md) can be in the
+  [firmware of a controller](../controllers/controller_firmware.md).
+- A video BIOS, which is an [option ROM](../uefi/uefi_option_rom.md), holds a [video BIOS table](intel_vbt.md) too.
+
+## Formats
+
+| Format | What it is |
+|--------|------------|
+| [Intel PFR blocks](intel_pfr.md) | signed blocks of the platform firmware resilience |
+| [Intel FSP boot manifest](intel_fsp.md) | hashes of the parts of the firmware support package |
+| [Intel key signature](intel_key_signature.md) | public key and signature at the end of a manifest |
+| [BIOS info table](intel_bios_info.md) | parts of the flash, for the BIOS itself |
+| [Intel video BIOS table](intel_vbt.md) | settings of the board's displays |

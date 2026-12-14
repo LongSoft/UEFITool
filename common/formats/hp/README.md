@@ -1,0 +1,28 @@
+# Formats of HP
+
+The business laptops and desktops of HP verify the flash before the BIOS runs. Most formats in this folder hold signed
+data for that. The others are blocks that the BIOS itself uses.
+
+## Which format leads to which
+
+- **The controller verifies ranges of the flash.** The [firmware of the controller](hp_controller_firmware.md) holds the key,
+  and the [range tables](hp_range_table.md) hold the ranges and their signatures. The table stands in front of the range it
+  is about.
+- **The main volume and the boot block have signatures.** The [signature page](hp_signature_page.md) holds the signatures
+  of the main volume, and the [boot block](hp_boot_block.md) behind it has its own in its header. Both are made with the key
+  that a file in one of the volumes holds, see [HP signatures](hp_signature.md).
+- **The BIOS keeps its boot part twice.** The [copy difference table](hp_copy_table.md) lists where the second copy differs.
+
+## Formats
+
+| Format | What it is |
+|--------|------------|
+| [HP firmware of embedded controllers and Super I/O chips](hp_controller_firmware.md) | holds the key for the range tables |
+| [HP signed range table](hp_range_table.md) | flash ranges with their signatures |
+| [HP signature page](hp_signature_page.md) | signatures of the main volume |
+| [HP boot block](hp_boot_block.md) | backup of the boot block, or its signature |
+| [HP signatures](hp_signature.md) | how the signatures of the two above are verified |
+| [HP copy difference table](hp_copy_table.md) | differences between the two copies of the boot part |
+| [HP ROM layout table](hp_rom_layout.md) | map of the flash, in a file |
+| [HP flash log](hp_flash_log.md) | log of the BIOS updates |
+| [HP version block](hp_version_block.md) | version of the BIOS at the end of a volume |
