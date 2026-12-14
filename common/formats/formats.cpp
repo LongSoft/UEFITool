@@ -20,15 +20,15 @@
 
 // clang-format off
 const RawAreaFormat rawAreaFormats[] = {
-    // Value, item type, alignment, size, parse, verify, whether that needs the address of the image
+    // Value, item type, alignment, size, parse, verify, verify with the address
     { PFR_BLOCK_SIGNATURE, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
-      pfrBlockSize, parsePfrBlock, verifyPfrBlocks, false },
+      pfrBlockSize, parsePfrBlock, verifyPfrBlocks, verifyPfrRootKeys },
     { CONTROLLER_DIRECTORY_SIGNATURE, Types::ControllerDirectory, 0,
-      controllerDirectorySize, parseControllerDirectory, NULL, false },
+      controllerDirectorySize, parseControllerDirectory, NULL, NULL },
     { CONTROLLER_MANIFEST_SIGNATURE, Types::ControllerManifest, 0,
-      controllerManifestSize, parseControllerManifest, verifyControllerManifests, true },
+      controllerManifestSize, parseControllerManifest, NULL, verifyControllerManifests },
     { CONTROLLER_BIOS_VERSION_SIGNATURE, Types::ControllerBiosVersion, 0,
-      controllerBiosVersionSize, parseControllerBiosVersion, NULL, false },
+      controllerBiosVersionSize, parseControllerBiosVersion, NULL, NULL },
 };
 // clang-format on
 const size_t rawAreaFormatCount = sizeof(rawAreaFormats) / sizeof(rawAreaFormats[0]);
@@ -54,7 +54,8 @@ const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType)
 void verifyFormats(ParserContext & context, const UModelIndex & root, const bool withAddress)
 {
     for (size_t i = 0; i < rawAreaFormatCount; i++) {
-        if (rawAreaFormats[i].verify && rawAreaFormats[i].needsAddress == withAddress)
-            rawAreaFormats[i].verify(context, root);
+        const auto verify = withAddress ? rawAreaFormats[i].verifyWithAddress : rawAreaFormats[i].verify;
+        if (verify)
+            verify(context, root);
     }
 }

@@ -49,7 +49,8 @@ typedef struct CONTROLLER_DIRECTORY_ENTRY_ {
 
 typedef struct CONTROLLER_MANIFEST_HEADER_ {
     UINT32 Signature;
-    UINT8 Unknown1[20];
+    UINT16 Revision;
+    UINT8 Unknown1[18];
     UINT32 Size;
     UINT32 Unknown2;
 } CONTROLLER_MANIFEST_HEADER;
@@ -61,12 +62,17 @@ typedef struct CONTROLLER_MANIFEST_HEADER_ {
 typedef struct CONTROLLER_RANGE_LIST_HEADER_ {
     UINT16 Marker;
     UINT16 End;
-    UINT8 Unknown1[3];
+    UINT8 SignatureMethod; // Bits 0 to 3 are the kind, 4 to 6 the hash, and 7 the padding
+    UINT8 Unknown1[2];
     UINT8 RangeCount;
     UINT32 Unknown2;
     UINT32 SignatureStart; // The first and the last byte of the signature in the flash
     UINT32 SignatureEnd;
 } CONTROLLER_RANGE_LIST_HEADER;
+
+// The controller takes SHA-256 and PKCS#1 for every other hash and padding
+#define CONTROLLER_SIGNATURE_NONE 0
+#define CONTROLLER_SIGNATURE_RSA  2
 
 // A page with the version of the BIOS, for the controller to compare with the one it keeps. Zeros fill the rest of
 // the page

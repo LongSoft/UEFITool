@@ -18,6 +18,7 @@ enums:
     2: fit_patch_manifest
     4: acm_manifest
     8: sdev
+    16: pfr_root_key
 
 seq:
 - id: header

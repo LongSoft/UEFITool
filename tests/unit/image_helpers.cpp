@@ -329,3 +329,42 @@ size_t countCoverage(const TreeModel & model, const UModelIndex & index)
         count += countCoverage(model, model.index(i, 0, index));
     return count;
 }
+
+// A Boot Guard v2 key signature: a 2048-bit RSA key of modulus bytes C3h and exponent 10001h, and a signature
+// that doesn't verify
+std::string keySignatureV2()
+{
+    std::string signature = std::string(1 + 2 + 1 + 2 + 4, '\0')
+        + std::string(256, '\xC3')
+        + std::string(2, '\0')
+        + std::string(1 + 2 + 2, '\0')
+        + std::string(256, '\x3C');
+    signature[0] = 0x10;
+    put(signature, 1, 1, 2);
+    signature[3] = 0x10;
+    put(signature, 4, 2048, 2);
+    put(signature, 6, 0x10001, 4);
+    put(signature, 10 + 256, TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
+    signature[12 + 256] = 0x10;
+    put(signature, 13 + 256, 2048, 2);
+    put(signature, 15 + 256, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    return signature;
+}
+
+// A Boot Guard v2 Key Manifest with one hash and a 2048-bit key signature that doesn't verify
+std::string keyManifestV2()
+{
+    std::string manifest =
+        std::string("__KEYM__") + std::string(16 + 12, '\0') + std::string(SHA256_HASH_SIZE, '\x5A');
+    manifest[8] = 0x21;
+    put(manifest, 12, manifest.size(), 2);
+    manifest[17] = 1;
+    manifest[18] = 3;
+    manifest[19] = 1;
+    put(manifest, 20, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, 22, 1, 2);
+    put(manifest, 24, 1, 8);
+    put(manifest, 32, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, 34, SHA256_HASH_SIZE, 2);
+    return manifest + keySignatureV2();
+}

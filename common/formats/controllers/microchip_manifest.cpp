@@ -136,12 +136,26 @@ UINT32 controllerManifestSize(const ByteReader & reader, const UINT32 offset)
     return header.Size;
 }
 
+// How the signature of a list is made
+static UString controllerSignatureMethod(const UINT8 method)
+{
+    const UINT8 kind = method & 0x0F;
+    if (kind == CONTROLLER_SIGNATURE_NONE)
+        return UString("none");
+    return UString(kind == CONTROLLER_SIGNATURE_RSA ? "RSA" : "unknown")
+        + UString((method & 0x70) == 0 ? ", SHA-256" : ", unknown hash")
+        + UString((method & 0x80) == 0 ? ", PKCS#1" : ", unknown padding");
+}
+
 USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                 const UModelIndex & parent)
 {
     TreeModel* model = context.model;
     const ByteReader reader(data);
     const UINT32 headerSize = sizeof(CONTROLLER_MANIFEST_HEADER);
+    CONTROLLER_MANIFEST_HEADER header;
+    if (!reader.read(0, header))
+        return U_INVALID_PARAMETER;
     std::vector<ControllerRangeList> lists;
     for (UINT32 offset = headerSize; offset < (UINT32)data.size(); offset += lists.back().size) {
         ControllerRangeList list;
@@ -150,10 +164,10 @@ USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data
         lists.push_back(list);
     }
 
-    const UModelIndex index =
-        model->addItem(localOffset, Types::ControllerManifest, Subtypes::MicrochipControllerTable,
-                       UString("OPFN manifest"), UString(), usprintf("Range lists: %u\n", (UINT32)lists.size()),
-                       data.left(headerSize), data.mid(headerSize), UByteArray(), Fixed, parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::ControllerManifest, Subtypes::MicrochipControllerTable, UString("OPFN manifest"),
+        UString(), usprintf("Revision: %Xh\nRange lists: %u\n", header.Revision, (UINT32)lists.size()),
+        data.left(headerSize), data.mid(headerSize), UByteArray(), Fixed, parent);
     UINT32 offset = headerSize;
     for (size_t i = 0; i < lists.size(); i++) {
         const ControllerRangeList & list = lists[i];
@@ -161,8 +175,10 @@ USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data
         for (size_t j = 0; j < list.ranges.size(); j++)
             info +=
                 usprintf("Range %u: %08Xh-%08Xh\n", (UINT32)j + 1, list.ranges[j].first, list.ranges[j].second);
-        info +=
-            usprintf("Signature location: %08Xh-%08Xh\n", list.header.SignatureStart, list.header.SignatureEnd);
+        info += usprintf("Signature method: %02Xh (", list.header.SignatureMethod)
+            + controllerSignatureMethod(list.header.SignatureMethod)
+            + usprintf(")\nSignature location: %08Xh-%08Xh\n", list.header.SignatureStart,
+                       list.header.SignatureEnd);
         model->addItem(offset, Types::ControllerRangeList, Subtypes::MicrochipControllerTable,
                        UString("Flash ranges"), UString(), info, data.mid(offset, list.headerSize),
                        data.mid(offset + list.headerSize, list.size - list.headerSize), UByteArray(), Fixed,

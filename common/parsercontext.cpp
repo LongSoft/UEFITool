@@ -24,6 +24,8 @@ void ParserContext::reset(const UByteArray & image)
     openedImage = image;
     addressDiff = 0x100000000ULL;
     securityInfo = "";
+    pfrRootKeyHash = UByteArray();
+    pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();
     markedProtectedRanges.clear();
     coverageGroups = 0;

@@ -1124,6 +1124,19 @@ void FitParser::checkBootPolicyKeyHash(const UModelIndex & keyManifest, const UM
     addComponentInfo(bootPolicy, line);
 }
 
+// What a hash in a key manifest is for, behind the number in the text
+static const char* keyManifestUsageName(const UINT64 usage)
+{
+    switch (usage) {
+        case intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST: return " (boot policy)";
+        case intel_keym_v2_t::KM_USAGE_FLAGS_FIT_PATCH_MANIFEST:   return " (FIT patch manifest)";
+        case intel_keym_v2_t::KM_USAGE_FLAGS_ACM_MANIFEST:         return " (ACM manifest)";
+        case intel_keym_v2_t::KM_USAGE_FLAGS_SDEV:                 return " (SDEV)";
+        case intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY:         return " (PFR root key)";
+    }
+    return "";
+}
+
 USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
                                                      const UModelIndex & parent, UString & info, UINT32 & realSize)
 {
@@ -1275,7 +1288,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                 const auto & current_km_hash = parsed.km_hashes()->at(i);
 
                 // Add KM hash
-                kmInfo += usprintf("Usage flags: %016" PRIX64 "h, ", current_km_hash->usage_flags())
+                kmInfo += usprintf("Usage flags: %016" PRIX64 "h%s, ", current_km_hash->usage_flags(),
+                                   keyManifestUsageName(current_km_hash->usage_flags()))
                     + hashTypeToUString(current_km_hash->hash_algorithm_id())
                     + ": ";
                 kmInfo += hexBytes(current_km_hash->hash(), false, current_km_hash->len_hash());
@@ -1285,6 +1299,12 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
                     && current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST) {
                     bgKmHash = UByteArray(current_km_hash->hash().data(), current_km_hash->hash().size());
                     bgKmHashAlgorithm = current_km_hash->hash_algorithm_id();
+                }
+                if (checkedManifest
+                    && current_km_hash->usage_flags() == intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY) {
+                    ffsParser->pfrRootKeyHash =
+                        UByteArray(current_km_hash->hash().data(), current_km_hash->hash().size());
+                    ffsParser->pfrRootKeyHashAlgorithm = current_km_hash->hash_algorithm_id();
                 }
             }
         }

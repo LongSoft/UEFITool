@@ -53,7 +53,11 @@ typedef struct PROTECTED_RANGE_ {
 #define PROTECTED_RANGE_INTEL_PFR                  0x0C
 
 struct ParserContext : public MessageSource {
-    explicit ParserContext(TreeModel* treeModel) : model(treeModel), addressDiff(0x100000000ULL), coverageGroups(0)
+    explicit ParserContext(TreeModel* treeModel)
+        : model(treeModel),
+          addressDiff(0x100000000ULL),
+          pfrRootKeyHashAlgorithm(0),
+          coverageGroups(0)
     { }
     virtual ~ParserContext() { }
 
@@ -65,6 +69,9 @@ struct ParserContext : public MessageSource {
     // What added to an offset in the opened image gives its address, or 4 GB when that isn't known
     UINT64 addressDiff;
     UString securityInfo; // The text of the Security tab
+    // The hash of the root key of Intel PFR in Boot Guard's key manifest, empty without one
+    UByteArray pfrRootKeyHash;
+    UINT16 pfrRootKeyHashAlgorithm;
 
     // Messages, which MessageSource lets only its own classes add
     using MessageSource::msgError;

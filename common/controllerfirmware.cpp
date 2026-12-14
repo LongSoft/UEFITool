@@ -1811,6 +1811,8 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
         addControllerKey(item.publicKey, index);
     if (item.checkedLater)
         signedEneControllers.push_back(index);
+    if (model->inImage(index))
+        verifyLater(index);
     if (!item.keys.isEmpty())
         securityInfo += item.name
             + usprintf(" found at base %Xh\n", model->base(index))

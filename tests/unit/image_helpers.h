@@ -66,6 +66,13 @@ std::string intelDescriptor(const std::vector<std::vector<UINT16>> & regions);
 // an empty volume, and a Reserved1 region in block 4 when asked for
 std::string intelImage(const bool reserved);
 
+// A Boot Guard v2 key signature: a 2048-bit RSA key of modulus bytes C3h and exponent 10001h, and a signature that
+// doesn't verify
+std::string keySignatureV2();
+
+// A Boot Guard v2 Key Manifest with one hash, at 24h, and the key signature above behind it
+std::string keyManifestV2();
+
 // An image with the area as data in front of a volume
 UByteArray imageWithControllerFirmware(const std::string & area);
 

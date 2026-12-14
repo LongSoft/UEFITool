@@ -7,6 +7,7 @@ const std::set<intel_keym_v2_t::km_usage_flags_t> intel_keym_v2_t::_values_km_us
     intel_keym_v2_t::KM_USAGE_FLAGS_FIT_PATCH_MANIFEST,
     intel_keym_v2_t::KM_USAGE_FLAGS_ACM_MANIFEST,
     intel_keym_v2_t::KM_USAGE_FLAGS_SDEV,
+    intel_keym_v2_t::KM_USAGE_FLAGS_PFR_ROOT_KEY,
 };
 bool intel_keym_v2_t::_is_defined_km_usage_flags_t(intel_keym_v2_t::km_usage_flags_t v) {
     return intel_keym_v2_t::_values_km_usage_flags_t.find(v) != intel_keym_v2_t::_values_km_usage_flags_t.end();

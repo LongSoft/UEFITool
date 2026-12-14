@@ -202,7 +202,7 @@ typedef struct PFR_MEASUREMENT_ {
 // images up to 12 blocks, whose ranges don't overlap
 #define MAX_PFR_DEFINITIONS        256
 #define MAX_VERIFIED_PFR_BLOCKS    32
-#define MAX_PFR_HASHED_IMAGE_SIZES 4 // How often the size of the image is hashed at most
+#define MAX_PFR_HASHED_IMAGE_SIZES 4 // How often the size of the image is hashed, and searched, at most
 
 // Restore previous packing rules
 #pragma pack(pop)
@@ -216,5 +216,8 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
 
 // Verifies the signatures of all blocks and the hashes of the flash ranges in their manifests
 void verifyPfrBlocks(ParserContext & context, const UModelIndex & root);
+
+// Verifies the root keys of all blocks, once the key manifest that can have the hash of one is parsed
+void verifyPfrRootKeys(ParserContext & context, const UModelIndex & root);
 
 #endif // INTEL_PFR_H

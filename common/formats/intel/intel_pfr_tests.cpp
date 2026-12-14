@@ -730,4 +730,135 @@ TEST_CASE("The keys that Intel's firmware resilience blocks share are in the sec
     }
 }
 
+// A block with two keys of the given curve, whose root key has the 60h bytes given. Its signatures don't verify
+static std::string pfrBlockWithRootKey(const UINT32 curve, const std::string & numbers)
+{
+    std::string block =
+        pfrBlock(1, std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0xF8, '\xFF'));
+    put(block, 0x90, 0xA757A046, 4);
+    put(block, 0x94, curve, 4);
+    block.replace(0xA0, numbers.size(), numbers);
+    put(block, 0x114, 0x14711C2F, 4);
+    put(block, 0x118, curve, 4);
+    put(block, 0x1FC, 0x15364367, 4);
+    return block;
+}
+
+// 60h bytes, all different
+static std::string rootKeyNumbers()
+{
+    std::string numbers;
+    for (int i = 0; i < 0x60; i++)
+        numbers += (char)(i + 1);
+    return numbers;
+}
+
+TEST_CASE("A firmware resilience block tells where the controller's firmware has the hash of its root key")
+{
+    const std::string numbers = rootKeyNumbers();
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(numbers.data(), numbers.size(), hash);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string code(0x100, '\x3C');
+        code.replace(0x33, sizeof(hash), reinterpret_cast<const char*>(hash), sizeof(hash));
+        if (i == 1)
+            code[0x40] ^= 1;
+        std::string firmware(0x40, '\0');
+        firmware.replace(0, 4, "PHCM");
+        put(firmware, 0x08, 0xC0000, 4);
+        put(firmware, 0x0C, 0xC0041, 4);
+        put(firmware, 0x10, code.size() / 0x40, 2);
+        put(firmware, 0x14, firmware.size(), 4);
+        firmware += code + std::string(4, '\0');
+        const std::string block = padTo(pfrBlockWithRootKey(0xC7B88C74, numbers), 0x1000, '\xFF');
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + block + block + firmware);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
+        REQUIRE(countItems(model, Types::PfrBlock) == 2);
+        const std::string line = "Root key hash: found in the controller firmware at 3000h\n";
+        const UModelIndex first = firstItem(model, Types::PfrBlock);
+        const UModelIndex second = model.index(first.row() + 1, 0, model.parent(first));
+        CHECK((str(model.info(first)).find(line) != std::string::npos) == (i == 0));
+        CHECK((str(model.info(second)).find(line) != std::string::npos) == (i == 0));
+        CHECK((str(parser.getSecurityInfo()).find(line) != std::string::npos) == (i == 0));
+        CHECK((str(model.info(first)).find("Root key hash") != std::string::npos) == (i == 0));
+    }
+}
+
+TEST_CASE("The root key of firmware resilience blocks is verified with its hash in the key manifest")
+{
+    const std::string numbers = rootKeyNumbers();
+    const std::string reversed = std::string(numbers.rbegin() + 0x30, numbers.rend())
+        + std::string(numbers.rbegin(), numbers.rbegin() + 0x30);
+    UINT8 bytes[SHA384_HASH_SIZE];
+    sha384(reversed.data(), reversed.size(), bytes);
+    const std::string hash(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+    const UINT32 p256 = 0xC7B88C74;
+    const UINT32 p384 = 0x08F07B47;
+    const struct {
+        UINT32 curve;
+        UINT64 usage;
+        UINT16 algorithm;
+        std::string hash;
+        const char* result; // Or NULL
+    } cases[] = {
+        { p384, 0x10, TCG_HASH_ALGORITHM_ID_SHA384, hash, "Root key hash: valid\n" },
+        { p384, 0x10, TCG_HASH_ALGORITHM_ID_SHA384, std::string(48, '\x5A'), "Root key hash: invalid\n" },
+        // Only the hash of a P-384 key is known
+        { p384, 0x10, TCG_HASH_ALGORITHM_ID_SHA256, hash.substr(0, 32),
+          "Root key hash: not verified, how it is made isn't known\n" },
+        { p256, 0x10, TCG_HASH_ALGORITHM_ID_SHA384, hash,
+          "Root key hash: not verified, how it is made isn't known\n" },
+        // A hash for something else
+        { p384, 0x08, TCG_HASH_ALGORITHM_ID_SHA384, hash, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string entry(12, '\0');
+        put(entry, 0, cases[i].usage, 8);
+        put(entry, 8, cases[i].algorithm, 2);
+        put(entry, 10, cases[i].hash.size(), 2);
+        entry += cases[i].hash;
+        std::string manifest = keyManifestV2();
+        const size_t end = manifest.size() - keySignatureV2().size();
+        manifest.insert(end, entry);
+        put(manifest, 12, end + entry.size(), 2);
+        put(manifest, 22, 2, 2);
+
+        std::vector<std::string> files;
+        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, manifest));
+        const size_t fitOffset = 0x48 + ((0x18 + manifest.size() + 7) & ~(size_t)7) + 0x18;
+        std::vector<std::pair<UINT64, UINT8>> entries;
+        entries.push_back(
+            std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST));
+        files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, 0)));
+        const std::string block = padTo(pfrBlockWithRootKey(cases[i].curve, numbers), 0x1000, '\xFF');
+        const UByteArray image = toBytes(block + block + topVolume(files, topAddress(0x10000, fitOffset)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::PfrBlock) == 2);
+        const UModelIndex first = firstItem(model, Types::PfrBlock);
+        const UModelIndex second = model.index(first.row() + 1, 0, model.parent(first));
+        const std::string line = cases[i].result ? cases[i].result : "Root key hash";
+        CHECK((str(model.info(first)).find(line) != std::string::npos) == (cases[i].result != NULL));
+        CHECK((str(model.info(second)).find(line) != std::string::npos) == (cases[i].result != NULL));
+        // The blocks share the key, so one message and one line in the security text are enough
+        CHECK(messageCount(parser, "doesn't match its hash in the Boot Guard key manifest") == (i == 1 ? 1 : 0));
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK((security.find("Intel PFR root key of the block at base 0h\n" + line) != std::string::npos)
+              == (cases[i].result != NULL));
+        CHECK(security.find("Intel PFR root key of the block at base 1000h\n") == std::string::npos);
+        CHECK(security.find("Usage flags: 0000000000000001h (boot policy), SHA256: ") != std::string::npos);
+        CHECK(security.find(i == 4 ? "Usage flags: 0000000000000008h (SDEV), SHA384: "
+                                   : "Usage flags: 0000000000000010h (PFR root key), SHA")
+              != std::string::npos);
+    }
+}
+
 TEST_SUITE_END();

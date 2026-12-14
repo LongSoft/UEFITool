@@ -56,6 +56,7 @@ static std::string controllerRangeList(const size_t start, const std::vector<std
     std::string list(0x14 + 8 * ranges.size(), '\0');
     put(list, 0x00, 0xF701, 2);
     put(list, 0x02, start + list.size() + key.size() - 0x22, 2);
+    put(list, 0x04, key.empty() ? 0 : 2, 1);
     put(list, 0x07, ranges.size(), 1);
     put(list, 0x0C, signature, 4);
     put(list, 0x10, signature + 0xFF, 4);
@@ -130,7 +131,7 @@ TEST_CASE("The directory of a controller's firmware and its manifest are items w
     CHECK(model.base(manifest) == 0x2000);
     CHECK(model.headerSize(manifest) == 0x20);
     CHECK(model.fullSize(manifest) == controllerManifest().size());
-    CHECK(str(model.info(manifest)).find("Range lists: 2\n") != std::string::npos);
+    CHECK(str(model.info(manifest)).find("Revision: 101h\nRange lists: 2\n") != std::string::npos);
     REQUIRE(model.rowCount(manifest) == 2);
     const UModelIndex first = model.index(0, 0, manifest);
     CHECK(model.type(first) == Types::ControllerRangeList);
@@ -141,12 +142,14 @@ TEST_CASE("The directory of a controller's firmware and its manifest are items w
     CHECK(model.bodySize(first) == 0x10E);
     CHECK(str(model.info(first))
               .find("Ranges: 2\nRange 1: 00023000h-00023FFFh\nRange 2: 0003FFF0h-0003FFFFh\n"
+                    "Signature method: 02h (RSA, SHA-256, PKCS#1)\n"
                     "Signature location: 00025000h-000250FFh\nKey: RSA, 2048 bits\nSignature: valid\n")
           != std::string::npos);
     const UModelIndex second = model.index(1, 0, manifest);
     CHECK(model.bodySize(second) == 0);
     CHECK(str(model.info(second))
-              .find("Ranges: 1\nRange 1: 00024000h-00024FFFh\nSignature location: 00025000h-000250FFh\n"
+              .find("Ranges: 1\nRange 1: 00024000h-00024FFFh\nSignature method: 00h (none)\n"
+                    "Signature location: 00025000h-000250FFh\n"
                     "Key: none\nSignature: not verified, the list has no key\n")
           != std::string::npos);
     CHECK_FALSE(hasMessage(parser, "OPFN"));
@@ -203,6 +206,29 @@ TEST_CASE("The signature of a controller's flash ranges is invalid or tells why 
         REQUIRE(list.isValid());
         CHECK(str(model.info(list)).find(cases[i].result) != std::string::npos);
         CHECK(hasMessage(parser, "the signature of the flash ranges in the OPFN manifest is invalid") == (i < 2));
+    }
+}
+
+TEST_CASE("A signature method of a controller's flash ranges that isn't known is named so")
+{
+    const struct {
+        UINT8 method;
+        const char* text;
+    } cases[] = {
+        { 0x01, "Signature method: 01h (unknown, SHA-256, PKCS#1)\n" },
+        { 0x12, "Signature method: 12h (RSA, unknown hash, PKCS#1)\n" },
+        { 0x82, "Signature method: 82h (RSA, SHA-256, unknown padding)\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string manifest = controllerManifest();
+        manifest[0x20 + 4] = (char)cases[i].method;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(controllerFlash(manifest))) == U_SUCCESS);
+        const UModelIndex list = firstItem(model, Types::ControllerRangeList);
+        REQUIRE(list.isValid());
+        CHECK(str(model.info(list)).find(cases[i].text) != std::string::npos);
     }
 }
 

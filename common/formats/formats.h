@@ -34,9 +34,10 @@ struct RawAreaFormat {
     // Adds the items of the data, or fails without adding any, and then the data becomes a padding
     USTATUS (*parse)(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                      const UModelIndex & parent);
-    // Verifies the items kept with ParserContext::verifyLater once the image is parsed, or NULL
+    // Verify the items kept with ParserContext::verifyLater, or NULL: once the image is parsed, and once its
+    // address is known and its FIT is parsed too
     void (*verify)(ParserContext & context, const UModelIndex & root);
-    bool needsAddress; // Whether verifying takes the address of the image, which is known later than its items
+    void (*verifyWithAddress)(ParserContext & context, const UModelIndex & root);
 };
 
 extern const RawAreaFormat rawAreaFormats[];
@@ -46,7 +47,7 @@ extern const size_t rawAreaFormatCount;
 const RawAreaFormat* rawAreaFormatByValue(const UINT32 value);
 const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType);
 
-// Verifies the items of the formats that need the address of the image, or of the ones that don't
+// Verifies the items of all formats, with the functions for one of the two steps
 void verifyFormats(ParserContext & context, const UModelIndex & root, const bool withAddress);
 
 #endif // FORMATS_H

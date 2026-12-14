@@ -27,7 +27,8 @@ public:
         KM_USAGE_FLAGS_BOOT_POLICY_MANIFEST = 1,
         KM_USAGE_FLAGS_FIT_PATCH_MANIFEST = 2,
         KM_USAGE_FLAGS_ACM_MANIFEST = 4,
-        KM_USAGE_FLAGS_SDEV = 8
+        KM_USAGE_FLAGS_SDEV = 8,
+        KM_USAGE_FLAGS_PFR_ROOT_KEY = 16
     };
     static bool _is_defined_km_usage_flags_t(km_usage_flags_t v);
 

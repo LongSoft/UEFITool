@@ -490,21 +490,25 @@ static UString pfrKeyText(const UString & label, const std::string & numbers, co
     return text;
 }
 
-// The root key signs the signing key, which signs the header with the hash of the content. The platform knows the
-// hash of its root key, and nothing in the image tells it
+// Returns false when the keys aren't stored in the known way
+static bool readPfrKeys(const UByteArray & header, PFR_BLOCK_KEYS & keys)
+{
+    return ByteReader(header).read(PFR_BLOCK_KEYS_OFFSET, keys)
+        && keys.RootKey.Tag == PFR_ROOT_KEY_TAG
+        && keys.SigningKey.Tag == PFR_SIGNING_KEY_TAG
+        && keys.HeaderTag == PFR_HEADER_SIGNATURE_TAG
+        && pfrNumberSize(keys.RootKey) != 0
+        && pfrNumberSize(keys.SigningKey) != 0;
+}
+
+// The root key signs the signing key, which signs the header with the hash of the content
 static void verifyPfrSignatures(ParserContext & context, const UModelIndex & item,
                                 std::vector<std::pair<UString, UINT32>> & shownKeys)
 {
     TreeModel* model = context.model;
     const UByteArray header = model->header(item);
-    const ByteReader reader(header);
     PFR_BLOCK_KEYS keys;
-    if (!reader.read(PFR_BLOCK_KEYS_OFFSET, keys)
-        || keys.RootKey.Tag != PFR_ROOT_KEY_TAG
-        || keys.SigningKey.Tag != PFR_SIGNING_KEY_TAG
-        || keys.HeaderTag != PFR_HEADER_SIGNATURE_TAG
-        || pfrNumberSize(keys.RootKey) == 0
-        || pfrNumberSize(keys.SigningKey) == 0) {
+    if (!readPfrKeys(header, keys)) {
         const UString result("Signature: not verified, how the keys are stored isn't known\n");
         model->addInfoLine(item, result);
         context.securityInfo += result;
@@ -538,6 +542,27 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
             usprintf("%s: signature of the signing key in the Intel PFR block is invalid", __FUNCTION__), item);
     if (!headerValid)
         context.msgError(usprintf("%s: signature of the Intel PFR block header is invalid", __FUNCTION__), item);
+}
+
+// A controller that verifies the blocks has the SHA-256 hash of the root key built into its firmware, at no fixed
+// location. So a hash that is there tells that the two belong together, and one that isn't tells nothing
+static UString pfrRootKeyLocation(ParserContext & context, const PFR_KEY & key, UINT64 & sizeLeft)
+{
+    const TreeModel* model = context.model;
+    const std::string numbers = pfrNumbers(key.X, key.Y, sizeof(key.X));
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(numbers.data(), numbers.size(), hash);
+    const std::string hashBytes(reinterpret_cast<const char*>(hash), sizeof(hash));
+    const std::vector<UModelIndex> & firmware = context.itemsToVerify[Types::ControllerFirmware];
+    for (size_t i = 0; i < firmware.size(); i++) {
+        const UByteArray body = model->body(firmware[i]);
+        if ((UINT64)body.size() > sizeLeft)
+            break;
+        sizeLeft -= (UINT64)body.size();
+        if (std::string(body.constData(), (size_t)body.size()).find(hashBytes) != std::string::npos)
+            return usprintf("Root key hash: found in the controller firmware at %Xh\n", model->base(firmware[i]));
+    }
+    return UString();
 }
 
 // Where the flash starts in the opened image, which the ranges count from
@@ -683,7 +708,9 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
 {
     const std::vector<UModelIndex> & blocks = context.itemsToVerify[Types::PfrBlock];
     UINT64 sizeLeft = (UINT64)context.openedImage.size() * MAX_PFR_HASHED_IMAGE_SIZES;
+    UINT64 searchedSizeLeft = sizeLeft;
     std::vector<std::pair<UString, UINT32>> shownKeys;
+    std::map<std::string, UString> rootKeyLocations; // By the numbers of the key
     const PfrFlashStart flashStart = findPfrFlashStart(context.model, blocks);
     PfrRangeResults all = { };
     UModelIndex firstManifest;
@@ -694,6 +721,17 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
             + itemSubtypeToUString(Types::PfrBlock, subtype)
             + UString("\n");
         verifyPfrSignatures(context, item, shownKeys);
+        const UByteArray header = context.model->header(item);
+        PFR_BLOCK_KEYS keys;
+        if (readPfrKeys(header, keys)) {
+            const std::string numbers = pfrNumbers(keys.RootKey.X, keys.RootKey.Y, sizeof(keys.RootKey.X));
+            if (rootKeyLocations.count(numbers) == 0)
+                rootKeyLocations[numbers] = pfrRootKeyLocation(context, keys.RootKey, searchedSizeLeft);
+            const UString & location = rootKeyLocations[numbers];
+            if (!location.isEmpty())
+                context.model->addInfoLine(item, location);
+            context.securityInfo += location;
+        }
         if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock) {
             const PfrRangeResults results = verifyPfrRanges(context, root, item, flashStart, sizeLeft);
             all.hashes += results.hashes;
@@ -708,4 +746,51 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
         context.msgWarning(usprintf("%s: flash ranges of the Intel PFR manifests are not verified, ", __FUNCTION__)
                                + pfrUnverifiedReason(all.flashStartKnown),
                            firstManifest);
+}
+
+// Boot Guard's key manifest has a SHA-384 hash of a P-384 root key, made of its two numbers in little-endian order
+static bool pfrRootKeyValid(const std::string & numbers, const UByteArray & stored)
+{
+    const std::string x = numbers.substr(0, ECDSA_P384_SIZE);
+    const std::string y = numbers.substr(ECDSA_P384_SIZE);
+    const std::string reversed = std::string(x.rbegin(), x.rend()) + std::string(y.rbegin(), y.rend());
+    UINT8 hash[SHA384_HASH_SIZE];
+    sha384(reversed.data(), reversed.size(), hash);
+    return stored == UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));
+}
+
+void verifyPfrRootKeys(ParserContext & context, const UModelIndex &)
+{
+    if (context.pfrRootKeyHash.isEmpty())
+        return;
+    TreeModel* model = context.model;
+    const std::vector<UModelIndex> & blocks = context.itemsToVerify[Types::PfrBlock];
+    const bool knownHash = context.pfrRootKeyHashAlgorithm == TCG_HASH_ALGORITHM_ID_SHA384
+        && context.pfrRootKeyHash.size() == SHA384_HASH_SIZE;
+    std::map<std::string, UString> results; // By the numbers of the key, which many blocks share
+    for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_PFR_BLOCKS; i++) {
+        const UByteArray header = model->header(blocks[i]);
+        PFR_BLOCK_KEYS keys;
+        if (!readPfrKeys(header, keys))
+            continue;
+        const std::string numbers = pfrNumbers(keys.RootKey.X, keys.RootKey.Y, pfrNumberSize(keys.RootKey));
+        if (results.count(numbers) == 0) {
+            const bool known = knownHash && numbers.size() == 2 * ECDSA_P384_SIZE;
+            const bool valid = known && pfrRootKeyValid(numbers, context.pfrRootKeyHash);
+            results[numbers] = !known ? UString("Root key hash: not verified, how it is made isn't known\n")
+                : valid               ? UString("Root key hash: valid\n")
+                                      : UString("Root key hash: invalid\n");
+            context.securityInfo +=
+                usprintf("Intel PFR root key of the block at base %Xh\n", model->base(blocks[i]))
+                + results[numbers]
+                + UString("\n");
+            if (known && !valid)
+                context.msgError(
+                    usprintf("%s: the root key of the Intel PFR block doesn't match its hash in the Boot "
+                             "Guard key manifest",
+                             __FUNCTION__),
+                    blocks[i]);
+        }
+        model->addInfoLine(blocks[i], results[numbers]);
+    }
 }
