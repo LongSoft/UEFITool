@@ -115,7 +115,7 @@ TEST_CASE("A BIOS info table in an executable is an item between paddings, with 
         { "Startup ACM", "ACM", "\nAttributes: 20h (non-IBB)\n", 1 },
         { "BootGuard Key Manifest", "Boot Guard manifest", "\nAttributes: 00h (none)\n", 1 },
         { "TXT Policy", "Policy", "\nAttributes: 40h (unknown 40h)\n", 1 },
-        { "Empty", "Unused", "\nType: 00h\n", 0 },
+        { "Empty", "Unused", "\nType: 00h (unused)\n", 0 },
         { "Platform Manufacturer 30h", "Unknown", "\nType: 30h (Platform Manufacturer 30h)\n", 1 },
     };
     const int count = (int)(sizeof(expected) / sizeof(expected[0]));

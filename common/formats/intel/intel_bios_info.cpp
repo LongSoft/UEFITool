@@ -91,11 +91,12 @@ static UString biosInfoEntryInfo(const BIOS_INFO_ENTRY & entry)
     if (entry.Type == INTEL_FIT_TYPE_MICROCODE)
         attributes[4] = "whole region";
 
-    ItemInfo info;
+    UString typeName = intelFitEntryTypeName(entry.Type);
     if (isUnusedEntry(entry))
-        info.hex("Type", entry.Type, 2);
-    else
-        info.named("Type", entry.Type, intelFitEntryTypeName(entry.Type), 2);
+        typeName = UString("unused");
+
+    ItemInfo info;
+    info.named("Type", entry.Type, typeName, 2);
     info.bits("Attributes", entry.Attributes, attributes, 2);
     info.hex("Version", entry.Version, 4);
     info.size("Size", entry.Size);

@@ -68,8 +68,8 @@ the BIOS itself all have type 7, and the attributes tell them apart:
 | 10h | `BIOS_INFO_MICROCODE_WHOLE_REGION` | for type 1: all microcode updates together, not a single one |
 | 20h | `BIOS_INFO_NON_IBB` | a part that doesn't belong to the IBB, such as an ACM |
 
-Without any of these bits, a part of type 7 belongs to the IBB. An entry with zeros only is unused. One without an
-address is a part that this BIOS doesn't have.
+Without any of these bits, a part of type 7 belongs to the IBB. An entry with zeros only is unused, and its info
+says "Type: 00h (unused)". One without an address is a part that this BIOS doesn't have.
 
 ## How it is found
 
