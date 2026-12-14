@@ -35,7 +35,6 @@ HEADERS += uefitool.h \
  ../common/controllerfirmware.h \
  ../common/phoenixvolume.h \
  ../common/fspmanifest.h \
- ../common/hprangetable.h \
  ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
@@ -67,6 +66,8 @@ HEADERS += uefitool.h \
  ../common/formats/hp/hp_boot_block.h \
  ../common/formats/hp/hp_copy_table.h \
  ../common/formats/hp/hp_flash_log.h \
+ ../common/formats/hp/hp_range_table.h \
+ ../common/formats/hp/hp_rom_layout.h \
  ../common/formats/hp/hp_signature.h \
  ../common/formats/hp/hp_signature_page.h \
  ../common/formats/hp/hp_version_block.h \
@@ -184,6 +185,8 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/hp/hp_boot_block.cpp \
  ../common/formats/hp/hp_copy_table.cpp \
  ../common/formats/hp/hp_flash_log.cpp \
+ ../common/formats/hp/hp_range_table.cpp \
+ ../common/formats/hp/hp_rom_layout.cpp \
  ../common/formats/hp/hp_signature.cpp \
  ../common/formats/hp/hp_signature_page.cpp \
  ../common/formats/hp/hp_version_block.cpp \
@@ -205,7 +208,6 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/uefi/uefi_nsdb.cpp \
  ../common/formats/uefi/uefi_option_rom.cpp \
  ../common/formats/uefi/uefi_startup_ap.cpp \
- ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \
  ../common/amd_microcode.cpp \

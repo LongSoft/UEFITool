@@ -103,7 +103,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | RAW-003 | error | Intel microcode header parsing failed with error ... |  |
 | RAW-004 | error | AMD microcode header parsing failed with error ... |  |
 | RAW-005 | error | BPDT store parsing failed with error ... |  |
-| RAW-006 | error | ... parsing failed with error ... | FIT and HP signed range tables |
+| RAW-006 | error | ... parsing failed with error ... | FIT |
 | RAW-007 | warning | Too many blocks of packed vendor data, the rest isn't searched |  |
 
 ## BRUTE: the brute-force search

@@ -33,6 +33,8 @@
 #include "formats/dell/dell_sist_block.h"
 #include "formats/hp/hp_boot_block.h"
 #include "formats/hp/hp_copy_table.h"
+#include "formats/hp/hp_range_table.h"
+#include "formats/hp/hp_rom_layout.h"
 #include "formats/hp/hp_signature_page.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/insyde/insyde_stored_file.h"
@@ -152,9 +154,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // Reset global parser state
     reset(buffer);
     protectedRanges.clear();
-    hpRangeTables.clear();
     fspManifests.clear();
-    controllerKeys.clear();
     signedEneControllers.clear();
     ibbHashes.clear();
     bruteForceFound = 0;
@@ -1826,7 +1826,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         (void)ByteReader(data).read(itemOffset, itemSignature);
         const bool nsdbStore = found.format && found.format->value == NSDB_STORE_SIGNATURE;
         const bool fit = itemType == Types::DirectoryTable && itemSignature == (UINT32)INTEL_FIT_SIGNATURE;
-        const bool hpRangeTable = itemType == Types::DirectoryTable && itemSignature == 0;
         onlyMovableItems = onlyMovableItems
             && (nsdbStore || fit || itemType == Types::IntelAcm || itemType == Types::BootGuardManifest);
 
@@ -1984,14 +1983,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
-            if (hpRangeTable)
-                result = parseHpRangeTable(store, headerSize + itemOffset, index);
-            else
-                result = parseFitTable(store, headerSize + itemOffset, index);
+            result = parseFitTable(store, headerSize + itemOffset, index);
             if (result) {
-                const char* name = hpRangeTable ? "HP signed range table" : "FIT";
                 msgError(RawAreaMessages::StoreFailed,
-                         usprintf("%s parsing failed with error ", name) + errorCodeToUString(result), index);
+                         UString("FIT parsing failed with error ") + errorCodeToUString(result), index);
                 addPadding(model, headerSize + itemOffset, store, index);
             }
         }
@@ -2726,78 +2721,6 @@ bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
     return TRUE;
 }
 
-// Reads HP's ROM layout table from size bytes at offset: the signature, then entries up to one of zeros, which
-// is left out. Without the zero entry, the entries end with the last whole one that fits
-static bool hpRomLayoutEntries(const UByteArray & data, const UINT32 offset, const UINT32 size,
-                               std::vector<HP_ROM_LAYOUT_ENTRY> & entries, bool & terminated)
-{
-    entries.clear();
-    terminated = false;
-    if (size < HP_ROM_LAYOUT_SIGNATURE_SIZE
-        || (UINT64)offset + size > (UINT64)data.size()
-        || data.mid(offset, HP_ROM_LAYOUT_SIGNATURE_SIZE)
-            != UByteArray(HP_ROM_LAYOUT_SIGNATURE, HP_ROM_LAYOUT_SIGNATURE_SIZE))
-        return false;
-    const ByteReader reader(data);
-    for (UINT32 at = HP_ROM_LAYOUT_SIGNATURE_SIZE; size - at >= sizeof(HP_ROM_LAYOUT_ENTRY);
-         at += sizeof(HP_ROM_LAYOUT_ENTRY)) {
-        HP_ROM_LAYOUT_ENTRY entry;
-        (void)reader.read(offset + at, entry);
-        if (entry.Type == 0 && entry.Address == 0 && entry.Size == 0 && entry.Reserved == 0) {
-            terminated = true;
-            break;
-        }
-        entries.push_back(entry);
-    }
-    return true;
-}
-
-// HP's ROM layout file names the flash regions of the image by type, address and size. The addresses are
-// references, added once the image's place in the address space is known
-USTATUS FfsParser::parseHpRomLayout(const UModelIndex & index)
-{
-    const UByteArray body = model->body(index);
-    std::vector<HP_ROM_LAYOUT_ENTRY> entries;
-    bool terminated = false;
-    if (!hpRomLayoutEntries(body, 0, (UINT32)body.size(), entries, terminated))
-        return U_INVALID_PARAMETER;
-
-    model->setText(index, UString("HP ROM layout"));
-    // In an AMD image the addresses are those the PSP reads the flash at, as in its directories
-    UINT8 encoding = ReferenceEncodings::PhysicalAddress;
-    for (UModelIndex parent = model->parent(index); parent.isValid(); parent = model->parent(parent)) {
-        if (model->type(parent) == Types::Image && model->subtype(parent) == Subtypes::AmdImage)
-            encoding = ReferenceEncodings::AmdPhysicalAddress;
-    }
-    const UINT32 entriesSize = (UINT32)entries.size() * sizeof(HP_ROM_LAYOUT_ENTRY);
-    const UINT32 tailSize = terminated ? sizeof(HP_ROM_LAYOUT_ENTRY) : 0;
-    const UModelIndex tableIndex = model->addItem(
-        model->headerSize(index), Types::DirectoryTable, Subtypes::HpRomLayout, UString("HP ROM layout table"),
-        UString(), usprintf("Entry count: %u", (UINT32)entries.size()), body.left(HP_ROM_LAYOUT_SIGNATURE_SIZE),
-        body.mid(HP_ROM_LAYOUT_SIGNATURE_SIZE, entriesSize),
-        body.mid(HP_ROM_LAYOUT_SIGNATURE_SIZE + entriesSize, tailSize), Movable, index);
-    for (size_t i = 0; i < entries.size(); i++) {
-        const HP_ROM_LAYOUT_ENTRY & entry = entries[i];
-        const UINT32 entryOffset = HP_ROM_LAYOUT_SIGNATURE_SIZE + (UINT32)i * sizeof(HP_ROM_LAYOUT_ENTRY);
-        const UString info = usprintf("Type: %02Xh\nAddress: %08Xh\nSize: %Xh (%u)\nReserved: %08Xh", entry.Type,
-                                      entry.Address, entry.Size, entry.Size, entry.Reserved);
-        const UModelIndex entryIndex = model->addItem(
-            entryOffset, Types::DirectoryTableEntry, Subtypes::HpRomLayout, usprintf("Type %02Xh", entry.Type),
-            UString(), info, body.mid(entryOffset, sizeof(HP_ROM_LAYOUT_ENTRY)), UByteArray(), UByteArray(),
-            Movable, tableIndex);
-        deferReference(entryIndex, offsetof(HP_ROM_LAYOUT_ENTRY, Address), sizeof(entry.Address), entry.Address,
-                       encoding);
-    }
-    if (!terminated)
-        msgWarning(HpMessages::RomLayoutWithoutEnd, UString("HP ROM layout table has no zero entry at its end"),
-                   tableIndex);
-
-    const UINT32 tableSize = HP_ROM_LAYOUT_SIGNATURE_SIZE + entriesSize + tailSize;
-    if (tableSize < (UINT32)body.size())
-        addPadding(model, model->headerSize(index) + tableSize, body.mid(tableSize), index);
-    return U_SUCCESS;
-}
-
 // The size of the FIT at the given offset, or 0 if there is none. The signature stands in code that searches for a
 // FIT as well. The checksum proves nothing: real tables have it wrong, or say that they have none
 static UINT32 fitTableSize(const UByteArray & data, const UINT32 offset)
@@ -3486,13 +3409,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.size = firmware.size;
             item.alternativeSize = firmware.size;
             item.offset = firmware.offset;
-            break;
-        }
-        else if (signature == 0 && hpRangeTableSize(data, offset) != 0) {
-            item.type = Types::DirectoryTable;
-            item.size = hpRangeTableSize(data, offset);
-            item.alternativeSize = item.size;
-            item.offset = offset;
             break;
         }
         else if (signature == INSYDE_FLASH_DEVICE_MAP_SIGNATURE) {
@@ -4352,7 +4268,7 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             return parseRawArea(index);
         }
         // Parse HP ROM layout table, a file of its GUID without the table's signature is parsed as other raw files
-        else if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayout(index) == U_SUCCESS) {
+        else if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayoutFile(*this, index) == U_SUCCESS) {
             return U_SUCCESS;
         }
 
@@ -6287,7 +6203,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
             if (deferredReferences[i].second.encoding == ReferenceEncodings::PhysicalAddress)
                 deferredReferences[i].second.encoding = ReferenceEncodings::BiosRegionAddress;
         }
-        checkHpRangeTables(index);
+        verifyHpRangeTables(*this, index);
         verifyPfrRootKeys(*this, index);
         verifyControllerManifests(*this, index);
         return U_SUCCESS;
@@ -7172,7 +7088,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     };
 
     // HP's ranges hold the whole BIOS, so they go first and leave the Boot Guard ones their own marking
-    checkHpRangeTables(index);
+    verifyHpRangeTables(*this, index);
     verifyPfrRootKeys(*this, index);
     verifyControllerManifests(*this, index);
 
@@ -11410,8 +11326,8 @@ static void hpRomLayoutRegions(const UByteArray & amdImage, std::vector<std::pai
         std::vector<HP_ROM_LAYOUT_ENTRY> entries;
         bool terminated = false;
         if (fileSize < sizeof(EFI_FFS_FILE_HEADER)
-            || !hpRomLayoutEntries(amdImage, (UINT32)found, fileSize - sizeof(EFI_FFS_FILE_HEADER), entries,
-                                   terminated))
+            || !readHpRomLayout(amdImage, (UINT32)found, fileSize - sizeof(EFI_FFS_FILE_HEADER), entries,
+                                terminated))
             continue;
         for (size_t i = 0; i < entries.size(); i++) {
             const UINT64 offset = amdPhysicalOffset(entries[i].Address, amdRomSize((UINT32)amdImage.size()));

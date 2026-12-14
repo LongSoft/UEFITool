@@ -134,6 +134,47 @@ std::string nsdbSettings(const std::string & name = "Ab");
 
 UByteArray nsdbImage(const std::string & body);
 size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason, const UINT8 detail = 0);
+// Puts an empty PSP directory at 21000h and a BIOS directory of the entries at 22000h into a 256 KB image at
+// FFFC0000h, with the embedded firmware structure pointing at both
+void placeAmdDirectories(std::string & image, const std::vector<std::string> & biosEntries,
+                         const UINT32 biosDirectoryInfo = 0);
+
+// A boot partition of the named 4000h-byte code partitions from 1000h on, each a volume ending in a volume top
+// file, as a version 2 CPD
+std::string bootPartition(const std::vector<std::string> & names);
+
+// A boot partition whose table lists one partition of type 6, an OBB, with the split flags and the data given
+std::string splitBootPartition(const std::string & data, const UINT32 flags);
+
+// An entry of HP's ROM layout table: the type, address and size of a flash region, and a reserved field
+std::string hpLayoutEntry(const UINT32 type, const UINT32 address, const UINT32 size);
+
+// HP's ROM layout file, GUID A2C45DA7-D068-48F7-8916-8D0573E7D850: a raw file holding the table's signature and
+// the bytes given
+std::string hpLayoutFile(const std::string & entries, const char* signature = "$HPROMLAYOUTDXE");
+
+// A 256 KB AMD image at FFFC0000h whose structure names a PSP directory at 21000h and a BIOS directory at 22000h,
+// with copies of both at 24000h and 25000h. A volume at 30000h holds HP's ROM layout file, naming the region at
+// 21000h and one at 24000h of the given size
+std::string amdImageWithHpCopy(const UINT32 copySize);
+
+// The directory table item at the base, if there is one
+UModelIndex directoryTableAt(const TreeModel & model, const UINT32 base);
+// The PKCS#1 v1.5 signature with SHA-256 of the signed part of hpControllerFirmware, made with the published
+// 2048-bit test key of manifestKeyModulus and the exponent 65537. Big-endian
+extern const char* hpControllerSignature;
+
+// HP controller firmware of the first layout: an RSA-2048 key, the key's signature, the signature of all from the
+// load table on, then the table, 100h bytes of code, a block of 1Ch bytes and 20h bytes of data
+std::string hpControllerFirmware();
+
+// The PKCS#1 v1.5 signature with SHA-256 of the payload of smscControllerFirmware, made with the published test
+// key of manifestKeyModulus. Big-endian
+extern const char smscControllerSignature[];
+
+// SMSC controller firmware: a header with an RSA-2048 key and a signature of its own, 80h bytes of payload and the
+// payload's signature. The key and the signatures are little-endian
+std::string smscControllerFirmware();
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 

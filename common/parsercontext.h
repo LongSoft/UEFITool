@@ -18,6 +18,7 @@
 
 #include <map>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -96,6 +97,7 @@ enum {
     HpSignaturePages,
     HpBootBlocks,
     HpCopyTables,
+    HpRangeTables,
     InsydeStoredHashes,
     ControllerManifests,
     ControllerFirmware, // Where Intel PFR looks for the hash of its root key
@@ -104,6 +106,7 @@ enum {
 
 #define MAX_UNPACKED_BLOCKS    16 // Real images hold a few blocks of packed vendor data, crafted ones thousands
 #define MAX_VERIFIED_ITEMS     16 // Of a list whose items take long to verify, for the same reason
+#define MAX_CONTROLLER_PUBLIC_KEYS 16 // Real images hold one or two
 #define MAX_HASHED_IMAGE_SIZES 16 // How often the size of the image is hashed or searched at most
 
 struct ParserContext : public MessageSource {
@@ -156,6 +159,9 @@ struct ParserContext : public MessageSource {
     // Keeps an item in one of the ItemLists, which a format goes through once the image is parsed
     void verifyLater(const UINT8 list, const UModelIndex & index);
     std::map<UINT8, std::vector<UModelIndex>> itemsToVerify; // By list
+    // Keeps a public key of controller firmware that HP's signed ranges may need, once for all copies of it
+    void addControllerKey(const std::string & key, const UModelIndex & index);
+    std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
     // Asked before that many bytes are hashed or searched. All formats share one limit, so that a crafted image
     // with many entries for the same data can't multiply the work; returns false once it is reached
     bool takeHashingBudget(const UINT64 size);

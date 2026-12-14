@@ -436,6 +436,140 @@ size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 
     return count;
 }
 
+void placeAmdDirectories(std::string & image, const std::vector<std::string> & biosEntries,
+                         const UINT32 biosDirectoryInfo)
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string biosDirectory = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, biosEntries, biosDirectoryInfo);
+    image.replace(0x21000, pspDirectory.size(), pspDirectory);
+    image.replace(0x22000, biosDirectory.size(), biosDirectory);
+    const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+    put(image, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + 0x21000, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
+}
+
+std::string bootPartition(const std::vector<std::string> & names)
+{
+    std::string file(0x1000, '\xFF');
+    file.replace(0, 0x14 + 24 * names.size(), std::string(0x14 + 24 * names.size(), '\0'));
+    file.replace(0x00, 4, "$CPD");
+    put(file, 0x04, names.size(), 4);
+    put(file, 0x08, 2, 1);
+    put(file, 0x09, 1, 1);
+    put(file, 0x0A, 0x14, 1);
+    file.replace(0x0C, 4, "IBBP");
+    for (size_t i = 0; i < names.size(); i++) {
+        const size_t entry = 0x14 + 24 * i;
+        file.replace(entry, names[i].size(), names[i]);
+        put(file, entry + 12, 0x1000 + 0x4000 * i, 4);
+        put(file, entry + 16, 0x4000, 4);
+        file += topVolume(std::vector<std::string>(), 0, 0x4000);
+    }
+    return file;
+}
+
+std::string splitBootPartition(const std::string & data, const UINT32 flags)
+{
+    std::string partition(0x1000, '\xFF');
+    partition.replace(0, 0x24, std::string(0x24, '\0'));
+    put(partition, 0x00, BPDT_GREEN_SIGNATURE, 4);
+    put(partition, 0x04, 1, 2);
+    put(partition, 0x06, BPDT_HEADER_VERSION_1, 1);
+    put(partition, 0x18, BPDT_ENTRY_TYPE_OBBP | flags << 16, 4);
+    put(partition, 0x1C, 0x1000, 4);
+    put(partition, 0x20, data.size(), 4);
+    return partition + data;
+}
+
+std::string hpLayoutEntry(const UINT32 type, const UINT32 address, const UINT32 size)
+{
+    std::string entry(16, '\0');
+    put(entry, 0, type, 4);
+    put(entry, 4, address, 4);
+    put(entry, 8, size, 4);
+    return entry;
+}
+
+std::string hpLayoutFile(const std::string & entries, const char* signature)
+{
+    const char guid[] = "\xA7\x5D\xC4\xA2\x68\xD0\xF7\x48\x89\x16\x8D\x05\x73\xE7\xD8\x50";
+    return ffsFileWithGuid(std::string(guid, 16), EFI_FV_FILETYPE_RAW, std::string(signature, 16) + entries);
+}
+
+std::string amdImageWithHpCopy(const UINT32 copySize)
+{
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>());
+    bytes.replace(0x24000, 0x1000, bytes.substr(0x21000, 0x1000));
+    bytes.replace(0x25000, 0x1000, bytes.substr(0x22000, 0x1000));
+    const std::string entries = hpLayoutEntry(0x05, 0xFFFE1000, 0x2000)
+        + hpLayoutEntry(0x12, 0xFFFE4000, copySize)
+        + std::string(16, '\0');
+    const std::string volume = ffsVolume(std::vector<std::string>(1, hpLayoutFile(entries)));
+    bytes.replace(0x30000, volume.size(), volume);
+    return bytes;
+}
+
+UModelIndex directoryTableAt(const TreeModel & model, const UINT32 base)
+{
+    const UModelIndex found = model.findByBase(base);
+    if (found.isValid() && model.base(found) == base && model.type(found) == Types::DirectoryTable)
+        return found;
+    return UModelIndex();
+}
+
+const char* hpControllerSignature =
+    "295C601A4F0F3259EB9618B69C74CF7B93F516CFE5E06D80D16EBFF4CEF4D65AE37A1D4882CACC6DA80BF28A8A469B6D"
+    "56CE515F6603606640691D21740E67E759FD5BCF2964DCBB85EB29D28F7906FDC495ED4D6821D050165BBA9F3DBCB348"
+    "946E9000E612B3AB62704DF1DA6089A9AA9EBA99036EA4F8964AFB3D9B0CEDA4015164E8724738026F414436B82E8396"
+    "ED15DBCE31D1F8CEE279866ECFF5F17C20B17F25DF75E9AF09C12F7454FE83B08F8A824AE27BD16545AD2D0E009C8D6C"
+    "46983CF7A9BCFA6773783DCF5CC66C873B878D2AD5BC8D66CD44F7D4CBF40D160C45B5CF0211497BE04D4AB51C87233D"
+    "836F39542B7F8AD7218437346BDB52A1";
+
+std::string hpControllerFirmware()
+{
+    const std::string modulus = bytesOfHex(manifestKeyModulus);
+    const std::string signature = bytesOfHex(hpControllerSignature);
+    std::string header(0x330, '\0');
+    put(header, 0, 0x16788761, 4);
+    put(header, 4, 0x01F14444, 4);
+    header.replace(0x8, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
+    header.replace(0x208, signature.size(), std::string(signature.rbegin(), signature.rend()));
+    put(header, 0x308, 0x00041329, 4);
+    put(header, 0x30C, 0x10040000, 4);
+    put(header, 0x310, 0x10040010, 4);
+    put(header, 0x314, 0x100, 4);
+    put(header, 0x318, 0x1C, 4);
+    put(header, 0x31C, 0x20, 4);
+    return header + std::string(0x100, '\x3C') + std::string(0x1C, '\x5A') + std::string(0x20, '\xC3');
+}
+
+const char smscControllerSignature[] =
+    "063BADCDDC157EEE47146AF04B624BA0C6FC802B36E9E0E204ECA055E0B154A506F7DAD61FC5AEA03FFBFF1D573269DD"
+    "8AD5704618BFA4145F1963E5BD298CC76883542A8BA18F252FCA3B14EF7632D619589877B40798AB3583D54EF06D5F01"
+    "8D2F2188DE08EB4081A7FBFB2A2D8F20A856A7E0E54AF0E9F8208D92ABE4768F327E7F1C9540265DBADBBEC26649504D"
+    "BE45109B973AFC3EA8180E047C6CF4E8D1F95AFC1F75BD128D7D99C9499D637269AC2E2321A3CEDBA1C96DBBBA242E8A"
+    "D710DE50AD0FFD49DDDE91908602056638886A867A7343D8E89A446A8AC6937DEDFC9D684F1A22C7CC0CFB032E89803C"
+    "A24196245998D2C67CD8A3A8A59884CF";
+
+std::string smscControllerFirmware()
+{
+    const std::string modulus = bytesOfHex(manifestKeyModulus);
+    const std::string signature = bytesOfHex(smscControllerSignature);
+    std::string header(0x240, '\0');
+    put(header, 0, 0x534D5343, 4);
+    put(header, 5, 0x020300, 3);
+    put(header, 0x8, 0x00100000, 4);
+    put(header, 0xC, 0x00100164, 4);
+    put(header, 0x10, 2, 2);
+    put(header, 0x14, 0x240, 4);
+    put(header, 0x20, 0x10001, 4);
+    header.replace(0x30, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
+    return header + std::string(0x80, '\x3C') + std::string(signature.rbegin(), signature.rend());
+}
+
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)
 {
     int count = index.isValid() && model.type(index) == type ? 1 : 0;

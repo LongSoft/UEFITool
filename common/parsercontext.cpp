@@ -29,6 +29,7 @@ void ParserContext::reset(const UByteArray & image)
     pfrRootKeyHash = UByteArray();
     pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();
+    controllerKeys.clear();
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     unpackedBlocks = 0;
     markedProtectedRanges.clear();
@@ -40,6 +41,16 @@ void ParserContext::reset(const UByteArray & image)
 void ParserContext::verifyLater(const UINT8 list, const UModelIndex & index)
 {
     itemsToVerify[list].push_back(index);
+}
+
+void ParserContext::addControllerKey(const std::string & key, const UModelIndex & index)
+{
+    for (size_t i = 0; i < controllerKeys.size(); i++) {
+        if (controllerKeys[i].first == key)
+            return;
+    }
+    if (controllerKeys.size() < MAX_CONTROLLER_PUBLIC_KEYS)
+        controllerKeys.push_back(std::make_pair(key, index));
 }
 
 bool ParserContext::takeHashingBudget(const UINT64 size)

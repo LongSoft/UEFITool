@@ -30,7 +30,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "records.h"
 #include "fitparser.h"
 #include "fspmanifest.h"
-#include "hprangetable.h"
 
 // Region info
 typedef struct REGION_INFO_ {
@@ -98,7 +97,6 @@ typedef struct AMD_EFS_ITEM_ {
 // could hold millions, each of up to 65535 entries
 #define MAX_PHOENIX_FLASH_MAPS 16
 
-struct HpRangeTable;
 class FitParser;
 class NvramParser;
 class MeParser;
@@ -165,11 +163,8 @@ private:
     MeParser* meParser;
 
     std::vector<PROTECTED_RANGE> protectedRanges;
-    // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
-    std::vector<UModelIndex> hpRangeTables;
     // The boot manifests of Intel's FSP, checked once the addresses are known
     std::vector<UModelIndex> fspManifests;
-    std::vector<std::pair<std::string, UModelIndex>> controllerKeys;
     std::vector<UModelIndex> signedEneControllers;
     // IBB hashes the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
     std::vector<PROTECTED_RANGE> ibbHashes;
@@ -325,16 +320,7 @@ private:
     USTATUS parseIntelAcm(const UByteArray & acm, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseBootGuardManifest(const UByteArray & manifest, const UINT32 localOffset,
                                    const UModelIndex & parent);
-    void addControllerKey(const std::string & key, const UModelIndex & index);
     void checkEneSignatures();
-    USTATUS parseHpRangeTable(const UByteArray & bytes, const UINT32 localOffset, const UModelIndex & parent);
-    void checkHpRangeTables(const UModelIndex & index);
-    UString checkHpRangeSignature(const UModelIndex & index, const UModelIndex & item, const HpRangeTable & table,
-                                  const UByteArray & bytes, const UINT32 signature, const std::string & key,
-                                  const UINT64 imageDiff);
-    bool splitHpRange(std::vector<HP_RANGE> & ranges) const;
-    bool findHpRangeTableKey(const std::string & signature, const UByteArray & data, const UINT32 version,
-                             std::string & key, UString & place) const;
     void parseHpControllerPart(const UByteArray & data, const UModelIndex & part);
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
@@ -343,7 +329,6 @@ private:
     UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                     const UModelIndex & parent);
-    USTATUS parseHpRomLayout(const UModelIndex & index);
     void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
                           const std::vector<std::pair<UINT32, UString>> & fetDirectories,
                           const UModelIndex & index);

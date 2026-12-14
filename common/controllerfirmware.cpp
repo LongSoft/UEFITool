@@ -24,7 +24,6 @@
 #include "crypto/rsa.h"
 #include "crypto/sha2.h"
 #include "ffsparser.h"
-#include "hprangetable.h"
 #include "intel_fit.h"
 #include "messagenumbers.h"
 #include "types.h"
@@ -1693,17 +1692,6 @@ UINT32 controllerFirmwareOpenSize(const UByteArray & data, const UINT32 offset, 
             return (UINT32)(bank - offset);
     }
     return end - offset;
-}
-
-// Keeps a public key that the checks of signed ranges may need, once for all copies of the firmware
-void FfsParser::addControllerKey(const std::string & key, const UModelIndex & index)
-{
-    for (size_t i = 0; i < controllerKeys.size(); i++) {
-        if (controllerKeys[i].first == key)
-            return;
-    }
-    if (controllerKeys.size() < MAX_CONTROLLER_PUBLIC_KEYS)
-        controllerKeys.push_back(std::make_pair(key, index));
 }
 
 // MSI's signature of ENE controller firmware needs the key from a file, which can stand behind the firmware

@@ -1450,20 +1450,6 @@ typedef struct _DVAR_ENTRY_HEADER {
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8  0x04 // NameId is UINT16, DataSize is UINT8
 #define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16 0x05 // Both NameId and DataSize are UINT16
 
-//
-// HP ROM layout table
-//
-// The body of HP's ROM layout file: the signature, then an entry for each flash region up to an entry of zeros
-#define HP_ROM_LAYOUT_SIGNATURE      "$HPROMLAYOUTDXE"
-#define HP_ROM_LAYOUT_SIGNATURE_SIZE 16
-
-typedef struct HP_ROM_LAYOUT_ENTRY_ {
-    UINT32 Type;
-    UINT32 Address;
-    UINT32 Size;
-    UINT32 Reserved;
-} HP_ROM_LAYOUT_ENTRY;
-
 // Restore previous packing rules
 #pragma pack(pop)
 

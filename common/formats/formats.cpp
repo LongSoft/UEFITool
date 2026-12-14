@@ -25,6 +25,7 @@
 #include "hp/hp_boot_block.h"
 #include "hp/hp_copy_table.h"
 #include "hp/hp_flash_log.h"
+#include "hp/hp_range_table.h"
 #include "hp/hp_signature_page.h"
 #include "hp/hp_version_block.h"
 #include "insyde/insyde_blocks.h"
@@ -74,6 +75,9 @@ static const RawAreaFormat formatTable[] = {
       hpFlashLogSize, parseHpFlashLog },
     { HP_SIGNATURE_PAGE_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
       hpSignaturePageSize, parseHpSignaturePage },
+    { HP_RANGE_SIGNATURE_2048, HP_RANGE_SIGNATURE_MASK, offsetof(HP_RANGE_TABLE_START, SignatureSize),
+      Types::DirectoryTable, 0,
+      hpRangeTableSize, parseHpRangeTable },
     { HP_VERSION_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       hpVersionBlockSize, parseHpVersionBlock },
     { INSYDE_HS2_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,

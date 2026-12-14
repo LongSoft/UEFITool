@@ -1,4 +1,4 @@
-/* hprangetable.h
+/* hp_range_table.h
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -9,15 +9,18 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- HP's signed range tables, which name the flash ranges that the embedded controller checks before it starts the
- processor. They stand next to the firmware volumes, each 1000h in front of the range it is made for.
+ HP's tables of signed flash ranges.
  */
 
-#ifndef HPRANGETABLE_H
-#define HPRANGETABLE_H
+#ifndef HP_RANGE_TABLE_H
+#define HP_RANGE_TABLE_H
 
-#include "basetypes.h"
-#include "ubytearray.h"
+#include "../../basetypes.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+struct ParserContext;
+struct RawAreaSearch;
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -32,12 +35,17 @@ typedef struct HP_RANGE_ {
 
 // The start of a table. The first two ranges aren't known to be used for anything, the third is the one of the
 // first signature and the fourth the one of the second, if there is one. Both signatures follow
+#define HP_RANGE_COUNT          4
+#define HP_FIRST_SIGNED_RANGE   2
+#define HP_RANGE_SIGNATURE_2048 0x100
+#define HP_RANGE_SIGNATURE_3072 0x180
+#define HP_RANGE_SIGNATURE_MASK 0xFFFFFF7F // The bits that both sizes of a signature share
 typedef struct HP_RANGE_TABLE_START_ {
     UINT32 Reserved;
     UINT32 Version;
     UINT32 Reserved2;
     UINT32 SignatureSize;
-    HP_RANGE Ranges[4];
+    HP_RANGE Ranges[HP_RANGE_COUNT];
 } HP_RANGE_TABLE_START;
 
 // The header after the signatures, whose offset counts from the second field. The size leaves these two out
@@ -55,12 +63,12 @@ typedef struct HP_RANGE_TABLE_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// Real images hold up to four tables and one key for them, so the parser checks no more than this: a crafted image
-// could hold thousands of both, and each signature covers megabytes
-#define MAX_HP_RANGE_TABLES        16
-#define MAX_CONTROLLER_PUBLIC_KEYS 16
+// The size of the table at the offset, or 0 if there is none
+UINT32 hpRangeTableSize(RawAreaSearch & search, const UINT32 offset);
+USTATUS parseHpRangeTable(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                          const UModelIndex & parent);
 
-// The size of the table at the given offset, or 0 if there is none
-UINT32 hpRangeTableSize(const UByteArray & data, const UINT32 offset);
+// Verifies the signatures of all tables, once the place of the image in the address space is known
+void verifyHpRangeTables(ParserContext & context, const UModelIndex & root);
 
-#endif // HPRANGETABLE_H
+#endif // HP_RANGE_TABLE_H

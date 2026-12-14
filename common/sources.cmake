@@ -13,7 +13,6 @@ SET(COMMON_SOURCES
  fitparser.cpp
  fspmanifest.cpp
  guiddatabase.cpp
- hprangetable.cpp
  iteminfo.cpp
  keydatabase.cpp
  meparser.cpp
@@ -42,6 +41,8 @@ SET(COMMON_SOURCES
  formats/hp/hp_boot_block.cpp
  formats/hp/hp_copy_table.cpp
  formats/hp/hp_flash_log.cpp
+ formats/hp/hp_range_table.cpp
+ formats/hp/hp_rom_layout.cpp
  formats/hp/hp_signature.cpp
  formats/hp/hp_signature_page.cpp
  formats/hp/hp_version_block.cpp
