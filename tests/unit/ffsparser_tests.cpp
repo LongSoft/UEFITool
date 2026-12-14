@@ -3164,6 +3164,50 @@ TEST_CASE("A 16 MB AMD image with its only structure at 820000h is one ROM, not 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A 40 MB AMD image with its structure at 20000h, its PSP directory at 21000h and a BIOS directory at 22000h
+// whose entries are flash offsets, with an APCB of 1000h bytes at the offset given
+static std::string amdImageWithApcbAt(const UINT32 apcbOffset)
+{
+    std::string bytes(0x2800000, '\xFF');
+    bytes.replace(apcbOffset, 0x1000, std::string(0x1000, 'a'));
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_APCB;
+    put(entry, 4, 0x1000, 4);
+    put(entry, 8, apcbOffset, 8);
+    put(entry, 16, 0xFFFFFFFFFFFFFFFFULL, 8);
+    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string biosDirectory =
+        amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry), 1u << 29);
+    bytes.replace(0x21000, pspDirectory.size(), pspDirectory);
+    bytes.replace(0x22000, biosDirectory.size(), biosDirectory);
+    const UINT32 efs = 0x20000;
+    put(bytes, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFF021000, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFF022000, 4);
+    return bytes;
+}
+
+TEST_CASE("An AMD ROM over 32 MB is one ROM when its directories name flash offsets past 32 MB")
+{
+    const UByteArray image = toBytes(amdImageWithApcbAt(0x2100000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Image) == 1);
+    const UModelIndex apcb = itemNamed(model, UString("AMD Platform Configuration Block"));
+    REQUIRE(apcb.isValid());
+    CHECK(model.base(apcb) == 0x2100000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // Directories that stay in the first 32 MB keep it a bank of 32 MB, whatever the size of the file
+    const UByteArray inside = toBytes(amdImageWithApcbAt(0x100000));
+    TreeModel insideModel;
+    FfsParser insideParser(&insideModel);
+    REQUIRE(insideParser.parse(inside) == U_SUCCESS);
+    CHECK(countItems(insideModel, Types::Image) == 2);
+    CHECK(ParserInvariants(&insideModel).verify(inside).empty());
+}
+
 TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads the flash at")
 {
     // A 256 KB AMD image at FFFC0000h with its PSP directory at 21000h, and a volume at 30000h holding the layout

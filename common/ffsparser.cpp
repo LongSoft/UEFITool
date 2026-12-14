@@ -10000,12 +10000,14 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
                                  UModelIndex & index, const bool wholeBody)
 {
     // An embedded firmware structure follows four empty bytes, at one of the offsets the PSP looks for it at
-    // from the start of its ROM. A ROM is at most 32 MB, one starting at a 16 MB page of another is another bank.
-    // Of the offsets a structure can be at, the one its directories resolve inside the ROM with is taken. All
-    // structures of a ROM are parsed, the early one at 1000h of an AM5 ROM after the main one.
+    // from the start of its ROM. A ROM is at most 32 MB, or 64 MB when its directories name flash offsets past
+    // 32 MB, and one starting at a 16 MB page of another is another bank. Of the offsets a structure can be at,
+    // the one its directories resolve inside the ROM with is taken. All structures of a ROM are parsed, the early
+    // one at 1000h of an AM5 ROM after the main one.
     static const UINT32 earlyEfsOffset = 0x1000;
     static const UINT32 pageSize = 0x1000000;
     const UINT32 romSizeMax = 2 * pageSize;
+    const UINT32 largeRomSizeMax = 4 * pageSize;
     const UINT32 imageSize = (UINT32)amdImage.size();
     const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
     const UByteArray signature(reinterpret_cast<const char*>(&efsSignature), sizeof(efsSignature));
@@ -10039,9 +10041,19 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
     };
     std::vector<AmdRom> roms;
     UModelIndex efsIndex;
+    // Parses the structure of a ROM of the span given without adding items, counting the entries outside of it
+    auto probeRom = [&](const UINT32 start, const UINT32 span, const UINT32 efsOffset) {
+        pspRomSize = amdRomSize(span);
+        pspSlotBase = 0;
+        pspMaxOffset = 0;
+        pspOutOfRange = 0;
+        pspProbedDirectories.clear();
+        return U_SUCCESS
+            == pspParseEFStructure(amdImage.mid(start, span), efsOffset, UModelIndex(), efsIndex, true);
+    };
     for (size_t k = 0; k < structures.size(); k++) {
         const UINT32 efs = structures[k];
-        UINT32 bestStart = UINT32_MAX, bestOutOfRange = UINT32_MAX;
+        UINT32 bestStart = UINT32_MAX, bestSpan = 0, bestOutOfRange = UINT32_MAX;
         bool joined = false;
         // A structure at an offset a ROM keeps it at is tried first as that of a ROM starting with the image. A
         // 16 MB image with its structure at 820000h is one ROM, and an 8 MB one at 800000h would mask addresses
@@ -10066,36 +10078,39 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
             // Inside a ROM found already, it is another structure of it or one starting another page of it
             AmdRom* holder = NULL;
             for (size_t r = 0; r < roms.size(); r++) {
-                if (start >= roms[r].start && start - roms[r].start < romSizeMax)
+                if (start >= roms[r].start && start < roms[r].end)
                     holder = &roms[r];
             }
             if (holder && start != holder->start && (start - holder->start) % pageSize)
                 continue;
-            const UINT32 span = std::min(imageSize - start, romSizeMax);
+            UINT32 span = std::min(imageSize - start, romSizeMax);
             if (!amdEfsMayPointToDirectory(amdImage, start, span, amdEfsOffsets[i]))
                 continue;
-            pspRomSize = amdRomSize(span);
-            pspSlotBase = 0;
-            pspMaxOffset = 0;
-            pspOutOfRange = 0;
-            pspProbedDirectories.clear();
-            const UByteArray romImage = amdImage.mid(start, span);
-            if (U_SUCCESS != pspParseEFStructure(romImage, amdEfsOffsets[i], UModelIndex(), efsIndex, true))
+            if (!probeRom(start, span, amdEfsOffsets[i]))
                 continue;
+            // A larger ROM is taken only when its directories resolve more of their entries inside it
+            UINT32 outOfRange = pspOutOfRange;
+            if (outOfRange > 0 && pspMaxOffset > span && imageSize - start > span) {
+                const UINT32 largeSpan = std::min(imageSize - start, largeRomSizeMax);
+                if (probeRom(start, largeSpan, amdEfsOffsets[i]) && pspOutOfRange < outOfRange) {
+                    span = largeSpan;
+                    outOfRange = pspOutOfRange;
+                }
+            }
             if (holder && start == holder->start) {
                 holder->efs.push_back(efs);
                 joined = true;
             }
-            else if (pspOutOfRange < bestOutOfRange) {
+            else if (outOfRange < bestOutOfRange) {
                 bestStart = start;
-                bestOutOfRange = pspOutOfRange;
+                bestSpan = span;
+                bestOutOfRange = outOfRange;
                 if (bestOutOfRange == 0)
                     break;
             }
         }
         if (!joined && bestStart != UINT32_MAX) {
-            const UINT32 end = bestStart + std::min(imageSize - bestStart, romSizeMax);
-            AmdRom rom = { bestStart, end, std::vector<UINT32>() };
+            AmdRom rom = { bestStart, bestStart + bestSpan, std::vector<UINT32>() };
             rom.efs.push_back(efs);
             roms.push_back(rom);
         }
