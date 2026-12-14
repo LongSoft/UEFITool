@@ -100,6 +100,8 @@ enum ItemTypes {
     OptionRom,
     // A picture, such as a logo shown at boot
     Picture,
+    // An element of a Boot Guard boot policy, the last of which is its key signature
+    BootPolicyElement,
 };
 }
 

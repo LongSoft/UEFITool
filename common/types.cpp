@@ -106,6 +106,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::VendorData:                return UString("Vendor data");
         case Types::OptionRom:                 return UString("Option ROM");
         case Types::Picture:                   return UString("Picture");
+        case Types::BootPolicyElement:         return UString("Boot policy element");
     }
 
     return usprintf("Unknown %02Xh", type);

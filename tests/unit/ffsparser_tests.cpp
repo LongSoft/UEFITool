@@ -2240,6 +2240,68 @@ TEST_CASE("Boot Guard manifests and ACMs in a raw area are items, whether or not
     }
 }
 
+TEST_CASE("The elements of a Boot Guard boot policy are items in it")
+{
+    const SegmentList segments(2, std::make_pair(0xFFFF0000U, 0x10U));
+    const std::string signature = keySignatureV2();
+    // A version 1.0 manifest has the version of its key signature element in front of the key signature
+    const std::string policyV1 =
+        bootPolicy(std::string(32, '\x5A'), segments) + std::string("__PMSG__\x10", 9) + signature;
+    const std::string txt = std::string("__TXTS__\x22\0\x10\0\0\0\0\0", 16);
+    const std::string other = std::string("__WXYZ__\x30\0\x0E\0\x01\x02", 14);
+    const std::string policyV2 = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'), HashList(),
+                                              segments, txt + other + pmdaElement("TAG1", 0xFFFF0000, 0x10));
+    std::string broken = policyV2;
+    const size_t place = broken.find("__TXTS__");
+    REQUIRE(place != std::string::npos);
+    broken[place + 10] = 0x0F; // Its size doesn't lead to the next element
+
+    struct Element {
+        const char* name;
+        const char* info;
+    };
+    const Element elementsV1[] = {
+        { "IBB element", "Structure ID: __IBBS__\nVersion: 01h\nFlags: 00000000h\nIBB segment count: 2\n" },
+        { "Key signature",
+          "Structure ID: __PMSG__\nVersion: 10h\nKey algorithm: RSA\nKey size: 2048 bits\n"
+          "Signature scheme: 0014h\nHash algorithm: SHA256\n" },
+    };
+    const Element elementsV2[] = {
+        { "IBB element", "Structure ID: __IBBS__\nVersion: 20h\nSet number: 00h\nFlags: 00000000h\n" },
+        { "TXT element", "Structure ID: __TXTS__\nVersion: 22h\n" },
+        { "Unknown element", "Structure ID: __WXYZ__\nVersion: 30h\n" },
+        { "Platform manufacturer data element", "Structure ID: __PMDA__\nVersion: 20h\n" },
+        { "Key signature",
+          "Structure ID: __PMSG__\nVersion: 20h\nKey algorithm: RSA\nKey size: 2048 bits\n"
+          "Signature scheme: 0014h\nHash algorithm: SHA256\n" },
+    };
+    const struct {
+        std::string policy;
+        const Element* elements;
+        int count;
+    } cases[] = { { policyV1, elementsV1, 2 }, { policyV2, elementsV2, 5 }, { broken, NULL, 0 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = componentImage(cases[i].policy);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::BootGuardManifest) == 1);
+        const UModelIndex policy = firstItem(model, Types::BootGuardManifest);
+        CHECK(model.fullSize(policy) == cases[i].policy.size());
+        REQUIRE(model.rowCount(policy) == cases[i].count);
+        for (int j = 0; j < cases[i].count; j++) {
+            CAPTURE(j);
+            const UModelIndex element = model.index(j, 0, policy);
+            CHECK(model.type(element) == Types::BootPolicyElement);
+            CHECK(str(model.name(element)) == cases[i].elements[j].name);
+            CHECK(model.text(element).isEmpty());
+            CHECK((str(model.info(element)) + "\n").find(cases[i].elements[j].info) != std::string::npos);
+        }
+    }
+}
+
 TEST_CASE("The signature of a Boot Guard manifest or the start of an ACM alone makes no item")
 {
     std::vector<std::string> near;
