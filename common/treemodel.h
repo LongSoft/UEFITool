@@ -222,16 +222,6 @@ public:
     bool hasEmptyTail(const UModelIndex & index) const;
     UINT32 tailSize(const UModelIndex & index) const;
 
-    UByteArray parsingData(const UModelIndex & index) const;
-    bool hasEmptyParsingData(const UModelIndex & index) const;
-    void setParsingData(const UModelIndex & index, const UByteArray & pdata);
-    // Copies the parsing data of an item into value, false when it holds less than a whole value
-    template <typename T> bool parsingData(const UModelIndex & index, T & value) const
-    {
-        const UByteArray data = parsingData(index);
-        return ByteReader(data).read(0, value);
-    }
-
     UByteArray alignmentBytes(const UModelIndex & index) const;
     bool hasEmptyAlignmentBytes(const UModelIndex & index) const;
     void setAlignmentBytes(const UModelIndex & index, const UByteArray & abytes);

@@ -1,0 +1,144 @@
+/* records.h
+
+Copyright (c) 2015, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+Records keep the facts a parser finds about an item that the builder needs to write it again
+(TreeModel::addRecord), so the builder doesn't parse the image a second way
+
+*/
+
+#ifndef RECORDS_H
+#define RECORDS_H
+
+#include "basetypes.h"
+
+// The kind of each record. A fact learned after an item's record was added, such as the size a decompression
+// needed, is a record of its own, as records are never changed
+namespace RecordKinds {
+enum : UINT16 {
+    Volume = 1,
+    VolumeCut = 2,
+    VolumeUsedSpace = 3,
+    File = 10,
+    CompressedSection = 20,
+    CompressedSectionBody = 21,
+    GuidedSection = 22,
+    GuidedSectionBody = 23,
+    FreeformGuidedSection = 24,
+    TeImageSection = 30,
+    TeImageBaseType = 31,
+    NvarEntry = 40,
+    PadFileGuid = 100,
+    LastSectionPadding = 101
+};
+}
+
+// Gaps between fields are explicit reserved fields, so a record has no indeterminate bytes,
+// and the size checks at the end make sure that a new field can't bring padding back
+
+// clang-format off
+typedef struct VOLUME_RECORD_ {
+    EFI_GUID extendedHeaderGuid;
+    UINT32   alignment;
+    UINT32   usedSpace;
+    UINT8    ffsVersion;
+    UINT8    emptyByte;
+    UINT8    revision;
+    BOOLEAN  hasExtendedHeader;
+    BOOLEAN  hasAppleCrc32;
+    BOOLEAN  isWeakAligned;
+    UINT8    reserved[2];
+    enum { kind = RecordKinds::Volume };
+} VOLUME_RECORD;
+
+typedef struct VOLUME_CUT_RECORD_ {
+    UINT32   cutSize;  // bytes the volume is missing at its end, its header states them anyway: free space,
+                       // or any data in a volume the brute-force search found cut short by the end of its leaf
+    enum { kind = RecordKinds::VolumeCut };
+} VOLUME_CUT_RECORD;
+
+// Added when the used space the volume header states ends where its files do
+typedef struct VOLUME_USED_SPACE_RECORD_ {
+    UINT32   usedSpace;
+    enum { kind = RecordKinds::VolumeUsedSpace };
+} VOLUME_USED_SPACE_RECORD;
+
+typedef struct FILE_RECORD_ {
+    UINT8    emptyByte;
+    UINT8    reserved[3];
+    EFI_GUID guid;
+    enum { kind = RecordKinds::File };
+} FILE_RECORD;
+
+typedef struct GUIDED_SECTION_RECORD_ {
+    EFI_GUID guid;
+    enum { kind = RecordKinds::GuidedSection };
+} GUIDED_SECTION_RECORD;
+
+typedef struct GUIDED_SECTION_BODY_RECORD_ {
+    UINT32   dictionarySize;
+    enum { kind = RecordKinds::GuidedSectionBody };
+} GUIDED_SECTION_BODY_RECORD;
+
+typedef struct FREEFORM_GUIDED_SECTION_RECORD_ {
+    EFI_GUID guid;
+    enum { kind = RecordKinds::FreeformGuidedSection };
+} FREEFORM_GUIDED_SECTION_RECORD;
+
+typedef struct COMPRESSED_SECTION_RECORD_ {
+    UINT32 uncompressedSize;
+    UINT8  compressionType;
+    UINT8  reserved[3];
+    enum { kind = RecordKinds::CompressedSection };
+} COMPRESSED_SECTION_RECORD;
+
+typedef struct COMPRESSED_SECTION_BODY_RECORD_ {
+    UINT32 dictionarySize;
+    UINT8  algorithm;
+    UINT8  reserved[3];
+    enum { kind = RecordKinds::CompressedSectionBody };
+} COMPRESSED_SECTION_BODY_RECORD;
+
+typedef struct TE_IMAGE_SECTION_RECORD_ {
+    UINT32 originalImageBase;
+    UINT32 adjustedImageBase;
+    enum { kind = RecordKinds::TeImageSection };
+} TE_IMAGE_SECTION_RECORD;
+
+typedef struct TE_IMAGE_BASE_TYPE_RECORD_ {
+    UINT8  imageBaseType;
+    UINT8  reserved[3];
+    enum { kind = RecordKinds::TeImageBaseType };
+} TE_IMAGE_BASE_TYPE_RECORD;
+
+typedef struct NVAR_ENTRY_RECORD_ {
+    UINT8   emptyByte;
+    BOOLEAN isValid;
+    UINT8   reserved[2];
+    UINT32  next;
+    enum { kind = RecordKinds::NvarEntry };
+} NVAR_ENTRY_RECORD;
+// clang-format on
+
+static_assert(sizeof(VOLUME_RECORD) == 32, "VOLUME_RECORD must not have padding");
+static_assert(sizeof(VOLUME_CUT_RECORD) == 4, "VOLUME_CUT_RECORD must not have padding");
+static_assert(sizeof(VOLUME_USED_SPACE_RECORD) == 4, "VOLUME_USED_SPACE_RECORD must not have padding");
+static_assert(sizeof(FILE_RECORD) == 20, "FILE_RECORD must not have padding");
+static_assert(sizeof(GUIDED_SECTION_RECORD) == 16, "GUIDED_SECTION_RECORD must not have padding");
+static_assert(sizeof(GUIDED_SECTION_BODY_RECORD) == 4, "GUIDED_SECTION_BODY_RECORD must not have padding");
+static_assert(sizeof(FREEFORM_GUIDED_SECTION_RECORD) == 16,
+              "FREEFORM_GUIDED_SECTION_RECORD must not have padding");
+static_assert(sizeof(COMPRESSED_SECTION_RECORD) == 8, "COMPRESSED_SECTION_RECORD must not have padding");
+static_assert(sizeof(COMPRESSED_SECTION_BODY_RECORD) == 8, "COMPRESSED_SECTION_BODY_RECORD must not have padding");
+static_assert(sizeof(TE_IMAGE_SECTION_RECORD) == 8, "TE_IMAGE_SECTION_RECORD must not have padding");
+static_assert(sizeof(TE_IMAGE_BASE_TYPE_RECORD) == 4, "TE_IMAGE_BASE_TYPE_RECORD must not have padding");
+static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have padding");
+
+#endif // RECORDS_H

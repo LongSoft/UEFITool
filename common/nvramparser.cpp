@@ -21,7 +21,7 @@
 
 #include "nvramparser.h"
 #include "bytereader.h"
-#include "parsingdata.h"
+#include "records.h"
 #include "ustring.h"
 #include "utility.h"
 #include "nvram.h"
@@ -177,11 +177,11 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     if (nvar.isEmpty())
         return probe ? U_STORES_NOT_FOUND : U_SUCCESS;
 
-    // Obtain required fields from parsing data
+    // Obtain required fields from the volume's record
     UINT8 emptyByte = 0xFF;
-    VOLUME_PARSING_DATA pdata;
-    if (area ? ffsParser->volumeFacts(index, pdata) : model->parsingData(index, pdata)) {
-        emptyByte = pdata.emptyByte;
+    VOLUME_RECORD volumeRecord;
+    if (area ? ffsParser->volumeFacts(index, volumeRecord) : model->record(index, volumeRecord)) {
+        emptyByte = volumeRecord.emptyByte;
     }
 
     // End of the last entry added to the tree, Kaitai instances are lazy and can fail after that
@@ -258,23 +258,23 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
             const auto entry_body = entry->body();
 
             // Set default next to predefined last value
-            NVAR_ENTRY_PARSING_DATA pdata = { };
-            pdata.emptyByte = emptyByte;
-            pdata.next = 0xFFFFFF;
-            pdata.isValid = TRUE;
+            NVAR_ENTRY_RECORD entryRecord = { };
+            entryRecord.emptyByte = emptyByte;
+            entryRecord.next = 0xFFFFFF;
+            entryRecord.isValid = TRUE;
 
             // Check for invalid entry
             if (!entry->attributes()->valid()) {
                 subtype = Subtypes::InvalidNvarEntry;
                 name = UString("Invalid");
-                pdata.isValid = FALSE;
+                entryRecord.isValid = FALSE;
                 goto processing_done;
             }
 
             // Check for link entry
             if (entry->next() != 0xFFFFFF) {
                 subtype = Subtypes::LinkNvarEntry;
-                pdata.next = (UINT32)entry->next();
+                entryRecord.next = (UINT32)entry->next();
             }
 
             // Check for data-only entry (nameless and GUIDless entry or link)
@@ -292,8 +292,8 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
                             == (UINT32)entry->offset()) { // Previous link is present and valid
                             prevEntryIndex = model->index(firstRow + (int)i, 0, index);
                             // Make sure that we are linking to a valid entry
-                            NVAR_ENTRY_PARSING_DATA pd;
-                            if (!model->parsingData(prevEntryIndex, pd) || !pd.isValid) {
+                            NVAR_ENTRY_RECORD previousRecord;
+                            if (!model->record(prevEntryIndex, previousRecord) || !previousRecord.isValid) {
                                 prevEntryIndex = UModelIndex();
                             }
                             break;
@@ -312,7 +312,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
                 else {
                     subtype = Subtypes::InvalidLinkNvarEntry;
                     name = UString("InvalidLink");
-                    pdata.isValid = FALSE;
+                    entryRecord.isValid = FALSE;
                 }
                 goto processing_done;
             }
@@ -436,8 +436,8 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
             parsedSize = (UINT32)entry->offset() + model->fullSize(varIndex);
             currentEntryIndex++;
 
-            // Set parsing data
-            model->setParsingData(varIndex, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+            // Add the entry's record
+            model->addRecord(varIndex, entryRecord);
 
             // Try parsing the entry data as NVAR storage if it begins with NVAR signature
             UINT32 signature = 0;
@@ -469,12 +469,12 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Obtain required fields from parsing data. A part of a raw area takes the empty byte of the volume the
-    // area is in, as the raw area parser does, since the area's own item may keep other parsing data
+    // Obtain required fields from the volume's record. A part of a raw area takes the empty byte of the
+    // volume the area is in, as the raw area parser does, since the area's own item may keep other facts
     UINT8 emptyByte = 0xFF;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (ffsParser->volumeFacts(areaSize ? index.parent() : index, volumeParsingData))
-        emptyByte = volumeParsingData.emptyByte;
+    VOLUME_RECORD volumeRecord;
+    if (ffsParser->volumeFacts(areaSize ? index.parent() : index, volumeRecord))
+        emptyByte = volumeRecord.emptyByte;
 
     // Get local offset, items of a part of the body are at their offset from the start of the item
     const UINT32 localOffset = model->headerSize(index) + areaOffset;

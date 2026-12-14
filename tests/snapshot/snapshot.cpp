@@ -32,7 +32,7 @@
 #include "../../common/ffsparser.h"
 #include "../../common/ffs.h"
 #include "../../common/types.h"
-#include "../../common/parsingdata.h"
+#include "../../common/records.h"
 #include "../../common/guiddatabase.h"
 #include "../../common/keydatabase.h"
 #include "../../common/utility.h"
@@ -122,25 +122,21 @@ static void lines(std::ostream & out, const std::string & prefix, const std::str
 }
 
 // Parsing data is a raw struct copy; decode field by field so padding bytes don't matter
-template <typename T> static bool getPdata(const UByteArray & data, T & out)
-{
-    if ((size_t)data.size() != sizeof(T))
-        return false;
-    memcpy(&out, data.constData(), sizeof(T));
-    return true;
-}
-
+// The parsing data of an item, from its records, in the text the snapshots had when an item kept one blob:
+// the facts learned later are records of their own now, and are folded back into the item's line
 static std::string parsingData(const TreeModel & model, const UModelIndex & index)
 {
-    if (model.hasEmptyParsingData(index))
+    const std::vector<ItemRecord> records = model.records(index);
+    if (records.empty())
         return std::string();
-    const UByteArray data = model.parsingData(index);
     const UINT8 type = model.type(index);
     const UINT8 subtype = model.subtype(index);
     std::ostringstream o;
     if (type == Types::Volume) {
-        VOLUME_PARSING_DATA p;
-        if (getPdata(data, p)) {
+        VOLUME_RECORD p;
+        if (model.record(index, p)) {
+            VOLUME_CUT_RECORD cut = { };
+            model.record(index, cut);
             o
                 << "volume ffsVersion="
                 << (unsigned)p.ffsVersion
@@ -153,11 +149,11 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
                 << " usedSpace="
                 << hex(p.usedSpace)
                 << " hasValidUsedSpace="
-                << (unsigned)p.hasValidUsedSpace
+                << (model.records(index, RecordKinds::VolumeUsedSpace).empty() ? 0 : 1)
                 << " hasExtendedHeader="
                 << (unsigned)p.hasExtendedHeader;
-            if (p.cutSize)
-                o << " cutSize=" << hex(p.cutSize);
+            if (cut.cutSize)
+                o << " cutSize=" << hex(cut.cutSize);
             if (p.hasExtendedHeader)
                 o << " extendedHeaderGuid=" << guid(p.extendedHeaderGuid);
             o << " hasAppleCrc32=" << (unsigned)p.hasAppleCrc32 << " isWeakAligned=" << (unsigned)p.isWeakAligned;
@@ -165,58 +161,64 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
         }
     }
     else if (type == Types::File) {
-        FILE_PARSING_DATA p;
-        if (getPdata(data, p)) {
+        FILE_RECORD p;
+        if (model.record(index, p)) {
             o << "file emptyByte=" << hex(p.emptyByte) << " guid=" << guid(p.guid);
             return o.str();
         }
     }
     else if (type == Types::Section && subtype == EFI_SECTION_COMPRESSION) {
-        COMPRESSED_SECTION_PARSING_DATA p;
-        if (getPdata(data, p)) {
+        COMPRESSED_SECTION_RECORD p;
+        if (model.record(index, p)) {
+            COMPRESSED_SECTION_BODY_RECORD body = { };
+            model.record(index, body);
             o
                 << "compressed uncompressedSize="
                 << hex(p.uncompressedSize)
                 << " compressionType="
                 << (unsigned)p.compressionType
                 << " algorithm="
-                << (unsigned)p.algorithm
+                << (unsigned)body.algorithm
                 << " dictionarySize="
-                << hex(p.dictionarySize);
+                << hex(body.dictionarySize);
             return o.str();
         }
     }
     else if (type == Types::Section && subtype == EFI_SECTION_GUID_DEFINED) {
-        GUIDED_SECTION_PARSING_DATA p;
-        if (getPdata(data, p)) {
-            o << "guided guid=" << guid(p.guid) << " dictionarySize=" << hex(p.dictionarySize);
+        GUIDED_SECTION_RECORD p;
+        if (model.record(index, p)) {
+            GUIDED_SECTION_BODY_RECORD body = { };
+            model.record(index, body);
+            o << "guided guid=" << guid(p.guid) << " dictionarySize=" << hex(body.dictionarySize);
             return o.str();
         }
     }
     else if (type == Types::Section && subtype == EFI_SECTION_FREEFORM_SUBTYPE_GUID) {
-        FREEFORM_GUIDED_SECTION_PARSING_DATA p;
-        if (getPdata(data, p)) {
+        FREEFORM_GUIDED_SECTION_RECORD p;
+        if (model.record(index, p)) {
             o << "freeform guid=" << guid(p.guid);
             return o.str();
         }
     }
     else if ((type == Types::Section && subtype == EFI_SECTION_TE)
              || (type == Types::ExecutableImage && subtype == Subtypes::TeExecutableImage)) {
-        TE_IMAGE_SECTION_PARSING_DATA p;
-        if (getPdata(data, p)) {
+        TE_IMAGE_SECTION_RECORD p;
+        if (model.record(index, p)) {
+            TE_IMAGE_BASE_TYPE_RECORD baseType = { };
+            model.record(index, baseType);
             o
                 << "te originalImageBase="
                 << hex(p.originalImageBase)
                 << " adjustedImageBase="
                 << hex(p.adjustedImageBase)
                 << " imageBaseType="
-                << (unsigned)p.imageBaseType;
+                << (unsigned)baseType.imageBaseType;
             return o.str();
         }
     }
     else if (type == Types::NvarEntry) {
-        NVAR_ENTRY_PARSING_DATA p;
-        if (getPdata(data, p)) {
+        NVAR_ENTRY_RECORD p;
+        if (model.record(index, p)) {
             o
                 << "nvar emptyByte="
                 << hex(p.emptyByte)
@@ -227,7 +229,7 @@ static std::string parsingData(const TreeModel & model, const UModelIndex & inde
             return o.str();
         }
     }
-    return "unknown " + part(data);
+    return "unknown " + part(records[0].data);
 }
 
 // The first line of an item, which the brute-force section repeats for each find

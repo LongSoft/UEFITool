@@ -81,7 +81,7 @@ TEST_CASE("A line added to an info gets one line break before it, never two")
     CHECK(str(model.info(item)) == "First\nSecond\nThird");
 }
 
-// A record of a made-up kind, laid out as the record structures of parsingdata.h are
+// A record of a made-up kind, laid out as the record structures of records.h are
 struct TestRecord {
     UINT32 a;
     UINT32 b;

@@ -187,7 +187,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     // Sections found take their header layout from the volume the leaf is in, as those of its files do, and the
     // one of FFS version 2 outside a volume
     if (!volumeFacts(leaf, leafIndex.facts)) {
-        leafIndex.facts = VOLUME_PARSING_DATA();
+        leafIndex.facts = VOLUME_RECORD();
         leafIndex.facts.ffsVersion = 2;
         leafIndex.facts.emptyByte = 0xFF;
     }
@@ -332,14 +332,14 @@ static bool ffsFileAt(const UByteArray & data, const std::vector<UINT8> & sums, 
 // first file, which was on one in its volume, as the data around a copied run can start anywhere. Its facts
 // stand in for those of the volume the files would be in: FFS version 3 when one of them is a large file
 static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, const UINT32 offset,
-                     std::vector<std::pair<UINT32, UINT32>> & files, VOLUME_PARSING_DATA & facts)
+                     std::vector<std::pair<UINT32, UINT32>> & files, VOLUME_RECORD & facts)
 {
     UINT32 size;
     bool large;
     UINT8 emptyByte;
     if (!ffsFileAt(data, sums, offset, size, large, emptyByte))
         return false;
-    facts = VOLUME_PARSING_DATA();
+    facts = VOLUME_RECORD();
     facts.alignment = 8;
     facts.ffsVersion = 2;
     facts.emptyByte = emptyByte;
@@ -543,7 +543,7 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
     if (bruteForceExecutableAt(data, offset, leafIndex, find))
         return true;
     std::vector<std::pair<UINT32, UINT32>> files;
-    VOLUME_PARSING_DATA facts;
+    VOLUME_RECORD facts;
     if (leafIndex.fileHeaders[offset] && ffsRunAt(data, leafIndex.sums, offset, files, facts)) {
         find.detector = BfFfsFiles;
         find.offset = offset;
@@ -714,11 +714,9 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
     msg(usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
                  __FUNCTION__, find.size + find.cutSize, find.cutSize),
         volumeIndex);
-    VOLUME_PARSING_DATA pdata;
-    if (model->parsingData(volumeIndex, pdata)) {
-        pdata.cutSize = find.cutSize;
-        model->setParsingData(volumeIndex, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
-    }
+    VOLUME_CUT_RECORD cutRecord = { };
+    cutRecord.cutSize = find.cutSize;
+    model->addRecord(volumeIndex, cutRecord);
     (void)parseVolumeBody(volumeIndex);
 }
 
@@ -914,14 +912,14 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
     std::vector<UINT8> sums;
     runningSums(run, sums);
     std::vector<std::pair<UINT32, UINT32>> files;
-    VOLUME_PARSING_DATA facts;
+    VOLUME_RECORD facts;
     if (!ffsRunAt(run, sums, 0, files, facts))
         return;
 
     const void* leafKey = leaf.internalPointer();
-    const std::map<const void*, VOLUME_PARSING_DATA>::const_iterator previous = bruteForceFileFacts.find(leafKey);
+    const std::map<const void*, VOLUME_RECORD>::const_iterator previous = bruteForceFileFacts.find(leafKey);
     const bool leafHadFacts = previous != bruteForceFileFacts.end();
-    const VOLUME_PARSING_DATA leafFacts = leafHadFacts ? previous->second : VOLUME_PARSING_DATA();
+    const VOLUME_RECORD leafFacts = leafHadFacts ? previous->second : VOLUME_RECORD();
     bruteForceFileFacts[leafKey] = facts;
     const UINT32 localOffset = model->headerSize(leaf) + find.offset;
     UINT32 end = 0;

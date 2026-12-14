@@ -104,6 +104,71 @@ static bool hasMessage(const FfsParser & parser, const std::string & text)
     return false;
 }
 
+// The first item of a type in tree order, or an invalid index
+static UModelIndex firstItem(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex())
+{
+    if (index.isValid() && model.type(index) == type)
+        return index;
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex found = firstItem(model, type, model.index(i, 0, index));
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
+TEST_CASE("A raw file holding a TE image keeps its file facts beside the TE facts")
+{
+    std::string te(40, '\0');
+    put(te, 0, 0x5A56, 2);
+    put(te, 2, 0x8664, 2);
+    te[4] = 1;
+    te[5] = 0x0B;
+    put(te, 6, 0x200, 2);
+    put(te, 8, 0x1000, 4);
+    put(te, 12, 0x1000, 4);
+    put(te, 16, 0xFFF00000, 8);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x31, EFI_FV_FILETYPE_RAW, te + std::string(32, 'c')));
+    files.push_back(ffsFile(0x32, EFI_FV_FILETYPE_RAW, std::string(32, '\x11')));
+    const UByteArray image = toBytes(ffsVolume(files));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 2);
+    const UModelIndex teFile = model.index(0, 0, volume);
+    const UModelIndex plainFile = model.index(1, 0, volume);
+
+    FILE_RECORD fileRecord;
+    REQUIRE(model.record(teFile, fileRecord));
+    CHECK(fileRecord.guid.Data1 == 0x31313131);
+    TE_IMAGE_SECTION_RECORD teRecord;
+    REQUIRE(model.record(teFile, teRecord));
+    CHECK(teRecord.originalImageBase == 0xFFF00000);
+    // A raw file whose body is no TE image keeps no TE record from the probe
+    CHECK(model.records(plainFile).size() == 1);
+    CHECK(model.records(plainFile, RecordKinds::File).size() == 1);
+}
+
+TEST_CASE("A volume cut short by the end of the image holds one cut record")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(16, 'r')))));
+    const UByteArray image = toBytes(volume.substr(0, volume.size() - 0x20));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volumeIndex = firstItem(model, Types::Volume);
+    REQUIRE(volumeIndex.isValid());
+    CHECK(model.records(volumeIndex, RecordKinds::VolumeCut).size() == 1);
+    VOLUME_CUT_RECORD cutRecord;
+    REQUIRE(model.record(volumeIndex, cutRecord));
+    CHECK(cutRecord.cutSize == 0x20);
+}
+
 TEST_CASE("The brute-force search finds a volume inside an unknown section, and only with the mode on")
 {
     // Section type 30h is unknown, so the section is a leaf the normal parse leaves alone

@@ -104,10 +104,6 @@ public:
     bool compressed() const { return itemCompressed; }
     void setCompressed(const bool compressed) { itemCompressed = compressed; }
 
-    UByteArray parsingData() const { return itemParsingData; };
-    bool hasEmptyParsingData() const { return itemParsingData.isEmpty(); }
-    void setParsingData(const UByteArray & pdata) { itemParsingData = pdata; }
-
     UByteArray uncompressedData() const { return itemUncompressedData; };
     bool hasEmptyUncompressedData() const { return itemUncompressedData.isEmpty(); }
     void setUncompressedData(const UByteArray & ucdata) { itemUncompressedData = ucdata; }
@@ -142,7 +138,6 @@ private:
     UByteArray itemTail;
     bool itemFixed;
     bool itemCompressed;
-    UByteArray itemParsingData;
     UByteArray itemUncompressedData;
     UByteArray itemAlignmentBytes;
     UByteArray itemRecords;

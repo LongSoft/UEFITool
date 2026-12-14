@@ -26,15 +26,15 @@ USTATUS FfsBuilder::erase(const UModelIndex & index, UByteArray & erased)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Try to get emptyByte value from item's parsing data
+    // Try to get emptyByte value from the item's record
     UINT8 emptyByte = 0xFF;
-    VOLUME_PARSING_DATA volumeParsingData;
-    FILE_PARSING_DATA fileParsingData;
-    if (model->type(index) == Types::Volume && model->parsingData(index, volumeParsingData)) {
-        emptyByte = volumeParsingData.emptyByte;
+    VOLUME_RECORD volumeRecord;
+    FILE_RECORD fileRecord;
+    if (model->type(index) == Types::Volume && model->record(index, volumeRecord)) {
+        emptyByte = volumeRecord.emptyByte;
     }
-    else if (model->type(index) == Types::File && model->parsingData(index, fileParsingData)) {
-        emptyByte = fileParsingData.emptyByte;
+    else if (model->type(index) == Types::File && model->record(index, fileRecord)) {
+        emptyByte = fileRecord.emptyByte;
     }
 
     erased = UByteArray(model->fullSize(index), emptyByte);

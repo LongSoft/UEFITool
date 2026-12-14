@@ -24,7 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ustring.h"
 #include "treemodel.h"
-#include "parsingdata.h"
+#include "records.h"
 
 // Returns text representation of 4CC value
 UString fourCC(const UINT32 value);

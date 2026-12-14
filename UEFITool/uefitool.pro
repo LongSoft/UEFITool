@@ -42,7 +42,7 @@ HEADERS += uefitool.h \
  ../common/peimage.h \
  ../common/types.h \
  ../common/utility.h \
- ../common/parsingdata.h \
+ ../common/records.h \
  ../common/ffsbuilder.h \
  ../common/ffsparser.h \
  ../common/parserinvariants.h \

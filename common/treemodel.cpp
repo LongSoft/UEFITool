@@ -501,34 +501,6 @@ void TreeModel::setAction(const UModelIndex & index, const UINT8 action)
     emit dataChanged(index, index);
 }
 
-UByteArray TreeModel::parsingData(const UModelIndex & index) const
-{
-    if (!index.isValid())
-        return UByteArray();
-
-    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    return item->parsingData();
-}
-
-bool TreeModel::hasEmptyParsingData(const UModelIndex & index) const
-{
-    if (!index.isValid())
-        return true;
-
-    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    return item->hasEmptyParsingData();
-}
-
-void TreeModel::setParsingData(const UModelIndex & index, const UByteArray & data)
-{
-    if (!index.isValid())
-        return;
-
-    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    item->setParsingData(data);
-    emit dataChanged(index, index);
-}
-
 bool TreeModel::addRecord(const UModelIndex & index, const UINT16 kind, const UByteArray & data)
 {
     if (!index.isValid())

@@ -27,7 +27,7 @@
 #include "intel_fit.h"
 #include "nvram.h"
 #include "peimage.h"
-#include "parsingdata.h"
+#include "records.h"
 #include "types.h"
 #include "utility.h"
 #include "keydatabase.h"
@@ -139,13 +139,13 @@ bool FfsParser::onlyFreeSpaceIsCutOff(const UByteArray & volume)
     TreeModel scratchModel;
     FfsParser scratchParser(&scratchModel);
     UModelIndex volumeIndex;
-    VOLUME_PARSING_DATA pdata;
+    VOLUME_RECORD volumeRecord;
     if (scratchParser.parseVolumeHeader(volume, 0, UModelIndex(), volumeIndex) != U_SUCCESS
-        || !scratchModel.parsingData(volumeIndex, pdata))
+        || !scratchModel.record(volumeIndex, volumeRecord))
         return false;
 
     // Only FFS volumes can tell free space from data
-    if (pdata.ffsVersion != 2 && pdata.ffsVersion != 3)
+    if (volumeRecord.ffsVersion != 2 && volumeRecord.ffsVersion != 3)
         return false;
     return scratchParser.parseVolumeBody(volumeIndex, true) == U_SUCCESS;
 }
@@ -1356,17 +1356,17 @@ USTATUS FfsParser::parseBiosRegion(const UByteArray & bios, const UINT32 localOf
 // The facts of the nearest volume at or above an item, which the files and sections in it follow: FFS version,
 // erase polarity and alignment. Files the brute-force search found outside volumes have their run's instead,
 // and outside both there are none, and the callers keep their defaults
-bool FfsParser::volumeFacts(const UModelIndex & index, VOLUME_PARSING_DATA & facts) const
+bool FfsParser::volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const
 {
     for (UModelIndex current = index; current.isValid(); current = current.parent()) {
-        const std::map<const void*, VOLUME_PARSING_DATA>::const_iterator found =
+        const std::map<const void*, VOLUME_RECORD>::const_iterator found =
             bruteForceFileFacts.find(current.internalPointer());
         if (found != bruteForceFileFacts.end()) {
             facts = found->second;
             return true;
         }
         if (model->type(current) == Types::Volume)
-            return model->parsingData(current, facts);
+            return model->record(current, facts);
     }
     return false;
 }
@@ -1386,9 +1386,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
 #ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
     // Obtain the empty byte from the volume the area is in, if there is one; only NVRAM stores found below need it
     UINT8 emptyByte = 0xFF;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(index.parent(), volumeParsingData))
-        emptyByte = volumeParsingData.emptyByte;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(index.parent(), volumeRecord))
+        emptyByte = volumeRecord.emptyByte;
 #endif
 
     // Search for the first item
@@ -1480,12 +1480,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                     msg(usprintf("%s: volume size stored in header %Xh is cut short by %Xh bytes of free space",
                                  __FUNCTION__, itemSize + cutSize, cutSize),
                         volumeIndex);
-                    VOLUME_PARSING_DATA pdata;
-                    if (model->parsingData(volumeIndex, pdata)) {
-                        pdata.cutSize = cutSize;
-                        model->setParsingData(volumeIndex,
-                                              UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
-                    }
+                    VOLUME_CUT_RECORD cutRecord = { };
+                    cutRecord.cutSize = cutSize;
+                    model->addRecord(volumeIndex, cutRecord);
                 }
                 if (itemSize + cutSize != itemAltSize)
                     msg(usprintf(
@@ -2164,19 +2161,19 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     index = model->addItem(localOffset, Types::Volume, subtype, name, text, info, header, body, UByteArray(),
                            Movable, parent);
 
-    // Set parsing data for created volume
-    VOLUME_PARSING_DATA pdata = { };
-    pdata.emptyByte = emptyByte;
-    pdata.ffsVersion = ffsVersion;
-    pdata.hasExtendedHeader = hasExtendedHeader ? TRUE : FALSE;
-    pdata.extendedHeaderGuid = extendedHeaderGuid;
-    pdata.alignment = alignment;
-    pdata.revision = volumeHeader.Revision;
-    pdata.hasAppleCrc32 = hasAppleCrc32;
-    pdata.hasValidUsedSpace = FALSE; // Will be updated later, if needed
-    pdata.usedSpace = usedSpace;
-    pdata.isWeakAligned = (volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT));
-    model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+    // Add the record of the created volume
+    VOLUME_RECORD volumeRecord = { };
+    volumeRecord.emptyByte = emptyByte;
+    volumeRecord.ffsVersion = ffsVersion;
+    volumeRecord.hasExtendedHeader = hasExtendedHeader ? TRUE : FALSE;
+    volumeRecord.extendedHeaderGuid = extendedHeaderGuid;
+    volumeRecord.alignment = alignment;
+    volumeRecord.revision = volumeHeader.Revision;
+    volumeRecord.hasAppleCrc32 = hasAppleCrc32;
+    volumeRecord.usedSpace = usedSpace;
+    volumeRecord.isWeakAligned =
+        (volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT));
+    model->addRecord(index, volumeRecord);
 
     // Show messages
     if (isUnknown)
@@ -2565,17 +2562,17 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         return parseMicrocodeVolumeBody(index);
     }
 
-    // Get required values from parsing data
+    // Get required values from the volume's record
     UINT8 emptyByte = 0xFF;
     UINT8 ffsVersion = 2;
     UINT32 usedSpace = 0;
     UINT8 revision = 2;
-    VOLUME_PARSING_DATA pdata;
-    if (model->parsingData(index, pdata)) {
-        emptyByte = pdata.emptyByte;
-        ffsVersion = pdata.ffsVersion;
-        usedSpace = pdata.usedSpace;
-        revision = pdata.revision;
+    VOLUME_RECORD volumeRecord;
+    if (model->record(index, volumeRecord)) {
+        emptyByte = volumeRecord.emptyByte;
+        ffsVersion = volumeRecord.ffsVersion;
+        usedSpace = volumeRecord.usedSpace;
+        revision = volumeRecord.revision;
     }
 
     // Check for unknown FFS version
@@ -2596,16 +2593,12 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
             fileOffset, (int)std::min(sizeof(EFI_FFS_FILE_HEADER), (size_t)volumeBodySize - fileOffset));
         if (isUniformByte(header, emptyByte)) { // Empty space
             // Check volume usedSpace entry to be valid
-            if (usedSpace > 0 && usedSpace == fileOffset + volumeHeaderSize) {
-                VOLUME_PARSING_DATA volumeParsingData;
-                if (model->parsingData(index, volumeParsingData)) {
-                    volumeParsingData.hasValidUsedSpace = TRUE;
-                    model->setParsingData(
-                        index,
-                        UByteArray(reinterpret_cast<const char*>(&volumeParsingData), sizeof(volumeParsingData)));
-                    const UString text = model->text(index);
-                    model->setText(index, text.isEmpty() ? UString("UsedSpace") : text + " UsedSpace");
-                }
+            if (!probe && usedSpace > 0 && usedSpace == fileOffset + volumeHeaderSize) {
+                VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
+                usedSpaceRecord.usedSpace = usedSpace;
+                model->addRecord(index, usedSpaceRecord);
+                const UString text = model->text(index);
+                model->setText(index, text.isEmpty() ? UString("UsedSpace") : text + " UsedSpace");
             }
 
             // Check free space to be actually free
@@ -2827,12 +2820,12 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     bool isWeakAligned = false;
     UINT32 volumeAlignment = 0xFFFFFFFF;
     UINT8 volumeRevision = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(parent, volumeParsingData)) {
-        ffsVersion = volumeParsingData.ffsVersion;
-        volumeAlignment = volumeParsingData.alignment;
-        volumeRevision = volumeParsingData.revision;
-        isWeakAligned = volumeParsingData.isWeakAligned;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(parent, volumeRecord)) {
+        ffsVersion = volumeRecord.ffsVersion;
+        volumeAlignment = volumeRecord.alignment;
+        volumeRevision = volumeRecord.revision;
+        isWeakAligned = volumeRecord.isWeakAligned;
     }
 
     // Get file header
@@ -2983,11 +2976,11 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     index = model->addItem(localOffset, Types::File, fileHeader.Type, name, text, info, header, body, tail, fixed,
                            parent);
 
-    // Set parsing data for created file
-    FILE_PARSING_DATA pdata = { };
-    pdata.emptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
-    pdata.guid = fileHeader.Name;
-    model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+    // Add the record of the created file
+    FILE_RECORD fileRecord = { };
+    fileRecord.emptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
+    fileRecord.guid = fileHeader.Name;
+    model->addRecord(index, fileRecord);
 
     // Override lastVtf index, if needed. A VTF in compressed data never replaces one outside it, because only
     // that one ends right below 4 GB, where the image is mapped from
@@ -3151,9 +3144,9 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
 
     // Check if all bytes of the file are empty, by the erase polarity of the volume it is in
     UINT8 emptyByte = 0xFF;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(index, volumeParsingData))
-        emptyByte = volumeParsingData.emptyByte;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(index, volumeRecord))
+        emptyByte = volumeRecord.emptyByte;
 
     // Check if the whole padding file is empty
     if (isUniformByte(body, emptyByte))
@@ -3240,9 +3233,9 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(index, volumeParsingData))
-        ffsVersion = volumeParsingData.ffsVersion;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(index, volumeRecord))
+        ffsVersion = volumeRecord.ffsVersion;
 
     // Iterate over sections
     UINT32 sectionSize = 0;
@@ -3405,9 +3398,9 @@ USTATUS FfsParser::parseCommonSectionHeader(const UByteArray & section, const UI
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(parent, volumeParsingData))
-        ffsVersion = volumeParsingData.ffsVersion;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(parent, volumeRecord))
+        ffsVersion = volumeRecord.ffsVersion;
 
     // Obtain header fields
     UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3447,9 +3440,9 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(parent, volumeParsingData))
-        ffsVersion = volumeParsingData.ffsVersion;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(parent, volumeRecord))
+        ffsVersion = volumeRecord.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3475,11 +3468,11 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
         index = model->addItem(localOffset, Types::Section, sectionHeader.Type, name, UString(), info, header,
                                body, UByteArray(), Movable, parent);
 
-        // Set section parsing data
-        COMPRESSED_SECTION_PARSING_DATA pdata = { };
-        pdata.compressionType = compressionType;
-        pdata.uncompressedSize = uncompressedLength;
-        model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+        // Add the section's record
+        COMPRESSED_SECTION_RECORD sectionRecord = { };
+        sectionRecord.compressionType = compressionType;
+        sectionRecord.uncompressedSize = uncompressedLength;
+        model->addRecord(index, sectionRecord);
     }
 
     return U_SUCCESS;
@@ -3496,9 +3489,9 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(parent, volumeParsingData))
-        ffsVersion = volumeParsingData.ffsVersion;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(parent, volumeRecord))
+        ffsVersion = volumeRecord.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3693,10 +3686,10 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         index = model->addItem(localOffset, Types::Section, sectionHeader.Type, name, UString(), info, header,
                                body, UByteArray(), Movable, parent);
 
-        // Set parsing data
-        GUIDED_SECTION_PARSING_DATA pdata = { };
-        pdata.guid = guid;
-        model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+        // Add the section's record
+        GUIDED_SECTION_RECORD sectionRecord = { };
+        sectionRecord.guid = guid;
+        model->addRecord(index, sectionRecord);
 
         // Show messages
         if (msgSignedSectionFound)
@@ -3747,9 +3740,9 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(parent, volumeParsingData))
-        ffsVersion = volumeParsingData.ffsVersion;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(parent, volumeRecord))
+        ffsVersion = volumeRecord.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3774,10 +3767,10 @@ USTATUS FfsParser::parseFreeformGuidedSectionHeader(const UByteArray & section, 
         index = model->addItem(localOffset, Types::Section, type, name, UString(), info, header, body,
                                UByteArray(), Movable, parent);
 
-        // Set parsing data
-        FREEFORM_GUIDED_SECTION_PARSING_DATA pdata = { };
-        pdata.guid = guid;
-        model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+        // Add the section's record
+        FREEFORM_GUIDED_SECTION_RECORD sectionRecord = { };
+        sectionRecord.guid = guid;
+        model->addRecord(index, sectionRecord);
 
         // Rename section
         model->setName(index, guidToUString(guid));
@@ -3797,9 +3790,9 @@ USTATUS FfsParser::parseVersionSectionHeader(const UByteArray & section, const U
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(parent, volumeParsingData))
-        ffsVersion = volumeParsingData.ffsVersion;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(parent, volumeRecord))
+        ffsVersion = volumeRecord.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3839,9 +3832,9 @@ USTATUS FfsParser::parsePostcodeSectionHeader(const UByteArray & section, const 
 
     // Obtain required information from parent volume
     UINT8 ffsVersion = 2;
-    VOLUME_PARSING_DATA volumeParsingData;
-    if (volumeFacts(parent, volumeParsingData))
-        ffsVersion = volumeParsingData.ffsVersion;
+    VOLUME_RECORD volumeRecord;
+    if (volumeFacts(parent, volumeRecord))
+        ffsVersion = volumeRecord.ffsVersion;
 
     // Obtain header fields, which follow a longer common header in a section with an extended size
     UINT32 commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER);
@@ -3911,13 +3904,13 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Obtain required information from parsing data
+    // Obtain required information from the section's record
     UINT8 compressionType = EFI_NOT_COMPRESSED;
     UINT32 uncompressedSize = model->bodySize(index);
-    COMPRESSED_SECTION_PARSING_DATA sectionParsingData;
-    if (model->parsingData(index, sectionParsingData)) {
-        compressionType = sectionParsingData.compressionType;
-        uncompressedSize = sectionParsingData.uncompressedSize;
+    COMPRESSED_SECTION_RECORD sectionRecord;
+    if (model->record(index, sectionRecord)) {
+        compressionType = sectionRecord.compressionType;
+        uncompressedSize = sectionRecord.uncompressedSize;
     }
 
     // Decompress section
@@ -3975,13 +3968,11 @@ USTATUS FfsParser::parseCompressedSectionBody(const UModelIndex & index)
         model->setCompressed(index, true);
     }
 
-    // Set parsing data
-    COMPRESSED_SECTION_PARSING_DATA pdata = { };
-    pdata.algorithm = algorithm;
-    pdata.dictionarySize = dictionarySize;
-    pdata.compressionType = compressionType;
-    pdata.uncompressedSize = uncompressedSize;
-    model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+    // Keep what the decompression found as a record of its own, beside the facts of the section header
+    COMPRESSED_SECTION_BODY_RECORD bodyRecord = { };
+    bodyRecord.algorithm = algorithm;
+    bodyRecord.dictionarySize = dictionarySize;
+    model->addRecord(index, bodyRecord);
 
     // Parse decompressed data
     return parseSections(decompressed, index);
@@ -3993,11 +3984,11 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Obtain required information from parsing data
+    // Obtain required information from the section's record
     EFI_GUID guid = { 0, 0, 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
-    GUIDED_SECTION_PARSING_DATA sectionParsingData;
-    if (model->parsingData(index, sectionParsingData)) {
-        guid = sectionParsingData.guid;
+    GUIDED_SECTION_RECORD sectionRecord;
+    if (model->record(index, sectionRecord)) {
+        guid = sectionRecord.guid;
     }
 
     // Check if section requires processing
@@ -4126,11 +4117,10 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     // Add info
     model->addInfo(index, info);
 
-    // Set parsing data
-    GUIDED_SECTION_PARSING_DATA pdata = { };
-    pdata.guid = guid;
-    pdata.dictionarySize = dictionarySize;
-    model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+    // Keep what the decompression found as a record of its own, beside the facts of the section header
+    GUIDED_SECTION_BODY_RECORD bodyRecord = { };
+    bodyRecord.dictionarySize = dictionarySize;
+    model->addRecord(index, bodyRecord);
 
     // Set compression data, an item without uncompressed data can't be a compression boundary
     if (algorithm != COMPRESSION_ALGORITHM_NONE && processed.isEmpty()) {
@@ -4338,7 +4328,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     if (!parentFile.isValid())
         return U_INVALID_RAW_AREA;
 
-    // Get parent file parsing data
+    // Get the parent file's GUID
     UByteArray parentFileGuid(model->header(parentFile).constData(), sizeof(EFI_GUID));
 
     // The firmware accepts capsules signed with the key in an AMI key file, or with keys it signs. The section is
@@ -4654,12 +4644,12 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
                        teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
     }
 
-    // Update parsing data
-    TE_IMAGE_SECTION_PARSING_DATA pdata = { };
-    pdata.imageBaseType = EFI_IMAGE_TE_BASE_OTHER; // Will be determined later
-    pdata.originalImageBase = (UINT32)teHeader.ImageBase;
-    pdata.adjustedImageBase = (UINT32)(teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
-    model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+    // Add the TE record
+    TE_IMAGE_SECTION_RECORD teRecord = { };
+    teRecord.originalImageBase = (UINT32)teHeader.ImageBase;
+    teRecord.adjustedImageBase =
+        (UINT32)(teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
+    model->addRecord(index, teRecord);
 
     // Add TE info
     model->addInfo(index, info);
@@ -4775,14 +4765,14 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
     if (model->compressed(index) == false
         && model->type(index) == Types::Section
         && model->subtype(index) == EFI_SECTION_TE) {
-        // Obtain required values from parsing data
+        // Obtain required values from the TE record
         UINT32 originalImageBase = 0;
         UINT32 adjustedImageBase = 0;
         UINT8 imageBaseType = EFI_IMAGE_TE_BASE_OTHER;
-        TE_IMAGE_SECTION_PARSING_DATA pdata;
-        if (model->parsingData(index, pdata)) {
-            originalImageBase = pdata.originalImageBase;
-            adjustedImageBase = pdata.adjustedImageBase;
+        TE_IMAGE_SECTION_RECORD teRecord;
+        if (model->record(index, teRecord)) {
+            originalImageBase = teRecord.originalImageBase;
+            adjustedImageBase = teRecord.adjustedImageBase;
         }
 
         if (originalImageBase != 0 || adjustedImageBase != 0) {
@@ -4818,12 +4808,10 @@ USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
                     index);
             }
 
-            // Update parsing data
-            TE_IMAGE_SECTION_PARSING_DATA pdata = { };
-            pdata.imageBaseType = imageBaseType;
-            pdata.originalImageBase = originalImageBase;
-            pdata.adjustedImageBase = adjustedImageBase;
-            model->setParsingData(index, UByteArray(reinterpret_cast<const char*>(&pdata), sizeof(pdata)));
+            // The base type needs the image's address, so it is learned here, after the image's own record
+            TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
+            baseTypeRecord.imageBaseType = imageBaseType;
+            model->addRecord(index, baseTypeRecord);
         }
     }
 

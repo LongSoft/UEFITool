@@ -19,7 +19,7 @@
 #include "ffs.h"
 #include "me.h"
 #include "meparser.h"
-#include "parsingdata.h"
+#include "records.h"
 #include "utility.h"
 
 #ifdef U_ENABLE_ME_PARSING_SUPPORT
