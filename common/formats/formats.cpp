@@ -67,6 +67,7 @@
 #include "sony/sony_picture.h"
 #include "uefi/uefi_nsdb.h"
 #include "uefi/uefi_option_rom.h"
+#include "uefi/uefi_pcd_database.h"
 #include "uefi/uefi_startup_ap.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
@@ -140,6 +141,8 @@ static const RawAreaFormat formatTable[] = {
       sonyPictureSize, parseSonyPicture },
     { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,
       optionRomSize, parseOptionRom },
+    { PCD_DATABASE_VALUE, WHOLE_VALUE, 0, Types::PcdDatabase, 0,
+      pcdDatabaseSize, parsePcdDatabase },
     { NSDB_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::NsdbStore, 0,
       nsdbStoreSize, parseNsdbStore },
     { STARTUP_AP_DATA_SIGNATURE, WHOLE_VALUE, 0, Types::StartupApDataEntry, 0,

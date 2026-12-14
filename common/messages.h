@@ -90,6 +90,7 @@ enum MessageFormat {
     Fujitsu = 52 * MESSAGES_PER_FORMAT,
     Controller = 53 * MESSAGES_PER_FORMAT,
     Microchip = 54 * MESSAGES_PER_FORMAT,
+    Pcd = 55 * MESSAGES_PER_FORMAT,
 };
 }
 

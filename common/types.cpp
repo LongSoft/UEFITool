@@ -143,6 +143,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PhoenixBlockDirectory:      return UString("Phoenix block directory");
         case Types::NsdbStore:                  return UString("NSDB store");
         case Types::NsdbEntry:                  return UString("NSDB entry");
+        case Types::PcdDatabase:                return UString("PCD database");
+        case Types::PcdToken:                   return UString("PCD token");
         case Types::FspManifest:                return UString("FSP manifest");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
         case Types::DellHashTable:              return UString("Dell hash table");
@@ -488,6 +490,15 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::ManifestBiosInfoEntry:  return UString("Boot Guard manifest");
                 case Subtypes::PolicyBiosInfoEntry:    return UString("Policy");
                 case Subtypes::UnusedBiosInfoEntry:    return UString("Unused");
+            }
+            break;
+        case Types::PcdToken:
+            switch (subtype) {
+                case Subtypes::UnknownPcdToken:  return UString("Unknown");
+                case Subtypes::ValuePcdToken:    return UString("Value");
+                case Subtypes::DataPcdToken:     return UString("Data");
+                case Subtypes::VpdPcdToken:      return UString("VPD");
+                case Subtypes::VariablePcdToken: return UString("Variable");
             }
             break;
         case Types::ExecutableImage:

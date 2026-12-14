@@ -39,6 +39,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | DEPEX | Dependency expressions | below |
 | PE | PE32 and TE executables | below |
 | NSDB | NSDB stores of default settings | [uefi_nsdb.md](formats/uefi/uefi_nsdb.md) |
+| PCD | Databases of platform settings | [uefi_pcd_database.md](formats/uefi/uefi_pcd_database.md) |
 | NVRAM | NVRAM volumes | below |
 | VSS | VSS and VSS2 stores | below |
 | FTW | Fault tolerant write stores | below |

@@ -74,6 +74,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Fujitsu, "FUJ" },
     { MessageFormats::Controller, "CTRL" },
     { MessageFormats::Microchip, "MCHP" },
+    { MessageFormats::Pcd, "PCD" },
 };
 
 UString messageNumberToUString(const UINT32 number)

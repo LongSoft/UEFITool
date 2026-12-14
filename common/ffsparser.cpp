@@ -50,6 +50,7 @@
 #include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_nsdb.h"
+#include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_option_rom.h"
 #include "formats/uefi/uefi_startup_ap.h"
 #include "guiddatabase.h"
@@ -213,6 +214,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     }
 
     verifyEneFirmware(*this);
+    addPcdTokens(*this);
 
     addDeferredReferences();
 
@@ -1780,7 +1782,8 @@ static bool isMovableInRawArea(const UINT8 type)
         case Types::PlatformBootPolicy:
         case Types::FasrManifest:
         case Types::FspManifest:
-        case Types::NsdbStore:         return true;
+        case Types::NsdbStore:
+        case Types::PcdDatabase:          return true;
         default:                       return false;
     }
 }
