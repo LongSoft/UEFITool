@@ -416,6 +416,7 @@ private:
     void checkVendorData(const UModelIndex & index);
     void checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     void checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft);
+    void checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft);
     void parseFujitsuPacked(const UByteArray & data, const UModelIndex & index);
     void checkFspManifests();
     UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);

@@ -258,6 +258,21 @@ typedef struct DELL_RECORD_TABLE_HEADER_ {
     UINT8 Unknown4[0x0A];
 } DELL_RECORD_TABLE_HEADER;
 
+// A file Insyde's firmware keeps in the flash: this header, its name in UTF-16 with a zero at the end, and its
+// data. The BIOS region's backup is searched like other raw data, and one file is the SHA-256 of another's data
+#define INSYDE_FILE_SIGNATURE     0x53524446UL // FDRS
+#define INSYDE_FILE_MAX_NAME_SIZE 0x200
+#define INSYDE_BIOS_BACKUP_FILE   "BackupSbb.bin"
+#define INSYDE_ME_CAPSULE_FILE    "MeRecov.Cap"
+#define INSYDE_ME_HASH_FILE       "MeHash.bin"
+
+typedef struct INSYDE_FILE_HEADER_ {
+    UINT32 Signature;
+    UINT32 DataSize;
+    UINT32 NameSize; // In bytes, with the zero
+    UINT32 State;    // FFFFFF3Fh in known images, the meaning isn't known
+} INSYDE_FILE_HEADER;
+
 // Data in the flash of Fujitsu's laptops, packed in pieces of 64 KB. This header is followed by the pieces, each a
 // header and a stream of Tiano compression. The number of pieces is all there is to find it by
 #define FUJITSU_PACKED_VALUE        1 // For any number of pieces
@@ -308,6 +323,7 @@ enum VendorDataChecks {
     NoVendorDataCheck,
     DellHashCheck,
     HpCopyCheck,
+    InsydeFileHashCheck,
 };
 
 // An entry of a table, which becomes an item in it
@@ -330,6 +346,7 @@ struct VENDOR_DATA_INFO {
     std::vector<VENDOR_DATA_ENTRY> entries; // In the order of their offsets, the first at the end of the header
     UByteArray unpacked;                    // What the body is when it is unpacked
     UString error;                          // A message for the item, behind its name
+    bool isRawArea = false;                 // The body is searched like other raw data
     UINT8 check;                            // One of VendorDataChecks
 };
 
@@ -362,6 +379,7 @@ inline bool isVendorDataValue(const UINT32 value)
         case INSYDE_HS2_SIGNATURE:
         case INSYDE_HCS_SIGNATURE:
         case INSYDE_HSS_SIGNATURE:
+        case INSYDE_FILE_SIGNATURE:
         case HP_VERSION_SIGNATURE:
         case SONY_PICTURE_SIGNATURE:
         case DELL_HASH_TABLE_SIGNATURE:
