@@ -11340,6 +11340,44 @@ static UINT32 pspFileSize(const AMD_PSP_FILE_HEADER & header, const UINT32 entry
                                                            : header.SizeInFlash;
 }
 
+// The size of a signed file that is a part of a PSP file, or of the first file in front of the parts
+static UINT64 pspPartSize(const AMD_PSP_FILE_HEADER & header)
+{
+    if (header.SizeInFlash != 0)
+        return header.SizeInFlash;
+    return (UINT64)AMD_PSP_FILE_HEADER_SIZE
+        + header.SignedSize
+        + (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA4096 ? AMD_PSP_SIGNATURE_SIZE_RSA4096
+                                                                  : AMD_PSP_SIGNATURE_SIZE_RSA2048);
+}
+
+// Reads the table of parts of a PSP file, the first of which follows the file with the table. Returns the end of
+// the last part, or 0 when the file has no such table
+static UINT32 pspFileParts(const ByteReader & reader, const UINT32 offset, const UINT32 size,
+                           std::vector<AMD_PSP_FILE_PART> & parts)
+{
+    parts.clear();
+    AMD_PSP_FILE_HEADER header;
+    if (size < AMD_PSP_FILE_HEADER_SIZE || !reader.read(offset, header))
+        return 0;
+    UINT64 next = pspPartSize(header);
+    for (UINT64 i = 0; i + sizeof(AMD_PSP_FILE_PART) <= header.SignedSize; i += sizeof(AMD_PSP_FILE_PART)) {
+        AMD_PSP_FILE_PART part;
+        if (!reader.read((UINT64)offset + AMD_PSP_FILE_HEADER_SIZE + i, part) || part.Offset == 0)
+            break;
+        if ((parts.empty() ? part.Offset != next : part.Offset < next)
+            || (UINT64)part.Offset + AMD_PSP_FILE_HEADER_SIZE > size
+            || parts.size() == AMD_PSP_FILE_MAX_PARTS)
+            return 0;
+        parts.push_back(part);
+        next = (UINT64)part.Offset + AMD_PSP_FILE_HEADER_SIZE;
+    }
+    if (parts.empty() || !reader.read((UINT64)offset + parts.back().Offset, header))
+        return 0;
+    const UINT64 end = parts.back().Offset + pspPartSize(header);
+    return end <= size ? (UINT32)end : 0;
+}
+
 USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset,
                                        const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
@@ -11658,7 +11696,11 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                 }
                 else if (hasHeader) {
                     AMD_PSP_FILE_HEADER header;
-                    if (reader.read(f->offset, header))
+                    std::vector<AMD_PSP_FILE_PART> parts;
+                    const UINT32 partsEnd = pspFileParts(reader, f->offset, f->size, parts);
+                    if (partsEnd != 0)
+                        fileSize = partsEnd;
+                    else if (reader.read(f->offset, header))
                         fileSize = pspFileSize(header, f->size);
                 }
                 if (fileSize != f->size)
@@ -12107,6 +12149,45 @@ void FfsParser::pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & 
         else {
             parseGenericImage(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
         }
+    }
+    else {
+        pspAddFileParts(amdImage.mid(file.offset, file.size), file, fileIndex);
+    }
+}
+
+// Adds the parts of a PSP file that lists them. A part whose header states no size that fits, such as an erased
+// one, stays padding
+void FfsParser::pspAddFileParts(const UByteArray & data, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex)
+{
+    const ByteReader reader(data);
+    std::vector<AMD_PSP_FILE_PART> parts;
+    const UINT32 dataSize = (UINT32)data.size();
+    if (pspFileParts(reader, 0, dataSize, parts) == 0)
+        return;
+    const UString countInfo = usprintf("Number of parts: %u\n", (UINT32)parts.size());
+    model->addInfo(fileIndex, countInfo);
+    model->addItem(0, Types::PspFile, file.subtype, UString("Part table"), UString(), countInfo, UByteArray(),
+                   data.left(parts.front().Offset), UByteArray(), Fixed, fileIndex);
+    for (size_t i = 0; i < parts.size(); i++) {
+        const UINT32 partOffset = parts[i].Offset;
+        const UINT32 maxSize = (i + 1 < parts.size() ? parts[i + 1].Offset : dataSize) - partOffset;
+        AMD_PSP_FILE_HEADER header;
+        (void)reader.read(partOffset, header);
+        UINT32 partSize = 0;
+        if (pspPartSize(header) >= AMD_PSP_FILE_HEADER_SIZE && pspPartSize(header) <= maxSize) {
+            partSize = (UINT32)pspPartSize(header);
+            UString info = usprintf("Part number: %Xh\nSigned size: %Xh (%u)\nCompressed: %s\n", parts[i].Number,
+                                    header.SignedSize, header.SignedSize, header.Compressed != 0 ? "Yes" : "No");
+            if (header.Compressed != 0)
+                info +=
+                    usprintf("Uncompressed size: %Xh (%u)\n", header.UncompressedSize, header.UncompressedSize);
+            model->addItem(partOffset, Types::PspFile, file.subtype, file.name,
+                           usprintf("Part %Xh", parts[i].Number), info, UByteArray(),
+                           data.mid(partOffset, partSize), UByteArray(), Fixed, fileIndex);
+        }
+        if (partSize < maxSize)
+            addPadding(model, partOffset + partSize, data.mid(partOffset + partSize, maxSize - partSize),
+                       fileIndex);
     }
 }
 

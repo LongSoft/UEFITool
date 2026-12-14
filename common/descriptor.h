@@ -645,9 +645,20 @@ typedef struct AMD_PSP_FILE_HEADER_ {
     UINT32 SignatureType;
     UINT8 KeyId[16];
     UINT32 Compressed;
-    UINT8 Unknown3[32];
+    UINT32 Unknown3;
+    UINT32 UncompressedSize;
+    UINT8 Unknown4[24];
     UINT32 SizeInFlash;
 } AMD_PSP_FILE_HEADER;
+
+// The signed data of some PSP files is a table of their parts, ended by a zero offset or the end of the data. Each
+// part is a signed file of its own, and the offsets count from the start of the first file
+#define AMD_PSP_FILE_MAX_PARTS 64 // Real tables have up to 24
+
+typedef struct AMD_PSP_FILE_PART_ {
+    UINT32 Number;
+    UINT32 Offset;
+} AMD_PSP_FILE_PART;
 
 // PSP combo directory header
 typedef struct AMD_PSP_COMBO_DIRECTORY_HEADER_ {

@@ -2905,6 +2905,119 @@ TEST_CASE("A signed PSP file ends with its signature, also when the size in its 
     }
 }
 
+// The header of a PSP file and its signed data, with a signature of 100h bytes. The size can be left out of the
+// header, as some files do
+static std::string pspFileWithHeader(const std::string & signedData, const bool withMark, const bool withSize)
+{
+    std::string file(0x100, '\0');
+    if (withMark)
+        put(file, 0x10, AMD_PSP_FILE_HEADER_SIGNATURE, 4);
+    put(file, 0x14, signedData.size(), 4);
+    put(file, 0x30, 1, 4);
+    if (withSize)
+        put(file, 0x6C, 0x200 + signedData.size(), 4);
+    return file + signedData + std::string(0x100, '\x5A');
+}
+
+// A 256 KB AMD image whose PSP directory names the file at 24000h as the first stage of AMD's boot loader
+static std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize)
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    std::string bytes(0x40000, '\xFF');
+    const std::string directory =
+        amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+                     std::vector<std::string>(1, pspEntry(AMD_ABL0, entrySize, imageAddress + 0x24000)));
+    bytes.replace(0x21000, directory.size(), directory);
+    bytes.replace(0x24000, file.size(), file);
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+        imageAddress + 0x21000, 4);
+    return bytes;
+}
+
+TEST_CASE("The parts a PSP file lists in its signed data are its children")
+{
+    for (int i = 0; i < 5; i++) {
+        CAPTURE(i);
+        const bool withMark = i != 1;
+        const bool withSize = i != 2;
+        // The table ends with a pair of zeros, or with the signed data
+        std::string table(i == 3 ? 0x10 : 0x20, '\0');
+        const UINT32 first = 0x200 + (UINT32)table.size();
+        put(table, 0, 0, 4); // The first part has number 0
+        put(table, 4, first, 4);
+        put(table, 8, 0x101D, 4);
+        put(table, 12, first + 0x600, 4);
+        std::string parts = pspFileWithHeader(std::string(0x400, '\xA1'), withMark, withSize);
+        put(parts, 0x48, 1, 4);
+        put(parts, 0x50, 0x1234, 4);
+        if (i == 4)
+            parts = std::string(parts.size(), '\xFF');
+        const std::string file = pspFileWithHeader(table, withMark, withSize)
+            + parts
+            + pspFileWithHeader(std::string(0x300, '\xA2'), withMark, withSize);
+        const UByteArray image = toBytes(amdImageWithPspFile(file, i == 0 ? 0x1000 : (UINT32)file.size()));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::PspFile);
+        REQUIRE(item.isValid());
+        CHECK(model.base(item) == 0x24000);
+        CHECK(model.fullSize(item) == file.size());
+        CHECK(str(model.info(item)).find("Number of parts: 2\n") != std::string::npos);
+        CHECK((str(model.info(item)).find("Entry size: 1000h (4096)") != std::string::npos) == (i == 0));
+        REQUIRE(model.rowCount(item) == 3);
+        const UModelIndex tableItem = model.index(0, 0, item);
+        CHECK(model.type(tableItem) == Types::PspFile);
+        CHECK(model.name(tableItem) == UString("Part table"));
+        CHECK(model.fullSize(tableItem) == first);
+        const UModelIndex firstPart = model.index(1, 0, item);
+        CHECK(model.fullSize(firstPart) == 0x600);
+        CHECK(model.type(firstPart) == (i == 4 ? Types::Padding : Types::PspFile));
+        if (i != 4) {
+            CHECK(model.name(firstPart) == model.name(item));
+            CHECK(model.text(firstPart) == UString("Part 0h"));
+            CHECK(str(model.info(firstPart))
+                      .find("Part number: 0h\nSigned size: 400h (1024)\nCompressed: Yes\n"
+                            "Uncompressed size: 1234h (4660)\n")
+                  != std::string::npos);
+        }
+        const UModelIndex secondPart = model.index(2, 0, item);
+        CHECK(model.text(secondPart) == UString("Part 101Dh"));
+        CHECK(model.fullSize(secondPart) == 0x500);
+        CHECK(str(model.info(secondPart)).find("Part number: 101Dh\nSigned size: 300h (768)\nCompressed: No\n")
+              != std::string::npos);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("Signed data that isn't a table of parts leaves a PSP file whole")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string table(0x20, '\0');
+        put(table, 0, 0x10, 4);
+        put(table, 4, i == 0 ? 0x224 : 0x220, 4); // Not where the first file ends
+        put(table, 8, 0x11, 4);
+        put(table, 12, i == 1 ? 0x220 : i == 2 ? 0xF80 : 0x820, 4); // Doesn't grow, or no room for a header
+        std::string file = pspFileWithHeader(table, true, true)
+            + pspFileWithHeader(std::string(0x400, '\xA1'), true, true)
+            + pspFileWithHeader(std::string(0x300, '\xA2'), true, true);
+        if (i == 3)
+            put(file, 0x820 + 0x6C, 0x10000, 4); // The last part runs out of the entry
+        const UByteArray image = toBytes(amdImageWithPspFile(file, 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::PspFile);
+        REQUIRE(item.isValid());
+        CHECK(model.rowCount(item) == 0);
+        CHECK(model.fullSize(item) == 0x220);
+        CHECK(str(model.info(item)).find("Number of parts") == std::string::npos);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 // A TE image section with the given image base and stripped size, a base relocation directory of the given size,
 // and some code after the header
 static std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize)
