@@ -10,7 +10,7 @@ The code here keeps the style of its project: it is neither formatted nor checke
 |---|---|---|---|
 | `brotli` | [Brotli](https://github.com/google/brotli) | 1.2.1 | Sections compressed with Brotli |
 | `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of Intel ME modules |
-| `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.05 | LZMA and the x86 filter |
+| `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.06 | LZMA and the x86 filter |
 | `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
 | `zlib` | [zlib](https://github.com/madler/zlib) | 1.4 | zlib and GZip data, CRC-32 |
 
