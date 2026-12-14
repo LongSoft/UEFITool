@@ -3328,6 +3328,56 @@ static std::string volumeWithDataAt100h(const std::string & guid, const std::str
     return volume;
 }
 
+// The header of an FTW store with the size of the write queue after it. Its checksum leaves out itself and the
+// state
+static std::string ftwStoreHeader(const UINT64 queueSize, const size_t queueSizeBytes)
+{
+    std::string header = std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16) + std::string(8, '\xFF');
+    header += std::string(queueSizeBytes, '\0');
+    put(header, 0x18, queueSize, queueSizeBytes);
+    const uLong crc = crc32(0, reinterpret_cast<const Bytef*>(header.data()), (uInt)header.size());
+    put(header, 0x10, crc, 4);
+    header[0x14] = '\xFE';
+    return header;
+}
+
+TEST_CASE("An FTW store that runs past the end of its volume is cut there when its header is valid")
+{
+    const std::string guid(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16);
+    const std::string headers[] = { ftwStoreHeader(0x1FE4, 4), ftwStoreHeader(0x1FE0, 8),
+                                    ftwStoreHeader(0xFFFFFFFFFFFFFFF0ULL, 8) };
+    const char* messages[] = {
+        "FTW store at offset 100h is cut at the end of the volume: its write queue is 1FE4h bytes, 1EE4h fit",
+        "FTW store at offset 100h is cut at the end of the volume: its write queue is 1FE0h bytes, 1EE0h fit",
+        "its write queue is FFFFFFFFFFFFFFF0h bytes, 1EE0h fit",
+    };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(volumeWithDataAt100h(guid, headers[i] + "queue"));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::FtwStore);
+        REQUIRE(store.isValid());
+        CHECK(model.base(store) == 0x100);
+        CHECK(model.header(store).size() == (int)headers[i].size());
+        CHECK(model.body(store).size() == 0x1F00 - (int)headers[i].size());
+        CHECK(str(model.info(store)).find("h, cut at the end of the volume") != std::string::npos);
+        CHECK(hasMessage(parser, messages[i]));
+        CHECK_FALSE(hasMessage(parser, "can't be parsed"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+
+    // With a wrong checksum, the GUID can be there by chance
+    std::string damaged = headers[0];
+    damaged[0x10] ^= 1;
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(volumeWithDataAt100h(guid, damaged))) == U_SUCCESS);
+    CHECK(countItems(model, Types::FtwStore) == 0);
+    CHECK(hasMessage(parser, "FTW store candidate at offset 100h can't be parsed"));
+}
+
 // An NVRAM volume whose header gives it the length and the block map given, with a valid checksum or one off, and
 // an FFSv2 volume of 4000h bytes with one file that starts inside that length, at the offset given
 static std::string nvramVolumeBeforeFfs(const UINT32 length, const UINT32 blockMapLength, const size_t ffsOffset,

@@ -21,16 +21,7 @@ void edk2_ftw_t::_read() {
         n_len_write_queue_64 = false;
         m_len_write_queue_64 = m__io->read_u4le();
     }
-    n_write_queue_32 = true;
-    if (kaitai::kstream::mod(len_write_queue_32(), 16) == 4) {
-        n_write_queue_32 = false;
-        m_write_queue_32 = m__io->read_bytes(len_write_queue_32());
-    }
-    n_write_queue_64 = true;
-    if (kaitai::kstream::mod(len_write_queue_32(), 16) == 0) {
-        n_write_queue_64 = false;
-        m_write_queue_64 = m__io->read_bytes((static_cast<uint64_t>(len_write_queue_64()) << 32) + len_write_queue_32());
-    }
+    m_write_queue = m__io->read_bytes_full();
 }
 
 edk2_ftw_t::~edk2_ftw_t() {
@@ -39,10 +30,6 @@ edk2_ftw_t::~edk2_ftw_t() {
 
 void edk2_ftw_t::_clean_up() {
     if (!n_len_write_queue_64) {
-    }
-    if (!n_write_queue_32) {
-    }
-    if (!n_write_queue_64) {
     }
 }
 

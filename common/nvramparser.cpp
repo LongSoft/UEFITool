@@ -945,9 +945,11 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 goto not_ftw;
             }
             // Determine store size
-            UINT64 storeSize;
+            UINT32 headerSize;
+            UINT64 queueSize;
             if (storeHeader.WriteQueueSize % 0x10 == 4) {
-                storeSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32) + storeHeader.WriteQueueSize;
+                headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32);
+                queueSize = storeHeader.WriteQueueSize;
             }
             else if (storeHeader.WriteQueueSize % 0x10 == 0) {
                 EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64 storeHeader64;
@@ -955,7 +957,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     // No need to parse further, the rest of the volume is too small
                     goto not_ftw;
                 }
-                storeSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64) + storeHeader64.WriteQueueSize;
+                headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64);
+                queueSize = storeHeader64.WriteQueueSize;
             }
             else {
                 // No need to parse further, unknown FTW store size
@@ -964,40 +967,32 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     index);
                 goto not_ftw;
             }
-            storeSize = MIN(volumeBodySize - storeOffset, storeSize);
+            const UINT32 availableSize = volumeBodySize - storeOffset - headerSize;
+            const bool cut = queueSize > availableSize;
+            const UINT32 storeSize = headerSize + (cut ? availableSize : (UINT32)queueSize);
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
             edk2_ftw_t parsed(&ks);
 
-            // Construct header and calculate header checksum
-            UINT32 headerSize;
-            UINT32 calculatedCrc;
-            if (parsed._is_null_len_write_queue_64()) {
-                headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32);
-                header = volumeBody.mid(storeOffset, headerSize);
+            // Construct header and calculate its checksum. The two fields it leaves out are the same in both kinds
+            header = volumeBody.mid(storeOffset, headerSize);
+            UByteArray crcHeader = header;
+            EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* crcFtwBlockHeader =
+                reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(crcHeader.data());
+            crcFtwBlockHeader->Crc = emptyByte ? 0xFFFFFFFF : 0;
+            crcFtwBlockHeader->State = emptyByte ? 0xFF : 0;
+            const UINT32 calculatedCrc =
+                (UINT32)crc32(0, reinterpret_cast<const UINT8*>(crcFtwBlockHeader), headerSize);
 
-                // Check block header checksum
-                UByteArray crcHeader = header;
-                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32* crcFtwBlockHeader =
-                    reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32*>(crcHeader.data());
-                crcFtwBlockHeader->Crc = emptyByte ? 0xFFFFFFFF : 0;
-                crcFtwBlockHeader->State = emptyByte ? 0xFF : 0;
-                calculatedCrc =
-                    (UINT32)crc32(0, reinterpret_cast<const UINT8*>(crcFtwBlockHeader), (UINT32)headerSize);
-            }
-            else {
-                headerSize = sizeof(EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64);
-                header = volumeBody.mid(storeOffset, headerSize);
-
-                // Check block header checksum
-                UByteArray crcHeader = header;
-                EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64* crcFtwBlockHeader =
-                    reinterpret_cast<EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64*>(crcHeader.data());
-                crcFtwBlockHeader->Crc = emptyByte ? 0xFFFFFFFF : 0;
-                crcFtwBlockHeader->State = emptyByte ? 0xFF : 0;
-                calculatedCrc =
-                    (UINT32)crc32(0, reinterpret_cast<const UINT8*>(crcFtwBlockHeader), (UINT32)headerSize);
+            // A store can be larger than what its volume has left for it. Only a valid checksum tells its header
+            // from a GUID that is there by chance
+            if (cut && parsed.crc() != calculatedCrc) {
+                msg(usprintf("%s: FTW store candidate at offset %Xh can't be parsed: it runs past the end of the "
+                             "volume, and its header checksum is invalid",
+                             __FUNCTION__, localOffset + storeOffset),
+                    index);
+                goto not_ftw;
             }
 
             // FTW store at current offset parsed correctly
@@ -1005,17 +1000,26 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             flushOuterPadding(storeOffset);
 
             // Construct body
-            body = volumeBody.mid(storeOffset + header.size(), (UINT32)storeSize - header.size());
+            body = volumeBody.mid(storeOffset + headerSize, storeSize - headerSize);
 
             // Add info
             name = UString("FTW store");
             info = usprintf("State: %02Xh\nHeader CRC32: %08Xh", parsed.state(), parsed.crc())
                 + (parsed.crc() != calculatedCrc ? usprintf(", invalid, should be %08Xh", calculatedCrc)
                                                  : UString(", valid"));
+            if (cut)
+                info += usprintf("\nWrite queue size: %" PRIX64 "h, cut at the end of the volume", queueSize);
 
             // Add header tree item
-            model->addItem(localOffset + storeOffset, Types::FtwStore, 0, name, UString(), info, header, body,
-                           UByteArray(), Fixed, index);
+            const UModelIndex storeIndex =
+                model->addItem(localOffset + storeOffset, Types::FtwStore, 0, name, UString(), info, header, body,
+                               UByteArray(), Fixed, index);
+            if (cut) {
+                msg(usprintf("%s: FTW store at offset %Xh is cut at the end of the volume: its write queue is "
+                             "%" PRIX64 "h bytes, %Xh fit",
+                             __FUNCTION__, localOffset + storeOffset, queueSize, availableSize),
+                    storeIndex);
+            }
 
             storeOffset += storeSize - 1;
             previousStoreEndOffset = storeOffset + 1;

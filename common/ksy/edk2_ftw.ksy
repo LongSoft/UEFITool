@@ -23,12 +23,9 @@ seq:
 - id: len_write_queue_64
   type: u4
   if: len_write_queue_32 % 0x10 == 0
-- id: write_queue_32
-  size: len_write_queue_32
-  if: len_write_queue_32 % 0x10 == 0x04
-- id: write_queue_64
-  size: ((len_write_queue_64.as<u8>) << 32) + len_write_queue_32
-  if: len_write_queue_32 % 0x10 == 0
+# The stream ends where the store does, or where its volume does when that is sooner
+- id: write_queue
+  size-eos: true
 
 instances:
   len_ftw_store_header_32:

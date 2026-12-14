@@ -52,20 +52,7 @@ public:
     bool _is_null_len_write_queue_64() { len_write_queue_64(); return n_len_write_queue_64; };
 
 private:
-    std::string m_write_queue_32;
-    bool n_write_queue_32;
-
-public:
-    bool _is_null_write_queue_32() { write_queue_32(); return n_write_queue_32; };
-
-private:
-    std::string m_write_queue_64;
-    bool n_write_queue_64;
-
-public:
-    bool _is_null_write_queue_64() { write_queue_64(); return n_write_queue_64; };
-
-private:
+    std::string m_write_queue;
     edk2_ftw_t* m__root;
     kaitai::kstruct* m__parent;
 
@@ -76,8 +63,7 @@ public:
     std::string reserved() const { return m_reserved; }
     uint32_t len_write_queue_32() const { return m_len_write_queue_32; }
     uint32_t len_write_queue_64() const { return m_len_write_queue_64; }
-    std::string write_queue_32() const { return m_write_queue_32; }
-    std::string write_queue_64() const { return m_write_queue_64; }
+    std::string write_queue() const { return m_write_queue; }
     edk2_ftw_t* _root() const { return m__root; }
     kaitai::kstruct* _parent() const { return m__parent; }
 };
