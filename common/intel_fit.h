@@ -58,6 +58,9 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define INTEL_FIT_TYPE_OEM_RESERVED_30    0x30
 //...
 #define INTEL_FIT_TYPE_OEM_RESERVED_70 0x70
+// Types 30h to 70h are each platform manufacturer's own, so their number alone tells nothing
+#define INTEL_FIT_TYPE_IS_OEM(type)                                                                               \
+    ((type) >= INTEL_FIT_TYPE_OEM_RESERVED_30 && (type) <= INTEL_FIT_TYPE_OEM_RESERVED_70)
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_71        0x71
 //...
 //#define INTEL_FIT_TYPE_INTEL_RESERVED_7E        0x7E

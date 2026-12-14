@@ -75,6 +75,13 @@ private:
     UByteArray bgBpHashSm3;
     UString securityInfo;
     std::vector<std::pair<UString, UByteArray>> publicKeys;
+    // A region the checked Boot Policy's PMDA lists, whose tag names the OEM FIT entries that point at it
+    struct PmdaRegion {
+        UINT32 address;
+        UINT32 size;
+        UString tag;
+    };
+    std::vector<PmdaRegion> pmdaRegions;
 
     void msg(const UString message, const UModelIndex index = UModelIndex())
     {

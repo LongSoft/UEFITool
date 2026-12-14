@@ -361,6 +361,8 @@ UString fitEntryTypeToUString(const UINT8 type)
         case INTEL_FIT_TYPE_EMPTY:                      return UString("Empty");
     }
 
+    if (INTEL_FIT_TYPE_IS_OEM(type & 0x7F))
+        return usprintf("Platform Manufacturer %02Xh", (type & 0x7F));
     return usprintf("Unknown %02Xh", (type & 0x7F));
 }
 

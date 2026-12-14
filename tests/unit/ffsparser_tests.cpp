@@ -839,7 +839,8 @@ typedef std::vector<std::pair<UINT32, UINT32>> SegmentList;
 // and IBB segments (address, size), a PMSG element and a 2048-bit key signature that doesn't verify
 static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbDigest,
                                 const HashList & ibbDigests = HashList(),
-                                const SegmentList & segments = SegmentList())
+                                const SegmentList & segments = SegmentList(),
+                                const std::string & elements = std::string())
 {
     std::string ibbs = std::string("__IBBS__") + std::string(4 + 48, '\0');
     ibbs[8] = 0x20;
@@ -884,8 +885,30 @@ static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string
     std::string header = std::string("__ACBP__") + std::string(12, '\0');
     header[8] = 0x23;
     put(header, 10, 0x14, 2);
-    put(header, 12, header.size() + ibbs.size() + pmsg.size(), 2);
-    return header + ibbs + pmsg + signature;
+    put(header, 12, header.size() + ibbs.size() + elements.size() + pmsg.size(), 2);
+    return header + ibbs + elements + pmsg + signature;
+}
+
+// A Boot Guard v2 PMDA element of version 3 that lists one region, by tag, address and size, with a SHA-256
+// digest that doesn't match it
+static std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size)
+{
+    std::string entry(16 + 4, '\0');
+    entry.replace(0, 4, tag);
+    put(entry, 4, address, 4);
+    put(entry, 8, size, 4);
+    put(entry, 12, entry.size() + SHA256_HASH_SIZE, 2);
+    put(entry, 14, 1, 2);
+    put(entry, 16, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(entry, 18, SHA256_HASH_SIZE, 2);
+    std::string body = std::string(12, '\0') + entry + std::string(SHA256_HASH_SIZE, '\x5A');
+    put(body, 2, body.size() - 4, 2);
+    put(body, 4, 3, 4);
+    put(body, 8, 1, 4);
+    std::string element = std::string("__PMDA__") + std::string(4, '\0');
+    element[8] = 0x20;
+    put(element, 10, element.size() + body.size(), 2);
+    return element + body;
 }
 
 // A Boot Policy whose IBB lists the 16 body bytes of the data file at 48h the given number of times, with the
@@ -1082,6 +1105,46 @@ TEST_CASE("A version 2 post-IBB digest of no data protects no range")
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(other) == U_SUCCESS);
     CHECK(hasMessage(otherParser, "post-IBB protected range hash can't be checked"));
+}
+
+// A volume ending at 4 GB: a data file with the body given at 60h, a Boot Guard v2 policy file whose PMDA lists
+// that body under the tag given, and a FIT listing the policy, an OEM entry of type 4Eh at the body and of its
+// size, and one of type 4Fh at the policy
+static UByteArray pmdaRegionImage(const std::string & tag, const std::string & body)
+{
+    const std::string policy =
+        bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, std::string(48, 'Z'), HashList(), SegmentList(),
+                     pmdaElement(tag, topAddress(0x10000, 0x60), (UINT32)body.size()));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, body));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, policy));
+    const size_t policyOffset = 0x48 + ((0x18 + body.size() + 7) & ~(size_t)7) + 0x18;
+    const size_t fitOffset = policyOffset + ((policy.size() + 7) & ~(size_t)7) + 0x18;
+    const UINT8 policyType = INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY;
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, policyOffset), policyType));
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)0x4E));
+    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, policyOffset), (UINT8)0x4F));
+    std::string fit = fitTable(entries, (UINT32)policy.size());
+    put(fit, 16 * 2 + 8, body.size(), 3);
+    put(fit, 16 * 3 + 8, 0x10, 3);
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fit));
+    return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
+}
+
+TEST_CASE("An OEM FIT entry is named after the PMDA region at its address and size, or by its type's range")
+{
+    const UByteArray image = pmdaRegionImage("_DXE", std::string(16, 'x'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+    REQUIRE(table.size() == 4);
+    CHECK(table[2].first[4] == UString("PMDA region _DXE"));
+    CHECK(table[2].first[5] == UString("Type: 4Eh, LocalOffset: 00000018h"));
+    CHECK(table[3].first[4] == UString("Platform Manufacturer 4Fh"));
+    CHECK(table[3].first[5] == UString("LocalOffset: 00000018h"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")

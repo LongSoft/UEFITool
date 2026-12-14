@@ -128,6 +128,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     bgBpHashSha256 = UByteArray();
     bgBpHashSha384 = UByteArray();
     bgBpHashSm3 = UByteArray();
+    pmdaRegions.clear();
 
     // Check sanity
     if (!index.isValid()) {
@@ -229,6 +230,8 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     UModelIndex acmIndex;
     UModelIndex kmIndex;
     UModelIndex bpIndex;
+    // The rows of OEM entries in the table, with their entry numbers
+    std::vector<std::pair<size_t, UINT32>> oemRows;
     for (UINT32 i = 1; i < fitHeader.Size; i++) {
         currentStrings.clear();
         UString info;
@@ -301,7 +304,9 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                         break;
 
                     default:
-                        // Do nothing
+                        if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type)) {
+                            info = usprintf("LocalOffset: %08Xh", localOffset);
+                        }
                         break;
                 }
             }
@@ -328,7 +333,26 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         currentStrings.push_back(usprintf("%02Xh", currentEntry.Checksum));
         currentStrings.push_back(fitEntryTypeToUString(currentEntry.Type));
         currentStrings.push_back(info);
+        if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type)) {
+            oemRows.push_back(std::make_pair(fitTable.size(), i));
+        }
         fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, itemIndex));
+    }
+
+    // An OEM entry at the address and size of a region the checked Boot Policy's PMDA lists is named after the
+    // region's tag, with its type in the info. The policy can come after the entry, so this waits for all
+    for (size_t i = 0; i < oemRows.size(); i++) {
+        const INTEL_FIT_ENTRY & entry = fitEntries[oemRows[i].second];
+        std::vector<UString> & row = fitTable[oemRows[i].first].first;
+        for (size_t j = 0; j < pmdaRegions.size(); j++) {
+            if (pmdaRegions[j].address == entry.Address && pmdaRegions[j].size == entry.Size) {
+                // The row holds the address, size, version, checksum, type name and info
+                row[4] = UString("PMDA region ") + pmdaRegions[j].tag;
+                row[5] = usprintf("Type: %02Xh", (UINT32)entry.Type)
+                    + (row[5].isEmpty() ? UString() : UString(", ") + row[5]);
+                break;
+            }
+        }
     }
 
     // Perform validation of BootGuard components
@@ -1505,6 +1529,11 @@ USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolic
                                                     current_entry->hash()->hash().size());
                             if (checkedManifest)
                                 ffsParser->protectedRanges.push_back(range);
+                        }
+                        if (checkedManifest) {
+                            const PmdaRegion region = { current_entry->base(), current_entry->size(),
+                                                        uFromLatin1(entry_id_bytes, 4) };
+                            pmdaRegions.push_back(region);
                         }
                     }
                 }
