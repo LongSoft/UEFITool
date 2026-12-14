@@ -335,6 +335,8 @@ USTATUS FfsParser::parseImage(const UByteArray & buffer, const UINT32 localOffse
         if (U_SUCCESS != result && !index.isValid())
             result = meParser->parseMeUpdateImage(buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid())
+            result = parseCpdFile(buffer, localOffset, parent, index);
+        if (U_SUCCESS != result && !index.isValid())
             result = parseGenericImage(buffer, localOffset, parent, index);
     }
 
@@ -7056,6 +7058,32 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
     }
 
     return U_SUCCESS;
+}
+
+USTATUS FfsParser::parseCpdFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
+                                UModelIndex & index)
+{
+    // Only a table of a known version that fits in the file, as parseCpdRegion takes it, makes the file one
+    const ByteReader reader(file);
+    CPD_REV1_HEADER cpdHeader;
+    if (!reader.read(0, cpdHeader) || cpdHeader.Signature != CPD_SIGNATURE)
+        return U_INVALID_ME_PARTITION_TABLE;
+    UINT32 ptHeaderSize = 0;
+    if (cpdHeader.HeaderVersion == 1)
+        ptHeaderSize = sizeof(CPD_REV1_HEADER);
+    else if (cpdHeader.HeaderVersion == 2)
+        ptHeaderSize = sizeof(CPD_REV2_HEADER);
+    else
+        return U_INVALID_ME_PARTITION_TABLE;
+    if (!reader.fits(0, ptHeaderSize + (UINT64)cpdHeader.NumEntries * sizeof(CPD_ENTRY)))
+        return U_INVALID_ME_PARTITION_TABLE;
+
+    // The partition is named as its CPD, and the CPD's items go into it, as in a partition of a table
+    const UString name = visibleAsciiOrHex(cpdHeader.ShortName, sizeof(cpdHeader.ShortName));
+    index = model->addItem(localOffset, Types::MePartition, Subtypes::CodeFptPartition, name, UString(), UString(),
+                           UByteArray(), file, UByteArray(), Fixed, parent);
+    UModelIndex cpdIndex;
+    return parseCpdRegion(file, 0, index, cpdIndex);
 }
 
 USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localOffset, const UModelIndex & parent,

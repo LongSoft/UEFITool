@@ -2600,6 +2600,44 @@ TEST_CASE("A manifest whose partitions can't be found is no ME update image")
     CHECK(rootSubtype(padTo(meManifest("FTPR", std::string()), 0x2000, 'f')) == Subtypes::UefiImage);
 }
 
+// A file holding one CSE partition: a version 2 CPD named TEST with one entry of 100h bytes at 40h, then FFh
+static std::string cpdFile(const UINT8 headerVersion, const UINT32 entries)
+{
+    std::string file(0x1000, '\xFF');
+    file.replace(0, 0x40, std::string(0x40, '\0'));
+    file.replace(0x00, 4, "$CPD");
+    put(file, 0x04, entries, 4);
+    put(file, 0x08, headerVersion, 1);
+    put(file, 0x09, 1, 1);
+    put(file, 0x0A, 0x14, 1);
+    file.replace(0x0C, 4, "TEST");
+    file.replace(0x14, 4, "data");
+    put(file, 0x14 + 12, 0x40, 4);
+    put(file, 0x14 + 16, 0x100, 4);
+    file.replace(0x40, 0x100, std::string(0x100, 'd'));
+    return file;
+}
+
+TEST_CASE("A file holding one CSE partition is an ME partition named as its CPD")
+{
+    const UByteArray image = toBytes(cpdFile(2, 1));
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(image);
+    const UModelIndex root = model.index(0, 0);
+    CHECK(model.type(root) == Types::MePartition);
+    CHECK(model.subtype(root) == Subtypes::CodeFptPartition);
+    CHECK(str(model.name(root)) == "TEST");
+    CHECK(model.fullSize(root) == 0x1000);
+    REQUIRE(model.rowCount(root) > 0);
+    CHECK(model.type(model.index(0, 0, root)) == Types::CpdStore);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // A table of another version, or one running past the end of the file, is no CPD
+    CHECK(rootSubtype(cpdFile(3, 1)) == Subtypes::UefiImage);
+    CHECK(rootSubtype(cpdFile(2, 0x1000)) == Subtypes::UefiImage);
+}
+
 TEST_CASE("The boot path of an Intel image is a recovery path")
 {
     // The ACM file at 48h, both startup ACM entries pointing into its header, then the FIT file at 160h with

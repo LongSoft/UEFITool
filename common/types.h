@@ -86,7 +86,7 @@ enum ItemTypes {
     FlashDescriptor,
     // A PE or TE image outside an image section, found by a brute-force search
     ExecutableImage,
-    // A code partition of an ME 6 or 7 update image, which has no partition table
+    // A code partition no partition table describes: one of an ME 6 or 7 update image, or a file holding one
     MePartition,
 };
 }
