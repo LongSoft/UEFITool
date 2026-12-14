@@ -695,8 +695,9 @@ static std::string phoenixFlashMap(const std::vector<std::pair<UINT32, UINT32>> 
 }
 
 // FFh padding of 1000h, then a flash image of 10000h: a volume ending at 4 GB with the 16 body bytes of a data
-// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data at 60h
-static UByteArray phoenixImage(const std::string & maps)
+// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data at 60h. The bytes
+// given follow the flash image
+static UByteArray phoenixImage(const std::string & maps, const std::string & after = std::string())
 {
     const std::string data(16, 'x');
     UINT8 digest[SHA256_HASH_SIZE];
@@ -709,7 +710,7 @@ static UByteArray phoenixImage(const std::string & maps)
     files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, maps));
     files.push_back(ffsFileWithGuid(std::string(PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX.constData(), 16),
                                     EFI_FV_FILETYPE_RAW, table));
-    return toBytes(std::string(0x1000, '\xFF') + topVolume(files));
+    return toBytes(std::string(0x1000, '\xFF') + topVolume(files) + after);
 }
 
 // An Intel microcode update of the given data and total size with a right checksum
@@ -768,6 +769,22 @@ TEST_CASE("Phoenix hash file ranges count from the flash image the flash map siz
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex hashFile = model.index(2, 0, firstItem(model, Types::Volume));
     const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, hashFile);
+    REQUIRE(coverage.size() == 1);
+    CHECK(coverage[0].offset == 0x1060);
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A Phoenix flash image ends with the last VTF of its container, whatever follows it")
+{
+    std::vector<std::pair<UINT32, UINT32>> areas(1, std::make_pair(0u, 0x10000u));
+    const UByteArray image = phoenixImage(phoenixFlashMap(areas), std::string(0x1000, 'p'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<COVERAGE_RECORD> coverage =
+        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
     REQUIRE(coverage.size() == 1);
     CHECK(coverage[0].offset == 0x1060);
     CHECK(coverage[0].verdict == CoverageVerdicts::Valid);

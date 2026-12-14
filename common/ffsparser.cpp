@@ -5776,9 +5776,26 @@ static UINT32 volumeUsedSize(const TreeModel* model, const UModelIndex & volume)
     return model->fullSize(volume);
 }
 
-// Phoenix hash file ranges count from the start of the flash image, which ends where the BIOS region, the
-// image or the capsule's raw file holding it ends. Its flash maps give its size as the largest end of an area,
-// and the maps of one container must all agree on it
+// The end of the last VTF below an item, outside of compressed data, or 0 without one
+static UINT64 lastVtfEnd(const TreeModel* model, const UModelIndex & index)
+{
+    UINT64 end = 0;
+    for (int row = 0; row < model->rowCount(index); row++) {
+        const UModelIndex child = model->index(row, 0, index);
+        if (model->compressed(child))
+            continue;
+        if (model->type(child) == Types::File
+            && model->header(child).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID)
+            end = std::max(end, (UINT64)model->base(child) + model->fullSize(child));
+        else
+            end = std::max(end, lastVtfEnd(model, child));
+    }
+    return end;
+}
+
+// Phoenix hash file ranges count from the start of the flash image, held by a BIOS region, an image or a
+// capsule's raw file. It ends with the last VTF in there, as other data can follow it, or else with the
+// container. Its flash maps give its size as the largest end of an area, and those of one container must agree
 static bool phoenixFlashImageBase(const TreeModel* model, const UModelIndex & hashFile, UINT64 & base)
 {
     for (UModelIndex container = model->parent(hashFile); container.isValid();
@@ -5822,7 +5839,12 @@ static bool phoenixFlashImageBase(const TreeModel* model, const UModelIndex & ha
             size = end;
         }
         if (size != 0) {
-            base = (UINT64)model->base(container) + model->header(container).size() + body.size() - size;
+            const UINT64 bodyStart = (UINT64)model->base(container) + model->header(container).size();
+            const UINT64 vtfEnd = lastVtfEnd(model, container);
+            const UINT64 flashEnd = vtfEnd != 0 ? vtfEnd : bodyStart + body.size();
+            if (flashEnd - bodyStart < size)
+                return false;
+            base = flashEnd - size;
             return true;
         }
     }
