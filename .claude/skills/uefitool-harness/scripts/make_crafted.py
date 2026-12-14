@@ -726,8 +726,8 @@ def bpm_v1_with_pmda(data_addr, data):
     v2 = [(0x0004, 20, sha1 + bytes(12)), (0x000B, 32, sha256), (0x1234, 32, sha256)]
     pmda2 = b'__PMDA__\x01' + struct.pack('<HII', 0, 2, len(v2)) + b''.join(
         struct.pack('<IIHH', data_addr, len(data), alg, n) + h for alg, n, h in v2)
-    pmsg = (b'__PMSG__\x01' + struct.pack('<BHBHI', 1, 0, 1, 2048, 0x10001) + b'\x11' * 256
-            + struct.pack('<HBHH', 0x14, 1, 2048, 0x0B) + b'\x22' * 256)
+    pmsg = (b'__PMSG__\x01' + struct.pack('<BHBHI', 0x10, 1, 0x10, 2048, 0x10001) + b'\x11' * 256
+            + struct.pack('<HBHH', 0x14, 0x10, 2048, 0x0B) + b'\x22' * 256)
     return acbp + ibbs + pmda1 + pmda2 + pmsg
 
 
@@ -773,7 +773,7 @@ def acm_v0_with_info_table(chipset_count):
 def km_v1(sig_scheme):
     """A Boot Guard v1 key manifest with a 2048-bit key and the given signature scheme."""
     return (b'__KEYM__' + struct.pack('<BBBBHH', 0x10, 0x10, 0, 1, 0x0B, 32) + bytes(32)
-            + struct.pack('<BHBHI', 0x10, 0x0B, 0x10, 2048, 0x10001) + b'\x11' * 256
+            + struct.pack('<BHBHI', 0x10, 1, 0x10, 2048, 0x10001) + b'\x11' * 256
             + struct.pack('<HBHH', sig_scheme, 0x10, 2048, 0x0B) + b'\x22' * 256)
 
 
