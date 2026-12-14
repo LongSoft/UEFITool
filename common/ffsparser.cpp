@@ -4997,6 +4997,32 @@ USTATUS FfsParser::parseAcpiTable(const UByteArray & table, const UINT32 localOf
     return U_SUCCESS;
 }
 
+// Some vendors scramble a PE image to hide it: they erase its DOS signature, then invert each byte and swap its
+// nibbles, except for four values that stay as they are. The same step applied again restores the bytes
+static void unscramble(UINT8* data, const size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        const UINT8 byte = data[i];
+        if (byte != 0x33 && byte != 0x55 && byte != 0xAA && byte != 0xCC)
+            data[i] = (UINT8) ~((byte >> 4) | (byte << 4));
+    }
+}
+
+// Any data can be unscrambled, so it is a PE image only if the header found leads to a PE signature
+static bool isScrambledPeImage(const UByteArray & body)
+{
+    const ByteReader reader(body);
+    EFI_IMAGE_DOS_HEADER dosHeader;
+    if (!reader.read(0, dosHeader) || dosHeader.e_magic == EFI_IMAGE_DOS_SIGNATURE)
+        return false;
+    unscramble(reinterpret_cast<UINT8*>(&dosHeader), sizeof(dosHeader));
+    EFI_IMAGE_PE_HEADER peHeader;
+    if (!reader.read(dosHeader.e_lfanew, peHeader))
+        return false;
+    unscramble(reinterpret_cast<UINT8*>(&peHeader), sizeof(peHeader));
+    return peHeader.Signature == EFI_IMAGE_PE_SIGNATURE;
+}
+
 USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool probe)
 {
     // Sanity check
@@ -5005,6 +5031,9 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
 
     // Get section body
     UByteArray body = model->body(index);
+    const bool scrambled = isScrambledPeImage(body);
+    if (scrambled)
+        unscramble(reinterpret_cast<UINT8*>(body.data()), (size_t)body.size());
     const ByteReader reader(body);
     EFI_IMAGE_DOS_HEADER dosHeader;
     if (!reader.read(0, dosHeader)) {
@@ -5039,7 +5068,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         model->addInfo(index, info);
         return U_SUCCESS;
     }
-    if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE) {
+    if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE && !scrambled) {
         if (probe)
             return U_INVALID_IMAGE;
         info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader.e_magic);
@@ -5079,7 +5108,11 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     }
     noteSecCoreMachine(index, imageFileHeader.Machine);
 
-    info += usprintf("\nDOS signature: %04Xh\nPE signature: %08Xh", dosHeader.e_magic, peHeader.Signature)
+    if (scrambled)
+        info += UString(
+            "\nScrambled: Yes, bytes are inverted and their nibbles swapped, except 33h, 55h, AAh and CCh");
+    info += usprintf("\nDOS signature: %04Xh%s\nPE signature: %08Xh", dosHeader.e_magic,
+                     dosHeader.e_magic == 0 ? ", erased" : "", peHeader.Signature)
         + UString("\nMachine type: ")
         + machineTypeToUString(imageFileHeader.Machine)
         + usprintf("\nNumber of sections: %u\nCharacteristics: %04Xh", imageFileHeader.NumberOfSections,
@@ -5131,8 +5164,9 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     model->addInfo(index, info);
 
     // The image base and the relocations say whether a builder may move the image, once the second pass knows
-    // where it lies; an image whose linker stripped the relocations can't be rebased, whatever directory is left
-    if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC || magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
+    // where it lies; an image whose linker stripped the relocations can't be rebased, whatever directory is left,
+    // and in a scrambled one they don't apply to the bytes it has
+    if (!scrambled && (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC || magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC)) {
         PE32_IMAGE_SECTION_RECORD peRecord = { };
         peRecord.imageBase = imageBase;
         (void)addRecord(index, peRecord);
