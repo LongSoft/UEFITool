@@ -53,7 +53,7 @@ class Labels(unittest.TestCase):
                       'BIOS directory file at offset 1BA6000h', 'CPU_ID', 'Platform_ID', 'GbE region offset',
                       'DevExp1 region offset', "Volume's base", 'PSP L2 location', 'VT-d BAR',
                       'Post-IBB hash (SHA384)', 'Boot policy public key hash (Qx+Qy, SM3)',
-                      'OS SINIT data version'):
+                      'OS SINIT data version', 'uSWID version', 'xHCI firmware pointer'):
             self.assertIsNone(info_audit.label_fault(label), label)
 
     def test_other_labels_name_the_word_at_fault(self):
