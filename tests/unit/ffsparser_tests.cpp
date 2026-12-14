@@ -628,6 +628,70 @@ TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A Phoenix flash map of areas given as (offset, size) in the flash image
+static std::string phoenixFlashMap(const std::vector<std::pair<UINT32, UINT32>> & areas)
+{
+    std::string map = std::string("_FLASH_MAP") + std::string(6, '\0');
+    put(map, 10, areas.size(), 2);
+    for (size_t i = 0; i < areas.size(); i++) {
+        std::string entry = std::string(16, 'G') + std::string(20, '\0');
+        put(entry, 28, areas[i].second, 4);
+        put(entry, 32, areas[i].first, 4);
+        map += entry;
+    }
+    return map;
+}
+
+// FFh padding of 1000h, then a flash image of 10000h: a volume ending at 4 GB with the 16 body bytes of a data
+// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data at 60h
+static UByteArray phoenixImage(const std::string & maps)
+{
+    const std::string data(16, 'x');
+    UINT8 digest[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), digest);
+    std::string table = std::string("$HASHTBL") + std::string(4, '\0');
+    put(table, 8, 1, 4);
+    table += hashEntry(std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE), 0x60, 0x10);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, maps));
+    files.push_back(ffsFileWithGuid(std::string(PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX.constData(), 16),
+                                    EFI_FV_FILETYPE_RAW, table));
+    return toBytes(std::string(0x1000, '\xFF') + topVolume(files));
+}
+
+TEST_CASE("Phoenix hash file ranges count from the flash image the flash map sizes")
+{
+    // A stray signature with no entries is no map
+    std::vector<std::pair<UINT32, UINT32>> areas(1, std::make_pair(0u, 0x10000u));
+    const UByteArray image =
+        phoenixImage(phoenixFlashMap(areas) + std::string("_FLASH_MAP") + std::string(6, '\0'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex hashFile = model.index(2, 0, firstItem(model, Types::Volume));
+    const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, hashFile);
+    REQUIRE(coverage.size() == 1);
+    CHECK(coverage[0].offset == 0x1060);
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Phoenix flash maps that disagree on the flash image size give no base")
+{
+    std::vector<std::pair<UINT32, UINT32>> whole(1, std::make_pair(0u, 0x10000u));
+    std::vector<std::pair<UINT32, UINT32>> half(1, std::make_pair(0u, 0x8000u));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(phoenixImage(phoenixFlashMap(whole) + phoenixFlashMap(half))) == U_SUCCESS);
+    const std::vector<COVERAGE_RECORD> coverage =
+        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+    REQUIRE(coverage.size() == 1);
+    CHECK(coverage[0].offset == 0x60);
+    CHECK(hasMessage(parser, "Phoenix protected range [60h:70h] hash mismatch"));
+}
+
 TEST_CASE("Two AMI v3 hash files are checked apart")
 {
     // A hash file and its backup copy, each with one segment over the data file

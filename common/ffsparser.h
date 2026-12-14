@@ -128,6 +128,10 @@ typedef struct PSP_FILE_ITEM_ {
 // keeps records for the first GUIDs only and leaves room for its other records
 #define MAX_PAD_FILE_GUID_RECORDS 256
 
+// Real images hold up to four Phoenix flash maps, so the parser reads no more of them than this: a crafted image
+// could hold millions, each of up to 65535 entries
+#define MAX_PHOENIX_FLASH_MAPS 16
+
 class FitParser;
 class NvramParser;
 class MeParser;

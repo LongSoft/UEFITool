@@ -5230,6 +5230,59 @@ static UINT32 volumeUsedSize(const TreeModel* model, const UModelIndex & volume)
     return model->fullSize(volume);
 }
 
+// Phoenix hash file ranges count from the start of the flash image, which ends where the BIOS region, the
+// image or the capsule's raw file holding it ends. Its flash maps give its size as the largest end of an area,
+// and the maps of one container must all agree on it
+static bool phoenixFlashImageBase(const TreeModel* model, const UModelIndex & hashFile, UINT64 & base)
+{
+    for (UModelIndex container = model->parent(hashFile); container.isValid();
+         container = model->parent(container)) {
+        const UINT8 type = model->type(container);
+        const UINT8 subtype = model->subtype(container);
+        if (type != Types::Image
+            && !(type == Types::Region && subtype == Subtypes::BiosRegion)
+            && !(type == Types::File && subtype == EFI_FV_FILETYPE_RAW))
+            continue;
+        if (model->compressed(container))
+            return false;
+
+        // A map is "_FLASH_MAP", a UINT16 count, 4 bytes, then 36-byte entries ending in an area's size and
+        // offset. Past a few maps, which real images never hold, they can't all be read, so none is used
+        const UByteArray body = model->body(container);
+        const ByteReader reader(body);
+        const UByteArray signature("_FLASH_MAP", 10);
+        UINT64 size = 0;
+        UINT32 maps = 0;
+        for (int found = body.indexOf(signature); found >= 0; found = body.indexOf(signature, found + 1)) {
+            UINT16 count = 0;
+            if (!reader.read((UINT64)found + 10, count)
+                || count == 0
+                || (UINT64)found + 16 + (UINT64)count * 36 > (UINT64)body.size())
+                continue;
+            if (++maps > MAX_PHOENIX_FLASH_MAPS)
+                return false;
+            UINT64 end = 0;
+            for (UINT16 i = 0; i < count; i++) {
+                const UINT64 entry = (UINT64)found + 16 + (UINT64)i * 36;
+                UINT32 areaSize = 0, areaOffset = 0;
+                (void)reader.read(entry + 28, areaSize);
+                (void)reader.read(entry + 32, areaOffset);
+                end = std::max(end, (UINT64)areaOffset + areaSize);
+            }
+            if (end == 0 || end > (UINT64)body.size())
+                continue;
+            if (size != 0 && size != end)
+                return false;
+            size = end;
+        }
+        if (size != 0) {
+            base = (UINT64)model->base(container) + model->header(container).size() + body.size() - size;
+            return true;
+        }
+    }
+    return false;
+}
+
 USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 {
     // Sanity check
@@ -5249,6 +5302,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
     // Find BG-protected ranges and the IBB sets they belong to
     UByteArray protectedParts;
+    UModelIndex phoenixHashFile;
+    UINT64 phoenixBase = 0;
     std::vector<UINT8> ibbSets;
     bool bgProtectedRangeFound = false;
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
@@ -5588,7 +5643,13 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
         else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_PHOENIX) {
             try {
-                protectedRanges[i].Offset += (UINT32)protectedRegionsBase;
+                // The ranges of one hash file are next to each other, so its flash image is found once
+                if (protectedRanges[i].Source != phoenixHashFile) {
+                    phoenixHashFile = protectedRanges[i].Source;
+                    if (!phoenixFlashImageBase(model, phoenixHashFile, phoenixBase))
+                        phoenixBase = protectedRegionsBase;
+                }
+                protectedRanges[i].Offset += (UINT32)phoenixBase;
                 if (protectedRangeOutsideImage(protectedRanges[i], "Phoenix"))
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
