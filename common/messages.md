@@ -381,7 +381,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FIT-010 | error | FIT entry #... not found in the image |  |
 | FIT-011 | error | FIT entry #... of type ... points to ..., outside of the opened image |  |
 | FIT-012 | info | FIT table candidate found, too small to contain real FIT |  |
-| FIT-013 | info | FIT table candidate found, but not referenced from the last VTF |  |
+| FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that the pointer of a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor uses, and the quickest way to it |
 
 ## ACM: Intel authenticated code modules

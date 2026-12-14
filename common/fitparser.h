@@ -101,6 +101,7 @@ private:
     std::vector<PmdaRegion> pmdaRegions;
 
     void findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset);
+    bool showSecondBootBlockPointer(const UModelIndex & index, const UINT32 fitAddress);
     void verifyFitChecksum(const FitTable & table);
     void findCheckedManifests(FitTable & table);
     UModelIndex fitEntryItem(const FitTable & table, const UINT32 number) const;

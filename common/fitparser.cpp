@@ -533,6 +533,36 @@ void FitParser::verifyBootGuardChain()
     }
 }
 
+// A second boot block, which a top swap exchanges with the one below 4 GB, has a FIT pointer of its own at the
+// same offset. It holds the FIT's address, or the one the FIT has after the swap. Shows the pointer that leads to
+// this address, if there is one
+bool FitParser::showSecondBootBlockPointer(const UModelIndex & index, const UINT32 fitAddress)
+{
+    const UINT64 limit = 0x100000000ULL;
+    const ByteReader reader(ffsParser->openedImage);
+    for (UINT64 blockSize = TOP_SWAP_MIN_SIZE; blockSize <= TOP_SWAP_MAX_SIZE; blockSize *= 2) {
+        const UINT64 pointerAddress = limit - blockSize - INTEL_FIT_POINTER_OFFSET;
+        if (pointerAddress < ffsParser->imageState.addressDiff)
+            break;
+        UINT32 pointer = 0;
+        if (!reader.read(pointerAddress - ffsParser->imageState.addressDiff, pointer))
+            continue;
+        const bool swapped = (pointer ^ fitAddress) == blockSize && topSwapped(fitAddress, pointer);
+        if (pointer != fitAddress && !swapped)
+            continue;
+
+        ItemInfo info;
+        info.hex("FIT address", fitAddress, 8);
+        if (swapped)
+            info.hex("FIT address after a top swap", pointer, 8);
+        info.hex("Second boot block's FIT pointer", pointer, 8);
+        info.hex("  Pointer address", (UINT32)pointerAddress, 8);
+        model->addInfoLine(index, info.lines());
+        return true;
+    }
+    return false;
+}
+
 void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset)
 {
     // Sanity check
@@ -583,6 +613,8 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
             }
         }
         else if (model->rowCount(index) == 0 || fitItem) { // Show messages only to leaf items and FITs
+            if (showSecondBootBlockPointer(index, fitAddress))
+                continue;
             ffsParser->msgInfo(FitMessages::CandidateNotReferenced,
                                UString("FIT table candidate found, but not referenced from the last VTF"), index);
         }

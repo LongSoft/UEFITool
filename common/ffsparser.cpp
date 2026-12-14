@@ -651,10 +651,6 @@ static UString masterAccess(const UINT32 master, const UINT8 descriptorVersion)
     return usprintf("%03Xh %03Xh", (master >> 8) & 0xFFF, master >> 20);
 }
 
-// The sizes of the blocks a top swap exchanges are powers of two
-#define TOP_SWAP_MIN_SIZE 0x10000U
-#define TOP_SWAP_MAX_SIZE 0x800000U
-
 // Where a strap layout, told by the count of its straps, keeps the size of the blocks a top swap exchanges: the
 // offset of the strap from the first one, the lowest bit and the mask of the value, and the highest valid value.
 // The size is 64 KB shifted left by the value
@@ -6509,21 +6505,6 @@ void FfsParser::addPspDecompression(const UModelIndex & index)
             return;
         }
     }
-}
-
-// Top swap exchanges the two topmost blocks below 4 GB, of 64 KB to 8 MB, by inverting one address bit. An image
-// in one of them that is linked for the other runs in place once they are swapped
-static bool topSwapped(const UINT64 address, const UINT64 imageBase)
-{
-    const UINT64 limit = 0x100000000ULL;
-    const UINT64 blockSize = address ^ imageBase;
-    return address < limit
-        && imageBase < limit
-        && blockSize >= 0x10000
-        && blockSize <= 0x800000
-        && (blockSize & (blockSize - 1)) == 0
-        && address >= limit - 2 * blockSize
-        && imageBase >= limit - 2 * blockSize;
 }
 
 // The relocations of an image, as its parser recorded them

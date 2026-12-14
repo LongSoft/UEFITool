@@ -541,6 +541,17 @@ UINT8 getPaddingType(const UByteArray & padding)
     return Subtypes::DataPadding;
 }
 
+bool topSwapped(const UINT64 address, const UINT64 imageBase)
+{
+    const UINT64 limit = 0x100000000ULL;
+    const UINT64 blockSize = address ^ imageBase;
+    const bool isBlockSize =
+        blockSize >= TOP_SWAP_MIN_SIZE && blockSize <= TOP_SWAP_MAX_SIZE && (blockSize & (blockSize - 1)) == 0;
+    if (!isBlockSize || address >= limit || imageBase >= limit)
+        return false;
+    return address >= limit - 2 * blockSize && imageBase >= limit - 2 * blockSize;
+}
+
 UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index)
 {
     UModelIndex last;

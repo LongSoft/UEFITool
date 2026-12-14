@@ -236,6 +236,48 @@ TEST_CASE("A FIT signature in packed data is no candidate for the FIT")
     }
 }
 
+// Two boot blocks of 64 KB with a FIT each, at the same offset. The pointer at the end of the first one is given
+static UByteArray twoBootBlocks(const UINT32 secondPointer)
+{
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        1, std::make_pair(topAddress(0x10000, 0), (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    const std::vector<std::string> files(1, ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    return toBytes(topVolume(files, secondPointer) + topVolume(files, topAddress(0x10000, 0x60)));
+}
+
+TEST_CASE("The FIT of the second boot block says which pointer leads to it")
+{
+    struct {
+        UINT32 pointer;
+        bool found;
+        const char* info;
+    } cases[] = { // Linked for the place the block has after a top swap, and for the one it has in the image
+                  { topAddress(0x10000, 0x60), true,
+                    "\nFIT address: FFFE0060h\nFIT address after a top swap: FFFF0060h\n"
+                    "Second boot block's FIT pointer: FFFF0060h\n  Pointer address: FFFEFFC0h" },
+                  { topAddress(0x20000, 0x60), true,
+                    "\nFIT address: FFFE0060h\nSecond boot block's FIT pointer: FFFE0060h\n"
+                    "  Pointer address: FFFEFFC0h" },
+                  { topAddress(0x10000, 0x70), false, "Second boot block's FIT pointer" },
+                  { 0xFFFFFFFF, false, "Second boot block's FIT pointer" }
+    };
+    for (const auto & test : cases) {
+        CAPTURE(test.pointer);
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = twoBootBlocks(test.pointer);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex fit = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable);
+        REQUIRE(fit.isValid());
+        CHECK(model.base(fit) == 0x60);
+        CHECK((str(model.info(fit)).find(test.info) != std::string::npos) == test.found);
+        CHECK(hasMessage(parser, "FIT table candidate found, but not referenced") != test.found);
+        // The processor uses the one of the topmost block
+        CHECK(hasMessage(parser, "FIT found at address FFFF0060h"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and says so")
 {
     // Below the image, above 4 GB, an unused entry, and a placeholder; the FIT file is at 48h

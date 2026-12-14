@@ -119,6 +119,12 @@ UINT32 isUniformByte(const UByteArray & a, const UINT8 value);
 // Returns padding type from it's contents
 UINT8 getPaddingType(const UByteArray & padding);
 
+// Top swap exchanges the two topmost blocks below 4 GB by inverting one address bit, so the sizes of the blocks
+// are powers of two. An image in one of them that is linked for the other runs in place once they are swapped
+#define TOP_SWAP_MIN_SIZE 0x10000U
+#define TOP_SWAP_MAX_SIZE 0x800000U
+bool topSwapped(const UINT64 address, const UINT64 imageBase);
+
 // The last volume top file below an item, outside of compressed data
 UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index);
 
