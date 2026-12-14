@@ -1286,6 +1286,225 @@ static void describeAmdPromontory(const UByteArray & firmware, CONTROLLER_FIRMWA
         item.errors.push_back(UString("checksum is invalid"));
 }
 
+// A text in a field of fixed size, up to the zero byte that ends it
+static std::string fieldText(const char* field, const size_t size)
+{
+    std::string text;
+    for (size_t i = 0; i < size && field[i] >= ' ' && field[i] <= '~'; i++)
+        text += field[i];
+    return text;
+}
+
+static UINT64 paradeSize(const ByteReader & reader, const UINT32 offset)
+{
+    const std::string start(PARADE_CODE_START);
+    std::vector<char> code;
+    PARADE_TEXTS texts;
+    if (!reader.readArray(offset, start.size(), code)
+        || std::string(code.begin(), code.end()) != start
+        || !reader.read((UINT64)offset + PARADE_TEXT_OFFSET, texts)
+        || std::string(texts.Project, 2) != "PS")
+        return 0;
+    return PARADE_FIRMWARE_SIZE;
+}
+
+static void describeParade(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    PARADE_TEXTS texts;
+    (void)ByteReader(firmware).read(PARADE_TEXT_OFFSET, texts);
+    const std::string project = fieldText(texts.Project, sizeof(texts.Project));
+    const std::string chip = project.substr(0, project.find(' '));
+    item.subtype = Subtypes::UsbcControllerFirmware;
+    item.name = UString("Parade USB4 retimer firmware");
+    item.text = UString(chip.c_str());
+    item.info = UString(("Chip: "
+                         + chip
+                         + "\nCustomer: "
+                         + fieldText(texts.Customer, sizeof(texts.Customer))
+                         + "\nLoader: "
+                         + fieldText(texts.Loader, sizeof(texts.Loader))
+                         + "\nProject: "
+                         + project
+                         + "\n")
+                            .c_str());
+}
+
+// A CRC32 without its last inversion and with the bits in reverse order
+static UINT32 nuvotonChecksum(const UByteArray & data, const UINT32 offset, const UINT32 size)
+{
+    const UINT32 crc = ~(UINT32)crc32(0, reinterpret_cast<const Bytef*>(data.constData() + offset), size);
+    UINT32 reversed = 0;
+    for (UINT32 i = 0; i < 32; i++)
+        reversed |= ((crc >> i) & 1) << (31 - i);
+    return reversed;
+}
+
+static UINT32 nuvotonHeaderSize(const ByteReader & reader, const UINT64 offset)
+{
+    NUVOTON_HEADER header;
+    NUVOTON_HEADER2 header2;
+    if (reader.read(offset, header)
+        && (header.Type == NUVOTON_TYPE_CHECKED || header.Type == NUVOTON_TYPE_UNCHECKED))
+        return sizeof(header);
+    if (!reader.read(offset, header2))
+        return 0;
+    return header2.Version == NUVOTON_VERSION_SMALL ? NUVOTON_HEADER_SIZE_SMALL
+        : header2.Version == NUVOTON_VERSION_LARGE  ? NUVOTON_HEADER_SIZE_LARGE
+                                                    : 0;
+}
+
+static UINT64 nuvotonSize(const ByteReader & reader, const UINT32 offset)
+{
+    const UINT32 headerSize = nuvotonHeaderSize(reader, offset);
+    NUVOTON_HEADER header;
+    NUVOTON_HEADER2 header2;
+    if (headerSize == 0 || !reader.read(offset, header) || !reader.read(offset, header2))
+        return 0;
+    if (headerSize == sizeof(header) && header.Type == NUVOTON_TYPE_CHECKED) {
+        std::vector<char> bytes;
+        (void)reader.readArray(offset, offsetof(NUVOTON_HEADER, HeaderChecksum), bytes);
+        if (nuvotonChecksum(UByteArray(bytes.data(), (int)bytes.size()), 0, (UINT32)bytes.size())
+            != header.HeaderChecksum)
+            return 0;
+    }
+    const UINT32 codeSize = headerSize == sizeof(header) ? header.CodeSize : header2.CodeSize;
+    return codeSize < NUVOTON_MIN_CODE_SIZE ? 0 : (UINT64)headerSize + codeSize;
+}
+
+static void describeNuvoton(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ByteReader reader(firmware);
+    item.subtype = Subtypes::NuvotonControllerFirmware;
+    item.name = UString("Nuvoton controller firmware");
+    item.headerSize = nuvotonHeaderSize(reader, 0);
+    if (item.headerSize != sizeof(NUVOTON_HEADER)) {
+        NUVOTON_HEADER2 header;
+        (void)reader.read(0, header);
+        item.info = usprintf("Load address: %08Xh\nEntry point: %08Xh\nFirmware size: %Xh (%u)\n",
+                             header.LoadAddress, header.EntryPoint, header.CodeSize, header.CodeSize);
+        return;
+    }
+
+    NUVOTON_HEADER header;
+    (void)reader.read(0, header);
+    describeControllerCode(firmware.mid(item.headerSize), item);
+    item.info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nFirmware size: %Xh (%u)\n", header.LoadAddress,
+                          header.EntryPoint, header.CodeSize, header.CodeSize);
+    CHROME_EC_VERSION version;
+    if (reader.read(sizeof(header) + CHROME_EC_VERSION_OFFSET, version)
+        && version.Signature == CHROME_EC_VERSION_SIGNATURE
+        && version.Signature2 == CHROME_EC_VERSION_SIGNATURE2) {
+        const UString text(fieldText(version.Version, sizeof(version.Version)).c_str());
+        item.text += UString(item.text.isEmpty() ? "" : " ") + text;
+        item.info += UString("Version: ") + text + UString("\n");
+    }
+    if (header.Type != NUVOTON_TYPE_CHECKED)
+        return;
+    const UINT64 checkedEnd = (UINT64)sizeof(header) + header.CheckedEnd + 1;
+    const bool valid = header.CheckedStart <= header.CheckedEnd
+        && checkedEnd <= (UINT64)firmware.size()
+        && nuvotonChecksum(firmware, (UINT32)sizeof(header) + header.CheckedStart,
+                           header.CheckedEnd - header.CheckedStart + 1)
+            == header.CodeChecksum;
+    item.info += usprintf("Header checksum: valid\nFirmware checksum: %s\n", valid ? "valid" : "invalid");
+    if (!valid)
+        item.errors.push_back(UString("checksum is invalid"));
+}
+
+// The size of what follows the data of a part
+static UINT32 asusControllerTailSize(const UINT32 signature)
+{
+    return signature == ASUS_CONTROLLER_SIGNED  ? (UINT32)sizeof(ASUS_CONTROLLER_TRAILER)
+        : signature == ASUS_CONTROLLER_CHECKSUM ? (UINT32)sizeof(UINT32)
+                                                : SHA256_HASH_SIZE;
+}
+
+static UINT64 asusControllerSize(const ByteReader & reader, const UINT32 offset)
+{
+    ASUS_CONTROLLER_HEADER header;
+    if (!reader.read(offset, header)
+        || header.HeaderSize != sizeof(header)
+        || header.Zero != 0
+        || (header.LoadAddress & 0xFFF00000) != ASUS_CONTROLLER_LOAD_ADDRESS
+        || header.DataSize < ASUS_CONTROLLER_MIN_SIZE
+        || header.DataSize > ASUS_CONTROLLER_MAX_SIZE)
+        return 0;
+    const UINT64 dataEnd = sizeof(header) + (UINT64)header.DataSize;
+    if (header.Signature == ASUS_CONTROLLER_SIGNED) {
+        ASUS_CONTROLLER_TRAILER trailer;
+        if (!reader.read(offset + dataEnd, trailer)
+            || trailer.Signature != ASUS_CONTROLLER_TRAILER_SIGNATURE
+            || trailer.Size != sizeof(trailer)
+            || trailer.HashType != ASUS_CONTROLLER_TRAILER_HASH
+            || trailer.KeyType != ASUS_CONTROLLER_TRAILER_KEY
+            || trailer.SignatureType != ASUS_CONTROLLER_TRAILER_SIGNED)
+            return 0;
+    }
+    return dataEnd + asusControllerTailSize(header.Signature);
+}
+
+static void describeAsusController(const UByteArray & firmware, CONTROLLER_FIRMWARE_INFO & item)
+{
+    const ByteReader reader(firmware);
+    ASUS_CONTROLLER_HEADER header;
+    (void)reader.read(0, header);
+    item.subtype = Subtypes::AsusControllerFirmware;
+    item.name = UString("ASUS controller firmware");
+    item.text = UString(fieldText(firmware.constData(), sizeof(header.Signature)).c_str());
+    item.headerSize = sizeof(header);
+    item.tailSize = asusControllerTailSize(header.Signature);
+    item.info = UString("Part: ")
+        + item.text
+        + usprintf("\nLoad address: %08Xh\nData size: %Xh (%u)\nFlags: %08Xh\n", header.LoadAddress,
+                   header.DataSize, header.DataSize, header.Flags);
+    if (header.VersionBuild != UINT32_MAX)
+        item.info += usprintf("Version: %u.%u.%u.%u\n", header.VersionMajor, header.VersionMinor,
+                              header.VersionRevision, header.VersionBuild);
+
+    const UINT32 dataEnd = (UINT32)firmware.size() - item.tailSize;
+    const UByteArray signedData = firmware.left(dataEnd);
+    if (header.Signature == ASUS_CONTROLLER_CHECKSUM) {
+        UINT32 checksum = 0;
+        (void)reader.read(dataEnd, checksum);
+        const Bytef* data = reinterpret_cast<const Bytef*>(firmware.constData() + sizeof(header));
+        const bool valid = (UINT32)crc32(0, data, header.DataSize) == checksum;
+        item.info += usprintf("Checksum: %08Xh, %s\n", checksum, valid ? "valid" : "invalid");
+        if (!valid)
+            item.errors.push_back(UString("checksum is invalid"));
+        return;
+    }
+
+    const bool isSigned = header.Signature == ASUS_CONTROLLER_SIGNED;
+    const UINT32 hashOffset = dataEnd + (isSigned ? (UINT32)offsetof(ASUS_CONTROLLER_TRAILER, Hash) : 0);
+    const bool hashValid = byteString(firmware.mid(hashOffset, SHA256_HASH_SIZE))
+        == sha2Hash(byteString(signedData), SHA256_HASH_SIZE);
+    item.checks = usprintf("Hash: %s\n", hashValid ? "valid" : "invalid");
+    if (!hashValid)
+        item.errors.push_back(UString("hash is invalid"));
+    if (!isSigned)
+        return;
+    ASUS_CONTROLLER_TRAILER trailer;
+    (void)reader.read(dataEnd, trailer);
+    const UINT32 exponent =
+        ((UINT32)trailer.Exponent[0] << 16) | ((UINT32)trailer.Exponent[1] << 8) | trailer.Exponent[2];
+    const bool valid =
+        rsa_check_signature(trailer.Modulus, sizeof(trailer.Modulus), exponent, trailer.SignatureBytes,
+                            sizeof(trailer.SignatureBytes), TCG_SIGNATURE_SCHEME_ID_RSAPSS,
+                            TCG_HASH_ALGORITHM_ID_SHA256, reinterpret_cast<const UINT8*>(signedData.constData()),
+                            (UINT32)signedData.size())
+        == RSA_SIGNATURE_VALID;
+    item.keys = UString("RSA public key:")
+        + hexBytes(std::string(reinterpret_cast<const char*>(trailer.Modulus), sizeof(trailer.Modulus)), false)
+        + UString("\nRSA signature:")
+        + hexBytes(std::string(reinterpret_cast<const char*>(trailer.SignatureBytes),
+                               sizeof(trailer.SignatureBytes)),
+                   false)
+        + UString("\n");
+    item.checks += usprintf("Signature check: %s\n", valid ? "passed" : "failed");
+    if (!valid)
+        item.errors.push_back(UString("signature is invalid"));
+}
+
 // A layout of controller firmware: the value the raw area search finds it by and where in the firmware that
 // stands, how the size is found, and what the item shows. HP's layouts have a parser of their own, which adds
 // items below them
@@ -1326,6 +1545,11 @@ static const ControllerFirmwareLayout controllerFirmwareLayouts[] = {
     { AMD_XHCI_SIGNATURE,             0xFFFFFFFF, AMD_XHCI_OFFSET,    amdXhciSize,        describeAmdXhci },
     { AMD_XHCI_SIGNATURE,             0xFFFFFFFF, AMD_XHCI_OFFSET2,   amdXhciSize,        describeAmdXhci },
     { AMD_PROMONTORY_SIGNATURE,       0xFFFFFFFF, 0,                  amdPromontorySize,  describeAmdPromontory },
+    { PARADE_TEXT_SIGNATURE,          0xFFFFFFFF, PARADE_TEXT_OFFSET, paradeSize,         describeParade },
+    { NUVOTON_SIGNATURE,              0xFFFFFFFF, 0,                  nuvotonSize,        describeNuvoton },
+    { ASUS_CONTROLLER_SIGNED,         0xFFFFFFFF, 0,                  asusControllerSize, describeAsusController },
+    { ASUS_CONTROLLER_CHECKSUM,       0xFFFFFFFF, 0,                  asusControllerSize, describeAsusController },
+    { ASUS_CONTROLLER_HASHED,         0xFFFFFFFF, 0,                  asusControllerSize, describeAsusController },
 };
 // clang-format on
 

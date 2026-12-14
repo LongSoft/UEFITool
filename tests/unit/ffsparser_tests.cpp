@@ -9727,6 +9727,212 @@ TEST_CASE("AMD xHCI firmware is one part, or 8000h bytes of another part and tha
     }
 }
 
+// An image with a piece of controller firmware between other data, and its item when there is one
+static UModelIndex parseOneController(TreeModel & model, FfsParser & parser, const std::string & firmware)
+{
+    const UByteArray image =
+        imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    return firstItem(model, Types::ControllerFirmware);
+}
+
+TEST_CASE("Parade retimer firmware is found by the texts behind its code")
+{
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        std::string firmware(0xE000, '\xFF');
+        firmware.replace(0, 8, "\x78\xFF\xE4\xF6\xD8\xFD\x90\x08");
+        firmware.replace(0x7000, 8,
+                         std::string("\x55\xAA\x01\x1F"
+                                     "AMD\0",
+                                     8));
+        firmware.replace(0x701F, 22, std::string("With Bootloader 1.0.1\0", 22));
+        firmware.replace(0x703D, 44, std::string("PS8830 retimer only generic project 20211025\0", 44));
+        firmware[0x703D + 44] = '\0';
+        if (i == 1)
+            firmware[0] = '\x79'; // Other code
+        else if (i == 2)
+            firmware[0x703D] = 'X'; // Another chip
+        TreeModel model;
+        FfsParser parser(&model);
+        const UModelIndex item = parseOneController(model, parser, firmware);
+        REQUIRE(item.isValid() == (i == 0));
+        if (i != 0)
+            continue;
+        CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
+        CHECK(str(model.name(item)) == "Parade USB4 retimer firmware");
+        CHECK(str(model.text(item)) == "PS8830");
+        CHECK(model.bodySize(item) == 0xE000);
+        CHECK(str(model.info(item))
+                  .find("Chip: PS8830\nCustomer: AMD\nLoader: With Bootloader 1.0.1\n"
+                        "Project: PS8830 retimer only generic project 20211025")
+              != std::string::npos);
+    }
+}
+
+// The checksum of Nuvoton firmware: a CRC32 without its last inversion and with the bits in reverse order
+static UINT32 nuvotonChecksum(const std::string & data)
+{
+    const UINT32 crc = ~(UINT32)crc32(0, reinterpret_cast<const UINT8*>(data.data()), (uInt)data.size());
+    UINT32 reversed = 0;
+    for (int i = 0; i < 32; i++)
+        reversed |= ((crc >> i) & 1) << (31 - i);
+    return reversed;
+}
+
+TEST_CASE("Nuvoton controller firmware has one of two headers, and its checksums are checked when it has them")
+{
+    struct Case {
+        UINT16 type; // 0 for the header without checksums
+        bool checksums;
+        int damage; // Where a bit is changed, or -1
+        bool item;
+        const char* info;
+    };
+    const Case cases[] = {
+        { 0xAB1E, true, -1, true,
+          "Load address: 10070000h\nEntry point: 100701F5h\nFirmware size: 2000h (8192)\nHeader checksum: valid\n"
+          "Firmware checksum: valid" },
+        { 0xAB1E, true, 0x1000, true, "Header checksum: valid\nFirmware checksum: invalid" },
+        { 0xAB1E, true, 0x09, false, "" }, // The checksum of the header is needed to tell it apart
+        { 0x54E1, false, -1, true, "Firmware size: 2000h (8192)\nVersion: azalea_v3.4.113376-ec:55046b,os" },
+        { 0, false, -1, true, "Load address: 10070000h\nEntry point: 100701F5h\nFirmware size: 2000h (8192)" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string header(cases[i].type != 0 ? 0x40 : 0xC0, '\0');
+        std::string code(0x2000, '\x5A');
+        put(header, 0, 0x2A3B4D5E, 4);
+        if (cases[i].type != 0) {
+            put(header, 4, cases[i].type, 2);
+            put(header, 9, 0x10070000, 4);
+            put(header, 13, 0x100701F5, 4);
+            put(header, 21, code.size() - 0x41, 4); // The last byte the checksum covers
+            put(header, 25, code.size(), 4);
+        }
+        else {
+            put(header, 4, 0x0B09, 4);
+            put(header, 8, 0x10070000, 4);
+            put(header, 12, 0x100701F5, 4);
+            put(header, 16, code.size(), 4);
+        }
+        if (cases[i].type == 0x54E1) {
+            put(code, 0x140, 0xCE778899, 4);
+            code.replace(0x144, 32, std::string("azalea_v3.4.113376-ec:55046b,os\0", 32));
+            put(code, 0x16C, 0xCEAABBDD, 4);
+        }
+        if (cases[i].checksums) {
+            put(header, 0x38, nuvotonChecksum(header.substr(0, 0x38)), 4);
+            put(header, 0x3C, nuvotonChecksum(code.substr(0, code.size() - 0x40)), 4);
+        }
+        std::string firmware = header + code;
+        if (cases[i].damage >= 0)
+            firmware[cases[i].damage] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        const UModelIndex item = parseOneController(model, parser, firmware);
+        REQUIRE(item.isValid() == cases[i].item);
+        CHECK(hasMessage(parser, "Nuvoton controller firmware checksum is invalid") == (i == 1));
+        if (!cases[i].item)
+            continue;
+        CHECK(model.subtype(item) == Subtypes::NuvotonControllerFirmware);
+        CHECK(str(model.name(item)) == "Nuvoton controller firmware");
+        CHECK(str(model.text(item)) == (cases[i].type == 0x54E1 ? "azalea_v3.4.113376-ec:55046b,os" : ""));
+        CHECK(model.headerSize(item) == header.size());
+        CHECK(model.bodySize(item) == code.size());
+        CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
+    }
+}
+
+// The signature of the test firmware below, made with the key of manifestKeyModulus
+static const char* asusSignature =
+    "3003018C21AB20F6DCD7502E3866D5989E7B9D97E7936C71EAAC1F4177CEC816A3F643E472E4F5B4DD61A05CFF383187"
+    "EB39BD841205F34C6074E1134FB643EF35D31031B9E6042F2AC29E38D8269DD071B18EE9E9FD5D7E69EF827712F34DD9"
+    "1C9D0791029511E56D86BDC0164F6511B8B97FFF667DE661265F3D2D04391DDEF8D28E342D56E7BB9137C00F7726ADFB"
+    "F48CF281604D3643158FF7357ADBE6B04AA0E98865A029E6843CAACB149DE674DB6AB0C5545317941511C7E7CDE9AAAB"
+    "5152A216E0CA2B66128CB0388B6E3C2970754A5C9B29E11A3221F01EC68ACE88495EC66D8E6FEE860D8B2CC47CC708AA"
+    "41BE5B4B5EDAA8378046380A8C4D2943";
+
+TEST_CASE("The parts of ASUS controller firmware have a signature, a checksum or a hash behind their data")
+{
+    struct Case {
+        const char* part;
+        int damage; // Where a bit is changed, or -1
+        bool item;
+        const char* info;
+    };
+    const Case cases[] = {
+        { "KTLR", -1, true,
+          "Part: KTLR\nLoad address: 2004B0E0h\nData size: 1000h (4096)\nFlags: 00000020h\nVersion: 1.2.3.4\n"
+          "Hash: valid\nSignature check: passed" },
+        { "KTLR", 0x800, true, "Hash: invalid\nSignature check: failed" },
+        { "KTLR", 0x1022, false, "" }, // The size of what is behind the data
+        { "6953", -1, true,
+          "Part: 6953\nLoad address: 2004B0E0h\nData size: 1000h (4096)\nFlags: FFFFFFFFh\nChecksum: " },
+        { "6953", 0x800, true, "h, invalid" },
+        { "5911", -1, true, "Flags: FFFFFFFFh\nHash: valid" },
+        { "5911", 0x800, true, "Hash: invalid" },
+        { "5912", -1, false, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string part = cases[i].part;
+        std::string firmware(0x20, '\xFF');
+        firmware.replace(0, 4, part);
+        put(firmware, 4, 0x2004B0E0, 4);
+        put(firmware, 8, 0x20, 4);
+        put(firmware, 12, 0x1000, 4);
+        if (part == "KTLR") {
+            put(firmware, 0x10, 0x20, 4);
+            put(firmware, 0x14, 0x0000000400030201ULL, 8);
+            put(firmware, 0x1C, 0, 4);
+        }
+        firmware += std::string(0x1000, '\x5A');
+        std::string hash(SHA256_HASH_SIZE, '\0');
+        sha256(firmware.data(), (unsigned long)firmware.size(), &hash[0]);
+        if (part == "KTLR") {
+            const std::string key =
+                bytesOfHex("3082010A0282010100") + bytesOfHex(manifestKeyModulus) + bytesOfHex("0203010001");
+            firmware += bytesOfHex("07693E02")
+                + bytesOfHex("10002000")
+                + hash
+                + bytesOfHex("02000E01")
+                + key
+                + bytesOfHex("20000001")
+                + bytesOfHex(asusSignature);
+        }
+        else if (part == "6953") {
+            std::string checksum(4, '\0');
+            const UINT8* data = reinterpret_cast<const UINT8*>(firmware.data()) + 0x20;
+            put(checksum, 0, crc32(0, data, 0x1000), 4);
+            firmware += checksum;
+        }
+        else {
+            firmware += hash;
+        }
+        if (cases[i].damage >= 0)
+            firmware[cases[i].damage] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        const UModelIndex item = parseOneController(model, parser, firmware);
+        REQUIRE(item.isValid() == cases[i].item);
+        if (!cases[i].item)
+            continue;
+        CHECK(model.subtype(item) == Subtypes::AsusControllerFirmware);
+        CHECK(str(model.name(item)) == "ASUS controller firmware");
+        CHECK(str(model.text(item)) == part);
+        CHECK(model.headerSize(item) == 0x20);
+        CHECK(model.bodySize(item) == 0x1000);
+        CHECK(model.tailSize(item) == firmware.size() - 0x1020);
+        CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
+        CHECK(hasMessage(parser, "ASUS controller firmware hash is invalid") == (i == 1 || i == 6));
+        CHECK(hasMessage(parser, "ASUS controller firmware signature is invalid") == (i == 1));
+        CHECK(hasMessage(parser, "ASUS controller firmware checksum is invalid") == (i == 4));
+        CHECK((str(parser.getSecurityInfo()).find("RSA public key:") != std::string::npos) == (part == "KTLR"));
+    }
+}
+
 // The footer of Infineon USB-C controller firmware
 static std::string infineonFooter(const UINT32 start, const UINT32 size, const UINT32 index)
 {

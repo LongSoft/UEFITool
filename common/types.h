@@ -329,6 +329,8 @@ enum ControllerFirmwareSubtypes {
     MicrochipControllerFirmware,
     UsbcControllerFirmware,
     AmdControllerFirmware,
+    NuvotonControllerFirmware,
+    AsusControllerFirmware,
 };
 
 enum StartupApDataEntrySubtypes {

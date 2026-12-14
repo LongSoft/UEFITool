@@ -384,6 +384,117 @@ typedef struct AMD_PROMONTORY_HEADER_ {
     char ChipSuffix[3];
 } AMD_PROMONTORY_HEADER;
 
+// Firmware of Parade's USB4 retimers. The code starts as the compiler starts every program of the controller, so
+// the texts behind it tell it apart
+#define PARADE_TEXT_SIGNATURE 0x1F01AA55UL
+#define PARADE_TEXT_OFFSET    0x7000
+#define PARADE_FIRMWARE_SIZE  0xE000
+#define PARADE_CODE_START     "\x78\xFF\xE4\xF6\xD8\xFD\x90\x08"
+
+typedef struct PARADE_TEXTS_ {
+    UINT32 Signature;
+    char Customer[0x14]; // The texts end with a zero byte
+    char Vendor[7];      // PAR
+    char Loader[0x1E];
+    char Project[0x43]; // Starts with the name of the chip
+} PARADE_TEXTS;
+
+// Nuvoton's controllers load their firmware by this header. The checksums are optional, and the first one is
+// needed to tell the first type apart
+#define NUVOTON_SIGNATURE      0x2A3B4D5EUL
+#define NUVOTON_TYPE_CHECKED   0xAB1E
+#define NUVOTON_TYPE_UNCHECKED 0x54E1
+#define NUVOTON_MIN_CODE_SIZE  0x1000
+
+typedef struct NUVOTON_HEADER_ {
+    UINT32 Signature;
+    UINT16 Type;
+    UINT8 SpiClock;
+    UINT8 ReadMode;
+    UINT8 UseChecksums;
+    UINT32 LoadAddress;
+    UINT32 EntryPoint;
+    UINT32 CheckedStart; // The first and the last byte the checksum covers, from the end of the header on
+    UINT32 CheckedEnd;
+    UINT32 CodeSize;
+    UINT8 Reserved[0x1B];
+    UINT32 HeaderChecksum; // Covers the header up to here
+    UINT32 CodeChecksum;
+} NUVOTON_HEADER;
+
+// Newer controllers have a header with another layout, of one of two sizes. What follows these fields isn't known
+#define NUVOTON_VERSION_SMALL     0xB09
+#define NUVOTON_HEADER_SIZE_SMALL 0xC0
+#define NUVOTON_VERSION_LARGE     0xB0C
+#define NUVOTON_HEADER_SIZE_LARGE 0x120
+
+typedef struct NUVOTON_HEADER2_ {
+    UINT32 Signature;
+    UINT32 Version;
+    UINT32 LoadAddress;
+    UINT32 EntryPoint;
+    UINT32 CodeSize;
+} NUVOTON_HEADER2;
+
+// Controller firmware made with ChromeOS's sources has its version at this place of the code
+#define CHROME_EC_VERSION_OFFSET     0x140
+#define CHROME_EC_VERSION_SIGNATURE  0xCE778899UL
+#define CHROME_EC_VERSION_SIGNATURE2 0xCEAABBDDUL
+
+typedef struct CHROME_EC_VERSION_ {
+    UINT32 Signature;
+    char Version[32];
+    UINT32 Size;
+    UINT32 Unknown;
+    UINT32 Signature2;
+} CHROME_EC_VERSION;
+
+// The parts of the firmware of ASUS's controllers. Each has the same header, but another check behind its data
+#define ASUS_CONTROLLER_SIGNED       0x524C544BUL // KTLR
+#define ASUS_CONTROLLER_CHECKSUM     0x33353936UL // 6953
+#define ASUS_CONTROLLER_HASHED       0x31313935UL // 5911
+#define ASUS_CONTROLLER_MIN_SIZE     0x1000
+#define ASUS_CONTROLLER_MAX_SIZE     0x100000
+#define ASUS_CONTROLLER_LOAD_ADDRESS 0x20000000UL // All of them load into the first megabyte from here on
+
+typedef struct ASUS_CONTROLLER_HEADER_ {
+    UINT32 Signature;
+    UINT32 LoadAddress;
+    UINT16 HeaderSize;
+    UINT16 Zero;
+    UINT32 DataSize;
+    UINT32 Flags;
+    UINT8 VersionMajor; // All of the version is FFh when there is none
+    UINT8 VersionMinor;
+    UINT16 VersionRevision;
+    UINT32 VersionBuild;
+    UINT32 Unknown;
+} ASUS_CONTROLLER_HEADER;
+
+// What follows the data of the signed part: the hash of the header and the data, an RSA key and an RSASSA-PSS
+// signature of the same range, all big-endian
+#define ASUS_CONTROLLER_TRAILER_SIGNATURE 0x6907
+#define ASUS_CONTROLLER_TRAILER_HASH      0x10
+#define ASUS_CONTROLLER_TRAILER_KEY       0x02
+#define ASUS_CONTROLLER_TRAILER_SIGNED    0x20
+
+typedef struct ASUS_CONTROLLER_TRAILER_ {
+    UINT16 Signature;
+    UINT16 Size;
+    UINT16 HashType;
+    UINT16 HashSize;
+    UINT8 Hash[SHA256_HASH_SIZE];
+    UINT16 KeyType;
+    UINT16 KeySize;
+    UINT8 KeyHeader[9];
+    UINT8 Modulus[0x100];
+    UINT8 ExponentHeader[2];
+    UINT8 Exponent[3];
+    UINT16 SignatureType;
+    UINT16 SignatureSize;
+    UINT8 SignatureBytes[0x100];
+} ASUS_CONTROLLER_TRAILER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -444,7 +555,12 @@ inline bool isControllerFirmwareValue(const UINT32 value)
         case TI_CONFIGURATION_SIGNATURE:
         case AMD_IMC_SIGNATURE:
         case AMD_XHCI_SIGNATURE:
-        case AMD_PROMONTORY_SIGNATURE:       return true;
+        case AMD_PROMONTORY_SIGNATURE:
+        case PARADE_TEXT_SIGNATURE:
+        case NUVOTON_SIGNATURE:
+        case ASUS_CONTROLLER_SIGNED:
+        case ASUS_CONTROLLER_CHECKSUM:
+        case ASUS_CONTROLLER_HASHED:         return true;
         default:
             return (value & 0x00FFFFFF) == KEYBOARD_CONTROLLER_SIGNATURE2
                 || (value & 0x00FFFFFF) == CYPRESS_ROW_START;
