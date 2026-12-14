@@ -10,7 +10,7 @@
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
  The RSA check of Boot Guard manifests verifies both signature schemes, and tells keys it can't handle from
- signatures that fail.
+ signatures that fail. The hash functions give known answers.
  */
 
 #include <cstdlib>
@@ -20,6 +20,7 @@
 #include "../../common/crypto/ecdsa.h"
 #include "../../common/crypto/rsa.h"
 #include "../../common/crypto/sha2.h"
+#include "../../common/utility.h"
 
 // A 1024-bit key with exponent 65537, and its signatures of "UEFITool RSA test", made for these tests and checked
 // with Go's crypto/rsa. Boot Guard keys are larger, but the check works the same for any size
@@ -58,6 +59,46 @@ static rsa_signature_check checkRsa(const UByteArray & modulus, const UINT32 exp
                                exponent, reinterpret_cast<const UINT8*>(signature.constData()),
                                (UINT32)signature.size(), scheme, hashAlgorithm,
                                reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
+}
+
+TEST_CASE("Each hash function gives the published hash of a known text, and the right one for data of any length")
+{
+    // The second value is the hash of the hashes of 0 to 300 bytes of data, made with Python's hashlib. These
+    // lengths reach every way in which the padding fills up the last block, or needs one more
+    const struct {
+        UINT16 algorithm;
+        const char* ofAbc;
+        const char* ofAllLengths;
+    } cases[] = {
+        { TCG_HASH_ALGORITHM_ID_SHA1, "A9993E364706816ABA3E25717850C26C9CD0D89D",
+          "E570432B09AC39935AD256F819B381BA3900DBBD" },
+        { TCG_HASH_ALGORITHM_ID_SHA256, "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
+          "60D63FF40B5558727A9B786AC0BE9300F7CA58FD9DDD3B2F3681B369018A87DC" },
+        { TCG_HASH_ALGORITHM_ID_SHA384,
+          "CB00753F45A35E8BB5A03D699AC65007272C32AB0EDED1631A8B605A43FF5BED"
+          "8086072BA1E7CC2358BAECA134C825A7",
+          "022AC2B92DCDB9358B044B9475CD22BACAE49D2510F5493370847B4C61050CAC"
+          "C2325D1D80119ADBC3CA9EAA7ECD3DE7" },
+        { TCG_HASH_ALGORITHM_ID_SHA512,
+          "DDAF35A193617ABACC417349AE20413112E6FA4E89A97EA20A9EEEE64B55D39A"
+          "2192992A274FC1A836BA3C23A3FEEBBD454D4423643CE80E2A9AC94FA54CA49F",
+          "E1F2F7D5D8FC48DB06EC2A0EED639593F549CAFFA40245747258761214A3EC07"
+          "134903FDE52ACE6CFAE161A82097BA01F33A97D48DD6A80D4521D96D7401357E" },
+        { TCG_HASH_ALGORITHM_ID_SM3, "66C7F0F462EEEDD9D1F2D46BDC10E4E24167C4875CF2F7A2297DA02B8F4BA8E0",
+          "10E597D19DE6EF579A2BD9FC979F44567567EF2B1E52945DB3B4B0753129D953" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        CHECK((hashOf(cases[i].algorithm, ba("abc")) == fromHex(cases[i].ofAbc)));
+        UByteArray hashes;
+        for (int length = 0; length <= 300; length++) {
+            UByteArray data;
+            for (int byte = 0; byte < length; byte++)
+                data += (char)(UINT8)(byte * 7 + length);
+            hashes += hashOf(cases[i].algorithm, data);
+        }
+        CHECK((hashOf(cases[i].algorithm, hashes) == fromHex(cases[i].ofAllLengths)));
+    }
 }
 
 TEST_CASE("The hash that an RSA signature holds can be read with the key it was made with")
