@@ -172,6 +172,20 @@ typedef struct SONY_PICTURE_HEADER_ {
     UINT32 UncompressedSize;
 } SONY_PICTURE_HEADER;
 
+// What MSI keeps in PE32 sections besides images. A pack of pictures counts them and has a number and a size in
+// front of each. The data of a board has its name behind seven bytes and a zero
+#define MSI_DATA_SIGNATURE        "$MsI$"
+#define MSI_DATA_SIGNATURE_SIZE   5
+#define MSI_BOARD_NAME_OFFSET     0x0D
+#define MSI_BOARD_NAME_SIZE       0x10
+#define MSI_BOARD_NAME_START      "ms"
+#define MSI_BOARD_NAME_START_SIZE 2
+
+typedef struct MSI_PICTURE_HEADER_ {
+    UINT16 Number; // From 1
+    UINT32 Size;
+} MSI_PICTURE_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -218,5 +232,8 @@ inline bool isVendorDataValue(const UINT32 value)
 
 // The size of the vendor data at the offset, or 0 if there is none that fits into the data
 UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset);
+
+// Whether the body of a PE32 section is MSI's data, with the section's text and info lines for it
+bool isMsiData(const UByteArray & body, UString & text, UString & info);
 
 #endif // VENDORDATA_H

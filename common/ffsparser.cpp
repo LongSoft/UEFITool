@@ -5911,6 +5911,20 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE && !scrambled) {
         if (probe)
             return U_INVALID_IMAGE;
+        // MSI keeps pictures and data on its boards in PE32 sections
+        UString text;
+        UINT32 coveredSize = 0;
+        EMBEDDED_DATA_INFO picture;
+        if (isMsiData(body, text, info)) {
+            model->setText(index, text);
+            model->addInfo(index, UString("\n") + info);
+            return U_SUCCESS;
+        }
+        if (embeddedDataSize(body, 0, coveredSize, picture) == (UINT32)body.size()) {
+            model->setText(index, picture.name);
+            model->addInfo(index, UString("\n") + picture.info.left(picture.info.length() - 1));
+            return U_SUCCESS;
+        }
         info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader.e_magic);
         msg(usprintf("%s: PE32 image with invalid DOS signature", __FUNCTION__), index);
         model->addInfo(index, info);

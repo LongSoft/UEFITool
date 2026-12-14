@@ -471,6 +471,44 @@ UINT32 vendorDataSize(const UByteArray & data, const UINT32 offset)
     return vendorDataLayout(ByteReader(data), offset, size) ? size : 0;
 }
 
+// The number of pictures in a pack that ends with the last one, or 0 if it isn't one
+static UINT16 msiPictureCount(const ByteReader & reader)
+{
+    UINT16 count = 0;
+    UINT64 offset = MSI_DATA_SIGNATURE_SIZE;
+    if (!reader.read(offset, count))
+        return 0;
+    offset += sizeof(count);
+    for (UINT32 i = 1; i <= count; i++) {
+        MSI_PICTURE_HEADER header;
+        if (!reader.read(offset, header) || header.Number != i)
+            return 0;
+        offset += sizeof(header) + (UINT64)header.Size;
+    }
+    return offset == reader.size() ? count : 0;
+}
+
+bool isMsiData(const UByteArray & body, UString & text, UString & info)
+{
+    const ByteReader reader(body);
+    if (!reader.fits(0, MSI_DATA_SIGNATURE_SIZE)
+        || memcmp(body.constData(), MSI_DATA_SIGNATURE, MSI_DATA_SIGNATURE_SIZE) != 0)
+        return false;
+    const UINT16 count = msiPictureCount(reader);
+    if (count != 0) {
+        text = UString("MSI picture pack");
+        info = usprintf("Pictures: %u", count);
+        return true;
+    }
+    char name[MSI_BOARD_NAME_SIZE];
+    if (!reader.read(MSI_BOARD_NAME_OFFSET, name)
+        || memcmp(name, MSI_BOARD_NAME_START, MSI_BOARD_NAME_START_SIZE) != 0)
+        return false;
+    text = UString("MSI board data");
+    info = UString("Board: ") + fieldText(name, sizeof(name));
+    return true;
+}
+
 USTATUS FfsParser::parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent)
 {
     UINT32 size = 0;
