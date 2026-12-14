@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "unit_tests.h"
+#include "../../common/records.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
 
@@ -91,6 +92,49 @@ struct TestRecord {
 static UByteArray bytesOf(const TestRecord & record)
 {
     return UByteArray(reinterpret_cast<const char*>(&record), (int)sizeof(record));
+}
+
+TEST_CASE("Only items whose bytes are in the image are inImage")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, "root", UModelIndex());
+    const UModelIndex child = add(model, "child", root);
+    const UModelIndex boundary = add(model, "boundary", root);
+    model.setCompressed(boundary, true);
+    const UModelIndex inside = add(model, "inside", boundary);
+    REQUIRE(model.compressed(inside));
+    CHECK(model.inImage(root));
+    CHECK(model.inImage(child));
+    // The item where compressed data begins holds the compressed bytes of the image, its children don't
+    CHECK(model.inImage(boundary));
+    CHECK_FALSE(model.inImage(inside));
+    CHECK_FALSE(model.inImage(UModelIndex()));
+}
+
+TEST_CASE("Items in the image and in data the PSP decompresses have fixed addresses, others don't")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, "root", UModelIndex());
+    const UModelIndex boundary = add(model, "boundary", root);
+    model.setCompressed(boundary, true);
+    model.setUncompressedData(boundary, ba("abcd"));
+    const UModelIndex inside = add(model, "inside", boundary);
+    const UModelIndex nested = add(model, "nested", inside);
+    model.setUncompressedData(nested, ba("ef"));
+    const UModelIndex deeper = add(model, "deeper", nested);
+    CHECK(model.hasFixedAddress(root));
+    CHECK(model.hasFixedAddress(boundary));
+    CHECK_FALSE(model.hasFixedAddress(inside));
+    CHECK_FALSE(model.hasFixedAddress(UModelIndex()));
+
+    // Data the PSP decompresses before the x86 side starts has fixed addresses, but data decompressed again
+    // inside it doesn't
+    PSP_DECOMPRESSION_RECORD pspRecord = { };
+    pspRecord.destination = 0x9BFFFE0;
+    REQUIRE(model.addRecord(boundary, pspRecord));
+    CHECK(model.hasFixedAddress(inside));
+    CHECK(model.hasFixedAddress(nested));
+    CHECK_FALSE(model.hasFixedAddress(deeper));
 }
 
 TEST_CASE("Records keep their order and read back by kind")

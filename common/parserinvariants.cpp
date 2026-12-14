@@ -128,22 +128,33 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         }
     }
 
-    // R5: each kind of record once, and each pad file GUID once
+    // R5: each kind of record once, each pad file GUID once, and no two pins alike; R6: pins only on items with
+    // fixed addresses
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;
+    std::set<std::string> pins;
     for (size_t i = 0; i < records.size(); i++) {
-        kindCounts[records[i].kind]++;
-        if (records[i].kind != RecordKinds::PadFileGuid)
-            continue;
-        const UByteArray guid = records[i].data.left((int)sizeof(EFI_GUID));
-        if (!padFileGuids.insert(std::string(guid.constData(), (size_t)guid.size())).second)
-            report("R5-facts", index, "two records of one pad file GUID");
+        const ItemRecord & record = records[i];
+        if (record.kind == RecordKinds::PadFileGuid) {
+            const UByteArray guid = record.data.left((int)sizeof(EFI_GUID));
+            if (!padFileGuids.insert(std::string(guid.constData(), (size_t)guid.size())).second)
+                report("R5-facts", index, "two records of one pad file GUID");
+        }
+        else if (record.kind == RecordKinds::Pin) {
+            if (!pins.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
+                report("R5-facts", index, "two pins alike");
+        }
+        else {
+            kindCounts[record.kind]++;
+        }
     }
     for (std::map<UINT16, UINT32>::const_iterator kind = kindCounts.begin(); kind != kindCounts.end(); ++kind) {
-        if (kind->first != RecordKinds::PadFileGuid && kind->second > 1)
+        if (kind->second > 1)
             report("R5-facts", index, usprintf("%u records of kind %u, expected 1", kind->second, kind->first));
     }
+    if (!pins.empty() && !model->hasFixedAddress(index))
+        report("R6-pins", index, "a pin on an item in data decompressed at run time");
 
     if (model->rowCount(index) > 0)
         checkChildren(index);

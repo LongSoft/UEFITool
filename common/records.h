@@ -32,12 +32,19 @@ enum : UINT16 {
     GuidedSection = 22,
     GuidedSectionBody = 23,
     FreeformGuidedSection = 24,
+    PspDecompression = 25,
     TeImageSection = 30,
     TeImageBaseType = 31,
     NvarEntry = 40,
     PadFileGuid = 100,
-    LastSectionPadding = 101
+    LastSectionPadding = 101,
+    Pin = 130
 };
+}
+
+// Why an item must stay at its address
+namespace PinReasons {
+enum : UINT8 { RunsInPlace = 1, RomHole = 2, FfsFixedAttribute = 3, LocatedByAddress = 4, NotUnderstood = 5 };
 }
 
 // Gaps between fields are explicit reserved fields, so a record has no indeterminate bytes,
@@ -106,6 +113,13 @@ typedef struct COMPRESSED_SECTION_BODY_RECORD_ {
     enum { kind = RecordKinds::CompressedSectionBody };
 } COMPRESSED_SECTION_BODY_RECORD;
 
+// Added to the item where the data of a BIOS image the PSP decompresses begins, before the x86 side starts:
+// the PSP puts it at the destination its BIOS directory entry names, so the items in it keep their addresses
+typedef struct PSP_DECOMPRESSION_RECORD_ {
+    UINT64 destination;
+    enum { kind = RecordKinds::PspDecompression };
+} PSP_DECOMPRESSION_RECORD;
+
 typedef struct TE_IMAGE_SECTION_RECORD_ {
     UINT32 originalImageBase;
     UINT32 adjustedImageBase;
@@ -140,6 +154,16 @@ typedef struct LAST_SECTION_PADDING_RECORD_ {
     UINT32   alignment;
     enum { kind = RecordKinds::LastSectionPadding };
 } LAST_SECTION_PADDING_RECORD;
+
+// An item that must stay at its address, with a record for each reason that holds; the detail is 0 for reasons
+// that have none. Only items with fixed addresses get pins: those in the image, and in data the PSP decompresses
+// before the x86 side starts, not those in data decompressed later, which goes wherever memory is free
+typedef struct PIN_RECORD_ {
+    UINT8    reason;
+    UINT8    detail;
+    UINT8    reserved[2];
+    enum { kind = RecordKinds::Pin };
+} PIN_RECORD;
 // clang-format on
 
 static_assert(sizeof(VOLUME_RECORD) == 32, "VOLUME_RECORD must not have padding");
@@ -152,10 +176,12 @@ static_assert(sizeof(FREEFORM_GUIDED_SECTION_RECORD) == 16,
               "FREEFORM_GUIDED_SECTION_RECORD must not have padding");
 static_assert(sizeof(COMPRESSED_SECTION_RECORD) == 8, "COMPRESSED_SECTION_RECORD must not have padding");
 static_assert(sizeof(COMPRESSED_SECTION_BODY_RECORD) == 8, "COMPRESSED_SECTION_BODY_RECORD must not have padding");
+static_assert(sizeof(PSP_DECOMPRESSION_RECORD) == 8, "PSP_DECOMPRESSION_RECORD must not have padding");
 static_assert(sizeof(TE_IMAGE_SECTION_RECORD) == 8, "TE_IMAGE_SECTION_RECORD must not have padding");
 static_assert(sizeof(TE_IMAGE_BASE_TYPE_RECORD) == 4, "TE_IMAGE_BASE_TYPE_RECORD must not have padding");
 static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have padding");
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
+static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 
 #endif // RECORDS_H

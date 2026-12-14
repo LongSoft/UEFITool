@@ -198,6 +198,11 @@ public:
     void setFixed(const UModelIndex & index, const bool fixed);
 
     bool compressed(const UModelIndex & index) const;
+    // The item's bytes are bytes of the image: it isn't compressed, or compressed data begins at it
+    bool inImage(const UModelIndex & index) const;
+    // The item has its address when the x86 side starts: it is in the image, or in data the PSP decompresses
+    // before then, and not in data decompressed again inside that
+    bool hasFixedAddress(const UModelIndex & index) const;
     void setCompressed(const UModelIndex & index, const bool compressed);
 
     UByteArray uncompressedData(const UModelIndex & index) const;

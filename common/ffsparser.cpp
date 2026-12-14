@@ -162,6 +162,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     fitPointer = 0;
     indexesAddressDiffs.clear();
     pspFilesList.clear();
+    pspBiosImages.clear();
     protectedRegionsBase = 0;
     securityInfo = "";
     protectedRanges.clear();
@@ -2997,6 +2998,8 @@ USTATUS FfsParser::parseFileHeader(const UByteArray & file, const UINT32 localOf
     fileRecord.emptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
     fileRecord.guid = fileHeader.Name;
     model->addRecord(index, fileRecord);
+    if (fileHeader.Attributes & FFS_ATTRIB_FIXED)
+        addPin(index, PinReasons::FfsFixedAttribute);
 
     // Override lastVtf index, if needed. A VTF in compressed data never replaces one outside it, because only
     // that one ends right below 4 GB, where the image is mapped from
@@ -3119,6 +3122,7 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             model->setText(index, UString("AMI ROM hole"));
             // Mark ROM hole file as Fixed in the image
             model->setFixed(index, Fixed);
+            addPin(index, PinReasons::RomHole);
             // No need to parse further
             return U_SUCCESS;
         }
@@ -4154,6 +4158,7 @@ USTATUS FfsParser::parseGuidedSectionBody(const UModelIndex & index)
     else if (algorithm != COMPRESSION_ALGORITHM_NONE) {
         model->setUncompressedData(index, processed);
         model->setCompressed(index, true);
+        addPspDecompression(index);
     }
 
     if (!parseCurrentSection) {
@@ -4777,6 +4782,40 @@ USTATUS FfsParser::parseResetVectorData()
 
     model->addInfo(lastVtf, info);
     return U_SUCCESS;
+}
+
+void FfsParser::addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail)
+{
+    if (!model->hasFixedAddress(index))
+        return;
+    const std::vector<ItemRecord> pins = model->records(index, RecordKinds::Pin);
+    for (size_t i = 0; i < pins.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        if (ByteReader(pins[i].data).read(0, pinRecord)
+            && pinRecord.reason == reason
+            && pinRecord.detail == detail)
+            return;
+    }
+    PIN_RECORD pinRecord = { };
+    pinRecord.reason = reason;
+    pinRecord.detail = detail;
+    model->addRecord(index, pinRecord);
+}
+
+void FfsParser::addPspDecompression(const UModelIndex & index)
+{
+    if (!model->inImage(index))
+        return;
+    const UINT64 base = model->base(index);
+    const UINT64 end = base + model->fullSize(index);
+    for (size_t i = 0; i < pspBiosImages.size(); i++) {
+        if (pspBiosImages[i].first >= base && pspBiosImages[i].first < end) {
+            PSP_DECOMPRESSION_RECORD pspRecord = { };
+            pspRecord.destination = pspBiosImages[i].second;
+            model->addRecord(index, pspRecord);
+            return;
+        }
+    }
 }
 
 USTATUS FfsParser::checkTeImageBase(const UModelIndex & index)
@@ -8847,6 +8886,9 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                 if (first) {
                     first = false;
                     if (f->type == AMD_BIOS_BIN && f->comp) {
+                        // Entries naming one destination are a fact: the data's items keep their addresses
+                        if (f->dir && !dirDiff && !destDiff)
+                            pspBiosImages.push_back(std::make_pair(offsetToBase(index, f->offset), f->dest));
                         result = decompressBios(amdImage.mid(f->offset, fileSize), uncompressed);
                         if (result == U_SUCCESS) {
                             compressed = true;
@@ -9208,19 +9250,23 @@ void FfsParser::pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & 
         std::vector<PSP_FILE_SPEC> filesList;
         std::vector<std::pair<UINT32, UINT32>> volumeRanges;
         std::vector<PSP_FILE_ITEM> deferredFiles;
+        std::vector<std::pair<UINT32, UINT64>> biosImages;
         pspFilesList.swap(filesList);
         amdVolumeRanges.swap(volumeRanges);
         pspDeferredFiles.swap(deferredFiles);
+        pspBiosImages.swap(biosImages);
         pspParseEFStructure(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
         pspFilesList.swap(filesList);
         amdVolumeRanges.swap(volumeRanges);
         pspDeferredFiles.swap(deferredFiles);
+        pspBiosImages.swap(biosImages);
         pspMaxOffset = maxOffset;
     }
     else if (file.biosDirectory && file.type == AMD_BIOS_BIN) {
         if (file.compressed && !file.uncompressed.isEmpty()) {
             model->setUncompressedData(fileIndex, file.uncompressed);
             model->setCompressed(fileIndex, true);
+            addPspDecompression(fileIndex);
             parseGenericImage(file.uncompressed, 0, fileIndex, dumbIndex);
         }
         else {

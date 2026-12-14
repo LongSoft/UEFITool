@@ -132,6 +132,21 @@ template <typename T> static bool decode(const ItemRecord & record, T & value)
 
 // A record as its name and fields; a kind the printer doesn't know, or a record of the wrong size, as its
 // kind number with the size and CRC32 of its data
+// A reason the printer doesn't know prints as its number, so a new one shows in the snapshots
+static std::string pinReasonName(const UINT8 reason)
+{
+    switch (reason) {
+        case PinReasons::RunsInPlace:       return "runs-in-place";
+        case PinReasons::RomHole:           return "rom-hole";
+        case PinReasons::FfsFixedAttribute: return "ffs-fixed-attribute";
+        case PinReasons::LocatedByAddress:  return "located-by-address";
+        case PinReasons::NotUnderstood:     return "not-understood";
+    }
+    std::ostringstream o;
+    o << (unsigned)reason;
+    return o.str();
+}
+
 static std::string recordText(const ItemRecord & record)
 {
     std::ostringstream o;
@@ -144,11 +159,13 @@ static std::string recordText(const ItemRecord & record)
     GUIDED_SECTION_RECORD guided;
     GUIDED_SECTION_BODY_RECORD guidedBody;
     FREEFORM_GUIDED_SECTION_RECORD freeform;
+    PSP_DECOMPRESSION_RECORD pspDecompression;
     TE_IMAGE_SECTION_RECORD te;
     TE_IMAGE_BASE_TYPE_RECORD teBaseType;
     NVAR_ENTRY_RECORD nvar;
     PAD_FILE_GUID_RECORD padFileGuid;
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
+    PIN_RECORD pin;
     if (decode(record, volume)) {
         o
             << "volume ffsVersion="
@@ -195,6 +212,8 @@ static std::string recordText(const ItemRecord & record)
         o << "guided-body dictionarySize=" << hex(guidedBody.dictionarySize);
     else if (decode(record, freeform))
         o << "freeform guid=" << guid(freeform.guid);
+    else if (decode(record, pspDecompression))
+        o << "psp-decompression destination=" << hex(pspDecompression.destination);
     else if (decode(record, te))
         o
             << "te originalImageBase="
@@ -215,6 +234,11 @@ static std::string recordText(const ItemRecord & record)
         o << "pad-file-guid guid=" << guid(padFileGuid.guid) << " count=" << padFileGuid.count;
     else if (decode(record, lastSectionPadding))
         o << "last-section-padding alignment=" << hex(lastSectionPadding.alignment);
+    else if (decode(record, pin)) {
+        o << "pin reason=" << pinReasonName(pin.reason);
+        if (pin.detail != 0)
+            o << " detail=" << (unsigned)pin.detail;
+    }
     else
         o << "kind-" << record.kind << " " << part(record.data);
     return o.str();

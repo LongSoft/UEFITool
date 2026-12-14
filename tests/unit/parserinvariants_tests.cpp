@@ -120,3 +120,60 @@ TEST_CASE("A volume with two records of one pad file GUID breaks R5")
     CHECK(model.addRecord(second, RecordKinds::PadFileGuid, padRecord(0x11)));
     CHECK(broken(model) == only("R5-facts"));
 }
+
+TEST_CASE("Two equal pins on an item break R5, two pins of different reasons don't")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    add(model, 0, image().left(8), root);
+    const UModelIndex second = add(model, 8, image().mid(8), root);
+    PIN_RECORD pinRecord = { };
+    pinRecord.reason = PinReasons::FfsFixedAttribute;
+    CHECK(model.addRecord(second, pinRecord));
+    pinRecord.reason = PinReasons::RomHole;
+    CHECK(model.addRecord(second, pinRecord));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(second, pinRecord));
+    CHECK(broken(model) == only("R5-facts"));
+}
+
+TEST_CASE("A pin on an item inside compressed data breaks R6")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    const UModelIndex boundary = add(model, 0, image().left(8), root);
+    add(model, 8, image().mid(8), root);
+    model.setCompressed(boundary, true);
+    model.setUncompressedData(boundary, ba("abcd"));
+    const UModelIndex inside = add(model, 0, ba("abcd"), boundary);
+    REQUIRE(model.compressed(inside));
+    REQUIRE(broken(model).empty());
+
+    // The item where compressed data begins is in the image, so it may carry a pin
+    PIN_RECORD pinRecord = { };
+    pinRecord.reason = PinReasons::RunsInPlace;
+    CHECK(model.addRecord(boundary, pinRecord));
+    CHECK(broken(model).empty());
+    CHECK(model.addRecord(inside, pinRecord));
+    CHECK(broken(model) == only("R6-pins"));
+}
+
+TEST_CASE("A pin in data the PSP decompresses doesn't break R6")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    const UModelIndex boundary = add(model, 0, image().left(8), root);
+    add(model, 8, image().mid(8), root);
+    model.setCompressed(boundary, true);
+    model.setUncompressedData(boundary, ba("abcd"));
+    const UModelIndex inside = add(model, 0, ba("abcd"), boundary);
+    PSP_DECOMPRESSION_RECORD pspRecord = { };
+    pspRecord.destination = 0x9BFFFE0;
+    REQUIRE(model.addRecord(boundary, pspRecord));
+
+    PIN_RECORD pinRecord = { };
+    pinRecord.reason = PinReasons::FfsFixedAttribute;
+    CHECK(model.addRecord(inside, pinRecord));
+    CHECK(broken(model).empty());
+}

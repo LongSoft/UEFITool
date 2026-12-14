@@ -210,6 +210,8 @@ private:
     std::set<UINT32> pspProbedDirectories;
     std::vector<std::pair<UModelIndex, UINT64>> indexesAddressDiffs;
     std::vector<PSP_FILE_SPEC> pspFilesList;
+    // The image base and destination of each BIOS image the PSP decompresses before the x86 side starts
+    std::vector<std::pair<UINT32, UINT64>> pspBiosImages;
     std::vector<std::pair<UINT32, UINT32>> amdVolumeRanges;
     std::vector<PSP_FILE_ITEM> pspDeferredFiles;
     UString securityInfo;
@@ -473,6 +475,13 @@ private:
     USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false,
                              bool cpuAddressesAllowed = true);
     USTATUS checkTeImageBase(const UModelIndex & index);
+
+    // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
+    // addresses
+    void addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail = 0);
+    // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
+    // anything in the data is parsed
+    void addPspDecompression(const UModelIndex & index);
 
     USTATUS checkProtectedRanges(const UModelIndex & index);
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);

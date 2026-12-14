@@ -31,7 +31,10 @@
 //    parent carries its uncompressed data. Only items physically present in the image have a valid base.
 // R4 A byte range of the image belongs to one item only, unless one of the items contains the other.
 // R5 An item holds at most one record of each kind, as records are never changed: a fact recorded twice
-//    means two parses disagree on it. The pad file GUIDs of a volume are the one list.
+//    means two parses disagree on it. The pad file GUIDs of a volume are the one list, one record per GUID,
+//    and an item may have several pins, but no two alike.
+// R6 Only items with fixed addresses have pins: those in the image, and in data the PSP decompresses before the
+//    x86 side starts. Data decompressed later goes wherever memory is free, so nothing in it can be pinned.
 struct InvariantViolation {
     UString rule;
     UModelIndex index; // invalid for R1-roots

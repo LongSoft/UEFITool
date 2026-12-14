@@ -12,6 +12,7 @@
  */
 
 #include "treemodel.h"
+#include "records.h"
 
 #include "stack"
 
@@ -343,6 +344,28 @@ bool TreeModel::compressed(const UModelIndex & index) const
         return false;
     TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
     return item->compressed();
+}
+
+bool TreeModel::inImage(const UModelIndex & index) const
+{
+    if (!index.isValid())
+        return false;
+    const UModelIndex parent = index.parent();
+    return !compressed(index) || !parent.isValid() || !compressed(parent);
+}
+
+bool TreeModel::hasFixedAddress(const UModelIndex & index) const
+{
+    if (inImage(index))
+        return true;
+    if (!index.isValid())
+        return false;
+    // The nearest item above that holds decompressed data is where the data the item is in begins
+    for (UModelIndex parent = index.parent(); parent.isValid(); parent = parent.parent()) {
+        if (!hasEmptyUncompressedData(parent))
+            return inImage(parent) && !records(parent, RecordKinds::PspDecompression, true).empty();
+    }
+    return false;
 }
 
 void TreeModel::setFixed(const UModelIndex & index, const bool fixed)

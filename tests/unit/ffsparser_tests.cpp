@@ -12,17 +12,20 @@
  Small FFS images built in the test, parsed with and without the brute-force mode.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 #include "unit_tests.h"
 #include "../../common/bytereader.h"
+#include "../../common/descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
+#include "../../common/zlib/zlib.h"
 
 static void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
 {
@@ -45,11 +48,13 @@ static std::string ffsSection(const UINT8 type, const std::string & body)
 
 // A file with the given 16 GUID bytes, a valid header checksum, no data checksum, and the state of a valid
 // file for erase polarity 1
-static std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body)
+static std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body,
+                                   const UINT8 attributes = 0)
 {
     std::string header(24, '\0');
     header.replace(0, 16, guid.substr(0, 16));
     header[18] = (char)type;
+    header[19] = (char)attributes;
     put(header, 20, 24 + body.size(), 3);
     UINT8 sum = 0;
     for (size_t i = 0; i < header.size(); i++)
@@ -61,10 +66,31 @@ static std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, c
 }
 
 // A file with a GUID of 16 copies of one byte
-static std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body)
+static std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body,
+                           const UINT8 attributes = 0)
 {
-    return ffsFileWithGuid(std::string(16, (char)guidByte), type, body);
+    return ffsFileWithGuid(std::string(16, (char)guidByte), type, body, attributes);
 }
+
+// A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
+static std::string lzmaSection(const std::string & compressed)
+{
+    std::string header(20, '\0');
+    header.replace(0, 16, std::string(EFI_GUIDED_SECTION_LZMA.constData(), 16));
+    put(header, 16, 0x18, 2);
+    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, header + compressed);
+}
+
+// LZMA data with the header EDK2 uses, decompressing to a firmware volume image section that holds an FFSv2
+// volume of 1000h bytes with one raw file: GUID 51515151-5151-5151-5151-515151515151, attributes 04h (fixed),
+// a body of 16 bytes of 'x'
+static const char compressedFixedFile[] =
+    "\x5D\x00\x00\x01\x00\x04\x10\x00\x00\x00\x00\x00\x00\x00\x02\x04\x82\x22\xAB\x62\x64\xBE\x4D\xE3"
+    "\xA4\x08\x8D\xF8\x22\xA1\xEC\x72\xA7\x63\xD8\x85\xF1\xB3\xAC\xA9\x3D\xB2\xF8\xB6\xA7\x4A\x16\xA0"
+    "\x68\x1F\xDC\x2C\xFE\x20\x85\xDF\xD7\x08\xEC\x1B\x19\x4A\xE6\xC1\x0C\xE0\xAD\x9C\xF2\xC1\x9C\xCC"
+    "\x45\x23\xA7\xCE\xA4\x58\x9D\x26\x37\x10\x01\x6A\x2F\x56\xC3\x24\xE9\xA0\x47\x8E\x44\xF1\x14\x2B"
+    "\xBC\xAF\xD9\x27\x0D\xDE\xFF\xFB\x04\xE4\x00";
 
 // An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps
 static std::string ffsVolume(const std::vector<std::string> & files)
@@ -121,6 +147,198 @@ static UModelIndex firstItem(const TreeModel & model, const UINT8 type, const UM
             return found;
     }
     return UModelIndex();
+}
+
+static std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<PIN_RECORD> pins;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Pin);
+    for (size_t i = 0; i < found.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        if (ByteReader(found[i].data).read(0, pinRecord))
+            pins.push_back(pinRecord);
+    }
+    return pins;
+}
+
+static size_t countPins(const TreeModel & model, const UModelIndex & index = UModelIndex())
+{
+    size_t count = index.isValid() ? pinsOf(model, index).size() : 0;
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += countPins(model, model.index(i, 0, index));
+    return count;
+}
+
+TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x'), FFS_ATTRIB_FIXED));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, std::string(16, 'y')));
+    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_FREEFORM,
+                            lzmaSection(std::string(compressedFixedFile, sizeof(compressedFixedFile) - 1))));
+    const UByteArray image = toBytes(ffsVolume(files));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 3);
+    const std::vector<PIN_RECORD> pins = pinsOf(model, model.index(0, 0, volume));
+    REQUIRE(pins.size() == 1);
+    CHECK(pins[0].reason == PinReasons::FfsFixedAttribute);
+    CHECK(pins[0].detail == 0);
+    CHECK(pinsOf(model, model.index(1, 0, volume)).empty());
+
+    // The decompressed file has the attribute as well, and no pin: nothing there runs from flash
+    const UModelIndex innerVolume = firstItem(model, Types::Volume, model.index(2, 0, volume));
+    REQUIRE(model.rowCount(innerVolume) >= 1);
+    const UModelIndex innerFile = model.index(0, 0, innerVolume);
+    REQUIRE(model.compressed(innerFile));
+    CHECK(((UINT8)model.header(innerFile)[19] & FFS_ATTRIB_FIXED) != 0);
+    CHECK(countPins(model) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An AMI ROM hole file is pinned, once per reason")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFileWithGuid(std::string(AMI_ROM_HOLE_FILE_GUID_0.constData(), 16), EFI_FV_FILETYPE_RAW,
+                                    std::string(16, '\0')));
+    files.push_back(ffsFileWithGuid(std::string(AMI_ROM_HOLE_FILE_GUID_1.constData(), 16), EFI_FV_FILETYPE_RAW,
+                                    std::string(16, '\0'), FFS_ATTRIB_FIXED));
+    const UByteArray image = toBytes(ffsVolume(files));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 2);
+    const std::vector<PIN_RECORD> romHole = pinsOf(model, model.index(0, 0, volume));
+    REQUIRE(romHole.size() == 1);
+    CHECK(romHole[0].reason == PinReasons::RomHole);
+    const std::vector<PIN_RECORD> fixedRomHole = pinsOf(model, model.index(1, 0, volume));
+    REQUIRE(fixedRomHole.size() == 2);
+    CHECK(fixedRomHole[0].reason == PinReasons::FfsFixedAttribute);
+    CHECK(fixedRomHole[1].reason == PinReasons::RomHole);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// Fletcher-32 over 16-bit words, the checksum of AMD directory tables
+static UINT32 fletcher32(const std::string & bytes)
+{
+    UINT32 c0 = 0xFFFF, c1 = 0xFFFF;
+    const size_t words = bytes.size() / 2;
+    for (size_t start = 0; start < words; start += 359) {
+        for (size_t w = start; w < words && w < start + 359; w++) {
+            c0 += (UINT8)bytes[2 * w] | ((UINT32)(UINT8)bytes[2 * w + 1] << 8);
+            c1 += c0;
+        }
+        c0 = (c0 & 0xFFFF) + (c0 >> 16);
+        c1 = (c1 & 0xFFFF) + (c1 >> 16);
+    }
+    c0 = (c0 & 0xFFFF) + (c0 >> 16);
+    c1 = (c1 & 0xFFFF) + (c1 >> 16);
+    return (c1 << 16) | c0;
+}
+
+// An AMD directory table with its entries and their checksum
+static std::string amdDirectory(const UINT32 cookie, const std::vector<std::string> & entries)
+{
+    std::string table(16, '\0');
+    put(table, 0, cookie, 4);
+    put(table, 8, entries.size(), 4);
+    for (size_t i = 0; i < entries.size(); i++)
+        table += entries[i];
+    put(table, 4, fletcher32(table.substr(8)), 4);
+    return table;
+}
+
+// A 256 KB AMD image whose BIOS directory names one BIOS image that the PSP decompresses to the destination:
+// the zlib data of a volume with a file of the fixed attribute, behind a header of 100h bytes. The data is a
+// file of its own, or the body of an AMD zlib GUIDed section in a volume of the image. Like a real BIOS image,
+// the volume is larger than its compressed form.
+static std::string amdImageWithCompressedBios(const UINT64 destination, const bool inVolume)
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const UINT32 volumeOffset = 0x30000;
+    const std::string innerVolume = ffsVolume(std::vector<std::string>(
+        1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x1000, 'x'), FFS_ATTRIB_FIXED)));
+    const std::string payload =
+        inVolume ? ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, innerVolume) : innerVolume;
+    uLongf streamSize = compressBound((uLong)payload.size());
+    std::string stream(streamSize, '\0');
+    if (compress2(reinterpret_cast<Bytef*>(&stream[0]), &streamSize,
+                  reinterpret_cast<const Bytef*>(payload.data()), (uLong)payload.size(), 9)
+        != Z_OK)
+        return std::string();
+    stream.resize(streamSize);
+    std::string bios(0x100, '\0');
+    put(bios, 0x14, stream.size(), 4);
+    bios += stream;
+
+    std::string image(0x40000, '\xFF');
+    UINT32 biosOffset = 0x23000;
+    if (inVolume) {
+        std::string guided(20, '\0');
+        guided.replace(0, 16, std::string(EFI_GUIDED_SECTION_ZLIB_AMD.constData(), 16));
+        put(guided, 16, 0x18, 2);
+        put(guided, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+        const std::string section = ffsSection(EFI_SECTION_GUID_DEFINED, guided + bios);
+        const std::string volume =
+            ffsVolume(std::vector<std::string>(1, ffsFile(0x52, EFI_FV_FILETYPE_FREEFORM, section)));
+        image.replace(volumeOffset, volume.size(), volume);
+        // The PSP reads the data from the header on: past the volume, file and section headers
+        biosOffset = volumeOffset + 0x48 + 0x18 + 0x18;
+    }
+    else {
+        image.replace(biosOffset, bios.size(), bios);
+    }
+
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x000B, 2); // reset image, copy image, compressed
+    put(entry, 4, bios.size(), 4);
+    put(entry, 8, imageAddress + biosOffset, 8);
+    put(entry, 16, destination, 8);
+    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string biosDirectory = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry));
+    image.replace(0x21000, pspDirectory.size(), pspDirectory);
+    image.replace(0x22000, biosDirectory.size(), biosDirectory);
+    const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+    put(image, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + 0x21000, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
+    return image;
+}
+
+TEST_CASE("A BIOS image the PSP decompresses keeps its destination, and a fixed file in it is pinned")
+{
+    for (int inVolume = 0; inVolume < 2; inVolume++) {
+        CAPTURE(inVolume);
+        const std::string bytes = amdImageWithCompressedBios(0x9BFFFE0, inVolume != 0);
+        REQUIRE(!bytes.empty());
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+
+        // The data begins in the item the BIOS directory entry points at, or in the section holding that place
+        const UModelIndex bios = inVolume ? firstItem(model, Types::Section, firstItem(model, Types::Volume))
+                                          : firstItem(model, Types::PspFile);
+        REQUIRE(bios.isValid());
+        REQUIRE(!model.hasEmptyUncompressedData(bios));
+        PSP_DECOMPRESSION_RECORD pspRecord = { };
+        REQUIRE(model.record(bios, pspRecord));
+        CHECK(pspRecord.destination == 0x9BFFFE0);
+
+        const UModelIndex file = firstItem(model, Types::File, bios);
+        REQUIRE(file.isValid());
+        REQUIRE(model.compressed(file));
+        const std::vector<PIN_RECORD> pins = pinsOf(model, file);
+        REQUIRE(pins.size() == 1);
+        CHECK(pins[0].reason == PinReasons::FfsFixedAttribute);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_CASE("A raw file holding a TE image keeps its file facts beside the TE facts")
