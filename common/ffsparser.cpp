@@ -4732,6 +4732,11 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
         }
     }
 
+    // The image's place in the address space is final here, and references by address resolve through it
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    mappingRecord.addressDiff = addressDiff;
+    model->addRecord(index, mappingRecord);
+
     // Parse reset vector data
     parseResetVectorData();
 

@@ -17,6 +17,7 @@
 #include "intel_fit.h"
 #include "ffs.h"
 #include "records.h"
+#include "resolver.h"
 #include "types.h"
 #include "utility.h"
 #include "digest/sha2.h"
@@ -168,13 +169,13 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                                 policy.DataRegisterAddress, policy.IndexRegisterAddress);
             }
         }
-        // Only elements in the image need to be parsed
-        else if (currentEntry.Address > ffsParser->addressDiff && currentEntry.Address < 0xFFFFFFFFUL) {
-            UINT32 currentEntryBase = (UINT32)(currentEntry.Address - ffsParser->addressDiff);
-            itemIndex = model->findByBase(currentEntryBase);
-            if (itemIndex.isValid()) {
+        // Only elements in the image need to be parsed, and an entry at FFFFFFFFh is a placeholder
+        else if (currentEntry.Address < 0xFFFFFFFFUL) {
+            ReferenceTarget target;
+            if (resolvePhysicalAddress(model, index, currentEntry.Address, target)) {
+                itemIndex = target.item;
                 UByteArray item = model->full(itemIndex);
-                UINT32 localOffset = currentEntryBase - model->base(itemIndex);
+                UINT32 localOffset = target.offset;
 
                 switch (currentEntry.Type) {
                     case INTEL_FIT_TYPE_MICROCODE:
@@ -203,7 +204,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                         break;
                 }
             }
-            else {
+            else if (currentEntry.Address >= ffsParser->addressDiff) {
                 msg(usprintf("%s: FIT entry #%u not found in the image", __FUNCTION__, i), fitIndex);
             }
         }

@@ -22,6 +22,7 @@
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
+#include "../../common/intel_fit.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
@@ -92,13 +93,14 @@ static const char compressedFixedFile[] =
     "\x45\x23\xA7\xCE\xA4\x58\x9D\x26\x37\x10\x01\x6A\x2F\x56\xC3\x24\xE9\xA0\x47\x8E\x44\xF1\x14\x2B"
     "\xBC\xAF\xD9\x27\x0D\xDE\xFF\xFB\x04\xE4\x00";
 
-// An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps
-static std::string ffsVolume(const std::vector<std::string> & files)
+// An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps, of the given size or
+// with some free space
+static std::string ffsVolume(const std::vector<std::string> & files, const size_t volumeSize = 0)
 {
     std::string body;
     for (size_t i = 0; i < files.size(); i++)
         body += files[i] + std::string((8 - files[i].size() % 8) % 8, '\xFF');
-    const size_t size = (0x48 + body.size() + 0x40 + 0xFF) & ~(size_t)0xFF;
+    const size_t size = volumeSize ? volumeSize : (0x48 + body.size() + 0x40 + 0xFF) & ~(size_t)0xFF;
 
     std::string header(0x48, '\0');
     const UINT8 ffs2Guid[16] = { 0x78, 0xE5, 0x8C, 0x8C, 0x3D, 0x8A, 0x1C, 0x4F,
@@ -167,6 +169,99 @@ static size_t countPins(const TreeModel & model, const UModelIndex & index = UMo
     for (int i = 0; i < model.rowCount(index); i++)
         count += countPins(model, model.index(i, 0, index));
     return count;
+}
+
+// The physical address of an offset in a volume of the given size that ends at 4 GB
+static UINT32 topAddress(const size_t size, const size_t offset)
+{
+    return (UINT32)(0x100000000ULL - size + offset);
+}
+
+// A FIT: the header entry, then an entry of size 1 for each (address, type)
+static std::string fitTable(const std::vector<std::pair<UINT64, UINT8>> & entries)
+{
+    std::string fit(16 * (entries.size() + 1), '\0');
+    fit.replace(0, 8, "_FIT_   ");
+    put(fit, 8, entries.size() + 1, 3);
+    put(fit, 12, 0x0100, 2);
+    for (size_t i = 0; i < entries.size(); i++) {
+        put(fit, 16 * (i + 1), entries[i].first, 8);
+        put(fit, 16 * (i + 1) + 8, 1, 3);
+        put(fit, 16 * (i + 1) + 12, 0x0100, 2);
+        fit[16 * (i + 1) + 14] = (char)entries[i].second;
+    }
+    return fit;
+}
+
+// A volume of the given size meant to end at 4 GB: the files from 48h at 8-byte steps, a pad file filling the
+// rest, and a volume top file of E8h body bytes at the end, holding the FIT's address 40h before its end
+static std::string topVolume(const std::vector<std::string> & files, const UINT32 fitAddress = 0,
+                             const size_t size = 0x10000)
+{
+    std::string vtfBody(0xE8, '\0');
+    put(vtfBody, vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitAddress, 4);
+    const UINT8 vtfGuid[16] = { 0x2E, 0x06, 0xA0, 0x1B, 0x79, 0xC7, 0x82, 0x45,
+                                0x85, 0x66, 0x33, 0x6A, 0xE8, 0xF7, 0x8F, 0x09 };
+    const std::string vtf = ffsFileWithGuid(std::string(reinterpret_cast<const char*>(vtfGuid), 16),
+                                            EFI_FV_FILETYPE_SECURITY_CORE, vtfBody);
+    std::vector<std::string> all;
+    size_t used = 0x48;
+    for (size_t i = 0; i < files.size(); i++) {
+        all.push_back(files[i]);
+        used += (files[i].size() + 7) & ~(size_t)7;
+    }
+    all.push_back(ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(size - used - 0x18 - vtf.size(), '\xFF')));
+    all.push_back(vtf);
+    return ffsVolume(all, size);
+}
+
+static std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<ADDRESS_MAPPING_RECORD> mappings;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::AddressMapping);
+    for (size_t i = 0; i < found.size(); i++) {
+        ADDRESS_MAPPING_RECORD mappingRecord = { };
+        if (ByteReader(found[i].data).read(0, mappingRecord))
+            mappings.push_back(mappingRecord);
+    }
+    return mappings;
+}
+
+TEST_CASE("The second pass records the image's address mapping")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(topVolume(std::vector<std::string>()))) == U_SUCCESS);
+    const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+    REQUIRE(mappings.size() == 1);
+    CHECK(mappings[0].addressDiff == 0x100000000ULL - 0x10000);
+
+    // Without a volume top file, nothing says where the image lies
+    TreeModel plainModel;
+    FfsParser plainParser(&plainModel);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    REQUIRE(plainParser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+    CHECK(mappingsOf(plainModel, plainModel.index(0, 0)).empty());
+}
+
+TEST_CASE("FIT entries are looked up through the address mapping, the image's first byte included")
+{
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(topAddress(0x10000, 0), (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    entries.push_back(std::make_pair(topAddress(0x10000, 0x48), (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(topVolume(files, topAddress(0x10000, 0x48 + 0x18)))) == U_SUCCESS);
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> fit = parser.getFitTable();
+    REQUIRE(fit.size() == 3);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(volume.isValid());
+    CHECK(fit[1].second == volume);
+    CHECK(fit[2].second == model.index(0, 0, volume));
+    CHECK_FALSE(hasMessage(parser, "not found in the image"));
 }
 
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")

@@ -46,6 +46,7 @@ HEADERS += uefitool.h \
  ../common/ffsbuilder.h \
  ../common/ffsparser.h \
  ../common/parserinvariants.h \
+ ../common/resolver.h \
  ../common/ffsreport.h \
  ../common/treeitem.h \
  ../common/intel_fit.h \
@@ -126,6 +127,7 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsparser.cpp \
  ../common/ffsbruteforce.cpp \
  ../common/parserinvariants.cpp \
+ ../common/resolver.cpp \
  ../common/amd_microcode.cpp \
  ../common/ffsreport.cpp \
  ../common/treeitem.cpp \

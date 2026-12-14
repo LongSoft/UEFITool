@@ -1,0 +1,38 @@
+/* resolver.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#ifndef RESOLVER_H
+#define RESOLVER_H
+
+#include "basetypes.h"
+#include "records.h"
+#include "treemodel.h"
+
+// Where a reference leads: the deepest item holding its target, outside decompressed data, and the target's
+// offset in that item's bytes (header, body and tail)
+struct ReferenceTarget {
+    UModelIndex item;
+    UINT32 offset;
+};
+
+// Turns a physical address into the item that holds it, through the address mapping of the item the walk up
+// from 'from' meets first. False when the walk meets decompressed data first, which has no address, when no
+// item has a mapping, for an address outside the mapped space below 4 GB, or when no item there holds it
+bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
+                            ReferenceTarget & target);
+
+// Resolves a reference field of the source item by its encoding; false for an encoding it doesn't know
+bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
+                      ReferenceTarget & target);
+
+#endif // RESOLVER_H

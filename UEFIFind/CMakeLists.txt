@@ -20,6 +20,7 @@ SET(PROJECT_SOURCES
  ../common/ffsparser.cpp
  ../common/ffsbruteforce.cpp
  ../common/parserinvariants.cpp
+ ../common/resolver.cpp
  ../common/amd_microcode.cpp
  ../common/fitparser.cpp
  ../common/peimage.cpp

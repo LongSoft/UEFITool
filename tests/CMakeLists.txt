@@ -37,6 +37,7 @@ SET(COMMON_SOURCES
  ${COMMON}/ffsparser.cpp
  ${COMMON}/ffsbruteforce.cpp
  ${COMMON}/parserinvariants.cpp
+ ${COMMON}/resolver.cpp
  ${COMMON}/amd_microcode.cpp
  ${COMMON}/fitparser.cpp
  ${COMMON}/ffsreport.cpp
@@ -228,7 +229,7 @@ ENDIF()
 ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/ubytearray_tests.cpp unit/ustring_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
                unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/keydatabase_tests.cpp
-               unit/ffsparser_tests.cpp)
+               unit/ffsparser_tests.cpp unit/resolver_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")
 IF(TARGET uefitool_modeltest)

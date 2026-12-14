@@ -36,8 +36,10 @@ enum : UINT16 {
     TeImageSection = 30,
     TeImageBaseType = 31,
     NvarEntry = 40,
+    AddressMapping = 50,
     PadFileGuid = 100,
     LastSectionPadding = 101,
+    Reference = 120,
     Pin = 130
 };
 }
@@ -45,6 +47,12 @@ enum : UINT16 {
 // Why an item must stay at its address
 namespace PinReasons {
 enum : UINT8 { RunsInPlace = 1, RomHole = 2, FfsFixedAttribute = 3, LocatedByAddress = 4, NotUnderstood = 5 };
+}
+
+// How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
+// or 8 bytes
+namespace ReferenceEncodings {
+enum : UINT8 { PhysicalAddress = 1 };
 }
 
 // Gaps between fields are explicit reserved fields, so a record has no indeterminate bytes,
@@ -140,6 +148,13 @@ typedef struct NVAR_ENTRY_RECORD_ {
     enum { kind = RecordKinds::NvarEntry };
 } NVAR_ENTRY_RECORD;
 
+// Added to the item whose bytes the parser placed in the physical address space: an offset in the item's bytes
+// plus addressDiff is the address the CPU reads them at, so references by address can be turned into items
+typedef struct ADDRESS_MAPPING_RECORD_ {
+    UINT64   addressDiff;
+    enum { kind = RecordKinds::AddressMapping };
+} ADDRESS_MAPPING_RECORD;
+
 // One for each GUID the pad files of a volume use, in the order each first appears: a pad file written anew
 // must take the GUID its volume's pad files use, or some firmware refuses to boot
 typedef struct PAD_FILE_GUID_RECORD_ {
@@ -154,6 +169,19 @@ typedef struct LAST_SECTION_PADDING_RECORD_ {
     UINT32   alignment;
     enum { kind = RecordKinds::LastSectionPadding };
 } LAST_SECTION_PADDING_RECORD;
+
+// A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
+// the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, and whether the
+// parser found no item at the target. A builder that moves the target writes the field anew
+typedef struct REFERENCE_RECORD_ {
+    UINT64   value;
+    UINT32   field;
+    UINT8    width;
+    UINT8    encoding;
+    BOOLEAN  notFound;
+    UINT8    reserved;
+    enum { kind = RecordKinds::Reference };
+} REFERENCE_RECORD;
 
 // An item that must stay at its address, with a record for each reason that holds; the detail is 0 for reasons
 // that have none. Only items with fixed addresses get pins: those in the image, and in data the PSP decompresses
@@ -180,8 +208,10 @@ static_assert(sizeof(PSP_DECOMPRESSION_RECORD) == 8, "PSP_DECOMPRESSION_RECORD m
 static_assert(sizeof(TE_IMAGE_SECTION_RECORD) == 8, "TE_IMAGE_SECTION_RECORD must not have padding");
 static_assert(sizeof(TE_IMAGE_BASE_TYPE_RECORD) == 4, "TE_IMAGE_BASE_TYPE_RECORD must not have padding");
 static_assert(sizeof(NVAR_ENTRY_RECORD) == 8, "NVAR_ENTRY_RECORD must not have padding");
+static_assert(sizeof(ADDRESS_MAPPING_RECORD) == 8, "ADDRESS_MAPPING_RECORD must not have padding");
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
+static_assert(sizeof(REFERENCE_RECORD) == 16, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 
 #endif // RECORDS_H

@@ -163,6 +163,7 @@ static std::string recordText(const ItemRecord & record)
     TE_IMAGE_SECTION_RECORD te;
     TE_IMAGE_BASE_TYPE_RECORD teBaseType;
     NVAR_ENTRY_RECORD nvar;
+    ADDRESS_MAPPING_RECORD mapping;
     PAD_FILE_GUID_RECORD padFileGuid;
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
     PIN_RECORD pin;
@@ -230,6 +231,8 @@ static std::string recordText(const ItemRecord & record)
             << (unsigned)nvar.isValid
             << " next="
             << hex(nvar.next);
+    else if (decode(record, mapping))
+        o << "address-mapping addressDiff=" << hex(mapping.addressDiff);
     else if (decode(record, padFileGuid))
         o << "pad-file-guid guid=" << guid(padFileGuid.guid) << " count=" << padFileGuid.count;
     else if (decode(record, lastSectionPadding))
