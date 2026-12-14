@@ -48,6 +48,8 @@ std::string ffsVolume(const std::vector<std::string> & files, const size_t volum
 std::string volumeWithDataAt100h(const std::string & guid, const std::string & data);
 // An NVRAM volume with the store given at 100h
 std::string nvramVolume(const std::string & store);
+// An authenticated variable of a VSS or VSS2 store, without alignment bytes behind it
+std::string vss2Variable(const std::string & name, const std::string & data);
 // Makes the header of a volume state that its flash erases to 00h
 void stateErasePolarity0(std::string & volume);
 

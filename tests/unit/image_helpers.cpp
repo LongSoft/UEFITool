@@ -124,6 +124,17 @@ void stateErasePolarity0(std::string & volume)
     put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
 }
 
+std::string vss2Variable(const std::string & name, const std::string & data)
+{
+    std::string variable("\xAA\x55\x3F\0\7\0\0\0", 8);
+    variable += std::string(28, '\0') + std::string(8, '\0') + std::string(16, '\x21');
+    put(variable, 36, 2 * name.size() + 2, 4);
+    put(variable, 40, data.size(), 4);
+    for (size_t i = 0; i < name.size(); i++)
+        variable += std::string(1, name[i]) + '\0';
+    return variable + std::string(2, '\0') + data;
+}
+
 UINT32 topAddress(const size_t size, const size_t offset)
 {
     return (UINT32)(0x100000000ULL - size + offset);

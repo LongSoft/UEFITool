@@ -200,18 +200,6 @@ typedef struct VSS_STORE_TRAILER_ {
     UINT64 SkuId; // Of the board the settings are for
 } VSS_STORE_TRAILER;
 
-//
-// Insyde Factory Data Copy store
-//
-#define INSYDE_FDC_STORE_SIGNATURE 0x4344465F
-
-typedef struct INSYDE_FDC_STORE_HEADER_ {
-    UINT32 Signature; //_FDC signature
-    UINT32 Size;      // Size of the whole region
-    EFI_FIRMWARE_VOLUME_HEADER VolumeHeader;
-    EFI_FV_BLOCK_MAP_ENTRY FvBlockMap[2];
-} INSYDE_FDC_STORE_HEADER;
-
 // Zero GUID
 extern const UByteArray ZERO_GUID;
 

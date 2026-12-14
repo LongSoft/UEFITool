@@ -2194,9 +2194,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                 addPadding(model, headerSize + itemOffset, padding, index);
             }
         }
-        else if (itemType == Types::VssStore || itemType == Types::Vss2Store || itemType == Types::FdcStore) {
+        else if (itemType == Types::VssStore || itemType == Types::Vss2Store) {
             // The NVRAM parser adds the store, or padding and a message when it can't be parsed after all
-            (void)nvramParser->parseNvramVolumeBody(index, 0, areaOffset + itemOffset, itemSize);
+            (void)nvramParser->parseNvramVolumeBody(index, areaOffset + itemOffset, itemSize);
         }
         else {
             return U_UNKNOWN_ITEM_TYPE;
@@ -2665,7 +2665,8 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
     UINT32 offset = start;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         // The formats with a folder of their own go in front of the ones below
-        if (rawAreaFormats.find(search, start, offset, item))
+        if (rawAreaFormats.find(search, start, offset, item)
+            || (nvramMeFitParsing && looseNvramFormats.find(search, start, offset, item)))
             break;
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
@@ -2802,22 +2803,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.type = Types::VssStore;
             item.size = vssHeader.Size;
             item.alternativeSize = vssHeader.Size;
-            item.offset = offset;
-            break;
-        }
-        else if (nvramMeFitParsing && signature == INSYDE_FDC_STORE_SIGNATURE) {
-            // The store holds the header of the NVRAM volume its defaults belong to, and isn't that volume
-            INSYDE_FDC_STORE_HEADER fdcHeader;
-            if (!reader.read(offset, fdcHeader)
-                || fdcHeader.VolumeHeader.Signature != EFI_FV_SIGNATURE
-                || fdcHeader.Size <= sizeof(fdcHeader)
-                || restSize < fdcHeader.Size) {
-                continue;
-            }
-
-            item.type = Types::FdcStore;
-            item.size = fdcHeader.Size;
-            item.alternativeSize = fdcHeader.Size;
             item.offset = offset;
             break;
         }

@@ -46,6 +46,7 @@
 #include "huawei/huawei_controller_firmware.h"
 #include "insyde/insyde_blocks.h"
 #include "insyde/insyde_dmi_store.h"
+#include "insyde/insyde_fdc.h"
 #include "insyde/insyde_flash_device_map.h"
 #include "insyde/insyde_keyboard_firmware.h"
 #include "insyde/insyde_software_list.h"
@@ -278,6 +279,8 @@ static const RawAreaFormat nvramFormatTable[] = {
       ftwStoreSize, parseFtwStore },
     { FTW_WORKING_BLOCK_VALUE, WHOLE_VALUE, 0, Types::FtwStore, 0,
       ftwStoreSize, parseFtwStore },
+    { INSYDE_FDC_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::FdcStore, 0,
+      insydeFdcSizeInVolume, parseInsydeFdc },
     { SLIC_PUBKEY_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
       slicPubkeySize, parseSlicPubkey },
     { SLIC_MARKER_TYPE, WHOLE_VALUE, 0, Types::SlicData, 0,
@@ -285,6 +288,15 @@ static const RawAreaFormat nvramFormatTable[] = {
 };
 // clang-format on
 const RawAreaFormats nvramFormats(nvramFormatTable, sizeof(nvramFormatTable) / sizeof(nvramFormatTable[0]));
+
+// clang-format off
+static const RawAreaFormat looseNvramFormatTable[] = {
+    { INSYDE_FDC_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::FdcStore, 0,
+      insydeFdcSize, parseInsydeFdc },
+};
+// clang-format on
+const RawAreaFormats looseNvramFormats(looseNvramFormatTable,
+                                       sizeof(looseNvramFormatTable) / sizeof(looseNvramFormatTable[0]));
 
 RawAreaFormats::RawAreaFormats(const RawAreaFormat* formats, const size_t count)
 {

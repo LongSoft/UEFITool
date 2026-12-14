@@ -63,6 +63,7 @@ SET(COMMON_SOURCES
  formats/huawei/huawei_controller_firmware.cpp
  formats/insyde/insyde_blocks.cpp
  formats/insyde/insyde_dmi_store.cpp
+ formats/insyde/insyde_fdc.cpp
  formats/insyde/insyde_flash_device_map.cpp
  formats/insyde/insyde_keyboard_firmware.cpp
  formats/insyde/insyde_software_list.cpp
@@ -126,7 +127,6 @@ SET(COMMON_SOURCES
  generated/kaitai_dell_dvar.cpp
  generated/kaitai_edk2_vss.cpp
  generated/kaitai_edk2_vss2.cpp
- generated/kaitai_insyde_fdc.cpp
  kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c

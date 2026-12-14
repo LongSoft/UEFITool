@@ -66,7 +66,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | AMI | AMI's keys and hash files | below |
 | NVAR | AMI's NVAR stores | below |
 | INS | Insyde's smaller formats | below |
-| FDC | Insyde FDC stores | below |
+| FDC | Insyde FDC stores | [insyde_fdc.md](formats/insyde/insyde_fdc.md) |
 | FDM | Insyde flash device maps | [insyde_flash_device_map.md](formats/insyde/insyde_flash_device_map.md) |
 | PHX | Phoenix flash maps and hash files | below |
 | EVSA | Phoenix EVSA stores | [phoenix_evsa.md](formats/phoenix/phoenix_evsa.md) |
@@ -512,12 +512,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 |---|---|---|---|
 | INS-001 | error | Hash of the ME recovery capsule is invalid |  |
 | INS-002 | error | ... can't be unpacked | software list |
-
-## FDC: Insyde FDC stores
-
-| Number | Level | Message |
-|---|---|---|
-| FDC-001 | error | Insyde FDC store candidate at offset ... can't be parsed: ... |
 
 ## PHX: Phoenix flash maps and hash files
 

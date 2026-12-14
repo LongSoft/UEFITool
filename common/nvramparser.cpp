@@ -34,7 +34,6 @@
 #include "generated/kaitai_ami_nvar.h"
 #include "generated/kaitai_edk2_vss.h"
 #include "generated/kaitai_edk2_vss2.h"
-#include "generated/kaitai_insyde_fdc.h"
 #include "formats/formats.h"
 
 #ifndef MIN
@@ -406,8 +405,8 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     return U_SUCCESS;
 }
 
-USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT32 fdcStoreSizeOverride,
-                                          const UINT32 areaOffset, const UINT32 areaSize)
+USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT32 areaOffset,
+                                          const UINT32 areaSize)
 {
     if (!ffsParser->nvramMeFitParsing)
         return U_SUCCESS;
@@ -447,6 +446,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
         }
         previousStoreEndOffset = candidateOffset;
     };
+    // The stores in an FDC store were copied from a larger volume, and keep the sizes they have there
+    const bool isInFdcStore = model->type(index) == Types::FdcStore;
     RawAreaSearch search(*ffsParser, volumeBody, index);
     search.dataOffset = localOffset;
     RawAreaItem found;
@@ -487,7 +488,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // is the size of the main store it was copied from, which the FDC store doesn't hold
             UINT32 originalStoreSize = 0;
             bool fdcHeaderSizeOverrideRequired =
-                (fdcStoreSizeOverride > 0
+                (isInFdcStore
                  && storeHeader.Signature == NVRAM_VSS_STORE_SIGNATURE
                  && (storeHeader.Size == 0xFFFFFFFF || storeHeader.Size > storeSize));
             // Outside an FDC store, a store whose size was never written but has a variable right after its
@@ -739,9 +740,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // Inside an FDC store, a VSS2 store takes the size left in it, as a VSS store does
             UINT32 originalStoreSize = 0;
             bool fdcHeaderSizeOverrideRequired =
-                (fdcStoreSizeOverride > 0
-                 && isFdcStore
-                 && (storeHeader.Size == 0xFFFFFFFF || storeHeader.Size > storeSize));
+                (isInFdcStore && isFdcStore && (storeHeader.Size == UINT32_MAX || storeHeader.Size > storeSize));
             // A size that was never written, or can't hold the header, leaves no store to parse
             if (!fdcHeaderSizeOverrideRequired
                 && (storeHeader.Size <= sizeof(VSS2_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
@@ -905,58 +904,10 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
         }
     not_vss2:
         // Do not try any other parsers if we are here for FDC store parsing, but keep the byte as padding
-        if (fdcStoreSizeOverride != 0) {
+        if (isInFdcStore) {
             goto not_ffs_volume;
         }
 
-        // Insyde FDC
-        try {
-            INSYDE_FDC_STORE_HEADER storeHeader;
-            if (!reader.read(storeOffset, storeHeader)) {
-                // No need to parse further, the rest of the volume is too small
-                goto not_fdc;
-            }
-            // Perform initial sanity check
-            if (storeHeader.Signature != INSYDE_FDC_STORE_SIGNATURE) {
-                // No need to parse further, not a FDC store
-                goto not_fdc;
-            }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
-
-            umemstream is(volumeBody.constData() + storeOffset, storeSize);
-            kaitai::kstream ks(&is);
-            kaitai_insyde_fdc_t parsed(&ks);
-
-            // Insyde FDC store at current offset parsed correctly
-            // Check if we need to add a padding before it
-            flushOuterPadding(storeOffset);
-
-            // Construct header and body
-            header = volumeBody.mid(storeOffset, sizeof(INSYDE_FDC_STORE_HEADER));
-            body = volumeBody.mid(storeOffset + header.size(), storeSize - header.size());
-
-            // Add info
-            name = UString("Insyde FDC store");
-
-            // Add header tree item
-            UModelIndex headerIndex =
-                model->addItem(localOffset + storeOffset, Types::FdcStore, 0, name, UString(), UString(), header,
-                               body, UByteArray(), Fixed, index);
-
-            // Parse FDC body as normal VSS/VSS2 storage with size override
-            parseNvramVolumeBody(headerIndex, (UINT32)body.size());
-
-            storeOffset += storeSize - 1;
-            previousStoreEndOffset = storeOffset + 1;
-            continue;
-        }
-        catch (...) {
-            ffsParser->msgError(FdcMessages::Unreadable,
-                                usprintf("Insyde FDC store candidate at offset %Xh can't be parsed: %s",
-                                         localOffset + storeOffset, exceptionReason().c_str()),
-                                index);
-        }
-    not_fdc:
         // The stores with a parser of their own
         if (nvramFormats.find(search, storeOffset, storeOffset, found)) {
             flushOuterPadding(storeOffset);
@@ -1061,7 +1012,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     }
 
     // An FDC store without any store inside stays a single item, otherwise its unparsed bytes are padding
-    if (fdcStoreSizeOverride != 0 && model->rowCount(index) == 0) {
+    if (isInFdcStore && model->rowCount(index) == 0) {
         outerPadding.clear();
     }
 

@@ -477,13 +477,6 @@ enum InsydeMessage {
 };
 }
 
-// Insyde FDC stores
-namespace FdcMessages {
-enum FdcMessage {
-    Unreadable = MessageFormats::Fdc + 1,
-};
-}
-
 // Phoenix flash maps and hash files
 namespace PhoenixMessages {
 enum PhoenixMessage {
