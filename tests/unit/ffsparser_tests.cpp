@@ -10558,7 +10558,7 @@ static std::string tiBlockHeader(const UINT16 number, const UINT16 size)
     return header;
 }
 
-TEST_CASE("Texas Instruments USB-C controller firmware ends behind its code")
+TEST_CASE("TI USB-C controller firmware ends behind its code")
 {
     const UINT32 codeSizes[] = { 0x300, 0x100001, 0x300, 0xFF }; // The third has another second signature
     for (int i = 0; i < 4; i++) {
@@ -10580,7 +10580,7 @@ TEST_CASE("Texas Instruments USB-C controller firmware ends behind its code")
             continue;
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
         CHECK(model.subtype(item) == Subtypes::UsbcControllerFirmware);
-        CHECK(str(model.name(item)) == "Texas Instruments USB-C controller firmware");
+        CHECK(str(model.name(item)) == "TI USB-C controller firmware");
         CHECK(str(model.text(item)) == "F707.10.05");
         CHECK(model.base(item) == 0x41);
         CHECK(model.bodySize(item) == firmware.size());
@@ -10589,7 +10589,7 @@ TEST_CASE("Texas Instruments USB-C controller firmware ends behind its code")
     }
 }
 
-TEST_CASE("A configuration of Texas Instruments USB-C controllers is an item, and its hashes are checked")
+TEST_CASE("A configuration of TI USB-C controllers is an item, and its hashes are checked")
 {
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
@@ -10614,7 +10614,7 @@ TEST_CASE("A configuration of Texas Instruments USB-C controllers is an item, an
         if (i == 3)
             continue;
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
-        CHECK(str(model.name(item)) == "Texas Instruments USB-C controller configuration");
+        CHECK(str(model.name(item)) == "TI USB-C controller configuration");
         CHECK(model.bodySize(item) == 0x82C);
         const std::string info = str(model.info(item));
         CHECK(info.find("USB vendor ID: 17EFh (Lenovo)\nUSB product ID: A5D7h\n") != std::string::npos);
@@ -10622,12 +10622,11 @@ TEST_CASE("A configuration of Texas Instruments USB-C controllers is an item, an
                             : i == 2 ? "Configuration hash: valid\nBlock hash: invalid"
                                      : "Configuration hash: valid\nBlock hash: valid")
               != std::string::npos);
-        CHECK(hasMessage(parser, "Texas Instruments USB-C controller configuration hash is invalid") == (i != 0));
+        CHECK(hasMessage(parser, "TI USB-C controller configuration hash is invalid") == (i != 0));
     }
 }
 
-TEST_CASE(
-    "Texas Instruments USB-C controller firmware in blocks ends behind its configuration and a hash of it all")
+TEST_CASE("TI USB-C controller firmware in blocks is one item up to its configuration and a hash of it all")
 {
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
@@ -10657,26 +10656,16 @@ TEST_CASE(
         }
         const UModelIndex item = firstItem(model, Types::ControllerFirmware);
         REQUIRE(item.isValid());
-        CHECK(str(model.name(item)) == "Texas Instruments USB-C controller firmware");
+        CHECK(str(model.name(item)) == "TI USB-C controller firmware");
         CHECK(model.bodySize(item) == firmware.size() - (i == 0 ? 0 : SHA256_HASH_SIZE));
-        CHECK(str(model.info(item))
-                  .find(std::string("Number of data blocks: 2\nHeader hash: ") + (i == 2 ? "invalid" : "valid"))
+        const std::string info = str(model.info(item));
+        CHECK(info.find(std::string("Number of data blocks: 2\nHeader hash: ")
+                        + (i == 2 ? "invalid" : "valid")
+                        + "\nUSB vendor ID: 03F0h (HP)\nUSB product ID: 0000h\nConfiguration hash: valid\n")
               != std::string::npos);
-        CHECK(hasMessage(parser, "Texas Instruments USB-C controller firmware header hash is invalid")
-              == (i == 2));
-        REQUIRE(model.rowCount(item) == (i == 0 ? 5 : 4));
-        CHECK(str(model.name(model.index(0, 0, item))) == "Firmware header");
-        CHECK(str(model.name(model.index(1, 0, item))) == "Firmware block");
-        CHECK(str(model.info(model.index(2, 0, item))).find("Number: 2\nData size: 300h (768)")
-              != std::string::npos);
-        const UModelIndex configuration = model.index(3, 0, item);
-        CHECK(str(model.name(configuration)) == "Configuration block");
-        CHECK(str(model.info(configuration))
-                  .find("Number: 3\nData size: 800h (2048)\nUSB vendor ID: 03F0h (HP)\nUSB product ID: 0000h\n"
-                        "Configuration hash: valid")
-              != std::string::npos);
-        if (i == 0)
-            CHECK(str(model.name(model.index(4, 0, item))) == "Hash");
+        CHECK((info.find("Firmware hash: valid\n") != std::string::npos) == (i == 0));
+        CHECK(hasMessage(parser, "TI USB-C controller firmware header hash is invalid") == (i == 2));
+        CHECK(model.rowCount(item) == 0);
     }
 }
 
@@ -10711,7 +10700,7 @@ TEST_CASE("Known controller firmware at the start of a part of HP controller fir
         REQUIRE(model.rowCount(part) == (i == 0 ? 2 : i == 1 ? 3 : 0));
         if (i == 2)
             continue;
-        CHECK(str(model.name(model.index(1, 0, part))) == "Texas Instruments USB-C controller configuration");
+        CHECK(str(model.name(model.index(1, 0, part))) == "TI USB-C controller configuration");
         CHECK(model.offset(model.index(1, 0, part)) == 12 + block.size());
         if (i == 1)
             CHECK(model.type(model.index(2, 0, part)) == Types::Padding);

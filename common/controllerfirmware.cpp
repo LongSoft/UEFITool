@@ -1086,7 +1086,7 @@ static void describeTiFirmware(const UByteArray & firmware, CONTROLLER_FIRMWARE_
     TI_FIRMWARE_HEADER header;
     (void)ByteReader(firmware).read(0, header);
     item.subtype = Subtypes::UsbcControllerFirmware;
-    item.name = UString("Texas Instruments USB-C controller firmware");
+    item.name = UString("TI USB-C controller firmware");
     item.text =
         usprintf("%04X.%02X.%02X", header.Version >> 16, (header.Version >> 8) & 0xFF, header.Version & 0xFF);
     item.info = UString("Version: ")
@@ -1127,7 +1127,7 @@ static void describeTiConfig(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
         byteString(firmware.mid(blockSize)) == sha2Hash(byteString(firmware.left(blockSize)), SHA256_HASH_SIZE);
     bool valid = false;
     item.subtype = Subtypes::UsbcControllerFirmware;
-    item.name = UString("Texas Instruments USB-C controller configuration");
+    item.name = UString("TI USB-C controller configuration");
     item.info = tiConfigurationInfo(firmware.mid(dataOffset, blockSize - dataOffset), valid)
         + usprintf("Block hash: %s\n", blockValid ? "valid" : "invalid");
     if (!valid || !blockValid)
@@ -1146,35 +1146,22 @@ static void describeTiBlocks(const UByteArray & firmware, CONTROLLER_FIRMWARE_IN
     const std::string hash(reinterpret_cast<const char*>(header.Hash), sizeof(header.Hash));
     const bool headerValid = hash == sha2Hash(headerData, SHA256_HASH_SIZE);
     item.subtype = Subtypes::UsbcControllerFirmware;
-    item.name = UString("Texas Instruments USB-C controller firmware");
+    item.name = UString("TI USB-C controller firmware");
     item.info = usprintf("Number of data blocks: %u\nHeader hash: %s\n", header.Block.Number,
                          headerValid ? "valid" : "invalid");
     if (!headerValid)
         item.errors.push_back(UString("header hash is invalid"));
 
-    const CONTROLLER_FIRMWARE_PART first = { 0, blocks[0], UString("Firmware header"), UString(), UString() };
-    item.parts.push_back(first);
-    for (size_t i = 0; i < blocks.size(); i++) {
-        TI_BLOCK_HEADER block;
-        (void)reader.read(blocks[i], block);
-        const bool last = i + 1 == blocks.size();
-        CONTROLLER_FIRMWARE_PART part = { blocks[i], (UINT32)sizeof(block) + block.Size,
-                                          UString(last ? "Configuration block" : "Firmware block"), UString(),
-                                          usprintf("Number: %u\nData size: %Xh (%u)\n", block.Number, block.Size,
-                                                   block.Size) };
-        if (last) {
-            bool valid = false;
-            part.info += tiConfigurationInfo(firmware.mid(blocks[i] + sizeof(block), block.Size), valid);
-            if (!valid)
-                item.errors.push_back(UString("configuration hash is invalid"));
-        }
-        item.parts.push_back(part);
-    }
-    if (end < (UINT64)firmware.size()) {
-        const CONTROLLER_FIRMWARE_PART part = { (UINT32)end, SHA256_HASH_SIZE, UString("Hash"), UString(),
-                                                UString("Hash of the firmware: valid\n") };
-        item.parts.push_back(part);
-    }
+    // The last block is the configuration, and its hash covers it up to its end
+    const UINT32 configurationOffset = blocks.back() + (UINT32)sizeof(TI_BLOCK_HEADER);
+    const UByteArray configuration = firmware.mid(configurationOffset, (UINT32)end - configurationOffset);
+    bool configurationValid = false;
+    item.info += tiConfigurationInfo(configuration, configurationValid);
+    if (!configurationValid)
+        item.errors.push_back(UString("configuration hash is invalid"));
+    // A hash of the whole firmware belongs to it only if it is right
+    if (end < (UINT64)firmware.size())
+        item.info += UString("Firmware hash: valid\n");
 }
 
 static UINT64 amdImcSize(const ByteReader & reader, const UINT32 offset)
