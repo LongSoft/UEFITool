@@ -3881,6 +3881,61 @@ TEST_CASE("An AMD ROM over 32 MB is one ROM when its directories name flash offs
     CHECK(ParserInvariants(&insideModel).verify(inside).empty());
 }
 
+// An entry of a BIOS directory for a file of 1000h bytes at the location given, which can hold an address mode
+static std::string amdBiosEntry(const UINT8 type, const UINT64 location)
+{
+    std::string entry(24, '\0');
+    entry[0] = (char)type;
+    put(entry, 4, 0x1000, 4);
+    put(entry, 8, location, 8);
+    put(entry, 16, 0xFFFFFFFFFFFFFFFFULL, 8);
+    return entry;
+}
+
+TEST_CASE(
+    "In a 32 MB AMD ROM, a physical address leads to the half of its directory, or past 4 GB to the upper one")
+{
+    // The directories leave the mode to their entries. The first level one, in the lower half, names the second
+    // level one in the upper half by its flash offset, a file below 4 GB and one past it. The second level one
+    // names a file below 4 GB, which is in the upper half with it
+    std::string bytes(0x2000000, '\xFF');
+    bytes.replace(0x100000, 0x1000, std::string(0x1000, 'a'));
+    bytes.replace(0x1180000, 0x1000, std::string(0x1000, 'b'));
+    bytes.replace(0x1200000, 0x1000, std::string(0x1000, 'c'));
+    std::vector<std::string> entries;
+    entries.push_back(amdBiosEntry(AMD_BIOS_APCB, 0xFF100000));
+    entries.push_back(amdBiosEntry(AMD_BIOS_APCB_BK, 0x100180000ULL));
+    entries.push_back(amdBiosEntry(AMD_BIOS_L2_PTR, (1ULL << 62) | 0x1022000));
+    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string first = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, entries, 0x40000000);
+    const std::string second =
+        amdDirectory(AMD_BHDL2_HEADER_SIGNATURE,
+                     std::vector<std::string>(1, amdBiosEntry(AMD_BIOS_PMUD, 0xFF200000)), 0x40000000);
+    bytes.replace(0x21000, pspDirectory.size(), pspDirectory);
+    bytes.replace(0x22000, first.size(), first);
+    bytes.replace(0x1022000, second.size(), second);
+    const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+    put(bytes, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFF021000, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFF022000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Image) == 1);
+
+    const UModelIndex lower = itemNamed(model, UString("AMD Platform Configuration Block"));
+    REQUIRE(lower.isValid());
+    CHECK(model.base(lower) == 0x100000);
+    const UModelIndex pastFourGb = itemNamed(model, UString("APCB backup"));
+    REQUIRE(pastFourGb.isValid());
+    CHECK(model.base(pastFourGb) == 0x1180000);
+    const UModelIndex upper = itemNamed(model, UString("PMU data"));
+    REQUIRE(upper.isValid());
+    CHECK(model.base(upper) == 0x1200000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("In an AMD image, HP's ROM layout addresses are those the PSP reads the flash at")
 {
     // A 256 KB AMD image at FFFC0000h with its PSP directory at 21000h, and a volume at 30000h holding the layout

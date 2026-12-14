@@ -275,10 +275,15 @@ inline UINT32 amdRomSize(const UINT32 size)
 }
 
 // The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB above
-// FF000000h in a bigger ROM, mapped in 16 MB windows
-inline UINT64 amdPhysicalOffset(const UINT32 address, const UINT32 romSize)
+// FF000000h in a bigger ROM, mapped in 16 MB windows. The window is the one at windowOffset. An address past 4 GB
+// that is in a bigger ROM starting at FF000000h is in its upper half, others have data above their low 32 bits
+inline UINT64 amdPhysicalOffset(const UINT64 address, const UINT32 romSize, const UINT32 windowOffset = 0)
 {
-    return (address > 0xFF000000 && romSize > 0x1000000) ? (address & 0xFFFFFF) : (address & (romSize - 1));
+    if (address > 0xFFFFFFFFULL && address < 0xFF000000ULL + romSize)
+        return address - 0xFF000000ULL;
+    const UINT32 low = (UINT32)address;
+    return (low > 0xFF000000 && romSize > 0x1000000) ? (UINT64)windowOffset + (low & 0xFFFFFF)
+                                                     : (low & (romSize - 1));
 }
 
 typedef enum AMD_FW_TYPE_ {

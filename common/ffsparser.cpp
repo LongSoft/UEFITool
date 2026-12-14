@@ -9047,13 +9047,14 @@ UINT32 FfsParser::pspDirectoryOffset(const UByteArray & amdImage, const UINT32 a
 
 // Resolves the location of a directory entry: the mode of its directory applies, unless it is relative to the
 // directory or slot, then the entry's does. A flash offset of FF000000h or more is physical. Physical addresses
-// are masked to the ROM size, or to 16 MB above FF000000h in a bigger ROM, mapped in 16 MB windows. A slot
-// starts at the PSP directory of an A/B recovery partition, the AMD tool takes 0 outside of one.
+// are masked to the ROM size, or to 16 MB above FF000000h in a 32 MB ROM, in the half that holds the directory. A
+// slot starts at the PSP directory of an A/B recovery partition, the AMD tool takes 0 outside of one.
 UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOffset, const UINT32 slotBase,
                                 const UINT8 dirMode, const UINT32 size, const AMD_ADDRESS_ADDRESSMODE & location)
 {
     // Since we are operating on the BIOS/bank image, the result is an offset from its start.
-    // Only the low 32 bits of the location are an address, its top 2 bits are the address mode of the entry.
+    // The top 2 bits of the location are the address mode of the entry. The low 32 bits are the address, only a
+    // physical one can be past 4 GB.
     // The size isn't checked here: pointers to ISH tables have none,
     // and files without one are skipped later
     const UINT32 address = (UINT32)location.raw;
@@ -9068,7 +9069,12 @@ UINT32 FfsParser::pspFileOffset(const UByteArray & amdImage, const UINT32 dirOff
 
     UINT64 addr;
     switch (mode) {
-        case AMD_ADDR_PHYSICAL:  addr = amdPhysicalOffset(address, pspRomSize); break;
+        case AMD_ADDR_PHYSICAL:
+            // How a flash over 32 MB maps addresses past 4 GB or in its other 16 MB windows isn't known
+            addr = amdImage.size() <= 0x2000000
+                ? amdPhysicalOffset(location.raw & 0x3FFFFFFFFFFFFFFFULL, pspRomSize, dirOffset & ~0xFFFFFFU)
+                : amdPhysicalOffset(address, pspRomSize);
+            break;
         case AMD_ADDR_REL_BIOS:  addr = address; break;
         case AMD_ADDR_REL_TABLE: addr = (UINT64)dirOffset + address; break;
         default:                 // relative to the slot
