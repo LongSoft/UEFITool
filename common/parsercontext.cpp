@@ -86,6 +86,7 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::FspHash:              return UString("Intel FSP hash");
         case IntegrityMechanisms::HpSignature:          return UString("HP signature");
         case IntegrityMechanisms::PfrRanges:            return UString("Intel PFR flash ranges");
+        case IntegrityMechanisms::ControllerRanges:     return UString("Microchip signed ranges");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }
