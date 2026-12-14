@@ -11,7 +11,8 @@ Formats of Intel's platforms. The parsers of the flash descriptor, the ME and th
   [firmware of a controller](../controllers/controller_firmware.md).
 - The startup [ACM](intel_acm.md) starts the chain of [Boot Guard](intel_boot_guard.md), which the FIT leads to. The
   [key manifest](intel_key_manifest.md) is its next part, and can have the hash of the root key of PFR too. The
-  [boot policy](intel_boot_policy.md) ends it.
+  [boot policy](intel_boot_policy.md) ends it. Platforms without a chipset read the hash that starts the chain from a
+  [Platform Boot Policy](intel_platform_boot_policy.md) instead of fuses.
 - [Microcode](intel_microcode.md) is found by the FIT, which has an entry for each update.
 - A video BIOS, which is an [option ROM](../uefi/uefi_option_rom.md), holds a [video BIOS table](intel_vbt.md) too.
 
@@ -29,3 +30,4 @@ Formats of Intel's platforms. The parsers of the flash descriptor, the ME and th
 | [Boot Guard](intel_boot_guard.md) | what its modules and manifests share |
 | [Boot Guard key manifest](intel_key_manifest.md) | hashes of the keys that sign other parts |
 | [Boot Guard boot policy](intel_boot_policy.md) | hashes of the parts of the BIOS that run first |
+| [Platform Boot Policy](intel_platform_boot_policy.md) | the hash of the first key of Boot Guard, on platforms without a chipset |

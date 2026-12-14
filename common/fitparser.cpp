@@ -28,6 +28,7 @@
 #include "formats/intel/intel_boot_policy.h"
 #include "formats/intel/intel_key_manifest.h"
 #include "formats/intel/intel_microcode.h"
+#include "formats/intel/intel_platform_boot_policy.h"
 #include "keydatabase.h"
 
 
@@ -277,7 +278,10 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     }
 
     // These compare an entry with others that can come after it, so they wait for all of them
-    verifyPolicyKeyHashes(components);
+    for (size_t i = 1; i < components.size(); i++) {
+        verifyPlatformBootPolicyKeyHash(*ffsParser, components[i].keyHash, chain, components[i].item,
+                                        components[i].info);
+    }
     namePmdaRegions(table, components);
     showFitComponents(table, components);
     verifyBootGuardChain();
@@ -388,8 +392,14 @@ void FitParser::parseFitComponent(const FitTable & table, const UINT32 number, c
             checkedBpIndex = component.item;
     }
     else if (type == INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY) {
-        (void)parseFitEntryPlatformBootPolicy(item, localOffset, component.item, component.info,
-                                              component.keyHash);
+        if (showIntelPlatformBootPolicy(*ffsParser, item, localOffset, component.item, component.info,
+                                        component.keyHash)
+                != U_SUCCESS
+            && !isEmptyFitArea("Platform Boot Policy", item, localOffset, component.size, component.item,
+                               component.info)) {
+            ffsParser->msgError(PlatformBootPolicyMessages::TooBig,
+                                UString("Platform Boot Policy doesn't fit in its item"), component.item);
+        }
     }
     else if (INTEL_FIT_TYPE_IS_OEM(type)) {
         parseFitOemComponent(item, localOffset, component);
@@ -422,23 +432,6 @@ void FitParser::parseFitOemComponent(const UByteArray & item, const UINT32 local
         }
     }
     component.info.hex("Local offset", localOffset, 8);
-}
-
-// A Platform Boot Policy holds the hash of the key the Key Manifest is signed with
-void FitParser::verifyPolicyKeyHashes(std::vector<FitComponent> & components)
-{
-    for (size_t i = 0; i < components.size() && !chain.manifestKeyHash.isEmpty(); i++) {
-        if (components[i].keyHash.isEmpty())
-            continue;
-        const bool valid = components[i].keyHash == chain.manifestKeyHash;
-        components[i].info.result("Key hash", valid);
-        if (!valid) {
-            ffsParser->msgError(
-                PlatformBootPolicyMessages::KeyHashDiffers,
-                UString("Platform Boot Policy key hash differs from the Key Manifest's public key hash"),
-                components[i].item);
-        }
-    }
 }
 
 // An entry of a platform manufacturer at the address and size of a range the checked Boot Policy's PMDA lists is
@@ -589,56 +582,6 @@ void FitParser::findFitRecursive(const UModelIndex & index, UModelIndex & found,
                                UString("FIT table candidate found, but not referenced from the last VTF"), index);
         }
     }
-}
-
-// Decodes as much of a Platform Boot Policy as images show, and returns the key hash its BTGC element holds
-USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
-                                                   const UModelIndex & parent, ItemInfo & info,
-                                                   UByteArray & keyHash)
-{
-    const ByteReader reader(policy);
-    INTEL_PLATFORM_BOOT_POLICY_HEADER header;
-    if (!reader.read(localOffset, header)
-        || header.TotalSize < sizeof(header)
-        || !reader.fits(localOffset, header.TotalSize)) {
-        if (!isEmptyFitArea("Platform Boot Policy", policy, localOffset, 0, parent, info))
-            ffsParser->msgError(PlatformBootPolicyMessages::TooBig,
-                                UString("Platform Boot Policy doesn't fit in its item"), parent);
-        return U_INVALID_PARAMETER;
-    }
-
-    info.hex("Local offset", localOffset, 8);
-    info.size("Total size", header.TotalSize);
-    UString policyInfo = usprintf("Platform Boot Policy found at base %Xh\nTotal size: %Xh\n",
-                                  model->base(parent) + localOffset, header.TotalSize);
-    INTEL_PLATFORM_BOOT_POLICY_ELEMENT element;
-    UINT32 offset = sizeof(header);
-    while (header.TotalSize - offset >= sizeof(element) && reader.read((UINT64)localOffset + offset, element)) {
-        if (element.Size > header.TotalSize - offset - sizeof(element)) {
-            ffsParser->msgError(PlatformBootPolicyMessages::ElementTooBig,
-                                usprintf("Platform Boot Policy element at %Xh runs past the policy", offset),
-                                parent);
-            break;
-        }
-        INTEL_PLATFORM_BOOT_POLICY_BTGC btgc;
-        if (element.Signature == INTEL_PLATFORM_BOOT_POLICY_BTGC_SIGNATURE
-            && element.Size >= sizeof(btgc)
-            && reader.read((UINT64)localOffset + offset + sizeof(element), btgc)) {
-            keyHash = UByteArray(reinterpret_cast<const char*>(btgc.KeyHash), sizeof(btgc.KeyHash));
-            policyInfo += usprintf("Element: BTGC, data size %Xh\nUnknown: ", element.Size);
-            policyInfo += hexBytes(std::string(reinterpret_cast<const char*>(btgc.Unknown), sizeof(btgc.Unknown)));
-            policyInfo += UString("\nKey hash (SHA384): ");
-            policyInfo += hexBytes(std::string(keyHash.constData(), keyHash.size()));
-            policyInfo += "\n";
-        }
-        else {
-            policyInfo += usprintf("Element: %08Xh, data size %Xh\n", element.Signature, element.Size);
-        }
-        offset += sizeof(element) + element.Size;
-    }
-
-    ffsParser->securityInfo += policyInfo + "\n";
-    return U_SUCCESS;
 }
 
 static UString tcgEventTypeToUString(const UINT32 type)

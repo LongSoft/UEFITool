@@ -938,65 +938,6 @@ TEST_CASE("An OEM FIT entry at a whole microcode update is read as one, and one 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// A volume ending at 4 GB with a Platform Boot Policy holding the key hash given, a Boot Guard v2 Key Manifest
-// signed with keySignatureV2's key, and a FIT listing both
-static UByteArray platformBootPolicyImage(const std::string & keyHash)
-{
-    std::string policy(4 + 16, '\0');
-    std::string element = std::string("BTGC")
-        + std::string(4, '\0')
-        + std::string("\x01\x00\x01\xD9\x4F\xC0\x0B\x00\x00\x80\x44\x00", 12)
-        + keyHash;
-    put(element, 4, element.size() - 8, 4);
-    policy += element;
-    put(policy, 0, policy.size(), 4);
-    std::string manifest = std::string("__KEYM__") + std::string(16, '\0');
-    manifest[8] = 0x21;
-    put(manifest, 12, manifest.size(), 2);
-    manifest[17] = 0x10;
-    put(manifest, 20, TCG_HASH_ALGORITHM_ID_SHA384, 2);
-    manifest += keySignatureV2();
-
-    // The policy file's body is at 60h, the manifest file's follows it, then the FIT file's
-    std::vector<std::string> files;
-    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, policy));
-    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, manifest));
-    const size_t manifestOffset = 0x48 + ((0x18 + policy.size() + 7) & ~(size_t)7) + 0x18;
-    const size_t fitOffset = manifestOffset + ((manifest.size() + 7) & ~(size_t)7) + 0x18;
-    std::vector<std::pair<UINT64, UINT8>> entries;
-    entries.push_back(
-        std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY));
-    const UINT8 manifestType = INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST;
-    entries.push_back(std::make_pair((UINT64)topAddress(0x10000, manifestOffset), manifestType));
-    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, 0)));
-    return toBytes(topVolume(files, topAddress(0x10000, fitOffset)));
-}
-
-TEST_CASE("A Platform Boot Policy's key hash is checked against the Key Manifest's public key")
-{
-    const std::string key = std::string(256, '\xC3') + std::string("\x01\x00\x01\x00", 4);
-    UINT8 hash[SHA384_HASH_SIZE];
-    sha384(key.data(), (unsigned long)key.size(), hash);
-    const std::string keyHash(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
-
-    const UByteArray image = platformBootPolicyImage(keyHash);
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(fitEntryInfo(model, 1).find("\nLocal offset: 00000000h\nTotal size: 58h (88)\nKey hash: valid\n")
-          != std::string::npos);
-    CHECK(parser.getSecurityInfo().contains("Element: BTGC, data size 3Ch\nUnknown: 010001D94FC00B0000804400\n"));
-    CHECK_FALSE(hasMessage(parser, "Platform Boot Policy"));
-    CHECK(ParserInvariants(&model).verify(image).empty());
-
-    const UByteArray other = platformBootPolicyImage(std::string(SHA384_HASH_SIZE, 'Z'));
-    TreeModel otherModel;
-    FfsParser otherParser(&otherModel);
-    REQUIRE(otherParser.parse(other) == U_SUCCESS);
-    CHECK(fitEntryInfo(otherModel, 1).find("\nTotal size: 58h (88)\nKey hash: invalid\n") != std::string::npos);
-    CHECK(hasMessage(otherParser, "Platform Boot Policy key hash differs"));
-}
-
 // A volume ending at 4 GB with a Key Manifest, a Boot Policy and a FIT that lists both
 static UByteArray bootGuardChainImage(const std::string & keyManifest, const std::string & policy)
 {

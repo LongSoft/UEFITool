@@ -91,14 +91,11 @@ private:
     void parseFitComponent(const FitTable & table, const UINT32 number, const UINT32 localOffset,
                            FitComponent & component);
     void parseFitOemComponent(const UByteArray & item, const UINT32 localOffset, FitComponent & component);
-    void verifyPolicyKeyHashes(std::vector<FitComponent> & components);
     void namePmdaRegions(const FitTable & table, std::vector<FitComponent> & components);
     void showFitComponents(const FitTable & table, const std::vector<FitComponent> & components);
     void verifyBootGuardChain();
     bool isEmptyFitArea(const char* kind, const UByteArray & item, const UINT32 localOffset,
                         const UINT32 entrySize, const UModelIndex & parent, ItemInfo & info);
-    USTATUS parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
-                                            const UModelIndex & parent, ItemInfo & info, UByteArray & keyHash);
     USTATUS parseFitEntryFasrManifests(const UByteArray & item, const UINT32 localOffset,
                                        const UModelIndex & parent, ItemInfo & info);
     bool parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent);

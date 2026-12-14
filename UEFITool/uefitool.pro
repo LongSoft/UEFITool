@@ -99,6 +99,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_key_signature.h \
  ../common/formats/intel/intel_microcode.h \
  ../common/formats/intel/intel_pfr.h \
+ ../common/formats/intel/intel_platform_boot_policy.h \
  ../common/formats/intel/intel_vbt.h \
  ../common/formats/lenovo/lenovo_area_table.h \
  ../common/formats/lenovo/lenovo_flash_map.h \
@@ -236,6 +237,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_key_signature.cpp \
  ../common/formats/intel/intel_microcode.cpp \
  ../common/formats/intel/intel_pfr.cpp \
+ ../common/formats/intel/intel_platform_boot_policy.cpp \
  ../common/formats/intel/intel_vbt.cpp \
  ../common/formats/lenovo/lenovo_area_table.cpp \
  ../common/formats/lenovo/lenovo_flash_map.cpp \

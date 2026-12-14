@@ -199,6 +199,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/intel/intel_key_manifest_tests.cpp
                ${COMMON}/formats/intel/intel_key_signature_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp
+               ${COMMON}/formats/intel/intel_platform_boot_policy_tests.cpp
                ${COMMON}/formats/intel/intel_microcode_tests.cpp
                ${COMMON}/formats/intel/intel_vbt_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_area_table_tests.cpp

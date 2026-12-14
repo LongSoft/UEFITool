@@ -120,30 +120,6 @@ typedef struct INTEL_FIT_ENTRY_ {
 // Version must be 0x0100
 
 //
-// Platform Boot Policy (0x04)
-//
-// Its layout isn't published. Images hold a total size, 16 zero bytes, then elements, each a signature and the
-// size of the data that follows it
-typedef struct INTEL_PLATFORM_BOOT_POLICY_HEADER_ {
-    UINT32 TotalSize;
-    UINT8 Reserved[16];
-} INTEL_PLATFORM_BOOT_POLICY_HEADER;
-
-typedef struct INTEL_PLATFORM_BOOT_POLICY_ELEMENT_ {
-    UINT32 Signature;
-    UINT32 Size;
-} INTEL_PLATFORM_BOOT_POLICY_ELEMENT;
-
-#define INTEL_PLATFORM_BOOT_POLICY_BTGC_SIGNATURE 0x43475442 // "BTGC"
-
-// The BTGC element's data: 12 bytes of unknown meaning, then the SHA-384 hash of the public key (modulus, then
-// exponent) the Key Manifest is signed with, which Boot Guard fuses otherwise hold
-typedef struct INTEL_PLATFORM_BOOT_POLICY_BTGC_ {
-    UINT8 Unknown[12];
-    UINT8 KeyHash[48];
-} INTEL_PLATFORM_BOOT_POLICY_BTGC;
-
-//
 // TPM Boot Policy (0x08)
 //
 // Optional, used for legacy TXT FIT boot, if used, can be only one

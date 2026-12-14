@@ -51,7 +51,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | BG | What Boot Guard's ACM and manifests share | [intel_boot_guard.md](formats/intel/intel_boot_guard.md) |
 | KM | Boot Guard key manifests | [intel_key_manifest.md](formats/intel/intel_key_manifest.md) |
 | BP | Boot Guard boot policies | [intel_boot_policy.md](formats/intel/intel_boot_policy.md) |
-| PBP | Platform boot policies | below |
+| PBP | Platform boot policies | [intel_platform_boot_policy.md](formats/intel/intel_platform_boot_policy.md) |
 | FASR | FASR manifests | below |
 | FSP | Intel FSP boot manifests | [intel_fsp.md](formats/intel/intel_fsp.md) |
 | PFR | Intel PFR blocks | [intel_pfr.md](formats/intel/intel_pfr.md) |
@@ -376,14 +376,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FIT-012 | info | FIT table candidate found, too small to contain real FIT |  |
 | FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that the pointer of a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor uses, and the quickest way to it |
-
-## PBP: platform boot policies
-
-| Number | Level | Message |
-|---|---|---|
-| PBP-001 | error | Platform Boot Policy key hash differs from the Key Manifest's public key hash |
-| PBP-002 | error | Platform Boot Policy doesn't fit in its item |
-| PBP-003 | error | Platform Boot Policy element at ... runs past the policy |
 
 ## FASR: FASR manifests
 

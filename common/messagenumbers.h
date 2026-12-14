@@ -333,15 +333,6 @@ enum FitMessage {
 };
 }
 
-// Platform boot policies
-namespace PlatformBootPolicyMessages {
-enum PlatformBootPolicyMessage {
-    KeyHashDiffers = MessageFormats::PlatformBootPolicy + 1,
-    TooBig = MessageFormats::PlatformBootPolicy + 2,
-    ElementTooBig = MessageFormats::PlatformBootPolicy + 3,
-};
-}
-
 // FASR manifests
 namespace FasrMessages {
 enum FasrMessage {
