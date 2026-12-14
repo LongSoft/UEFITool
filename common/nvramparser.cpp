@@ -504,11 +504,21 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     // Iterate over all bytes inside the volume body, trying to parse every next byte offset by one of the known parsers
     UByteArray outerPadding;
     UINT32 previousStoreEndOffset = 0;
-    // Adds the bytes no parser claimed as padding, and starts the next padding at the candidate's offset,
-    // so a candidate that fails to parse later can't produce overlapping padding items
+    // Between the stores of a volume lies other data, such as a FIT with the components it lists, which a raw area
+    // is searched for. A raw area calls this function for the stores it finds, so a part of a body isn't searched
+    const bool wholeVolume = areaSize == 0 && model->type(index) == Types::Volume;
+    auto addOuterPadding = [&]() {
+        if (!wholeVolume
+            || ffsParser->parseRawArea(index, previousStoreEndOffset, (UINT32)outerPadding.size())
+                == U_STORES_NOT_FOUND) {
+            addPadding(model, localOffset + previousStoreEndOffset, outerPadding, index);
+        }
+    };
+    // Adds the bytes no parser claimed, and starts the next padding at the candidate's offset, so a candidate that
+    // fails to parse later can't produce overlapping padding items
     auto flushOuterPadding = [&](const UINT32 candidateOffset) {
         if (!outerPadding.isEmpty()) {
-            addPadding(model, localOffset + previousStoreEndOffset, outerPadding, index);
+            addOuterPadding();
             outerPadding.clear();
         }
         previousStoreEndOffset = candidateOffset;
@@ -1743,8 +1753,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                            UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);
         }
         else {
-            // Add tree item
-            addPadding(model, localOffset + previousStoreEndOffset, outerPadding, index);
+            addOuterPadding();
         }
     }
 

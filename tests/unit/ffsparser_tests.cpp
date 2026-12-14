@@ -4196,6 +4196,46 @@ TEST_CASE("An FTW store that runs past the end of its volume is cut there when i
     CHECK(hasMessage(parser, "FTW store candidate at offset 100h can't be parsed"));
 }
 
+TEST_CASE("The data between the stores of an NVRAM volume is searched for a FIT and Boot Guard manifests")
+{
+    // The NVRAM volume comes first, and the volume after it, which holds the FIT's address, ends at 4 GB
+    const std::string guid(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16);
+    const std::string keyManifest = keyManifestV2();
+    const std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
+    const size_t policyOffset = 0x100 + ((keyManifest.size() + 0x10) & ~(size_t)7);
+    const size_t fitOffset = policyOffset + ((policy.size() + 0x10) & ~(size_t)7);
+    const UINT8 types[] = { INTEL_FIT_TYPE_BOOT_GUARD_KEY_MANIFEST, INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY };
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair((UINT64)topAddress(0x12000, 0x100), types[0]));
+    entries.push_back(std::make_pair((UINT64)topAddress(0x12000, policyOffset), types[1]));
+    std::string data = keyManifest;
+    data.resize(policyOffset - 0x100, '\xFF');
+    data += policy;
+    data.resize(fitOffset - 0x100, '\xFF');
+    data += fitTable(entries, 0);
+
+    const UByteArray image = toBytes(volumeWithDataAt100h(guid, data)
+                                     + topVolume(std::vector<std::string>(), topAddress(0x12000, fitOffset)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstOfSubtype(model, Types::Volume, Subtypes::NvramVolume);
+    REQUIRE(volume.isValid());
+    REQUIRE(model.rowCount(volume) == 7);
+    const UINT8 expected[] = { Types::Padding, Types::BootGuardManifest, Types::Padding, Types::BootGuardManifest,
+                               Types::Padding, Types::DirectoryTable,    Types::Padding };
+    for (int i = 0; i < 7; i++) {
+        CAPTURE(i);
+        CHECK(model.type(model.index(i, 0, volume)) == expected[i]);
+    }
+    const std::vector<std::pair<std::vector<UString>, UModelIndex>> table = parser.getFitTable();
+    REQUIRE(table.size() == 3);
+    CHECK(table[0].second == model.index(5, 0, volume));
+    CHECK(table[1].second == model.index(1, 0, volume));
+    CHECK(table[2].second == model.index(3, 0, volume));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 // An NVRAM volume whose header gives it the length and the block map given, with a valid checksum or one off, and
 // an FFSv2 volume of 4000h bytes with one file that starts inside that length, at the offset given
 static std::string nvramVolumeBeforeFfs(const UINT32 length, const UINT32 blockMapLength, const size_t ffsOffset,
