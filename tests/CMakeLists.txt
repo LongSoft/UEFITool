@@ -200,6 +200,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/insyde/insyde_stored_file_tests.cpp
                ${COMMON}/formats/insyde/insyde_version_table_tests.cpp
                ${COMMON}/formats/intel/intel_acm_tests.cpp
+               ${COMMON}/formats/intel/intel_bios_id_tests.cpp
                ${COMMON}/formats/intel/intel_bios_info_tests.cpp
                ${COMMON}/formats/intel/intel_boot_guard_tests.cpp
                ${COMMON}/formats/intel/intel_fit_tests.cpp

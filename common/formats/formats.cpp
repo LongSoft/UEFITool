@@ -55,6 +55,7 @@
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_acm.h"
+#include "intel/intel_bios_id.h"
 #include "intel/intel_boot_policy.h"
 #include "intel/intel_fit.h"
 #include "intel/intel_fsp.h"
@@ -158,6 +159,10 @@ static const RawAreaFormat formatTable[] = {
       sonyPictureSize, parseSonyPicture },
     { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,
       optionRomSize, parseOptionRom },
+    { INTEL_BIOS_ID_VALUE, WHOLE_VALUE, 0, Types::BiosId, 0,
+      intelBiosIdSize, parseIntelBiosId },
+    { DELL_BIOS_ID_VALUE, WHOLE_VALUE, 0, Types::BiosId, 0,
+      intelBiosIdSize, parseIntelBiosId },
     { INTEL_FSP_INFO_SIGNATURE, WHOLE_VALUE, 0, Types::FspInfoHeader, 0,
       intelFspInfoSize, parseIntelFspInfo },
     { UEFI_IMAGE_DESCRIPTOR_SIGNATURE, WHOLE_VALUE, 0, Types::ImageDescriptor, 0,

@@ -207,6 +207,9 @@ enum ItemTypes {
 
     // Which firmware of AMI an image holds, and when it was built
     AmiFirmwareId,
+
+    // The text by which Intel's platform code names a BIOS: its board, version and build time
+    BiosId,
 };
 }
 

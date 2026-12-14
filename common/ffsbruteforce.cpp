@@ -469,7 +469,8 @@ static bool cutsRawArea(const UINT8 type)
         case Types::PcdDatabase:
         case Types::FspInfoHeader:
         case Types::ImageDescriptor:
-        case Types::AmiFirmwareId:      return true;
+        case Types::AmiFirmwareId:
+        case Types::BiosId:             return true;
         default:                        return false;
     }
 }
