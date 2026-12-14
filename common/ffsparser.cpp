@@ -26,10 +26,10 @@
 #include "acpi.h"
 #include "controllerfirmware.h"
 #include "embeddeddata.h"
+#include "formats/formats.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
-#include "intel_pfr.h"
 #include "nvram.h"
 #include "peimage.h"
 #include "phoenixvolume.h"
@@ -55,7 +55,7 @@
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
-    : model(treeModel),
+    : ParserContext(treeModel),
       imageBase(0),
       addressDiff(0x100000000ULL),
       intelImageIsCut(false),
@@ -165,7 +165,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     UModelIndex root;
 
     // Reset global parser state
-    openedImage = buffer;
+    reset(buffer);
     imageBase = 0;
     addressDiff = 0x100000000ULL;
     intelImageIsCut = false;
@@ -173,18 +173,14 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     fitPointer = 0;
     fitPointerSource = UModelIndex();
     fitPointerField = 0;
-    coverageGroups = 0;
-    coverageRefusedSources.clear();
     deferredReferences.clear();
     indexesAddressDiffs.clear();
     pspFilesList.clear();
     pspBiosImages.clear();
     protectedRegionsBase = 0;
-    securityInfo = "";
     protectedRanges.clear();
     hpRangeTables.clear();
     vendorChecks.clear();
-    pfrBlocks.clear();
     unpackedBlocks = 0;
     fspManifests.clear();
     controllerKeys.clear();
@@ -193,7 +189,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     lastVtf = UModelIndex();
     x86SecCoreFound = false;
     dxeCore = UModelIndex();
-    markedProtectedRanges.clear();
     bruteForceFound = 0;
     bruteForceFinds.clear();
     bruteForceWork.clear();
@@ -213,7 +208,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
         checkVendorData(root);
-        checkPfrBlocks(root);
+        checkFormats(*this, root);
         if (lastVtf.isValid() || cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
@@ -2013,16 +2008,16 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, block, index);
         }
-        else if (itemType == Types::PfrBlock) {
+        else if (const RawAreaFormat* format = rawAreaFormatByType(itemType)) {
             const UByteArray block = data.mid(itemOffset, itemSize);
-            result = parsePfrBlock(block, headerSize + itemOffset, index);
+            result = format->parse(*this, block, headerSize + itemOffset, index);
             if (result) {
                 addPadding(model, headerSize + itemOffset, block, index);
             }
-            else if ((model->base(index) + headerSize + itemOffset - imageBase) % PFR_BLOCK_ALIGNMENT == 0
-                     && itemSize % PFR_BLOCK_ALIGNMENT != 0) {
-                // The blocks start at pages of the flash, and the blank rest of the last page isn't in their size
-                const UINT32 restSize = PFR_BLOCK_ALIGNMENT - itemSize % PFR_BLOCK_ALIGNMENT;
+            else if (format->alignment != 0
+                     && (model->base(index) + headerSize + itemOffset - imageBase) % format->alignment == 0
+                     && itemSize % format->alignment != 0) {
+                const UINT32 restSize = format->alignment - itemSize % format->alignment;
                 const UByteArray rest = data.mid(itemOffset + itemSize, restSize);
                 if ((UINT32)rest.size() == restSize && isUniformByte(rest, 0xFF)) {
                     model->setAlignmentBytes(model->index(model->rowCount(index) - 1, 0, index), rest);
@@ -3791,19 +3786,14 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             nextItemOffset = offset;
             break;
         }
-        else if (signature == PFR_BLOCK_SIGNATURE) {
-            PFR_BLOCK_HEADER blockHeader;
-            UINT32 keysSignature = 0;
-            if (!reader.read(offset, blockHeader)
-                || !reader.read((UINT64)offset + PFR_BLOCK_KEYS_OFFSET, keysSignature)
-                || keysSignature != PFR_BLOCK_KEYS_SIGNATURE
-                || blockHeader.ContentSize == 0
-                || (UINT64)PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize > restSize)
+        else if (const RawAreaFormat* format = rawAreaFormatByValue(signature)) {
+            const UINT32 formatSize = format->size(reader, offset);
+            if (formatSize == 0)
                 continue;
 
-            nextItemType = Types::PfrBlock;
-            nextItemSize = PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize;
-            nextItemAlternativeSize = nextItemSize;
+            nextItemType = format->itemType;
+            nextItemSize = formatSize;
+            nextItemAlternativeSize = formatSize;
             nextItemOffset = offset;
             break;
         }
@@ -6720,24 +6710,6 @@ USTATUS FfsParser::parseResetVectorData(const UModelIndex & vtf)
     return U_SUCCESS;
 }
 
-void FfsParser::addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail)
-{
-    if (!model->hasFixedAddress(index))
-        return;
-    const std::vector<ItemRecord> pins = model->records(index, RecordKinds::Pin);
-    for (size_t i = 0; i < pins.size(); i++) {
-        PIN_RECORD pinRecord = { };
-        if (ByteReader(pins[i].data).read(0, pinRecord)
-            && pinRecord.reason == reason
-            && pinRecord.detail == detail)
-            return;
-    }
-    PIN_RECORD pinRecord = { };
-    pinRecord.reason = reason;
-    pinRecord.detail = detail;
-    model->addRecord(index, pinRecord);
-}
-
 void FfsParser::addRecoveryPath(const UModelIndex & index, const UINT8 reason)
 {
     // An image brute-force mode found in a file is not the platform's layout, so nothing in it is on the path
@@ -6960,65 +6932,6 @@ void FfsParser::addVolumeCopy(const UModelIndex & volume, const UINT32 base, con
     if (addRecord(volume, copyRecord))
         model->addInfoLine(volume,
                            usprintf("Copy of the volume at base %Xh%s", base, relocated ? ", relocated" : ""));
-}
-
-void FfsParser::dropRecord(const UModelIndex & index)
-{
-    if (model->recordCount(index) != MAX_ITEM_RECORDS - 1)
-        return;
-    addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::RecordsDropped);
-    msgWarning(usprintf("%s: too many records for one item, the rest are left out and the item stays where it is",
-                        __FUNCTION__),
-               index);
-}
-
-// The name of a check in messages
-static UString coverageCheckName(const UINT8 check)
-{
-    switch (check) {
-        case CoverageChecks::BootGuardIbb:         return UString("Boot Guard IBB");
-        case CoverageChecks::BootGuardPostIbb:     return UString("Boot Guard post-IBB");
-        case CoverageChecks::BootGuardObb:         return UString("Boot Guard OBB");
-        case CoverageChecks::KeyManifestSignature: return UString("Key Manifest signature");
-        case CoverageChecks::BootPolicySignature:  return UString("Boot Policy signature");
-        case CoverageChecks::MicrosoftPmda:        return UString("Microsoft PMDA");
-        case CoverageChecks::AmiV1:                return UString("AMI v1");
-        case CoverageChecks::AmiV2:                return UString("AMI v2");
-        case CoverageChecks::AmiV3:                return UString("AMI v3");
-        case CoverageChecks::Phoenix:              return UString("Phoenix");
-        case CoverageChecks::Insyde:               return UString("Insyde");
-        case CoverageChecks::HpRanges:             return UString("HP signed ranges");
-        case CoverageChecks::DellRanges:           return UString("Dell hashed ranges");
-        case CoverageChecks::FspManifestSignature: return UString("Intel FSP boot manifest signature");
-        case CoverageChecks::FspHash:              return UString("Intel FSP hash");
-        case CoverageChecks::HpSignature:          return UString("HP signature");
-        case CoverageChecks::PfrRanges:            return UString("Intel PFR flash ranges");
-    }
-    return usprintf("check %u", (UINT32)check);
-}
-
-void FfsParser::addCoverage(const UModelIndex & source, const UINT8 check, const UINT16 algorithm,
-                            const UINT8 verdict, const UINT32 group, const UINT32 offset, const UINT32 size)
-{
-    if (!source.isValid())
-        return;
-    if (!model->inImage(source)) {
-        if (coverageRefusedSources.insert(source.internalPointer()).second)
-            msgInfo(UString(__FUNCTION__)
-                        + UString(": the ")
-                        + coverageCheckName(check)
-                        + UString(" digest is held in decompressed data, the bytes it covers are not recorded"),
-                    source);
-        return;
-    }
-    COVERAGE_RECORD coverageRecord = { };
-    coverageRecord.offset = offset;
-    coverageRecord.size = size;
-    coverageRecord.group = group;
-    coverageRecord.algorithm = algorithm;
-    coverageRecord.check = check;
-    coverageRecord.verdict = verdict;
-    (void)addRecord(source, coverageRecord);
 }
 
 bool FfsParser::addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
@@ -8022,61 +7935,6 @@ void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
             index);
     protectedRanges.swap(found);
     checkProtectedRanges(index);
-}
-
-// Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
-void FfsParser::markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range)
-{
-    markedProtectedRanges.push_back(range);
-    markProtectedRangeRecursive(index, range);
-}
-
-USTATUS FfsParser::markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range)
-{
-    if (!index.isValid())
-        return U_SUCCESS;
-
-    // Mark compressed items
-    UModelIndex parentIndex = model->parent(index);
-    if (parentIndex.isValid() && model->compressed(index) && model->compressed(parentIndex)) {
-        model->setMarking(index, model->marking(parentIndex));
-    }
-    // Mark normal items
-    else {
-        // An item across the cut of split data has two places, and is fully in range only with both
-        const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
-        bool partiallyInRange = false;
-        bool fullyInRange = true;
-        for (size_t i = 0; i < places.size(); i++) {
-            const UINT32 currentOffset = places[i].first;
-            const UINT32 currentSize = places[i].second;
-            if (std::min(currentOffset + currentSize, range.Offset + range.Size)
-                > std::max(currentOffset, range.Offset))
-                partiallyInRange = true;
-            if (range.Offset > currentOffset || currentOffset + currentSize > range.Offset + range.Size)
-                fullyInRange = false;
-        }
-
-        if (partiallyInRange) {
-            if (fullyInRange) { // Mark as fully in range
-                if (range.Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
-                    model->setMarking(index, BootGuardMarking::BootGuardFullyInRange);
-                }
-                else {
-                    model->setMarking(index, BootGuardMarking::VendorFullyInRange);
-                }
-            }
-            else { // Mark as partially in range
-                model->setMarking(index, BootGuardMarking::PartiallyInRange);
-            }
-        }
-    }
-
-    for (int i = 0; i < model->rowCount(index); i++) {
-        markProtectedRangeRecursive(index.model()->index(i, 0, index), range);
-    }
-
-    return U_SUCCESS;
 }
 
 // An 80-byte AMI hash file is v2, or v3 without the last 32 reserved bytes. The dword at 36 is the second segment

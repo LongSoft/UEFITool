@@ -14,7 +14,11 @@
 #ifndef INTEL_PFR_H
 #define INTEL_PFR_H
 
-#include "basetypes.h"
+#include "../../basetypes.h"
+#include "../../bytereader.h"
+#include "../../treemodel.h"
+
+struct ParserContext;
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -158,5 +162,15 @@ typedef struct PFR_ATTESTATION_ADDRESS_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// The size of the block at the offset, or 0 if there is none
+UINT32 pfrBlockSize(const ByteReader & reader, const UINT32 offset);
+
+// Adds the item of a block, with the definitions of a manifest or the firmware in the block below it
+USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
+                      const UModelIndex & parent);
+
+// Checks the signatures of all blocks and the hashes of the flash ranges in their manifests
+void checkPfrBlocks(ParserContext & context, const UModelIndex & root);
 
 #endif // INTEL_PFR_H

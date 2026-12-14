@@ -21,8 +21,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ustring.h"
 #include "ubytearray.h"
-#include "messages.h"
-#include "treemodel.h"
+#include "parsercontext.h"
 #include "intel_microcode.h"
 #include "amd_microcode.h"
 #include "descriptor.h"
@@ -77,17 +76,6 @@ typedef struct SPLIT_PARTITION_INFO_ {
     UModelIndex index;
 } SPLIT_PARTITION_INFO;
 
-// Protected range
-typedef struct PROTECTED_RANGE_ {
-    UINT32 Offset;
-    UINT32 Size;
-    UINT16 AlgorithmId;
-    UINT8 Type;
-    UINT8 IbbSet; // Boot Guard 2 can define several IBBs, the ACM measures each set of segments on its own
-    UByteArray Hash;
-    UModelIndex Source; // The item whose bytes hold the digest, which gets the coverage records
-} PROTECTED_RANGE;
-
 // AMD PSP file info
 typedef struct PSP_FILE_SPEC_ {
     UINT32 offset;
@@ -133,19 +121,6 @@ typedef struct PSP_FILE_ITEM_ {
     UINT8 subtype; // the directory of the file: PSP, BIOS or both (AnyDirectory)
 } PSP_FILE_ITEM;
 
-#define PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB       0x01
-#define PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB  0x02
-#define PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB       0x03
-#define PROTECTED_RANGE_VENDOR_HASH_PHOENIX        0x04
-#define PROTECTED_RANGE_VENDOR_HASH_AMI_V1         0x05
-#define PROTECTED_RANGE_VENDOR_HASH_AMI_V2         0x06
-#define PROTECTED_RANGE_VENDOR_HASH_AMI_V3         0x07
-#define PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA 0x08
-#define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
-#define PROTECTED_RANGE_VENDOR_SIGNED_HP           0x0A
-#define PROTECTED_RANGE_VENDOR_HASH_DELL           0x0B
-#define PROTECTED_RANGE_INTEL_PFR                  0x0C
-
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64
@@ -163,7 +138,8 @@ class FitParser;
 class NvramParser;
 class MeParser;
 
-class FfsParser : public MessageSource {
+// The parsers of the formats get the context it is derived from
+class FfsParser : private ParserContext {
 public:
     // Constructor and destructor
     FfsParser(TreeModel* treeModel);
@@ -218,13 +194,10 @@ public:
     void outputInfo(void);
 
 private:
-    TreeModel* model;
-
     FitParser* fitParser;
     NvramParser* nvramParser;
     MeParser* meParser;
 
-    UByteArray openedImage;
     UModelIndex lastVtf;
     bool x86SecCoreFound;
     UINT32 imageBase;
@@ -252,14 +225,12 @@ private:
     std::vector<std::pair<UINT32, UINT64>> pspBiosImages;
     std::vector<std::pair<UINT32, UINT32>> amdVolumeRanges;
     std::vector<PSP_FILE_ITEM> pspDeferredFiles;
-    UString securityInfo;
 
     std::vector<PROTECTED_RANGE> protectedRanges;
     // HP's signed range tables, and the public keys of the controller firmware that checks them, with its items
     std::vector<UModelIndex> hpRangeTables;
     // Vendor data to check once the image is parsed, with the kind of the check
     std::vector<std::pair<UModelIndex, UINT8>> vendorChecks;
-    std::vector<UModelIndex> pfrBlocks; // To check once the image is parsed
     UINT32 unpackedBlocks; // Of vendor data. Bounds the work on crafted images, which can hold thousands of them
     // The boot manifests of Intel's FSP, checked once the addresses are known
     std::vector<UModelIndex> fspManifests;
@@ -269,8 +240,6 @@ private:
     std::vector<PROTECTED_RANGE> ibbDigests;
     UINT64 protectedRegionsBase;
     UModelIndex dxeCore;
-    // The ranges the second pass marked items in, so items the brute-force search finds get the same marking
-    std::vector<PROTECTED_RANGE> markedProtectedRanges;
 
     bool nvramMeFitParsing;
 
@@ -336,7 +305,7 @@ private:
     bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;
     // Parses the body of the item, or only areaSize bytes of it from areaOffset on
     USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
-                         const UINT32 areaSize = UINT32_MAX);
+                         const UINT32 areaSize = UINT32_MAX) override;
 
     // Older Phoenix firmware, whose files are in volumes without a header. In phoenixvolume.cpp
     bool parsePhoenixFlash(const UModelIndex & index);
@@ -432,11 +401,6 @@ private:
     void parseHpControllerPart(const UByteArray & data, const UModelIndex & part);
     USTATUS parseHpControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                       const UModelIndex & parent);
-    USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
-    void parsePfrManifest(const UModelIndex & index);
-    void checkPfrBlocks(const UModelIndex & index);
-    void checkPfrSignatures(const UModelIndex & item, std::vector<std::pair<UString, UINT32>> & shownKeys);
-    void checkPfrRanges(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
     void checkVendorData(const UModelIndex & index);
     void checkDellSignature(const UModelIndex & item);
@@ -641,32 +605,12 @@ private:
     USTATUS checkImageBases(const UModelIndex & index, const UINT64 diff);
     void findImagesWithBases(const UModelIndex & index, const UINT64 diff, std::vector<UModelIndex> & teImages);
 
-    // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
-    // addresses
-    void addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail = 0);
     // Records that an item is on a recovery path, once for each reason; never in an image found in a file
     void addRecoveryPath(const UModelIndex & index, const UINT8 reason);
     void addPlacementRecords(const UModelIndex & index);
     // Records which volumes with files are copies of each other, and says so in their info
     void findVolumeCopies(const UModelIndex & index);
     void addVolumeCopy(const UModelIndex & volume, const UINT32 base, const bool relocated);
-    // Adds a record while the item has room for it and for the pin that says the rest were left out, which
-    // takes the last place; returns false for a record left out
-    template <typename T> bool addRecord(const UModelIndex & index, const T & record)
-    {
-        if (model->recordCount(index) < MAX_ITEM_RECORDS - 1)
-            return model->addRecord(index, record);
-        dropRecord(index);
-        return false;
-    }
-    void dropRecord(const UModelIndex & index);
-    // Records a range of image bytes a check covers on the item holding its digest or signature; a digest in
-    // decompressed data has no place in the image a builder could update, so it gets none and a message
-    void addCoverage(const UModelIndex & source, const UINT8 check, const UINT16 algorithm, const UINT8 verdict,
-                     const UINT32 group, const UINT32 offset, const UINT32 size);
-    // The number of the last group of coverage records, and the sources in decompressed data already reported
-    UINT32 coverageGroups;
-    std::set<const void*> coverageRefusedSources;
     // Records a field of the source item that holds a reference, marked not found when it leads to no item
     bool addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                       const UINT8 encoding);
@@ -684,8 +628,6 @@ private:
     void checkUnmappedProtectedRanges(const UModelIndex & index);
     UINT64 protectedRangeAddressDiff(const PROTECTED_RANGE & range) const;
     void placeProtectedRange(PROTECTED_RANGE & range) const;
-    void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
-    USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
 
     USTATUS parseResetVectorData(const UModelIndex & vtf);
     bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;

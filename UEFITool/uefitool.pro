@@ -53,7 +53,9 @@ HEADERS += uefitool.h \
  ../common/treeitem.h \
  ../common/intel_fit.h \
  ../common/intel_microcode.h \
- ../common/intel_pfr.h \
+ ../common/parsercontext.h \
+ ../common/formats/formats.h \
+ ../common/formats/intel/intel_pfr.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
  ../common/LZMA/LzmaCompress.h \
@@ -137,7 +139,9 @@ SOURCES += uefitool_main.cpp \
  ../common/phoenixvolume.cpp \
  ../common/vendordata.cpp \
  ../common/fspmanifest.cpp \
- ../common/intel_pfr.cpp \
+ ../common/parsercontext.cpp \
+ ../common/formats/formats.cpp \
+ ../common/formats/intel/intel_pfr.cpp \
  ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \

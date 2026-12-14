@@ -19,13 +19,12 @@
 #include <string>
 #include <vector>
 
-#include "bytereader.h"
-#include "crypto/ecdsa.h"
-#include "digest/sha2.h"
-#include "ffsparser.h"
-#include "intel_fit.h"
-#include "types.h"
-#include "utility.h"
+#include "../../crypto/ecdsa.h"
+#include "../../digest/sha2.h"
+#include "../../intel_fit.h"
+#include "../../parsercontext.h"
+#include "../../types.h"
+#include "../../utility.h"
 
 // A range of the flash, with the hash that a manifest has of it. Most ranges of the platform's manifest have none
 struct PfrRange {
@@ -157,8 +156,49 @@ static bool pfrSignatureValid(const PFR_KEY & key, const PFR_SIGNATURE & signatu
         == ECDSA_SIGNATURE_VALID;
 }
 
-USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent)
+UINT32 pfrBlockSize(const ByteReader & reader, const UINT32 offset)
 {
+    PFR_BLOCK_HEADER blockHeader;
+    UINT32 keysSignature = 0;
+    if (!reader.read(offset, blockHeader)
+        || !reader.read((UINT64)offset + PFR_BLOCK_KEYS_OFFSET, keysSignature)
+        || blockHeader.Signature != PFR_BLOCK_SIGNATURE
+        || keysSignature != PFR_BLOCK_KEYS_SIGNATURE
+        || blockHeader.ContentSize == 0
+        || !reader.fits(offset, (UINT64)PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize))
+        return 0;
+    return PFR_BLOCK_CONTENT_OFFSET + blockHeader.ContentSize;
+}
+
+// The definitions of a manifest, each an item
+static void parsePfrManifest(TreeModel* model, const UModelIndex & index)
+{
+    const UByteArray body = model->body(index);
+    const ByteReader reader(body);
+    const UINT32 headerSize = model->headerSize(index);
+    UINT32 offset = 0;
+    UINT32 rangeCount = 0;
+    for (UINT32 i = 0; i < MAX_PFR_DEFINITIONS; i++) {
+        UString name;
+        UString info;
+        const UINT32 size = describePfrDefinition(reader, offset, name, info);
+        if (size == 0)
+            break;
+        if (body.at(offset) == PFR_DEFINITION_RANGE)
+            rangeCount++;
+        model->addItem(headerSize + offset, Types::DirectoryTableEntry, model->subtype(index), name, UString(),
+                       info, body.mid(offset, size), UByteArray(), UByteArray(), Fixed, index);
+        offset += size;
+    }
+    if (offset < (UINT32)body.size())
+        addPadding(model, headerSize + offset, body.mid(offset), index);
+    model->addInfoLine(index, usprintf("Range count: %u\n", rangeCount));
+}
+
+USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
+                      const UModelIndex & parent)
+{
+    TreeModel* model = context.model;
     const ByteReader reader(block);
     PFR_BLOCK_HEADER blockHeader;
     if (!reader.read(0, blockHeader) || block.size() <= PFR_BLOCK_CONTENT_OFFSET)
@@ -204,41 +244,16 @@ USTATUS FfsParser::parsePfrBlock(const UByteArray & block, const UINT32 localOff
         model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(), info,
                        block.left(headerSize), block.mid(headerSize), UByteArray(), Fixed, parent);
     if (!hashValid)
-        msgError(usprintf("%s: content hash of the Intel PFR block is invalid", __FUNCTION__), index);
-    if (model->inImage(index) && pfrBlocks.size() < MAX_CHECKED_PFR_BLOCKS)
-        pfrBlocks.push_back(index);
+        context.msgError(usprintf("%s: content hash of the Intel PFR block is invalid", __FUNCTION__), index);
+    if (model->inImage(index))
+        context.checkLater(index);
 
     // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
     if (isManifest)
-        parsePfrManifest(index);
+        parsePfrManifest(model, index);
     else if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
-        (void)parseRawArea(index);
+        (void)context.parseRawArea(index);
     return U_SUCCESS;
-}
-
-// The definitions of a manifest, each an item
-void FfsParser::parsePfrManifest(const UModelIndex & index)
-{
-    const UByteArray body = model->body(index);
-    const ByteReader reader(body);
-    const UINT32 headerSize = model->headerSize(index);
-    UINT32 offset = 0;
-    UINT32 rangeCount = 0;
-    for (UINT32 i = 0; i < MAX_PFR_DEFINITIONS; i++) {
-        UString name;
-        UString info;
-        const UINT32 size = describePfrDefinition(reader, offset, name, info);
-        if (size == 0)
-            break;
-        if (body.at(offset) == PFR_DEFINITION_RANGE)
-            rangeCount++;
-        model->addItem(headerSize + offset, Types::DirectoryTableEntry, model->subtype(index), name, UString(),
-                       info, body.mid(offset, size), UByteArray(), UByteArray(), Fixed, index);
-        offset += size;
-    }
-    if (offset < (UINT32)body.size())
-        addPadding(model, headerSize + offset, body.mid(offset), index);
-    model->addInfoLine(index, usprintf("Range count: %u\n", rangeCount));
 }
 
 // All blocks of an image can hold the same keys, so a block only names the first one that holds its key
@@ -256,8 +271,10 @@ static UString pfrKeyText(const UString & label, const std::string & numbers, co
 
 // The root key signs the signing key, which signs the header with the hash of the content. The platform knows the
 // hash of its root key, and nothing in the image tells it
-void FfsParser::checkPfrSignatures(const UModelIndex & item, std::vector<std::pair<UString, UINT32>> & shownKeys)
+static void checkPfrSignatures(ParserContext & context, const UModelIndex & item,
+                               std::vector<std::pair<UString, UINT32>> & shownKeys)
 {
+    TreeModel* model = context.model;
     const UByteArray header = model->header(item);
     const ByteReader reader(header);
     PFR_BLOCK_KEYS keys;
@@ -269,7 +286,7 @@ void FfsParser::checkPfrSignatures(const UModelIndex & item, std::vector<std::pa
         || pfrNumberSize(keys.SigningKey) == 0) {
         const UString result("Signature check: not checked, the keys are stored in an unknown way\n");
         model->addInfoLine(item, result);
-        securityInfo += result;
+        context.securityInfo += result;
         return;
     }
 
@@ -282,27 +299,32 @@ void FfsParser::checkPfrSignatures(const UModelIndex & item, std::vector<std::pa
     const UINT32 rootSize = pfrNumberSize(keys.RootKey);
     const UINT32 signingSize = pfrNumberSize(keys.SigningKey);
     const UINT32 base = model->base(item);
-    securityInfo += pfrKeyText(usprintf("ECDSA P-%u root key:", rootSize * 8),
-                               pfrNumbers(keys.RootKey.X, keys.RootKey.Y, rootSize), base, shownKeys);
-    securityInfo += pfrKeyText(usprintf("ECDSA P-%u signing key %Xh:", signingSize * 8, keys.SigningKey.KeyId),
-                               pfrNumbers(keys.SigningKey.X, keys.SigningKey.Y, signingSize), base, shownKeys);
-    securityInfo +=
+    context.securityInfo += pfrKeyText(usprintf("ECDSA P-%u root key:", rootSize * 8),
+                                       pfrNumbers(keys.RootKey.X, keys.RootKey.Y, rootSize), base, shownKeys);
+    context.securityInfo +=
+        pfrKeyText(usprintf("ECDSA P-%u signing key %Xh:", signingSize * 8, keys.SigningKey.KeyId),
+                   pfrNumbers(keys.SigningKey.X, keys.SigningKey.Y, signingSize), base, shownKeys);
+    context.securityInfo +=
         pfrKeyText(UString("Signing key signature:"),
                    pfrNumbers(keys.SigningKeySignature.R, keys.SigningKeySignature.S, rootSize), base, shownKeys);
-    securityInfo += usprintf("Signing key signature check: %s\nHeader signature:", keyValid ? "passed" : "failed")
+    context.securityInfo +=
+        usprintf("Signing key signature check: %s\nHeader signature:", keyValid ? "passed" : "failed")
         + hexBytes(pfrNumbers(keys.HeaderSignature.R, keys.HeaderSignature.S, signingSize), true)
         + usprintf("\nHeader signature check: %s\n", headerValid ? "passed" : "failed");
     model->addInfoLine(item, usprintf("Signature check: %s\n", keyValid && headerValid ? "passed" : "failed"));
     if (!keyValid)
-        msgError(usprintf("%s: signature of the signing key in the Intel PFR block is invalid", __FUNCTION__),
-                 item);
+        context.msgError(
+            usprintf("%s: signature of the signing key in the Intel PFR block is invalid", __FUNCTION__), item);
     if (!headerValid)
-        msgError(usprintf("%s: signature of the Intel PFR block header is invalid", __FUNCTION__), item);
+        context.msgError(usprintf("%s: signature of the Intel PFR block header is invalid", __FUNCTION__), item);
 }
 
 // The ranges are places in the flash, so only an image with the start of the flash can be checked
-void FfsParser::checkPfrRanges(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
+static void checkPfrRanges(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
+                           UINT64 & sizeLeft)
 {
+    TreeModel* model = context.model;
+    const UByteArray & openedImage = context.openedImage;
     const UModelIndex image = model->findParentOfType(item, Types::Image);
     const bool hasFlashStart = image.isValid() && model->subtype(image) == Subtypes::IntelImage;
     const UINT64 flashStart = hasFlashStart ? model->base(image) : 0;
@@ -315,8 +337,8 @@ void FfsParser::checkPfrRanges(const UModelIndex & index, const UModelIndex & it
         if (readPfrRange(ByteReader(bytes), 0, range) == 0)
             continue;
         const PFR_RANGE_DEFINITION & definition = range.definition;
-        securityInfo += usprintf("Flash range: %08Xh-%08Xh Protection: %02Xh\n", definition.Start, definition.End,
-                                 definition.Protection);
+        context.securityInfo += usprintf("Flash range: %08Xh-%08Xh Protection: %02Xh\n", definition.Start,
+                                         definition.End, definition.Protection);
         if (range.algorithm == 0)
             continue;
         const std::string stored(range.hash.begin(), range.hash.end());
@@ -343,21 +365,21 @@ void FfsParser::checkPfrRanges(const UModelIndex & index, const UModelIndex & it
             protectedRange.AlgorithmId = range.algorithm;
             protectedRange.Type = PROTECTED_RANGE_INTEL_PFR;
             protectedRange.Source = item;
-            addCoverage(item, CoverageChecks::PfrRanges, range.algorithm,
-                        valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid, ++coverageGroups,
-                        protectedRange.Offset, protectedRange.Size);
-            markProtectedRange(index, protectedRange);
+            context.addCoverage(item, CoverageChecks::PfrRanges, range.algorithm,
+                                valid ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid,
+                                ++context.coverageGroups, protectedRange.Offset, protectedRange.Size);
+            context.markProtectedRange(root, protectedRange);
         }
         const UString result = usprintf("Hash check: %s\n",
                                         !canCheck   ? "not checked"
                                             : valid ? "passed"
                                                     : "failed");
         model->addInfoLine(child, result);
-        securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
+        context.securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
         if (canCheck && !valid)
-            msgError(usprintf("%s: flash range %Xh-%Xh in the Intel PFR block has an invalid hash", __FUNCTION__,
-                              definition.Start, definition.End),
-                     child);
+            context.msgError(usprintf("%s: flash range %Xh-%Xh in the Intel PFR block has an invalid hash",
+                                      __FUNCTION__, definition.Start, definition.End),
+                             child);
     }
     model->addInfoLine(item,
                        usprintf("Range check: %s\n",
@@ -366,19 +388,20 @@ void FfsParser::checkPfrRanges(const UModelIndex & index, const UModelIndex & it
                                              : "passed"));
 }
 
-void FfsParser::checkPfrBlocks(const UModelIndex & index)
+void checkPfrBlocks(ParserContext & context, const UModelIndex & root)
 {
-    UINT64 sizeLeft = (UINT64)openedImage.size() * MAX_PFR_CHECK_IMAGE_SIZES;
+    const std::vector<UModelIndex> & blocks = context.itemsToCheck[Types::PfrBlock];
+    UINT64 sizeLeft = (UINT64)context.openedImage.size() * MAX_PFR_CHECK_IMAGE_SIZES;
     std::vector<std::pair<UString, UINT32>> shownKeys;
-    for (size_t i = 0; i < pfrBlocks.size(); i++) {
-        const UModelIndex & item = pfrBlocks[i];
-        const UINT8 subtype = model->subtype(item);
-        securityInfo += usprintf("Intel PFR block found at base %Xh\nContent: ", model->base(item))
+    for (size_t i = 0; i < blocks.size() && i < MAX_CHECKED_PFR_BLOCKS; i++) {
+        const UModelIndex & item = blocks[i];
+        const UINT8 subtype = context.model->subtype(item);
+        context.securityInfo += usprintf("Intel PFR block found at base %Xh\nContent: ", context.model->base(item))
             + itemSubtypeToUString(Types::PfrBlock, subtype)
             + UString("\n");
-        checkPfrSignatures(item, shownKeys);
+        checkPfrSignatures(context, item, shownKeys);
         if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock)
-            checkPfrRanges(index, item, sizeLeft);
-        securityInfo += UString("\n");
+            checkPfrRanges(context, root, item, sizeLeft);
+        context.securityInfo += UString("\n");
     }
 }

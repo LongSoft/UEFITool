@@ -1,0 +1,107 @@
+/* parsercontext.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ What the parsers of all formats share: the tree they add items to, the messages, the opened image and the facts
+ found in it so far. Each function that parses or checks a format gets it as its first argument.
+ */
+
+#ifndef PARSERCONTEXT_H
+#define PARSERCONTEXT_H
+
+#include <map>
+#include <set>
+#include <utility>
+#include <vector>
+
+#include "basetypes.h"
+#include "messages.h"
+#include "records.h"
+#include "treemodel.h"
+#include "ubytearray.h"
+#include "ustring.h"
+
+// Protected range
+typedef struct PROTECTED_RANGE_ {
+    UINT32 Offset;
+    UINT32 Size;
+    UINT16 AlgorithmId;
+    UINT8 Type;
+    UINT8 IbbSet; // Boot Guard 2 can define several IBBs, the ACM measures each set of segments on its own
+    UByteArray Hash;
+    UModelIndex Source; // The item whose bytes hold the digest, which gets the coverage records
+} PROTECTED_RANGE;
+
+#define PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB       0x01
+#define PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB  0x02
+#define PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB       0x03
+#define PROTECTED_RANGE_VENDOR_HASH_PHOENIX        0x04
+#define PROTECTED_RANGE_VENDOR_HASH_AMI_V1         0x05
+#define PROTECTED_RANGE_VENDOR_HASH_AMI_V2         0x06
+#define PROTECTED_RANGE_VENDOR_HASH_AMI_V3         0x07
+#define PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA 0x08
+#define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
+#define PROTECTED_RANGE_VENDOR_SIGNED_HP           0x0A
+#define PROTECTED_RANGE_VENDOR_HASH_DELL           0x0B
+#define PROTECTED_RANGE_INTEL_PFR                  0x0C
+
+struct ParserContext : public MessageSource {
+    explicit ParserContext(TreeModel* treeModel) : model(treeModel), coverageGroups(0) { }
+    virtual ~ParserContext() { }
+
+    // Forgets what was found in the last image
+    void reset(const UByteArray & image);
+
+    TreeModel* model;
+    UByteArray openedImage;
+    UString securityInfo; // The text of the Security tab
+
+    // Messages, which MessageSource lets only its own classes add
+    using MessageSource::msgError;
+    using MessageSource::msgInfo;
+    using MessageSource::msgWarning;
+
+    // Parses the body of an item, or a part of it, as data of any format
+    virtual USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
+                                 const UINT32 areaSize = UINT32_MAX) = 0;
+
+    // Keeps an item for the check of its format, which runs once the image is parsed
+    void checkLater(const UModelIndex & index);
+    std::map<UINT8, std::vector<UModelIndex>> itemsToCheck; // By item type
+
+    // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
+    void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
+    USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
+    std::vector<PROTECTED_RANGE> markedProtectedRanges;
+
+    // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
+    // addresses
+    void addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail = 0);
+
+    // Adds a record while the item has room for it and for the pin that says the rest were left out, which
+    // takes the last place; returns false for a record left out
+    template <typename T> bool addRecord(const UModelIndex & index, const T & record)
+    {
+        if (model->recordCount(index) < MAX_ITEM_RECORDS - 1)
+            return model->addRecord(index, record);
+        dropRecord(index);
+        return false;
+    }
+    void dropRecord(const UModelIndex & index);
+    // Records a range of image bytes a check covers on the item holding its digest or signature; a digest in
+    // decompressed data has no place in the image a builder could update, so it gets none and a message
+    void addCoverage(const UModelIndex & source, const UINT8 check, const UINT16 algorithm, const UINT8 verdict,
+                     const UINT32 group, const UINT32 offset, const UINT32 size);
+    // The number of the last group of coverage records, and the sources in decompressed data already reported
+    UINT32 coverageGroups;
+    std::set<const void*> coverageRefusedSources;
+};
+
+#endif // PARSERCONTEXT_H
