@@ -1617,14 +1617,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UByteArray data = model->wholeBody(index).mid(areaOffset, areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize);
     UINT32 headerSize = model->headerSize(index) + areaOffset;
 
-#ifdef U_ENABLE_NVRAM_PARSING_SUPPORT
-    // Obtain the empty byte from the volume the area is in, if there is one; only NVRAM stores found below need it
-    UINT8 emptyByte = 0xFF;
-    VOLUME_RECORD volumeRecord;
-    if (volumeFacts(index.parent(), volumeRecord))
-        emptyByte = volumeRecord.emptyByte;
-#endif
-
     // Search for the first item
     UINT8 prevItemType = 0;
     UINT32 prevItemOffset = 0;
@@ -1977,7 +1969,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                         if (entryOffset < storeSize) {
                             UByteArray freeSpace = dvar.mid(entryOffset, storeSize - entryOffset);
                             // Check that remaining unparsed bytes are actually empty
-                            if (isUniformByte(freeSpace, emptyByte)) { // Free space
+                            if (isUniformByte(freeSpace, NVRAM_ERASED_BYTE)) { // Free space
                                 // Add tree item
                                 model->addItem(entryOffset, Types::FreeSpace, 0, UString("Free space"), UString(),
                                                UString(), UByteArray(), freeSpace, UByteArray(), Fixed,

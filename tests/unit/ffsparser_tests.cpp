@@ -3421,6 +3421,44 @@ static std::string ftwStoreHeader(const UINT64 queueSize, const size_t queueSize
     return header;
 }
 
+// Makes the header of a volume state that its flash erases to 00h
+static void stateErasePolarity0(std::string & volume)
+{
+    put(volume, 0x2C, 0, 4);
+    put(volume, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+}
+
+TEST_CASE("The erased bytes of an NVRAM volume are free space whatever erase polarity it states")
+{
+    // An unused VSS store with a free area, then erased bytes up to the end of the volume
+    std::string store = std::string("$VSS") + std::string(4, '\0') + "\x5A\xFE" + std::string(6, '\0');
+    put(store, 4, 0x100, 4);
+    store += std::string(0x100 - store.size(), '\xFF');
+    for (int polarity = 0; polarity < 2; polarity++) {
+        CAPTURE(polarity);
+        std::string volume =
+            volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), store);
+        if (!polarity)
+            stateErasePolarity0(volume);
+        const UByteArray image = toBytes(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::Volume);
+        REQUIRE(model.rowCount(index) == 3);
+        const UModelIndex vss = model.index(1, 0, index);
+        REQUIRE(model.type(vss) == Types::VssStore);
+        REQUIRE(model.rowCount(vss) == 1);
+        CHECK(model.type(model.index(0, 0, vss)) == Types::FreeSpace);
+        CHECK(model.type(model.index(2, 0, index)) == Types::FreeSpace);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The checksum of an FTW header includes the reserved bits, and takes erased bits as set")
 {
     const std::string guid(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16);
@@ -3437,15 +3475,8 @@ TEST_CASE("The checksum of an FTW header includes the reserved bits, and takes e
         std::string header = ftwStoreHeader(0x1E0, 8, cases[i].reserved);
         header[0x14] = (char)(header[0x14] & ~cases[i].clearedState);
         std::string volume = volumeWithDataAt100h(guid, header);
-        if (!cases[i].polarity) {
-            // The volume's header can state that its flash erases to 00h while it erases to FFh
-            put(volume, 0x2C, 0, 4);
-            put(volume, 0x32, 0, 2);
-            UINT16 sum = 0;
-            for (size_t j = 0; j < 0x48; j += 2)
-                sum = (UINT16)(sum + (UINT8)volume[j] + ((UINT8)volume[j + 1] << 8));
-            put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
-        }
+        if (!cases[i].polarity)
+            stateErasePolarity0(volume);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);

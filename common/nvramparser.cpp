@@ -73,11 +73,10 @@ static std::string exceptionReason()
 // A store header whose size was never written, with no variable after it, belongs to an unused store and is
 // not worth a message: Insyde NVRAM volumes and Apple's second store hold many of them. A VSS store with a
 // variable right after such a header is parsed anyway; anything else after one is lost, and the message says so.
-static bool unusedStoreHeader(const ByteReader & reader, const UINT32 headerEnd, const UINT32 size,
-                              const UINT8 emptyByte)
+static bool unusedStoreHeader(const ByteReader & reader, const UINT32 headerEnd, const UINT32 size)
 {
     UINT16 next = 0;
-    return size == 0xFFFFFFFF && (!reader.read(headerEnd, next) || next == (UINT16)(emptyByte * 0x0101));
+    return size == 0xFFFFFFFF && (!reader.read(headerEnd, next) || next == 0xFFFF);
 }
 
 // Adds a Phoenix flash map that Kaitai has parsed from the store bytes, with an item for each entry
@@ -178,13 +177,6 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
     if (nvar.isEmpty())
         return probe ? U_STORES_NOT_FOUND : U_SUCCESS;
 
-    // Obtain required fields from the volume's record
-    UINT8 emptyByte = 0xFF;
-    VOLUME_RECORD volumeRecord;
-    if (area ? ffsParser->volumeFacts(index, volumeRecord) : model->record(index, volumeRecord)) {
-        emptyByte = volumeRecord.emptyByte;
-    }
-
     // End of the last entry added to the tree, Kaitai instances are lazy and can fail after that
     UINT32 parsedSize = 0;
     const UINT32 localOffset = model->headerSize(index) + areaOffset;
@@ -222,7 +214,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
                 // Check if the data left is a free space or a padding
                 UByteArray padding = nvar.mid(entry->offset(), unparsedSize);
 
-                if (isUniformByte(padding, emptyByte)) { // Free space
+                if (isUniformByte(padding, NVRAM_ERASED_BYTE)) { // Free space
                     if (probe && nvar.size() == padding.size())
                         return U_STORES_NOT_FOUND;
                     // Add tree item
@@ -260,7 +252,7 @@ USTATUS NvramParser::parseNvarStore(const UModelIndex & index, const bool probe,
 
             // Set default next to predefined last value
             NVAR_ENTRY_RECORD entryRecord = { };
-            entryRecord.emptyByte = emptyByte;
+            entryRecord.emptyByte = NVRAM_ERASED_BYTE;
             entryRecord.next = 0xFFFFFF;
             entryRecord.isValid = TRUE;
 
@@ -481,13 +473,6 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Obtain required fields from the volume's record. A part of a raw area takes the empty byte of the
-    // volume the area is in, as the raw area parser does, since the area's own item may keep other facts
-    UINT8 emptyByte = 0xFF;
-    VOLUME_RECORD volumeRecord;
-    if (ffsParser->volumeFacts(areaSize ? index.parent() : index, volumeRecord))
-        emptyByte = volumeRecord.emptyByte;
-
     // Get local offset, items of a part of the body are at their offset from the start of the item
     const UINT32 localOffset = model->headerSize(index) + areaOffset;
 
@@ -561,7 +546,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             if (!fdcHeaderSizeOverrideRequired
                 && !unsizedStore
                 && (storeHeader.Size <= sizeof(VSS_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
-                if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size, emptyByte))
+                if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size))
                     msg(usprintf("%s: VSS store candidate at offset %Xh has invalid size %Xh, skipped",
                                  __FUNCTION__, localOffset + storeOffset, storeHeader.Size),
                         index);
@@ -592,7 +577,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         break;
                     storeSize += vssVariableSize(variable.get());
                 }
-                while (storeSize < (UINT32)vss.size() && (UINT8)vss.at(storeSize) == emptyByte)
+                while (storeSize < (UINT32)vss.size() && (UINT8)vss.at(storeSize) == NVRAM_ERASED_BYTE)
                     storeSize++;
             }
 
@@ -633,7 +618,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     if (entryOffset < storeSize) {
                         UByteArray freeSpace = vss.mid(entryOffset, storeSize - entryOffset);
                         // Check that remaining unparsed bytes are actually empty
-                        if (isUniformByte(freeSpace, emptyByte)) { // Free space
+                        if (isUniformByte(freeSpace, NVRAM_ERASED_BYTE)) { // Free space
                             // Add tree item
                             model->addItem(entryOffset, Types::FreeSpace, 0, UString("Free space"), UString(),
                                            UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
@@ -788,7 +773,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             // A size that was never written, or can't hold the header, leaves no store to parse
             if (!fdcHeaderSizeOverrideRequired
                 && (storeHeader.Size <= sizeof(VSS2_VARIABLE_STORE_HEADER) || storeHeader.Size == 0xFFFFFFFF)) {
-                if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size, emptyByte))
+                if (!unusedStoreHeader(reader, storeOffset + sizeof(storeHeader), storeHeader.Size))
                     msg(usprintf("%s: VSS2 store candidate at offset %Xh has invalid size %Xh, skipped",
                                  __FUNCTION__, localOffset + storeOffset, storeHeader.Size),
                         index);
@@ -842,7 +827,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         UByteArray freeSpace = vss2.mid(entryOffset, storeSize - entryOffset);
 
                         // Check that remaining unparsed bytes are actually empty
-                        if (isUniformByte(freeSpace, emptyByte)) { // Free space
+                        if (isUniformByte(freeSpace, NVRAM_ERASED_BYTE)) { // Free space
                             // Add tree item
                             model->addItem(entryOffset, Types::FreeSpace, 0, UString("Free space"), UString(),
                                            UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
@@ -1290,7 +1275,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         UByteArray freeSpace = volumeBody.mid(storeOffset + entryOffset, storeSize - entryOffset);
 
                         // Check that remaining unparsed bytes are actually empty
-                        if (isUniformByte(freeSpace, emptyByte)) { // Free space
+                        if (isUniformByte(freeSpace, NVRAM_ERASED_BYTE)) { // Free space
                             // Add tree item
                             model->addItem(entryOffset, Types::FreeSpace, 0, UString("Free space"), UString(),
                                            UString(), UByteArray(), freeSpace, UByteArray(), Fixed, headerIndex);
@@ -1728,7 +1713,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
     // Add padding at the very end
     if (!outerPadding.isEmpty()) {
         // Check that remaining unparsed bytes are actually empty
-        if (isUniformByte(outerPadding, emptyByte)) {
+        if (isUniformByte(outerPadding, NVRAM_ERASED_BYTE)) {
             // Add tree item
             model->addItem(localOffset + previousStoreEndOffset, Types::FreeSpace, 0, UString("Free space"),
                            UString(), UString(), UByteArray(), outerPadding, UByteArray(), Fixed, index);

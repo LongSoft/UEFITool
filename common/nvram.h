@@ -20,6 +20,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ubytearray.h"
 #include "ustring.h"
 
+// NVRAM is kept in flash, which erases to FFh whatever erase polarity the header of its volume states
+#define NVRAM_ERASED_BYTE 0xFF
+
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
