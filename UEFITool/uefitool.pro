@@ -67,7 +67,9 @@ HEADERS += uefitool.h \
  ../common/digest/sha2.h \
  ../common/csehuffman/csehuffmantables.h \
  ../common/digest/sm3.h \
+ ../common/crypto/modular.h \
  ../common/crypto/rsa.h \
+ ../common/crypto/ecdsa.h \
  ../common/generated/ami_nvar.h \
  ../common/generated/apple_sysf.h \
  ../common/generated/dell_dvar.h \
@@ -170,7 +172,9 @@ SOURCES += uefitool_main.cpp \
  ../common/digest/sha256.c \
  ../common/digest/sha512.c \
  ../common/digest/sm3.c \
+ ../common/crypto/modular.c \
  ../common/crypto/rsa.c \
+ ../common/crypto/ecdsa.c \
  ../common/generated/ami_nvar.cpp \
  ../common/generated/apple_sysf.cpp \
  ../common/generated/dell_dvar.cpp \

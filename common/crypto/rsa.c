@@ -14,135 +14,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "rsa.h"
 #include "../basetypes.h"
 #include "../digest/sha2.h"
+#include "modular.h"
 #include <string.h>
 
-// A check works on public data only, so nothing here has to run in constant time. Keys go up to 4096 bits, well
-// above Boot Guard's 2048 and 3072, and the longest hash is SHA384's
-#define RSA_MAX_SIZE      512
-#define RSA_MAX_WORDS     (RSA_MAX_SIZE / 4)
+// Keys go up to 4096 bits, well above Boot Guard's 2048 and 3072, and the longest hash is SHA384's
+#define RSA_MAX_SIZE      MODULAR_MAX_SIZE
 #define RSA_MAX_HASH_SIZE SHA384_HASH_SIZE
-
-// A number in 32-bit words, the least significant first, with two more for the carries of a Montgomery
-// multiplication. As a fixed array, every index into it is checked where bounds safety is on
-struct rsa_number {
-    uint32_t word[RSA_MAX_WORDS + 2];
-};
-
-// Reads a big-endian number of size bytes, a multiple of 4
-static void rsa_from_bytes(struct rsa_number* U_NONNULL number, const uint8_t* U_COUNTED_BY(size) U_NONNULL bytes,
-                           uint32_t size)
-{
-    const uint32_t words = size / 4;
-    uint32_t i;
-    memset(number, 0, sizeof(*number));
-    for (i = 0; i < size; i++)
-        number->word[words - 1 - i / 4] |= (uint32_t)bytes[i] << (8 * (3 - i % 4));
-}
-
-// Compares the lowest words of a with n, the words of a above them are the caller's
-static int rsa_below(const struct rsa_number* U_NONNULL a, const struct rsa_number* U_NONNULL n, uint32_t words)
-{
-    uint32_t i = words;
-    while (i-- > 0) {
-        if (a->word[i] != n->word[i])
-            return a->word[i] < n->word[i];
-    }
-    return 0;
-}
-
-static void rsa_subtract(struct rsa_number* U_NONNULL a, const struct rsa_number* U_NONNULL n, uint32_t words)
-{
-    uint64_t borrow = 0;
-    uint32_t i;
-    for (i = 0; i < words; i++) {
-        const uint64_t difference = (uint64_t)a->word[i] - n->word[i] - borrow;
-        a->word[i] = (uint32_t)difference;
-        borrow = (difference >> 32) & 1;
-    }
-}
-
-// Montgomery multiplication: a * b / 2^(32 * words) mod n, for an odd n and a, b below it. The result is written
-// last, so it may be a or b
-static void rsa_montgomery_multiply(struct rsa_number* U_NONNULL result, const struct rsa_number* U_NONNULL a,
-                                    const struct rsa_number* U_NONNULL b, const struct rsa_number* U_NONNULL n,
-                                    uint32_t words, uint32_t n_inverse)
-{
-    struct rsa_number t;
-    uint32_t i, j;
-    memset(&t, 0, sizeof(t));
-    for (i = 0; i < words; i++) {
-        uint64_t carry = 0;
-        uint64_t sum;
-        uint32_t m;
-        for (j = 0; j < words; j++) {
-            sum = (uint64_t)t.word[j] + (uint64_t)a->word[j] * b->word[i] + carry;
-            t.word[j] = (uint32_t)sum;
-            carry = sum >> 32;
-        }
-        sum = (uint64_t)t.word[words] + carry;
-        t.word[words] = (uint32_t)sum;
-        t.word[words + 1] = (uint32_t)(sum >> 32);
-
-        m = t.word[0] * n_inverse;
-        carry = ((uint64_t)t.word[0] + (uint64_t)m * n->word[0]) >> 32;
-        for (j = 1; j < words; j++) {
-            sum = (uint64_t)t.word[j] + (uint64_t)m * n->word[j] + carry;
-            t.word[j - 1] = (uint32_t)sum;
-            carry = sum >> 32;
-        }
-        sum = (uint64_t)t.word[words] + carry;
-        t.word[words - 1] = (uint32_t)sum;
-        t.word[words] = t.word[words + 1] + (uint32_t)(sum >> 32);
-    }
-    if (t.word[words] != 0 || !rsa_below(&t, n, words))
-        rsa_subtract(&t, n, words);
-    t.word[words] = 0;
-    t.word[words + 1] = 0;
-    *result = t;
-}
-
-// Returns base^exponent mod n, for an odd n and a base below it
-static void rsa_power_modulo(struct rsa_number* U_NONNULL result, const struct rsa_number* U_NONNULL base,
-                             uint32_t exponent, const struct rsa_number* U_NONNULL n, uint32_t words)
-{
-    struct rsa_number r2;
-    struct rsa_number x;
-    struct rsa_number one;
-    uint32_t inverse = n->word[0];
-    uint32_t i, j;
-    int bit;
-
-    // Each step doubles the low bits that are right in 1/n mod 2^32, and an odd n starts with three
-    for (i = 0; i < 4; i++)
-        inverse *= 2 - n->word[0] * inverse;
-    inverse = 0 - inverse;
-
-    // Montgomery form needs 2^(64 * words) mod n, which doubling 1 that many times gives
-    memset(&r2, 0, sizeof(r2));
-    r2.word[0] = 1;
-    for (i = 0; i < 64 * words; i++) {
-        uint32_t carry = 0;
-        for (j = 0; j <= words; j++) {
-            const uint32_t next = r2.word[j] >> 31;
-            r2.word[j] = (r2.word[j] << 1) | carry;
-            carry = next;
-        }
-        if (r2.word[words] != 0 || !rsa_below(&r2, n, words))
-            rsa_subtract(&r2, n, words);
-        r2.word[words] = 0;
-    }
-
-    memset(&one, 0, sizeof(one));
-    one.word[0] = 1;
-    rsa_montgomery_multiply(&x, base, &r2, n, words, inverse);
-    rsa_montgomery_multiply(result, &one, &r2, n, words, inverse);
-    for (bit = 31; bit >= 0; bit--) {
-        rsa_montgomery_multiply(result, result, result, n, words, inverse);
-        if ((exponent >> bit) & 1)
-            rsa_montgomery_multiply(result, result, &x, n, words, inverse);
-    }
-    rsa_montgomery_multiply(result, result, &one, n, words, inverse);
-}
 
 // Hashes the data with an algorithm Boot Guard signs with, and returns the hash size, or 0 for another algorithm
 static uint32_t rsa_hash(uint16_t algorithm, const uint8_t* U_COUNTED_BY(size) U_NONNULL data, uint32_t size,
@@ -232,10 +109,9 @@ static enum rsa_signature_check rsa_open(const uint8_t* U_COUNTED_BY(modulus_siz
                                          const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
                                          uint32_t signature_size, uint8_t* U_COUNTED_BY(RSA_MAX_SIZE) U_NONNULL em)
 {
-    struct rsa_number n;
-    struct rsa_number s;
-    struct rsa_number m;
-    uint32_t words, i;
+    struct modular_modulus n;
+    struct modular_number s;
+    struct modular_number e;
 
     // An RSA modulus is odd, and one with its top bit set keeps the PSS encoding as long as the modulus
     if (modulus_size == 0 || modulus_size % 4 != 0 || modulus_size > RSA_MAX_SIZE)
@@ -243,14 +119,16 @@ static enum rsa_signature_check rsa_open(const uint8_t* U_COUNTED_BY(modulus_siz
     if (signature_size != modulus_size || (modulus[0] & 0x80) == 0 || (modulus[modulus_size - 1] & 1) == 0)
         return RSA_SIGNATURE_INVALID;
 
-    words = modulus_size / 4;
-    rsa_from_bytes(&n, modulus, modulus_size);
-    rsa_from_bytes(&s, signature, signature_size);
-    if (!rsa_below(&s, &n, words))
+    modular_set_modulus(&n, modulus, modulus_size);
+    modular_from_bytes(&s, signature, signature_size);
+    if (!modular_below(&s, &n.n, n.words))
         return RSA_SIGNATURE_INVALID;
-    rsa_power_modulo(&m, &s, exponent, &n, words);
-    for (i = 0; i < modulus_size; i++)
-        em[i] = (uint8_t)(m.word[(modulus_size - 1 - i) / 4] >> (8 * ((modulus_size - 1 - i) % 4)));
+    memset(&e, 0, sizeof(e));
+    e.word[0] = exponent;
+    modular_enter(&s, &s, &n);
+    modular_power(&s, &s, &e, 1, &n);
+    modular_leave(&s, &s, &n);
+    modular_to_bytes(em, modulus_size, &s);
     return RSA_SIGNATURE_VALID;
 }
 

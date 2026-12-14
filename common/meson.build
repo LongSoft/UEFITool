@@ -82,6 +82,8 @@ uefitoolcommon = static_library('uefitoolcommon',
     'digest/sha256.c',
     'digest/sha512.c',
     'digest/sm3.c',
+    'crypto/modular.c',
     'crypto/rsa.c',
+    'crypto/ecdsa.c',
   ],
 )

@@ -92,7 +92,9 @@ SET(COMMON_SOURCES
  ${COMMON}/digest/sha256.c
  ${COMMON}/digest/sha512.c
  ${COMMON}/digest/sm3.c
+ ${COMMON}/crypto/modular.c
  ${COMMON}/crypto/rsa.c
+ ${COMMON}/crypto/ecdsa.c
  ${COMMON}/zlib/adler32.c
  ${COMMON}/zlib/compress.c
  ${COMMON}/zlib/crc32.c
@@ -130,7 +132,9 @@ IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
   SET_SOURCE_FILES_PROPERTIES(
     ${COMMON}/LZMA/LzmaDecompress.c ${COMMON}/Tiano/EfiTianoDecompress.c
     ${COMMON}/digest/sha1.c ${COMMON}/digest/sha256.c ${COMMON}/digest/sha512.c ${COMMON}/digest/sm3.c
+    ${COMMON}/crypto/modular.c
     ${COMMON}/crypto/rsa.c
+    ${COMMON}/crypto/ecdsa.c
     PROPERTIES COMPILE_OPTIONS -fbounds-safety)
 ENDIF()
 MESSAGE(STATUS "UEFITool tests: bounds safety ${UEFITOOL_HAVE_BOUNDS_SAFETY}")
