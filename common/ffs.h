@@ -1229,6 +1229,13 @@ typedef struct BG_VENDOR_HASH_FILE_ENTRY {
     UINT32 Size;
 } PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY;
 
+// A Phoenix hash file entry of a SHA-384 hash, which nothing in the file tells from a SHA-256 one
+typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384_ {
+    UINT8 Hash[SHA384_HASH_SIZE];
+    UINT32 Base;
+    UINT32 Size;
+} PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384;
+
 typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX_ {
     UINT64 Signature;
     UINT32 NumEntries;

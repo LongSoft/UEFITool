@@ -488,9 +488,9 @@ static std::string zlibSection(const std::string & payload)
 // An entry of a vendor hash file: the SHA-256 hash, then the address and size of the bytes it covers
 static std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 size)
 {
-    std::string entry = hash.substr(0, SHA256_HASH_SIZE) + std::string(8, '\0');
-    put(entry, SHA256_HASH_SIZE, base, 4);
-    put(entry, SHA256_HASH_SIZE + 4, size, 4);
+    std::string entry = hash + std::string(8, '\0');
+    put(entry, hash.size(), base, 4);
+    put(entry, hash.size() + 4, size, 4);
     return entry;
 }
 
@@ -695,16 +695,22 @@ static std::string phoenixFlashMap(const std::vector<std::pair<UINT32, UINT32>> 
 }
 
 // FFh padding of 1000h, then a flash image of 10000h: a volume ending at 4 GB with the 16 body bytes of a data
-// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data at 60h. The bytes
-// given follow the flash image
-static UByteArray phoenixImage(const std::string & maps, const std::string & after = std::string())
+// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data at 60h, of a
+// SHA-256 or SHA-384 hash. The bytes given follow the flash image
+static UByteArray phoenixImage(const std::string & maps, const std::string & after = std::string(),
+                               const bool sha384Entry = false)
 {
     const std::string data(16, 'x');
-    UINT8 digest[SHA256_HASH_SIZE];
-    sha256(data.data(), (unsigned long)data.size(), digest);
+    UINT8 digest[SHA384_HASH_SIZE];
+    if (sha384Entry)
+        sha384(data.data(), (unsigned long)data.size(), digest);
+    else
+        sha256(data.data(), (unsigned long)data.size(), digest);
     std::string table = std::string("$HASHTBL") + std::string(4, '\0');
     put(table, 8, 1, 4);
-    table += hashEntry(std::string(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE), 0x60, 0x10);
+    table += hashEntry(
+        std::string(reinterpret_cast<const char*>(digest), sha384Entry ? SHA384_HASH_SIZE : SHA256_HASH_SIZE),
+        0x60, 0x10);
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
     files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, maps));
@@ -790,6 +796,50 @@ TEST_CASE("A Phoenix flash image ends with the last VTF of its container, whatev
     CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
     CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Phoenix hash file entries hold SHA-384 hashes when only that layout puts their ranges in the image")
+{
+    std::vector<std::pair<UINT32, UINT32>> areas(1, std::make_pair(0u, 0x10000u));
+    const UByteArray image = phoenixImage(phoenixFlashMap(areas), std::string(), true);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<COVERAGE_RECORD> coverage =
+        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+    REQUIRE(coverage.size() == 1);
+    CHECK(coverage[0].offset == 0x1060);
+    CHECK(coverage[0].algorithm == TCG_HASH_ALGORITHM_ID_SHA384);
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Phoenix hash file entries whose ranges fit no layout are checked in none")
+{
+    std::string table = std::string("$HASHTBL") + std::string(4, '\0');
+    put(table, 8, 1, 4);
+    table += hashEntry(std::string(SHA256_HASH_SIZE, 'h'), 0x7FFFFFF0, 0x10);
+    std::vector<std::string> files;
+    files.push_back(ffsFileWithGuid(std::string(PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX.constData(), 16),
+                                    EFI_FV_FILETYPE_RAW, table));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(topVolume(files))) == U_SUCCESS);
+    CHECK(hasMessage(parser,
+                     "Phoenix protected ranges hash file entries fit neither the SHA-256 nor the SHA-384 layout, "
+                     "no hash is checked"));
+    CHECK(coverageOf(model, model.index(0, 0, firstItem(model, Types::Volume))).empty());
+    CHECK_FALSE(hasMessage(parser, "hash mismatch"));
+
+    // A table whose count runs past the end of the file holds no whole layout
+    put(table, 8, 3, 4);
+    files[0] = ffsFileWithGuid(std::string(PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX.constData(), 16),
+                               EFI_FV_FILETYPE_RAW, table);
+    TreeModel longModel;
+    FfsParser longParser(&longModel);
+    REQUIRE(longParser.parse(toBytes(topVolume(files))) == U_SUCCESS);
+    CHECK(hasMessage(longParser, "unknown or corrupted Phoenix protected ranges hash file"));
 }
 
 TEST_CASE("Phoenix flash maps that disagree on the flash image size give no base")

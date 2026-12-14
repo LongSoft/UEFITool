@@ -6255,8 +6255,14 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                     continue;
                 protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
 
-                UByteArray digest(SHA256_HASH_SIZE, '\x00');
-                sha256(protectedParts.constData(), protectedParts.size(), digest.data());
+                UByteArray digest(SHA384_HASH_SIZE, '\x00');
+                if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384) {
+                    sha384(protectedParts.constData(), protectedParts.size(), digest.data());
+                }
+                else {
+                    sha256(protectedParts.constData(), protectedParts.size(), digest.data());
+                    digest = digest.left(SHA256_HASH_SIZE);
+                }
 
                 if (digest != protectedRanges[i].Hash) {
                     msg(usprintf(
@@ -6265,7 +6271,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                             protectedRanges[i].Offset + protectedRanges[i].Size),
                         model->findByBase(protectedRanges[i].Offset));
                 }
-                addCoverage(protectedRanges[i].Source, CoverageChecks::Phoenix, TCG_HASH_ALGORITHM_ID_SHA256,
+                addCoverage(protectedRanges[i].Source, CoverageChecks::Phoenix, protectedRanges[i].AlgorithmId,
                             rangeVerdict(true, digest, protectedRanges[i]), ++coverageGroups,
                             protectedRanges[i].Offset, protectedRanges[i].Size);
 
@@ -6426,6 +6432,38 @@ static bool isShortAmiV3HashFile(const UByteArray & body)
     return body.mid(body.size() - 16) == UByteArray(16, '\xFF');
 }
 
+// A Phoenix hash file entry: the hash of a range and where the range is in the flash image
+struct PhoenixHashEntry {
+    UByteArray hash;
+    UINT32 base;
+    UINT32 size;
+};
+
+// Reads the Phoenix hash file entries as entries of one hash size. Only with the right size are some of them
+// used, with Base and Size not FFFFFFFFh or 0, and do the ranges of all those lie inside an image of imageSize
+template <typename Entry>
+static bool readPhoenixHashEntries(const ByteReader & reader, const UINT32 count, const UINT64 imageSize,
+                                   std::vector<PhoenixHashEntry> & found)
+{
+    std::vector<Entry> entries;
+    if (!reader.readArray(sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX), count, entries))
+        return false;
+    bool used = false;
+    found.clear();
+    for (size_t i = 0; i < entries.size(); i++) {
+        const Entry & entry = entries[i];
+        if (entry.Base != 0xFFFFFFFF && entry.Size != 0 && entry.Size != 0xFFFFFFFF) {
+            if ((UINT64)entry.Base + entry.Size > imageSize)
+                return false;
+            used = true;
+        }
+        const PhoenixHashEntry read = { UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash)),
+                                        entry.Base, entry.Size };
+        found.push_back(read);
+    }
+    return used;
+}
+
 USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModelIndex & index)
 {
     // Check sanity
@@ -6438,43 +6476,50 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
     UINT32 size = (UINT32)body.size();
     if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX) {
         PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX header;
-        std::vector<PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY> entries;
-        if (!reader.read(0, header)) {
+        if (!reader.read(0, header)
+            || !reader.fits(sizeof(header),
+                            (UINT64)header.NumEntries * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY))) {
             msg(usprintf("%s: unknown or corrupted Phoenix protected ranges hash file", __FUNCTION__), index);
         }
-        else if (header.Signature == BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX) {
-            if (!reader.readArray(sizeof(header), header.NumEntries, entries)) {
-                msg(usprintf("%s: unknown or corrupted Phoenix protected ranges hash file", __FUNCTION__), index);
+        else if (header.Signature == BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX && header.NumEntries > 0) {
+            // The entries hold SHA-256 or SHA-384 hashes, the size for which their ranges lie in the image tells
+            std::vector<PhoenixHashEntry> sha256Entries, sha384Entries;
+            const bool sha256Fits = readPhoenixHashEntries<PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY>(
+                reader, header.NumEntries, openedImage.size(), sha256Entries);
+            const bool sha384Fits = readPhoenixHashEntries<PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384>(
+                reader, header.NumEntries, openedImage.size(), sha384Entries);
+            if (sha256Fits == sha384Fits) {
+                msg(usprintf("%s: Phoenix protected ranges hash file entries fit %s the SHA-256 %s the SHA-384 "
+                             "layout, no hash is checked",
+                             __FUNCTION__, sha256Fits ? "both" : "neither", sha256Fits ? "and" : "nor"),
+                    index);
             }
             else {
-                bool protectedRangesFound = false;
+                const std::vector<PhoenixHashEntry> & entries = sha256Fits ? sha256Entries : sha384Entries;
+                const UINT16 algorithm = sha256Fits ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
                 for (size_t i = 0; i < entries.size(); i++) {
-                    const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY & entry = entries[i];
-                    if (entry.Base != 0xFFFFFFFF && entry.Size != 0 && entry.Size != 0xFFFFFFFF) {
-                        protectedRangesFound = true;
+                    const PhoenixHashEntry & entry = entries[i];
+                    if (entry.base != 0xFFFFFFFF && entry.size != 0 && entry.size != 0xFFFFFFFF) {
                         PROTECTED_RANGE range = { };
-                        range.Offset = entry.Base;
-                        range.Size = entry.Size;
-                        range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                        range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
+                        range.Offset = entry.base;
+                        range.Size = entry.size;
+                        range.AlgorithmId = algorithm;
+                        range.Hash = entry.hash;
                         range.Type = PROTECTED_RANGE_VENDOR_HASH_PHOENIX;
                         range.Source = index;
                         protectedRanges.push_back(range);
                     }
                 }
 
-                if (protectedRangesFound) {
+                securityInfo += usprintf("Phoenix hash file found at base %08Xh\nHash algorithm: %s\n"
+                                         "Protected ranges:\n",
+                                         model->base(index), sha256Fits ? "SHA-256" : "SHA-384");
+                for (size_t i = 0; i < entries.size(); i++) {
                     securityInfo +=
-                        usprintf("Phoenix hash file found at base %08Xh\nProtected ranges:\n", model->base(index));
-                    for (size_t i = 0; i < entries.size(); i++) {
-                        const PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY & entry = entries[i];
-                        securityInfo +=
-                            usprintf("RelativeOffset: %08Xh Size: %Xh\nHash: ", entry.Base, entry.Size);
-                        for (UINT8 j = 0; j < sizeof(entry.Hash); j++) {
-                            securityInfo += usprintf("%02X", entry.Hash[j]);
-                        }
-                        securityInfo += "\n";
-                    }
+                        usprintf("RelativeOffset: %08Xh Size: %Xh\nHash: ", entries[i].base, entries[i].size);
+                    for (int j = 0; j < entries[i].hash.size(); j++)
+                        securityInfo += usprintf("%02X", (UINT8)entries[i].hash[j]);
+                    securityInfo += "\n";
                 }
             }
         }
