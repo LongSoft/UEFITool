@@ -1500,6 +1500,16 @@ TEST_CASE("A reserved region is not understood")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// The descriptor region's info of an Intel image
+static std::string regionInfo(const std::string & bytes, FfsParser & parser, TreeModel & model)
+{
+    const UByteArray image = toBytes(bytes);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex descriptor = model.index(0, 0, model.index(0, 0));
+    REQUIRE(model.subtype(descriptor) == Subtypes::DescriptorRegion);
+    return str(model.info(descriptor));
+}
+
 // The descriptor region's info of an Intel image whose descriptor dword at the given offset is changed
 static std::string descriptorInfo(const size_t offset, const UINT32 value, FfsParser & parser, TreeModel & model,
                                   const std::string & entry = std::string())
@@ -1507,11 +1517,7 @@ static std::string descriptorInfo(const size_t offset, const UINT32 value, FfsPa
     std::string bytes = intelImage(false);
     put(bytes, offset, value, 4);
     bytes.replace(0xFF0, entry.size(), entry);
-    const UByteArray image = toBytes(bytes);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex descriptor = model.index(0, 0, model.index(0, 0));
-    REQUIRE(model.subtype(descriptor) == Subtypes::DescriptorRegion);
-    return str(model.info(descriptor));
+    return regionInfo(bytes, parser, model);
 }
 
 TEST_CASE("An erased upper map holds no VSCC table")
@@ -1553,6 +1559,45 @@ TEST_CASE("An erased FLMAP2 holds no processor straps")
     descriptorInfo(0x1C, 0xFFFFFFFF, parser, model);
     const std::string info = str(model.info(model.index(0, 0)));
     CHECK(info.find("\nPROC straps: none") != std::string::npos);
+}
+
+TEST_CASE("An erased flash master shows as erased, one with every access bit set doesn't")
+{
+    std::string bytes = intelImage(false);
+    // The ME master grants every access, and the EC master at 90h stays erased
+    put(bytes, 0x84, 0xFFFFFF00, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = regionInfo(bytes, parser, model);
+    CHECK(info.find("\nME:   FFFh FFFh") != std::string::npos);
+    CHECK(info.find("\nEC:   erased") != std::string::npos);
+    CHECK(info.find("\nBIOS access table:\n") != std::string::npos);
+}
+
+TEST_CASE("An erased BIOS master gives no BIOS access table")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = descriptorInfo(0x80, 0xFFFFFFFF, parser, model);
+    CHECK(info.find("\nBIOS: erased") != std::string::npos);
+    CHECK(info.find("\nBIOS access table: none, the BIOS master is erased") != std::string::npos);
+    CHECK(info.find("\nDesc  ") == std::string::npos);
+}
+
+TEST_CASE("An erased master of a legacy descriptor shows as erased")
+{
+    std::string bytes = intelImage(false);
+    // No read clock and the masters 20h after the regions make the descriptor a legacy one
+    put(bytes, 0x30, 0, 4);
+    put(bytes, 0x18, 0x60 >> 4, 4);
+    put(bytes, 0x60, 0x0A0B0000, 4);
+    put(bytes, 0x64, 0xFFFFFFFF, 4);
+    put(bytes, 0x68, 0, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = regionInfo(bytes, parser, model);
+    CHECK(info.find("\nBIOS: 0Bh 0Ah ME: erased\nGbE:  00h 00h") != std::string::npos);
+    CHECK(info.find("\nBIOS access table:\n") != std::string::npos);
 }
 
 TEST_CASE("Data between volumes and odd alignment bytes are not understood")

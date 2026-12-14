@@ -167,13 +167,6 @@ typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_V2_ {
     UINT32 EcWrite : 12;
 } FLASH_DESCRIPTOR_MASTER_SECTION_V2;
 
-// One master of the v2 section, for the masters after EC
-typedef struct FLASH_DESCRIPTOR_MASTER_V2_ {
-    UINT32 : 8;
-    UINT32 Read : 12;
-    UINT32 Write : 12;
-} FLASH_DESCRIPTOR_MASTER_V2;
-
 // Masters 6 and 7 of the 16 KB layout, by their index in the section
 #define FLASH_DESCRIPTOR_MASTER_6_INDEX 5
 #define FLASH_DESCRIPTOR_MASTER_7_INDEX 6

@@ -577,6 +577,17 @@ static bool isOsseRegion(const UByteArray & region)
         && (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE);
 }
 
+// A flash master's read and write access bits, or "erased" for a master left erased, whose bits would read as
+// access to every region. Legacy masters keep the bits in bytes 2 and 3, later ones in bits 8 to 31
+static UString masterAccess(const UINT32 master, const UINT8 descriptorVersion)
+{
+    if (master == FLASH_DESCRIPTOR_MAP_ERASED)
+        return UString("erased");
+    if (descriptorVersion == 1)
+        return usprintf("%02Xh %02Xh", (master >> 16) & 0xFF, master >> 24);
+    return usprintf("%03Xh %03Xh", (master >> 8) & 0xFFF, master >> 20);
+}
+
 USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 localOffset,
                                    const UModelIndex & parent, UModelIndex & index)
 {
@@ -976,87 +987,96 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Region access settings
     if (descriptorVersion == 1) {
         FLASH_DESCRIPTOR_MASTER_SECTION masterSection;
-        if (!reader.read((UINT32)descriptorMap.MasterBase * 0x10, masterSection)) {
+        std::vector<UINT32> masters;
+        if (!reader.read((UINT32)descriptorMap.MasterBase * 0x10, masterSection)
+            || !reader.readArray((UINT32)descriptorMap.MasterBase * 0x10, 3, masters)) {
             return U_INVALID_FLASH_DESCRIPTOR;
         }
         info += UString("\nRegion access settings:");
-        info += usprintf("\nBIOS: %02Xh %02Xh ME: %02Xh %02Xh\nGbE:  %02Xh %02Xh", masterSection.BiosRead,
-                         masterSection.BiosWrite, masterSection.MeRead, masterSection.MeWrite,
-                         masterSection.GbeRead, masterSection.GbeWrite);
+        info += UString("\nBIOS: ") + masterAccess(masters[0], descriptorVersion);
+        info += UString(" ME: ") + masterAccess(masters[1], descriptorVersion);
+        info += UString("\nGbE:  ") + masterAccess(masters[2], descriptorVersion);
 
         // BIOS access table
-        info += UString("\nBIOS access table:")
-            + UString("\n      Read  Write")
-            + usprintf("\nDesc  %s  %s",
-                       masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
-                       masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
-        info += UString("\nBIOS  Yes   Yes")
-            + usprintf("\nME    %s  %s",
-                       masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
-                       masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
-        info += usprintf("\nGbE   %s  %s",
-                         masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
-                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
-        info += usprintf("\nPDR   %s  %s",
-                         masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
-                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
+        if (masters[0] == FLASH_DESCRIPTOR_MAP_ERASED) {
+            info += UString("\nBIOS access table: none, the BIOS master is erased");
+        }
+        else {
+            info += UString("\nBIOS access table:")
+                + UString("\n      Read  Write")
+                + usprintf("\nDesc  %s  %s",
+                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
+                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
+            info += UString("\nBIOS  Yes   Yes")
+                + usprintf("\nME    %s  %s",
+                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
+                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
+            info += usprintf("\nGbE   %s  %s",
+                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
+                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
+            info += usprintf("\nPDR   %s  %s",
+                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
+                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
+        }
     }
     else if (descriptorVersion == 2) {
+        // The masters are BIOS, ME, GbE, a reserved one and EC, and the 16 KB layout adds masters 6 and 7
+        const UINT32 masterSectionOffset = (UINT32)descriptorMap.MasterBase * 0x10;
         FLASH_DESCRIPTOR_MASTER_SECTION_V2 masterSection;
-        if (!reader.read((UINT32)descriptorMap.MasterBase * 0x10, masterSection)) {
+        std::vector<UINT32> masters;
+        if (!reader.read(masterSectionOffset, masterSection)
+            || !reader.readArray(masterSectionOffset, resilientLayout ? FLASH_DESCRIPTOR_MASTER_7_INDEX + 1 : 5,
+                                 masters)) {
             return U_INVALID_FLASH_DESCRIPTOR;
         }
         info += UString("\nRegion access settings:");
-        info +=
-            usprintf("\nBIOS: %03Xh %03Xh"
-                     "\nME:   %03Xh %03Xh"
-                     "\nGbE:  %03Xh %03Xh"
-                     "\nEC:   %03Xh %03Xh",
-                     masterSection.BiosRead, masterSection.BiosWrite, masterSection.MeRead, masterSection.MeWrite,
-                     masterSection.GbeRead, masterSection.GbeWrite, masterSection.EcRead, masterSection.EcWrite);
+        info += UString("\nBIOS: ") + masterAccess(masters[0], descriptorVersion);
+        info += UString("\nME:   ") + masterAccess(masters[1], descriptorVersion);
+        info += UString("\nGbE:  ") + masterAccess(masters[2], descriptorVersion);
+        info += UString("\nEC:   ") + masterAccess(masters[4], descriptorVersion);
 
         // Lunar Lake and later put an OSSE master before the ESE one. Only their OSSE region tells them from
         // Meteor Lake and Arrow Lake, so one without that region shows the Meteor Lake masters
         if (resilientLayout) {
-            const UINT32 masterSectionOffset = (UINT32)descriptorMap.MasterBase * 0x10;
-            FLASH_DESCRIPTOR_MASTER_V2 master6;
-            FLASH_DESCRIPTOR_MASTER_V2 master7;
-            if (!reader.read(masterSectionOffset + FLASH_DESCRIPTOR_MASTER_6_INDEX * sizeof(UINT32), master6)
-                || !reader.read(masterSectionOffset + FLASH_DESCRIPTOR_MASTER_7_INDEX * sizeof(UINT32), master7)) {
-                return U_INVALID_FLASH_DESCRIPTOR;
-            }
+            const UINT32 master6 = masters[FLASH_DESCRIPTOR_MASTER_6_INDEX];
+            const UINT32 master7 = masters[FLASH_DESCRIPTOR_MASTER_7_INDEX];
             if (osseRegionFound) {
-                info += usprintf("\nOSSE: %03Xh %03Xh", master6.Read, master6.Write);
-                info += usprintf("\nESE:  %03Xh %03Xh", master7.Read, master7.Write);
+                info += UString("\nOSSE: ") + masterAccess(master6, descriptorVersion);
+                info += UString("\nESE:  ") + masterAccess(master7, descriptorVersion);
             }
             else {
-                info += usprintf("\nESE:  %03Xh %03Xh", master6.Read, master6.Write);
+                info += UString("\nESE:  ") + masterAccess(master6, descriptorVersion);
             }
         }
 
         // BIOS access table
-        info += UString("\nBIOS access table:")
-            + UString("\n      Read  Write")
-            + usprintf("\nDesc  %s  %s",
-                       masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
-                       masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
-        info += UString("\nBIOS  Yes   Yes")
-            + usprintf("\nME    %s  %s",
-                       masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
-                       masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
-        info += usprintf("\nGbE   %s  %s",
-                         masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
-                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
-        info += usprintf("\nPDR   %s  %s",
-                         masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
-                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
-        info += usprintf("\nEC    %s  %s",
-                         masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
-                         masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
-        if (resilientLayout) {
-            info += usprintf("\n%-4s  %s  %s", osseRegionFound ? "OSSE" : "ESE",
-                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ",
-                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ");
+        if (masters[0] == FLASH_DESCRIPTOR_MAP_ERASED) {
+            info += UString("\nBIOS access table: none, the BIOS master is erased");
+        }
+        else {
+            info += UString("\nBIOS access table:")
+                + UString("\n      Read  Write")
+                + usprintf("\nDesc  %s  %s",
+                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
+                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
+            info += UString("\nBIOS  Yes   Yes")
+                + usprintf("\nME    %s  %s",
+                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
+                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
+            info += usprintf("\nGbE   %s  %s",
+                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
+                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
+            info += usprintf("\nPDR   %s  %s",
+                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
+                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
+            info += usprintf("\nEC    %s  %s",
+                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
+                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
+            if (resilientLayout) {
+                info += usprintf("\n%-4s  %s  %s", osseRegionFound ? "OSSE" : "ESE",
+                                 masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ",
+                                 masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ");
+            }
         }
 
         // Prepend descriptor version if present. Some Coffee Lake and later descriptors leave the field zero,
