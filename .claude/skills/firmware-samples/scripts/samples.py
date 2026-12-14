@@ -39,8 +39,8 @@ import surface_capsule  # noqa: E402
 ARCHIVES = ('.zip', '.rar', '.7z', '.gz', '.tgz', '.tar', '.cab', '.bz2', '.xz')
 # Formats whose support waits for a first real image (AGENTS.md, real samples first), found by what the
 # parser writes about them today; check names each one an image holds, so the find reaches the user
-WANTED = (('Boot Guard manifest signed with ECDSA', r'signature check: not supported for signature scheme 0018h'),
-          ('Boot Guard manifest signed with SM2', r'signature check: not supported for signature scheme 001Bh'))
+WANTED = (('Boot Guard manifest signed with ECDSA', r'Unsupported type: scheme 0018h'),
+          ('Boot Guard manifest signed with SM2', r'Unsupported type: scheme 001Bh'))
 PICTURES = ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg')
 NOT_IMAGES = ('.txt', '.xml', '.pdf', '.htm', '.html', '.json', '.inf', '.cat', '.ini', '.log', '.md', '.sig',
               '.dll', '.sys', '.exe', '.efi', '.py', '.sh', '.bat', '.cmd', '.nsh', '.jcat', '.wav', '.mp3'

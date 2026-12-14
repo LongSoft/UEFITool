@@ -294,15 +294,16 @@ class Files(unittest.TestCase):
                                                                           '(debug)']))
 
     def test_wanted_formats_find_ecc_signed_manifests(self):
-        security = ('## security\nKey manifest signature check: passed\n'
-                    'Boot policy signature check: not supported for signature scheme 001Bh with SM3 and a '
-                    '256-bit ECC key\n## result\nparse=0\n')
+        security = ('## security\n| Key manifest signature: valid\n'
+                    '| Boot policy signature: not verified, it isn\'t supported\n'
+                    '| Unsupported type: scheme 001Bh, SM3, 256-bit ECC key\n## result\nparse=0\n')
         self.assertEqual(samples.wanted_formats(security), ['Boot Guard manifest signed with SM2'])
-        ecdsa = security.replace('001Bh', '0018h')
+        ecdsa = security.replace('001Bh, SM3', '0018h, SHA256')
         self.assertEqual(samples.wanted_formats(ecdsa), ['Boot Guard manifest signed with ECDSA'])
         self.assertEqual(samples.wanted_formats(ecdsa + security), ['Boot Guard manifest signed with ECDSA',
                                                                     'Boot Guard manifest signed with SM2'])
-        self.assertEqual(samples.wanted_formats('## security\nKey manifest signature check: passed\n'), [])
+        self.assertEqual(samples.wanted_formats('## security\n| Key manifest signature: valid\n'
+                                                '| Signature scheme: 0016h\n'), [])
 
     def test_collect_keeps_new_images_only(self):
         image = b'\x5a\xa5\xf0\x0f' + b'\xff' * 0x10000
