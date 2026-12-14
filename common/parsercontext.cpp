@@ -39,6 +39,7 @@ void ParserContext::reset(const UByteArray & image)
     ibbHashes.clear();
     markedProtectedRanges.clear();
     deferredReferences.clear();
+    builtModules.clear();
     integrityGroups = 0;
     integrityRefusedSources.clear();
 }

@@ -459,6 +459,8 @@ private:
     void addFoundReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                            const UINT8 encoding, const UINT8 purpose);
     void addDeferredReferences();
+    void addBuildPath(const UModelIndex & index, const std::string & path);
+    void nameBuiltModules();
     // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
     // anything in the data is parsed
     void addPspDecompression(const UModelIndex & index);

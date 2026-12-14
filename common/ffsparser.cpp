@@ -52,6 +52,7 @@
 #include "formats/uefi/uefi_nsdb.h"
 #include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_option_rom.h"
+#include "formats/uefi/uefi_build_path.h"
 #include "formats/uefi/uefi_startup_ap.h"
 #include "formats/uefi/uefi_volume_entry.h"
 #include "guiddatabase.h"
@@ -216,6 +217,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     verifyEneFirmware(*this);
     addPcdTokens(*this);
+    nameBuiltModules();
 
     addDeferredReferences();
 
@@ -5360,10 +5362,13 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
 
     UINT64 imageBase = 0;
     EFI_IMAGE_DATA_DIRECTORY relocationDirectory = { };
+    EFI_IMAGE_DATA_DIRECTORY debugDirectory = { };
     if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC) {
         imageBase = optionalHeader32.ImageBase;
         if (optionalHeader32.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
             relocationDirectory = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
+        if (optionalHeader32.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_DEBUG)
+            debugDirectory = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
         info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
                          "Base of code: %Xh\nImage base: %Xh",
                          optionalHeader32.Magic, optionalHeader32.Subsystem, optionalHeader32.AddressOfEntryPoint,
@@ -5373,6 +5378,8 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         imageBase = optionalHeader64.ImageBase;
         if (optionalHeader64.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
             relocationDirectory = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
+        if (optionalHeader64.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_DEBUG)
+            debugDirectory = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
         info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
                          "Base of code: %Xh\nImage base: %" PRIX64 "h",
                          optionalHeader64.Magic, optionalHeader64.Subsystem, optionalHeader64.AddressOfEntryPoint,
@@ -5387,6 +5394,9 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     }
 
     model->addInfo(index, info);
+    addBuildPath(index,
+                 buildPathOfPe(reader, optionalHeaderOffset + imageFileHeader.SizeOfOptionalHeader,
+                               imageFileHeader.NumberOfSections, debugDirectory));
 
     // The image base and the relocations say whether a builder may move the image, once the second pass knows
     // where it lies; an image whose linker stripped the relocations can't be rebased, whatever directory is left,
@@ -5478,6 +5488,8 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
 
     // Add TE info
     model->addInfo(index, info);
+    if (teHeader.Signature == EFI_IMAGE_TE_SIGNATURE)
+        addBuildPath(index, buildPathOfTe(ByteReader(body), teHeader));
 
     // Search for AMD Microcode in certain TE images
     searchForAmdMicrocode(index);
@@ -5485,6 +5497,34 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     splitExecutableAtBiosInfo(index);
 
     return U_SUCCESS;
+}
+
+// The name in the path waits until the files are whole, as a UI section can follow the image
+void FfsParser::addBuildPath(const UModelIndex & index, const std::string & path)
+{
+    if (path.empty())
+        return;
+    ItemInfo info;
+    info.text("Build path", UString(path.c_str()));
+    model->addInfo(index, info.below());
+    const std::string name = moduleNameOfBuildPath(path);
+    if (!name.empty())
+        builtModules.push_back(std::make_pair(index, UString(name.c_str())));
+}
+
+// Files without a UI section, and images outside of a file, have no other name
+void FfsParser::nameBuiltModules()
+{
+    for (size_t i = 0; i < builtModules.size(); i++) {
+        UModelIndex module = builtModules[i].first;
+        if (model->type(module) != Types::ExecutableImage)
+            module = model->findParentOfType(module, Types::File);
+        if (!module.isValid() || !model->text(module).isEmpty())
+            continue;
+        model->setText(module, builtModules[i].second);
+        model->addInfoLine(module, UString("Module name: ") + builtModules[i].second);
+    }
+    builtModules.clear();
 }
 
 // Adds a PE or TE image found outside of a section, which parseExecutableImage fills then
