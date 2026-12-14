@@ -209,6 +209,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | VOL-013 | warning | Unknown volume revision ... |
 | VOL-014 | warning | Non-UEFI data found in volume free space |
 | VOL-015 | warning | Unknown FFS version ... |
+| VOL-016 | error | Entry of the extended volume header at ... has an invalid size |
 
 ## FILE: files of firmware volumes
 

@@ -278,6 +278,13 @@ typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_GUID_TYPE_ {
     //UINT8 Data[];
 } EFI_FIRMWARE_VOLUME_EXT_ENTRY_GUID_TYPE;
 
+// The bytes in use, from the start of the volume on
+#define EFI_FV_EXT_TYPE_USED_SIZE_TYPE 0x0003
+typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_USED_SIZE_TYPE_ {
+    EFI_FIRMWARE_VOLUME_EXT_ENTRY Header;
+    UINT32 UsedSize;
+} EFI_FIRMWARE_VOLUME_EXT_ENTRY_USED_SIZE_TYPE;
+
 //*****************************************************************************
 // EFI FFS File
 //*****************************************************************************
@@ -524,6 +531,8 @@ typedef struct WIN_CERTIFICATE_UEFI_GUID_ {
 
 // WIN_CERTIFICATE_UEFI_GUID.CertType
 extern const UByteArray EFI_CERT_TYPE_RSA2048_SHA256_GUID; // A7717414-C616-4977-9420-844712A735BF
+extern const UByteArray EFI_CERT_TYPE_RSA3072_SHA384_GUID; // 2F1D5145-AC95-4706-95DD-05B76E0AF02C
+extern const UByteArray EFI_CERT_TYPE_RSA4096_SHA384_GUID; // 455C098C-77AA-4FE2-A920-A8DC1239BBBA
 
 // WIN_CERTIFICATE_UEFI_GUID.CertData
 typedef struct EFI_CERT_BLOCK_RSA2048_SHA256_ {

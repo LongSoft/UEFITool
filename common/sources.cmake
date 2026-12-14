@@ -93,6 +93,7 @@ SET(COMMON_SOURCES
  formats/uefi/uefi_option_rom.cpp
  formats/uefi/uefi_pcd_database.cpp
  formats/uefi/uefi_startup_ap.cpp
+ formats/uefi/uefi_volume_entry.cpp
  third-party/brotli/common/constants.c
  third-party/brotli/common/context.c
  third-party/brotli/common/dictionary.c

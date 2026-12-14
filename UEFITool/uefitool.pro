@@ -116,6 +116,7 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_option_rom.h \
  ../common/formats/uefi/uefi_pcd_database.h \
  ../common/formats/uefi/uefi_startup_ap.h \
+ ../common/formats/uefi/uefi_volume_entry.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
  ../common/third-party/LZMA/LzmaCompress.h \
@@ -258,6 +259,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/uefi/uefi_option_rom.cpp \
  ../common/formats/uefi/uefi_pcd_database.cpp \
  ../common/formats/uefi/uefi_startup_ap.cpp \
+ ../common/formats/uefi/uefi_volume_entry.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \
  ../common/amd_microcode.cpp \

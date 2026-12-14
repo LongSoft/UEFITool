@@ -53,6 +53,7 @@
 #include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_option_rom.h"
 #include "formats/uefi/uefi_startup_ap.h"
+#include "formats/uefi/uefi_volume_entry.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "iteminfo.h"
@@ -2526,17 +2527,22 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     info += "\n" + infoNumBlocks + "\n" + infoLength;
 
     // Extended header
+    VolumeEntries entries = { };
     if (hasExtendedHeader) {
         info += usprintf("\nExtended header size: %Xh (%u)\nVolume GUID: ", extendedHeader.ExtHeaderSize,
                          extendedHeader.ExtHeaderSize)
             + guidToUString(extendedHeader.FvName, false);
         name = guidToUString(extendedHeader.FvName); // Replace FFS GUID with volume GUID
+        ItemInfo entriesInfo;
+        entries = readVolumeEntries(volume, volumeHeader.ExtHeaderOffset + (UINT32)sizeof(extendedHeader),
+                                    volumeHeader.ExtHeaderOffset + extendedHeader.ExtHeaderSize, entriesInfo);
+        info += entriesInfo.below();
     }
 
     // Add text
-    UString text;
+    UString text = entries.name;
     if (hasAppleCrc32)
-        text += UString("AppleCRC32");
+        text = UString("AppleCRC32");
 
     // Add tree item
     UINT8 subtype = Subtypes::UnknownVolume;
@@ -2571,6 +2577,10 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     if (isUnknown)
         msgWarning(VolumeMessages::FileSystemUnknown,
                    UString("Unknown file system ") + guidToUString(volumeHeader.FileSystemGuid), index);
+    if (entries.invalidOffset != 0)
+        msgError(VolumeMessages::EntrySizeInvalid,
+                 usprintf("Entry of the extended volume header at %Xh has an invalid size", entries.invalidOffset),
+                 index);
     if (msgInvalidChecksum)
         msgError(VolumeMessages::HeaderChecksumInvalid, UString("Volume header checksum is invalid"), index);
     if (msgAlignmentBitsSet)
