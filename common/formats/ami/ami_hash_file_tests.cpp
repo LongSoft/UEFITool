@@ -1,0 +1,254 @@
+/* ami_hash_file_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of AMI's files with the hashes of protected ranges.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../crypto/sha2.h"
+#include "../../ffs.h"
+#include "../../ffsparser.h"
+#include "../../parserinvariants.h"
+#include "../../records.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "ami_hash_file.h"
+
+TEST_SUITE_BEGIN("ami_hash_file");
+
+// An AMI hash file holding the entries in a raw section, compressed or not
+static std::string amiHashFile(const std::string & entries, const bool compressed)
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, entries);
+    const std::string body = compressed ? zlibSection(section) : section;
+    return ffsFileWithGuid(std::string(AMI_HASH_FILE_GUID.constData(), 16), EFI_FV_FILETYPE_FREEFORM, body);
+}
+
+// Two AMI v2 entries for the 16 body bytes of a data file at 48h: the right hash, then a wrong one
+static std::vector<std::string> amiV2HashedFiles(const bool compressed)
+{
+    const std::string data(16, 'x');
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), hash);
+    const std::string good(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE);
+    const std::string entries = hashEntry(good, topAddress(0x10000, 0x60), 0x10)
+        + hashEntry(std::string(SHA256_HASH_SIZE, '\x5A'), topAddress(0x10000, 0x60), 0x10);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(amiHashFile(entries, compressed));
+    return files;
+}
+
+// A volume holding a DXE core at offset 0, with its files ending at 400h, then a volume ending at 4 GB with
+// an AMI v1 hash file of a wrong hash over the given size
+static UByteArray amiV1Image(const UINT32 hashedSize)
+{
+    const std::string dxeCore =
+        ffsFileWithGuid(std::string(EFI_DXE_CORE_GUID.constData(), 16), EFI_FV_FILETYPE_DXE_CORE,
+                        ffsSection(EFI_SECTION_RAW, std::string(0x400 - 0x48 - 0x18 - 4, 'd')));
+    std::string hashFile = std::string(SHA256_HASH_SIZE, '\x5A') + std::string(4, '\0');
+    put(hashFile, SHA256_HASH_SIZE, hashedSize, 4);
+    std::vector<std::string> files;
+    files.push_back(amiHashFile(hashFile, false));
+    return toBytes(ffsVolume(std::vector<std::string>(1, dxeCore), 0x1000) + topVolume(files));
+}
+
+TEST_CASE("An AMI v2 hash file records the bytes each of its hashes covers")
+{
+    const UByteArray image = toBytes(topVolume(amiV2HashedFiles(false)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
+    REQUIRE(model.rowCount(hashFile) == 1);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
+    REQUIRE(integrity.size() == 2);
+    for (size_t i = 0; i < integrity.size(); i++) {
+        CHECK(integrity[i].mechanism == IntegrityMechanisms::AmiV2);
+        CHECK(integrity[i].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+        CHECK(integrity[i].offset == 0x60);
+        CHECK(integrity[i].size == 0x10);
+    }
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK(integrity[1].result == IntegrityResults::Invalid);
+    CHECK(integrity[0].group != integrity[1].group);
+    CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A hash file in decompressed data gets no integrity record and says so")
+{
+    const UByteArray image = toBytes(topVolume(amiV2HashedFiles(true)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
+    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
+    CHECK(messageCount(parser, "The AMI v2 hash is held in decompressed data") == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The AMI hash files of other volumes are read in the v2 layout")
+{
+    const UByteArray guids[] = { AMI_VOLUME_HASH_FILE_GUID_0, AMI_VOLUME_HASH_FILE_GUID_1 };
+    for (size_t g = 0; g < sizeof(guids) / sizeof(guids[0]); g++) {
+        const std::string data(16, 'x');
+        UINT8 hash[SHA256_HASH_SIZE];
+        sha256(data.data(), (unsigned long)data.size(), hash);
+        const std::string entries = hashEntry(std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE),
+                                              topAddress(0x10000, 0x60), 0x10)
+            + hashEntry(std::string(SHA256_HASH_SIZE, '\x5A'), topAddress(0x10000, 0x60), 0x10);
+        std::vector<std::string> files;
+        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+        files.push_back(ffsFileWithGuid(std::string(guids[g].constData(), 16), EFI_FV_FILETYPE_FREEFORM,
+                                        ffsSection(EFI_SECTION_RAW, entries)));
+        const UByteArray image = toBytes(topVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
+        CHECK(model.text(hashFile) == UString("AMI v2 protected ranges hash file"));
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
+        REQUIRE(integrity.size() == 2);
+        CHECK(integrity[0].mechanism == IntegrityMechanisms::AmiV2);
+        CHECK(integrity[0].result == IntegrityResults::Valid);
+        CHECK(integrity[1].result == IntegrityResults::Invalid);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An AMI v1 mismatch says when the volume's files end elsewhere than the hashed size")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(amiV1Image(0x800)) == U_SUCCESS);
+    CHECK(hasMessage(parser,
+                     "AMI v1 protected range [0h:800h] hash mismatch, opened image may refuse to boot, "
+                     "the files of the volume end at 400h"));
+
+    TreeModel sameModel;
+    FfsParser sameParser(&sameModel);
+    REQUIRE(sameParser.parse(amiV1Image(0x400)) == U_SUCCESS);
+    CHECK(
+        hasMessage(sameParser, "AMI v1 protected range [0h:400h] hash mismatch, opened image may refuse to boot"));
+    CHECK_FALSE(hasMessage(sameParser, "the files of the volume end at"));
+}
+
+TEST_CASE("An AMI hash file of FFh only is not filled in")
+{
+    std::vector<std::string> files;
+    files.push_back(amiHashFile(std::string(80, '\xFF'), false));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex hashFile = model.index(0, 0, firstItem(model, Types::Volume));
+    CHECK(model.text(hashFile) == UString("AMI protected ranges hash file, not filled in"));
+    CHECK(parser.getSecurityInfo().contains("is not filled in"));
+    CHECK_FALSE(parser.getSecurityInfo().contains("Address: FFFFFFFFh"));
+    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end is FFh is v3")
+{
+    // The hash, three segment bases and sizes, the nested volume's base and size, and 16 bytes of FFh
+    const std::string data(16, 'x');
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), hash);
+    std::string hashFile = std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)
+        + std::string(32, '\0')
+        + std::string(16, '\xFF');
+    put(hashFile, 32, topAddress(0x10000, 0x60), 4);
+    put(hashFile, 44, 0x10, 4);
+    put(hashFile, 56, 0xFFFFFFFF, 4);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(amiHashFile(hashFile, false));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex hashFileIndex = model.index(1, 0, firstItem(model, Types::Volume));
+    CHECK(model.text(hashFileIndex) == UString("AMI v3 protected ranges hash file"));
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFileIndex));
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].mechanism == IntegrityMechanisms::AmiV3);
+    CHECK(integrity[0].offset == 0x60);
+    CHECK(integrity[0].size == 0x10);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK_FALSE(hasMessage(parser, "AMI v2"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Two AMI v3 hash files are checked apart")
+{
+    // A hash file and its backup copy, each with one segment over the data file
+    const std::string data(16, 'x');
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.data(), (unsigned long)data.size(), hash);
+    std::string hashFile = std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)
+        + std::string(32, '\0')
+        + std::string(16, '\xFF');
+    put(hashFile, 32, topAddress(0x10000, 0x60), 4);
+    put(hashFile, 44, 0x10, 4);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(amiHashFile(hashFile, false));
+    files.push_back(amiHashFile(hashFile, false));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    for (int f = 1; f <= 2; f++) {
+        const std::vector<INTEGRITY_RECORD> integrity =
+            integrityOf(model, model.index(0, 0, model.index(f, 0, volume)));
+        REQUIRE(integrity.size() == 1);
+        CHECK(integrity[0].result == IntegrityResults::Valid);
+    }
+    CHECK_FALSE(hasMessage(parser, "AMI v3 protected ranges hash mismatch"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE(
+    "Protected ranges given by address are checked without a volume top file only where an AMD bank maps them")
+{
+    // The volume with the hash file ends both images at 4 GB, but only the AMD one says so
+    const std::string volume = ffsVolume(amiV2HashedFiles(false), 0x10000);
+    for (int amd = 0; amd < 2; amd++) {
+        CAPTURE(amd);
+        std::string bytes(0x40000, '\xFF');
+        if (amd)
+            placeAmdDirectories(bytes, std::vector<std::string>());
+        bytes.replace(0x30000, volume.size(), volume);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(hasMessage(parser, "Protected ranges given by address (2) can't be verified") == (amd == 0));
+        const UModelIndex hashFile = model.index(1, 0, firstItem(model, Types::Volume));
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(0, 0, hashFile));
+        REQUIRE(integrity.size() == (amd ? 2 : 0));
+        if (amd) {
+            CHECK(integrity[0].offset == 0x30060);
+            CHECK(integrity[0].result == IntegrityResults::Valid);
+            CHECK(integrity[1].result == IntegrityResults::Invalid);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_SUITE_END();

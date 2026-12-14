@@ -113,6 +113,9 @@ UINT32 isUniformByte(const UByteArray & a, const UINT8 value);
 // Returns padding type from it's contents
 UINT8 getPaddingType(const UByteArray & padding);
 
+// The last volume top file below an item, outside of compressed data
+UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index);
+
 // Adds a padding item, with its subtype taken from its contents
 UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray & padding,
                        const UModelIndex & parent);

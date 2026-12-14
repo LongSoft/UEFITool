@@ -1243,57 +1243,6 @@ typedef struct ENCRYPTED_DATA_HEADER_ {
     UINT8 Unknown[8];
 } ENCRYPTED_DATA_HEADER;
 
-//*****************************************************************************
-// Protected range
-//*****************************************************************************
-extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX; // 389CC6F2-1EA8-467B-AB8A-78E769AE2A15
-
-#define BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX 0x4C42544853414824ULL // '$HASHTBL'
-
-extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI; // CBC91F44-A4BC-4A5B-8696-703451D0B053
-// Hash files of other volumes than FV_MAIN, in the AMI v2 layout
-extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES;  // 98DB68E0-5AB6-4A48-80C8-EAC6C51180FC
-extern const UByteArray PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2; // E869E15D-9A95-433E-88AA-ECF0962D21D2
-
-typedef struct BG_VENDOR_HASH_FILE_ENTRY {
-    UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 Base;
-    UINT32 Size;
-} PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY;
-
-// A Phoenix hash file entry of a SHA-384 hash, which nothing in the file tells from a SHA-256 one
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384_ {
-    UINT8 Hash[SHA384_HASH_SIZE];
-    UINT32 Base;
-    UINT32 Size;
-} PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384;
-
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX_ {
-    UINT64 Signature;
-    UINT32 NumEntries;
-    //BG_VENDOR_HASH_FILE_ENTRY Entries[];
-} PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX;
-
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1_ {
-    UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 Size;
-    // Base is derived from flash map, will be detected as root volume with DXE core
-} PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1;
-
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2_ {
-    BG_VENDOR_HASH_FILE_ENTRY Hash0;
-    BG_VENDOR_HASH_FILE_ENTRY Hash1;
-} PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2;
-
-typedef struct PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3_ {
-    UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 FvMainSegmentBase[3];
-    UINT32 FvMainSegmentSize[3];
-    UINT32 NestedFvBase;
-    UINT32 NestedFvSize;
-    UINT8 Reserved[48];
-} PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3;
-
 //
 // AMI ROM Hole files
 //

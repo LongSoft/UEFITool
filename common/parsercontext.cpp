@@ -32,6 +32,7 @@ void ParserContext::reset(const UByteArray & image)
     controllerKeys.clear();
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     unpackedBlocks = 0;
+    protectedRanges.clear();
     markedProtectedRanges.clear();
     deferredReferences.clear();
     integrityGroups = 0;
@@ -178,6 +179,23 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
     integrityRecord.mechanism = mechanism;
     integrityRecord.result = result;
     (void)addRecord(source, integrityRecord);
+}
+
+// The address of an item's first byte: by the mapping of the IBB loader partition it lies in, the AMD bank, or the
+// whole image. A loader maps nothing behind it, and the address is 4 GB or above where none is known
+UINT64 ParserContext::itemAddress(const UModelIndex & index) const
+{
+    const UINT64 base = model->base(index);
+    UINT64 address = imageState.addressDiff + base;
+    for (size_t i = 0; i < imageState.indexesAddressDiffs.size(); i++) {
+        const UModelIndex & mapped = imageState.indexesAddressDiffs.at(i).first;
+        const UINT64 start = model->base(mapped);
+        if (base < start
+            || (model->type(mapped) == Types::CpdPartition && base >= start + model->fullSize(mapped)))
+            continue;
+        address = imageState.indexesAddressDiffs.at(i).second + base;
+    }
+    return address;
 }
 
 void ParserContext::markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range)

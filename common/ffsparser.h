@@ -92,10 +92,6 @@ typedef struct AMD_EFS_ITEM_ {
 // keeps records for the first GUIDs only and leaves room for its other records
 #define MAX_PAD_FILE_GUID_RECORDS 256
 
-// Real images hold up to four Phoenix flash maps, so the parser reads no more of them than this: a crafted image
-// could hold millions, each of up to 65535 entries
-#define MAX_PHOENIX_FLASH_MAPS 16
-
 class FitParser;
 class NvramParser;
 class MeParser;
@@ -161,7 +157,6 @@ private:
     NvramParser* nvramParser;
     MeParser* meParser;
 
-    std::vector<PROTECTED_RANGE> protectedRanges;
     std::vector<UModelIndex> signedEneControllers;
     // IBB hashes the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
     std::vector<PROTECTED_RANGE> ibbHashes;
@@ -334,8 +329,6 @@ private:
                                     UModelIndex & index);
     bool amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader);
 
-    USTATUS parseVendorHashFile(const UByteArray & fileGuid, const UModelIndex & index);
-
     // AMD specific
     UString pspFileName(const UINT8 type);
     UString biosFileName(const UINT8 type);
@@ -501,14 +494,11 @@ private:
 
     USTATUS checkProtectedRanges(const UModelIndex & index);
     void checkUnmappedProtectedRanges(const UModelIndex & index);
-    UINT64 protectedRangeAddressDiff(const PROTECTED_RANGE & range) const;
-    void placeProtectedRange(PROTECTED_RANGE & range) const;
 
     USTATUS parseResetVectorData(const UModelIndex & vtf);
     bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;
     bool lastVtfLeadsToFit() const;
     void mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf);
-    UINT64 itemAddress(const UModelIndex & index) const;
 
     UModelIndex imageIndex(const UModelIndex & index) const
     {

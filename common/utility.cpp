@@ -551,6 +551,25 @@ UINT8 getPaddingType(const UByteArray & padding)
     return Subtypes::DataPadding;
 }
 
+UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index)
+{
+    UModelIndex last;
+    for (int row = 0; row < model->rowCount(index); row++) {
+        const UModelIndex child = model->index(row, 0, index);
+        if (model->compressed(child))
+            continue;
+        const bool isVtf = model->type(child) == Types::File
+            && model->header(child).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID;
+        const UModelIndex vtf = isVtf ? child : lastVtfBelow(model, child);
+        if (vtf.isValid()
+            && (!last.isValid()
+                || (UINT64)model->base(vtf) + model->fullSize(vtf)
+                    > (UINT64)model->base(last) + model->fullSize(last)))
+            last = vtf;
+    }
+    return last;
+}
+
 UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray & padding,
                        const UModelIndex & parent)
 {

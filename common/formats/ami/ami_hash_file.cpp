@@ -1,0 +1,266 @@
+/* ami_hash_file.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of AMI's files with the hashes of protected ranges, and the check of those hashes.
+ */
+
+#include "ami_hash_file.h"
+
+#include <cstddef>
+#include <string>
+
+#include "../../bytereader.h"
+#include "../../iteminfo.h"
+#include "../../messagenumbers.h"
+#include "../../protectedranges.h"
+#include "../../records.h"
+#include "../../types.h"
+#include "../../utility.h"
+
+// The hash of version 1 covers the files of the volume up to the next multiple of this
+#define AMI_V1_SIZE_ALIGNMENT 0x400
+
+#define AMI_SHORT_V3_BLANK_SIZE 16 // The FFh bytes at the end of the short form of version 3
+
+extern const UByteArray AMI_HASH_FILE_GUID // CBC91F44-A4BC-4A5B-8696-703451D0B053
+    ("\x44\x1F\xC9\xCB\xBC\xA4\x5B\x4A\x86\x96\x70\x34\x51\xD0\xB0\x53", 16);
+extern const UByteArray AMI_VOLUME_HASH_FILE_GUID_0 // 98DB68E0-5AB6-4A48-80C8-EAC6C51180FC
+    ("\xE0\x68\xDB\x98\xB6\x5A\x48\x4A\x80\xC8\xEA\xC6\xC5\x11\x80\xFC", 16);
+extern const UByteArray AMI_VOLUME_HASH_FILE_GUID_1 // E869E15D-9A95-433E-88AA-ECF0962D21D2
+    ("\x5D\xE1\x69\xE8\x95\x9A\x3E\x43\x88\xAA\xEC\xF0\x96\x2D\x21\xD2", 16);
+
+bool isAmiHashFile(const UByteArray & fileGuid)
+{
+    return fileGuid == AMI_HASH_FILE_GUID
+        || fileGuid == AMI_VOLUME_HASH_FILE_GUID_0
+        || fileGuid == AMI_VOLUME_HASH_FILE_GUID_1;
+}
+
+static void addHash(ItemInfo & info, const UINT8 (&hash)[SHA256_HASH_SIZE])
+{
+    info.text("Hash (SHA256)", hexBytes(std::string(reinterpret_cast<const char*>(hash), sizeof(hash))));
+}
+
+static void keepRange(ParserContext & context, const UModelIndex & section, const UINT8 type,
+                      const UINT8 (&hash)[SHA256_HASH_SIZE], const UINT32 address, const UINT32 size)
+{
+    if (!isUsedRange(address, size))
+        return;
+    PROTECTED_RANGE range = { };
+    range.Offset = address;
+    range.Size = size;
+    range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
+    range.Hash = UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));
+    range.Type = type;
+    range.Source = section;
+    context.protectedRanges.push_back(range);
+}
+
+static void parseV1(ParserContext & context, const UByteArray & data, const UModelIndex & section)
+{
+    AMI_HASH_FILE_V1 file;
+    (void)ByteReader(data).read(0, file);
+    ItemInfo info;
+    info.hex("Size", file.Size);
+    addHash(info, file.Hash);
+    context.securityInfo += UString("Protected range:\n") + info.toString();
+    keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V1, file.Hash, 0, file.Size);
+}
+
+static void parseV2(ParserContext & context, const UByteArray & data, const UModelIndex & section)
+{
+    AMI_HASH_FILE_V2 file;
+    (void)ByteReader(data).read(0, file);
+    ItemInfo info;
+    for (size_t i = 0; i < AMI_HASH_FILE_V2_RANGES; i++) {
+        const AMI_HASH_FILE_RANGE & range = file.Ranges[i];
+        info.text("Address", usprintf("%08Xh, Size: %Xh", range.Address, range.Size));
+        addHash(info, range.Hash);
+        keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V2, range.Hash, range.Address, range.Size);
+    }
+    context.securityInfo += UString("Protected ranges:\n") + info.toString();
+}
+
+static void parseV3(ParserContext & context, const UByteArray & data, const UModelIndex & section)
+{
+    // The short form reads as the long one with the reserved bytes it lacks
+    AMI_HASH_FILE_V3 file;
+    const UByteArray whole = data + UByteArray((int)(sizeof(file) - data.size()), (char)ERASED_BYTE);
+    (void)ByteReader(whole).read(0, file);
+    static const char* const labels[AMI_HASH_FILE_V3_SEGMENTS] = {
+        "FV base segment 0 address",
+        "FV base segment 1 address",
+        "FV base segment 2 address",
+    };
+    ItemInfo info;
+    for (size_t i = 0; i < AMI_HASH_FILE_V3_SEGMENTS; i++) {
+        const UINT32 address = file.SegmentAddresses[i];
+        const UINT32 size = file.SegmentSizes[i];
+        info.text(labels[i], usprintf("%08Xh, Size: %Xh", address, size));
+        keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V3, file.Hash, address, size);
+    }
+    info.text("Nested FV base address",
+              usprintf("%08Xh, Size: %Xh", file.NestedVolumeAddress, file.NestedVolumeSize));
+    keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V3, file.Hash, file.NestedVolumeAddress,
+              file.NestedVolumeSize);
+    addHash(info, file.Hash);
+    context.securityInfo += UString("Protected ranges:\n") + info.toString();
+}
+
+// A file of 80 bytes has version 2, or the short form of version 3. The four bytes behind the first address are
+// the second address in version 3, which is 0 or above the first, and the size of the first range in version 2
+static bool isShortV3(const UByteArray & data)
+{
+    UINT32 addresses[2] = { };
+    if (data.size() != sizeof(AMI_HASH_FILE_V2)
+        || !ByteReader(data).read(offsetof(AMI_HASH_FILE_V3, SegmentAddresses), addresses))
+        return false;
+    if (addresses[1] != 0 && addresses[1] <= addresses[0])
+        return false;
+    return isUniformByte(data.right(AMI_SHORT_V3_BLANK_SIZE), ERASED_BYTE) != 0;
+}
+
+USTATUS parseAmiHashFile(ParserContext & context, const UByteArray & fileGuid, const UModelIndex & section)
+{
+    if (!section.isValid())
+        return U_INVALID_PARAMETER;
+    TreeModel* model = context.model;
+    const UByteArray data = model->body(section);
+    const size_t size = data.size();
+    const UModelIndex file = model->parent(section);
+    const UString place = usprintf(" found at base %08Xh", model->base(file));
+    // A file of FFh bytes was left for a tool that fills it in, and protects nothing
+    if (size > 0 && isUniformByte(data, ERASED_BYTE)) {
+        context.securityInfo += UString("AMI protected ranges hash file") + place + UString(" is not filled in\n");
+        model->setText(file, UString("AMI protected ranges hash file, not filled in"));
+        return U_SUCCESS;
+    }
+
+    const bool isMain = fileGuid == AMI_HASH_FILE_GUID;
+    const bool hasShortV3 = isMain && isShortV3(data);
+    if (isMain && size == sizeof(AMI_HASH_FILE_V1)) {
+        context.securityInfo += UString("AMI protected ranges hash file v1") + place + UString("\n");
+        parseV1(context, data, section);
+        model->setText(file, UString("AMI v1 protected ranges hash file"));
+    }
+    else if (hasShortV3 || (isMain && size == sizeof(AMI_HASH_FILE_V3))) {
+        context.securityInfo += UString("AMI v3 protected ranges hash file") + place + UString("\n");
+        parseV3(context, data, section);
+        model->setText(file, UString("AMI v3 protected ranges hash file"));
+    }
+    else if (size == sizeof(AMI_HASH_FILE_V2)) {
+        context.securityInfo += UString("AMI v2 protected ranges hash file") + place + UString("\n");
+        parseV2(context, data, section);
+        model->setText(file, UString("AMI v2 protected ranges hash file"));
+    }
+    else {
+        context.msgError(AmiMessages::HashFileUnknown,
+                         UString("Unknown or corrupted AMI protected ranges hash file"), file);
+    }
+    return U_SUCCESS;
+}
+
+// Where the free space at the end of a volume starts, or the size of the volume if it has none
+static UINT32 endOfFiles(const TreeModel* model, const UModelIndex & volume)
+{
+    const UModelIndex last = model->index(model->rowCount(volume) - 1, 0, volume);
+    const bool hasFreeSpace = last.isValid() && model->type(last) == Types::FreeSpace;
+    return hasFreeSpace ? model->offset(last) : model->fullSize(volume);
+}
+
+static void verifyV1(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
+{
+    const TreeModel* model = context.model;
+    const UModelIndex & dxeCore = context.imageState.dxeCore;
+    if (!dxeCore.isValid()) {
+        context.msgWarning(
+            ProtectedRangeMessages::AmiV1WithoutDxeCore,
+            UString("Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"), root);
+        return;
+    }
+    const UModelIndex volume = model->findLastParentOfType(dxeCore, Types::Volume);
+    if (!volume.isValid()) {
+        context.msgWarning(
+            ProtectedRangeMessages::AmiV1WithoutDxeVolume,
+            UString("Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"), root);
+        return;
+    }
+    range.Offset = model->base(volume);
+    if (!isRangeInImage(context, root, range, "AMI v1"))
+        return;
+    const UINT8 result = verifyRange(context, range);
+    if (result == IntegrityResults::Invalid) {
+        // A volume whose files end elsewhere than the range was changed after the hash was made
+        const UINT32 end = endOfFiles(model, volume);
+        const UINT64 blocks = ((UINT64)end + AMI_V1_SIZE_ALIGNMENT - 1) / AMI_V1_SIZE_ALIGNMENT;
+        UString text = rangeMismatchText("AMI v1", range);
+        if (blocks * AMI_V1_SIZE_ALIGNMENT != range.Size)
+            text += usprintf(", the files of the volume end at %Xh", end);
+        context.msgError(ProtectedRangeMessages::AmiV1HashInvalid, text, model->findByBase(range.Offset));
+    }
+    keepRangeResult(context, root, range, IntegrityMechanisms::AmiV1, result);
+}
+
+static void verifyV2(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
+{
+    placeRange(context, range);
+    if (!isRangeInImage(context, root, range, "AMI v2"))
+        return;
+    const UINT8 result = verifyRange(context, range);
+    if (result == IntegrityResults::Invalid)
+        context.msgError(ProtectedRangeMessages::AmiV2HashInvalid, rangeMismatchText("AMI v2", range),
+                         context.model->findByBase(range.Offset));
+    keepRangeResult(context, root, range, IntegrityMechanisms::AmiV2, result);
+}
+
+// The ranges are one check, which can't be done when one of them lies outside the image
+static void verifyV3(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
+{
+    UByteArray data;
+    std::vector<PROTECTED_RANGE> inImage;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        PROTECTED_RANGE & range = ranges[i];
+        placeRange(context, range);
+        context.markProtectedRange(root, range);
+        if (!isRangeInImage(context, root, range, "AMI v3"))
+            continue;
+        data += context.openedImage.mid(range.Offset, range.Size);
+        inImage.push_back(range);
+    }
+    UINT8 result = IntegrityResults::NotVerified;
+    if (inImage.size() == ranges.size()) {
+        const bool isValid = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) == ranges[0].Hash;
+        result = isValid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    }
+    if (result == IntegrityResults::Invalid)
+        context.msgError(ProtectedRangeMessages::AmiV3HashInvalid,
+                         UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"));
+
+    context.integrityGroups++;
+    for (size_t i = 0; i < inImage.size(); i++)
+        context.addIntegrity(inImage[i].Source, IntegrityMechanisms::AmiV3, TCG_HASH_ALGORITHM_ID_SHA256, result,
+                             context.integrityGroups, inImage[i].Offset, inImage[i].Size);
+}
+
+void verifyAmiHashFile(ParserContext & context, const UModelIndex & root,
+                       const std::vector<PROTECTED_RANGE> & ranges)
+{
+    if (ranges[0].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
+        verifyV3(context, root, ranges);
+        return;
+    }
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (ranges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1)
+            verifyV1(context, root, ranges[i]);
+        else
+            verifyV2(context, root, ranges[i]);
+    }
+}

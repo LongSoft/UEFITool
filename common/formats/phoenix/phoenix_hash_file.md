@@ -1,0 +1,76 @@
+# Phoenix hash files
+
+A file with the hashes of parts of the flash, which Phoenix SecureCore firmware verifies before it runs the code in them.
+
+- **Code:** `phoenix_hash_file.h` has the structures, `phoenix_hash_file.cpp` the parser and the check,
+  `phoenix_hash_file_tests.cpp` the tests. What such checks share is in `../../protectedranges.h`.
+- **Items:** none of its own. The file in the volume gets the text "Phoenix protected ranges hash file", and the hashes are
+  in the Security tab.
+
+## Where it is
+
+In a volume, as the body of the raw file 389CC6F2-1EA8-467B-AB8A-78E769AE2A15.
+
+## Example
+
+```
+Phoenix hash file found at base 00F80378h
+Hash algorithm: SHA-256
+Protected ranges:
+Relative offset: 00340000h Size: 430000h
+Hash: 53011F3CF307247D4431A8E6A47548F0381BD600E650207321DC86885BE761A3
+Relative offset: 00770000h Size: 1F0000h
+Hash: 61CA607E12A700B521EBF1103FAF945B24A64E9565F924492D5D782594035013
+```
+
+## Layout
+
+| Structure | What |
+|-----------|------|
+| `PHOENIX_HASH_FILE_HEADER` | the tag `$HASHTBL` and the number of entries |
+| `PHOENIX_HASH_FILE_ENTRY_SHA256` | hash, offset and size of a range |
+| `PHOENIX_HASH_FILE_ENTRY_SHA384` | the same with a longer hash |
+
+Offsets count from the start of the flash image, which isn't always the start of the opened image:
+- the size of the flash image is the end of the last area in its flash map (`PHOENIX_FLASH_MAP_HEADER` in `../../nvram.h`);
+- it ends with the last volume top file of the image, the BIOS region or the raw file that holds it.
+
+## How it is found
+
+By the GUID of the file. Nothing in it tells the algorithm: the entries are read with both hash sizes, and the right one is
+where the ranges of all used entries lie in the image.
+
+## What is verified
+
+The hash of each range.
+
+## Messages
+
+| Number | Meaning |
+|--------|---------|
+| PHX-001 | the size of the file leaves out its header, and the end of the table lies behind it |
+| PHX-002 | the entries don't fit into the file |
+| PHX-003 | the hash size isn't clear, and no range is verified |
+| RANGE-001 | a range lies outside of the image, such as in a part that was cut off |
+| RANGE-013 | the range was changed after the hash was made, or the hash is the one of blank bytes |
+
+The numbers are listed in `../../messages.md`, as Phoenix's smaller formats share their letters.
+
+## Decisions
+
+- **A file whose size leaves out its header gets the bytes behind it.** They are the end of the table.
+- **A range listed twice, the second time with the hash of blank bytes, gets no message.** The first entry proves it. The
+  second hash is still recorded as invalid.
+- **Flash maps that disagree on the size aren't used.** The offsets then count from the start of the volumes.
+
+## Not done yet
+
+The hashes are only shown in the Security tab.
+
+## Not known
+
+Why some files list a range twice.
+
+## For the image builder
+
+A change in a range needs a new hash in the file. The size of the file can leave out its header.

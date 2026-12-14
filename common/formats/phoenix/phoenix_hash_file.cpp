@@ -1,0 +1,261 @@
+/* phoenix_hash_file.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of Phoenix's file with the hashes of protected ranges, and the check of those hashes.
+ */
+
+#include "phoenix_hash_file.h"
+
+#include <algorithm>
+#include <set>
+#include <string>
+#include <utility>
+
+#include "../../bytereader.h"
+#include "../../ffs.h"
+#include "../../iteminfo.h"
+#include "../../messagenumbers.h"
+#include "../../nvram.h"
+#include "../../protectedranges.h"
+#include "../../records.h"
+#include "../../types.h"
+#include "../../utility.h"
+
+// Real images hold up to four flash maps, so no more of them than this are read: a crafted image could hold
+// millions, each of up to 65535 entries
+#define MAX_FLASH_MAPS 16
+
+extern const UByteArray PHOENIX_HASH_FILE_GUID // 389CC6F2-1EA8-467B-AB8A-78E769AE2A15
+    ("\xF2\xC6\x9C\x38\xA8\x1E\x7B\x46\xAB\x8A\x78\xE7\x69\xAE\x2A\x15", 16);
+
+// A right size is never taken for a short one: no number of entries makes the tables of the two layouts differ by
+// the header of a file
+UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOffset, const UINT32 fileSize)
+{
+    const ByteReader reader(volumeBody);
+    const UINT32 fileHeaderSize = sizeof(EFI_FFS_FILE_HEADER);
+    PHOENIX_HASH_FILE_HEADER header;
+    if (volumeBody.mid(fileOffset, sizeof(EFI_GUID)) != PHOENIX_HASH_FILE_GUID
+        || !reader.read((UINT64)fileOffset + fileHeaderSize, header)
+        || header.Signature != PHOENIX_HASH_FILE_SIGNATURE
+        || header.EntryCount == 0)
+        return 0;
+    const UINT64 count = header.EntryCount;
+    if (fileSize != sizeof(header) + count * sizeof(PHOENIX_HASH_FILE_ENTRY_SHA256)
+        && fileSize != sizeof(header) + count * sizeof(PHOENIX_HASH_FILE_ENTRY_SHA384))
+        return 0;
+    return reader.fits(fileOffset, (UINT64)fileSize + fileHeaderSize) ? fileHeaderSize : 0;
+}
+
+struct HashEntry {
+    UByteArray hash;
+    UINT32 offset;
+    UINT32 size;
+};
+
+// Reads the entries as ones of the given structure. Only with the right one are some of them used, and do the
+// ranges of all those lie in an image of the given size
+template <typename Entry>
+static bool readEntries(const ByteReader & reader, const UINT32 count, const UINT64 imageSize,
+                        std::vector<HashEntry> & found)
+{
+    std::vector<Entry> entries;
+    if (!reader.readArray(sizeof(PHOENIX_HASH_FILE_HEADER), count, entries))
+        return false;
+    bool hasUsed = false;
+    for (size_t i = 0; i < entries.size(); i++) {
+        HashEntry entry;
+        entry.hash = UByteArray(reinterpret_cast<const char*>(entries[i].Hash), sizeof(entries[i].Hash));
+        entry.offset = entries[i].Offset;
+        entry.size = entries[i].Size;
+        found.push_back(entry);
+        if (!isUsedRange(entry.offset, entry.size))
+            continue;
+        if ((UINT64)entry.offset + entry.size > imageSize)
+            return false;
+        hasUsed = true;
+    }
+    return hasUsed;
+}
+
+static void keepEntries(ParserContext & context, const UModelIndex & file, const std::vector<HashEntry> & entries,
+                        const UINT16 algorithm)
+{
+    const char* algorithmName = algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? "SHA-256" : "SHA-384";
+    ItemInfo algorithmInfo;
+    algorithmInfo.text("Hash algorithm", UString(algorithmName));
+    ItemInfo info;
+    for (size_t i = 0; i < entries.size(); i++) {
+        const HashEntry & entry = entries[i];
+        info.text("Relative offset", usprintf("%08Xh Size: %Xh", entry.offset, entry.size));
+        info.text("Hash", hexBytes(std::string(entry.hash.constData(), entry.hash.size())));
+        if (!isUsedRange(entry.offset, entry.size))
+            continue;
+        PROTECTED_RANGE range = { };
+        range.Offset = entry.offset;
+        range.Size = entry.size;
+        range.AlgorithmId = algorithm;
+        range.Hash = entry.hash;
+        range.Type = PROTECTED_RANGE_VENDOR_HASH_PHOENIX;
+        range.Source = file;
+        context.protectedRanges.push_back(range);
+    }
+    context.securityInfo += usprintf("Phoenix hash file found at base %08Xh\n", context.model->base(file));
+    context.securityInfo += algorithmInfo.toString();
+    context.securityInfo += UString("Protected ranges:\n") + info.toString();
+}
+
+USTATUS parsePhoenixHashFile(ParserContext & context, const UModelIndex & file)
+{
+    if (!file.isValid())
+        return U_INVALID_PARAMETER;
+    context.model->setText(file, UString("Phoenix protected ranges hash file"));
+
+    const UByteArray data = context.model->body(file);
+    const ByteReader reader(data);
+    PHOENIX_HASH_FILE_HEADER header;
+    if (!reader.read(0, header)
+        || !reader.fits(sizeof(header), (UINT64)header.EntryCount * sizeof(PHOENIX_HASH_FILE_ENTRY_SHA256))) {
+        context.msgError(PhoenixMessages::HashFileUnknown,
+                         UString("Unknown or corrupted Phoenix protected ranges hash file"), file);
+        return U_SUCCESS;
+    }
+    if (header.Signature != PHOENIX_HASH_FILE_SIGNATURE || header.EntryCount == 0)
+        return U_SUCCESS;
+
+    const UINT64 imageSize = context.openedImage.size();
+    std::vector<HashEntry> sha256Entries;
+    std::vector<HashEntry> sha384Entries;
+    const bool fitsSha256 =
+        readEntries<PHOENIX_HASH_FILE_ENTRY_SHA256>(reader, header.EntryCount, imageSize, sha256Entries);
+    const bool fitsSha384 =
+        readEntries<PHOENIX_HASH_FILE_ENTRY_SHA384>(reader, header.EntryCount, imageSize, sha384Entries);
+    if (fitsSha256 == fitsSha384) {
+        const char* layouts = fitsSha256 ? "both the SHA-256 and" : "neither the SHA-256 nor";
+        context.msgWarning(PhoenixMessages::HashFileLayoutUnclear,
+                           usprintf("Phoenix protected ranges hash file entries fit %s the SHA-384 layout, "
+                                    "no hash is checked",
+                                    layouts),
+                           file);
+        return U_SUCCESS;
+    }
+    if (fitsSha256)
+        keepEntries(context, file, sha256Entries, TCG_HASH_ALGORITHM_ID_SHA256);
+    else
+        keepEntries(context, file, sha384Entries, TCG_HASH_ALGORITHM_ID_SHA384);
+    return U_SUCCESS;
+}
+
+// The end of the last area of a flash map. Returns false if the data at the offset only starts like a map
+static bool readFlashMapEnd(const ByteReader & reader, const UINT64 offset, UINT64 & end)
+{
+    PHOENIX_FLASH_MAP_HEADER header;
+    std::vector<PHOENIX_FLASH_MAP_ENTRY> entries;
+    if (!reader.read(offset, header)
+        || header.NumEntries == 0
+        || !reader.readArray(offset + sizeof(header), header.NumEntries, entries))
+        return false;
+    end = 0;
+    for (size_t i = 0; i < entries.size(); i++)
+        end = std::max(end, (UINT64)entries[i].Offset + entries[i].Size);
+    return true;
+}
+
+// The size of the flash image the maps in the data give, 0 without any. Returns false if they disagree, or if
+// there are more of them than real images hold
+static bool readFlashSize(const UByteArray & data, UINT64 & size)
+{
+    const ByteReader reader(data);
+    const UByteArray & signature = NVRAM_PHOENIX_FLASH_MAP_SIGNATURE;
+    UINT32 maps = 0;
+    size = 0;
+    for (int found = data.indexOf(signature); found >= 0; found = data.indexOf(signature, found + 1)) {
+        UINT64 end = 0;
+        if (!readFlashMapEnd(reader, found, end))
+            continue;
+        maps++;
+        if (maps > MAX_FLASH_MAPS)
+            return false;
+        if (end == 0 || end > (UINT64)data.size())
+            continue;
+        if (size != 0 && size != end)
+            return false;
+        size = end;
+    }
+    return true;
+}
+
+// Whether an item can hold a whole flash image: an image, a BIOS region, or the raw file of a capsule
+static bool canHoldFlash(const TreeModel* model, const UModelIndex & index)
+{
+    const UINT8 type = model->type(index);
+    const UINT8 subtype = model->subtype(index);
+    const bool isBiosRegion = type == Types::Region && subtype == Subtypes::BiosRegion;
+    const bool isRawFile = type == Types::File && subtype == EFI_FV_FILETYPE_RAW;
+    return type == Types::Image || isBiosRegion || isRawFile;
+}
+
+// The flash image ends with the last volume top file of the item that holds it, as other data can follow it, or
+// else with the item. Its start can be cut off, and then lies before the item, which makes the base negative
+static bool findFlashBase(const TreeModel* model, const UModelIndex & hashFile, INT64 & base)
+{
+    for (UModelIndex holder = model->parent(hashFile); holder.isValid(); holder = model->parent(holder)) {
+        if (!canHoldFlash(model, holder))
+            continue;
+        UINT64 size = 0;
+        const UByteArray body = model->body(holder);
+        if (model->compressed(holder) || !readFlashSize(body, size))
+            return false;
+        if (size == 0)
+            continue;
+        UINT64 end = (UINT64)model->base(holder) + model->headerSize(holder) + body.size();
+        const UModelIndex vtf = lastVtfBelow(model, holder);
+        if (vtf.isValid())
+            end = (UINT64)model->base(vtf) + model->fullSize(vtf);
+        base = (INT64)end - (INT64)size;
+        return true;
+    }
+    return false;
+}
+
+// Some files list a range twice, the second time with the hash of as many blank bytes. The first entry proves such
+// a range, so only one that no entry proves gets a message
+void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
+{
+    INT64 base = 0;
+    if (!findFlashBase(context.model, ranges[0].Source, base))
+        base = (INT64)context.imageState.protectedRegionsBase;
+    std::set<std::pair<UINT32, UINT32>> validRanges;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        PROTECTED_RANGE & range = ranges[i];
+        // A range that starts before the image wraps to an offset far behind its end, so it is outside too
+        range.Offset += (UINT32)base;
+        if (!isRangeInImage(context, root, range, "Phoenix"))
+            continue;
+        const std::pair<UINT32, UINT32> place(range.Offset, range.Size);
+        const UINT8 result = verifyRange(context, range);
+        if (result == IntegrityResults::Valid)
+            validRanges.insert(place);
+        const UByteArray blank((int)range.Size, (char)ERASED_BYTE);
+        const bool isInvalid = result == IntegrityResults::Invalid;
+        const bool hasBlankHash = isInvalid && hashOf(range.AlgorithmId, blank) == range.Hash;
+        const bool isProven = hasBlankHash && validRanges.count(place) > 0;
+        if (isInvalid && !isProven) {
+            UString text = rangeMismatchText("Phoenix", range);
+            if (hasBlankHash)
+                text = rangeText("Phoenix", range)
+                    + UString(" isn't empty, but its hash is the one of an empty range");
+            context.msgError(ProtectedRangeMessages::PhoenixHashInvalid, text,
+                             context.model->findByBase(range.Offset));
+        }
+        keepRangeResult(context, root, range, IntegrityMechanisms::Phoenix, result);
+    }
+}

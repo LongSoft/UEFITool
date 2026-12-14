@@ -23,6 +23,7 @@
 #include "../../common/nvram.h"
 #include "../../common/peimage.h"
 #include "../../common/types.h"
+#include "../../common/zlib/zlib.h"
 
 void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
 {
@@ -568,6 +569,32 @@ std::string smscControllerFirmware()
     put(header, 0x20, 0x10001, 4);
     header.replace(0x30, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
     return header + std::string(0x80, '\x3C') + std::string(signature.rbegin(), signature.rend());
+}
+
+std::string zlibSection(const std::string & payload)
+{
+    uLongf streamSize = compressBound((uLong)payload.size());
+    std::string stream(streamSize, '\0');
+    if (compress2(reinterpret_cast<Bytef*>(&stream[0]), &streamSize,
+                  reinterpret_cast<const Bytef*>(payload.data()), (uLong)payload.size(), 9)
+        != Z_OK)
+        return std::string();
+    stream.resize(streamSize);
+    std::string header(20, '\0');
+    header.replace(0, 16, std::string(EFI_GUIDED_SECTION_ZLIB_AMD.constData(), 16));
+    put(header, 16, 0x18, 2);
+    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    std::string amdHeader(0x100, '\0');
+    put(amdHeader, 0x14, stream.size(), 4);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, header + amdHeader + stream);
+}
+
+std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 size)
+{
+    std::string entry = hash + std::string(8, '\0');
+    put(entry, hash.size(), base, 4);
+    put(entry, hash.size() + 4, size, 4);
+    return entry;
 }
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)

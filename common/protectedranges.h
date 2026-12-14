@@ -1,0 +1,57 @@
+/* protectedranges.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ What the checks of protected ranges share. Such a range is a part of the image whose hash is stored elsewhere in
+ it, by firmware that verifies itself. Boot Guard and several vendors have tables of them.
+ */
+
+#ifndef PROTECTEDRANGES_H
+#define PROTECTEDRANGES_H
+
+#include <vector>
+
+#include "basetypes.h"
+#include "parsercontext.h"
+#include "ubytearray.h"
+#include "ustring.h"
+
+// Whether an entry of a table of ranges is used. The others are blank or have no size
+bool isUsedRange(const UINT32 base, const UINT32 size);
+
+// The ranges one item lists, which follow each other, from the first of them on
+std::vector<PROTECTED_RANGE> rangesOfOneItem(const std::vector<PROTECTED_RANGE> & ranges, const size_t first);
+
+// What subtracted from the address of a range gives its offset in the opened image. Each bank of an AMD image has
+// a mapping of its own, and the item that lists the range can lie in decompressed data. 4 GB or more if none is
+// known
+UINT64 rangeAddressDiff(const ParserContext & context, const PROTECTED_RANGE & range);
+// Turns the address of a range into its offset in the opened image
+void placeRange(const ParserContext & context, PROTECTED_RANGE & range);
+
+// Ranges come from the image itself and can lie anywhere, but only those in the opened image can be verified. Adds
+// a message about one that doesn't lie there. The kind names the format
+bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
+                    const char* kind);
+
+// The hash of data, empty for an unknown algorithm
+UByteArray hashOf(const UINT16 algorithm, const UByteArray & data);
+// One of IntegrityResults: what the stored hash of a range in the image is, not verified for an unknown algorithm
+UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range);
+
+// The range with its kind and place, and what a message about a wrong hash says
+UString rangeText(const char* kind, const PROTECTED_RANGE & range);
+UString rangeMismatchText(const char* kind, const PROTECTED_RANGE & range);
+
+// Records the result on the item with the hash, and marks the items in the range
+void keepRangeResult(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
+                     const UINT8 mechanism, const UINT8 result);
+
+#endif // PROTECTEDRANGES_H

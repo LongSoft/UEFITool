@@ -21,12 +21,14 @@ SET(COMMON_SOURCES
  parsercontext.cpp
  parserinvariants.cpp
  peimage.cpp
+ protectedranges.cpp
  resolver.cpp
  treeitem.cpp
  treemodel.cpp
  types.cpp
  ustring.cpp
  utility.cpp
+ formats/ami/ami_hash_file.cpp
  formats/ami/ami_rom_layout.cpp
  formats/asus/asus_backup_store.cpp
  formats/controllers/microchip_manifest.cpp
@@ -60,6 +62,7 @@ SET(COMMON_SOURCES
  formats/lenovo/lenovo_vpd.cpp
  formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
+ formats/phoenix/phoenix_hash_file.cpp
  formats/phoenix/phoenix_volume.cpp
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_nsdb.cpp

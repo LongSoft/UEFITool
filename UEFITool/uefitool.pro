@@ -36,6 +36,7 @@ HEADERS += uefitool.h \
  ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
+ ../common/protectedranges.h \
  ../common/types.h \
  ../common/utility.h \
  ../common/messages.h \
@@ -53,6 +54,7 @@ HEADERS += uefitool.h \
  ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
+ ../common/formats/ami/ami_hash_file.h \
  ../common/formats/ami/ami_rom_layout.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/controllers/microchip_manifest.h \
@@ -85,6 +87,7 @@ HEADERS += uefitool.h \
  ../common/formats/lenovo/lenovo_vpd.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/msi/msi_data.h \
+ ../common/formats/phoenix/phoenix_hash_file.h \
  ../common/formats/phoenix/phoenix_volume.h \
  ../common/formats/sony/sony_picture.h \
  ../common/formats/uefi/uefi_nsdb.h \
@@ -160,6 +163,7 @@ SOURCES += uefitool_main.cpp \
  ../common/nvramparser.cpp \
  ../common/meparser.cpp \
  ../common/ffsops.cpp \
+ ../common/protectedranges.cpp \
  ../common/types.cpp \
  ../common/descriptor.cpp \
  ../common/ffs.cpp \
@@ -173,6 +177,7 @@ SOURCES += uefitool_main.cpp \
  ../common/iteminfo.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
+ ../common/formats/ami/ami_hash_file.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
@@ -205,6 +210,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/msi/msi_data.cpp \
+ ../common/formats/phoenix/phoenix_hash_file.cpp \
  ../common/formats/phoenix/phoenix_volume.cpp \
  ../common/formats/sony/sony_picture.cpp \
  ../common/formats/uefi/uefi_nsdb.cpp \

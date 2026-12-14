@@ -29,6 +29,7 @@
 #include "controllerfirmware.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
+#include "formats/ami/ami_hash_file.h"
 #include "formats/dell/dell_hash_table.h"
 #include "formats/dell/dell_sist_block.h"
 #include "formats/hp/hp_boot_block.h"
@@ -44,6 +45,7 @@
 #include "formats/intel/intel_pfr.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
+#include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_nsdb.h"
 #include "formats/uefi/uefi_option_rom.h"
@@ -68,6 +70,7 @@
 #include "crypto/sm3.h"
 
 #include "parserinvariants.h"
+#include "protectedranges.h"
 #include "umemstream.h"
 #include "kaitai/kaitaistream.h"
 #include "generated/kaitai_insyde_fdm.h"
@@ -155,7 +158,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     // Reset global parser state
     reset(buffer);
-    protectedRanges.clear();
     signedEneControllers.clear();
     ibbHashes.clear();
     bruteForceFound = 0;
@@ -3517,27 +3519,6 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
     return parseRawArea(paddingIndex);
 }
 
-// A Phoenix protected ranges hash file can state the size of its table as its own, leaving out its header, so the
-// end of the table lies after the file. Returns how many bytes the size is short by. A right size is never taken
-// for a short one: no number of entries makes the two layouts' tables differ by a file header
-static UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOffset, const UINT32 fileSize)
-{
-    const ByteReader reader(volumeBody);
-    EFI_FFS_FILE_HEADER fileHeader;
-    PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX table;
-    if (!reader.read(fileOffset, fileHeader)
-        || !reader.read((UINT64)fileOffset + sizeof(fileHeader), table)
-        || table.Signature != BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX
-        || table.NumEntries == 0
-        || volumeBody.mid(fileOffset, sizeof(EFI_GUID)) != PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX)
-        return 0;
-    const UINT64 count = table.NumEntries;
-    if (fileSize != sizeof(table) + count * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY)
-        && fileSize != sizeof(table) + count * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384))
-        return 0;
-    return reader.fits(fileOffset, (UINT64)fileSize + sizeof(fileHeader)) ? (UINT32)sizeof(fileHeader) : 0;
-}
-
 // The size of an encrypted volume in the body of a file, or 0 when there is none. The signature behind the data is
 // two numbers, each with a type, a size and at most 33 bytes, in a sequence that has a type and a size too
 static UINT32 encryptedDataSize(const ByteReader & reader, const UINT64 offset)
@@ -4180,8 +4161,8 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
             return nvramParser->parseNvarStore(index);
         }
         // Parse vendor hash file
-        else if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX) {
-            return parseVendorHashFile(fileGuid, index);
+        else if (fileGuid == PHOENIX_HASH_FILE_GUID) {
+            return parsePhoenixHashFile(*this, index);
         }
         // Parse AMI ROM hole
         else if (fileGuid == AMI_ROM_HOLE_FILE_GUID_0
@@ -5649,11 +5630,8 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         // Parse NVAR area
         return nvramParser->parseNvramVolumeBody(index);
     }
-    else if (parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI
-             || parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES
-             || parentFileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2) { // AMI vendor hash file
-        // Parse AMI vendor hash file
-        return parseVendorHashFile(parentFileGuid, index);
+    else if (isAmiHashFile(parentFileGuid)) {
+        return parseAmiHashFile(*this, parentFileGuid, index);
     }
 
     // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
@@ -6071,26 +6049,6 @@ static bool inImageInFile(const TreeModel* model, const UModelIndex & index)
             return true;
     }
     return false;
-}
-
-// The last VTF below an item, outside of compressed data
-static UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index)
-{
-    UModelIndex last;
-    for (int row = 0; row < model->rowCount(index); row++) {
-        const UModelIndex child = model->index(row, 0, index);
-        if (model->compressed(child))
-            continue;
-        const bool isVtf = model->type(child) == Types::File
-            && model->header(child).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID;
-        const UModelIndex vtf = isVtf ? child : lastVtfBelow(model, child);
-        if (vtf.isValid()
-            && (!last.isValid()
-                || (UINT64)model->base(vtf) + model->fullSize(vtf)
-                    > (UINT64)model->base(last) + model->fullSize(last)))
-            last = vtf;
-    }
-    return last;
 }
 
 // The IBB loader partitions below an item, each with its last VTF
@@ -6812,23 +6770,6 @@ void FfsParser::findImagesWithBases(const UModelIndex & index, const UINT64 diff
         findImagesWithBases(model->index(i, 0, index), diff, teImages);
 }
 
-// The address of an item's first byte: by the mapping of the IBB loader partition it lies in, the AMD bank, or the
-// whole image. A loader maps nothing behind it, and the address is 4 GB or above where none is known
-UINT64 FfsParser::itemAddress(const UModelIndex & index) const
-{
-    const UINT64 base = model->base(index);
-    UINT64 address = imageState.addressDiff + base;
-    for (size_t i = 0; i < imageState.indexesAddressDiffs.size(); i++) {
-        const UModelIndex & mapped = imageState.indexesAddressDiffs.at(i).first;
-        const UINT64 start = model->base(mapped);
-        if (base < start
-            || (model->type(mapped) == Types::CpdPartition && base >= start + model->fullSize(mapped)))
-            continue;
-        address = imageState.indexesAddressDiffs.at(i).second + base;
-    }
-    return address;
-}
-
 // Brute-force search finds Intel and AMD images in data of the image, which the image's own address mapping
 // doesn't apply to, so no item below one gets CPU addresses
 USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses, bool cpuAddressesAllowed)
@@ -6916,97 +6857,86 @@ USTATUS FfsParser::addInfoRecursive(const UModelIndex & index, bool enableCpuAdd
     return U_SUCCESS;
 }
 
-// The result of a hash the parser computed for a range: not verified for an algorithm it doesn't know
-static UINT8 rangeResult(const bool knownAlgorithm, const UByteArray & hash, const PROTECTED_RANGE & range)
+// The range is the outermost volume with the DXE core
+static void verifyPostIbbRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
-    if (!knownAlgorithm)
-        return IntegrityResults::NotVerified;
-    return hash == range.Hash ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    const TreeModel* model = context.model;
+    const UModelIndex & dxeCore = context.imageState.dxeCore;
+    if (!dxeCore.isValid()) {
+        context.msgWarning(
+            ProtectedRangeMessages::PostIbbWithoutDxeCore,
+            UString("Can't determine DXE volume offset, post-IBB protected range hash can't be verified"), root);
+        return;
+    }
+    const UModelIndex volume = model->findLastParentOfType(dxeCore, Types::Volume);
+    if (!volume.isValid()) {
+        context.msgWarning(
+            ProtectedRangeMessages::PostIbbWithoutDxeVolume,
+            UString("Can't determine DXE volume offset, post-IBB protected range hash can't be verified"), root);
+        return;
+    }
+    range.Offset = model->base(volume);
+    range.Size = model->fullSize(volume);
+    if (!isRangeInImage(context, root, range, "Post-IBB"))
+        return;
+    const UINT8 result = verifyRange(context, range);
+    if (result == IntegrityResults::NotVerified)
+        context.msgWarning(ProtectedRangeMessages::PostIbbAlgorithmUnknown,
+                           rangeText("Post-IBB", range)
+                               + usprintf(" uses unknown hash algorithm %04Xh", range.AlgorithmId),
+                           model->findByBase(range.Offset));
+    if (result != IntegrityResults::Valid)
+        context.msgError(ProtectedRangeMessages::PostIbbHashInvalid, rangeMismatchText("Post-IBB", range),
+                         model->findByBase(range.Offset));
+    keepRangeResult(context, root, range, IntegrityMechanisms::BootGuardPostIbb, result);
 }
 
-// A Phoenix hash file can list a range with the hash of as many FFh bytes, though the range isn't empty
-static bool isEmptyRangeHash(const PROTECTED_RANGE & range)
+static void verifyMicrosoftRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
-    const UByteArray empty((int)range.Size, '\xFF');
-    UByteArray hash((int)range.Hash.size(), '\x00');
-    if (range.AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384)
-        sha384(empty.constData(), empty.size(), hash.data());
-    else
-        sha256(empty.constData(), empty.size(), hash.data());
-    return hash == range.Hash;
+    placeRange(context, range);
+    if (!isRangeInImage(context, root, range, "Microsoft PMDA"))
+        return;
+    const UINT8 result = verifyRange(context, range);
+    if (result == IntegrityResults::NotVerified)
+        context.msgWarning(ProtectedRangeMessages::MicrosoftAlgorithmUnknown,
+                           rangeText("Microsoft PMDA", range)
+                               + usprintf(" uses unknown hash algorithm %04Xh", range.AlgorithmId),
+                           context.model->findByBase(range.Offset));
+    if (result == IntegrityResults::Invalid)
+        context.msgError(ProtectedRangeMessages::MicrosoftHashInvalid, rangeMismatchText("Microsoft PMDA", range),
+                         context.model->findByBase(range.Offset));
+    keepRangeResult(context, root, range, IntegrityMechanisms::MicrosoftPmda, result);
 }
 
-// The end of a volume's files: where the free space at its end starts, or its full size without one
-static UINT32 volumeUsedSize(const TreeModel* model, const UModelIndex & volume)
+static void verifyInsydeRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
-    const int rows = model->rowCount(volume);
-    if (rows > 0 && model->type(model->index(rows - 1, 0, volume)) == Types::FreeSpace)
-        return model->offset(model->index(rows - 1, 0, volume));
-    return model->fullSize(volume);
+    placeRange(context, range);
+    if (!isRangeInImage(context, root, range, "Insyde"))
+        return;
+    const UINT8 result = verifyRange(context, range);
+    if (result == IntegrityResults::Invalid)
+        context.msgError(ProtectedRangeMessages::InsydeHashInvalid, rangeMismatchText("Insyde", range),
+                         context.model->findByBase(range.Offset));
+    keepRangeResult(context, root, range, IntegrityMechanisms::Insyde, result);
 }
 
-// The end of the last VTF below an item, outside of compressed data, or 0 without one
-static UINT64 lastVtfEnd(const TreeModel* model, const UModelIndex & index)
+// Verifies the ranges of one item, all of one type. Those of the IBB were verified before
+static void verifyRangesOfItem(ParserContext & context, const UModelIndex & root,
+                               const std::vector<PROTECTED_RANGE> & ranges)
 {
-    const UModelIndex vtf = lastVtfBelow(model, index);
-    return vtf.isValid() ? (UINT64)model->base(vtf) + model->fullSize(vtf) : 0;
-}
-
-// Phoenix hash file ranges count from the start of the flash image, held by a BIOS region, an image or a
-// capsule's raw file. It ends with the last VTF in there, as other data can follow it, or else with the
-// container. Its flash maps give its size as the largest end of an area, and those of one container must agree.
-// The base of a flash image whose start is cut off lies before the container, and can be negative
-static bool phoenixFlashImageBase(const TreeModel* model, const UModelIndex & hashFile, INT64 & base)
-{
-    for (UModelIndex container = model->parent(hashFile); container.isValid();
-         container = model->parent(container)) {
-        const UINT8 type = model->type(container);
-        const UINT8 subtype = model->subtype(container);
-        if (type != Types::Image
-            && !(type == Types::Region && subtype == Subtypes::BiosRegion)
-            && !(type == Types::File && subtype == EFI_FV_FILETYPE_RAW))
-            continue;
-        if (model->compressed(container))
-            return false;
-
-        // A map is "_FLASH_MAP", a UINT16 count, 4 bytes, then 36-byte entries ending in an area's size and
-        // offset. Past a few maps, which real images never hold, they can't all be read, so none is used
-        const UByteArray body = model->body(container);
-        const ByteReader reader(body);
-        const UByteArray signature("_FLASH_MAP", 10);
-        UINT64 size = 0;
-        UINT32 maps = 0;
-        for (int found = body.indexOf(signature); found >= 0; found = body.indexOf(signature, found + 1)) {
-            UINT16 count = 0;
-            if (!reader.read((UINT64)found + 10, count)
-                || count == 0
-                || (UINT64)found + 16 + (UINT64)count * 36 > (UINT64)body.size())
-                continue;
-            if (++maps > MAX_PHOENIX_FLASH_MAPS)
-                return false;
-            UINT64 end = 0;
-            for (UINT16 i = 0; i < count; i++) {
-                const UINT64 entry = (UINT64)found + 16 + (UINT64)i * 36;
-                UINT32 areaSize = 0, areaOffset = 0;
-                (void)reader.read(entry + 28, areaSize);
-                (void)reader.read(entry + 32, areaOffset);
-                end = std::max(end, (UINT64)areaOffset + areaSize);
-            }
-            if (end == 0 || end > (UINT64)body.size())
-                continue;
-            if (size != 0 && size != end)
-                return false;
-            size = end;
-        }
-        if (size != 0) {
-            const UINT64 bodyStart = (UINT64)model->base(container) + model->header(container).size();
-            const UINT64 vtfEnd = lastVtfEnd(model, container);
-            const UINT64 flashEnd = vtfEnd != 0 ? vtfEnd : bodyStart + body.size();
-            base = (INT64)flashEnd - (INT64)size;
-            return true;
+    switch (ranges[0].Type) {
+        case PROTECTED_RANGE_VENDOR_HASH_AMI_V1:
+        case PROTECTED_RANGE_VENDOR_HASH_AMI_V2:
+        case PROTECTED_RANGE_VENDOR_HASH_AMI_V3:  verifyAmiHashFile(context, root, ranges); return;
+        case PROTECTED_RANGE_VENDOR_HASH_PHOENIX: verifyPhoenixHashFile(context, root, ranges); return;
+    }
+    for (size_t i = 0; i < ranges.size(); i++) {
+        switch (ranges[i].Type) {
+            case PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB:  verifyPostIbbRange(context, root, ranges[i]); break;
+            case PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA: verifyMicrosoftRange(context, root, ranges[i]); break;
+            case PROTECTED_RANGE_VENDOR_HASH_INSYDE:         verifyInsydeRange(context, root, ranges[i]); break;
         }
     }
-    return false;
 }
 
 USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
@@ -7015,28 +6945,12 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Protected ranges come from the image itself and can point anywhere, only hash ones inside the opened image
-    auto protectedRangeOutsideImage = [&](const PROTECTED_RANGE & range, const char* kind) -> bool {
-        if ((UINT64)range.Offset + range.Size <= (UINT64)openedImage.size())
-            return false;
-        msgWarning(
-            ProtectedRangeMessages::OutsideImage,
-            usprintf("%s protected range [%Xh:%Xh] is outside of the opened image, its hash can't be verified",
-                     kind, range.Offset, range.Offset + range.Size),
-            index);
-        return true;
-    };
-
     // HP's ranges hold the whole BIOS, so they go first and leave the Boot Guard ones their own marking
     verifyHpRangeTables(*this, index);
     verifyPfrRootKeys(*this, index);
     verifyControllerManifests(*this, index);
 
     // Find BG-protected ranges and the IBB sets they belong to
-    UByteArray protectedParts;
-    UModelIndex phoenixHashFile;
-    INT64 phoenixBase = 0;
-    std::set<std::pair<UINT32, UINT32>> phoenixValidRanges;
     std::vector<UINT8> ibbSets;
     bool bgProtectedRangeFound = false;
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
@@ -7049,7 +6963,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 msgWarning(ProtectedRangeMessages::OffsetSuspicious, UString("Suspicious protected range offset"),
                            index);
             }
-            if (protectedRangeOutsideImage(protectedRanges[i], "IBB")) {
+            if (!isRangeInImage(*this, index, protectedRanges[i], "IBB")) {
                 bgProtectedRangeFound = false;
                 break;
             }
@@ -7071,8 +6985,6 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         const UINT16 algorithms[] = { TCG_HASH_ALGORITHM_ID_SHA1, TCG_HASH_ALGORITHM_ID_SHA256,
                                       TCG_HASH_ALGORITHM_ID_SHA384, TCG_HASH_ALGORITHM_ID_SHA512,
                                       TCG_HASH_ALGORITHM_ID_SM3 };
-        const UINT32 sizes[] = { SHA1_HASH_SIZE, SHA256_HASH_SIZE, SHA384_HASH_SIZE, SHA512_HASH_SIZE,
-                                 SM3_HASH_SIZE };
         UString computedHashes;
         // A hash that differs makes the set invalid, one that matches valid; a set with hashes of unknown
         // algorithms only is not checked, and its record names the first hash's algorithm
@@ -7085,18 +6997,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
             }
         }
         for (UINT32 a = 0; a < sizeof(algorithms) / sizeof(algorithms[0]); a++) {
-            UINT8 hash[SHA512_HASH_SIZE] = { };
-            if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA1)
-                sha1(ibbParts.constData(), ibbParts.size(), hash);
-            else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA256)
-                sha256(ibbParts.constData(), ibbParts.size(), hash);
-            else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA384)
-                sha384(ibbParts.constData(), ibbParts.size(), hash);
-            else if (algorithms[a] == TCG_HASH_ALGORITHM_ID_SHA512)
-                sha512(ibbParts.constData(), ibbParts.size(), hash);
-            else
-                sm3(ibbParts.constData(), ibbParts.size(), hash);
-            UByteArray computed(reinterpret_cast<const char*>(hash), sizes[a]);
+            const UByteArray computed = hashOf(algorithms[a], ibbParts);
             computedHashes += UString("Computed IBB hash")
                 + set
                 + " ("
@@ -7144,396 +7045,15 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
         }
     }
 
-    // Calculate hashes for vendor-protected ranges
-    for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
-        if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB) {
-            if (!imageState.dxeCore.isValid()) {
-                msgWarning(
-                    ProtectedRangeMessages::PostIbbWithoutDxeCore,
-                    UString("Can't determine DXE volume offset, post-IBB protected range hash can't be verified"),
-                    index);
-            }
-            else {
-                // Offset will be determined as the offset of root volume with first DXE core
-                UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(imageState.dxeCore, Types::Volume);
-                if (!dxeRootVolumeIndex.isValid()) {
-                    msgWarning(ProtectedRangeMessages::PostIbbWithoutDxeVolume,
-                               UString("Can't determine DXE volume offset, post-IBB protected range hash can't be "
-                                       "verified"),
-                               index);
-                }
-                else {
-                    try {
-                        protectedRanges[i].Offset = model->base(dxeRootVolumeIndex);
-                        protectedRanges[i].Size = model->fullSize(dxeRootVolumeIndex);
-                        if (protectedRangeOutsideImage(protectedRanges[i], "Post-IBB"))
-                            continue;
-                        protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                        // Calculate the hash
-                        UByteArray hash(SHA512_HASH_SIZE, '\x00');
-                        bool knownAlgorithm = true;
-                        if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA1) {
-                            sha1(protectedParts.constData(), protectedParts.size(), hash.data());
-                            hash = hash.left(SHA1_HASH_SIZE);
-                        }
-                        else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA256) {
-                            sha256(protectedParts.constData(), protectedParts.size(), hash.data());
-                            hash = hash.left(SHA256_HASH_SIZE);
-                        }
-                        else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384) {
-                            sha384(protectedParts.constData(), protectedParts.size(), hash.data());
-                            hash = hash.left(SHA384_HASH_SIZE);
-                        }
-                        else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA512) {
-                            sha512(protectedParts.constData(), protectedParts.size(), hash.data());
-                            hash = hash.left(SHA512_HASH_SIZE);
-                        }
-                        else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SM3) {
-                            sm3(protectedParts.constData(), protectedParts.size(), hash.data());
-                            hash = hash.left(SM3_HASH_SIZE);
-                        }
-                        else {
-                            knownAlgorithm = false;
-                            msgWarning(
-                                ProtectedRangeMessages::PostIbbAlgorithmUnknown,
-                                usprintf("Post-IBB protected range [%Xh:%Xh] uses unknown hash algorithm %04Xh",
-                                         protectedRanges[i].Offset,
-                                         protectedRanges[i].Offset + protectedRanges[i].Size,
-                                         protectedRanges[i].AlgorithmId),
-                                model->findByBase(protectedRanges[i].Offset));
-                        }
-
-                        // Check the hash
-                        if (hash != protectedRanges[i].Hash) {
-                            msgError(ProtectedRangeMessages::PostIbbHashInvalid,
-                                     usprintf("Post-IBB protected range [%Xh:%Xh] hash mismatch, "
-                                              "opened image may refuse to boot",
-                                              protectedRanges[i].Offset,
-                                              protectedRanges[i].Offset + protectedRanges[i].Size),
-                                     model->findByBase(protectedRanges[i].Offset));
-                        }
-                        addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::BootGuardPostIbb,
-                                     protectedRanges[i].AlgorithmId,
-                                     rangeResult(knownAlgorithm, hash, protectedRanges[i]), ++integrityGroups,
-                                     protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                        markProtectedRange(index, protectedRanges[i]);
-                    }
-                    catch (...) {
-                        // Do nothing, this range is likely not found in the image
-                    }
-                }
-            }
-        }
-        else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1) {
-            if (!imageState.dxeCore.isValid()) {
-                msgWarning(
-                    ProtectedRangeMessages::AmiV1WithoutDxeCore,
-                    UString("Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"),
-                    index);
-            }
-            else {
-                // Offset will be determined as the offset of root volume with first DXE core
-                UModelIndex dxeRootVolumeIndex = model->findLastParentOfType(imageState.dxeCore, Types::Volume);
-                if (!dxeRootVolumeIndex.isValid()) {
-                    msgWarning(
-                        ProtectedRangeMessages::AmiV1WithoutDxeVolume,
-                        UString(
-                            "Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"),
-                        index);
-                }
-                else {
-                    try {
-                        protectedRanges[i].Offset = model->base(dxeRootVolumeIndex);
-                        if (protectedRangeOutsideImage(protectedRanges[i], "AMI v1"))
-                            continue;
-                        protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                        UByteArray hash(SHA256_HASH_SIZE, '\x00');
-                        sha256(protectedParts.constData(), protectedParts.size(), hash.data());
-
-                        if (hash != protectedRanges[i].Hash) {
-                            // The hash covers the volume's files, up to the next 400h. A volume whose files end
-                            // elsewhere was changed after the hash was made
-                            const UINT32 used = volumeUsedSize(model, dxeRootVolumeIndex);
-                            const UString usedPart =
-                                (((UINT64)used + 0x3FF) & ~0x3FFULL) == protectedRanges[i].Size
-                                ? UString()
-                                : usprintf(", the files of the volume end at %Xh", used);
-                            msgError(ProtectedRangeMessages::AmiV1HashInvalid,
-                                     usprintf("AMI v1 protected range [%Xh:%Xh] hash mismatch, "
-                                              "opened image may refuse to boot",
-                                              protectedRanges[i].Offset,
-                                              protectedRanges[i].Offset + protectedRanges[i].Size)
-                                         + usedPart,
-                                     model->findByBase(protectedRanges[i].Offset));
-                        }
-                        addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::AmiV1,
-                                     TCG_HASH_ALGORITHM_ID_SHA256, rangeResult(true, hash, protectedRanges[i]),
-                                     ++integrityGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                        markProtectedRange(index, protectedRanges[i]);
-                    }
-                    catch (...) {
-                        // Do nothing, this range is likely not found in the image
-                    }
-                }
-            }
-        }
-        else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V2) {
-            try {
-                placeProtectedRange(protectedRanges[i]);
-                if (protectedRangeOutsideImage(protectedRanges[i], "AMI v2"))
-                    continue;
-                protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                UByteArray hash(SHA256_HASH_SIZE, '\x00');
-                sha256(protectedParts.constData(), protectedParts.size(), hash.data());
-
-                if (hash != protectedRanges[i].Hash) {
-                    msgError(
-                        ProtectedRangeMessages::AmiV2HashInvalid,
-                        usprintf("AMI v2 protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
-                                 protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
-                        model->findByBase(protectedRanges[i].Offset));
-                }
-                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::AmiV2, TCG_HASH_ALGORITHM_ID_SHA256,
-                             rangeResult(true, hash, protectedRanges[i]), ++integrityGroups,
-                             protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                markProtectedRange(index, protectedRanges[i]);
-            }
-            catch (...) {
-                // Do nothing, this range is likely not found in the image
-            }
-        }
-        else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3) {
-            try {
-                placeProtectedRange(protectedRanges[i]);
-                bool partsOutside = protectedRangeOutsideImage(protectedRanges[i], "AMI v3");
-                std::vector<UINT32> parts(1, i);
-                protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-                markProtectedRange(index, protectedRanges[i]);
-
-                // The parts of one hash file make one hash. An image with a backup boot block holds two files
-                if (i + 1 < (UINT32)protectedRanges.size()
-                    && protectedRanges[i + 1].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
-                    && protectedRanges[i + 1].Source == protectedRanges[i].Source) {
-                    placeProtectedRange(protectedRanges[i + 1]);
-                    partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 1], "AMI v3");
-                    protectedParts += openedImage.mid(protectedRanges[i + 1].Offset, protectedRanges[i + 1].Size);
-                    markProtectedRange(index, protectedRanges[i + 1]);
-                    parts.push_back(i + 1);
-
-                    // Process third range
-                    if (i + 2 < (UINT32)protectedRanges.size()
-                        && protectedRanges[i + 2].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
-                        && protectedRanges[i + 2].Source == protectedRanges[i].Source) {
-                        placeProtectedRange(protectedRanges[i + 2]);
-                        partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 2], "AMI v3");
-                        protectedParts +=
-                            openedImage.mid(protectedRanges[i + 2].Offset, protectedRanges[i + 2].Size);
-                        markProtectedRange(index, protectedRanges[i + 2]);
-                        parts.push_back(i + 2);
-
-                        // Process fourth range
-                        if (i + 3 < (UINT32)protectedRanges.size()
-                            && protectedRanges[i + 3].Type == PROTECTED_RANGE_VENDOR_HASH_AMI_V3
-                            && protectedRanges[i + 3].Source == protectedRanges[i].Source) {
-                            placeProtectedRange(protectedRanges[i + 3]);
-                            partsOutside |= protectedRangeOutsideImage(protectedRanges[i + 3], "AMI v3");
-                            protectedParts +=
-                                openedImage.mid(protectedRanges[i + 3].Offset, protectedRanges[i + 3].Size);
-                            markProtectedRange(index, protectedRanges[i + 3]);
-                            parts.push_back(i + 3);
-                            i += 3; // Skip 3 already processed ranges
-                        }
-                        else {
-                            i += 2; // Skip 2 already processed ranges
-                        }
-                    }
-                    else {
-                        i += 1; // Skip 1 already processed range
-                    }
-                }
-
-                UByteArray hash(SHA256_HASH_SIZE, '\x00');
-                sha256(protectedParts.constData(), protectedParts.size(), hash.data());
-                if (!partsOutside && hash != protectedRanges[i].Hash) {
-                    msgError(ProtectedRangeMessages::AmiV3HashInvalid,
-                             UString("AMI v3 protected ranges hash mismatch, opened image may refuse to boot"));
-                }
-
-                // The parts are one check, which isn't checked when a part lies outside the image, and only the
-                // parts inside are bytes of the image
-                const UINT8 result =
-                    partsOutside ? IntegrityResults::NotVerified : rangeResult(true, hash, protectedRanges[i]);
-                const UINT32 group = ++integrityGroups;
-                for (size_t p = 0; p < parts.size(); p++) {
-                    const PROTECTED_RANGE & part = protectedRanges[parts[p]];
-                    if ((UINT64)part.Offset + part.Size <= (UINT64)openedImage.size())
-                        addIntegrity(part.Source, IntegrityMechanisms::AmiV3, TCG_HASH_ALGORITHM_ID_SHA256, result,
-                                     group, part.Offset, part.Size);
-                }
-            }
-            catch (...) {
-                // Do nothing, this range is likely not found in the image
-            }
-        }
-        else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_PHOENIX) {
-            try {
-                // The ranges of one hash file are next to each other, so its flash image is found once
-                if (protectedRanges[i].Source != phoenixHashFile) {
-                    phoenixHashFile = protectedRanges[i].Source;
-                    phoenixValidRanges.clear();
-                    if (!phoenixFlashImageBase(model, phoenixHashFile, phoenixBase))
-                        phoenixBase = (INT64)imageState.protectedRegionsBase;
-                }
-                // A range that starts before the image wraps to an offset far past its end, so it is outside too
-                protectedRanges[i].Offset += (UINT32)phoenixBase;
-                if (protectedRangeOutsideImage(protectedRanges[i], "Phoenix"))
-                    continue;
-                protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                UByteArray hash(SHA384_HASH_SIZE, '\x00');
-                if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384) {
-                    sha384(protectedParts.constData(), protectedParts.size(), hash.data());
-                }
-                else {
-                    sha256(protectedParts.constData(), protectedParts.size(), hash.data());
-                    hash = hash.left(SHA256_HASH_SIZE);
-                }
-
-                // Some files list a range twice, the second time with the hash of as many erased bytes. The first
-                // entry proves such a range
-                const std::pair<UINT32, UINT32> place(protectedRanges[i].Offset, protectedRanges[i].Size);
-                const bool emptyHash = hash != protectedRanges[i].Hash && isEmptyRangeHash(protectedRanges[i]);
-                if (hash == protectedRanges[i].Hash) {
-                    phoenixValidRanges.insert(place);
-                }
-                else if (!emptyHash || phoenixValidRanges.count(place) == 0) {
-                    msgError(ProtectedRangeMessages::PhoenixHashInvalid,
-                             usprintf("Phoenix protected range [%Xh:%Xh]", place.first, place.first + place.second)
-                                 + UString(emptyHash ? " isn't empty, but its hash is the one of an empty range"
-                                                     : " hash mismatch, opened image may refuse to boot"),
-                             model->findByBase(place.first));
-                }
-                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::Phoenix,
-                             protectedRanges[i].AlgorithmId, rangeResult(true, hash, protectedRanges[i]),
-                             ++integrityGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                markProtectedRange(index, protectedRanges[i]);
-            }
-            catch (...) {
-                // Do nothing, this range is likely not found in the image
-            }
-        }
-        else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA) {
-            try {
-                placeProtectedRange(protectedRanges[i]);
-                if (protectedRangeOutsideImage(protectedRanges[i], "Microsoft PMDA"))
-                    continue;
-                protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                // Calculate the hash
-                UByteArray hash(SHA512_HASH_SIZE, '\x00');
-                bool knownAlgorithm = true;
-                if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA1) {
-                    sha1(protectedParts.constData(), protectedParts.size(), hash.data());
-                    hash = hash.left(SHA1_HASH_SIZE);
-                }
-                else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA256) {
-                    sha256(protectedParts.constData(), protectedParts.size(), hash.data());
-                    hash = hash.left(SHA256_HASH_SIZE);
-                }
-                else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384) {
-                    sha384(protectedParts.constData(), protectedParts.size(), hash.data());
-                    hash = hash.left(SHA384_HASH_SIZE);
-                }
-                else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA512) {
-                    sha512(protectedParts.constData(), protectedParts.size(), hash.data());
-                    hash = hash.left(SHA512_HASH_SIZE);
-                }
-                else if (protectedRanges[i].AlgorithmId == TCG_HASH_ALGORITHM_ID_SM3) {
-                    sm3(protectedParts.constData(), protectedParts.size(), hash.data());
-                    hash = hash.left(SM3_HASH_SIZE);
-                }
-                else {
-                    knownAlgorithm = false;
-                    msgWarning(
-                        ProtectedRangeMessages::MicrosoftAlgorithmUnknown,
-                        usprintf("Microsoft PMDA protected range [%Xh:%Xh] uses unknown hash algorithm %04Xh",
-                                 protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size,
-                                 protectedRanges[i].AlgorithmId),
-                        model->findByBase(protectedRanges[i].Offset));
-                }
-
-                // Check the hash
-                if (knownAlgorithm && hash != protectedRanges[i].Hash) {
-                    msgError(ProtectedRangeMessages::MicrosoftHashInvalid,
-                             usprintf("Microsoft PMDA protected range [%Xh:%Xh] hash mismatch, "
-                                      "opened image may refuse to boot",
-                                      protectedRanges[i].Offset,
-                                      protectedRanges[i].Offset + protectedRanges[i].Size),
-                             model->findByBase(protectedRanges[i].Offset));
-                }
-                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::MicrosoftPmda,
-                             protectedRanges[i].AlgorithmId, rangeResult(knownAlgorithm, hash, protectedRanges[i]),
-                             ++integrityGroups, protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                markProtectedRange(index, protectedRanges[i]);
-            }
-            catch (...) {
-                // Do nothing, this range is likely not found in the image
-            }
-        }
-        else if (protectedRanges[i].Type == PROTECTED_RANGE_VENDOR_HASH_INSYDE) {
-            try {
-                placeProtectedRange(protectedRanges[i]);
-                if (protectedRangeOutsideImage(protectedRanges[i], "Insyde"))
-                    continue;
-                protectedParts = openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                UByteArray hash(SHA256_HASH_SIZE, '\x00');
-                sha256(protectedParts.constData(), protectedParts.size(), hash.data());
-
-                if (hash != protectedRanges[i].Hash) {
-                    msgError(
-                        ProtectedRangeMessages::InsydeHashInvalid,
-                        usprintf("Insyde protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
-                                 protectedRanges[i].Offset, protectedRanges[i].Offset + protectedRanges[i].Size),
-                        model->findByBase(protectedRanges[i].Offset));
-                }
-                addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::Insyde, TCG_HASH_ALGORITHM_ID_SHA256,
-                             rangeResult(true, hash, protectedRanges[i]), ++integrityGroups,
-                             protectedRanges[i].Offset, protectedRanges[i].Size);
-
-                markProtectedRange(index, protectedRanges[i]);
-            }
-            catch (...) {
-                // Do nothing, this range is likely not found in the image
-            }
-        }
+    // Verify the other ranges. Those of one item go together, as they can have one hash for all of them
+    size_t verified = 0;
+    while (verified < protectedRanges.size()) {
+        const std::vector<PROTECTED_RANGE> ranges = rangesOfOneItem(protectedRanges, verified);
+        verifyRangesOfItem(*this, index, ranges);
+        verified += ranges.size();
     }
 
     return U_SUCCESS;
-}
-
-// Where the addresses of a vendor's protected range count from: each bank of an AMD image has a mapping of its
-// own, and the hash file or flash map listing the range can lie in decompressed data
-UINT64 FfsParser::protectedRangeAddressDiff(const PROTECTED_RANGE & range) const
-{
-    UModelIndex source = range.Source;
-    while (source.isValid() && model->compressed(source))
-        source = model->parent(source);
-    return source.isValid() ? itemAddress(source) - model->base(source) : imageState.addressDiff;
-}
-
-// Turns the address of a vendor's protected range into its offset in the opened image
-void FfsParser::placeProtectedRange(PROTECTED_RANGE & range) const
-{
-    range.Offset -= (UINT32)protectedRangeAddressDiff(range);
 }
 
 // Without an uncompressed volume top file, only the banks of an AMD image are mapped, and ranges given by address
@@ -7546,7 +7066,7 @@ void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
         const UINT8 type = protectedRanges[i].Type;
         if (type == PROTECTED_RANGE_VENDOR_HASH_PHOENIX
             || type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1
-            || protectedRangeAddressDiff(protectedRanges[i]) < 0x100000000ULL)
+            || rangeAddressDiff(*this, protectedRanges[i]) < 0x100000000ULL)
             found.push_back(protectedRanges[i]);
     }
     if (found.size() != protectedRanges.size())
@@ -7558,280 +7078,6 @@ void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
             index);
     protectedRanges.swap(found);
     checkProtectedRanges(index);
-}
-
-// An 80-byte AMI hash file is v2, or v3 without the last 32 reserved bytes. The dword at 36 is the second segment
-// base in v3, 0 or above the first, and the size of the first range in v2; the v3 file ends in 16 bytes of FFh
-static bool isShortAmiV3HashFile(const UByteArray & body)
-{
-    const ByteReader reader(body);
-    UINT32 firstBase = 0, secondBase = 0;
-    if (body.size() != sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2)
-        || !reader.read(offsetof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3, FvMainSegmentBase), firstBase)
-        || !reader.read(offsetof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3, FvMainSegmentBase) + 4,
-                        secondBase)
-        || (secondBase != 0 && secondBase <= firstBase))
-        return false;
-    return body.mid(body.size() - 16) == UByteArray(16, '\xFF');
-}
-
-// A Phoenix hash file entry: the hash of a range and where the range is in the flash image
-struct PhoenixHashEntry {
-    UByteArray hash;
-    UINT32 base;
-    UINT32 size;
-};
-
-// Reads the Phoenix hash file entries as entries of one hash size. Only with the right size are some of them
-// used, with Base and Size not FFFFFFFFh or 0, and do the ranges of all those lie inside an image of imageSize
-template <typename Entry>
-static bool readPhoenixHashEntries(const ByteReader & reader, const UINT32 count, const UINT64 imageSize,
-                                   std::vector<PhoenixHashEntry> & found)
-{
-    std::vector<Entry> entries;
-    if (!reader.readArray(sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX), count, entries))
-        return false;
-    bool used = false;
-    found.clear();
-    for (size_t i = 0; i < entries.size(); i++) {
-        const Entry & entry = entries[i];
-        if (entry.Base != 0xFFFFFFFF && entry.Size != 0 && entry.Size != 0xFFFFFFFF) {
-            if ((UINT64)entry.Base + entry.Size > imageSize)
-                return false;
-            used = true;
-        }
-        const PhoenixHashEntry read = { UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash)),
-                                        entry.Base, entry.Size };
-        found.push_back(read);
-    }
-    return used;
-}
-
-USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModelIndex & index)
-{
-    // Check sanity
-    if (!index.isValid()) {
-        return U_INVALID_PARAMETER;
-    }
-
-    const UByteArray body = model->body(index);
-    const ByteReader reader(body);
-    UINT32 size = (UINT32)body.size();
-    if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX) {
-        PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX header;
-        if (!reader.read(0, header)
-            || !reader.fits(sizeof(header),
-                            (UINT64)header.NumEntries * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY))) {
-            msgError(PhoenixMessages::HashFileUnknown,
-                     UString("Unknown or corrupted Phoenix protected ranges hash file"), index);
-        }
-        else if (header.Signature == BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX && header.NumEntries > 0) {
-            // The entries hold SHA-256 or SHA-384 hashes, the size for which their ranges lie in the image tells
-            std::vector<PhoenixHashEntry> sha256Entries, sha384Entries;
-            const bool sha256Fits = readPhoenixHashEntries<PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY>(
-                reader, header.NumEntries, openedImage.size(), sha256Entries);
-            const bool sha384Fits = readPhoenixHashEntries<PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384>(
-                reader, header.NumEntries, openedImage.size(), sha384Entries);
-            if (sha256Fits == sha384Fits) {
-                msgWarning(PhoenixMessages::HashFileLayoutUnclear,
-                           usprintf("Phoenix protected ranges hash file entries fit %s the SHA-256 %s the SHA-384 "
-                                    "layout, no hash is checked",
-                                    sha256Fits ? "both" : "neither", sha256Fits ? "and" : "nor"),
-                           index);
-            }
-            else {
-                const std::vector<PhoenixHashEntry> & entries = sha256Fits ? sha256Entries : sha384Entries;
-                const UINT16 algorithm = sha256Fits ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
-                for (size_t i = 0; i < entries.size(); i++) {
-                    const PhoenixHashEntry & entry = entries[i];
-                    if (entry.base != 0xFFFFFFFF && entry.size != 0 && entry.size != 0xFFFFFFFF) {
-                        PROTECTED_RANGE range = { };
-                        range.Offset = entry.base;
-                        range.Size = entry.size;
-                        range.AlgorithmId = algorithm;
-                        range.Hash = entry.hash;
-                        range.Type = PROTECTED_RANGE_VENDOR_HASH_PHOENIX;
-                        range.Source = index;
-                        protectedRanges.push_back(range);
-                    }
-                }
-
-                securityInfo += usprintf("Phoenix hash file found at base %08Xh\nHash algorithm: %s\n"
-                                         "Protected ranges:\n",
-                                         model->base(index), sha256Fits ? "SHA-256" : "SHA-384");
-                for (size_t i = 0; i < entries.size(); i++) {
-                    securityInfo +=
-                        usprintf("Relative offset: %08Xh Size: %Xh\nHash: ", entries[i].base, entries[i].size);
-                    for (int j = 0; j < entries[i].hash.size(); j++)
-                        securityInfo += usprintf("%02X", (UINT8)entries[i].hash[j]);
-                    securityInfo += "\n";
-                }
-            }
-        }
-
-        model->setText(index, UString("Phoenix protected ranges hash file"));
-    }
-    else if (fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI
-             || fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES
-             || fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI_VOLUMES2) {
-        UModelIndex fileIndex = model->parent(index);
-        // The hash files of other volumes than FV_MAIN come in the v2 layout only
-        const bool fvMain = fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI;
-        // A hash file of FFh only was left for a build tool to fill in, and protects nothing
-        if (size > 0 && getPaddingType(body) == Subtypes::OnePadding) {
-            securityInfo += usprintf("AMI protected ranges hash file found at base %08Xh is not filled in\n",
-                                     model->base(fileIndex));
-            model->setText(fileIndex, UString("AMI protected ranges hash file, not filled in"));
-        }
-        else if (fvMain && size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1)) {
-            securityInfo += usprintf("AMI protected ranges hash file v1 found at base %08Xh\nProtected range:\n",
-                                     model->base(fileIndex));
-            PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1 entry;
-            (void)reader.read(0, entry);
-            securityInfo += usprintf("Size: %Xh\nHash (SHA256): ", entry.Size);
-            for (UINT8 i = 0; i < sizeof(entry.Hash); i++) {
-                securityInfo += usprintf("%02X", entry.Hash[i]);
-            }
-            securityInfo += "\n";
-
-            if (entry.Size != 0 && entry.Size != 0xFFFFFFFF) {
-                PROTECTED_RANGE range = { };
-                range.Offset = 0;
-                range.Size = entry.Size;
-                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
-                range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V1;
-                range.Source = index;
-                protectedRanges.push_back(range);
-            }
-
-            model->setText(fileIndex, UString("AMI v1 protected ranges hash file"));
-        }
-        else if (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2)
-                 && (!fvMain || !isShortAmiV3HashFile(body))) {
-            PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V2 entry;
-            (void)reader.read(0, entry);
-
-            securityInfo += usprintf("AMI v2 protected ranges hash file found at base %08Xh\nProtected ranges:",
-                                     model->base(fileIndex));
-            securityInfo +=
-                usprintf("\nAddress: %08Xh, Size: %Xh\nHash (SHA256): ", entry.Hash0.Base, entry.Hash0.Size);
-            for (UINT8 j = 0; j < sizeof(entry.Hash0.Hash); j++) {
-                securityInfo += usprintf("%02X", entry.Hash0.Hash[j]);
-            }
-            securityInfo +=
-                usprintf("\nAddress: %08Xh, Size: %Xh\nHash (SHA256): ", entry.Hash1.Base, entry.Hash1.Size);
-            for (UINT8 j = 0; j < sizeof(entry.Hash1.Hash); j++) {
-                securityInfo += usprintf("%02X", entry.Hash1.Hash[j]);
-            }
-            securityInfo += "\n";
-
-            if (entry.Hash0.Base != 0xFFFFFFFF && entry.Hash0.Size != 0 && entry.Hash0.Size != 0xFFFFFFFF) {
-                PROTECTED_RANGE range = { };
-                range.Offset = entry.Hash0.Base;
-                range.Size = entry.Hash0.Size;
-                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash0.Hash), sizeof(entry.Hash0.Hash));
-                range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V2;
-                range.Source = index;
-                protectedRanges.push_back(range);
-            }
-
-            if (entry.Hash1.Base != 0xFFFFFFFF && entry.Hash1.Size != 0 && entry.Hash1.Size != 0xFFFFFFFF) {
-                PROTECTED_RANGE range = { };
-                range.Offset = entry.Hash1.Base;
-                range.Size = entry.Hash1.Size;
-                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash1.Hash), sizeof(entry.Hash1.Hash));
-                range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V2;
-                range.Source = index;
-                protectedRanges.push_back(range);
-            }
-
-            model->setText(fileIndex, UString("AMI v2 protected ranges hash file"));
-        }
-        else if (fvMain
-                 && (size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3)
-                     || isShortAmiV3HashFile(body))) {
-            // The short layout reads as the long one with its reserved bytes
-            PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V3 entry;
-            const UByteArray padded = body + UByteArray(sizeof(entry) - size, '\xFF');
-            (void)ByteReader(padded).read(0, entry);
-            securityInfo += usprintf("AMI v3 protected ranges hash file found at base %08Xh\nProtected ranges:",
-                                     model->base(fileIndex));
-            securityInfo += usprintf("\nFV base segment 0 address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[0],
-                                     entry.FvMainSegmentSize[0]);
-            securityInfo += usprintf("\nFV base segment 1 address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[1],
-                                     entry.FvMainSegmentSize[1]);
-            securityInfo += usprintf("\nFV base segment 2 address: %08Xh, Size: %Xh", entry.FvMainSegmentBase[2],
-                                     entry.FvMainSegmentSize[2]);
-            securityInfo +=
-                usprintf("\nNested FV base address: %08Xh, Size: %Xh", entry.NestedFvBase, entry.NestedFvSize);
-            securityInfo += usprintf("\nHash (SHA256): ");
-            for (UINT8 j = 0; j < sizeof(entry.Hash); j++) {
-                securityInfo += usprintf("%02X", entry.Hash[j]);
-            }
-            securityInfo += "\n";
-
-            if (entry.FvMainSegmentBase[0] != 0xFFFFFFFF
-                && entry.FvMainSegmentSize[0] != 0
-                && entry.FvMainSegmentSize[0] != 0xFFFFFFFF) {
-                PROTECTED_RANGE range = { };
-                range.Offset = entry.FvMainSegmentBase[0];
-                range.Size = entry.FvMainSegmentSize[0];
-                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
-                range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
-                range.Source = index;
-                protectedRanges.push_back(range);
-            }
-
-            if (entry.FvMainSegmentBase[1] != 0xFFFFFFFF
-                && entry.FvMainSegmentSize[1] != 0
-                && entry.FvMainSegmentSize[1] != 0xFFFFFFFF) {
-                PROTECTED_RANGE range = { };
-                range.Offset = entry.FvMainSegmentBase[1];
-                range.Size = entry.FvMainSegmentSize[1];
-                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
-                range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
-                range.Source = index;
-                protectedRanges.push_back(range);
-            }
-
-            if (entry.FvMainSegmentBase[2] != 0xFFFFFFFF
-                && entry.FvMainSegmentSize[2] != 0
-                && entry.FvMainSegmentSize[2] != 0xFFFFFFFF) {
-                PROTECTED_RANGE range = { };
-                range.Offset = entry.FvMainSegmentBase[2];
-                range.Size = entry.FvMainSegmentSize[2];
-                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
-                range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
-                range.Source = index;
-                protectedRanges.push_back(range);
-            }
-
-            if (entry.NestedFvBase != 0xFFFFFFFF && entry.NestedFvSize != 0 && entry.NestedFvSize != 0xFFFFFFFF) {
-                PROTECTED_RANGE range = { };
-                range.Offset = entry.NestedFvBase;
-                range.Size = entry.NestedFvSize;
-                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                range.Hash = UByteArray(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
-                range.Type = PROTECTED_RANGE_VENDOR_HASH_AMI_V3;
-                range.Source = index;
-                protectedRanges.push_back(range);
-            }
-
-            model->setText(fileIndex, UString("AMI v3 protected ranges hash file"));
-        }
-        else {
-            msgError(AmiMessages::HashFileUnknown, UString("Unknown or corrupted AMI protected ranges hash file"),
-                     fileIndex);
-        }
-    }
-
-    return U_SUCCESS;
 }
 
 // A volume with a file system GUID of all zeros is an Apple microcode volume only with the layout of those: empty

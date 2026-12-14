@@ -175,6 +175,11 @@ extern const char smscControllerSignature[];
 // SMSC controller firmware: a header with an RSA-2048 key and a signature of its own, 80h bytes of payload and the
 // payload's signature. The key and the signatures are little-endian
 std::string smscControllerFirmware();
+// A GUIDed section of zlib compressed data, behind the 100h-byte header of AMD's zlib sections
+std::string zlibSection(const std::string & payload);
+
+// An entry of a vendor hash file: the SHA-256 hash, then the address and size of the bytes it covers
+std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 size);
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 

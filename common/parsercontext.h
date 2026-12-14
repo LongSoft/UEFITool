@@ -182,10 +182,15 @@ struct ParserContext : public MessageSource {
     // All three of them
     void parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
 
+    // The ranges whose hashes the parsers of other formats find, until the second pass knows the addresses
+    std::vector<PROTECTED_RANGE> protectedRanges;
     // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
     USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
     std::vector<PROTECTED_RANGE> markedProtectedRanges;
+
+    // The address of the first byte of an item, 4 GB or above if none is known
+    UINT64 itemAddress(const UModelIndex & index) const;
 
     // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
     // addresses
