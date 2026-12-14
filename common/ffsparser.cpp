@@ -876,8 +876,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             msgWarning(
                 usprintf("%s: ", function)
                     + itemSubtypeToUString(Types::Region, region.type)
+                    + UString(region.offset >= imageSize ? " region is located outside of the opened image"
+                                                         : " region goes on behind the end of the opened image")
                     + UString(
-                        " region is located outside of the opened image. If your system uses dual-chip storage, please append another part to the opened image"),
+                        ". If your system uses dual-chip storage, please append another part to the opened image"),
                 index);
             intelImageIsCut = true;
             if (region.offset >= imageSize)

@@ -4055,21 +4055,23 @@ TEST_CASE("An Intel image of which only a part is in the file shows the regions 
     const struct {
         size_t size;
         const char* items;
-        size_t messages;
+        size_t outside;  // Messages about regions that aren't in the file at all
+        const char* cut; // The region that goes on behind its end, or NULL
     } cases[] = {
         { 0x9000,
           "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|Reserved1 region 7000h 2000h|",
-          0 },
+          0, NULL },
         { 0x8000,
           "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|"
           "Reserved1 region 7000h 1000h, missing 1000h (4096)|",
-          1 },
-        { 0x7000, "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|", 1 },
+          0, "Reserved1" },
+        { 0x7000, "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|", 1, NULL },
         { 0x4800,
-          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 1800h, missing 2800h (10240)|", 2 },
-        { 0x3000, "Descriptor region 0h 1000h|ME region 1000h 2000h|", 2 },
-        { 0x2000, "Descriptor region 0h 1000h|ME region 1000h 1000h, missing 1000h (4096)|", 3 },
-        { 0x1000, "Descriptor region 0h 1000h|", 3 },
+          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 1800h, missing 2800h (10240)|", 1,
+          "BIOS" },
+        { 0x3000, "Descriptor region 0h 1000h|ME region 1000h 2000h|", 2, NULL },
+        { 0x2000, "Descriptor region 0h 1000h|ME region 1000h 1000h, missing 1000h (4096)|", 2, "ME" },
+        { 0x1000, "Descriptor region 0h 1000h|", 3, NULL },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -4080,7 +4082,11 @@ TEST_CASE("An Intel image of which only a part is in the file shows the regions 
         for (size_t k = 0; k < items.size(); k++)
             all += items[k] + "|";
         CHECK(all == cases[i].items);
-        CHECK(messageCount(parser, "region is located outside of the opened image") == cases[i].messages);
+        const std::string hint = " the opened image. If your system uses dual-chip storage, please append";
+        CHECK(messageCount(parser, "region is located outside of" + hint) == cases[i].outside);
+        CHECK(messageCount(parser, "region goes on behind the end of" + hint) == (cases[i].cut ? 1 : 0));
+        if (cases[i].cut)
+            CHECK(hasMessage(parser, std::string(": ") + cases[i].cut + " region goes on behind the end of"));
     }
 }
 
