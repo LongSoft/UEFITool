@@ -1778,6 +1778,38 @@ TEST_CASE("A TE image that runs in place is pinned with its relocations")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A TE image linked at 0 isn't reported, whatever its stripped size, and one linked elsewhere is")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x65, EFI_FV_FILETYPE_FREEFORM, teSection(0, 0x1C0, 0x10)));
+    files.push_back(ffsFile(0x66, EFI_FV_FILETYPE_FREEFORM, teSection(0x10000000, 0x1C0, 0x10)));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex atZero = model.index(0, 0, model.index(0, 0, volume));
+    const UModelIndex elsewhere = model.index(0, 0, model.index(1, 0, volume));
+    REQUIRE(model.subtype(atZero) == EFI_SECTION_TE);
+    REQUIRE(model.subtype(elsewhere) == EFI_SECTION_TE);
+
+    TE_IMAGE_BASE_TYPE_RECORD baseTypeRecord = { };
+    CHECK_FALSE(model.record(atZero, baseTypeRecord));
+    CHECK(pinsOfReason(model, atZero, PinReasons::RunsInPlace).empty());
+    REQUIRE(model.record(elsewhere, baseTypeRecord));
+    CHECK(baseTypeRecord.imageBaseType == EFI_IMAGE_TE_BASE_OTHER);
+    size_t reported = 0;
+    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++) {
+        if (str(messages[i].first).find("TE image base is neither") != std::string::npos) {
+            reported++;
+            CHECK(messages[i].second == elsewhere);
+        }
+    }
+    CHECK(reported == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A PE32 image that runs in place is pinned, one linked elsewhere isn't")
 {
     const UINT16 stripped = EFI_IMAGE_FILE_RELOCS_STRIPPED | EFI_IMAGE_FILE_EXECUTABLE_IMAGE;

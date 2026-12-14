@@ -5508,7 +5508,9 @@ USTATUS FfsParser::checkImageBases(const UModelIndex & index)
             adjustedImageBase = teRecord.adjustedImageBase;
         }
 
-        if (originalImageBase != 0 || adjustedImageBase != 0) {
+        // The adjusted base of an image linked at 0 is the stripped size less the TE header, never 0, so only the
+        // base in the header tells
+        if (originalImageBase != 0) {
             // Check data memory address to be equal to either OriginalImageBase or AdjustedImageBase
             UINT64 address = addressDiff + model->base(index);
             UINT32 base = (UINT32)(address + model->headerSize(index));
