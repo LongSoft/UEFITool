@@ -90,6 +90,22 @@ static UINT32 hpControllerPartsSize(const ByteReader & reader, const UINT32 offs
     return (UINT32)size;
 }
 
+// The size of the block with its signature. Only the one layout with a key in the header is known
+static UINT64 smscControllerSize(const ByteReader & reader, const UINT32 offset)
+{
+    SMSC_CONTROLLER_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Version != 0
+        || header.PayloadOffset != sizeof(header)
+        || header.Exponent != RSA_EXPONENT
+        || header.PayloadBlocks == 0) {
+        return 0;
+    }
+    return sizeof(header)
+        + (UINT64)header.PayloadBlocks * SMSC_CONTROLLER_PAYLOAD_BLOCK_SIZE
+        + SMSC_CONTROLLER_KEY_SIZE;
+}
+
 UINT32 controllerFirmwareSize(const UByteArray & data, const UINT32 offset)
 {
     const ByteReader reader(data);
@@ -99,6 +115,10 @@ UINT32 controllerFirmwareSize(const UByteArray & data, const UINT32 offset)
         return 0;
     if (signature == HP_CONTROLLER_PARTS_SIGNATURE)
         return hpControllerPartsSize(reader, offset);
+    if (signature == SMSC_CONTROLLER_SIGNATURE) {
+        const UINT64 smscSize = smscControllerSize(reader, offset);
+        return reader.fits(offset, smscSize) ? (UINT32)smscSize : 0;
+    }
     if (signature != HP_CONTROLLER_SIGNATURE || !reader.read((UINT64)offset + sizeof(signature), type))
         return 0;
 
@@ -126,9 +146,10 @@ static const struct {
     const char* text;
     const char* vendor;
     bool controller;
-} hpControllerChips[] = {
-    { "NPCE586h", "Nuvoton ", true }, { "NPCX998H", "Nuvoton ", true }, { "NPCX4MNX", "Nuvoton ", true },
-    { "NPCD324H", "Nuvoton ", true }, { "LPC55S16", "NXP ", false },    { "PN7462AU", "NXP ", false },
+} controllerChips[] = {
+    { "NPCE586h", "Nuvoton ", true }, { "NPCX998H", "Nuvoton ", true },  { "NPCX4MNX", "Nuvoton ", true },
+    { "NPCD324H", "Nuvoton ", true }, { "MEC1322", "Microchip ", true }, { "MEC1324", "Microchip ", true },
+    { "LPC55S16", "NXP ", false },    { "PN7462AU", "NXP ", false },
 };
 
 static int findText(const UByteArray & data, const char* text, const int from = 0)
@@ -136,9 +157,34 @@ static int findText(const UByteArray & data, const char* text, const int from = 
     return data.indexOf(UByteArray(text, (int)std::string(text).size()), from);
 }
 
+struct ControllerKind {
+    bool superIo;
+    bool embeddedController;
+    UString chip;
+    UString chipVendor;
+};
+
+// No field tells what the firmware is for, but its texts do. A Super I/O prints its version like this. A few
+// embedded controllers do too, but only they handle batteries
+static ControllerKind controllerKind(const UByteArray & code)
+{
+    ControllerKind kind;
+    kind.superIo = findText(code, "FW version:") >= 0 && findText(code, "attery") < 0;
+    kind.embeddedController = !kind.superIo && findText(code, "EC ") >= 0;
+    for (size_t i = 0; i < sizeof(controllerChips) / sizeof(controllerChips[0]); i++) {
+        if (controllerChips[i].controller == (kind.superIo || kind.embeddedController)
+            && findText(code, controllerChips[i].text) >= 0) {
+            kind.chip = UString(controllerChips[i].text);
+            kind.chipVendor = UString(controllerChips[i].vendor);
+            break;
+        }
+    }
+    return kind;
+}
+
 // The date the compiler left in the firmware, which the linker puts in front of the text that prints it. Libraries
 // have such a date too, but print it with a text that starts with their name
-static UString hpControllerCompileDate(const UByteArray & data)
+static UString controllerCompileDate(const UByteArray & data)
 {
     const int dateSize = 11;
     int end = findText(data, "\nCompile ");
@@ -172,6 +218,80 @@ static UString hpControllerLoaderVersion(const UByteArray & data)
     return UString();
 }
 
+static UString controllerKindText(const ControllerKind & kind)
+{
+    return UString(kind.superIo ? "Super I/O" : kind.embeddedController ? "Embedded controller" : "");
+}
+
+static UString controllerKindInfo(const UString & kindText, const ControllerKind & kind)
+{
+    UString info;
+    if (!kindText.isEmpty())
+        info += UString("Kind: ") + kindText + UString("\n");
+    if (!kind.chip.isEmpty())
+        info += UString("Chip: ") + kind.chipVendor + kind.chip + UString("\n");
+    return info;
+}
+
+bool controllerSignatureValid(const std::string & key, const std::string & signature, const UByteArray & data)
+{
+    const std::string modulus(key.rbegin(), key.rend());
+    const std::string value(signature.rbegin(), signature.rend());
+    const bool rsa2048 = key.size() == 0x100;
+    return rsa_check_signature(reinterpret_cast<const UINT8*>(modulus.data()), (UINT32)modulus.size(),
+                               RSA_EXPONENT, reinterpret_cast<const UINT8*>(value.data()), (UINT32)value.size(),
+                               rsa2048 ? TCG_SIGNATURE_SCHEME_ID_RSASSA : TCG_SIGNATURE_SCHEME_ID_RSAPSS,
+                               rsa2048 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384,
+                               reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size())
+        == RSA_SIGNATURE_VALID;
+}
+
+USTATUS FfsParser::parseSmscControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
+                                               const UModelIndex & parent)
+{
+    SMSC_CONTROLLER_HEADER header;
+    if (!ByteReader(firmware).read(0, header))
+        return U_INVALID_PARAMETER;
+    const UINT32 payloadSize = (UINT32)header.PayloadBlocks * SMSC_CONTROLLER_PAYLOAD_BLOCK_SIZE;
+    const UByteArray payload = firmware.mid(sizeof(header), payloadSize);
+    const UByteArray tail = firmware.mid(sizeof(header) + payloadSize);
+
+    const ControllerKind kind = controllerKind(payload);
+    UString text = controllerKindText(kind);
+    UString info = usprintf("Header version: %u\nFlags: %02X%02X%02Xh\n", header.Version, header.Flags[2],
+                            header.Flags[1], header.Flags[0])
+        + controllerKindInfo(text, kind);
+    if (!kind.chip.isEmpty())
+        text += UString(text.isEmpty() ? "" : ", ") + kind.chip;
+    const UString compileDate = controllerCompileDate(payload);
+    if (!compileDate.isEmpty())
+        info += UString("Compile date: ") + compileDate + UString("\n");
+    info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nCode size: %Xh (%u)\n", header.LoadAddress,
+                     header.EntryPoint, payloadSize, payloadSize);
+
+    // Genuine firmware can have a header signature made with another key, so only the payload's is checked
+    const std::string key(reinterpret_cast<const char*>(header.Modulus), sizeof(header.Modulus));
+    const std::string stored(tail.constData(), tail.size());
+    const bool valid = controllerSignatureValid(key, stored, payload);
+    const UString check = UString("Signature check: ") + UString(valid ? "passed" : "failed");
+    const UModelIndex index =
+        model->addItem(localOffset, Types::ControllerFirmware, Subtypes::SmscControllerFirmware,
+                       UString("SMSC controller firmware"), text, info + check, firmware.left(sizeof(header)),
+                       payload, tail, fixedStateInRawArea(model, parent), parent);
+    securityInfo += usprintf("SMSC controller firmware found at base %Xh\n", model->base(index))
+        + info
+        + UString("RSA public key:")
+        + hexBytes(key, true)
+        + UString("\nRSA signature:")
+        + hexBytes(stored, true)
+        + UString("\n")
+        + check
+        + UString("\n\n");
+    if (!valid)
+        msg(usprintf("%s: SMSC controller firmware signature is invalid", __FUNCTION__), index);
+    return U_SUCCESS;
+}
+
 USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
                                            const UModelIndex & parent)
 {
@@ -181,6 +301,9 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
     UINT32 type = 0;
     if (!reader.read(0, signature) || !reader.read(sizeof(signature), type))
         return U_INVALID_PARAMETER;
+
+    if (signature == SMSC_CONTROLLER_SIGNATURE)
+        return parseSmscControllerFirmware(firmware, localOffset, parent);
 
     if (signature == HP_CONTROLLER_PARTS_SIGNATURE) {
         const UINT32 headerSize = sizeof(HP_CONTROLLER_PARTS_HEADER);
@@ -231,35 +354,17 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
         }
     }
 
-    // No field tells what the firmware is for, but its texts do. A Super I/O prints its version like this. A few
-    // embedded controllers do too, but only they handle batteries
     const UByteArray code = firmware.mid(layout->codeOffset);
-    const bool superIo = findText(code, "FW version:") >= 0 && findText(code, "attery") < 0;
-    const bool embeddedController = !superIo && findText(code, "EC ") >= 0;
-    UString chip;
-    UString chipVendor;
-    for (size_t i = 0; chip.isEmpty() && i < sizeof(hpControllerChips) / sizeof(hpControllerChips[0]); i++) {
-        if (hpControllerChips[i].controller == (superIo || embeddedController)
-            && findText(code, hpControllerChips[i].text) >= 0) {
-            chip = UString(hpControllerChips[i].text);
-            chipVendor = UString(hpControllerChips[i].vendor);
-        }
-    }
-    const bool partsOnly = !superIo && !embeddedController && chip.isEmpty() && partsSize != 0;
-    const UString kind(superIo                  ? "Super I/O"
-                           : embeddedController ? "Embedded controller"
-                           : partsOnly          ? "Parts only"
-                                                : "");
-    UString text = kind;
-    UString info = usprintf("Type: %08Xh\n", type);
-    if (!kind.isEmpty())
-        info += UString("Kind: ") + kind + UString("\n");
-    if (!chip.isEmpty())
-        info += UString("Chip: ") + chipVendor + chip + UString("\n");
+    const ControllerKind kind = controllerKind(code);
+    const bool controller = kind.superIo || kind.embeddedController;
+    UString text = controllerKindText(kind);
+    if (!controller && kind.chip.isEmpty() && partsSize != 0)
+        text = UString("Parts only");
+    UString info = usprintf("Type: %08Xh\n", type) + controllerKindInfo(text, kind);
 
     // The version is written in the way the firmware of each kind is known by
-    if (table.Version != 0 && (superIo || embeddedController)) {
-        const UString version = usprintf(superIo ? "%X.%X.%X" : "%02X.%02X.%02X", table.Version >> 16,
+    if (table.Version != 0 && controller) {
+        const UString version = usprintf(kind.superIo ? "%X.%X.%X" : "%02X.%02X.%02X", table.Version >> 16,
                                          (table.Version >> 8) & 0xFF, table.Version & 0xFF);
         text += UString(" ") + version;
         info += UString("Version: ") + version + usprintf(" (%08Xh)\n", table.Version);
@@ -267,12 +372,12 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
     else {
         info += usprintf("Version: %08Xh\n", table.Version);
     }
-    if (!chip.isEmpty())
-        text += UString(text.isEmpty() ? "" : ", ") + chip;
+    if (!kind.chip.isEmpty())
+        text += UString(text.isEmpty() ? "" : ", ") + kind.chip;
 
     if (findText(code, "ThreadX") >= 0)
         info += UString("Operating system: ThreadX\n");
-    const UString compileDate = hpControllerCompileDate(code);
+    const UString compileDate = controllerCompileDate(code);
     if (!compileDate.isEmpty())
         info += UString("Compile date: ") + compileDate + UString("\n");
     info += usprintf("Load address: %08Xh\nEntry point: %08Xh\nCode size: %Xh (%u)\n", table.LoadAddress,
@@ -280,19 +385,7 @@ USTATUS FfsParser::parseControllerFirmware(const UByteArray & firmware, const UI
 
     const std::string key(firmware.constData() + layout->keyOffset, layout->keySize);
     const std::string stored(firmware.constData() + layout->signatureOffset, layout->keySize);
-    const std::string modulus(key.rbegin(), key.rend());
-    const std::string blockSignature(stored.rbegin(), stored.rend());
-    const UByteArray signedData = firmware.mid(layout->signedOffset);
-    // Blocks with a 2048-bit key are signed with PKCS#1 v1.5 and SHA256, the others with PSS and SHA384
-    const bool rsa2048 = layout->keySize == 0x100;
-    const bool valid =
-        rsa_check_signature(reinterpret_cast<const UINT8*>(modulus.data()), layout->keySize,
-                            HP_CONTROLLER_RSA_EXPONENT, reinterpret_cast<const UINT8*>(blockSignature.data()),
-                            layout->keySize,
-                            rsa2048 ? TCG_SIGNATURE_SCHEME_ID_RSASSA : TCG_SIGNATURE_SCHEME_ID_RSAPSS,
-                            rsa2048 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384,
-                            reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size())
-        == RSA_SIGNATURE_VALID;
+    const bool valid = controllerSignatureValid(key, stored, firmware.mid(layout->signedOffset));
     const UString check = UString("Signature check: ") + UString(valid ? "passed" : "failed");
     const UModelIndex index =
         model->addItem(localOffset, Types::ControllerFirmware, Subtypes::HpControllerFirmware,

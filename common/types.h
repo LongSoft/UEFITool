@@ -282,6 +282,7 @@ enum ControllerFirmwareSubtypes {
     HpControllerLoader,
     HpControllerParts,
     HpControllerPart,
+    SmscControllerFirmware,
 };
 
 enum StartupApDataEntrySubtypes {

@@ -269,6 +269,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("HP parts");
             else if (subtype == Subtypes::HpControllerPart)
                 return UString("HP part");
+            else if (subtype == Subtypes::SmscControllerFirmware)
+                return UString("SMSC");
             break;
         case Types::StartupApDataEntry:
             if (subtype == Subtypes::x86128kStartupApDataEntry)

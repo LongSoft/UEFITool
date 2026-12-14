@@ -7226,6 +7226,111 @@ TEST_CASE("The parts of HP controller firmware are found without the firmware, a
     }
 }
 
+// The PKCS#1 v1.5 signature with SHA-256 of the payload of smscControllerFirmware, made with the published test
+// key of manifestKeyModulus. Big-endian
+static const char smscControllerSignature[] =
+    "063BADCDDC157EEE47146AF04B624BA0C6FC802B36E9E0E204ECA055E0B154A506F7DAD61FC5AEA03FFBFF1D573269DD"
+    "8AD5704618BFA4145F1963E5BD298CC76883542A8BA18F252FCA3B14EF7632D619589877B40798AB3583D54EF06D5F01"
+    "8D2F2188DE08EB4081A7FBFB2A2D8F20A856A7E0E54AF0E9F8208D92ABE4768F327E7F1C9540265DBADBBEC26649504D"
+    "BE45109B973AFC3EA8180E047C6CF4E8D1F95AFC1F75BD128D7D99C9499D637269AC2E2321A3CEDBA1C96DBBBA242E8A"
+    "D710DE50AD0FFD49DDDE91908602056638886A867A7343D8E89A446A8AC6937DEDFC9D684F1A22C7CC0CFB032E89803C"
+    "A24196245998D2C67CD8A3A8A59884CF";
+
+// SMSC controller firmware: a header with an RSA-2048 key and a signature of its own, 80h bytes of payload and the
+// payload's signature. The key and the signatures are little-endian
+static std::string smscControllerFirmware()
+{
+    const std::string modulus = bytesOfHex(manifestKeyModulus);
+    const std::string signature = bytesOfHex(smscControllerSignature);
+    std::string header(0x240, '\0');
+    put(header, 0, 0x534D5343, 4);
+    put(header, 5, 0x020300, 3);
+    put(header, 0x8, 0x00100000, 4);
+    put(header, 0xC, 0x00100164, 4);
+    put(header, 0x10, 2, 2);
+    put(header, 0x14, 0x240, 4);
+    put(header, 0x20, 0x10001, 4);
+    header.replace(0x30, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
+    return header + std::string(0x80, '\x3C') + std::string(signature.rbegin(), signature.rend());
+}
+
+TEST_CASE("SMSC controller firmware is an item, and the signature of its payload is checked")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool changed = i != 0;
+        std::string firmware = smscControllerFirmware();
+        if (changed)
+            firmware[0x250] = '\x3D';
+        const std::string area = std::string(0x100, '\x11') + firmware + std::string(0x200, '\xFF');
+        const UByteArray image = toBytes(area + ffsVolume(std::vector<std::string>(), 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::ControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+        CHECK(model.subtype(item) == Subtypes::SmscControllerFirmware);
+        CHECK(model.name(item) == UString("SMSC controller firmware"));
+        CHECK(model.base(item) == 0x100);
+        CHECK(model.headerSize(item) == 0x240);
+        CHECK(model.bodySize(item) == 0x80);
+        CHECK(model.tailSize(item) == 0x100);
+        CHECK(model.text(item).isEmpty());
+        const std::string check = std::string("Signature check: ") + (changed ? "failed" : "passed");
+        CHECK(str(model.info(item))
+                  .find("Header version: 0\nFlags: 020300h\nLoad address: 00100000h\n"
+                        "Entry point: 00100164h\nCode size: 80h (128)\n"
+                        + check)
+              != std::string::npos);
+        const std::string security = str(parser.getSecurityInfo());
+        CHECK(security.find("SMSC controller firmware found at base 100h\n") != std::string::npos);
+        CHECK(security.find("RSA public key:\n6BFF67032A6B05BC") != std::string::npos);
+        CHECK(security.find(check) != std::string::npos);
+        CHECK(hasMessage(parser, "SMSC controller firmware signature is invalid") == changed);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The texts in SMSC controller firmware tell its kind, chip and compile date")
+{
+    std::string firmware = smscControllerFirmware();
+    const std::string code =
+        std::string("**EC ") + '\0' + "Jul 14 2026" + '\0' + "\nCompile Date:%s" + '\0' + "MEC1322";
+    firmware.replace(0x250, code.size(), code);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + firmware);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex item = firstItem(model, Types::ControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(model.text(item) == UString("Embedded controller, MEC1322"));
+    CHECK(str(model.info(item))
+              .find("Flags: 020300h\nKind: Embedded controller\n"
+                    "Chip: Microchip MEC1322\nCompile date: Jul 14 2026\nLoad address")
+          != std::string::npos);
+}
+
+TEST_CASE("The start of SMSC controller firmware stays padding when the rest doesn't fit")
+{
+    // Another payload offset, another exponent, no payload, and a payload that leaves no room for its signature
+    const struct {
+        size_t offset;
+        UINT64 value;
+        size_t width;
+    } changes[] = { { 0x14, 0x40, 4 }, { 0x20, 3, 4 }, { 0x10, 0, 2 }, { 0x10, 3, 2 }, { 0x4, 1, 1 } };
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++) {
+        CAPTURE(i);
+        std::string firmware = smscControllerFirmware();
+        put(firmware, changes[i].offset, changes[i].value, changes[i].width);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + firmware);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::ControllerFirmware) == 0);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The start of HP controller firmware without a block that fits stays padding")
 {
     std::string cases[5];
