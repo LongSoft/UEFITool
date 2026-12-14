@@ -21,6 +21,9 @@
 #include "../../ubytearray.h"
 
 struct ParserContext;
+
+// A file with the default settings
+extern const UByteArray PHOENIX_EVSA_FILE_GUID; // DAB78572-E8D1-4C3F-9A1E-F27E9CAF686D
 struct RawAreaSearch;
 
 namespace EvsaMessages {

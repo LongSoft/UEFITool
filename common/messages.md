@@ -64,7 +64,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | AMD | AMD images and their embedded firmware structure | below |
 | PSP | AMD PSP and BIOS directories | below |
 | AMI | AMI's keys and hash files | below |
-| NVAR | AMI's NVAR stores | below |
+| NVAR | AMI's NVAR stores | [formats/ami/ami_nvar.md](formats/ami/ami_nvar.md) |
 | INS | Insyde's smaller formats | below |
 | FDC | Insyde FDC stores | [insyde_fdc.md](formats/insyde/insyde_fdc.md) |
 | FDM | Insyde flash device maps | [insyde_flash_device_map.md](formats/insyde/insyde_flash_device_map.md) |
@@ -488,14 +488,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 |---|---|---|
 | AMI-001 | warning | AMI firmware key is leaked (...), anyone can sign capsules this firmware accepts |
 | AMI-002 | error | Unknown or corrupted AMI protected ranges hash file |
-
-## NVAR: AMI's NVAR stores
-
-| Number | Level | Message |
-|---|---|---|
-| NVAR-001 | error | GUID store with ... GUIDs doesn't fit into the rest of the NVAR store, ignored |
-| NVAR-002 | error | File can't be parsed as NVAR variable store |
-| NVAR-003 | error | Unable to parse AMI NVAR storage: ... |
 
 ## INS: Insyde's smaller formats
 

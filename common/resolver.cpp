@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "resolver.h"
 
 #include "descriptor.h"
+#include "formats/ami/ami_nvar.h"
 #include "types.h"
 
 bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
@@ -173,7 +174,7 @@ static UModelIndex lastNvarEntry(const TreeModel* model, const UModelIndex & lin
         const UModelIndex entry = model->index(i, 0, store);
         if (model->offset(entry) != nextOffset || !model->record(entry, entryRecord))
             continue;
-        if (entryRecord.next == 0xFFFFFF)
+        if (entryRecord.next == NVRAM_NVAR_NO_NEXT_ENTRY)
             return entry;
         nextOffset += entryRecord.next;
     }

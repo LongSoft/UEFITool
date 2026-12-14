@@ -27,6 +27,9 @@
 #include "../formats.h"
 #include "phoenix_flash_map.h"
 
+extern const UByteArray PHOENIX_EVSA_FILE_GUID // DAB78572-E8D1-4C3F-9A1E-F27E9CAF686D
+    ("\x72\x85\xB7\xDA\xD1\xE8\x3F\x4C\x9A\x1E\xF2\x7E\x9C\xAF\x68\x6D", 16);
+
 struct EvsaEntry {
     UINT32 offset;
     UINT32 headerSize;

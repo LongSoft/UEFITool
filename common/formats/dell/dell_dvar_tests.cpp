@@ -18,10 +18,10 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
-#include "../../nvram.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../ami/ami_nvar.h"
 #include "dell_dvar.h"
 
 TEST_SUITE_BEGIN("dell_dvar");

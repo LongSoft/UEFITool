@@ -450,15 +450,6 @@ enum AmiMessage {
 };
 }
 
-// AMI's NVAR stores
-namespace NvarMessages {
-enum NvarMessage {
-    GuidStoreTooBig = MessageFormats::Nvar + 1,
-    FileUnreadable = MessageFormats::Nvar + 2,
-    StoreUnreadable = MessageFormats::Nvar + 3,
-};
-}
-
 // Insyde's smaller formats
 namespace InsydeMessages {
 enum InsydeMessage {

@@ -29,6 +29,7 @@ SET(COMMON_SOURCES
  formats/amd/amd_chipset_firmware.cpp
  formats/ami/ami_hash_file.cpp
  formats/ami/ami_microcode_table.cpp
+ formats/ami/ami_nvar.cpp
  formats/ami/ami_rom_layout.cpp
  formats/apple/apple_sysf.cpp
  formats/asus/asus_backup_store.cpp
@@ -125,7 +126,6 @@ SET(COMMON_SOURCES
  third-party/LZMA/SDK/C/CpuArch.c
  third-party/LZMA/SDK/C/LzmaDec.c
  compression/tiano.cpp
- generated/kaitai_ami_nvar.cpp
  kaitai/kaitaistream.cpp
  crypto/sha1.c
  crypto/sha256.c

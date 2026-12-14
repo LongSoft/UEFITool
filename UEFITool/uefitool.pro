@@ -53,6 +53,7 @@ HEADERS += uefitool.h \
  ../common/formats/amd/amd_chipset_firmware.h \
  ../common/formats/ami/ami_hash_file.h \
  ../common/formats/ami/ami_microcode_table.h \
+ ../common/formats/ami/ami_nvar.h \
  ../common/formats/ami/ami_rom_layout.h \
  ../common/formats/apple/apple_sysf.h \
  ../common/formats/asus/asus_backup_store.h \
@@ -145,7 +146,6 @@ HEADERS += uefitool.h \
  ../common/crypto/modular.h \
  ../common/crypto/rsa.h \
  ../common/crypto/ecdsa.h \
- ../common/generated/kaitai_ami_nvar.h \
  ../common/kaitai/kaitaistream.h \
  ../common/kaitai/kaitaistruct.h \
  ../common/kaitai/exceptions.h \
@@ -198,6 +198,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/amd/amd_chipset_firmware.cpp \
  ../common/formats/ami/ami_hash_file.cpp \
  ../common/formats/ami/ami_microcode_table.cpp \
+ ../common/formats/ami/ami_nvar.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
  ../common/formats/apple/apple_sysf.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
@@ -310,7 +311,6 @@ SOURCES += uefitool_main.cpp \
  ../common/crypto/modular.c \
  ../common/crypto/rsa.c \
  ../common/crypto/ecdsa.c \
- ../common/generated/kaitai_ami_nvar.cpp \
  ../common/kaitai/kaitaistream.cpp \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \

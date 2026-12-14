@@ -22,6 +22,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ustring.h"
 #include "ubytearray.h"
 #include "parsercontext.h"
+#include "formats/ami/ami_nvar.h"
 #include "formats/formats.h"
 #include "amd_microcode.h"
 #include "descriptor.h"
@@ -284,6 +285,9 @@ private:
     void parseExecutableImage(const UModelIndex & index);
     void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
     void parseNvramStores(const UModelIndex & index) override;
+    // The whole body of an item, or only the part of it from the offset on
+    USTATUS parseNvarStore(const UModelIndex & index, const UINT32 partOffset = 0,
+                           const UINT32 partSize = NVAR_WHOLE_BODY);
     void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);

@@ -868,7 +868,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
             (void)parseCpdRegion(store, localOffset, leaf, storeIndex);
     }
     else if (find.detector == BfNvarStore) {
-        (void)nvramParser->parseNvarStore(leaf, false, find.offset, find.size);
+        (void)parseNvarStore(leaf, find.offset, find.size);
     }
     else if (find.detector == BfAcpiTable) {
         UModelIndex tableIndex;
@@ -1187,10 +1187,20 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
         bruteForceFileFacts.erase(leafKey);
 }
 
-// A run of NVAR entries goes on while each one has the signature, a size past its header that fits, and a link,
-// if any, that stays inside the data. The run parses in a scratch tree as it will in the leaf, and a lone entry
-// counts only with a name and data, as code that looks for entries holds their signature too. A store holds at
-// least one entry with the valid bit, so a run with none, such as data that repeats the header, is no store
+// An NVAR entry has the signature, a size past its header that fits, and a link, if any, that stays in the data
+static bool readNvarEntryHeader(const ByteReader & reader, const UINT32 offset, NVAR_ENTRY_HEADER & header)
+{
+    if (!reader.read(offset, header)
+        || header.Signature != NVRAM_NVAR_ENTRY_SIGNATURE
+        || header.Size <= sizeof(header)
+        || !reader.fits(offset, header.Size))
+        return false;
+    return header.Next == NVRAM_NVAR_NO_NEXT_ENTRY || reader.fits(offset, (UINT64)header.Next + 1);
+}
+
+// A run of NVAR entries parses in a scratch tree as it will in the leaf, and a lone entry counts only with a name
+// and data, as code that looks for entries holds their signature too. A store holds at least one entry with the
+// valid bit, so a run with none, such as data that repeats the header, is no store
 bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset,
                                       BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
@@ -1202,11 +1212,7 @@ bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offs
     UINT32 entries = 0;
     bool anyValid = false;
     NVAR_ENTRY_HEADER header;
-    while (reader.read(end, header)
-           && header.Signature == NVRAM_NVAR_ENTRY_SIGNATURE
-           && header.Size > sizeof(NVAR_ENTRY_HEADER)
-           && header.Size <= (UINT32)data.size() - end
-           && (header.Next == 0xFFFFFF || (UINT64)end + header.Next < (UINT64)data.size())) {
+    while (readNvarEntryHeader(reader, end, header)) {
         end += header.Size;
         entries++;
         anyValid = anyValid || (header.Attributes & NVRAM_NVAR_ENTRY_VALID) != 0;
@@ -1220,7 +1226,7 @@ bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offs
     const UModelIndex area =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
                              UByteArray(), data.mid(offset, end - offset), UByteArray(), Fixed, UModelIndex());
-    if (scratchParser.nvramParser->parseNvarStore(area, true, 0, end - offset) != U_SUCCESS
+    if (parseAmiNvar(scratchParser, area, true, 0, end - offset) != U_SUCCESS
         || (UINT32)scratchModel.rowCount(area) != entries)
         return false;
     const UModelIndex first = scratchModel.index(0, 0, area);

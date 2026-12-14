@@ -32,8 +32,6 @@ public:
 
     // NVRAM parsing
     USTATUS parseNvramVolumeBody(const UModelIndex & index);
-    USTATUS parseNvarStore(const UModelIndex & index, const bool probe = false, const UINT32 areaOffset = 0,
-                           const UINT32 areaSize = UINT32_MAX);
 
 private:
     TreeModel* model;

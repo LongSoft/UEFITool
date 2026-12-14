@@ -5579,6 +5579,25 @@ static std::string nvarLink(const std::string & name, const UINT32 next, const U
     return entry;
 }
 
+TEST_CASE("The entries of an NVAR store that the brute-force search found have no GUIDs")
+{
+    // Nothing says where the store ends, and its GUIDs would be there
+    const UINT8 named = NVRAM_NVAR_ENTRY_ASCII_NAME | NVRAM_NVAR_ENTRY_VALID;
+    const UByteArray image = imageWithControllerFirmware("junk"
+                                                         + nvarLink("First", NVRAM_NVAR_NO_NEXT_ENTRY, named)
+                                                         + nvarLink("Second", NVRAM_NVAR_NO_NEXT_ENTRY, named));
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    REQUIRE(countItems(model, Types::NvarEntry) == 2);
+    const UModelIndex first = firstItem(model, Types::NvarEntry);
+    CHECK(model.text(first) == UString("First"));
+    CHECK(model.name(first).isEmpty());
+    CHECK(model.body(first) == UByteArray("data"));
+}
+
 TEST_CASE("The brute-force search finds files and NVAR stores around data the normal parse takes first")
 {
     const std::string picture = jpegPicture();

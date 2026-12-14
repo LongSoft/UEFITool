@@ -9,3 +9,4 @@ Formats of AMI's firmware, Aptio. All of them describe parts of the image, but n
 | [AMI hash files](ami_hash_file.md) | hashes of parts of the image, which the firmware verifies |
 | [AMI ROM layout](ami_rom_layout.md) | areas the image was built with |
 | [Microcode patch description table](ami_microcode_table.md) | how the microcode file is laid out |
+| [NVAR stores](ami_nvar.md) | UEFI variables |

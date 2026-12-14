@@ -47,6 +47,7 @@
 #include "formats/intel/intel_pfr.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
+#include "formats/phoenix/phoenix_evsa.h"
 #include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_nsdb.h"
@@ -77,7 +78,6 @@
 #include "parserinvariants.h"
 #include "protectedranges.h"
 #include "umemstream.h"
-#include "kaitai/kaitaistream.h"
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
@@ -3276,15 +3276,15 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
         // is parsed as other raw files
         if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
             model->setText(index, UString("NVAR store"));
-            return nvramParser->parseNvarStore(index);
+            return parseNvarStore(index);
         }
         else if (fileGuid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID) {
             model->setText(index, UString("NVRAM external defaults"));
-            return nvramParser->parseNvarStore(index);
+            return parseNvarStore(index);
         }
         else if (fileGuid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID) {
             model->setText(index, UString("NVAR BB defaults"));
-            return nvramParser->parseNvarStore(index);
+            return parseNvarStore(index);
         }
         // Parse vendor hash file
         else if (fileGuid == PHOENIX_HASH_FILE_GUID) {
@@ -3327,7 +3327,7 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
                 return U_SUCCESS;
             // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
             // NVAR stores and ACPI tables into raw files without a section around them
-            if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
+            if (parseAmiNvar(*this, index, true) == U_SUCCESS) {
                 model->setText(index, UString("NVAR store"));
                 return U_SUCCESS;
             }
@@ -4726,9 +4726,9 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         // Rename parent file
         model->setText(parentFile, UString("NVRAM external defaults"));
         // Parse NVAR area
-        return nvramParser->parseNvarStore(index);
+        return parseNvarStore(index);
     }
-    else if (parentFileGuid == FFS_PHOENIX_RAW_SECTION_EVSA_GUID) { // Phoenix NVRAM external defaults
+    else if (parentFileGuid == PHOENIX_EVSA_FILE_GUID) { // Phoenix NVRAM external defaults
         // Rename parent file
         model->setText(parentFile, UString("Phoenix NVRAM EVSA"));
         // Parse NVAR area
@@ -4743,7 +4743,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         bruteForceImageBodies.push_back(index);
     if (!nvramMeFitParsing)
         return U_SUCCESS;
-    if (nvramParser->parseNvarStore(index, true) == U_SUCCESS) {
+    if (parseAmiNvar(*this, index, true) == U_SUCCESS) {
         // Rename parent file
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with NVAR store"));
         return U_SUCCESS;
@@ -5151,6 +5151,13 @@ UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32
                           te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
                           UString(te ? "TE image" : "PE32 image"), UString(), UString(), UByteArray(), image,
                           UByteArray(), Movable, parent);
+}
+
+USTATUS FfsParser::parseNvarStore(const UModelIndex & index, const UINT32 partOffset, const UINT32 partSize)
+{
+    if (!nvramMeFitParsing)
+        return U_SUCCESS;
+    return parseAmiNvar(*this, index, false, partOffset, partSize);
 }
 
 void FfsParser::parseNvramStores(const UModelIndex & index)
