@@ -550,6 +550,37 @@ TEST_CASE("The AMI hash files of other volumes are read in the v2 layout")
     }
 }
 
+// A volume holding a DXE core at offset 0, with its files ending at 400h, then a volume ending at 4 GB with
+// an AMI v1 hash file of a wrong hash over the given size
+static UByteArray amiV1Image(const UINT32 hashedSize)
+{
+    const std::string dxeCore =
+        ffsFileWithGuid(std::string(EFI_DXE_CORE_GUID.constData(), 16), EFI_FV_FILETYPE_DXE_CORE,
+                        ffsSection(EFI_SECTION_RAW, std::string(0x400 - 0x48 - 0x18 - 4, 'd')));
+    std::string hashFile = std::string(SHA256_HASH_SIZE, '\x5A') + std::string(4, '\0');
+    put(hashFile, SHA256_HASH_SIZE, hashedSize, 4);
+    std::vector<std::string> files;
+    files.push_back(amiHashFile(hashFile, false));
+    return toBytes(ffsVolume(std::vector<std::string>(1, dxeCore), 0x1000) + topVolume(files));
+}
+
+TEST_CASE("An AMI v1 mismatch says when the volume's files end elsewhere than the hashed size")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(amiV1Image(0x800)) == U_SUCCESS);
+    CHECK(hasMessage(parser,
+                     "AMI v1 protected range [0h:800h] hash mismatch, opened image may refuse to boot, "
+                     "the files of the volume end at 400h"));
+
+    TreeModel sameModel;
+    FfsParser sameParser(&sameModel);
+    REQUIRE(sameParser.parse(amiV1Image(0x400)) == U_SUCCESS);
+    CHECK(
+        hasMessage(sameParser, "AMI v1 protected range [0h:400h] hash mismatch, opened image may refuse to boot"));
+    CHECK_FALSE(hasMessage(sameParser, "the files of the volume end at"));
+}
+
 TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end is FFh is v3")
 {
     // The hash, three segment bases and sizes, the nested volume's base and size, and 16 bytes of FFh

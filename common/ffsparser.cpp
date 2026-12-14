@@ -5221,6 +5221,15 @@ static UINT8 rangeVerdict(const bool knownAlgorithm, const UByteArray & digest, 
     return digest == range.Hash ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
 }
 
+// The end of a volume's files: where the free space at its end starts, or its full size without one
+static UINT32 volumeUsedSize(const TreeModel* model, const UModelIndex & volume)
+{
+    const int rows = model->rowCount(volume);
+    if (rows > 0 && model->type(model->index(rows - 1, 0, volume)) == Types::FreeSpace)
+        return model->offset(model->index(rows - 1, 0, volume));
+    return model->fullSize(volume);
+}
+
 USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 {
     // Sanity check
@@ -5451,10 +5460,18 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                         sha256(protectedParts.constData(), protectedParts.size(), digest.data());
 
                         if (digest != protectedRanges[i].Hash) {
+                            // The hash covers the volume's files, up to the next 400h. A volume whose files end
+                            // elsewhere was changed after the hash was made
+                            const UINT32 used = volumeUsedSize(model, dxeRootVolumeIndex);
+                            const UString usedPart =
+                                (((UINT64)used + 0x3FF) & ~0x3FFULL) == protectedRanges[i].Size
+                                ? UString()
+                                : usprintf(", the files of the volume end at %Xh", used);
                             msg(usprintf(
                                     "%s: AMI v1 protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
                                     __FUNCTION__, protectedRanges[i].Offset,
-                                    protectedRanges[i].Offset + protectedRanges[i].Size),
+                                    protectedRanges[i].Offset + protectedRanges[i].Size)
+                                    + usedPart,
                                 model->findByBase(protectedRanges[i].Offset));
                         }
                         addCoverage(protectedRanges[i].Source, CoverageChecks::AmiV1, TCG_HASH_ALGORITHM_ID_SHA256,
