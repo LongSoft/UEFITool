@@ -10462,6 +10462,93 @@ TEST_CASE("Each content hash that a firmware resilience block has is verified")
     }
 }
 
+// A platform's manifest with the hashes of two flash ranges and the places of the manifests of two volumes
+static std::string platformManifest(const std::string & flash, const UINT32 firstPlace, const UINT32 secondPlace)
+{
+    std::string content = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0x18, '\xFF');
+    for (UINT32 i = 0; i < 2; i++) {
+        std::string range(0x10, '\0');
+        range[0] = 1;
+        range[1] = 1;
+        range[2] = 2;
+        put(range, 0x8, i * 0x1000, 4);
+        put(range, 0xC, (i + 1) * 0x1000, 4);
+        UINT8 hash[SHA384_HASH_SIZE];
+        sha384(flash.data() + i * 0x1000, 0x1000, hash);
+        content += range + std::string(reinterpret_cast<const char*>(hash), sizeof(hash));
+    }
+    for (UINT32 i = 0; i < 2; i++) {
+        std::string place(0xC, '\0');
+        place[0] = 3;
+        place[1] = (char)(i + 1);
+        put(place, 8, i == 0 ? firstPlace : secondPlace, 4);
+        content += place;
+    }
+    return content + std::string(0x40, '\xFF');
+}
+
+TEST_CASE("The places in the manifests tell where the flash starts in an image without its descriptor")
+{
+    const std::string data = std::string(0x1000, '\x5A') + std::string(0x1000, '\x5B');
+    const struct {
+        UINT32 secondPlace;
+        size_t manifests; // How many manifests of volumes are in the image
+        size_t cut;       // Bytes of the flash left out of the image
+        size_t added;     // Bytes in front of the flash
+        const char* first;
+        const char* second;
+        const char* block;
+        const char* warning; // Or NULL
+    } cases[] = {
+        { 0x4000, 2, 0, 0, "Hash: valid", "Hash: valid", "Flash ranges: valid", NULL },
+        { 0x4000, 2, 0, 0x800, "Hash: valid", "Hash: valid", "Flash ranges: valid", NULL },
+        { 0x4000, 1, 0, 0, "Hash: valid", "Hash: valid", "Flash ranges: valid", NULL },
+        { 0x4000, 2, 0x1000, 0, "Hash: not verified, the image doesn't hold the range", "Hash: valid",
+          "Flash ranges: valid, 1 not verified", NULL },
+        { 0x4000, 2, 0x2000, 0, "Hash: not verified, the image doesn't hold the range",
+          "Hash: not verified, the image doesn't hold the range",
+          "Flash ranges: not verified, the image doesn't hold them",
+          "flash ranges of the Intel PFR manifests are not verified, the image doesn't hold them" },
+        // Manifests that tell different places, and none to compare with
+        { 0x5000, 2, 0, 0, "Hash: not verified, the flash start isn't known",
+          "Hash: not verified, the flash start isn't known",
+          "Flash ranges: not verified, the flash start isn't known",
+          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
+        { 0x4000, 0, 0, 0, "Hash: not verified, the flash start isn't known",
+          "Hash: not verified, the flash start isn't known",
+          "Flash ranges: not verified, the flash start isn't known",
+          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string flash = data + pfrBlock(1, platformManifest(data, 0x3000, cases[i].secondPlace));
+        for (size_t j = 0; j < 2; j++) {
+            flash.resize(0x3000 + j * 0x1000, '\xFF');
+            std::string volume =
+                std::string("\xD4\xC2\xE7\xA8\x00\x00\x01\x00\x00\x00", 10) + std::string(0x40, '\xFF');
+            put(volume, 10, j + 1, 2);
+            if (j < cases[i].manifests)
+                flash += pfrBlock(1, volume);
+        }
+        flash.resize(0x5000, '\xFF');
+        flash += ffsVolume(std::vector<std::string>(), 0x1000);
+        const UByteArray image = toBytes(std::string(cases[i].added, '\xFF') + flash.substr(cases[i].cut));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex block = firstItem(model, Types::PfrBlock);
+        REQUIRE(block.isValid());
+        CHECK((str(model.info(block)) + "\n").find(std::string(cases[i].block) + "\n") != std::string::npos);
+        CHECK((str(model.info(model.index(0, 0, block))) + "\n").find(std::string(cases[i].first) + "\n")
+              != std::string::npos);
+        CHECK((str(model.info(model.index(1, 0, block))) + "\n").find(std::string(cases[i].second) + "\n")
+              != std::string::npos);
+        CHECK(hasMessage(parser, "flash range") == (cases[i].warning != NULL));
+        CHECK((cases[i].warning == NULL || hasMessage(parser, cases[i].warning)));
+    }
+}
+
 TEST_CASE("The blank rest of the flash page a firmware resilience block ends in is its alignment")
 {
     const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
@@ -10645,8 +10732,8 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         { 0x357F, "Content SHA-384 hash: invalid\n", "content hash of the Intel PFR block is invalid", { 1, 1 } },
         // Without a descriptor, the start of the flash isn't known
         { 0x10,
-          "Signature: valid\nFlash ranges: not verified, no range with a hash lies in the image\n",
-          NULL,
+          "Signature: valid\nFlash ranges: not verified, the flash start isn't known\n",
+          "flash ranges of the Intel PFR manifests are not verified, the flash start isn't known",
           { 0, 0 } },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -10664,12 +10751,12 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         CHECK(model.headerSize(block) == 0x420);
         const bool checked = cases[i].verdicts[0] != 0;
         const std::string sha384 = std::string("Hash: ")
-            + (!checked                                              ? "not verified"
+            + (!checked                                              ? "not verified, the flash start isn't known"
                    : cases[i].verdicts[0] == CoverageVerdicts::Valid ? "valid"
                                                                      : "invalid")
             + "\n";
         const std::string sha256 = std::string("Hash: ")
-            + (!checked                                              ? "not verified"
+            + (!checked                                              ? "not verified, the flash start isn't known"
                    : cases[i].verdicts[1] == CoverageVerdicts::Valid ? "valid"
                                                                      : "invalid")
             + "\n";
@@ -10714,7 +10801,7 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         }
         CHECK(model.type(model.index(count, 0, block)) == Types::Padding);
         CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
-        CHECK(hasMessage(parser, "Intel PFR block") == (cases[i].message != NULL));
+        CHECK(hasMessage(parser, "Intel PFR") == (cases[i].message != NULL));
         CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
         const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, block);
         REQUIRE(coverage.size() == (cases[i].verdicts[0] != 0 ? 2 : 0));

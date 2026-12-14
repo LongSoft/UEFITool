@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -513,17 +514,75 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
         context.msgError(usprintf("%s: signature of the Intel PFR block header is invalid", __FUNCTION__), item);
 }
 
-// The ranges are places in the flash, so only an image with the start of the flash can be verified
-static void verifyPfrRanges(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                            UINT64 & sizeLeft)
+// Where the flash starts in the opened image, which the ranges count from
+struct PfrFlashStart {
+    bool known;
+    INT64 offset; // Negative when the image lacks the first bytes of the flash
+};
+
+// The platform's manifest names the places of the volume manifests in the flash, so the ones in the image tell
+// where the flash starts. Nothing is known when there are none, or when they don't agree
+static PfrFlashStart findPfrFlashStart(const TreeModel* model, const std::vector<UModelIndex> & blocks)
+{
+    std::multimap<UINT16, UINT32> volumeManifests; // Their offsets in the image, by the type of the volume
+    const size_t count = std::min(blocks.size(), (size_t)MAX_VERIFIED_PFR_BLOCKS);
+    for (size_t i = 0; i < count; i++) {
+        const UByteArray header = model->header(blocks[i]);
+        PFR_MANIFEST_HEADER manifest;
+        if (model->subtype(blocks[i]) == Subtypes::VolumeManifestPfrBlock
+            && ByteReader(header).read(PFR_BLOCK_CONTENT_OFFSET, manifest))
+            volumeManifests.insert(std::make_pair((UINT16)manifest.VolumeType, model->base(blocks[i])));
+    }
+
+    PfrFlashStart start = { };
+    for (size_t i = 0; i < count; i++) {
+        if (model->subtype(blocks[i]) != Subtypes::PlatformManifestPfrBlock)
+            continue;
+        for (int j = 0; j < model->rowCount(blocks[i]); j++) {
+            const UByteArray definition = model->header(model->index(j, 0, blocks[i]));
+            PFR_VOLUME_ADDRESS place;
+            if (!ByteReader(definition).read(0, place) || place.Type != PFR_DEFINITION_VOLUME_ADDRESS)
+                continue;
+            const auto found = volumeManifests.equal_range(place.VolumeType);
+            for (auto manifest = found.first; manifest != found.second; ++manifest) {
+                const INT64 offset = (INT64)manifest->second - (INT64)place.Address;
+                if (start.known && offset != start.offset)
+                    return PfrFlashStart();
+                start.known = true;
+                start.offset = offset;
+            }
+        }
+    }
+    return start;
+}
+
+// Results for the ranges of one or more manifests
+struct PfrRangeResults {
+    UINT32 hashes;
+    UINT32 verified;
+    UINT32 invalid;
+    bool flashStartKnown;
+};
+
+static UString pfrUnverifiedReason(const bool flashStartKnown)
+{
+    return UString(flashStartKnown ? "the image doesn't hold them" : "the flash start isn't known");
+}
+
+// The ranges are places in the flash. A flash descriptor lies at the start of it, and without one the manifests
+// have to tell where that is
+static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
+                                       PfrFlashStart flashStart, UINT64 & sizeLeft)
 {
     TreeModel* model = context.model;
     const UByteArray & openedImage = context.openedImage;
     const UModelIndex image = model->findParentOfType(item, Types::Image);
-    const bool hasFlashStart = image.isValid() && model->subtype(image) == Subtypes::IntelImage;
-    const UINT64 flashStart = hasFlashStart ? model->base(image) : 0;
-    bool verified = false;
-    bool failed = false;
+    if (image.isValid() && model->subtype(image) == Subtypes::IntelImage) {
+        flashStart.known = true;
+        flashStart.offset = model->base(image);
+    }
+    PfrRangeResults results = { };
+    results.flashStartKnown = flashStart.known;
     for (int i = 0; i < model->rowCount(item); i++) {
         const UModelIndex child = model->index(i, 0, item);
         const UByteArray bytes = model->header(child);
@@ -536,25 +595,32 @@ static void verifyPfrRanges(ParserContext & context, const UModelIndex & root, c
         if (range.algorithm == 0)
             continue;
         const std::string stored(range.hash.begin(), range.hash.end());
+        const INT64 offset = flashStart.offset + definition.Start;
         const UINT64 size = (UINT64)definition.End - definition.Start;
-        const bool canVerify = hasFlashStart
-            && definition.Start < definition.End
-            && flashStart + definition.End <= (UINT64)openedImage.size()
-            && size <= sizeLeft;
+        const char* reason = NULL; // Why the hash can't be verified
+        if (!flashStart.known)
+            reason = "the flash start isn't known";
+        else if (definition.Start >= definition.End)
+            reason = "the range is empty";
+        else if (offset < 0 || (UINT64)offset + size > (UINT64)openedImage.size())
+            reason = "the image doesn't hold the range";
+        else if (size > sizeLeft)
+            reason = "there is too much to hash";
         bool valid = false;
-        if (canVerify) {
+        results.hashes++;
+        if (reason == NULL) {
             sizeLeft -= size;
-            const char* data = openedImage.constData() + flashStart + definition.Start;
+            const char* data = openedImage.constData() + (size_t)offset;
             UINT8 hash[SHA384_HASH_SIZE];
             if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
                 sha256(data, (size_t)size, hash);
             else
                 sha384(data, (size_t)size, hash);
             valid = memcmp(hash, stored.data(), stored.size()) == 0;
-            verified = true;
-            failed = failed || !valid;
+            results.verified++;
+            results.invalid += valid ? 0 : 1;
             PROTECTED_RANGE protectedRange = { };
-            protectedRange.Offset = (UINT32)(flashStart + definition.Start);
+            protectedRange.Offset = (UINT32)offset;
             protectedRange.Size = (UINT32)size;
             protectedRange.AlgorithmId = range.algorithm;
             protectedRange.Type = PROTECTED_RANGE_INTEL_PFR;
@@ -564,19 +630,27 @@ static void verifyPfrRanges(ParserContext & context, const UModelIndex & root, c
                                 ++context.coverageGroups, protectedRange.Offset, protectedRange.Size);
             context.markProtectedRange(root, protectedRange);
         }
-        const UString result = usprintf("Hash: %s\n", !canVerify ? "not verified" : valid ? "valid" : "invalid");
+        const UString result = reason == NULL ? UString(valid ? "Hash: valid\n" : "Hash: invalid\n")
+                                              : usprintf("Hash: not verified, %s\n", reason);
         model->addInfoLine(child, result);
         context.securityInfo += UString("Hash: ") + hexBytes(stored) + UString("\n") + result;
-        if (canVerify && !valid)
+        if (reason == NULL && !valid)
             context.msgError(usprintf("%s: flash range %Xh-%Xh in the Intel PFR block has an invalid hash",
                                       __FUNCTION__, definition.Start, definition.End),
                              child);
     }
-    model->addInfoLine(item,
-                       usprintf("Flash ranges: %s\n",
-                                !verified    ? "not verified, no range with a hash lies in the image"
-                                    : failed ? "invalid"
-                                             : "valid"));
+
+    UString result("Flash ranges: ");
+    if (results.hashes == 0)
+        result += UString("not verified, none has a hash");
+    else if (results.verified == 0)
+        result += UString("not verified, ") + pfrUnverifiedReason(results.flashStartKnown);
+    else
+        result += UString(results.invalid != 0 ? "invalid" : "valid");
+    if (results.verified != 0 && results.verified != results.hashes)
+        result += usprintf(", %u not verified", results.hashes - results.verified);
+    model->addInfoLine(item, result + UString("\n"));
+    return results;
 }
 
 void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
@@ -584,6 +658,9 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
     const std::vector<UModelIndex> & blocks = context.itemsToVerify[Types::PfrBlock];
     UINT64 sizeLeft = (UINT64)context.openedImage.size() * MAX_PFR_HASHED_IMAGE_SIZES;
     std::vector<std::pair<UString, UINT32>> shownKeys;
+    const PfrFlashStart flashStart = findPfrFlashStart(context.model, blocks);
+    PfrRangeResults all = { };
+    UModelIndex firstManifest;
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_PFR_BLOCKS; i++) {
         const UModelIndex & item = blocks[i];
         const UINT8 subtype = context.model->subtype(item);
@@ -591,8 +668,18 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
             + itemSubtypeToUString(Types::PfrBlock, subtype)
             + UString("\n");
         verifyPfrSignatures(context, item, shownKeys);
-        if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock)
-            verifyPfrRanges(context, root, item, sizeLeft);
+        if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock) {
+            const PfrRangeResults results = verifyPfrRanges(context, root, item, flashStart, sizeLeft);
+            all.hashes += results.hashes;
+            all.verified += results.verified;
+            all.flashStartKnown = all.flashStartKnown || results.flashStartKnown;
+            if (!firstManifest.isValid())
+                firstManifest = item;
+        }
         context.securityInfo += UString("\n");
     }
+    if (all.hashes != 0 && all.verified == 0)
+        context.msgWarning(usprintf("%s: flash ranges of the Intel PFR manifests are not verified, ", __FUNCTION__)
+                               + pfrUnverifiedReason(all.flashStartKnown),
+                           firstManifest);
 }
