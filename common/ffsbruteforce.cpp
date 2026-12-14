@@ -440,8 +440,8 @@ static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
 std::vector<std::pair<UString, UINT32>> FfsParser::getBruteForceWork() const
 {
     std::vector<std::pair<UString, UINT32>> out;
-    for (UINT8 detector = 0; detector < bruteForceWork.size(); detector++)
-        out.push_back(std::make_pair(UString(bruteForceDetectorName(detector)), bruteForceWork[detector]));
+    for (size_t detector = 0; detector < bruteForceWork.size(); detector++)
+        out.push_back(std::make_pair(UString(bruteForceDetectorName((UINT8)detector)), bruteForceWork[detector]));
     return out;
 }
 
