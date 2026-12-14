@@ -1822,6 +1822,21 @@ static std::string intelImage(const bool reserved)
     return image;
 }
 
+TEST_CASE("An ME region of no known layout is reported as one, though its IFWI offsets point past it")
+{
+    // The ME region at 1000h is 5Ah up to its last byte, so it isn't empty, and both IFWI layouts would find their
+    // data partition far past it
+    std::string bytes = intelImage(false);
+    bytes[0x1FFF] = '\0';
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(hasMessage(parser, "ME region is empty"));
+    CHECK(hasMessage(parser, "unknown ME region format"));
+    CHECK_FALSE(hasMessage(parser, "too small to fit IFWI"));
+}
+
 static size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason,
                        const UINT8 detail = 0)
 {

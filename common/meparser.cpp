@@ -88,7 +88,8 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         }
     }
 
-    // Try IFWI 1.6, whose data partition always starts with an FPT
+    // Try IFWI 1.6, whose data partition always starts with an FPT. Any region has bytes where the layout keeps
+    // the data partition's offset, so one that points outside the region only means the region isn't IFWI 1.6
     if (!parsing_done) {
         IFWI_16_LAYOUT_HEADER ifwi16Header;
         UINT32 signature = 0;
@@ -97,12 +98,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-        else if (!reader.read(ifwi16Header.DataPartition.Offset, signature)) {
-            msg(usprintf("%s: ME region too small to fit IFWI 1.6 data partition", __FUNCTION__), index);
-            status = U_INVALID_ME_PARTITION_TABLE;
-            parsing_done = true;
-        }
-        else if (signature == FPT_HEADER_SIGNATURE) {
+        else if (reader.read(ifwi16Header.DataPartition.Offset, signature) && signature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
             status = parseIfwi16Region(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
@@ -118,12 +114,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
-        else if (!reader.read(ifwi17Header.DataPartition.Offset, signature)) {
-            msg(usprintf("%s: ME region too small to fit IFWI 1.7 data partition", __FUNCTION__), index);
-            status = U_INVALID_ME_PARTITION_TABLE;
-            parsing_done = true;
-        }
-        else if (signature == FPT_HEADER_SIGNATURE) {
+        else if (reader.read(ifwi17Header.DataPartition.Offset, signature) && signature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
             status = parseIfwi17Region(meRegion, index, ptIndex, meVersion);
             parsing_done = true;
