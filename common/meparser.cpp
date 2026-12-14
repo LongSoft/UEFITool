@@ -48,6 +48,14 @@ static bool fptPartitionHasCpd(const UByteArray & region, const FPT_HEADER_ENTRY
         && signature == CPD_SIGNATURE;
 }
 
+// The version of the tool that made the image. Some tables were written without one, which left the field blank
+static UString fitcVersionInfo(const UINT16 major, const UINT16 minor, const UINT16 hotfix, const UINT16 build)
+{
+    if ((major & minor & hotfix & build) == 0xFFFF)
+        return UString("FITC version: not set, all FFh\n");
+    return usprintf("FITC version: %u.%u.%u.%u\n", major, minor, hotfix, build);
+}
+
 // Whether an entry leads to a partition. Absent and erased ones stay in the table only
 static bool fptEntryValid(const FPT_HEADER_ENTRY & entry)
 {
@@ -400,11 +408,13 @@ UModelIndex MeParser::addFptStore(const UByteArray & region, const UINT32 romByp
 
         info = usprintf(
             "ROM bypass vector: %s\nNumber of entries: %u\nHeader version: %02Xh\nEntry version: %02Xh\n"
-            "Header length: %02Xh\nFlags: %Xh\nTicks to add: %04Xh\nTokens to add: %04Xh\nSPS flags: %Xh\nFITC version: %u.%u.%u.%u\nCRC32 checksum: %08Xh",
+            "Header length: %02Xh\nFlags: %Xh\nTicks to add: %04Xh\nTokens to add: %04Xh\nSPS flags: %Xh\n",
             (romBypassVectorSize ? "present" : "absent"), ptHeader21.NumEntries, ptHeader21.HeaderVersion,
             ptHeader21.EntryVersion, ptHeader21.HeaderLength, ptHeader21.Flags, ptHeader21.TicksToAdd,
-            ptHeader21.TokensToAdd, ptHeader21.SPSFlags, ptHeader21.FitcMajor, ptHeader21.FitcMinor,
-            ptHeader21.FitcHotfix, ptHeader21.FitcBuild, ptHeader21.HeaderCrc32);
+            ptHeader21.TokensToAdd, ptHeader21.SPSFlags);
+        info += fitcVersionInfo(ptHeader21.FitcMajor, ptHeader21.FitcMinor, ptHeader21.FitcHotfix,
+                                ptHeader21.FitcBuild)
+            + usprintf("CRC32 checksum: %08Xh", ptHeader21.HeaderCrc32);
 
         // The CRC32 covers the header and the entries, with its own field zeroed
         UByteArray covered = region.mid(romBypassVectorSize, sizeof(FPT_HEADER_21) + ptBodySize);
@@ -420,11 +430,12 @@ UModelIndex MeParser::addFptStore(const UByteArray & region, const UINT32 romByp
     else {
         info = usprintf(
             "ROM bypass vector: %s\nNumber of entries: %u\nHeader version: %02Xh\nEntry version: %02Xh\n"
-            "Header length: %02Xh\nFlash cycle life: %04Xh\nFlash cycle limit: %04Xh\nUMA size: %Xh\nFlags: %Xh\nFITC version: %u.%u.%u.%u\nChecksum: %02Xh",
+            "Header length: %02Xh\nFlash cycle life: %04Xh\nFlash cycle limit: %04Xh\nUMA size: %Xh\nFlags: %Xh\n",
             (romBypassVectorSize ? "present" : "absent"), ptHeader.NumEntries, ptHeader.HeaderVersion,
             ptHeader.EntryVersion, ptHeader.HeaderLength, ptHeader.FlashCycleLife, ptHeader.FlashCycleLimit,
-            ptHeader.UmaSize, ptHeader.Flags, ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix,
-            ptHeader.FitcBuild, ptHeader.HeaderChecksum);
+            ptHeader.UmaSize, ptHeader.Flags);
+        info += fitcVersionInfo(ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild)
+            + usprintf("Checksum: %02Xh", ptHeader.HeaderChecksum);
 
         // The checksum covers the header length bytes up to the end of the header, so a header length of 30h
         // takes in the ROM bypass vector. Another length leaves nothing known to check

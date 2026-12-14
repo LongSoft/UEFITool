@@ -6195,6 +6195,25 @@ TEST_CASE("A code partition of an ME partition table that starts with a BPDT sho
     CHECK(countItems(versionModel, Types::BpdtStore) == 0);
 }
 
+TEST_CASE("A partition table whose tool version was never written says so")
+{
+    const UINT8 headerVersions[] = { 0x20, FPT_HEADER_VERSION_21 };
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        file[0x10 + offsetof(FPT_HEADER, HeaderVersion)] = (char)headerVersions[i / 2];
+        const size_t version = 0x10 + offsetof(FPT_HEADER, FitcMajor);
+        file.replace(version, 8, std::string("\x0F\0\0\0\x0A\0\xA7\x05", 8));
+        // One number of FFFFh alone is a value like any other
+        file.replace(version, i % 2 == 0 ? 8 : 2, std::string(i % 2 == 0 ? 8 : 2, '\xFF'));
+        TreeModel model;
+        (void)regionItems(file, model);
+        const std::string info = str(model.info(firstItem(model, Types::FptStore)));
+        CHECK(info.find(i % 2 == 0 ? "\nFITC version: not set, all FFh\n" : "\nFITC version: 65535.0.10.1447\n")
+              != std::string::npos);
+    }
+}
+
 TEST_CASE("The backup of an ME partition table in a partition of its own is shown as a table")
 {
     // FTPR becomes the partition FPTB, which holds a copy of the table without the 16 bytes in front of it
