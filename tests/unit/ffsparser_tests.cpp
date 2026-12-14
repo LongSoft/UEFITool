@@ -4100,15 +4100,15 @@ TEST_CASE("The top swap block size comes from the strap that the count of the st
         UINT32 value;
         const char* info;
     } cases[] = {
-        { 11, 0x8, 0x2, "256 KB, PCH strap 8h: 00000002h" },
-        { 11, 0x8, 0x3, "reserved value 3, PCH strap 8h: 00000003h" },
-        { 18, 0x0, 0x40000000, "256 KB, PCH strap 0h: 40000000h" },
-        { 21, 0x0, 0x80000000, "1 MB, PCH strap 0h: 80000000h" },
-        { 21, 0x0, 0xA0000000, "reserved value 5, PCH strap 0h: A0000000h" },
-        { 66, 0xF0, 0x20, "256 KB, PCH strap F0h: 00000020h" },
-        { 70, 0x4C, 0x70, "8 MB, PCH strap 4Ch: 00000070h" },
-        { 130, 0xF8, 0xF, "64 KB, PCH strap F8h: 0000000Fh" },
-        { 154, 0x1D0, 0x30, "512 KB, PCH strap 1D0h: 00000030h" },
+        { 11, 0x8, 0x2, "256 KB\n  PCH strap 8h: 00000002h" },
+        { 11, 0x8, 0x3, "reserved value 3\n  PCH strap 8h: 00000003h" },
+        { 18, 0x0, 0x40000000, "256 KB\n  PCH strap 0h: 40000000h" },
+        { 21, 0x0, 0x80000000, "1 MB\n  PCH strap 0h: 80000000h" },
+        { 21, 0x0, 0xA0000000, "reserved value 5\n  PCH strap 0h: A0000000h" },
+        { 66, 0xF0, 0x20, "256 KB\n  PCH strap F0h: 00000020h" },
+        { 70, 0x4C, 0x70, "8 MB\n  PCH strap 4Ch: 00000070h" },
+        { 130, 0xF8, 0xF, "64 KB\n  PCH strap F8h: 0000000Fh" },
+        { 154, 0x1D0, 0x30, "512 KB\n  PCH strap 1D0h: 00000030h" },
         { 5, 0x10, 0x30, NULL },
         { 90, 0x38, 0x20, NULL },
     };
@@ -4134,7 +4134,8 @@ TEST_CASE("Two layouts of 90 straps keep the top swap block size in different on
         TreeModel model;
         FfsParser parser(&model);
         const std::string info = regionInfo(bytes, parser, model);
-        CHECK(info.find(layout == 1 ? "256 KB, PCH strap 148h" : "256 KB, PCH strap 38h") != std::string::npos);
+        CHECK(info.find(layout == 1 ? "256 KB\n  PCH strap 148h" : "256 KB\n  PCH strap 38h")
+              != std::string::npos);
     }
 }
 
@@ -4147,8 +4148,8 @@ TEST_CASE("Descriptors with 179 straps have a top swap block size for the proces
     TreeModel model;
     FfsParser parser(&model);
     const std::string info = regionInfo(bytes, parser, model);
-    CHECK(info.find("\nTop swap block size: 4 MB, processor strap 70h: 00000060h") != std::string::npos);
-    CHECK(info.find("\nChipset top swap block size: 128 KB, PCH strap 150h: 00000010h") != std::string::npos);
+    CHECK(info.find("\nTop swap block size: 4 MB\n  Processor strap 70h: 00000060h") != std::string::npos);
+    CHECK(info.find("\nChipset top swap block size: 128 KB\n  PCH strap 150h: 00000010h") != std::string::npos);
 
     // A processor with fewer straps has no known size, and the chipset's doesn't stand for it
     put(bytes, 0x1C, 0x0540, 4);

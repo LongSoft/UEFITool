@@ -720,7 +720,7 @@ static UString topSwapLine(const char* lineName, const TopSwapStrap & layout, co
     return usprintf("\n%s: ", lineName)
         + (size ? topSwapSizeToUString(size)
                 : usprintf("reserved value %u", (strap >> layout.shift) & layout.mask))
-        + usprintf(", %s strap %Xh: %08Xh", strapName, layout.offset, strap);
+        + usprintf("\n  %s strap %Xh: %08Xh", strapName, layout.offset, strap);
 }
 
 // Reads the strap of a layout from the straps at strapsOffset, which all lie in the 4 KB of the descriptor
@@ -731,8 +731,8 @@ static bool readTopSwapStrap(const ByteReader & reader, const UINT32 strapsOffse
     return offset + sizeof(strap) <= FLASH_DESCRIPTOR_SIZE && reader.read(offset, strap);
 }
 
-// The top swap block size lines of a descriptor, empty when the layout of its straps isn't known. The size is the
-// one the processor starts by after a swap, or 0 when the straps state none
+// The top swap block size lines of a descriptor, each with its strap below, empty when the layout of its straps
+// isn't known. The size is the one the processor starts by after a swap, or 0 when the straps state none
 static UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP & descriptorMap, UINT32 & size)
 {
     UString info;
@@ -743,7 +743,7 @@ static UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP
         && processorTopSwapStrap.offset < descriptorMap.NumberOfProcStraps * sizeof(UINT32)
         && readTopSwapStrap(reader, processorStraps, processorTopSwapStrap, strap)) {
         size = topSwapSize(processorTopSwapStrap, strap);
-        info += topSwapLine("Top swap block size", processorTopSwapStrap, "processor", strap);
+        info += topSwapLine("Top swap block size", processorTopSwapStrap, "Processor", strap);
     }
 
     const UINT32 pchStraps = (UINT32)descriptorMap.PchStrapsBase * 0x10;
