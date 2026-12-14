@@ -197,6 +197,9 @@ enum ItemTypes {
 
     // What an update of the firmware is matched against
     ImageDescriptor,
+
+    // The update in a capsule for UEFI's firmware management protocol
+    FmpPayload,
 };
 }
 

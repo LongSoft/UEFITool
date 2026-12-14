@@ -148,6 +148,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::FspManifest:                return UString("FSP manifest");
         case Types::FspInfoHeader:              return UString("FSP info header");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
+        case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
         case Types::DellHashTable:              return UString("Dell hash table");
         case Types::DellHashTableEntry:         return UString("Dell hash table entry");

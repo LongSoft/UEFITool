@@ -53,6 +53,7 @@
 #include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_option_rom.h"
 #include "formats/uefi/uefi_build_path.h"
+#include "formats/uefi/uefi_fmp_capsule.h"
 #include "formats/uefi/uefi_startup_ap.h"
 #include "formats/uefi/uefi_volume_entry.h"
 #include "guiddatabase.h"
@@ -397,6 +398,25 @@ static UString leakedKeyInfo(const char* label, const UString & leakedKey)
     return info.below();
 }
 
+USTATUS FfsParser::parseFmpPayload(const FmpCapsule & fmp, const UModelIndex & capsule)
+{
+    const UByteArray body = model->body(capsule);
+    const UINT32 bodyOffset = model->headerSize(capsule);
+    const UINT32 headerSize = fmp.imageOffset - fmp.payloadOffset;
+    const UByteArray image = body.mid(headerSize, fmp.imageSize);
+    const UINT32 size = headerSize + fmp.imageSize + fmp.vendorCodeSize;
+    const UModelIndex payload = model->addItem(
+        bodyOffset, Types::FmpPayload, 0, UString("FMP payload"), UString(), fmp.payloadInfo.lines(),
+        body.left(headerSize), image, body.mid(headerSize + fmp.imageSize, fmp.vendorCodeSize), Fixed, capsule);
+    const UByteArray behind = body.mid(size);
+    if (!behind.isEmpty())
+        (void)model->addItem(bodyOffset + size, Types::Padding, getPaddingType(behind), UString("Padding"),
+                             UString(), UString(), UByteArray(), behind, UByteArray(), Fixed, capsule);
+
+    UModelIndex imageIndex;
+    return parseImage(image, headerSize, payload, imageIndex);
+}
+
 USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOffset, const UModelIndex & parent,
                                 UModelIndex & index)
 {
@@ -446,17 +466,40 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         }
 
         capsuleHeaderSize = capsuleHeader.HeaderSize;
-        UByteArray header = capsule.left(capsuleHeaderSize);
-        UByteArray body = capsule.mid(capsuleHeaderSize);
         UString name("UEFI capsule");
         UString info = UString("Capsule GUID: ")
             + guidToUString(capsuleHeader.CapsuleGuid, false)
             + usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh", capsuleHeader.CapsuleImageSize - capsuleHeaderSize,
                        capsuleHeader.CapsuleImageSize - capsuleHeaderSize, capsuleHeader.Flags);
 
+        // The list of payloads in a capsule for the firmware management protocol belongs to the header
+        FmpCapsule fmp;
+        const bool isFmp = capsule.startsWith(EFI_FMP_CAPSULE_GUID);
+        if (isFmp) {
+            const UByteArray content =
+                capsule.mid(capsuleHeaderSize, capsuleHeader.CapsuleImageSize - capsuleHeaderSize);
+            readFmpCapsule(ByteReader(content), fmp);
+            info += fmp.capsuleInfo.below();
+            capsuleHeaderSize += fmp.payloadOffset;
+        }
+        UByteArray header = capsule.left(capsuleHeaderSize);
+        UByteArray body = capsule.mid(capsuleHeaderSize);
+
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule, Subtypes::UefiCapsule, name, UString(), info, header,
                                body, UByteArray(), Fixed, parent);
+        if (isFmp) {
+            if (fmp.result == FmpCapsule::Valid)
+                return parseFmpPayload(fmp, index);
+            if (fmp.result == FmpCapsule::UnsupportedKind)
+                msgWarning(CapsuleMessages::FmpKindUnsupported,
+                           UString("FMP capsule of an unsupported kind, its headers are parsed as part of the "
+                                   "image"),
+                           index);
+            else
+                msgError(CapsuleMessages::FmpPayloadInvalid,
+                         UString("Payload of the FMP capsule doesn't fit in it"), index);
+        }
     }
     // Check buffer for being Toshiba capsule header
     else if (capsule.startsWith(TOSHIBA_CAPSULE_GUID)) {

@@ -130,6 +130,8 @@ enum CapsuleMessage {
     AptioSigned = MessageFormats::Capsule + 8,
     AptioSigningKeyLeaked = MessageFormats::Capsule + 9,
     AptioRootKeyLeaked = MessageFormats::Capsule + 10,
+    FmpKindUnsupported = MessageFormats::Capsule + 11,
+    FmpPayloadInvalid = MessageFormats::Capsule + 12,
 };
 }
 

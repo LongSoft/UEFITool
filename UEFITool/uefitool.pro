@@ -113,6 +113,7 @@ HEADERS += uefitool.h \
  ../common/formats/phoenix/phoenix_volume.h \
  ../common/formats/sony/sony_picture.h \
  ../common/formats/uefi/uefi_build_path.h \
+ ../common/formats/uefi/uefi_fmp_capsule.h \
  ../common/formats/uefi/uefi_image_descriptor.h \
  ../common/formats/uefi/uefi_nsdb.h \
  ../common/formats/uefi/uefi_option_rom.h \
@@ -258,6 +259,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/phoenix/phoenix_volume.cpp \
  ../common/formats/sony/sony_picture.cpp \
  ../common/formats/uefi/uefi_build_path.cpp \
+ ../common/formats/uefi/uefi_fmp_capsule.cpp \
  ../common/formats/uefi/uefi_image_descriptor.cpp \
  ../common/formats/uefi/uefi_nsdb.cpp \
  ../common/formats/uefi/uefi_option_rom.cpp \

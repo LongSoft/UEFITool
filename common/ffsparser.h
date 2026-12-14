@@ -91,6 +91,7 @@ typedef struct AMD_EFS_ITEM_ {
 #define MAX_PAD_FILE_GUID_RECORDS 256
 
 class NvramParser;
+struct FmpCapsule;
 class MeParser;
 
 // The parsers of the formats get the context it is derived from
@@ -181,6 +182,7 @@ private:
     // First pass
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
 
+    USTATUS parseFmpPayload(const FmpCapsule & fmp, const UModelIndex & capsule);
     USTATUS parseCapsule(const UByteArray & capsule, const UINT32 localOffset, const UModelIndex & parent,
                          UModelIndex & index);
     USTATUS parseImage(const UByteArray & buffer, const UINT32 localOffset, const UModelIndex & parent,

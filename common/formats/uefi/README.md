@@ -8,6 +8,7 @@ folder yet. None of these formats leads to another one.
 | Format | What it is |
 |--------|------------|
 | [Option ROMs](uefi_option_rom.md) | drivers for a device from before UEFI |
+| [FMP capsules](uefi_fmp_capsule.md) | updates for the firmware management protocol |
 | [Firmware image descriptors](uefi_image_descriptor.md) | what an update is matched against |
 | [NSDB store](uefi_nsdb.md) | default settings for variants of a board |
 | [PCD databases](uefi_pcd_database.md) | settings the firmware was built with |
