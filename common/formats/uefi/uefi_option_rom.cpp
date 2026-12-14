@@ -1,0 +1,99 @@
+/* uefi_option_rom.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of option ROMs, called through the table of formats.
+ */
+
+#include "uefi_option_rom.h"
+
+#include "../../parsercontext.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../formats.h"
+#include "../intel/intel_vbt.h"
+
+static bool readPciDataStructure(const ByteReader & reader, const UINT32 offset, UINT16 & pcirOffset,
+                                 PCI_DATA_STRUCTURE & pcir)
+{
+    return reader.read((UINT64)offset + PCI_EXPANSION_ROM_PCIR_OFFSET, pcirOffset)
+        && reader.read((UINT64)offset + pcirOffset, pcir)
+        && pcir.Signature == PCI_DATA_STRUCTURE_SIGNATURE;
+}
+
+ItemInfo optionRomDeviceInfo(const ByteReader & reader, const UINT32 offset)
+{
+    ItemInfo info;
+    UINT16 pcirOffset = 0;
+    PCI_DATA_STRUCTURE pcir;
+    if (!readPciDataStructure(reader, offset, pcirOffset, pcir))
+        return info;
+    info.hex("PCI data structure offset", pcirOffset);
+    info.hex("Vendor ID", pcir.VendorId, 4);
+    info.hex("Device ID", pcir.DeviceId, 4);
+    info.text("Class code", usprintf("%02X%02X%02Xh", pcir.BaseClass, pcir.SubClass, pcir.Interface));
+    return info;
+}
+
+bool isVideoBios(const UByteArray & data)
+{
+    const ByteReader reader(data);
+    UINT16 signature = 0;
+    UINT16 pcirOffset = 0;
+    PCI_DATA_STRUCTURE pcir;
+    return reader.read(0, signature)
+        && signature == PCI_EXPANSION_ROM_SIGNATURE
+        && readPciDataStructure(reader, 0, pcirOffset, pcir)
+        && pcir.BaseClass == PCI_BASE_CLASS_DISPLAY;
+}
+
+// The size stands in the ROM twice, and all its bytes sum up to 0. A ROM with a wrong sum covers the bytes read
+// for it, so that they aren't summed up again for another one in it
+UINT32 optionRomSize(RawAreaSearch & search, const UINT32 offset)
+{
+    const ByteReader & reader = search.reader;
+    UINT8 blocks = 0;
+    UINT16 pcirOffset = 0;
+    PCI_DATA_STRUCTURE pcir;
+    if (offset < search.coveredEnd || !reader.read((UINT64)offset + sizeof(UINT16), blocks) || blocks == 0)
+        return 0;
+    if (!readPciDataStructure(reader, offset, pcirOffset, pcir) || pcir.ImageLength != blocks)
+        return 0;
+    const UINT32 size = (UINT32)blocks * PCI_EXPANSION_ROM_BLOCK_SIZE;
+    if (!reader.fits(offset, size))
+        return 0;
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(search.data.constData()) + offset;
+    if (calculateSum8(bytes, size) == 0)
+        return size;
+    search.coveredEnd = offset + size;
+    return 0;
+}
+
+USTATUS parseOptionRom(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                       const UModelIndex & parent)
+{
+    const ByteReader reader(data);
+    UINT16 pcirOffset = 0;
+    PCI_DATA_STRUCTURE pcir;
+    if (!readPciDataStructure(reader, 0, pcirOffset, pcir))
+        return U_INVALID_PARAMETER;
+    const char* name = pcir.BaseClass == PCI_BASE_CLASS_DISPLAY ? "Video BIOS" : "Option ROM";
+    const UString device = usprintf("%04X:%04X", pcir.VendorId, pcir.DeviceId);
+    ItemInfo info = optionRomDeviceInfo(reader, 0);
+
+    // The table in a video BIOS is a part of it, so it is no item of its own, and the info shows its place
+    UINT32 tableOffset = 0;
+    UString platform;
+    if (findIntelVbt(data, tableOffset, platform))
+        info.text("Video BIOS table", platform + usprintf(", at offset %Xh", tableOffset));
+    context.model->addItem(localOffset, Types::OptionRom, 0, UString(name), device, info.toString(), UByteArray(),
+                           data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+    return U_SUCCESS;
+}

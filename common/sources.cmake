@@ -6,7 +6,6 @@ SET(COMMON_SOURCES
  amd_microcode.cpp
  controllerfirmware.cpp
  descriptor.cpp
- embeddeddata.cpp
  ffs.cpp
  ffsbruteforce.cpp
  ffsparser.cpp
@@ -53,11 +52,14 @@ SET(COMMON_SOURCES
  formats/insyde/insyde_version_table.cpp
  formats/intel/intel_bios_info.cpp
  formats/intel/intel_pfr.cpp
+ formats/intel/intel_vbt.cpp
  formats/lenovo/lenovo_area_table.cpp
  formats/lenovo/lenovo_flash_map.cpp
  formats/lenovo/lenovo_vpd.cpp
+ formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
  formats/sony/sony_picture.cpp
+ formats/uefi/uefi_option_rom.cpp
  brotli/common/constants.c
  brotli/common/context.c
  brotli/common/dictionary.c

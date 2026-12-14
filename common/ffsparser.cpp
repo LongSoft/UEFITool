@@ -27,7 +27,6 @@
 #include "gbe.h"
 #include "acpi.h"
 #include "controllerfirmware.h"
-#include "embeddeddata.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/dell/dell_hash_table.h"
@@ -39,7 +38,9 @@
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_bios_info.h"
 #include "formats/intel/intel_pfr.h"
+#include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
+#include "formats/uefi/uefi_option_rom.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -1990,15 +1991,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, firmware, index);
         }
-        else if (itemType == Types::OptionRom || itemType == Types::VideoBiosTable || itemType == Types::Picture) {
-            const UByteArray block = data.mid(itemOffset, itemSize);
-            UINT32 coveredSize = 0;
-            EMBEDDED_DATA_INFO item;
-            (void)embeddedDataSize(block, 0, coveredSize, item);
-            model->addItem(headerSize + itemOffset, itemType, item.subtype, item.name, item.text, item.info,
-                           block.left(item.headerSize), block.mid(item.headerSize), UByteArray(),
-                           fixedStateInRawArea(model, index), index);
-        }
         else if (itemType == Types::StartupApDataEntry) {
             // The other processors start at its address in the flash, whatever item it lies in
             const UModelIndex startupIndex = model->addItem(
@@ -3766,21 +3758,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.size = firmware.size;
             item.alternativeSize = firmware.size;
             item.offset = firmware.offset;
-            break;
-        }
-        else if (offset >= search.coveredEnd && isEmbeddedDataValue(signature)) {
-            UINT32 coveredSize = 0;
-            EMBEDDED_DATA_INFO block;
-            const UINT32 blockSize = embeddedDataSize(data, offset, coveredSize, block);
-            if (blockSize == 0) {
-                search.coveredEnd = offset + coveredSize;
-                continue;
-            }
-
-            item.type = block.type;
-            item.size = blockSize;
-            item.alternativeSize = blockSize;
-            item.offset = offset;
             break;
         }
         else if (signature == RECOVERY_STARTUP_AP_DATA_X86_SIGNATURE) {
@@ -6274,9 +6251,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         romInfo.text("DOS signature", usprintf("%04Xh, a legacy option ROM's", dosHeader.e_magic));
         romInfo.phrases("Option ROM size", romSize);
         info += romInfo.below();
-        const UString deviceInfo = optionRomDeviceInfo(reader, 0);
-        if (!deviceInfo.isEmpty())
-            info += UString("\n") + deviceInfo;
+        info += optionRomDeviceInfo(reader, 0).below();
         model->setText(index, UString("Legacy option ROM"));
         msgWarning(PeMessages::LegacyOptionRom, UString("PE32 image section holds a legacy option ROM"), index);
         model->addInfo(index, info);
@@ -6287,17 +6262,10 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
             return U_INVALID_IMAGE;
         // MSI keeps pictures and data on its boards in PE32 sections
         UString text;
-        UINT32 coveredSize = 0;
-        EMBEDDED_DATA_INFO picture;
-        ItemInfo msiInfo;
-        if (isMsiData(body, text, msiInfo)) {
+        ItemInfo contentInfo;
+        if (isMsiData(body, text, contentInfo) || isPicture(body, text, contentInfo)) {
             model->setText(index, text);
-            model->addInfo(index, msiInfo.below());
-            return U_SUCCESS;
-        }
-        if (embeddedDataSize(body, 0, coveredSize, picture) == (UINT32)body.size()) {
-            model->setText(index, picture.name);
-            model->addInfo(index, UString("\n") + picture.info.left(picture.info.length() - 1));
+            model->addInfo(index, contentInfo.below());
             return U_SUCCESS;
         }
         info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader.e_magic);
@@ -11120,25 +11088,6 @@ USTATUS FfsParser::pspParseComboEntries(const UByteArray & amdImage, const UINT3
     return U_SUCCESS;
 }
 
-// Whether size bytes at offset hold a PCI expansion ROM image of a display controller, such as a video BIOS
-static bool isVideoRom(const UByteArray & data, const UINT32 offset, const UINT32 size)
-{
-    const ByteReader reader(data);
-    UINT16 romSignature = 0;
-    UINT16 pcirOffset = 0;
-    UINT32 pcirSignature = 0;
-    UINT8 baseClass = 0;
-    return size >= PCI_EXPANSION_ROM_PCIR_OFFSET + sizeof(pcirOffset)
-        && reader.read(offset, romSignature)
-        && romSignature == PCI_EXPANSION_ROM_SIGNATURE
-        && reader.read((UINT64)offset + PCI_EXPANSION_ROM_PCIR_OFFSET, pcirOffset)
-        && (UINT64)pcirOffset + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET < size
-        && reader.read((UINT64)offset + pcirOffset, pcirSignature)
-        && pcirSignature == PCI_DATA_STRUCTURE_SIGNATURE
-        && reader.read((UINT64)offset + pcirOffset + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET, baseClass)
-        && baseClass == PCI_BASE_CLASS_DISPLAY;
-}
-
 // The processor starts at the last 16 bytes of the BIOS binary, which hold a jump, after NOPs or a cache flush
 static bool endsInStartupJump(const UByteArray & data, const UINT32 offset, const UINT32 size)
 {
@@ -11175,7 +11124,9 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
         const UINT32 fileOffset =
             pspFileOffset(amdImage, offset, imageState.amd.slotBase, dirMode, e.Size, e.AddressMode);
         // Type 99h has no known name, so an entry of it is named after its file when that is a video BIOS
-        if (e.Type == AMD_BIOS_TYPE_99 && fileOffset != UINT32_MAX && isVideoRom(amdImage, fileOffset, e.Size))
+        if (e.Type == AMD_BIOS_TYPE_99
+            && fileOffset != UINT32_MAX
+            && isVideoBios(amdImage.mid(fileOffset, e.Size)))
             fileName = "Video BIOS";
         // Add BIOS table entry image tree item
         UModelIndex childIndex;

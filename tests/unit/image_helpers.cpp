@@ -332,6 +332,52 @@ std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> & block
     return volume;
 }
 
+std::string optionRom(const UINT8 baseClass)
+{
+    std::string rom(0x400, '\x11');
+    rom.replace(0, 3, "\x55\xAA\x02");
+    put(rom, 0x18, 0x40, 2);
+    rom.replace(0x40, 24, std::string("PCIR\x86\x80\x02\x01\0\0\x18\0\0\0\0\0\x02\0\0\0\0\x80\0\0", 24));
+    rom[0x4F] = (char)baseClass;
+    UINT8 sum = 0;
+    for (size_t i = 0; i < rom.size(); i++)
+        sum = (UINT8)(sum + (UINT8)rom[i]);
+    rom[0x3FF] = (char)(rom[0x3FF] - sum);
+    return rom;
+}
+
+void putChecksum8(std::string & data, const size_t offset)
+{
+    UINT8 sum = 0;
+    for (size_t i = 0; i < data.size(); i++)
+        sum = (UINT8)(sum + (UINT8)data[i]);
+    data[offset] = (char)(UINT8)((UINT8)data[offset] - sum);
+}
+
+std::string videoBiosTable()
+{
+    std::string data = std::string("BIOS_DATA_BLOCK \x8E\0\x16\0\0\0\xFE\x40\0", 25)
+        + "1654Intel PCI Accelerated SVGA BIOS\r\nBuild Number: 1654 PC 14.34  06/12/2008\r\n";
+    data.resize(0x100, '\0');
+    put(data, 0x14, data.size(), 2);
+    std::string table("$VBT CANTIGA        \x64\0\x30\0\0\0\0\0\x30\0\0\0", 32);
+    table.resize(0x30, '\0');
+    table += data;
+    put(table, 0x18, table.size(), 2);
+    putChecksum8(table, 0x1A);
+    return table;
+}
+
+std::string jpegPicture()
+{
+    return std::string("\xFF\xD8\xFF\xE0\x00\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0", 20)
+        + std::string("\xFF\xC0\x00\x0B\x08\x00\xC8\x01\x2C\x01\x01\x11\0", 13)
+        + std::string("\xFF\xDA\x00\x08\x01\x01\0\0\x3F\0", 10)
+        + std::string("code\xFF\0code\xFF\xD0"
+                      "code\xFF\xD9",
+                      18);
+}
+
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index)
 {
     int count = index.isValid() && model.type(index) == type ? 1 : 0;

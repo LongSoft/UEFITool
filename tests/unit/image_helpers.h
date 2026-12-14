@@ -114,6 +114,16 @@ std::string hpBootBlock(const std::string & marker, const std::string & content,
 std::string dellHashTable(const std::string & records);
 // A volume of the name Dell uses for its tables, without files and with the data given at the offsets given
 std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> & blocks);
+// A legacy option ROM of two blocks whose bytes sum up to 0
+std::string optionRom(const UINT8 baseClass);
+
+// Makes the byte at the given place bring the sum of all bytes to 0
+void putChecksum8(std::string & data, const size_t offset);
+
+// Intel's video BIOS table: a header with the platform's name, and the data with the text of the build
+std::string videoBiosTable();
+// A JPEG picture of 300 x 200 with stuffed bytes and a restart marker in its coded data
+std::string jpegPicture();
 
 int countItems(const TreeModel & model, const UINT8 type, const UModelIndex & index = UModelIndex());
 

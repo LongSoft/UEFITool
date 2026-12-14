@@ -173,11 +173,14 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/insyde/insyde_version_table_tests.cpp
                ${COMMON}/formats/intel/intel_bios_info_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp
+               ${COMMON}/formats/intel/intel_vbt_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_area_table_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_flash_map_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_vpd_tests.cpp
+               ${COMMON}/formats/misc/pictures_tests.cpp
                ${COMMON}/formats/msi/msi_data_tests.cpp
-               ${COMMON}/formats/sony/sony_picture_tests.cpp)
+               ${COMMON}/formats/sony/sony_picture_tests.cpp
+               ${COMMON}/formats/uefi/uefi_option_rom_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(UEFITOOL_TESTS_USE_QT)
   # The searches of the GUI, which only Qt builds have

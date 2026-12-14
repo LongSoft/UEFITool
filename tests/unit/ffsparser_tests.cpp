@@ -24,10 +24,10 @@
 #include "../../common/descriptor.h"
 #include "../../common/crypto/sha2.h"
 #include "../../common/crypto/sm3.h"
-#include "../../common/embeddeddata.h"
 #include "../../common/peimage.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
+#include "../../common/formats/uefi/uefi_option_rom.h"
 #include "../../common/guiddatabase.h"
 #include "../../common/ffsreport.h"
 #include "../../common/intel_fit.h"
@@ -6873,9 +6873,9 @@ TEST_CASE("A BIOS directory entry of type 99h is named Video BIOS only for a dis
     put(video, 0, PCI_EXPANSION_ROM_SIGNATURE, 2);
     put(video, PCI_EXPANSION_ROM_PCIR_OFFSET, 0x40, 2);
     put(video, 0x40, PCI_DATA_STRUCTURE_SIGNATURE, 4);
-    video[0x40 + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET] = PCI_BASE_CLASS_DISPLAY;
+    video[0x40 + offsetof(PCI_DATA_STRUCTURE, BaseClass)] = PCI_BASE_CLASS_DISPLAY;
     std::string network = video;
-    network[0x40 + PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET] = 0x02;
+    network[0x40 + offsetof(PCI_DATA_STRUCTURE, BaseClass)] = 0x02;
     const UINT8 types[] = { AMD_BIOS_TYPE_99, AMD_BIOS_TYPE_99, AMD_BIOS_HW_IPCFG };
     const std::string files[] = { video, network, std::string(0x100, 'h') };
     std::string image(0x40000, '\xFF');
@@ -10768,21 +10768,6 @@ static std::string smscKeyboardMainFirmware()
 static const char smscKeyboardLoaderStart[] = "02FF1000000000000000000000000000";
 static const char smscKeyboardSamsungStart[] = "75816F12F819E4F8907F1DE030E20280";
 
-// A legacy option ROM of two blocks whose bytes sum up to 0
-static std::string optionRom(const UINT8 baseClass)
-{
-    std::string rom(0x400, '\x11');
-    rom.replace(0, 3, "\x55\xAA\x02");
-    put(rom, 0x18, 0x40, 2);
-    rom.replace(0x40, 24, std::string("PCIR\x86\x80\x02\x01\0\0\x18\0\0\0\0\0\x02\0\0\0\0\x80\0\0", 24));
-    rom[0x4F] = (char)baseClass;
-    UINT8 sum = 0;
-    for (size_t i = 0; i < rom.size(); i++)
-        sum = (UINT8)(sum + (UINT8)rom[i]);
-    rom[0x3FF] = (char)(rom[0x3FF] - sum);
-    return rom;
-}
-
 // A name in the place of a GUID, whose ninth byte is FFh
 static std::string phoenixName(const std::string & name)
 {
@@ -10972,15 +10957,6 @@ TEST_CASE("Files of older Phoenix firmware are found by the directory of the fla
     }
 }
 
-// Makes the byte at the given place bring the sum of all bytes to 0
-static void putChecksum8(std::string & data, const size_t offset)
-{
-    UINT8 sum = 0;
-    for (size_t i = 0; i < data.size(); i++)
-        sum = (UINT8)(sum + (UINT8)data[i]);
-    data[offset] = (char)(UINT8)((UINT8)data[offset] - sum);
-}
-
 // A variable of older Phoenix firmware: its name, attributes and data, of the first vendor GUID in the store
 static std::string phoenixVariable(const std::string & name, const UINT32 attributes, const std::string & data)
 {
@@ -11123,156 +11099,6 @@ TEST_CASE("A directory of older Phoenix firmware that doesn't match the flash is
     }
 }
 
-TEST_CASE("A legacy option ROM in a raw area is an item named by its device")
-{
-    for (int i = 0; i < 5; i++) {
-        CAPTURE(i);
-        std::string rom = optionRom(i == 1 ? 2 : 3);
-        if (i == 2) // A wrong sum
-            rom[0x200] = '\x12';
-        if (i == 3) // The two sizes differ
-            put(rom, 0x50, 3, 2);
-        if (i == 4) // No PCI data structure
-            rom[0x40] = 'x';
-        const UByteArray image = imageWithControllerFirmware(std::string(0x13, '\x22') + rom + "data");
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::OptionRom) == (i < 2 ? 1 : 0));
-        if (i >= 2)
-            continue;
-        const UModelIndex index = firstItem(model, Types::OptionRom);
-        CHECK(model.name(index) == UString(i == 0 ? "Video BIOS" : "Option ROM"));
-        CHECK(model.text(index) == UString("8086:0102"));
-        CHECK(model.base(index) == 0x13);
-        CHECK(model.fullSize(index) == 0x400);
-        CHECK(str(model.info(index)).find("PCI data structure offset: 40h\nVendor ID: 8086h\nDevice ID: 0102h\n")
-              != std::string::npos);
-    }
-}
-
-// Intel's video BIOS table: a header with the platform's name, and the data with the text of the build
-static std::string videoBiosTable()
-{
-    std::string data = std::string("BIOS_DATA_BLOCK \x8E\0\x16\0\0\0\xFE\x40\0", 25)
-        + "1654Intel PCI Accelerated SVGA BIOS\r\nBuild Number: 1654 PC 14.34  06/12/2008\r\n";
-    data.resize(0x100, '\0');
-    put(data, 0x14, data.size(), 2);
-    std::string table("$VBT CANTIGA        \x64\0\x30\0\0\0\0\0\x30\0\0\0", 32);
-    table.resize(0x30, '\0');
-    table += data;
-    put(table, 0x18, table.size(), 2);
-    putChecksum8(table, 0x1A);
-    return table;
-}
-
-TEST_CASE("A video BIOS table in a raw area is an item named by its platform")
-{
-    for (int i = 0; i < 7; i++) {
-        CAPTURE(i);
-        std::string table = videoBiosTable();
-        if (i == 1) // The sum is only shown, as the firmware doesn't need it to be right
-            table[0xF0] = '\x12';
-        if (i == 2) // No build in the data
-            table.replace(table.find("Build Number"), 5, "BUILD");
-        if (i == 3) // The data doesn't start with its signature
-            table[0x30] = 'b';
-        if (i == 4) // The data ends behind the table
-            put(table, 0x44, 0x101, 2);
-        if (i == 5) // The table ends behind the image
-            put(table, 0x18, 0x3000, 2);
-        if (i == 6) // The name doesn't start with text
-            table[5] = '\x01';
-        const UByteArray image = imageWithControllerFirmware(std::string(0x13, '\x22') + table + "data");
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(messageCount(parser, "") == 0);
-        REQUIRE(countItems(model, Types::VideoBiosTable) == (i < 3 ? 1 : 0));
-        if (i >= 3)
-            continue;
-        const UModelIndex index = firstItem(model, Types::VideoBiosTable);
-        CHECK(str(model.name(index)) == "Video BIOS table");
-        CHECK(str(model.text(index)) == "CANTIGA");
-        CHECK(model.base(index) == 0x13);
-        CHECK(model.headerSize(index) == 0x30);
-        CHECK(model.bodySize(index) == 0x100);
-        const std::string info = str(model.info(index));
-        CHECK(info.find("Platform: CANTIGA\nVersion: 1.00\nData version: 142\n") != std::string::npos);
-        CHECK((info.find("\nBuild: 1654 PC 14.34  06/12/2008\n") != std::string::npos) == (i != 2));
-        CHECK((info.find("h, valid") != std::string::npos) == (i != 1 && i != 2));
-    }
-}
-
-TEST_CASE("A video BIOS table behind a header with its name is an item of the whole block")
-{
-    // The block is 1000h bytes long, and the checksum of the table makes all of it add up to 0
-    for (int i = 0; i < 4; i++) {
-        CAPTURE(i);
-        std::string block = std::string("\xF0\xF6\x50\x97\xF1\x00\x03\xFF\x03\x02\0\0\0\0\0\0VBT", 19)
-            + std::string(13, '\0')
-            + videoBiosTable();
-        block.resize(0x1000, '\0');
-        block[0x800] = '\x12';
-        putChecksum8(block, 0x3A);
-        if (i == 1) // The sum is only shown here too
-            block[0x801] = '\x12';
-        if (i == 2) // The header is of something else
-            block[0x10] = 'W';
-        if (i == 3) // The table ends behind the block
-            put(block, 0x38, 0xFE1, 2);
-        const UByteArray image = imageWithControllerFirmware(std::string(0x13, '\x22') + block + "data");
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::VideoBiosTable) == 1);
-        const UModelIndex index = firstItem(model, Types::VideoBiosTable);
-        CHECK(str(model.text(index)) == "CANTIGA");
-        CHECK(model.base(index) == (i < 2 ? 0x13 : 0x33));
-        CHECK(model.headerSize(index) == (i < 2 ? 0x50 : 0x30));
-        CHECK(model.fullSize(index) == (i < 2 ? 0x1000 : i == 2 ? 0x130 : 0xFE1));
-        CHECK((str(model.info(index)).find("h, valid") != std::string::npos) == (i == 0));
-    }
-}
-
-TEST_CASE("The info of a video BIOS tells where its table is")
-{
-    const std::string table = videoBiosTable();
-    for (int i = 0; i < 2; i++) {
-        CAPTURE(i);
-        std::string rom = optionRom(3);
-        rom.replace(0x100, table.size(), table);
-        if (i == 1) // Data that only starts like a table isn't one
-            rom[0x130] = 'b';
-        putChecksum8(rom, rom.size() - 1);
-        const UByteArray image = imageWithControllerFirmware(rom);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        const UModelIndex index = firstItem(model, Types::OptionRom);
-        REQUIRE(index.isValid());
-        CHECK(model.rowCount(index) == 0);
-        CHECK(countItems(model, Types::VideoBiosTable) == 0);
-        CHECK((str(model.info(index)).find("\nVideo BIOS table: CANTIGA, at offset 100h\n") != std::string::npos)
-              == (i == 0));
-    }
-}
-
-// A JPEG picture of 300 x 200 with stuffed bytes and a restart marker in its coded data
-static std::string jpegPicture()
-{
-    return std::string("\xFF\xD8\xFF\xE0\x00\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0", 20)
-        + std::string("\xFF\xC0\x00\x0B\x08\x00\xC8\x01\x2C\x01\x01\x11\0", 13)
-        + std::string("\xFF\xDA\x00\x08\x01\x01\0\0\x3F\0", 10)
-        + std::string("code\xFF\0code\xFF\xD0"
-                      "code\xFF\xD9",
-                      18);
-}
-
 // An NVAR entry of the GUID with index 0, a name and data, which leads to the entry at the offset next from it
 static std::string nvarLink(const std::string & name, const UINT32 next, const UINT8 attributes)
 {
@@ -11334,80 +11160,6 @@ TEST_CASE("The brute-force search finds files and NVAR stores around data the no
         CHECK((model.action(data) == Actions::Remove) == cut);
         CHECK(countItems(model, cases[i].dataType) == (cut ? 2 : 1));
         CHECK(countItems(model, Types::Volume) == 1);
-    }
-}
-
-TEST_CASE("A JPEG picture in a raw area is an item that ends with its last marker")
-{
-    const std::string picture = jpegPicture();
-    const std::string cut = picture.substr(0, picture.size() - 2);
-    const struct {
-        std::string area;
-        UINT32 base; // of the picture
-    } cases[] = { { "data" + picture + "data", 4 },
-                  { cut + picture, (UINT32)cut.size() }, // The first one has no end
-                  { cut + std::string(0x10, '\0') + std::string("\xFF\xF0"), 0 },
-                  { std::string("\xFF\xD8\xFF\xE0\x00\x02\xFF\xD9", 8), 0 } }; // Nothing in it
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        const UByteArray image = imageWithControllerFirmware(cases[i].area);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::Picture) == (i < 2 ? 1 : 0));
-        if (i >= 2)
-            continue;
-        const UModelIndex index = firstItem(model, Types::Picture);
-        CHECK(model.subtype(index) == Subtypes::JpegPicture);
-        CHECK(model.name(index) == UString("JPEG picture"));
-        CHECK(model.text(index) == UString("300 x 200"));
-        CHECK(model.base(index) == cases[i].base);
-        CHECK(model.fullSize(index) == picture.size());
-        CHECK(str(model.info(index)).find("Dimensions: 300 x 200\n") != std::string::npos);
-    }
-}
-
-TEST_CASE("A JPEG picture that ends right behind a short segment is found and described alike")
-{
-    const std::string picture = jpegPicture().substr(0, 33) + std::string("\xFF\xDA\x00\x02x\xFF\xD9", 7);
-    const UByteArray image = imageWithControllerFirmware("data" + picture + "data");
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(model, Types::Picture) == 1);
-    CHECK(model.fullSize(firstItem(model, Types::Picture)) == picture.size());
-    CHECK(model.name(firstItem(model, Types::Picture)) == UString("JPEG picture"));
-}
-
-TEST_CASE("A BMP picture in a raw area is an item when its size is that of its pixels")
-{
-    for (int i = 0; i < 4; i++) {
-        CAPTURE(i);
-        // 17 pixels of 4 bits are 9 bytes, which a row of 12 bytes holds
-        std::string picture("BM\0\0\0\0\0\0\0\0\x76\0\0\0\x28\0\0\0\x11\0\0\0\x05\0\0\0\x01\0\x04\0", 30);
-        picture.resize(0x76 + 5 * 12, '\0');
-        put(picture, 2, (UINT32)picture.size(), 4);
-        if (i == 1) // Rows from the top to the bottom
-            put(picture, 22, (UINT32)-5, 4);
-        if (i == 2) // More rows than there is data
-            picture[22] = 6;
-        if (i == 3) // A compression that doesn't tell the size
-            picture[30] = 2;
-        const UByteArray image = imageWithControllerFirmware("data" + picture + "data");
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::Picture) == (i < 2 ? 1 : 0));
-        if (i >= 2)
-            continue;
-        const UModelIndex index = firstItem(model, Types::Picture);
-        CHECK(model.subtype(index) == Subtypes::BmpPicture);
-        CHECK(model.name(index) == UString("BMP picture"));
-        CHECK(model.text(index) == UString("17 x 5"));
-        CHECK(model.fullSize(index) == picture.size());
-        CHECK(str(model.info(index)).find("Dimensions: 17 x 5\nBits per pixel: 4\n") != std::string::npos);
     }
 }
 

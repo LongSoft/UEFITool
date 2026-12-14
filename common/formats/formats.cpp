@@ -33,10 +33,13 @@
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_pfr.h"
+#include "intel/intel_vbt.h"
 #include "lenovo/lenovo_area_table.h"
 #include "lenovo/lenovo_flash_map.h"
 #include "lenovo/lenovo_vpd.h"
+#include "misc/pictures.h"
 #include "sony/sony_picture.h"
+#include "uefi/uefi_option_rom.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
 
@@ -84,14 +87,24 @@ static const RawAreaFormat formatTable[] = {
       insydeStoredFileSize, parseInsydeStoredFile },
     { INSYDE_VERSION_TABLE_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
       insydeVersionTableSize, parseInsydeVersionTable },
+    { VIDEO_BIOS_TABLE_SIGNATURE, WHOLE_VALUE, 0, Types::VideoBiosTable, 0,
+      intelVbtSize, parseIntelVbt },
+    { VIDEO_BIOS_TABLE_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::VideoBiosTable, 0,
+      intelVbtSize, parseIntelVbt },
     { LENOVO_AREA_TABLE_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
       lenovoAreaTableSize, parseLenovoAreaTable },
     { LENOVO_FLASH_MAP_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
       lenovoFlashMapSize, parseLenovoFlashMap },
     { LENOVO_VPD_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       lenovoVpdSize, parseLenovoVpd },
+    { BMP_SIGNATURE, BMP_SIGNATURE_MASK, 0, Types::Picture, 0,
+      bmpPictureSize, parsePicture },
+    { JPEG_SIGNATURE, JPEG_SIGNATURE_MASK, 0, Types::Picture, 0,
+      jpegPictureSize, parsePicture },
     { SONY_PICTURE_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
       sonyPictureSize, parseSonyPicture },
+    { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,
+      optionRomSize, parseOptionRom },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
       pfrBlockSize, parsePfrBlock },
     { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,

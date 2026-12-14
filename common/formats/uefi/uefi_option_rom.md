@@ -1,0 +1,80 @@
+# Option ROMs
+
+PCI expansion ROMs from before UEFI, also called option ROMs: drivers for a device, which the firmware runs in 16-bit
+mode. The one for a display controller is called video BIOS.
+
+- **Code:** `uefi_option_rom.h` has the structures, `uefi_option_rom.cpp` the parser, `uefi_option_rom_tests.cpp` the
+  tests.
+- **Items:** one item for the ROM, without children.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `OptionRom` | none | Option ROM |
+
+## Where it is
+
+Mostly in raw sections and in raw files, for the devices on the board. A graphics card, a network card or a disk
+controller keeps its own ROM on the card.
+
+## Example
+
+```
+Name          Type         Subtype   Text
+Video BIOS    Option ROM             8086:0106
+Option ROM    Option ROM             10EC:8168
+```
+
+The text is the vendor ID and the device ID. The info of the first one:
+
+```
+PCI data structure offset: 40h
+Vendor ID: 8086h
+Device ID: 0106h
+Class code: 030000h
+Video BIOS table: SANDYBRIDGE-M, at offset AB0h
+```
+
+## Layout
+
+| Offset | What |
+|--------|------|
+| 0 | 55h, AAh |
+| 2 | size in blocks of 512 bytes |
+| 18h | offset of the PCI data structure |
+
+`PCI_DATA_STRUCTURE` starts with `PCIR` and has the IDs of the vendor and the device, the class code of the device, and
+the size of the image in blocks.
+
+## How it is found
+
+By the first two bytes at any offset of a raw area. These are common, so the rest has to fit: the PCI data structure is
+there, both sizes are the same, and all bytes of the ROM sum up to 0.
+
+A ROM with a wrong sum isn't an item, and its bytes aren't read again for another ROM in it.
+
+## What is verified
+
+The sum of all bytes, because without it the data aren't taken for a ROM.
+
+## Messages
+
+None.
+
+## Decisions
+
+- **A video BIOS stays one item.** The [video BIOS table](../intel/intel_vbt.md) in it is a part of the ROM, so the info
+  only tells where it is.
+- **The sum includes every byte of the size the ROM states.** A ROM whose sum is wrong stays a part of the padding around
+  it.
+
+## Not done yet
+
+A ROM can hold several images behind each other. Each is found on its own.
+
+## Not known
+
+Nothing.
+
+## For the image builder
+
+A changed ROM needs a new checksum byte, and both sizes have to fit.
