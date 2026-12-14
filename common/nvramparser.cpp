@@ -1712,12 +1712,12 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
         // Intel uCode
         try {
             INTEL_MICROCODE_HEADER ucodeHeader;
-            if (!readIntelMicrocodeHeader(reader, storeOffset, ucodeHeader) || ucodeHeader.TotalSize == 0) {
+            const UINT32 storeSize = readIntelMicrocodeHeader(reader, storeOffset, ucodeHeader);
+            if (storeSize == 0) {
                 goto not_ucode;
             }
 
-            // We still have enough data left to fit the whole TotalSize
-            UINT32 storeSize = ucodeHeader.TotalSize;
+            // We still have enough data left to fit the whole update
             if (!reader.fits(storeOffset, storeSize)) {
                 goto not_ucode;
             }

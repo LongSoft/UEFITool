@@ -29,38 +29,53 @@
 
 struct IntelMicrocode {
     INTEL_MICROCODE_HEADER header;
-    UINT32 dataSize;
+    UINT32 dataSize; // The one in the header can be 0
     UByteArray bytes;
 };
 
-bool readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, INTEL_MICROCODE_HEADER & header)
+// The size of an update whose header leaves both sizes at 0. So little of such a header is fixed that its checksum
+// has to be right too
+static UINT32 sizeWithoutSizes(const ByteReader & reader, const UINT64 offset)
+{
+    const UINT32 size = sizeof(INTEL_MICROCODE_HEADER) + INTEL_MICROCODE_REAL_DATA_SIZE_ON_ZERO;
+    std::vector<UINT32> words;
+    if (!reader.readArray(offset, size / sizeof(UINT32), words) || calculateChecksum32(&words[0], size) != 0)
+        return 0;
+    return size;
+}
+
+UINT32 readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, INTEL_MICROCODE_HEADER & header)
 {
     if (!reader.read(offset, header)
         || header.HeaderType != INTEL_MICROCODE_HEADER_VERSION_1
         || header.LoaderRevision != INTEL_MICROCODE_LOADER_REVISION_1)
-        return false;
-    // The data can't be larger than the whole update, which is 0 in old updates that state neither size
+        return 0;
     if (header.DataSize % sizeof(UINT32) != 0
         || header.DataSize > header.TotalSize
         || header.TotalSize % INTEL_MICROCODE_SIZE_UNIT != 0
         || header.TotalSize > INTEL_MICROCODE_MAX_SIZE)
-        return false;
-    return isBcdDate(header.DateDay, header.DateMonth, header.DateYear, INTEL_MICROCODE_FIRST_YEAR,
-                     INTEL_MICROCODE_LAST_YEAR);
+        return 0;
+    if (!isBcdDate(header.DateDay, header.DateMonth, header.DateYear, INTEL_MICROCODE_FIRST_YEAR,
+                   INTEL_MICROCODE_LAST_YEAR))
+        return 0;
+    if (header.TotalSize == 0)
+        return sizeWithoutSizes(reader, offset);
+    return header.TotalSize;
 }
 
 static bool readUpdate(const UByteArray & data, IntelMicrocode & update)
 {
     const ByteReader reader(data);
     const INTEL_MICROCODE_HEADER & header = update.header;
-    if (!readIntelMicrocodeHeader(reader, 0, update.header) || !reader.fits(0, header.TotalSize))
+    const UINT32 size = readIntelMicrocodeHeader(reader, 0, update.header);
+    if (size == 0 || !reader.fits(0, size))
         return false;
     update.dataSize = header.DataSize;
     if (update.dataSize == 0)
         update.dataSize = INTEL_MICROCODE_REAL_DATA_SIZE_ON_ZERO;
-    if (header.TotalSize < sizeof(header) + update.dataSize)
+    if (size < sizeof(header) + update.dataSize)
         return false;
-    update.bytes = data.left((int)header.TotalSize);
+    update.bytes = data.left((int)size);
     return true;
 }
 
@@ -166,7 +181,7 @@ USTATUS addIntelMicrocode(ParserContext & context, const UByteArray & data, cons
 UINT32 intelMicrocodeSize(RawAreaSearch & search, const UINT32 offset)
 {
     INTEL_MICROCODE_HEADER header;
-    return readIntelMicrocodeHeader(search.reader, offset, header) ? header.TotalSize : 0;
+    return readIntelMicrocodeHeader(search.reader, offset, header);
 }
 
 USTATUS parseIntelMicrocode(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -186,7 +201,7 @@ bool isIntelMicrocodeVolume(const UByteArray & volume, const UINT16 headerLength
     return headerLength < EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE
         && isUniformByte(volume.mid(headerLength, EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE - headerLength),
                          ERASED_BYTE)
-        && readIntelMicrocodeHeader(ByteReader(volume), EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE, header);
+        && readIntelMicrocodeHeader(ByteReader(volume), EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE, header) != 0;
 }
 
 void parseIntelMicrocodeVolume(ParserContext & context, const UModelIndex & volume)
@@ -198,24 +213,24 @@ void parseIntelMicrocodeVolume(ParserContext & context, const UModelIndex & volu
     UINT32 offset = 0;
     while (offset < (UINT32)body.size()) {
         INTEL_MICROCODE_HEADER header;
-        if (!readIntelMicrocodeHeader(reader, offset, header)
-            || addIntelMicrocode(context, body.mid((int)offset, (int)header.TotalSize), headerSize + offset,
-                                 volume)) {
+        const UINT32 size = readIntelMicrocodeHeader(reader, offset, header);
+        if (size == 0
+            || addIntelMicrocode(context, body.mid((int)offset, (int)size), headerSize + offset, volume)) {
             addPadding(model, headerSize + offset, body.mid((int)offset), volume);
             return;
         }
-        offset += header.TotalSize;
+        offset += size;
     }
 }
 
 USTATUS intelMicrocodeFitInfo(const ByteReader & reader, const UINT64 offset, ItemInfo & info, UINT32 & size)
 {
     INTEL_MICROCODE_HEADER header;
-    if (!readIntelMicrocodeHeader(reader, offset, header) || !reader.fits(offset, header.TotalSize))
+    size = readIntelMicrocodeHeader(reader, offset, header);
+    if (size == 0 || !reader.fits(offset, size))
         return U_INVALID_MICROCODE;
     info.hex("CPU signature", header.ProcessorSignature, 8);
     info.hex("Revision", header.UpdateRevision, 8);
     info.text("Date", usprintf("%02X.%02X.%04X", header.DateDay, header.DateMonth, header.DateYear));
-    size = header.TotalSize;
     return U_SUCCESS;
 }

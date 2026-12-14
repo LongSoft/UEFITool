@@ -47,16 +47,19 @@ Checksum #1: 5E2C1D35h, valid
 | Offset | Structure | What |
 |--------|-----------|------|
 | 0 | `INTEL_MICROCODE_HEADER` | revision, date, processor, platforms, checksum and both sizes |
-| 30h | | the data, which are encrypted; `DataSize` bytes, or 2000 if it is 0 |
+| 30h | | the data, which are encrypted: `DataSize` bytes |
 | behind the data | `INTEL_MICROCODE_EXTENDED_HEADER` | number of further processors and a checksum; not in every update |
 | behind that | `INTEL_MICROCODE_EXTENDED_HEADER_ENTRY` | signature, platforms and checksum of each of them |
 
 `TotalSize` covers all of it and is a multiple of 400h.
 
+Old updates leave both sizes at 0. They have 2000 bytes of data and no further processors, so they are 800h bytes long.
+
 ## How it is found
 
 By the first DWORD of the header, which is 1, at any offset of a raw area. As 1 is a common number, the other fields have to
 make sense too: the revision of the loader is 1, the date is one from 1990 to 2049 in BCD, and both sizes fit together.
+An update with both sizes at 0 has to have the right checksum as well.
 
 ## What is verified
 
@@ -84,7 +87,7 @@ An update whose sizes contradict each other becomes a padding, with the message 
 
 ## Not done yet
 
-Updates whose header leaves both sizes at 0 are not recognized.
+Nothing.
 
 ## Not known
 

@@ -100,6 +100,17 @@ static std::string updateInfo(TreeModel & model, FfsParser & parser, const std::
     return info.substr(info.find("Date: "));
 }
 
+// An update of the form that leaves both sizes at 0, with its checksum made right
+static std::string updateWithoutSizes()
+{
+    std::string update = microcodeUpdate(2000, 0x800);
+    put(update, 16, 0, 4);
+    put(update, 28, 0, 4);
+    put(update, 32, 0, 4);
+    put(update, 16, checksumOver(update, 0, 0x800), 4);
+    return update;
+}
+
 static const char plainFields[] = "Date: 15.06.2020\nCPU signature: 000906A3h\nRevision: 00000000h\n"
                                   "Minimal update revision: 00000000h\nCPU platform ID: 00000000h\n";
 
@@ -193,6 +204,41 @@ TEST_CASE("An Intel microcode update whose sizes contradict each other stays a p
     CHECK(messagePosition(parser, RawAreaMessages::IntelMicrocodeFailed) >= 0);
     CHECK(model.fullSize(model.index(0, 0, model.index(0, 0))) == 0x400);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An Intel microcode update without sizes has 2000 bytes of data")
+{
+    const std::string update = updateWithoutSizes();
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    // Two of them follow each other, as in real images
+    const UByteArray image = toBytes(update + update + volume);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::IntelMicrocode) == 2);
+    CHECK(messageCount(parser, "icrocode") == 0);
+    const UModelIndex item = firstItem(model, Types::IntelMicrocode);
+    CHECK((model.body(item) == toBytes(update)));
+    CHECK(str(model.info(item)).find(", valid") != std::string::npos);
+}
+
+TEST_CASE("Data that look like an Intel microcode update without sizes need its checksum")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string update = updateWithoutSizes();
+        if (i == 0)
+            update[0x100] ^= 1;
+        else
+            update.resize(0x7F0); // Less data than such an update has
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + update);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::IntelMicrocode) == 0);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_SUITE_END();

@@ -48,7 +48,8 @@ typedef struct INTEL_MICROCODE_HEADER_ {
     UINT32 LoaderRevision; // 0x00000001
     UINT32 PlatformIds;    // Platform Ids
     UINT32 DataSize;       // Specifies the size of the encrypted data in bytes, and must be a multiple of DWORDs.
-    // If this value is 00000000H, then the microcode update encrypted data is 2000 bytes (or 500 DWORDs).
+    // If this value is 00000000H, then the microcode update encrypted data is 2000 bytes (or 500 DWORDs), and the
+    // whole update is 2048 bytes, with TotalSize 0 too.
     // Sane values are less than 0x1000000
     UINT32 TotalSize; // Specifies the total size of the microcode update in bytes.
     // It is the summation of the header size, the encrypted data size and the size of the optional extended
@@ -94,8 +95,9 @@ typedef struct INTEL_MICROCODE_EXTENDED_HEADER_ENTRY_ {
 
 #pragma pack(pop)
 
-// Reads the header of an update and checks its values. The sizes in it can still run past the data
-bool readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, INTEL_MICROCODE_HEADER & header);
+// Reads the header of an update and checks its values. Returns the size of the update, which can still run past
+// the data, or 0 if there is none at the offset
+UINT32 readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, INTEL_MICROCODE_HEADER & header);
 
 // The size of the update at the offset, or 0 if there is none
 UINT32 intelMicrocodeSize(RawAreaSearch & search, const UINT32 offset);
