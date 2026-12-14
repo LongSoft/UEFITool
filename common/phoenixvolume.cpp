@@ -293,7 +293,8 @@ void FfsParser::parsePhoenixVariables(const UByteArray & range, const UINT32 add
         addPadding(model, offset, range.mid(offset), index);
 }
 
-// A range with named blocks of data, each an entry of the directory in front of them
+// A range with named blocks of data behind their directory. It stays one item, as most hold a single block of a
+// few bytes, so its info names the blocks
 void FfsParser::parsePhoenixBlocks(const UByteArray & range, const UINT32 localOffset, const UModelIndex & parent)
 {
     const ByteReader reader(range);
@@ -305,7 +306,7 @@ void FfsParser::parsePhoenixBlocks(const UByteArray & range, const UINT32 localO
         || !reader.fits(0, header.Size))
         return;
     std::vector<PHOENIX_BLOCK_ENTRY> entries((header.Size - sizeof(header)) / sizeof(PHOENIX_BLOCK_ENTRY));
-    std::vector<UString> names;
+    UString names;
     UINT32 end = header.Size;
     for (size_t i = 0; i < entries.size(); i++) {
         (void)reader.read(sizeof(header) + i * sizeof(PHOENIX_BLOCK_ENTRY), entries[i]);
@@ -314,30 +315,21 @@ void FfsParser::parsePhoenixBlocks(const UByteArray & range, const UINT32 localO
             || !reader.fits(end, entries[i].Size)
             || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos)
             return;
-        names.push_back(UString(name.c_str()));
+        names += UString(i == 0 ? "" : ", ") + UString(name.c_str());
         end += entries[i].Size;
     }
 
-    const UString info = usprintf("Blocks: %u\nChecksum: %02Xh", (UINT32)entries.size(), header.Checksum)
-        + checksum8Verdict(range.left(header.Size), header.Checksum);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::DirectoryTable, Subtypes::PhoenixBlockDirectory, UString("Phoenix block directory"),
-        UString(), info, range.left(sizeof(header)), range.mid(sizeof(header)), UByteArray(), Fixed, parent);
-    for (size_t i = 0; i < entries.size(); i++) {
-        const UINT32 offset = (UINT32)(sizeof(header) + i * sizeof(PHOENIX_BLOCK_ENTRY));
-        const UString blockInfo = usprintf("Block offset: %Xh\nBlock size: %Xh (%u)", entries[i].Offset,
-                                           entries[i].Size, entries[i].Size);
-        model->addItem(offset, Types::DirectoryTableEntry, Subtypes::PhoenixBlockDirectory, names[i], UString(),
-                       blockInfo, range.mid(offset, sizeof(PHOENIX_BLOCK_ENTRY)), UByteArray(), UByteArray(),
-                       Fixed, index);
-    }
-    for (size_t i = 0; i < entries.size(); i++)
-        if (entries[i].Size > 0)
-            model->addItem(entries[i].Offset, Types::VendorData, Subtypes::PhoenixVendorData,
-                           names[i] + UString(" data"), UString(), UString(), UByteArray(),
-                           range.mid(entries[i].Offset, entries[i].Size), UByteArray(), Fixed, index);
-    if (end < (UINT32)range.size())
-        addPadding(model, end, range.mid(end), index);
+    // The last byte makes the whole range add up to 0
+    const UINT8 checksum = (UINT8)range.at(range.size() - 1);
+    const UString info = UString("Blocks: ")
+        + names
+        + usprintf("\nDirectory checksum: %02Xh", header.Checksum)
+        + checksum8Verdict(range.left(header.Size), header.Checksum)
+        + usprintf("\nChecksum: %02Xh", checksum)
+        + checksum8Verdict(range, checksum);
+    model->addItem(localOffset, Types::DirectoryTable, Subtypes::PhoenixBlockDirectory,
+                   UString("Phoenix block directory"), UString(), info, range.left(header.Size),
+                   range.mid(header.Size), UByteArray(), Fixed, parent);
 }
 
 // The list of ranges in the directory's file

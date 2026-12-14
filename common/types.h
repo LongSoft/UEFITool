@@ -272,7 +272,6 @@ enum VendorDataSubtypes {
     SonyVendorData,
     DellVendorData,
     FujitsuVendorData,
-    PhoenixVendorData,
 };
 
 enum PictureSubtypes {

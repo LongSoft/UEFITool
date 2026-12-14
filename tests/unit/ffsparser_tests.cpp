@@ -11701,6 +11701,7 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
     putChecksum8(blocks, 6);
     blocks += "block of ESCD.abc";
     blocks.resize(0x1000, '\0');
+    putChecksum8(blocks, 0xFFF);
     std::string store = std::string("\x12\0", 2) + std::string(16, '\x31') + std::string("\x02\0", 2);
     store += phoenixVariable("Lang", 7, "eng") + phoenixVariable("Timeout", 3, std::string("\x05\0", 2));
     const size_t variablesEnd = store.size();
@@ -11716,8 +11717,10 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
     flash.replace(0xE000, 0x1000, store);
     for (int damaged = 0; damaged < 2; damaged++) {
         CAPTURE(damaged);
-        if (damaged)
+        if (damaged) {
             flash[0xE000 + variablesEnd - 1] = '\x11'; // The last byte of the last variable
+            flash[0xD800] = '\x11';                    // Behind the last block
+        }
         const UByteArray image = toBytes(flash);
         TreeModel model;
         FfsParser parser(&model);
@@ -11736,17 +11739,14 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
         REQUIRE(tables.size() == 3);
         CHECK(str(model.name(tables[0])) == "Phoenix block directory");
         CHECK(model.base(tables[0]) == 0xD000);
-        CHECK(model.headerSize(tables[0]) == 7);
+        CHECK(model.headerSize(tables[0]) == 0x17);
         CHECK(model.fullSize(tables[0]) == 0x1000);
-        CHECK(str(model.info(tables[0])).find("Blocks: 2\nChecksum: ") != std::string::npos);
-        REQUIRE(model.rowCount(tables[0]) == 5);
-        CHECK(str(model.name(model.index(1, 0, tables[0]))) == "PCID");
-        CHECK(str(model.info(model.index(1, 0, tables[0]))).find("Block offset: 25h\nBlock size: 3h (3)")
-              != std::string::npos);
-        const UModelIndex block = model.index(3, 0, tables[0]);
-        CHECK(str(model.name(block)) == "PCID data");
-        CHECK(model.subtype(block) == Subtypes::PhoenixVendorData);
-        CHECK(model.body(block) == toBytes("abc"));
+        // Its blocks are only named, and its last byte is the checksum of the whole range
+        CHECK(model.rowCount(tables[0]) == 0);
+        const std::string blocksInfo = str(model.info(tables[0]));
+        CHECK(blocksInfo.find("Blocks: ESCD, PCID\nDirectory checksum: ") != std::string::npos);
+        CHECK(blocksInfo.find("h, valid\nChecksum: ") != std::string::npos);
+        CHECK((blocksInfo.find("h, invalid, should be ") != std::string::npos) == (damaged == 1));
 
         CHECK(str(model.name(tables[1])) == "Phoenix variable store");
         CHECK(model.base(tables[1]) == 0xE000);
