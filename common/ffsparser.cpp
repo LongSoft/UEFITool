@@ -7629,6 +7629,14 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
             }
             break;
         }
+        case CPD_EXT_TYPE_DWORD_LIST: {
+            CPD_EXT_DWORD_LIST header;
+            if (reader.read(0, header)) {
+                info += usprintf("\nEntries: %u", header.EntryCount);
+                headerSize = sizeof(header);
+            }
+            break;
+        }
         case CPD_EXT_TYPE_KEY_MANIFEST_EXT: {
             CPD_EXT_KEY_MANIFEST_V2 header;
             if (reader.read(0, header)) {
@@ -7931,6 +7939,15 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 + cpdHashToUstring(entries, offset + (UINT32)offsetof(CPD_EXT_KEY_MANIFEST_V2_ENTRY, Hash),
                                    sizeof(entry.Hash), false);
             return sizeof(entry);
+        }
+        case CPD_EXT_TYPE_DWORD_LIST: {
+            UINT32 value = 0;
+            if (!reader.read(offset, value)) {
+                return 0;
+            }
+            name = usprintf("Entry %u", number);
+            info = usprintf("Value: %08Xh", value);
+            return sizeof(value);
         }
         case CPD_EXT_TYPE_TARGET_PLATFORM_LIST: {
             UINT64 hardwareId = 0;

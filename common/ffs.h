@@ -785,6 +785,8 @@ typedef struct CPD_EXTENTION_HEADER_ {
 #define CPD_EXT_TYPE_TARGET_PLATFORM_LIST    39
 #define CPD_EXT_TYPE_PARTITION_ENCRYPTION    40
 #define CPD_EXT_TYPE_ENCRYPTION_KEYS_LIST    42
+// What type 43 means is unknown, so it keeps no name. OSSE key manifests end with it
+#define CPD_EXT_TYPE_DWORD_LIST              43
 #define CPD_EXT_TYPE_SPS_PLATFORM_ID         50
 #define CPD_EXT_TYPE_SE_SVN                  51
 
@@ -1100,6 +1102,13 @@ typedef struct CPD_EXT_IV_METADATA_ {
     UINT8 Iv[16];
     UINT8 ImageHash[48];
 } CPD_EXT_IV_METADATA;
+
+// Extension 43: a count, then that many dwords
+typedef struct CPD_EXT_DWORD_LIST_ {
+    UINT32 ExtensionType;
+    UINT32 ExtensionLength;
+    UINT32 EntryCount;
+} CPD_EXT_DWORD_LIST;
 
 typedef struct CPD_EXT_SUB_BINARY_INFO_ {
     UINT32 ExtensionType;
