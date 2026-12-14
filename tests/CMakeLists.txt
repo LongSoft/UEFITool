@@ -153,8 +153,10 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/parsercontext_tests.cpp
                unit/iteminfo_tests.cpp
                ${COMMON}/formats/controllers/microchip_manifest_tests.cpp
+               ${COMMON}/formats/insyde/insyde_blocks_tests.cpp
                ${COMMON}/formats/insyde/insyde_dmi_store_tests.cpp
                ${COMMON}/formats/insyde/insyde_software_list_tests.cpp
+               ${COMMON}/formats/insyde/insyde_stored_file_tests.cpp
                ${COMMON}/formats/insyde/insyde_version_table_tests.cpp
                ${COMMON}/formats/intel/intel_bios_info_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp)

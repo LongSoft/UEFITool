@@ -91,6 +91,7 @@ struct ImageState {
 namespace ItemLists {
 enum {
     IntelPfrBlocks,
+    InsydeStoredHashes,
     ControllerManifests,
     ControllerFirmware, // Where Intel PFR looks for the hash of its root key
 };

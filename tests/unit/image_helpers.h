@@ -76,6 +76,8 @@ std::string keyManifestV2();
 // An image with the area as data in front of a volume
 UByteArray imageWithControllerFirmware(const std::string & area);
 
+// A volume with the block right behind its free space, and nothing but erased bytes behind the block
+UByteArray volumeEndingWith(const std::string & block, const UINT32 blankSize);
 std::string padTo(std::string data, const size_t size, const char fill);
 
 // The bytes of a string of hex digits
@@ -97,6 +99,8 @@ UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, const UINT
 std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex & index);
 
 bool hasMessage(const FfsParser & parser, const std::string & text);
+// Whether the data behind the files of a volume isn't known
+bool unknownVolumeData(const FfsParser & parser);
 size_t messageCount(const FfsParser & parser, const std::string & text);
 
 // The level of the first message with the text, or -1 when there is none

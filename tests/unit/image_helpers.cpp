@@ -182,6 +182,13 @@ UByteArray imageWithControllerFirmware(const std::string & area)
                    + ffsVolume(std::vector<std::string>(), 0x1000));
 }
 
+UByteArray volumeEndingWith(const std::string & block, const UINT32 blankSize)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x2000);
+    volume.replace(volume.size() - block.size() - blankSize, block.size(), block);
+    return toBytes(volume);
+}
+
 std::string padTo(std::string data, const size_t size, const char fill)
 {
     data.resize(size, fill);
@@ -257,6 +264,11 @@ bool hasMessage(const FfsParser & parser, const std::string & text)
         if (str(messages[i].text).find(text) != std::string::npos)
             return true;
     return false;
+}
+
+bool unknownVolumeData(const FfsParser & parser)
+{
+    return hasMessage(parser, "Non-UEFI data found in volume free space");
 }
 
 size_t messageCount(const FfsParser & parser, const std::string & text)

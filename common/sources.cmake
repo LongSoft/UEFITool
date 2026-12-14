@@ -34,8 +34,10 @@ SET(COMMON_SOURCES
  vendordata.cpp
  formats/controllers/microchip_manifest.cpp
  formats/formats.cpp
+ formats/insyde/insyde_blocks.cpp
  formats/insyde/insyde_dmi_store.cpp
  formats/insyde/insyde_software_list.cpp
+ formats/insyde/insyde_stored_file.cpp
  formats/insyde/insyde_version_table.cpp
  formats/intel/intel_bios_info.cpp
  formats/intel/intel_pfr.cpp

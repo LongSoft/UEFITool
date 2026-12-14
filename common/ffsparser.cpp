@@ -29,6 +29,7 @@
 #include "embeddeddata.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
+#include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_bios_info.h"
 #include "formats/intel/intel_pfr.h"
 #include "guiddatabase.h"
@@ -166,6 +167,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
         checkVendorData(root);
+        verifyInsydeStoredFiles(*this);
         verifyPfrBlocks(*this, root);
         if (imageState.lastVtf.isValid() || imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;

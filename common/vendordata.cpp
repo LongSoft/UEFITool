@@ -228,84 +228,6 @@ static bool isZero(const UINT8* bytes, const size_t size)
     return true;
 }
 
-static UINT32 insydeHs2Size(const ByteReader & reader, const UINT32 offset)
-{
-    return isFilledWith(reader, (UINT64)offset + sizeof(UINT32), INSYDE_HS2_ZEROS, 0) ? INSYDE_HS2_SIZE : 0;
-}
-
-static UINT32 insydeHcsSize(const ByteReader & reader, const UINT32 offset)
-{
-    return isFilledWith(reader, (UINT64)offset + 2 * sizeof(UINT32), INSYDE_HCS_ZEROS, 0) ? INSYDE_HCS_SIZE : 0;
-}
-
-static UINT32 insydeHssSize(const ByteReader & reader, const UINT32 offset)
-{
-    return isFilledWith(reader, (UINT64)offset + sizeof(UINT32), INSYDE_HSS_ZEROS, 0) ? INSYDE_HSS_SIZE : 0;
-}
-
-static void describeInsydeHs2(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    INSYDE_HS2_HEADER header;
-    (void)ByteReader(data).read(0, header);
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::InsydeVendorData;
-    item.name = UString("Insyde $HS2 block");
-    item.info = UString("GUID: ") + guidToUString(header.Guid, false) + UString("\n");
-}
-
-static void describeInsydeHcs(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    UINT32 number = 0;
-    (void)ByteReader(data).read(sizeof(UINT32), number);
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::InsydeVendorData;
-    item.name = UString("Insyde $HCS block");
-    item.info = usprintf("Number: %08Xh\n", number);
-}
-
-static void describeInsydeHss(const UByteArray &, VENDOR_DATA_INFO & item)
-{
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::InsydeVendorData;
-    item.name = UString("Insyde $HSS block");
-}
-
-static UINT32 insydeFileSize(const ByteReader & reader, const UINT32 offset)
-{
-    INSYDE_FILE_HEADER header;
-    std::vector<UINT16> name;
-    if (!reader.read(offset, header)
-        || header.DataSize == 0
-        || header.NameSize < 2 * sizeof(UINT16)
-        || header.NameSize > INSYDE_FILE_MAX_NAME_SIZE
-        || header.NameSize % sizeof(UINT16) != 0
-        || !reader.readArray((UINT64)offset + sizeof(header), header.NameSize / sizeof(UINT16), name)
-        || name.back() != 0)
-        return 0;
-    for (size_t i = 0; i + 1 < name.size(); i++) {
-        if (name[i] < ' ' || name[i] > '~')
-            return 0;
-    }
-    const UINT64 size = sizeof(header) + (UINT64)header.NameSize + header.DataSize;
-    return reader.fits(offset, size) ? (UINT32)size : 0;
-}
-
-static void describeInsydeFile(const UByteArray & data, VENDOR_DATA_INFO & item)
-{
-    INSYDE_FILE_HEADER header;
-    (void)ByteReader(data).read(0, header);
-    item.type = Types::VendorData;
-    item.subtype = Subtypes::InsydeVendorData;
-    item.name = UString("Insyde stored file");
-    item.text = uFromUcs2(data.constData() + sizeof(header), header.NameSize);
-    item.headerSize = sizeof(header) + header.NameSize;
-    item.info = UString("File name: ") + item.text + usprintf("\nState: %08Xh\n", header.State);
-    if (item.text == UString(INSYDE_BIOS_BACKUP_FILE))
-        item.contents = RawAreaContents;
-    if (item.text == UString(INSYDE_ME_HASH_FILE) && header.DataSize == SHA256_HASH_SIZE)
-        item.check = InsydeFileHashCheck;
-}
-
 // Whether an LZMA stream whose header makes sense starts at the offset
 static bool isHpBootBlockLzma(const ByteReader & reader, const UINT64 offset)
 {
@@ -1023,10 +945,6 @@ static const VendorDataLayout vendorDataLayouts[] = {
     { LENOVO_AREA_TABLE_SIGNATURE, 0, lenovoAreaTableSize, describeLenovoAreaTable },
     { AMI_ROM_LAYOUT_SIGNATURE, 0, amiRomLayoutSize, describeAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, 0, asusBackupSize, describeAsusBackup },
-    { INSYDE_HS2_SIGNATURE, 0, insydeHs2Size, describeInsydeHs2 },
-    { INSYDE_HCS_SIGNATURE, 0, insydeHcsSize, describeInsydeHcs },
-    { INSYDE_HSS_SIGNATURE, 0, insydeHssSize, describeInsydeHss },
-    { INSYDE_FILE_SIGNATURE, 0, insydeFileSize, describeInsydeFile },
     { HP_VERSION_SIGNATURE, 0, hpVersionBlockSize, describeHpVersionBlock },
     { HP_BOOT_BLOCK_VALUE, 0, hpBootBlockSize, describeHpBootBlock },
     { HP_BOOT_BLOCK_VALUE2, 0, hpBootBlockSize, describeHpBootBlock },
@@ -1494,29 +1412,6 @@ void FfsParser::checkHpCopies(const UModelIndex & item)
 }
 
 // Checks the hash of the ME recovery capsule, which stands in a file next to it
-void FfsParser::checkInsydeFileHash(const UModelIndex & item)
-{
-    const UModelIndex parent = model->parent(item);
-    for (int i = 0; i < model->rowCount(parent); i++) {
-        const UModelIndex capsule = model->index(i, 0, parent);
-        if (model->type(capsule) != Types::VendorData
-            || model->subtype(capsule) != Subtypes::InsydeVendorData
-            || model->text(capsule) != UString(INSYDE_ME_CAPSULE_FILE)
-            || !takeHashingBudget(model->bodySize(capsule)))
-            continue;
-        const UByteArray data = model->body(capsule);
-        UINT8 hash[SHA256_HASH_SIZE];
-        sha256(data.constData(), (size_t)data.size(), hash);
-        const bool valid = memcmp(hash, model->body(item).constData(), sizeof(hash)) == 0;
-        model->addInfoLine(item, UString("Capsule hash: ") + UString(valid ? "valid" : "invalid"));
-        if (!valid)
-            msgError(InsydeMessages::MeRecoveryHashInvalid, UString("Hash of the ME recovery capsule is invalid"),
-                     item);
-        return;
-    }
-    model->addInfoLine(item, UString("Capsule hash: not verified, the file wasn't found"));
-}
-
 // The hash that one of HP's signatures holds, or nothing if no key of the image opens it. A signature is
 // little-endian and a key big-endian, and crafted images can repeat the GUID of the key's file everywhere
 UByteArray FfsParser::openHpSignature(const std::string & signature, UString & keyPlace) const
@@ -1689,8 +1584,6 @@ void FfsParser::checkVendorData(const UModelIndex & index)
             checkDellSignature(vendorChecks[i].first);
             securityInfo += UString("\n");
         }
-        else if (vendorChecks[i].second == InsydeFileHashCheck)
-            checkInsydeFileHash(vendorChecks[i].first);
         else if (vendorChecks[i].second == HpSignaturePageCheck)
             checkHpSignaturePage(index, vendorChecks[i].first, volumes);
         else if (vendorChecks[i].second == HpBootBlockCheck)

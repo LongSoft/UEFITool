@@ -94,24 +94,6 @@ typedef struct AMI_ROM_LAYOUT_ENTRY_ {
 #define ASUS_BACKUP_SIGNATURE2 0x24504B42UL // BKP$
 #define ASUS_BACKUP_SIZE       0x1000
 
-// Blocks that older firmware has at the very end of a volume. What Insyde's are for isn't known: $HS2 and $HSS
-// hold 100h bytes that look random behind their first 20h, and $HCS only a number
-#define INSYDE_HS2_SIGNATURE 0x32534824UL // $HS2
-#define INSYDE_HCS_SIGNATURE 0x53434824UL // $HCS
-#define INSYDE_HSS_SIGNATURE 0x53534824UL // $HSS
-#define INSYDE_HS2_SIZE      0x120
-#define INSYDE_HCS_SIZE      0x10
-#define INSYDE_HSS_SIZE      0x120
-#define INSYDE_HS2_ZEROS     12 // Behind their signatures
-#define INSYDE_HCS_ZEROS     8
-#define INSYDE_HSS_ZEROS     28
-
-typedef struct INSYDE_HS2_HEADER_ {
-    UINT32 Signature;
-    UINT8 Zeros[12];
-    EFI_GUID Guid;
-} INSYDE_HS2_HEADER;
-
 // HP's version and board, which some volumes have a signature in front of
 #define HP_VERSION_SIGNATURE      0x47495324UL // $SIG
 #define HP_VERSION_SIGNATURE_SIZE 0x100
@@ -298,21 +280,6 @@ typedef struct HP_FLASH_LOG_TIME_ {
     UINT8 Second;
 } HP_FLASH_LOG_TIME;
 
-// A file Insyde's firmware keeps in the flash: this header, its name in UTF-16 with a zero at the end, and its
-// data. The BIOS region's backup is searched like other raw data, and one file is the SHA-256 of another's data
-#define INSYDE_FILE_SIGNATURE     0x53524446UL // FDRS
-#define INSYDE_FILE_MAX_NAME_SIZE 0x200
-#define INSYDE_BIOS_BACKUP_FILE   "BackupSbb.bin"
-#define INSYDE_ME_CAPSULE_FILE    "MeRecov.Cap"
-#define INSYDE_ME_HASH_FILE       "MeHash.bin"
-
-typedef struct INSYDE_FILE_HEADER_ {
-    UINT32 Signature;
-    UINT32 DataSize;
-    UINT32 NameSize; // In bytes, with the zero
-    UINT32 State;    // FFFFFF3Fh in known images, the meaning isn't known
-} INSYDE_FILE_HEADER;
-
 // Data in the flash of Fujitsu's laptops, packed in pieces of 64 KB. This header is followed by the pieces, each a
 // header and a stream of Tiano compression. The number of pieces is all there is to find it by
 #define FUJITSU_PACKED_VALUE      1 // For any number of pieces
@@ -362,7 +329,6 @@ enum VendorDataChecks {
     DellHashCheck,
     DellSistCheck,
     HpCopyCheck,
-    InsydeFileHashCheck,
     HpSignaturePageCheck,
     HpBootBlockCheck,
 };
@@ -422,10 +388,6 @@ inline bool isVendorDataValue(const UINT32 value)
         case LENOVO_FLASH_MAP_SIGNATURE:
         case LENOVO_AREA_TABLE_SIGNATURE:
         case AMI_ROM_LAYOUT_SIGNATURE:
-        case INSYDE_HS2_SIGNATURE:
-        case INSYDE_HCS_SIGNATURE:
-        case INSYDE_HSS_SIGNATURE:
-        case INSYDE_FILE_SIGNATURE:
         case HP_VERSION_SIGNATURE:
         case HP_BOOT_BLOCK_VALUE:
         case HP_BOOT_BLOCK_VALUE2:

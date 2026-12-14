@@ -344,7 +344,6 @@ private:
     void checkDellSignature(const UModelIndex & item);
     void checkDellHashTable(const UModelIndex & index, const UModelIndex & item);
     void checkHpCopies(const UModelIndex & item);
-    void checkInsydeFileHash(const UModelIndex & item);
     UByteArray openHpSignature(const std::string & signature, UString & keyPlace) const;
     void checkHpSignaturePage(const UModelIndex & index, const UModelIndex & item,
                               std::vector<std::pair<UModelIndex, UByteArray>> & volumes);

@@ -4998,72 +4998,6 @@ TEST_CASE("An Insyde FDC store outside an NVRAM volume isn't taken for the volum
     }
 }
 
-// A file of Insyde's store in the flash: a header with the sizes, the name in UTF-16, and the data
-static std::string insydeStoredFile(const std::string & name, const std::string & data)
-{
-    std::string file("FDRS\0\0\0\0\0\0\0\0\x3F\xFF\xFF\xFF", 16);
-    for (size_t i = 0; i <= name.size(); i++)
-        file += std::string(1, i < name.size() ? name[i] : '\0') + '\0';
-    put(file, 4, data.size(), 4);
-    put(file, 8, 2 * name.size() + 2, 4);
-    return file + data;
-}
-
-TEST_CASE("The files of Insyde's store are items, and the hash of the recovery capsule is checked")
-{
-    const std::string capsule(0x123, 'c');
-    std::string hash(32, '\0');
-    sha256(capsule.data(), capsule.size(), &hash[0]);
-    const std::string backup = ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, "abc")));
-    struct Case {
-        int offset; // Within the file with the hash, of a byte that changes
-        int files;
-        const char* check;
-    };
-    const Case cases[] = {
-        { -1, 3, "Capsule hash: valid" },
-        { 0x30, 3, "Capsule hash: invalid" },
-        { 0x08, 2, NULL }, // The size of the name, odd
-        { 0x24, 2, NULL }, // The zero that ends the name
-        { 0x12, 2, NULL }, // A letter of the name, not printable
-        { 0x07, 2, NULL }, // The size of the data, larger than the image
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        std::string hashFile = insydeStoredFile("MeHash.bin", hash);
-        if (cases[i].offset >= 0)
-            hashFile[cases[i].offset] ^= cases[i].offset == 0x12 ? 0x60 : 0x41;
-        TreeModel model;
-        FfsParser parser(&model);
-        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>())
-                                         + std::string(0x20, '\x11')
-                                         + hashFile
-                                         + std::string(0x40, '\xFF')
-                                         + insydeStoredFile("MeRecov.Cap", capsule)
-                                         + std::string(0x40, '\xFF')
-                                         + insydeStoredFile("BackupSbb.bin", backup)
-                                         + std::string(0x40, '\xFF'));
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::VendorData) == cases[i].files);
-        CHECK(hasMessage(parser, "Hash of the ME recovery capsule is invalid") == (i == 1));
-        // The backup of the BIOS region is searched
-        CHECK(countItems(model, Types::File) == 1);
-        if (!cases[i].check)
-            continue;
-        const UModelIndex item = firstItem(model, Types::VendorData);
-        CHECK(model.subtype(item) == Subtypes::InsydeVendorData);
-        CHECK(str(model.name(item)) == "Insyde stored file");
-        CHECK(str(model.text(item)) == "MeHash.bin");
-        CHECK(model.headerSize(item) == 0x26);
-        CHECK(str(model.info(item)).find("File name: MeHash.bin\nState: FFFFFF3Fh") != std::string::npos);
-        CHECK(str(model.info(item)).find(cases[i].check) != std::string::npos);
-        const UModelIndex last = model.index(model.rowCount(model.parent(item)) - 2, 0, model.parent(item));
-        CHECK(str(model.text(last)) == "BackupSbb.bin");
-        CHECK(model.type(model.index(0, 0, last)) == Types::Volume);
-    }
-}
-
 // HP's backup of the boot block: a marker, the size of the block and a signature in front of the content
 static std::string hpBootBlock(const std::string & marker, const std::string & content, const size_t size)
 {
@@ -12296,55 +12230,6 @@ TEST_CASE("A BMP picture in a raw area is an item when its size is that of its p
         CHECK(model.fullSize(index) == picture.size());
         CHECK(str(model.info(index)).find("Dimensions: 17 x 5\nBits per pixel: 4\n") != std::string::npos);
     }
-}
-
-// A volume with the block right behind its free space, and nothing but erased bytes behind the block
-static UByteArray volumeEndingWith(const std::string & block, const UINT32 blankSize)
-{
-    std::string volume = ffsVolume(std::vector<std::string>(), 0x2000);
-    volume.replace(volume.size() - block.size() - blankSize, block.size(), block);
-    return toBytes(volume);
-}
-
-static bool unknownVolumeData(const FfsParser & parser)
-{
-    return hasMessage(parser, "Non-UEFI data found in volume free space");
-}
-
-TEST_CASE("Insyde's blocks at the end of a volume are items of the volume")
-{
-    const std::string random = std::string(0x80, '\xA5') + std::string(0x80, '\x5A');
-    const std::string hs2 = std::string("$HS2")
-        + std::string(12, '\0')
-        + std::string("\xEE\x8C\xF1\x9E\xF2\xD6\x56\x41\xB6\xC6\xEE\x98\x92\x76\x83\xC8", 16)
-        + random;
-    const std::string hcs = std::string("$HCS\x35\xA2\x29\xB2", 8) + std::string(8, '\0');
-    const std::string hss = std::string("$HSS") + std::string(28, '\0') + random;
-    const UByteArray image = volumeEndingWith(hs2 + hcs + hss, 0);
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK_FALSE(unknownVolumeData(parser));
-    CHECK(ParserInvariants(&model).verify(image).empty());
-    CHECK(countItems(model, Types::Padding) == 0);
-    REQUIRE(countItems(model, Types::VendorData) == 3);
-    const UModelIndex first = firstItem(model, Types::VendorData);
-    const UModelIndex volume = model.parent(first);
-    REQUIRE(model.type(volume) == Types::Volume);
-    const struct {
-        const char* name;
-        UINT32 size;
-    } expected[] = { { "Insyde $HS2 block", 0x120 },
-                     { "Insyde $HCS block", 0x10 },
-                     { "Insyde $HSS block", 0x120 } };
-    for (int i = 0; i < 3; i++) {
-        CAPTURE(i);
-        const UModelIndex index = model.index(model.rowCount(volume) - 3 + i, 0, volume);
-        CHECK(model.subtype(index) == Subtypes::InsydeVendorData);
-        CHECK(model.name(index) == UString(expected[i].name));
-        CHECK(model.fullSize(index) == expected[i].size);
-    }
-    CHECK(str(model.info(first)).find("GUID: 9EF18CEE-D6F2-4156-B6C6-EE98927683C8\n") != std::string::npos);
 }
 
 TEST_CASE("HP's block at the end of a volume shows the board and the version")

@@ -59,8 +59,10 @@ HEADERS += uefitool.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
  ../common/formats/controllers/microchip_manifest.h \
+ ../common/formats/insyde/insyde_blocks.h \
  ../common/formats/insyde/insyde_dmi_store.h \
  ../common/formats/insyde/insyde_software_list.h \
+ ../common/formats/insyde/insyde_stored_file.h \
  ../common/formats/insyde/insyde_version_table.h \
  ../common/formats/intel/intel_bios_info.h \
  ../common/formats/intel/intel_pfr.h \
@@ -152,8 +154,10 @@ SOURCES += uefitool_main.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
  ../common/formats/controllers/microchip_manifest.cpp \
+ ../common/formats/insyde/insyde_blocks.cpp \
  ../common/formats/insyde/insyde_dmi_store.cpp \
  ../common/formats/insyde/insyde_software_list.cpp \
+ ../common/formats/insyde/insyde_stored_file.cpp \
  ../common/formats/insyde/insyde_version_table.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
  ../common/formats/intel/intel_pfr.cpp \
