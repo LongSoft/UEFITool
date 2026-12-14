@@ -142,7 +142,7 @@ static const RawAreaFormat formatTable[] = {
       nsdbStoreSize, parseNsdbStore },
     { STARTUP_AP_DATA_SIGNATURE, WHOLE_VALUE, 0, Types::StartupApDataEntry, 0,
       startupApDataSize, parseStartupApData },
-    { (UINT32)INTEL_FIT_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+    { (UINT32)INTEL_FIT_SIGNATURE, WHOLE_VALUE, 0, Types::IntelFit, 0,
       intelFitSize, parseIntelFit },
     { (UINT32)INTEL_FSP_MANIFEST_SIGNATURE, WHOLE_VALUE, 0, Types::FspManifest, 0,
       intelFspManifestSize, parseIntelFspManifest },
@@ -229,9 +229,9 @@ static const RawAreaFormat formatTable[] = {
       intelMicrocodeSize, parseIntelMicrocode },
     { INTEL_ACM_MODULE_TYPE, 0xFFFF, 0, Types::IntelAcm, 0, // The type is a UINT16
       intelAcmSize, parseIntelAcm },
-    { INTEL_KEY_MANIFEST_VALUE, WHOLE_VALUE, 0, Types::BootGuardManifest, 0,
+    { INTEL_KEY_MANIFEST_VALUE, WHOLE_VALUE, 0, Types::BootGuardKeyManifest, 0,
       intelKeyManifestSize, parseIntelKeyManifest },
-    { INTEL_BOOT_POLICY_VALUE, WHOLE_VALUE, 0, Types::BootGuardManifest, 0,
+    { INTEL_BOOT_POLICY_VALUE, WHOLE_VALUE, 0, Types::BootGuardBootPolicy, 0,
       intelBootPolicySize, parseIntelBootPolicy },
 };
 // clang-format on

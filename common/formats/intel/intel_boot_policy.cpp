@@ -403,10 +403,9 @@ USTATUS parseIntelBootPolicy(ParserContext & context, const UByteArray & data, c
     addVersions(info, policy);
     TreeModel* model = context.model;
     const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index = model->addItem(localOffset, Types::BootGuardManifest, Subtypes::BootPolicy,
-                                             UString("Boot Guard boot policy"), UString(), info.lines(),
-                                             data.left((int)policy.headerSize), data.mid((int)policy.headerSize),
-                                             UByteArray(), fixed, parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::BootGuardBootPolicy, 0, UString("Boot Guard boot policy"), UString(), info.lines(),
+        data.left((int)policy.headerSize), data.mid((int)policy.headerSize), UByteArray(), fixed, parent);
     for (size_t i = 0; i < policy.elements.size(); i++) {
         const IntelBootPolicyElement & element = policy.elements[i];
         const UByteArray body = data.mid((int)element.offset, (int)element.size);

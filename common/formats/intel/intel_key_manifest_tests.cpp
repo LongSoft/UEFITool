@@ -42,9 +42,8 @@ TEST_CASE("A key manifest in a raw area is an item, whether or not a FIT lists i
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::BootGuardManifest) == 1);
-        const UModelIndex item = firstItem(model, Types::BootGuardManifest);
-        CHECK(model.subtype(item) == Subtypes::KeyManifest);
+        REQUIRE(countItems(model, Types::BootGuardKeyManifest) == 1);
+        const UModelIndex item = firstItem(model, Types::BootGuardKeyManifest);
         CHECK(str(model.name(item)) == "Boot Guard key manifest");
         CHECK(model.base(item) == 0x68);
         CHECK(model.headerSize(item) == cases[i].headerSize);
@@ -101,7 +100,7 @@ TEST_CASE("A damaged key manifest makes no item, and is an error where the FIT l
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(componentImage(damaged[i])) == U_SUCCESS);
-        CHECK(countItems(model, Types::BootGuardManifest) == 0);
+        CHECK(countItems(model, Types::BootGuardKeyManifest) == 0);
         CHECK_FALSE(hasMessage(parser, "Manifest"));
 
         TreeModel listedModel;
@@ -140,7 +139,7 @@ TEST_CASE("A key manifest signed with exponent 17 is valid, though its key state
               != std::string::npos);
         CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
         const UModelIndex manifest = fitTarget(model, 1);
-        CHECK(model.type(manifest) == Types::BootGuardManifest);
+        CHECK(model.type(manifest) == Types::BootGuardKeyManifest);
         CHECK(model.fixed(manifest));
         CHECK((str(model.info(manifest)) + "\n").find(std::string("\nKey manifest signature: ") + cases[i].check)
               != std::string::npos);

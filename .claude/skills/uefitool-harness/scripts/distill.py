@@ -36,7 +36,7 @@ def tree_features(text, prefix=''):
             fields = [f.strip() for f in m.group(2).split(' | ')]
             features.add('item:' + fields[0])
             # An entry of the FIT is named after what it leads to
-            if fields[0].endswith('/ FIT entry') and len(fields) > 1:
+            if fields[0].split(' /')[0] == 'FIT entry' and len(fields) > 1:
                 features.add('fit:' + shape(fields[1]))
             continue
         s = line.strip()

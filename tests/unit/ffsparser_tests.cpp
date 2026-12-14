@@ -1725,7 +1725,7 @@ TEST_CASE("A cut Intel image whose last VTF leads to a FIT is mapped by that VTF
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
     CHECK(parser.getAddressDiff() == 0x100000000ULL - 0x4000);
-    CHECK_FALSE(model.records(firstItem(model, Types::DirectoryTable), RecordKinds::RecoveryPath).empty());
+    CHECK_FALSE(model.records(firstItem(model, Types::IntelFit), RecordKinds::RecoveryPath).empty());
 }
 
 TEST_CASE("A descriptor with a BIOS region as long as the image is Gigabyte's only if that region starts at 0")
@@ -2321,7 +2321,7 @@ TEST_CASE("The boot path of an image found by the brute-force search in a file i
     CHECK(recordsBelow(model, foundImage, RecordKinds::RecoveryPath) == 0);
 
     // The FIT names the normal items, which carry the boot path as in a parse without the brute-force mode
-    const UModelIndex fit = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable);
+    const UModelIndex fit = firstItem(model, Types::IntelFit);
     REQUIRE(model.rowCount(fit) == 1);
     bool removed = false;
     for (UModelIndex i = fit; i.isValid(); i = i.parent())
@@ -2728,8 +2728,10 @@ TEST_CASE("The data between the stores of an NVRAM volume is searched for a FIT 
     const UModelIndex volume = firstOfSubtype(model, Types::Volume, Subtypes::NvramVolume);
     REQUIRE(volume.isValid());
     REQUIRE(model.rowCount(volume) == 7);
-    const UINT8 expected[] = { Types::Padding, Types::BootGuardManifest, Types::Padding, Types::BootGuardManifest,
-                               Types::Padding, Types::DirectoryTable,    Types::Padding };
+    const UINT8 expected[] = { Types::Padding, Types::BootGuardKeyManifest,
+                               Types::Padding, Types::BootGuardBootPolicy,
+                               Types::Padding, Types::IntelFit,
+                               Types::Padding };
     for (int i = 0; i < 7; i++) {
         CAPTURE(i);
         CHECK(model.type(model.index(i, 0, volume)) == expected[i]);
@@ -4677,7 +4679,7 @@ TEST_CASE("The boot path of an Intel image is a recovery path")
     const UModelIndex volume = firstItem(model, Types::Volume);
     REQUIRE(volume.isValid());
     CHECK(recoveryPathCount(model, volume, RecoveryPathReasons::ResetVectorVolume) == 1);
-    const UModelIndex fit = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable);
+    const UModelIndex fit = firstItem(model, Types::IntelFit);
     CHECK(recoveryPathCount(model, fit, RecoveryPathReasons::Fit) == 1);
     const UModelIndex acm = model.index(0, 0, volume);
     CHECK(fitTarget(model, 1) == acm);
@@ -5377,7 +5379,7 @@ TEST_CASE(
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(countItems(model, Types::DirectoryTable) == 0);
+    CHECK(countItems(model, Types::NsdbStore) == 0);
     CHECK_FALSE(hasMessage(parser, "NSDB"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -5440,7 +5442,7 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, Types::DellDvarStore) == (enabled ? 2 : 0));
         CHECK(countItems(model, Types::Volume) == (enabled ? 2 : 1));
-        CHECK(firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable).isValid() == (enabled != 0));
+        CHECK(firstItem(model, Types::IntelFit).isValid() == (enabled != 0));
 
         TreeModel meModel;
         FfsParser meParser(&meModel);
@@ -5637,9 +5639,9 @@ TEST_CASE("A Boot Guard manifest stays with its file outside a volume, which the
         parser.setBruteForce(bruteForce);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(countItems(model, Types::File) == countItems(normalModel, Types::File) + (valid && bruteForce));
-        REQUIRE(countItems(model, Types::BootGuardManifest) == (!valid || bruteForce));
+        REQUIRE(countItems(model, Types::BootGuardKeyManifest) == (!valid || bruteForce));
         if (valid && bruteForce) {
-            const UModelIndex found = firstItem(model, Types::BootGuardManifest).parent();
+            const UModelIndex found = firstItem(model, Types::BootGuardKeyManifest).parent();
             CHECK(model.type(found) == Types::File);
             CHECK(model.subtype(found) == EFI_FV_FILETYPE_RAW);
         }

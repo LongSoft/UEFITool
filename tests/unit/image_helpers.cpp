@@ -874,7 +874,7 @@ std::string keyManifestV2()
 
 UModelIndex fitEntry(const TreeModel & model, const int number)
 {
-    return model.index(number - 1, 0, firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable));
+    return model.index(number - 1, 0, firstItem(model, Types::IntelFit));
 }
 
 std::string fitEntryInfo(const TreeModel & model, const int number)

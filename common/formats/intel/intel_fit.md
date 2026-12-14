@@ -4,7 +4,7 @@ Intel's processors read this table before they run any code of the BIOS. It says
 startup ACM and the manifests of [Boot Guard](intel_boot_guard.md) are.
 
 - **Code:** `intel_fit.h` has the structures, `intel_fit.cpp` the parser, `intel_fit_tests.cpp` the tests.
-- **Items:** the table, and one item for each entry. Types "Table" and "Table entry", both with the subtype of the FIT.
+- **Items:** the table, and one item for each entry. Types "FIT" and "FIT entry".
 
 The parser works in two steps:
 

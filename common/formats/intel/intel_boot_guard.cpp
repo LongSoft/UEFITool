@@ -32,9 +32,11 @@ const BootGuardPart bootGuardBootPolicy = { "Boot Policy", "Boot policy",
 
 void addBootGuardInfo(ParserContext & context, const UModelIndex & index, const UString & line)
 {
-    const UINT8 type = context.model->type(index);
-    if (type == Types::IntelAcm || type == Types::BootGuardManifest)
-        context.model->addInfoLine(index, line);
+    switch (context.model->type(index)) {
+        case Types::IntelAcm:
+        case Types::BootGuardKeyManifest:
+        case Types::BootGuardBootPolicy:  context.model->addInfoLine(index, line); break;
+    }
 }
 
 // Only the first key of each part is kept: images have one ACM and one manifest of each kind, while a crafted FIT

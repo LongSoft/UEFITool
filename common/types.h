@@ -89,7 +89,7 @@ enum ItemTypes {
     // A code partition no partition table describes: one of an ME 6 or 7 update image, or a file holding one
     MePartition,
     IntelAcm,
-    BootGuardManifest,
+    BootGuardKeyManifest,
     // Firmware of a controller whose kind nothing tells, see the types of the known kinds below
     ControllerFirmware,
     // A signed block of Intel's platform firmware resilience
@@ -182,6 +182,10 @@ enum ItemTypes {
     SonyPicture,
     // The table at the end of the microcode file of AMI
     AmiMicrocodeTable,
+    BootGuardBootPolicy,
+    // Intel's firmware interface table, and an entry of it
+    IntelFit,
+    IntelFitEntry,
 };
 }
 
@@ -250,8 +254,6 @@ enum DirectoryTableSubtypes {
     FirmwareEntryTable = 85,
     // The $IMD directory of an IMD region, whose records are its entries
     ImdDirectory,
-    // Intel's Firmware Interface Table, the header entry of which is the table's header
-    FitTable,
 };
 
 enum PaddingSubtypes {
@@ -411,11 +413,6 @@ enum IntelAcmSubtypes {
     TxtAcm = 50,
     StartupAcm,
     BootGuardAcm,
-};
-
-enum BootGuardManifestSubtypes {
-    KeyManifest = 60,
-    BootPolicy,
 };
 
 // The maker of the controller or of its firmware. The last four are for firmware of unknown makers, and for the

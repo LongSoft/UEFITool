@@ -10,7 +10,7 @@ lets the processor run that code. Everything behind the IBB is the BIOS's own ta
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `BootGuardManifest` | `BootPolicy` | Boot Guard boot policy |
+| `BootGuardBootPolicy` | | Boot Guard boot policy |
 | `BootPolicyElement` | | IBB element, TXT element, Platform configuration data element, PFR element, Platform manufacturer data element, Key signature or Unknown element |
 
 ## Where it is
@@ -20,8 +20,8 @@ In a raw area: a raw file or section, or between the volumes. The FIT has an ent
 ## Example
 
 ```
-Name                                    Type                   Subtype
-Boot Guard boot policy                  Boot Guard manifest    Boot policy
+Name                                    Type
+Boot Guard boot policy                  Boot Guard boot policy
   IBB element                           Boot policy element
   TXT element                           Boot policy element
   Platform configuration data element   Boot policy element

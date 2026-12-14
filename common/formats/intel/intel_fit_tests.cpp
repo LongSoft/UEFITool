@@ -74,7 +74,6 @@ TEST_CASE("The FIT pointer and the FIT entries are references to their items")
     ReferenceTarget target;
     REQUIRE(resolveReference(&model, vtf, pointer[0], target));
     const UModelIndex fit = model.index(0, 0, fitFile);
-    CHECK(model.subtype(fit) == Subtypes::FitTable);
     CHECK(target.item == fit);
     CHECK(target.offset == 0);
     CHECK(str(model.info(fit)).find("FIT address: FFFF0088h") != std::string::npos);
@@ -154,7 +153,7 @@ TEST_CASE("The FIT of the second boot block says which pointer leads to it")
         FfsParser parser(&model);
         const UByteArray image = twoBootBlocks(test.pointer);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        const UModelIndex fit = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable);
+        const UModelIndex fit = firstItem(model, Types::IntelFit);
         REQUIRE(fit.isValid());
         CHECK(model.base(fit) == 0x60);
         CHECK((str(model.info(fit)).find(test.info) != std::string::npos) == test.found);
@@ -179,7 +178,7 @@ TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and 
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex fit = firstItem(model, Types::DirectoryTable);
+    const UModelIndex fit = firstItem(model, Types::IntelFit);
     REQUIRE(model.rowCount(fit) == 4);
     const UINT64 values[] = { 0x100000000ULL - 0x20000, 0x100001000ULL };
     for (int i = 0; i < 2; i++) {
@@ -453,8 +452,7 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     const UModelIndex fitFile = model.index(1, 0, volume);
     REQUIRE(model.rowCount(fitFile) == 3);
     const UModelIndex tableItem = model.index(1, 0, fitFile);
-    CHECK(model.type(tableItem) == Types::DirectoryTable);
-    CHECK(model.subtype(tableItem) == Subtypes::FitTable);
+    CHECK(model.type(tableItem) == Types::IntelFit);
     CHECK(model.name(tableItem) == UString("FIT"));
     CHECK(model.text(tableItem).isEmpty());
     CHECK(model.header(tableItem).size() == 0x10);
@@ -462,7 +460,7 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     CHECK(model.fixed(tableItem));
     REQUIRE(model.rowCount(tableItem) == 2);
     const UModelIndex entryItem = model.index(0, 0, tableItem);
-    CHECK(model.type(entryItem) == Types::DirectoryTableEntry);
+    CHECK(model.type(entryItem) == Types::IntelFitEntry);
     CHECK(model.name(entryItem) == UString("Microcode"));
     CHECK(str(model.info(entryItem)).find(str(usprintf("Address: %016" PRIX64 "h", entries[0].first)))
           != std::string::npos);
@@ -484,7 +482,7 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     // The table nothing points to is shown the same way and doesn't fix its file
     const UModelIndex otherFile = model.index(2, 0, volume);
     REQUIRE(model.rowCount(otherFile) == 2);
-    CHECK(model.subtype(model.index(0, 0, otherFile)) == Subtypes::FitTable);
+    CHECK(model.type(model.index(0, 0, otherFile)) == Types::IntelFit);
     CHECK_FALSE(model.fixed(otherFile));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -499,9 +497,9 @@ TEST_CASE("A FIT outside of files and one in a padding file are fixed at their p
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(countItems(model, Types::DirectoryTable) == 2);
-    const UModelIndex second = firstItem(model, Types::DirectoryTable, firstItem(model, Types::Volume));
-    const UModelIndex tables[] = { firstItem(model, Types::DirectoryTable), second };
+    CHECK(countItems(model, Types::IntelFit) == 2);
+    const UModelIndex second = firstItem(model, Types::IntelFit, firstItem(model, Types::Volume));
+    const UModelIndex tables[] = { firstItem(model, Types::IntelFit), second };
     for (int i = 0; i < 2; i++) {
         CAPTURE(i);
         REQUIRE(tables[i].isValid());
@@ -532,7 +530,7 @@ TEST_CASE("The FIT signature alone makes no table")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(ffsVolume(files, 0x2000))) == U_SUCCESS);
-        CHECK(countItems(model, Types::DirectoryTable) == 0);
+        CHECK(countItems(model, Types::IntelFit) == 0);
     }
 }
 
@@ -649,7 +647,7 @@ TEST_CASE("A FIT inside of an executable is a table between paddings with the re
             FfsParser parser(&model);
             REQUIRE(parser.parse(image) == U_SUCCESS);
             CHECK(ParserInvariants(&model).verify(image).empty());
-            const UModelIndex fitItem = firstItem(model, Types::DirectoryTable);
+            const UModelIndex fitItem = firstItem(model, Types::IntelFit);
             REQUIRE(fitItem.isValid() == (j == 0));
             if (j == 1) {
                 const UModelIndex whole = model.findByBase(0x200);
@@ -694,7 +692,7 @@ TEST_CASE("A FIT behind the files of a volume is an item of the volume")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex item = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FitTable);
+    const UModelIndex item = firstItem(model, Types::IntelFit);
     REQUIRE(item.isValid());
     CHECK(model.base(item) == 0x800);
     CHECK(model.type(item.parent()) == Types::Volume);
@@ -729,7 +727,7 @@ TEST_CASE("A damaged FIT the pointer leads to is an error on the item it is in")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK_FALSE(firstItem(model, Types::DirectoryTable).isValid());
+        CHECK_FALSE(firstItem(model, Types::IntelFit).isValid());
         const int position = messagePosition(parser, cases[i].message);
         REQUIRE(position >= 0);
         const Message message = parser.getMessages()[position];

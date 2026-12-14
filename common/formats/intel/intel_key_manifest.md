@@ -10,7 +10,7 @@ boot policy. So a manufacturer can change these keys without touching the fuses.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `BootGuardManifest` | `KeyManifest` | Boot Guard key manifest |
+| `BootGuardKeyManifest` | | Boot Guard key manifest |
 
 ## Where it is
 
@@ -19,8 +19,8 @@ In a raw area: a raw file or section, or between the volumes. The FIT has an ent
 ## Example
 
 ```
-Name                      Type                  Subtype        Text
-Boot Guard key manifest   Boot Guard manifest   Key manifest
+Name                      Type
+Boot Guard key manifest   Boot Guard key manifest
 ```
 
 Its info, when the FIT lists the manifest:

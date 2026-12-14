@@ -1773,9 +1773,10 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
 static bool isMovableInRawArea(const UINT8 type)
 {
     switch (type) {
-        case Types::DirectoryTable:    // The FIT
+        case Types::IntelFit:
         case Types::IntelAcm:
-        case Types::BootGuardManifest:
+        case Types::BootGuardKeyManifest:
+        case Types::BootGuardBootPolicy:
         case Types::FspManifest:
         case Types::NsdbStore:         return true;
         default:                       return false;

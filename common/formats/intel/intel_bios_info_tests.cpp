@@ -231,7 +231,7 @@ TEST_CASE("A FIT in the same executable as a BIOS info table is an item next to 
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     const UModelIndex section = firstItem(model, Types::Section);
-    const UINT8 types[] = { Types::Padding, Types::DirectoryTable, Types::Padding, Types::BiosInfoTable };
+    const UINT8 types[] = { Types::Padding, Types::IntelFit, Types::Padding, Types::BiosInfoTable };
     REQUIRE(model.rowCount(section) == 4);
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);

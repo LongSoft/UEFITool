@@ -46,9 +46,8 @@ TEST_CASE("A boot policy in a raw area is an item, whether or not a FIT lists it
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::BootGuardManifest) == 1);
-        const UModelIndex item = firstItem(model, Types::BootGuardManifest);
-        CHECK(model.subtype(item) == Subtypes::BootPolicy);
+        REQUIRE(countItems(model, Types::BootGuardBootPolicy) == 1);
+        const UModelIndex item = firstItem(model, Types::BootGuardBootPolicy);
         CHECK(str(model.name(item)) == "Boot Guard boot policy");
         CHECK(model.base(item) == 0x68);
         CHECK(model.headerSize(item) == cases[i].headerSize);
@@ -103,8 +102,8 @@ TEST_CASE("The elements of a boot policy are items in it")
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::BootGuardManifest) == 1);
-        const UModelIndex policy = firstItem(model, Types::BootGuardManifest);
+        REQUIRE(countItems(model, Types::BootGuardBootPolicy) == 1);
+        const UModelIndex policy = firstItem(model, Types::BootGuardBootPolicy);
         CHECK(model.fullSize(policy) == cases[i].policy.size());
         REQUIRE(model.rowCount(policy) == cases[i].count);
         for (int j = 0; j < cases[i].count; j++) {
@@ -244,7 +243,7 @@ TEST_CASE("A damaged boot policy makes no item, and is an error where the FIT le
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(componentImage(damaged[i])) == U_SUCCESS);
-        CHECK(countItems(model, Types::BootGuardManifest) == 0);
+        CHECK(countItems(model, Types::BootGuardBootPolicy) == 0);
         CHECK_FALSE(hasMessage(parser, "Policy"));
 
         TreeModel listedModel;
@@ -265,7 +264,7 @@ TEST_CASE("A boot policy whose lists run past their element is an item, and an e
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(policyImage(policy)) == U_SUCCESS);
-    CHECK(countItems(model, Types::BootGuardManifest) == 1);
+    CHECK(countItems(model, Types::BootGuardBootPolicy) == 1);
     CHECK(messageLevel(parser, "Unable to parse Boot Policy") == MessageLevels::Error);
     CHECK(parser.getSecurityInfo().isEmpty());
 }
@@ -289,7 +288,8 @@ static UByteArray sm3PolicyImage(const std::string & sm3Hash)
 // The results of the IBB integrity records of the Boot Policy
 static std::vector<UINT8> ibbResults(const TreeModel & model)
 {
-    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, firstItem(model, Types::BootGuardManifest));
+    const std::vector<INTEGRITY_RECORD> integrity =
+        integrityOf(model, firstItem(model, Types::BootGuardBootPolicy));
     std::vector<UINT8> results;
     for (size_t i = 0; i < integrity.size(); i++) {
         if (integrity[i].mechanism == IntegrityMechanisms::BootGuardIbb)

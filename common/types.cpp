@@ -99,7 +99,10 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ExecutableImage:            return UString("Executable image");
         case Types::MePartition:                return UString("ME partition");
         case Types::IntelAcm:                   return UString("Intel ACM");
-        case Types::BootGuardManifest:          return UString("Boot Guard manifest");
+        case Types::BootGuardKeyManifest:       return UString("Boot Guard key manifest");
+        case Types::BootGuardBootPolicy:        return UString("Boot Guard boot policy");
+        case Types::IntelFit:                   return UString("FIT");
+        case Types::IntelFitEntry:              return UString("FIT entry");
         case Types::ControllerFirmware:         return UString("Controller firmware");
         case Types::PfrBlock:                   return UString("PFR block");
         case Types::OptionRom:                  return UString("Option ROM");
@@ -352,12 +355,6 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             else if (subtype == Subtypes::BootGuardAcm)
                 return UString("Boot Guard");
             break;
-        case Types::BootGuardManifest:
-            if (subtype == Subtypes::KeyManifest)
-                return UString("Key manifest");
-            else if (subtype == Subtypes::BootPolicy)
-                return UString("Boot policy");
-            break;
         case Types::Picture:
             if (subtype == Subtypes::JpegPicture)
                 return UString("JPEG");
@@ -410,7 +407,6 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::ISHDirectory)                 return UString("ISH table");
             if (subtype == Subtypes::FirmwareEntryTable)           return UString("FET");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD table");
-            if (subtype == Subtypes::FitTable)                     return UString("FIT");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -419,7 +415,6 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::ComboDirectory)               return UString("Combo directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
             if (subtype == Subtypes::ImdDirectory)                 return UString("IMD record");
-            if (subtype == Subtypes::FitTable)                     return UString("FIT entry");
             // clang-format on
             break;
         case Types::DirectoryRegion:

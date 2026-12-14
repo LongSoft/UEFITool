@@ -164,28 +164,22 @@ USTATUS parseIntelFit(ParserContext & context, const UByteArray & data, const UI
     else
         info.text("Checksum", usprintf("%02Xh, not used", header.Checksum));
     const ItemFixedState fixed = fixedStateInRawArea(context.model, parent);
-    const UModelIndex table = context.model->addItem(
-        localOffset, Types::DirectoryTable, Subtypes::FitTable, UString("FIT"), UString(), info.toString(),
-        data.left(entrySize), data.mid(entrySize), UByteArray(), fixed, parent);
+    const UModelIndex table =
+        context.model->addItem(localOffset, Types::IntelFit, 0, UString("FIT"), UString(), info.toString(),
+                               data.left(entrySize), data.mid(entrySize), UByteArray(), fixed, parent);
     for (size_t i = 1; i < entries.size(); i++) {
         const UINT32 offset = (UINT32)i * entrySize;
-        context.model->addItem(offset, Types::DirectoryTableEntry, Subtypes::FitTable,
-                               intelFitEntryTypeName(entries[i].Type), UString(), entryInfo(entries[i]).toString(),
-                               data.mid(offset, entrySize), UByteArray(), UByteArray(), fixed, table);
+        context.model->addItem(offset, Types::IntelFitEntry, 0, intelFitEntryTypeName(entries[i].Type), UString(),
+                               entryInfo(entries[i]).toString(), data.mid(offset, entrySize), UByteArray(),
+                               UByteArray(), fixed, table);
     }
     return U_SUCCESS;
-}
-
-// A FIT found in a raw area is a table in the tree, with an item for each entry after the header
-static bool isFitItem(const TreeModel* model, const UModelIndex & index)
-{
-    return model->type(index) == Types::DirectoryTable && model->subtype(index) == Subtypes::FitTable;
 }
 
 // The item of an entry. A table that is damaged has none, and then its entries have no items either
 static UModelIndex entryItem(const TreeModel* model, const FitTable & table, const UINT32 number)
 {
-    if (!isFitItem(model, table.item))
+    if (model->type(table.item) != Types::IntelFit)
         return UModelIndex();
     return model->index((int)number - 1, 0, table.item);
 }
@@ -225,7 +219,7 @@ static void findFit(ParserContext & context, const UModelIndex & index, FitTable
 {
     const TreeModel* model = context.model;
     // A FIT is taken as a whole. Unpacked data has no address that a FIT pointer could hold
-    const bool isTable = isFitItem(model, index);
+    const bool isTable = model->type(index) == Types::IntelFit;
     const bool hasAddresses = !model->compressed(index);
     for (int i = 0; i < model->rowCount(index) && !isTable && hasAddresses; i++) {
         findFit(context, model->index(i, 0, index), table);

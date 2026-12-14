@@ -150,10 +150,11 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
         const std::string line = std::string("\nBoot policy key hash: ") + cases[i].check;
         CHECK(str(parser.getSecurityInfo()).find(line) != std::string::npos);
         // Both ends of the link say whether it holds
+        const UINT8 types[] = { Types::BootGuardKeyManifest, Types::BootGuardBootPolicy };
         for (int j = 1; j <= 2; j++) {
             CAPTURE(j);
             const UModelIndex manifest = fitTarget(model, j);
-            CHECK(model.type(manifest) == Types::BootGuardManifest);
+            CHECK(model.type(manifest) == types[j - 1]);
             CHECK((str(model.info(manifest)) + "\n").find(line) != std::string::npos);
         }
         CHECK(hasMessage(parser, "Boot Policy key hash stored in Key Manifest differs") == cases[i].message);

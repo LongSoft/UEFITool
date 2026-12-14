@@ -16,7 +16,7 @@ SNAPSHOT = '''## tree
 [0.1] File / SEC core | 1BA0062E-C779-4582-8566-336AE8F78F09 | Volume Top File
   record: pin reason=ffs-fixed-attribute
   record: file emptyByte=FFh guid=1BA0062E-C779-4582-8566-336AE8F78F09
-[0.3] Table entry / FIT entry | Microcode
+[0.3] FIT entry /  | Microcode
   | CPU signature: 000906A3h
 ## messages
 [0.1] parseFileHeader: invalid header checksum 5Ah, should be 3Ch
