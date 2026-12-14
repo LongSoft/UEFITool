@@ -10435,6 +10435,21 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
     return 0;
 }
 
+// The instance ID of a code partition is in one of two extensions of its manifest
+static bool cpdInstanceId(const UINT32 type, const UByteArray & extension, UINT32 & instanceId)
+{
+    const ByteReader reader(extension);
+    CPD_EXT_PARTITION_INFO partitionInfo;
+    CPD_EXT_IFWI_PARTITION_MANIFEST partitionManifest;
+    if (type == CPD_EXT_TYPE_PARTITION_INFO && reader.read(0, partitionInfo))
+        instanceId = partitionInfo.InstanceId;
+    else if (type == CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST && reader.read(0, partitionManifest))
+        instanceId = partitionManifest.InstanceId;
+    else
+        return false;
+    return true;
+}
+
 USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset)
 {
     if (!index.isValid()) {
@@ -10443,6 +10458,11 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
 
     // Two types mean one thing in a metadata partition and another in a manifest
     const bool inMetadata = model->subtype(index) == Subtypes::MetadataCpdPartition;
+    // An ME region has a LOCL partition for each language and a WCOD one for each wireless chip, and from ME 11 on
+    // only the instance ID in the manifest tells them apart
+    const UModelIndex partition = model->findParentOfType(index, Types::FptPartition);
+    const UString partitionName = model->name(partition);
+    bool needsInstance = !inMetadata && (partitionName == UString("LOCL") || partitionName == UString("WCOD"));
     UByteArray body = model->body(index);
     const ByteReader reader(body);
     UINT32 offset = 0;
@@ -10467,6 +10487,12 @@ USTATUS FfsParser::parseCpdExtensionsArea(const UModelIndex & index, const UINT3
                                extension.left(headerSize), extension.mid(headerSize), UByteArray(), Fixed, index);
             if (headerSize > 0) {
                 parseCpdExtensionEntries(extIndex, extHeader.Type, inMetadata);
+            }
+            UINT32 instanceId = 0;
+            if (needsInstance && cpdInstanceId(extHeader.Type, extension, instanceId)) {
+                model->setText(partition, usprintf("Instance %Xh", instanceId));
+                model->addInfoLine(partition, usprintf("Instance ID: %Xh", instanceId));
+                needsInstance = false;
             }
             if (!warning.isEmpty()) {
                 msgWarning(UString(__FUNCTION__) + UString(": ") + warning, extIndex);

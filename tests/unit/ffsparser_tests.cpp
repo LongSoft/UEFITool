@@ -6349,6 +6349,38 @@ TEST_CASE("Code partitions behind the last one of an ME partition table are foun
     CHECK(countItems(model, Types::CpdPartition) == 2);
 }
 
+TEST_CASE("The instance ID of a LOCL or WCOD partition is its Text, from either extension of its manifest")
+{
+    const size_t extension = 0x40 + sizeof(CPD_MANIFEST_HEADER) + 0x10;
+    std::string locl = codePartition("LOCL", 1, CPD_EXT_TYPE_PARTITION_INFO, 0x1000, 0x1000);
+    put(locl, extension + offsetof(CPD_EXT_PARTITION_INFO, InstanceId), 0x1B, 4);
+    std::string wcod = codePartition("WCOD", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x1000, 0x1000);
+    put(wcod, extension + offsetof(CPD_EXT_IFWI_PARTITION_MANIFEST, InstanceId), 0x2723, 4);
+    // Other partitions have an ID too, which tells nothing
+    std::string pchc = codePartition("PCHC", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x1000, 0x1000);
+    put(pchc, extension + offsetof(CPD_EXT_IFWI_PARTITION_MANIFEST, InstanceId), 1, 4);
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(meUpdateFileWith(locl + wcod + pchc), model);
+    REQUIRE(items.size() == 6);
+    const struct {
+        const char* name;
+        const char* text;
+        const char* line;
+    } cases[] = {
+        { "LOCL", "Instance 1Bh", "\nInstance ID: 1Bh" },
+        { "WCOD", "Instance 2723h", "\nInstance ID: 2723h" },
+        { "PCHC", "", "" },
+    };
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UModelIndex partition = model.index(3 + i, 0, model.index(0, 0));
+        CHECK(str(model.name(partition)) == cases[i].name);
+        CHECK(str(model.text(partition)) == cases[i].text);
+        CHECK(str(model.info(partition)).find(cases[i].line) != std::string::npos);
+        CHECK((str(model.info(partition)).find("Instance ID: ") == std::string::npos) == (i == 2));
+    }
+}
+
 TEST_CASE(
     "Older code partitions behind the last one of an ME partition table take the size of their listed namesake")
 {
