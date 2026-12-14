@@ -251,6 +251,18 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Data");
             else if (subtype == Subtypes::GlutFptPartition)
                 return UString("GLUT");
+            else if (subtype == Subtypes::NvramFptPartition)
+                return UString("NVRAM");
+            else if (subtype == Subtypes::GenericFptPartition)
+                return UString("Generic");
+            else if (subtype == Subtypes::EffsFptPartition)
+                return UString("EFFS");
+            else if (subtype == Subtypes::UnknownFptPartition)
+                return UString("Unknown");
+            else if (subtype == Subtypes::ZeroFptPartition)
+                return UString("Empty (00h)");
+            else if (subtype == Subtypes::OneFptPartition)
+                return UString("Empty (FFh)");
             break;
         case Types::IfwiPartition:
             if (subtype == Subtypes::BootIfwiPartition)

@@ -336,6 +336,22 @@ USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
     return parseIfwi17Region(model->body(index), index, ptIndex, version);
 }
 
+static const struct {
+    const char* name;
+    UINT8 subtype;
+} fptPartitionTypes[] = {
+    { "code", Subtypes::CodeFptPartition },   { "data", Subtypes::DataFptPartition },
+    { "NVRAM", Subtypes::NvramFptPartition }, { "generic", Subtypes::GenericFptPartition },
+    { "EFFS", Subtypes::EffsFptPartition },   { "unknown", Subtypes::UnknownFptPartition },
+};
+#define KNOWN_FPT_PARTITION_TYPES 5U // All but the last one, which stands for the others
+
+static UString fptPartitionTypeLine(const UINT8 type)
+{
+    return usprintf("Partition type: %02Xh (%s)", type,
+                    fptPartitionTypes[std::min((UINT32)type, KNOWN_FPT_PARTITION_TYPES)].name);
+}
+
 // Adds an FPT partition, and what its first ownSize bytes hold: the CPD or BPDT of a code partition, or a backup
 // of the partition table
 UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry,
@@ -344,9 +360,13 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
 {
     UByteArray partition = region.mid(entry.Offset, entry.Size);
     UString name = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4);
-    const UINT8 subtype = (UINT8)(Subtypes::CodeFptPartition + entry.Type);
+    // An empty partition says so in its subtype, as the info has the type anyway
+    UINT8 subtype = fptPartitionTypes[std::min((UINT32)entry.Type, KNOWN_FPT_PARTITION_TYPES)].subtype;
+    const UINT8 fill = getPaddingType(partition);
+    if (!partition.isEmpty() && fill != Subtypes::DataPadding)
+        subtype = fill == Subtypes::OnePadding ? Subtypes::OneFptPartition : Subtypes::ZeroFptPartition;
     const UByteArray contents = partition.left(ownSize);
-    UString info = unlisted ? UString("FPT entry: absent") : usprintf("Partition type: %02Xh", entry.Type);
+    UString info = unlisted ? UString("FPT entry: absent") : fptPartitionTypeLine(entry.Type);
     CPD_MANIFEST_HEADER manifest;
     UByteArray manifestName;
     const bool hasManifest = entry.Type == 0 && meManifestAt(contents, 0, manifest, manifestName);
@@ -473,8 +493,8 @@ UModelIndex MeParser::addFptStore(const UByteArray & region, const UINT32 romByp
 // Adds an entry of a partition table
 UModelIndex MeParser::addFptEntry(const FPT_HEADER_ENTRY & entry, const UINT32 offset, const UModelIndex & table)
 {
-    const UString info = usprintf("Partition offset: %Xh\nPartition length: %Xh\nPartition type: %02Xh",
-                                  entry.Offset, entry.Size, entry.Type);
+    const UString info = usprintf("Partition offset: %Xh\nPartition length: %Xh\n", entry.Offset, entry.Size)
+        + fptPartitionTypeLine(entry.Type);
     return model->addItem(
         offset, Types::FptEntry, fptEntryValid(entry) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry,
         visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4), UString(), info, UByteArray(),

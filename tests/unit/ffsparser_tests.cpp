@@ -6239,6 +6239,46 @@ TEST_CASE("The backup of an ME partition table in a partition of its own is show
     CHECK(countItems(plainModel, Types::FptStore) == 1);
 }
 
+TEST_CASE("The subtype of an FPT partition tells its type, or that it is empty")
+{
+    const struct {
+        UINT8 type;
+        char fill; // Of all bytes of the partition but the first one
+        char first;
+        const char* subtype;
+        const char* typeName;
+    } cases[] = {
+        { 0x00, 'f', 'f', "Code", "00h (code)" },
+        { 0x01, 'f', 'f', "Data", "01h (data)" },
+        { 0x02, 'f', 'f', "NVRAM", "02h (NVRAM)" },
+        { 0x03, 'f', 'f', "Generic", "03h (generic)" },
+        { 0x04, 'f', 'f', "EFFS", "04h (EFFS)" },
+        { 0x07, 'f', 'f', "Unknown", "07h (unknown)" },
+        // The highest type there is doesn't reach the subtypes of other items
+        { 0x7F, 'f', 'f', "Unknown", "7Fh (unknown)" },
+        { 0x01, '\xFF', '\xFF', "Empty (FFh)", "01h (data)" },
+        { 0x03, '\0', '\0', "Empty (00h)", "03h (generic)" },
+        // A single byte is enough to make it data
+        { 0x01, '\xFF', '\0', "Data", "01h (data)" },
+        { 0x03, '\0', '\xFF', "Generic", "03h (generic)" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        file[0x30 + 0x1C] = (char)cases[i].type;
+        file.replace(0x1000, 0x1000, std::string(0x1000, cases[i].fill));
+        file[0x1000] = cases[i].first;
+        TreeModel model;
+        (void)regionItems(file, model);
+        const UModelIndex partition = firstItem(model, Types::FptPartition);
+        REQUIRE(partition.isValid());
+        CHECK(str(itemSubtypeToUString(Types::FptPartition, model.subtype(partition))) == cases[i].subtype);
+        const std::string type = std::string("Partition type: ") + cases[i].typeName;
+        CHECK(str(model.info(partition)).find(type) != std::string::npos);
+        CHECK(str(model.info(firstItem(model, Types::FptEntry))).find(type) != std::string::npos);
+    }
+}
+
 // An Intel image whose ME region at 1000h is an IFWI 1.7 layout with the flags given. Its data partition starts
 // with a partition table of two entries, FTPR at 2000h and RSTR behind the table, and has a copy of the table
 // 1000h behind it when asked for

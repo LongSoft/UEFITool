@@ -323,6 +323,12 @@ enum FptPartitionSubtypes {
     CodeFptPartition = 230,
     DataFptPartition,
     GlutFptPartition,
+    NvramFptPartition,
+    GenericFptPartition,
+    EffsFptPartition,
+    UnknownFptPartition,
+    ZeroFptPartition,
+    OneFptPartition,
 };
 
 enum CpdPartitionSubtypes {
