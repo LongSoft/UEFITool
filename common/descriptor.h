@@ -469,25 +469,6 @@ typedef enum AMD_BIOS_TYPE_ {
     AMD_BIOS_TYPE_99 = 0x99,
 } AMD_BIOS_TYPE;
 
-// A PCI expansion ROM image starts with 55 AA and keeps the offset of its PCI data structure at 18h. That one
-// starts with "PCIR" and keeps the device's base class at 0Fh, 03h for a display controller
-#define PCI_EXPANSION_ROM_SIGNATURE          0xAA55
-#define PCI_EXPANSION_ROM_PCIR_OFFSET        0x18
-#define PCI_DATA_STRUCTURE_SIGNATURE         0x52494350 // "PCIR"
-#define PCI_DATA_STRUCTURE_BASE_CLASS_OFFSET 0x0F
-#define PCI_BASE_CLASS_DISPLAY               0x03
-
-// The start of a PCI data structure; its class code is the interface, the subclass, then the base class
-typedef struct PCI_DATA_STRUCTURE_ {
-    UINT32 Signature; // "PCIR"
-    UINT16 VendorId;
-    UINT16 DeviceId;
-    UINT16 DeviceListOffset;
-    UINT16 Length;
-    UINT8 Revision;
-    UINT8 ClassCode[3];
-} PCI_DATA_STRUCTURE;
-
 // Embedded firmware descriptor
 typedef struct AMD_EMBEDDED_FIRMWARE_ {
     UINT32 Signature;        // 0x55AA55AA

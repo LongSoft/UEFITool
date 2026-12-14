@@ -96,6 +96,10 @@ enum ItemTypes {
     PfrBlock,
     // A data block a BIOS or laptop vendor keeps next to the firmware
     VendorData,
+    // A legacy option ROM of a PCI device, such as a video BIOS
+    OptionRom,
+    // A picture, such as a logo shown at boot
+    Picture,
 };
 }
 
@@ -250,6 +254,11 @@ enum VendorDataSubtypes {
     AsusVendorData = 192,
     InsydeVendorData,
     LenovoVendorData,
+};
+
+enum PictureSubtypes {
+    JpegPicture = 197,
+    BmpPicture,
 };
 
 enum SlicDataSubtypes {

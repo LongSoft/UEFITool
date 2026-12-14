@@ -23,6 +23,7 @@
 #include "../../common/descriptor.h"
 #include "../../common/digest/sha2.h"
 #include "../../common/digest/sm3.h"
+#include "../../common/embeddeddata.h"
 #include "../../common/peimage.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
@@ -9525,6 +9526,135 @@ TEST_CASE("Nothing from ASUS's backup store, which holds serial numbers, gets in
     CHECK(str(model.info(index)).find("SERIAL") == std::string::npos);
     CHECK(str(parser.getSecurityInfo()).find("SERIAL") == std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// A legacy option ROM of two blocks whose bytes sum up to 0
+static std::string optionRom(const UINT8 baseClass)
+{
+    std::string rom(0x400, '\x11');
+    rom.replace(0, 3, "\x55\xAA\x02");
+    put(rom, 0x18, 0x40, 2);
+    rom.replace(0x40, 24, std::string("PCIR\x86\x80\x02\x01\0\0\x18\0\0\0\0\0\x02\0\0\0\0\x80\0\0", 24));
+    rom[0x4F] = (char)baseClass;
+    UINT8 sum = 0;
+    for (size_t i = 0; i < rom.size(); i++)
+        sum = (UINT8)(sum + (UINT8)rom[i]);
+    rom[0x3FF] = (char)(rom[0x3FF] - sum);
+    return rom;
+}
+
+TEST_CASE("A legacy option ROM in a raw area is an item named by its device")
+{
+    for (int i = 0; i < 5; i++) {
+        CAPTURE(i);
+        std::string rom = optionRom(i == 1 ? 2 : 3);
+        if (i == 2) // A wrong sum
+            rom[0x200] = '\x12';
+        if (i == 3) // The two sizes differ
+            put(rom, 0x50, 3, 2);
+        if (i == 4) // No PCI data structure
+            rom[0x40] = 'x';
+        const UByteArray image = imageWithControllerFirmware(std::string(0x13, '\x22') + rom + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::OptionRom) == (i < 2 ? 1 : 0));
+        if (i >= 2)
+            continue;
+        const UModelIndex index = firstItem(model, Types::OptionRom);
+        CHECK(model.name(index) == UString(i == 0 ? "Video BIOS" : "Option ROM"));
+        CHECK(model.text(index) == UString("8086:0102"));
+        CHECK(model.base(index) == 0x13);
+        CHECK(model.fullSize(index) == 0x400);
+        CHECK(str(model.info(index)).find("PCI data structure offset: 40h\nVendor ID: 8086h\nDevice ID: 0102h\n")
+              != std::string::npos);
+    }
+}
+
+// A JPEG picture of 300 x 200 with stuffed bytes and a restart marker in its coded data
+static std::string jpegPicture()
+{
+    return std::string("\xFF\xD8\xFF\xE0\x00\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0", 20)
+        + std::string("\xFF\xC0\x00\x0B\x08\x00\xC8\x01\x2C\x01\x01\x11\0", 13)
+        + std::string("\xFF\xDA\x00\x08\x01\x01\0\0\x3F\0", 10)
+        + std::string("code\xFF\0code\xFF\xD0"
+                      "code\xFF\xD9",
+                      18);
+}
+
+TEST_CASE("A JPEG picture in a raw area is an item that ends with its last marker")
+{
+    const std::string picture = jpegPicture();
+    const std::string cut = picture.substr(0, picture.size() - 2);
+    const struct {
+        std::string area;
+        UINT32 base; // of the picture
+    } cases[] = { { "data" + picture + "data", 4 },
+                  { cut + picture, (UINT32)cut.size() }, // The first one has no end
+                  { cut + std::string(0x10, '\0') + std::string("\xFF\xF0"), 0 },
+                  { std::string("\xFF\xD8\xFF\xE0\x00\x02\xFF\xD9", 8), 0 } }; // Nothing in it
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(cases[i].area);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::Picture) == (i < 2 ? 1 : 0));
+        if (i >= 2)
+            continue;
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.subtype(index) == Subtypes::JpegPicture);
+        CHECK(model.name(index) == UString("JPEG picture"));
+        CHECK(model.text(index) == UString("300 x 200"));
+        CHECK(model.base(index) == cases[i].base);
+        CHECK(model.fullSize(index) == picture.size());
+        CHECK(str(model.info(index)).find("Dimensions: 300 x 200\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("A JPEG picture that ends right behind a short segment is found and described alike")
+{
+    const std::string picture = jpegPicture().substr(0, 33) + std::string("\xFF\xDA\x00\x02x\xFF\xD9", 7);
+    const UByteArray image = imageWithControllerFirmware("data" + picture + "data");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::Picture) == 1);
+    CHECK(model.fullSize(firstItem(model, Types::Picture)) == picture.size());
+    CHECK(model.name(firstItem(model, Types::Picture)) == UString("JPEG picture"));
+}
+
+TEST_CASE("A BMP picture in a raw area is an item when its size is that of its pixels")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        // 17 pixels of 4 bits are 9 bytes, which a row of 12 bytes holds
+        std::string picture("BM\0\0\0\0\0\0\0\0\x76\0\0\0\x28\0\0\0\x11\0\0\0\x05\0\0\0\x01\0\x04\0", 30);
+        picture.resize(0x76 + 5 * 12, '\0');
+        put(picture, 2, (UINT32)picture.size(), 4);
+        if (i == 1) // Rows from the top to the bottom
+            put(picture, 22, (UINT32)-5, 4);
+        if (i == 2) // More rows than there is data
+            picture[22] = 6;
+        if (i == 3) // A compression that doesn't tell the size
+            picture[30] = 2;
+        const UByteArray image = imageWithControllerFirmware("data" + picture + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::Picture) == (i < 2 ? 1 : 0));
+        if (i >= 2)
+            continue;
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.subtype(index) == Subtypes::BmpPicture);
+        CHECK(model.name(index) == UString("BMP picture"));
+        CHECK(model.text(index) == UString("17 x 5"));
+        CHECK(model.fullSize(index) == picture.size());
+        CHECK(str(model.info(index)).find("Dimensions: 17 x 5\nBits per pixel: 4\n") != std::string::npos);
+    }
 }
 
 TEST_CASE("The two blocks of SMSC keyboard controller firmware in HP laptops are items")

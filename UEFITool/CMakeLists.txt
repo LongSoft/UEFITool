@@ -51,6 +51,7 @@ SET(PROJECT_SOURCES
  ../common/ffsparser.cpp
  ../common/ffsbruteforce.cpp
  ../common/controllerfirmware.cpp
+ ../common/embeddeddata.cpp
  ../common/vendordata.cpp
  ../common/hprangetable.cpp
  ../common/parserinvariants.cpp

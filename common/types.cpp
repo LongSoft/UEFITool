@@ -104,6 +104,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ControllerFirmware:        return UString("Controller firmware");
         case Types::PfrBlock:                  return UString("PFR block");
         case Types::VendorData:                return UString("Vendor data");
+        case Types::OptionRom:                 return UString("Option ROM");
+        case Types::Picture:                   return UString("Picture");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -261,6 +263,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Key manifest");
             else if (subtype == Subtypes::BootPolicy)
                 return UString("Boot policy");
+            break;
+        case Types::Picture:
+            if (subtype == Subtypes::JpegPicture)
+                return UString("JPEG");
+            if (subtype == Subtypes::BmpPicture)
+                return UString("BMP");
             break;
         case Types::VendorData:
             // clang-format off

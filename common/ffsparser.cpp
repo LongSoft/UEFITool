@@ -25,6 +25,7 @@
 #include "gbe.h"
 #include "acpi.h"
 #include "controllerfirmware.h"
+#include "embeddeddata.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -1843,8 +1844,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 prevItemSize = 0;
     UINT32 prevItemAltSize = 0;
 
-    USTATUS result =
-        findNextRawAreaItem(index, data, 0, prevItemType, prevItemOffset, prevItemSize, prevItemAltSize);
+    UINT32 coveredEnd = 0;
+    USTATUS result = findNextRawAreaItem(index, data, 0, prevItemType, prevItemOffset, prevItemSize,
+                                         prevItemAltSize, false, &coveredEnd);
     if (result) {
         // No need to parse further
         return U_STORES_NOT_FOUND;
@@ -2022,6 +2024,14 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             result = parseControllerFirmware(firmware, headerSize + itemOffset, index);
             if (result)
                 addPadding(model, headerSize + itemOffset, firmware, index);
+        }
+        else if (itemType == Types::OptionRom || itemType == Types::Picture) {
+            const UByteArray block = data.mid(itemOffset, itemSize);
+            UINT32 coveredSize = 0;
+            EMBEDDED_DATA_INFO item;
+            (void)embeddedDataSize(block, 0, coveredSize, item);
+            model->addItem(headerSize + itemOffset, itemType, item.subtype, item.name, item.text, item.info,
+                           UByteArray(), block, UByteArray(), fixedStateInRawArea(model, index), index);
         }
         else if (itemType == Types::VendorData) {
             const UByteArray block = data.mid(itemOffset, itemSize);
@@ -2412,7 +2422,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         prevItemSize = itemSize;
         prevItemType = itemType;
         result = findNextRawAreaItem(index, data, itemOffset + prevItemSize, itemType, itemOffset, itemSize,
-                                     itemAltSize);
+                                     itemAltSize, false, &coveredEnd);
 
         // Silence value not used after assignment warning
         (void)prevItemType;
@@ -3415,7 +3425,7 @@ USTATUS FfsParser::parseBootGuardManifest(const UByteArray & manifest, const UIN
 USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArray & data,
                                        const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset,
                                        UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize,
-                                       const bool placeOnly)
+                                       const bool placeOnly, UINT32* coveredEnd)
 {
     UINT32 dataSize = (UINT32)data.size();
 
@@ -3424,6 +3434,9 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
 
     const ByteReader reader(data);
     CONTROLLER_FIRMWARE_PLACE firmware = { };
+    UINT32 ownCoveredEnd = 0;
+    if (!coveredEnd)
+        coveredEnd = &ownCoveredEnd;
     UINT32 offset = localOffset;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         UINT32 signature = 0;
@@ -3615,6 +3628,21 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
 
             nextItemType = Types::VendorData;
+            nextItemSize = blockSize;
+            nextItemAlternativeSize = blockSize;
+            nextItemOffset = offset;
+            break;
+        }
+        else if (offset >= *coveredEnd && isEmbeddedDataValue(signature)) {
+            UINT32 coveredSize = 0;
+            EMBEDDED_DATA_INFO item;
+            const UINT32 blockSize = embeddedDataSize(data, offset, coveredSize, item);
+            if (blockSize == 0) {
+                *coveredEnd = offset + coveredSize;
+                continue;
+            }
+
+            nextItemType = item.type;
             nextItemSize = blockSize;
             nextItemAlternativeSize = blockSize;
             nextItemOffset = offset;
@@ -5862,16 +5890,9 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
                          dosHeader.e_magic, blocks, blocks * 512u);
         if (blocks * 512u > (UINT32)body.size())
             info += UString(", more than the section holds");
-        UINT16 pcirOffset = 0;
-        PCI_DATA_STRUCTURE pcir;
-        if (reader.read(PCI_EXPANSION_ROM_PCIR_OFFSET, pcirOffset)
-            && reader.read(pcirOffset, pcir)
-            && pcir.Signature == PCI_DATA_STRUCTURE_SIGNATURE) {
-            info += usprintf("\nPCI data structure offset: %Xh\nVendor ID: %04Xh\nDevice ID: %04Xh\n"
-                             "Class code: %02X%02X%02Xh",
-                             pcirOffset, pcir.VendorId, pcir.DeviceId, pcir.ClassCode[2], pcir.ClassCode[1],
-                             pcir.ClassCode[0]);
-        }
+        const UString deviceInfo = optionRomDeviceInfo(reader, 0);
+        if (!deviceInfo.isEmpty())
+            info += UString("\n") + deviceInfo;
         model->setText(index, UString("Legacy option ROM"));
         msg(usprintf("%s: PE32 image section holds a legacy option ROM", __FUNCTION__), index);
         model->addInfo(index, info);

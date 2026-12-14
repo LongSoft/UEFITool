@@ -179,7 +179,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UByteArray data = model->wholeBody(leaf);
     const UINT32 dataSize = (UINT32)data.size();
     const UINT32 headerSize = model->headerSize(leaf);
-    BruteForceRawHit rawHit = { false, 0, 0, 0, 0 };
+    BruteForceRawHit rawHit = { false, 0, 0, 0, 0, 0 };
 
     // An image at the start of an image found before, of an image section, or of a raw section or file is that
     // item's own, which the find or the normal parse already shows. Other sections, such as unknown or freeform
@@ -673,7 +673,7 @@ bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & 
     if (!rawHit.valid || rawHit.offset < offset) {
         rawHit.valid = true;
         if (scanner.findNextRawAreaItem(UModelIndex(), data, offset, rawHit.type, rawHit.offset, rawHit.size,
-                                        rawHit.altSize)
+                                        rawHit.altSize, false, &rawHit.coveredEnd)
             != U_SUCCESS)
             rawHit.offset = UINT32_MAX;
     }

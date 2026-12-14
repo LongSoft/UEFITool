@@ -37,6 +37,7 @@ SET(COMMON_SOURCES
  ${COMMON}/ffsparser.cpp
  ${COMMON}/ffsbruteforce.cpp
  ${COMMON}/controllerfirmware.cpp
+ ${COMMON}/embeddeddata.cpp
  ${COMMON}/vendordata.cpp
  ${COMMON}/hprangetable.cpp
  ${COMMON}/parserinvariants.cpp
