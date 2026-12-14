@@ -174,12 +174,15 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                                 policy.DataRegisterAddress, policy.IndexRegisterAddress);
             }
         }
-        // Only elements in the image need to be parsed, and an entry at FFFFFFFFh is a placeholder
-        else if (currentEntry.Address < 0xFFFFFFFFUL) {
+        // An entry at FFFFFFFFh is a placeholder, and only elements in the image need to be parsed
+        else if (currentEntry.Address != 0xFFFFFFFFULL) {
             ReferenceTarget target;
             const bool found = resolvePhysicalAddress(model, index, currentEntry.Address, target);
-            // An entry pointing into the image is a reference the builder updates, found or not
-            if (found || currentEntry.Address >= ffsParser->addressDiff) {
+            const bool inImage =
+                currentEntry.Address >= ffsParser->addressDiff && currentEntry.Address < 0x100000000ULL;
+            // Every address an entry holds is a reference the builder keeps right, wherever it points; an unused
+            // entry holds none
+            if (inImage || currentEntry.Type != INTEL_FIT_TYPE_EMPTY) {
                 const UINT32 field = model->headerSize(fitIndex) + fitOffset + i * (UINT32)sizeof(INTEL_FIT_ENTRY);
                 (void)ffsParser->addReference(fitIndex, field, 8, currentEntry.Address,
                                               ReferenceEncodings::PhysicalAddress);
@@ -216,8 +219,14 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                         break;
                 }
             }
-            else if (currentEntry.Address >= ffsParser->addressDiff) {
+            else if (inImage) {
                 msg(usprintf("%s: FIT entry #%u not found in the image", __FUNCTION__, i), fitIndex);
+            }
+            else if (currentEntry.Type != INTEL_FIT_TYPE_EMPTY) {
+                msg(usprintf("%s: FIT entry #%u of type %02Xh points to %016" PRIX64
+                             "h, outside of the opened image",
+                             __FUNCTION__, i, (UINT32)currentEntry.Type, currentEntry.Address),
+                    fitIndex);
             }
         }
 

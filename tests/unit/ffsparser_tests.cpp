@@ -330,6 +330,35 @@ TEST_CASE("The FIT pointer and the FIT entries are references to their items")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and says so")
+{
+    // Below the image, above 4 GB, an unused entry, and a placeholder; the FIT file is at 48h
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(0x100000000ULL - 0x20000, (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    entries.push_back(std::make_pair(0x100001000ULL, (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+    entries.push_back(std::make_pair(0ULL, (UINT8)INTEL_FIT_TYPE_EMPTY));
+    entries.push_back(std::make_pair(0xFFFFFFFFULL, (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, 0x48 + 0x18)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex fitFile = model.index(0, 0, firstItem(model, Types::Volume));
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, fitFile);
+    REQUIRE(references.size() == 2);
+    CHECK(references[0].field == 0x18 + 0x10);
+    CHECK(references[0].value == 0x100000000ULL - 0x20000);
+    CHECK(references[0].notFound == 1);
+    CHECK(references[1].field == 0x18 + 0x20);
+    CHECK(references[1].value == 0x100001000ULL);
+    CHECK(references[1].notFound == 1);
+    CHECK(hasMessage(parser, "FIT entry #1 of type 01h points to 00000000FFFE0000h, outside of the opened image"));
+    CHECK(hasMessage(parser, "FIT entry #2 of type 07h points to 0000000100001000h, outside of the opened image"));
+    CHECK(messageCount(parser, "outside of the opened image") == 2);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A FIT with more entries than an item holds records for pins the FIT's item and says so")
 {
     const std::vector<std::pair<UINT64, UINT8>> entries(
