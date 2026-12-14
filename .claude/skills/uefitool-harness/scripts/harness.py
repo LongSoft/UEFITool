@@ -87,7 +87,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            and Boot Guard keys, and find the section types of patterns
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, base64, collections, difflib, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
@@ -564,6 +564,22 @@ def cmd_snapshot_at(a):
         print('review with: harness.py changes ' + wdir)
 
 
+def unified_diff(old, new):
+    """The differences of two texts with two lines around each, made by git: difflib takes minutes for a large
+    tree with many new items, and makes all threads wait for each other"""
+    with tempfile.TemporaryDirectory() as folder:
+        for name, lines in (('old', old), ('new', new)):
+            with open(os.path.join(folder, name), 'w', newline='') as f:
+                f.write('\n'.join(lines) + '\n')
+        r = subprocess.run(['git', 'diff', '--no-index', '--no-color', '--no-ext-diff', '--no-textconv', '--text',
+                            '-U2', 'old', 'new'], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode != 1:
+        raise RuntimeError('git diff failed: ' + r.stderr.decode('utf-8', 'replace'))
+    out = r.stdout.decode('utf-8', 'replace')
+    # The files' names go, and so does the line git shows as the title of a hunk
+    return '--- old\n+++ new\n' + re.sub(r'^(@@ [^@]* @@).*$', r'\1', out[out.index('\n@@ ') + 1:], flags=re.M)
+
+
 def compared_output(job):
     """The differences of what two snapshot tools print of an image once the rules rewrote both, or None"""
     image, old, new, options, rules = job
@@ -575,7 +591,7 @@ def compared_output(job):
                                                               else []))
     if texts[0] == texts[1]:
         return None
-    return '\n'.join(difflib.unified_diff(texts[0], texts[1], 'old', 'new', n=2, lineterm='')) + '\n'
+    return unified_diff(texts[0], texts[1])
 
 
 # Parse modes of the snapshot tool. The baselines hold the first two, none holds the mode of UEFIFind, which

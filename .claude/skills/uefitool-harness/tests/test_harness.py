@@ -780,6 +780,13 @@ class Compare(unittest.TestCase):
         with open(os.path.join(self.folder, 'work', 'corpus-compare-find', 'two.bin.diff')) as f:
             self.assertIn('+exit code 3', f.read())
 
+    def test_a_difference_has_two_lines_around_it_and_zero_bytes_are_text(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            self.compare(r'echo "$1"; cat "$2"; printf "a\\000b\\nc\\nd\\n"', 'one')
+        with open(os.path.join(self.folder, 'work', 'corpus-compare-find', 'one.bin.diff')) as f:
+            self.assertEqual(f.read(), '--- old\n+++ new\n@@ -1,2 +1,5 @@\n --find-mode\n one.bin\n'
+                                       '+a\0b\n+c\n+d\n')
+
     def test_rules_rewrite_both_sides(self):
         out = run_quietly(self.compare, 'echo "$1"; cat "$2" | sed s/two/2/', None, ('two|2=>N',))
         self.assertIn('3 images, 0 changed', out)
