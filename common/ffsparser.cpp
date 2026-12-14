@@ -10875,10 +10875,23 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
                 }
                 // PSP directory regular file
                 default:
+                    result = U_SUCCESS;
+                    // A directory can name a copy of the structure where other firmware has been put since
+                    if (e.Type == AMD_FW_EMBEDDED_FW_STRUCT && e.Size == AMD_EMBEDDED_FIRMWARE_COPY_SIZE) {
+                        UINT32 signature = 0;
+                        (void)reader.read(fileOffset, signature);
+                        if (signature != AMD_EMBEDDED_FIRMWARE_SIGNATURE && signature != 0xFFFFFFFF) {
+                            if (!probe)
+                                msg(usprintf(
+                                        "%s: no embedded firmware structure at offset %Xh, other data is there",
+                                        __FUNCTION__, fileOffset),
+                                    entryIndex);
+                            break;
+                        }
+                    }
                     pspFilesList.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw,
                                              e.Type, (UINT8)e.SubProgram, (UINT8)e.Instance, (UINT8)e.RomId,
                                              (UINT8)e.Writable, 0, 0, 0, 0, 0, 0, 0 });
-                    result = U_SUCCESS;
                     break;
             }
             if (result != U_SUCCESS) {

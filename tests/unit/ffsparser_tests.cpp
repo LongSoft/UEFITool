@@ -2935,6 +2935,38 @@ static std::string amdImageWithPspFile(const std::string & file, const UINT32 en
     return bytes;
 }
 
+TEST_CASE("A copy of the embedded firmware structure is shown only where one is or the flash is erased")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const struct {
+        std::string data;
+        UINT32 size;
+        bool shown;
+    } cases[] = { { std::string("\xAA\x55\xAA\x55", 4), 0x1000, true },
+                  { std::string("\xFF\xFF\xFF\xFF", 4), 0x1000, true },
+                  { std::string("\x90\x92\x02\xE0", 4), 0x1000, false },
+                  { std::string("\x90\x92\x02\xE0", 4), 0x2000, true } }; // Not the size of the structure
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes(0x40000, '\xFF');
+        placeAmdDirectories(bytes, std::vector<std::string>());
+        const std::string directory =
+            amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+                         std::vector<std::string>(
+                             1, pspEntry(AMD_FW_EMBEDDED_FW_STRUCT, cases[i].size, imageAddress + 0x30000)));
+        bytes.replace(0x21000, directory.size(), directory);
+        bytes.replace(0x30000, 4, cases[i].data);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == (cases[i].shown ? 1 : 0));
+        CHECK(messageCount(parser, "no embedded firmware structure at offset 30000h, other data is there")
+              == (cases[i].shown ? 0 : 1));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The parts a PSP file lists in its signed data are its children")
 {
     for (int i = 0; i < 5; i++) {
