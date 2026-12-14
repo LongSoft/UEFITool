@@ -1,0 +1,119 @@
+# The sources of common/, for the programs and the tests. The paths are relative to this folder. Meson
+# (common/meson.build) and qmake (UEFITool/uefitool.pro) have lists of their own, which the harness's lint
+# compares with this one
+
+SET(COMMON_SOURCES
+ amd_microcode.cpp
+ controllerfirmware.cpp
+ descriptor.cpp
+ embeddeddata.cpp
+ ffs.cpp
+ ffsbruteforce.cpp
+ ffsparser.cpp
+ ffsreport.cpp
+ fitparser.cpp
+ fspmanifest.cpp
+ guiddatabase.cpp
+ hprangetable.cpp
+ iteminfo.cpp
+ keydatabase.cpp
+ meparser.cpp
+ messages.cpp
+ nvram.cpp
+ nvramparser.cpp
+ parsercontext.cpp
+ parserinvariants.cpp
+ peimage.cpp
+ phoenixvolume.cpp
+ resolver.cpp
+ treeitem.cpp
+ treemodel.cpp
+ types.cpp
+ ustring.cpp
+ utility.cpp
+ vendordata.cpp
+ formats/controllers/microchip_manifest.cpp
+ formats/formats.cpp
+ formats/intel/intel_bios_info.cpp
+ formats/intel/intel_pfr.cpp
+ brotli/common/constants.c
+ brotli/common/context.c
+ brotli/common/dictionary.c
+ brotli/common/platform.c
+ brotli/common/shared_dictionary.c
+ brotli/common/transform.c
+ brotli/dec/bit_reader.c
+ brotli/dec/decode.c
+ brotli/dec/huffman.c
+ brotli/dec/prefix.c
+ brotli/dec/state.c
+ brotli/dec/static_init.c
+ LZMA/LzmaDecompress.c
+ LZMA/SDK/C/Bra.c
+ LZMA/SDK/C/Bra86.c
+ LZMA/SDK/C/CpuArch.c
+ LZMA/SDK/C/LzmaDec.c
+ Tiano/EfiTianoDecompress.c
+ generated/ami_nvar.cpp
+ generated/apple_sysf.cpp
+ generated/dell_dvar.cpp
+ generated/edk2_vss.cpp
+ generated/edk2_vss2.cpp
+ generated/edk2_ftw.cpp
+ generated/insyde_fdc.cpp
+ generated/insyde_fdm.cpp
+ generated/ms_slic_marker.cpp
+ generated/ms_slic_pubkey.cpp
+ generated/phoenix_flm.cpp
+ generated/phoenix_evsa.cpp
+ generated/intel_acbp_v1.cpp
+ generated/intel_acbp_v2.cpp
+ generated/intel_keym_v1.cpp
+ generated/intel_keym_v2.cpp
+ generated/intel_acm.cpp
+ kaitai/kaitaistream.cpp
+ crypto/sha1.c
+ crypto/sha256.c
+ crypto/sha512.c
+ crypto/sm3.c
+ crypto/modular.c
+ crypto/rsa.c
+ crypto/ecdsa.c
+ zlib/adler32.c
+ zlib/compress.c
+ zlib/crc32.c
+ zlib/deflate.c
+ zlib/gzclose.c
+ zlib/gzlib.c
+ zlib/gzread.c
+ zlib/gzwrite.c
+ zlib/inflate.c
+ zlib/infback.c
+ zlib/inftrees.c
+ zlib/inffast.c
+ zlib/trees.c
+ zlib/uncompr.c
+ zlib/zutil.c
+)
+
+# The replacements of the Qt types, for builds without Qt
+SET(COMMON_NONQT_SOURCES
+ filesystem.cpp
+ bstrlib/bstrlib.c
+ bstrlib/bstrwrap.cpp
+)
+
+# What only the GUI builds: the image builder, which packs data too
+SET(COMMON_BUILDER_SOURCES
+ ffsops.cpp
+ ffsbuilder.cpp
+ LZMA/LzmaCompress.c
+ LZMA/SDK/C/LzFind.c
+ LZMA/SDK/C/LzmaEnc.c
+ Tiano/EfiTianoCompress.c
+ Tiano/EfiTianoCompressLegacy.c
+)
+
+FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES)
+ LIST(TRANSFORM ${LIST_NAME} PREPEND "${CMAKE_CURRENT_LIST_DIR}/")
+ENDFOREACH()

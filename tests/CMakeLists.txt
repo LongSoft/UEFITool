@@ -24,106 +24,10 @@ ENDIF()
 
 SET(COMMON ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 
-SET(COMMON_SOURCES
- ${COMMON}/guiddatabase.cpp
- ${COMMON}/keydatabase.cpp
- ${COMMON}/types.cpp
- ${COMMON}/filesystem.cpp
- ${COMMON}/descriptor.cpp
- ${COMMON}/ffs.cpp
- ${COMMON}/nvram.cpp
- ${COMMON}/nvramparser.cpp
- ${COMMON}/meparser.cpp
- ${COMMON}/ffsparser.cpp
- ${COMMON}/ffsbruteforce.cpp
- ${COMMON}/controllerfirmware.cpp
- ${COMMON}/embeddeddata.cpp
- ${COMMON}/phoenixvolume.cpp
- ${COMMON}/vendordata.cpp
- ${COMMON}/fspmanifest.cpp
- ${COMMON}/messages.cpp
- ${COMMON}/iteminfo.cpp
- ${COMMON}/parsercontext.cpp
- ${COMMON}/formats/formats.cpp
- ${COMMON}/formats/controllers/microchip_manifest.cpp
- ${COMMON}/formats/intel/intel_bios_info.cpp
- ${COMMON}/formats/intel/intel_pfr.cpp
- ${COMMON}/hprangetable.cpp
- ${COMMON}/parserinvariants.cpp
- ${COMMON}/resolver.cpp
- ${COMMON}/amd_microcode.cpp
- ${COMMON}/fitparser.cpp
- ${COMMON}/ffsreport.cpp
- ${COMMON}/peimage.cpp
- ${COMMON}/treeitem.cpp
- ${COMMON}/treemodel.cpp
- ${COMMON}/utility.cpp
- ${COMMON}/ustring.cpp
- ${COMMON}/brotli/common/constants.c
- ${COMMON}/brotli/common/context.c
- ${COMMON}/brotli/common/dictionary.c
- ${COMMON}/brotli/common/platform.c
- ${COMMON}/brotli/common/shared_dictionary.c
- ${COMMON}/brotli/common/transform.c
- ${COMMON}/brotli/dec/bit_reader.c
- ${COMMON}/brotli/dec/decode.c
- ${COMMON}/brotli/dec/huffman.c
- ${COMMON}/brotli/dec/prefix.c
- ${COMMON}/brotli/dec/state.c
- ${COMMON}/brotli/dec/static_init.c
- ${COMMON}/LZMA/LzmaDecompress.c
- ${COMMON}/LZMA/SDK/C/Bra.c
- ${COMMON}/LZMA/SDK/C/Bra86.c
- ${COMMON}/LZMA/SDK/C/CpuArch.c
- ${COMMON}/LZMA/SDK/C/LzmaDec.c
- ${COMMON}/Tiano/EfiTianoDecompress.c
- ${COMMON}/generated/ami_nvar.cpp
- ${COMMON}/generated/apple_sysf.cpp
- ${COMMON}/generated/dell_dvar.cpp
- ${COMMON}/generated/edk2_vss.cpp
- ${COMMON}/generated/edk2_vss2.cpp
- ${COMMON}/generated/edk2_ftw.cpp
- ${COMMON}/generated/insyde_fdc.cpp
- ${COMMON}/generated/insyde_fdm.cpp
- ${COMMON}/generated/ms_slic_marker.cpp
- ${COMMON}/generated/ms_slic_pubkey.cpp
- ${COMMON}/generated/phoenix_flm.cpp
- ${COMMON}/generated/phoenix_evsa.cpp
- ${COMMON}/generated/intel_acbp_v1.cpp
- ${COMMON}/generated/intel_acbp_v2.cpp
- ${COMMON}/generated/intel_keym_v1.cpp
- ${COMMON}/generated/intel_keym_v2.cpp
- ${COMMON}/generated/intel_acm.cpp
- ${COMMON}/kaitai/kaitaistream.cpp
- ${COMMON}/crypto/sha1.c
- ${COMMON}/crypto/sha256.c
- ${COMMON}/crypto/sha512.c
- ${COMMON}/crypto/sm3.c
- ${COMMON}/crypto/modular.c
- ${COMMON}/crypto/rsa.c
- ${COMMON}/crypto/ecdsa.c
- ${COMMON}/zlib/adler32.c
- ${COMMON}/zlib/compress.c
- ${COMMON}/zlib/crc32.c
- ${COMMON}/zlib/deflate.c
- ${COMMON}/zlib/gzclose.c
- ${COMMON}/zlib/gzlib.c
- ${COMMON}/zlib/gzread.c
- ${COMMON}/zlib/gzwrite.c
- ${COMMON}/zlib/inflate.c
- ${COMMON}/zlib/infback.c
- ${COMMON}/zlib/inftrees.c
- ${COMMON}/zlib/inffast.c
- ${COMMON}/zlib/trees.c
- ${COMMON}/zlib/uncompr.c
- ${COMMON}/zlib/zutil.c
-)
+INCLUDE(${COMMON}/sources.cmake)
 
-IF(UEFITOOL_TESTS_USE_QT)
-  # filesystem.cpp is non-Qt only (assigns std::vector<char> to UByteArray), the GUI doesn't build it either
-  LIST(REMOVE_ITEM COMMON_SOURCES ${COMMON}/filesystem.cpp)
-ELSE()
-  LIST(APPEND COMMON_SOURCES ${COMMON}/bstrlib/bstrlib.c ${COMMON}/bstrlib/bstrwrap.cpp)
+IF(NOT UEFITOOL_TESTS_USE_QT)
+  LIST(APPEND COMMON_SOURCES ${COMMON_NONQT_SOURCES})
 ENDIF()
 
 ADD_LIBRARY(uefitool_common STATIC ${COMMON_SOURCES})
