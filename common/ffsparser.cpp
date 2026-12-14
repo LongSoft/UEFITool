@@ -93,19 +93,6 @@ FfsParser::~FfsParser()
     delete fitParser;
 }
 
-// Obtain parser messages
-std::vector<Message> FfsParser::getMessages() const
-{
-    std::vector<Message> meVector = meParser->getMessages();
-    std::vector<Message> nvramVector = nvramParser->getMessages();
-    std::vector<Message> fitVector = fitParser->getMessages();
-    std::vector<Message> resultVector = messagesVector;
-    resultVector.insert(resultVector.end(), meVector.begin(), meVector.end());
-    resultVector.insert(resultVector.end(), nvramVector.begin(), nvramVector.end());
-    resultVector.insert(resultVector.end(), fitVector.begin(), fitVector.end());
-    return resultVector;
-}
-
 // Obtain FIT table from FIT parser
 std::vector<std::pair<std::vector<UString>, UModelIndex>> FfsParser::getFitTable() const
 {

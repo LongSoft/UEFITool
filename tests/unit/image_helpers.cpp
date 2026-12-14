@@ -278,6 +278,15 @@ int messageLevel(const FfsParser & parser, const std::string & text)
     return -1;
 }
 
+int messagePosition(const FfsParser & parser, const UINT32 number)
+{
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        if (messages[i].number == number)
+            return (int)i;
+    return -1;
+}
+
 std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index)
 {
     std::vector<PIN_RECORD> pins;

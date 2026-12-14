@@ -145,8 +145,8 @@ public:
     FfsParser(TreeModel* treeModel);
     ~FfsParser();
 
-    // Obtain the messages of this parser and the parsers it calls
-    std::vector<Message> getMessages() const;
+    // Obtain the messages, which the parsers it calls add to as well
+    using ParserContext::getMessages;
 
     // Parse firmware image
     USTATUS parse(const UByteArray & buffer);

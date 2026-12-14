@@ -27,7 +27,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "crypto/sha2.h"
 
-class MeParser : public MessageSource {
+class MeParser {
 public:
     // Default constructor and destructor
     MeParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) { }

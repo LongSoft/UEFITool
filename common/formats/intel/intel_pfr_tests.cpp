@@ -21,10 +21,12 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
+#include "../../messagenumbers.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "intel_pfr.h"
 
 TEST_SUITE_BEGIN("intel_pfr");
 
@@ -850,6 +852,12 @@ TEST_CASE("The root key of firmware resilience blocks is verified with its hash 
         CHECK((str(model.info(second)).find(line) != std::string::npos) == (cases[i].result != NULL));
         // The blocks share the key, so one message and one line in the security text are enough
         CHECK(messageCount(parser, "doesn't match its hash in the Boot Guard key manifest") == (i == 1 ? 1 : 0));
+        // The messages of all parsers stand in the order in which they were found
+        if (i == 1) {
+            REQUIRE(messagePosition(parser, BootGuardMessages::ManifestSignatureInvalid) >= 0);
+            CHECK(messagePosition(parser, BootGuardMessages::ManifestSignatureInvalid)
+                  < messagePosition(parser, PfrMessages::RootKeyNotTrusted));
+        }
         const std::string security = str(parser.getSecurityInfo());
         CHECK((security.find("Intel PFR root key of the block at base 0h\n" + line) != std::string::npos)
               == (cases[i].result != NULL));

@@ -101,6 +101,8 @@ size_t messageCount(const FfsParser & parser, const std::string & text);
 
 // The level of the first message with the text, or -1 when there is none
 int messageLevel(const FfsParser & parser, const std::string & text);
+// Where the first message with the number stands in the list, or -1
+int messagePosition(const FfsParser & parser, const UINT32 number);
 
 std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & index);
 size_t countPins(const TreeModel & model, const UModelIndex & index = UModelIndex());

@@ -28,7 +28,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 class FfsParser;
 
-class FitParser : public MessageSource {
+class FitParser {
 public:
     // Default constructor and destructor
     FitParser(TreeModel* treeModel, FfsParser* parser)
