@@ -229,6 +229,54 @@ static std::string topVolume(const std::vector<std::string> & files, const UINT3
     return ffsVolume(all, size);
 }
 
+// The security info of a volume whose FIT lists one startup ACM of header version 4.0, with a header of the given
+// size in dwords: 3A0h holds the XMSS key and signature, whose index is 95
+static std::string acmV4SecurityInfo(const UINT32 headerSize, FfsParser & parser)
+{
+    std::string acm(4 * headerSize, '\0');
+    put(acm, 0, 2, 2);
+    put(acm, 2, 1, 2);
+    put(acm, 4, headerSize, 4);
+    put(acm, 8, 0x40000, 4);
+    put(acm, 0x10, 0x8086, 4);
+    put(acm, 0x18, headerSize, 4);
+    put(acm, 0x78, 0x60, 4);
+    acm.replace(0x80, 0x300, std::string(0x300, '\x11'));
+    if (acm.size() >= 0x3C4) {
+        acm.replace(0x380, 0x20, std::string(0x20, '\x22'));
+        acm.replace(0x3A0, 0x20, std::string(0x20, '\x33'));
+        put(acm, 0x3C0, 95, 4);
+    }
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x47, EFI_FV_FILETYPE_RAW, acm));
+    const size_t fitOffset = 0x48 + ((files[0].size() + 7) & ~(size_t)7) + 0x18;
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        1, std::make_pair(topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    REQUIRE(parser.parse(toBytes(topVolume(files, topAddress(0x10000, fitOffset)))) == U_SUCCESS);
+    return str(parser.getSecurityInfo());
+}
+
+TEST_CASE("A version 4.0 ACM header holds an XMSS public key and signature")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = acmV4SecurityInfo(0x3A0, parser);
+    CHECK(info.find("ACM XMSS Public Key Root:\n" + std::string(64, '2') + "\n") != std::string::npos);
+    CHECK(info.find("ACM XMSS Public Key Seed:\n" + std::string(64, '3') + "\n") != std::string::npos);
+    CHECK(info.find("ACM XMSS Signature Index: 95\n") != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "unknown header version"));
+}
+
+TEST_CASE("A version 4.0 ACM header too small for the XMSS fields says so")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = acmV4SecurityInfo(0xE0, parser);
+    CHECK(info.find("ACM XMSS") == std::string::npos);
+    CHECK(hasMessage(parser, "Intel ACM header of version 00040000h is too small for its XMSS key and signature"));
+}
+
 static std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index)
 {
     std::vector<ADDRESS_MAPPING_RECORD> mappings;

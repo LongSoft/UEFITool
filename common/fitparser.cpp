@@ -487,6 +487,7 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         // Check header version to be of a known value
         if (header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V0_0
             && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V3_0
+            && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V4_0
             && header->header_version() != intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
             msg(usprintf("%s: Intel ACM with unknown header version %08Xh found", __FUNCTION__,
                          header->header_version()),
@@ -581,6 +582,21 @@ USTATUS FitParser::parseFitEntryAcm(const UByteArray & acm, const UINT32 localOf
         acmInfo += UString("ACM RSA Signature:");
         acmInfo += hexBytes(header->rsa_signature(), true);
         acmInfo += "\n";
+
+        // Header versions 4.0 and 5.4 add an XMSS key and signature. The signature's 2692 bytes would take some 84
+        // lines per FIT entry, so only its index is shown
+        if (!header->_is_null_xmss_public_key()) {
+            intel_acm_t::xmss_public_key_t* xmssKey = header->xmss_public_key();
+            acmInfo += UString("ACM XMSS Public Key Root:") + hexBytes(xmssKey->root(), true) + UString("\n");
+            acmInfo += UString("ACM XMSS Public Key Seed:") + hexBytes(xmssKey->seed(), true) + UString("\n");
+            acmInfo += usprintf("ACM XMSS Signature Index: %u\n", header->xmss_signature()->index());
+        }
+        else if (header->header_version() == intel_acm_t::KNOWN_HEADER_VERSION_V4_0
+                 || header->header_version() == intel_acm_t::KNOWN_HEADER_VERSION_V5_4) {
+            msg(usprintf("%s: Intel ACM header of version %08Xh is too small for its XMSS key and signature",
+                         __FUNCTION__, header->header_version()),
+                parent);
+        }
 
         securityInfo += acmInfo + "\n";
         bgAcmFound = true;

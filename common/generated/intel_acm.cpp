@@ -5,6 +5,7 @@
 const std::set<intel_acm_t::known_header_version_t> intel_acm_t::_values_known_header_version_t{
     intel_acm_t::KNOWN_HEADER_VERSION_V0_0,
     intel_acm_t::KNOWN_HEADER_VERSION_V3_0,
+    intel_acm_t::KNOWN_HEADER_VERSION_V4_0,
     intel_acm_t::KNOWN_HEADER_VERSION_V5_4,
 };
 bool intel_acm_t::_is_defined_known_header_version_t(intel_acm_t::known_header_version_t v) {
@@ -123,7 +124,10 @@ void intel_acm_t::chipset_id_list_t::_clean_up() {
 intel_acm_t::header_t::header_t(kaitai::kstream* p__io, intel_acm_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
     m__parent = p__parent;
     m__root = p__root;
+    m_xmss_public_key = nullptr;
+    m_xmss_signature = nullptr;
     f_fields_size = false;
+    f_has_xmss = false;
     _read();
 }
 
@@ -163,6 +167,16 @@ void intel_acm_t::header_t::_read() {
         m_rsa_exponent = m__io->read_u4le();
     }
     m_rsa_signature = m__io->read_bytes(4 * key_size());
+    n_xmss_public_key = true;
+    if (has_xmss()) {
+        n_xmss_public_key = false;
+        m_xmss_public_key = std::unique_ptr<xmss_public_key_t>(new xmss_public_key_t(m__io, this, m__root));
+    }
+    n_xmss_signature = true;
+    if (has_xmss()) {
+        n_xmss_signature = false;
+        m_xmss_signature = std::unique_ptr<xmss_signature_t>(new xmss_signature_t(m__io, this, m__root));
+    }
     m_extension = m__io->read_bytes(((4 * header_size() > fields_size()) ? (4 * header_size() - fields_size()) : (0)));
     m_scratch_space = m__io->read_bytes(4 * scratch_space_size());
 }
@@ -174,14 +188,26 @@ intel_acm_t::header_t::~header_t() {
 void intel_acm_t::header_t::_clean_up() {
     if (!n_rsa_exponent) {
     }
+    if (!n_xmss_public_key) {
+    }
+    if (!n_xmss_signature) {
+    }
 }
 
 uint32_t intel_acm_t::header_t::fields_size() {
     if (f_fields_size)
         return m_fields_size;
     f_fields_size = true;
-    m_fields_size = static_cast<uint32_t>((128 + 8 * key_size()) + ((header_version() == 0) ? (4) : (0)));
+    m_fields_size = static_cast<uint32_t>(((128 + 8 * key_size()) + ((header_version() == 0) ? (4) : (0))) + ((has_xmss()) ? (2756) : (0)));
     return m_fields_size;
+}
+
+bool intel_acm_t::header_t::has_xmss() {
+    if (f_has_xmss)
+        return m_has_xmss;
+    f_has_xmss = true;
+    m_has_xmss =  (( ((header_version() == 262144) || (header_version() == 327684)) ) && (4 * header_size() >= (128 + 8 * key_size()) + 2756)) ;
+    return m_has_xmss;
 }
 
 intel_acm_t::info_table_t::info_table_t(kaitai::kstream* p__io, intel_acm_t::body_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
@@ -346,6 +372,44 @@ intel_acm_t::tpm_info_list_t::~tpm_info_list_t() {
 }
 
 void intel_acm_t::tpm_info_list_t::_clean_up() {
+}
+
+intel_acm_t::xmss_public_key_t::xmss_public_key_t(kaitai::kstream* p__io, intel_acm_t::header_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    _read();
+}
+
+void intel_acm_t::xmss_public_key_t::_read() {
+    m_root = m__io->read_bytes(32);
+    m_seed = m__io->read_bytes(32);
+}
+
+intel_acm_t::xmss_public_key_t::~xmss_public_key_t() {
+    _clean_up();
+}
+
+void intel_acm_t::xmss_public_key_t::_clean_up() {
+}
+
+intel_acm_t::xmss_signature_t::xmss_signature_t(kaitai::kstream* p__io, intel_acm_t::header_t* p__parent, intel_acm_t* p__root) : kaitai::kstruct(p__io) {
+    m__parent = p__parent;
+    m__root = p__root;
+    _read();
+}
+
+void intel_acm_t::xmss_signature_t::_read() {
+    m_index = m__io->read_u4le();
+    m_randomizer = m__io->read_bytes(32);
+    m_wots_signature = m__io->read_bytes(67 * 32);
+    m_authentication_path = m__io->read_bytes(16 * 32);
+}
+
+intel_acm_t::xmss_signature_t::~xmss_signature_t() {
+    _clean_up();
+}
+
+void intel_acm_t::xmss_signature_t::_clean_up() {
 }
 
 uint32_t intel_acm_t::body_offset() {

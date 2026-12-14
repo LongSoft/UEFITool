@@ -19,6 +19,7 @@ enums:
   known_header_version:
     0x00000000: v0_0
     0x00030000: v3_0
+    0x00040000: v4_0
     0x00050004: v5_4
 
 seq:
@@ -97,15 +98,47 @@ types:
       if: header_version == 0
     - id: rsa_signature
       size: (4 * key_size)
+    - id: xmss_public_key
+      type: xmss_public_key
+      if: has_xmss
+    - id: xmss_signature
+      type: xmss_signature
+      if: has_xmss
     - id: extension
       size: '4 * header_size > fields_size ? 4 * header_size - fields_size : 0'
-      doc: header version 5.4 holds more after the RSA signature, header_size covers it
+      doc: header versions 4.0 and 5.4 end with 60 reserved bytes, header_size covers them
     - id: scratch_space
       size: (4 * scratch_space_size)
     instances:
+      has_xmss:
+        value: '(header_version == 0x40000 or header_version == 0x50004)
+          and 4 * header_size >= 128 + 8 * key_size + 2756'
+        doc: header versions 4.0 and 5.4 add an XMSS public key and signature after the RSA signature
       fields_size:
-        value: '(128 + 8 * key_size + (header_version == 0 ? 4 : 0)).as<u4>'
-        doc: the fixed fields, the RSA key and signature, and the exponent of version 0
+        value: '(128 + 8 * key_size + (header_version == 0 ? 4 : 0) + (has_xmss ? 2756 : 0)).as<u4>'
+        doc: the fixed fields, the RSA key and signature, the exponent of version 0 and the XMSS fields
+
+  xmss_public_key:
+    doc: an XMSS-SHA2_16_256 public key without its OID, each field stored byte-reversed
+    seq:
+    - id: root
+      size: 32
+    - id: seed
+      size: 32
+
+  xmss_signature:
+    doc: >
+      an XMSS-SHA2_16_256 signature. The randomizer, the WOTS+ signature and the authentication path are each
+      stored byte-reversed as a whole, so the 67 chains and the 16 nodes are in reverse order, the top node first
+    seq:
+    - id: index
+      type: u4
+    - id: randomizer
+      size: 32
+    - id: wots_signature
+      size: 67 * 32
+    - id: authentication_path
+      size: 16 * 32
 
   body:
     seq:

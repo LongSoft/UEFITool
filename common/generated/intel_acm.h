@@ -25,10 +25,13 @@ public:
     class processor_id_t;
     class processor_id_list_t;
     class tpm_info_list_t;
+    class xmss_public_key_t;
+    class xmss_signature_t;
 
     enum known_header_version_t {
         KNOWN_HEADER_VERSION_V0_0 = 0,
         KNOWN_HEADER_VERSION_V3_0 = 196608,
+        KNOWN_HEADER_VERSION_V4_0 = 262144,
         KNOWN_HEADER_VERSION_V5_4 = 327684
     };
     static bool _is_defined_known_header_version_t(known_header_version_t v);
@@ -178,9 +181,20 @@ public:
     public:
 
         /**
-         * the fixed fields, the RSA key and signature, and the exponent of version 0
+         * the fixed fields, the RSA key and signature, the exponent of version 0 and the XMSS fields
          */
         uint32_t fields_size();
+
+    private:
+        bool f_has_xmss;
+        bool m_has_xmss;
+
+    public:
+
+        /**
+         * header versions 4.0 and 5.4 add an XMSS public key and signature after the RSA signature
+         */
+        bool has_xmss();
 
     private:
         uint16_t m_module_type;
@@ -214,6 +228,20 @@ public:
 
     private:
         std::string m_rsa_signature;
+        std::unique_ptr<xmss_public_key_t> m_xmss_public_key;
+        bool n_xmss_public_key;
+
+    public:
+        bool _is_null_xmss_public_key() { xmss_public_key(); return n_xmss_public_key; };
+
+    private:
+        std::unique_ptr<xmss_signature_t> m_xmss_signature;
+        bool n_xmss_signature;
+
+    public:
+        bool _is_null_xmss_signature() { xmss_signature(); return n_xmss_signature; };
+
+    private:
         std::string m_extension;
         std::string m_scratch_space;
         intel_acm_t* m__root;
@@ -273,9 +301,11 @@ public:
         std::string rsa_public_key() const { return m_rsa_public_key; }
         uint32_t rsa_exponent() const { return m_rsa_exponent; }
         std::string rsa_signature() const { return m_rsa_signature; }
+        xmss_public_key_t* xmss_public_key() const { return m_xmss_public_key.get(); }
+        xmss_signature_t* xmss_signature() const { return m_xmss_signature.get(); }
 
         /**
-         * header version 5.4 holds more after the RSA signature, header_size covers it
+         * header versions 4.0 and 5.4 end with 60 reserved bytes, header_size covers them
          */
         std::string extension() const { return m_extension; }
         std::string scratch_space() const { return m_scratch_space; }
@@ -462,6 +492,70 @@ public:
         std::vector<uint16_t>* algorithms() const { return m_algorithms.get(); }
         intel_acm_t* _root() const { return m__root; }
         intel_acm_t::info_table_t* _parent() const { return m__parent; }
+    };
+
+    /**
+     * an XMSS-SHA2_16_256 public key without its OID, each field stored byte-reversed
+     */
+
+    class xmss_public_key_t : public kaitai::kstruct {
+
+    public:
+
+        xmss_public_key_t(kaitai::kstream* p__io, intel_acm_t::header_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~xmss_public_key_t();
+
+    private:
+        std::string m_root;
+        std::string m_seed;
+        intel_acm_t* m__root;
+        intel_acm_t::header_t* m__parent;
+
+    public:
+        std::string root() const { return m_root; }
+        std::string seed() const { return m_seed; }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::header_t* _parent() const { return m__parent; }
+    };
+
+    /**
+     * an XMSS-SHA2_16_256 signature. The randomizer, the WOTS+ signature and the authentication path are each stored byte-reversed as a whole, so the 67 chains and the 16 nodes are in reverse order, the top node first
+     */
+
+    class xmss_signature_t : public kaitai::kstruct {
+
+    public:
+
+        xmss_signature_t(kaitai::kstream* p__io, intel_acm_t::header_t* p__parent = nullptr, intel_acm_t* p__root = nullptr);
+
+    private:
+        void _read();
+        void _clean_up();
+
+    public:
+        ~xmss_signature_t();
+
+    private:
+        uint32_t m_index;
+        std::string m_randomizer;
+        std::string m_wots_signature;
+        std::string m_authentication_path;
+        intel_acm_t* m__root;
+        intel_acm_t::header_t* m__parent;
+
+    public:
+        uint32_t index() const { return m_index; }
+        std::string randomizer() const { return m_randomizer; }
+        std::string wots_signature() const { return m_wots_signature; }
+        std::string authentication_path() const { return m_authentication_path; }
+        intel_acm_t* _root() const { return m__root; }
+        intel_acm_t::header_t* _parent() const { return m__parent; }
     };
 
 private:
