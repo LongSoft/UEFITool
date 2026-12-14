@@ -581,6 +581,22 @@ TEST_CASE("An AMI v1 mismatch says when the volume's files end elsewhere than th
     CHECK_FALSE(hasMessage(sameParser, "the files of the volume end at"));
 }
 
+TEST_CASE("An AMI hash file of FFh only is not filled in")
+{
+    std::vector<std::string> files;
+    files.push_back(amiHashFile(std::string(80, '\xFF'), false));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex hashFile = model.index(0, 0, firstItem(model, Types::Volume));
+    CHECK(model.text(hashFile) == UString("AMI protected ranges hash file, not filled in"));
+    CHECK(parser.getSecurityInfo().contains("is not filled in"));
+    CHECK_FALSE(parser.getSecurityInfo().contains("Address: FFFFFFFFh"));
+    CHECK(countCoverage(model, model.index(0, 0)) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("An 80-byte AMI hash file whose second segment base is 0 and whose end is FFh is v3")
 {
     // The hash, three segment bases and sizes, the nested volume's base and size, and 16 bytes of FFh

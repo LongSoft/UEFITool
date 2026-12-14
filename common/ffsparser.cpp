@@ -5825,7 +5825,13 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
         UModelIndex fileIndex = model->parent(index);
         // The hash files of other volumes than FV_MAIN come in the v2 layout only
         const bool fvMain = fileGuid == PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_AMI;
-        if (fvMain && size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1)) {
+        // A hash file of FFh only was left for a build tool to fill in, and protects nothing
+        if (size > 0 && getPaddingType(body) == Subtypes::OnePadding) {
+            securityInfo += usprintf("AMI protected ranges hash file found at base %08Xh is not filled in\n",
+                                     model->base(fileIndex));
+            model->setText(fileIndex, UString("AMI protected ranges hash file, not filled in"));
+        }
+        else if (fvMain && size == sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1)) {
             securityInfo += usprintf("AMI protected ranges hash file v1 found at base %08Xh\nProtected range:\n",
                                      model->base(fileIndex));
             PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_AMI_V1 entry;
