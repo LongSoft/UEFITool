@@ -438,6 +438,7 @@ private:
     void checkPfrRanges(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
     void checkVendorData(const UModelIndex & index);
+    void checkDellSignature(const UModelIndex & item);
     void checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     void checkHpCopies(const UModelIndex & item, UINT64 & sizeLeft);
     void checkInsydeFileHash(const UModelIndex & item, UINT64 & sizeLeft);

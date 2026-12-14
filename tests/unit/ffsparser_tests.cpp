@@ -37,6 +37,7 @@
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
+#include "../../common/vendordata.h"
 #include "../../common/zlib/zlib.h"
 
 static void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
@@ -12861,6 +12862,28 @@ static std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> 
     return volume;
 }
 
+TEST_CASE("The signature in front of Dell's tables covers the rest of them")
+{
+    // Made with the same test key as the ones of the PFR block
+    const std::string signature = bytesOfHex(
+        "8D4F576F5F4BBE836540EBD2B94C60F95BE8C231C026A4009BC832B120FF96CD8035D5CAF2F9CE39041B2938E4264D38"
+        "6EFF67BBB768FD46F65ABC40ED709A6B");
+    const std::string key = bytesOfHex(pfrTestKey);
+    const UINT8* const testKey = reinterpret_cast<const UINT8*>(key.data());
+    const std::string valid = signature + dellHashTable("").substr(DELL_SIGNATURE_SIZE);
+    CHECK(isDellSignatureValid(toBytes(valid), testKey));
+    CHECK_FALSE(isDellSignatureValid(toBytes(valid), dellPublicKey));
+    CHECK_FALSE(isDellSignatureValid(toBytes(valid.substr(0, valid.size() - 1)), testKey));
+    CHECK_FALSE(isDellSignatureValid(toBytes(signature.substr(1)), testKey));
+    const size_t changed[] = { 0x00, 0x3F, 0x40, 0x103F };
+    for (size_t i = 0; i < sizeof(changed) / sizeof(changed[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = valid;
+        bytes[changed[i]] ^= 1;
+        CHECK_FALSE(isDellSignatureValid(toBytes(bytes), testKey));
+    }
+}
+
 TEST_CASE("The ranges of Dell's hash table are checked against the image")
 {
     const std::string first = ffsVolume(
@@ -12909,7 +12932,9 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK(info.find("Version: 13\n") != std::string::npos);
         CHECK(info.find(str(usprintf("Range count: %u\n", (UINT32)(cases[i].records.size() / 0x38))))
               != std::string::npos);
-        CHECK(info.find("Signature check: not checked, the image doesn't hold the key\n") != std::string::npos);
+        // Dell's key didn't make the signature of this table
+        CHECK(info.find("Signature check: failed\n") != std::string::npos);
+        CHECK(hasMessage(parser, "signature of the Dell hash table is invalid"));
         CHECK((info + "\n").find(std::string("Range check: ") + cases[i].result + "\n") != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
     }
@@ -12953,6 +12978,8 @@ TEST_CASE("Dell's other tables are items of the volume they lie in")
     std::string sist("SIST\x02\0\0\0\x10\x08\0\0", 12);
     sist += std::string(0x804, '\x77');
     sist = std::string(0x40, '\xA5') + sist + std::string(0x1000 - sist.size(), '\0');
+    std::string firstSist = sist;
+    put(firstSist, 0x44, 1, 4);
     const std::string empty("ECCMBIST\0\0\0\0\x18\0\0\0\x20\0\0\0\xD0\x05\0\0", 24);
     std::string wrongCount = records;
     put(wrongCount, 0x72, 3, 2);
@@ -12969,7 +12996,9 @@ TEST_CASE("Dell's other tables are items of the volume they lie in")
           "Volume GUID: 41218296-CE80-41FC-BDF3-001CBD0395C7\nRecord offset: A000F6h\nRecord count: 2\n" },
         { sist, 0xFC0, Types::VendorData, Subtypes::DellVendorData, "Dell SIST block",
           "Version: 2\nData size: 810h (2064)\n"
-          "Signature check: not checked, the image doesn't hold the key\n" },
+          "Signature check: not checked, the way version 2 is signed isn't known\n" },
+        { firstSist, 0xFC0, Types::VendorData, Subtypes::DellVendorData, "Dell SIST block",
+          "Version: 1\nData size: 810h (2064)\nSignature check: failed\n" },
         { empty, 0x1000, Types::DirectoryTable, Subtypes::DellHashTable, "Dell hash table",
           "Version: 0\nRange count: 0\n" },
         { wrongCount, 0x48, 0, 0, NULL, NULL },
@@ -12990,6 +13019,7 @@ TEST_CASE("Dell's other tables are items of the volume they lie in")
             continue;
         }
         CHECK_FALSE(hasMessage(parser, "file header parsing failed"));
+        CHECK(hasMessage(parser, "signature of the Dell SIST block is invalid") == (cases[i].block == firstSist));
         const UModelIndex index = firstItem(model, cases[i].type);
         REQUIRE(index.isValid());
         CHECK(model.subtype(index) == cases[i].subtype);

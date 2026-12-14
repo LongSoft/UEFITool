@@ -19,6 +19,7 @@
 #include <string>
 
 #include "bytereader.h"
+#include "crypto/ecdsa.h"
 #include "crypto/rsa.h"
 #include "digest/sha2.h"
 #include "ffsparser.h"
@@ -828,7 +829,25 @@ static void describeSonyPicture(const UByteArray & data, VENDOR_DATA_INFO & item
     }
 }
 
-#define DELL_SIGNATURE_RESULT "Signature check: not checked, the image doesn't hold the key\n"
+// clang-format off
+const UINT8 dellPublicKey[DELL_PUBLIC_KEY_SIZE] = {
+    0xC0, 0xFA, 0x73, 0xD1, 0x34, 0xD9, 0x5C, 0xE2, 0x97, 0x37, 0x6E, 0x4E, 0x4A, 0x45, 0x85, 0x0F,
+    0x9B, 0xE5, 0xAF, 0x8D, 0xE0, 0x7E, 0xB9, 0x4F, 0x92, 0x3E, 0xE4, 0xDE, 0x0B, 0x0E, 0xED, 0x72,
+    0xB4, 0x14, 0x2D, 0x4F, 0x59, 0xF2, 0x52, 0x6B, 0x2D, 0xBD, 0x4C, 0x2C, 0xA2, 0xFF, 0xB7, 0x95,
+    0xD0, 0x39, 0x6A, 0xAB, 0x04, 0xD6, 0x31, 0x5E, 0x22, 0x1C, 0xF4, 0xD2, 0x96, 0x7A, 0x65, 0xF1,
+};
+// clang-format on
+
+bool isDellSignatureValid(const UByteArray & data, const UINT8* key)
+{
+    if (data.size() <= DELL_SIGNATURE_SIZE)
+        return false;
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(data.constData() + DELL_SIGNATURE_SIZE, (size_t)data.size() - DELL_SIGNATURE_SIZE, hash);
+    return ecdsa_check_signature(ECDSA_P256_SIZE, key, reinterpret_cast<const UINT8*>(data.constData()), hash,
+                                 sizeof(hash))
+        == ECDSA_SIGNATURE_VALID;
+}
 
 static UINT32 dellHashTableSize(const ByteReader & reader, const UINT32 offset)
 {
@@ -894,8 +913,7 @@ static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & it
     item.name = UString("Dell hash table");
     item.headerSize = DELL_SIGNATURE_SIZE + header.HeaderSize;
     item.check = DellHashCheck;
-    item.info = usprintf("Version: %u\nRange count: %u\n", header.Version, (UINT32)dellHashRecords(reader).size())
-        + UString(DELL_SIGNATURE_RESULT);
+    item.info = usprintf("Version: %u\nRange count: %u\n", header.Version, (UINT32)dellHashRecords(reader).size());
 }
 
 static void describeDellEmptyHashTable(const UByteArray & data, VENDOR_DATA_INFO & item)
@@ -929,8 +947,11 @@ static void describeDellSist(const UByteArray & data, VENDOR_DATA_INFO & item)
     item.subtype = Subtypes::DellVendorData;
     item.name = UString("Dell SIST block");
     item.headerSize = DELL_SIGNATURE_SIZE + sizeof(header);
-    item.info = usprintf("Version: %u\nData size: %Xh (%u)\n", header.Version, header.Size, header.Size)
-        + UString(DELL_SIGNATURE_RESULT);
+    item.info = usprintf("Version: %u\nData size: %Xh (%u)\n", header.Version, header.Size, header.Size);
+    if (header.Version == DELL_SIST_VERSION_1)
+        item.check = DellSistCheck;
+    else
+        item.info += UString("Signature check: not checked, the way version 2 is signed isn't known\n");
 }
 
 static UINT32 dellRecordTableSize(const ByteReader & reader, const UINT32 offset)
@@ -1459,6 +1480,22 @@ static bool dellFlashStarts(const TreeModel* model, const UModelIndex & table, c
     return false;
 }
 
+void FfsParser::checkDellSignature(const UModelIndex & item)
+{
+    const UByteArray bytes = model->header(item) + model->body(item);
+    const bool valid = isDellSignatureValid(bytes, dellPublicKey);
+    const UString result = usprintf("Signature check: %s\n", valid ? "passed" : "failed");
+    model->addInfoLine(item, result);
+    securityInfo += model->name(item)
+        + usprintf(" found at base %Xh\nECDSA signature:", model->base(item))
+        + hexBytes(std::string(bytes.constData(), DELL_SIGNATURE_SIZE), true)
+        + UString("\n")
+        + result;
+    if (!valid)
+        msgError(usprintf("%s: signature of the ", __FUNCTION__) + model->name(item) + UString(" is invalid"),
+                 item);
+}
+
 void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
 {
     const UByteArray bytes = model->header(item) + model->body(item);
@@ -1501,9 +1538,7 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
     if (!certain && mostValid == 0)
         verdicts.assign(records.size(), 0);
 
-    securityInfo += usprintf("Dell hash table found at base %Xh\nECDSA signature:", model->base(item))
-        + hexBytes(std::string(bytes.constData(), DELL_SIGNATURE_SIZE), true)
-        + UString("\n" DELL_SIGNATURE_RESULT);
+    checkDellSignature(item);
     bool checked = false;
     bool failed = false;
     for (size_t j = 0; j < records.size(); j++) {
@@ -1850,6 +1885,10 @@ void FfsParser::checkVendorData(const UModelIndex & index)
     for (size_t i = 0; i < vendorChecks.size(); i++) {
         if (vendorChecks[i].second == DellHashCheck)
             checkDellHashTable(index, vendorChecks[i].first, sizeLeft);
+        else if (vendorChecks[i].second == DellSistCheck) {
+            checkDellSignature(vendorChecks[i].first);
+            securityInfo += UString("\n");
+        }
         else if (vendorChecks[i].second == InsydeFileHashCheck)
             checkInsydeFileHash(vendorChecks[i].first, sizeLeft);
         else if (vendorChecks[i].second == HpSignaturePageCheck)

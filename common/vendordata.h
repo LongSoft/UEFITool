@@ -225,6 +225,14 @@ typedef struct MSI_PICTURE_HEADER_ {
 #define DELL_SIGNATURE_SIZE  0x40
 #define DELL_PAGE_SIZE       0x1000
 #define DELL_FLASH_SIZE_STEP 0x1000000 // Flashes with a table are a multiple of this
+#define DELL_PUBLIC_KEY_SIZE 0x40
+
+// The public key of these signatures, which no image holds
+extern const UINT8 dellPublicKey[DELL_PUBLIC_KEY_SIZE];
+
+// Whether the signature that the data starts with is the one of the rest of it, made with the private half of the
+// key
+bool isDellSignatureValid(const UByteArray & data, const UINT8* key);
 
 // Dell's table of flash ranges with their hashes, "ECCMBIST". The records end with one of zeros or at the offset
 // of data that isn't known. A table without records is only this header, without a signature
@@ -252,6 +260,7 @@ typedef struct DELL_HASH_RECORD_ {
 
 // A block of Dell's whose content isn't known. Zeros follow its data up to the end of the page
 #define DELL_SIST_SIGNATURE 0x54534953UL // SIST
+#define DELL_SIST_VERSION_1 1            // Signed like the hash tables, which version 2 isn't
 
 typedef struct DELL_SIST_HEADER_ {
     UINT32 Signature;
@@ -416,6 +425,7 @@ typedef struct FUJITSU_PACKED_PIECE_ {
 enum VendorDataChecks {
     NoVendorDataCheck,
     DellHashCheck,
+    DellSistCheck,
     HpCopyCheck,
     InsydeFileHashCheck,
     HpSignaturePageCheck,
