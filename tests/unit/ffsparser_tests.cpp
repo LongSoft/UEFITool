@@ -26,6 +26,7 @@
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
 #include "../../common/intel_fit.h"
+#include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/resolver.h"
 #include "../../common/treemodel.h"
@@ -2968,6 +2969,64 @@ TEST_CASE("A volume cut short by the end of the image holds one cut record")
     VOLUME_CUT_RECORD cutRecord;
     REQUIRE(model.record(volumeIndex, cutRecord));
     CHECK(cutRecord.cutSize == 0x20);
+}
+
+// An NVRAM volume of 2000h bytes holding at 100h a volume of 1000h bytes with one file, whose header gives the
+// length given
+static std::string volumeInNvramVolume(const UINT64 innerLength)
+{
+    std::string inner =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'r'))), 0x1000);
+    put(inner, 0x20, innerLength, 8);
+    put(inner, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)inner[i] + ((UINT8)inner[i + 1] << 8));
+    put(inner, 0x32, (UINT16)(0x10000 - sum), 2);
+    return volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), inner);
+}
+
+static UINT32 itemSize(const TreeModel & model, const UModelIndex & index)
+{
+    return (UINT32)(model.header(index).size() + model.body(index).size() + model.tail(index).size());
+}
+
+TEST_CASE("A volume in an NVRAM volume takes the length its header gives")
+{
+    const UByteArray image = toBytes(volumeInNvramVolume(0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex nvram = firstOfSubtype(model, Types::Volume, Subtypes::NvramVolume);
+    REQUIRE(nvram.isValid());
+    const UModelIndex inner = firstOfSubtype(model, Types::Volume, Subtypes::Ffs2Volume, nvram);
+    REQUIRE(inner.isValid());
+    CHECK(itemSize(model, inner) == 0x1000);
+    CHECK(countItems(model, Types::File, inner) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A volume running past the end of an NVRAM volume is parsed as far as it goes, and says so")
+{
+    // Data in the part that is there doesn't change that
+    std::string data = volumeInNvramVolume(0x4000);
+    data.replace(0x1FF0, 0x10, std::string(0x10, 'z'));
+    const UByteArray image = toBytes(data);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex nvram = firstOfSubtype(model, Types::Volume, Subtypes::NvramVolume);
+    REQUIRE(nvram.isValid());
+    const UModelIndex inner = firstOfSubtype(model, Types::Volume, Subtypes::Ffs2Volume, nvram);
+    REQUIRE(inner.isValid());
+    CHECK(itemSize(model, inner) == 0x1F00);
+    CHECK(countItems(model, Types::File, inner) == 1);
+    VOLUME_CUT_RECORD cutRecord;
+    REQUIRE(model.record(inner, cutRecord));
+    CHECK(cutRecord.cutSize == 0x2100);
+    CHECK(hasMessage(parser,
+                     "volume size stored in header 4000h is cut short by 2100h bytes at the end of the data"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
 TEST_CASE("A volume records the GUIDs its pad files use, with their counts")

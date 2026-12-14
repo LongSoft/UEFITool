@@ -1661,13 +1661,33 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 goto not_ffs_volume;
             }
 
+            // The volume takes the length its header gives, which must hold the header, as in raw areas. Some
+            // images start their boot block volume inside the NVRAM volume, so one running past the end of the
+            // data is parsed as far as it goes, with its cut recorded for the builder
+            if (volumeHeader.FvLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
+                || volumeHeader.FvLength >= 0xFFFFFFFFULL) {
+                goto not_ffs_volume;
+            }
+            const UINT32 restSize = volumeBodySize - storeOffset;
+            const UINT32 cutSize =
+                volumeHeader.FvLength > restSize ? (UINT32)(volumeHeader.FvLength - restSize) : 0;
+
             // All checks passed, volume found
             // Check if we need to add a padding before it
             flushOuterPadding(storeOffset);
-            UByteArray volume = volumeBody.mid(storeOffset);
+            UByteArray volume = volumeBody.mid(storeOffset, (UINT32)volumeHeader.FvLength - cutSize);
             UModelIndex volumeIndex;
             if (U_SUCCESS != ffsParser->parseVolumeHeader(volume, localOffset + storeOffset, index, volumeIndex)) {
                 goto not_ffs_volume;
+            }
+            if (cutSize > 0) {
+                msg(usprintf(
+                        "%s: volume size stored in header %Xh is cut short by %Xh bytes at the end of the data",
+                        __FUNCTION__, restSize + cutSize, cutSize),
+                    volumeIndex);
+                VOLUME_CUT_RECORD cutRecord = { };
+                cutRecord.cutSize = cutSize;
+                model->addRecord(volumeIndex, cutRecord);
             }
 
             (VOID) ffsParser->parseVolumeBody(volumeIndex);
