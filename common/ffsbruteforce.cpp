@@ -196,6 +196,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         || (leafType == Types::File && (leafSubtype == EFI_FV_FILETYPE_RAW || leafSubtype == EFI_FV_FILETYPE_ALL))
         || (leafType == Types::Section
             && (leafSubtype == EFI_SECTION_PE32
+                || leafSubtype == PHOENIX_SECTION_PE32
                 || leafSubtype == EFI_SECTION_PIC
                 || leafSubtype == EFI_SECTION_TE
                 || leafSubtype == EFI_SECTION_RAW));

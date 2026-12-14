@@ -21,6 +21,7 @@ SET(PROJECT_SOURCES
  ../common/ffsbruteforce.cpp
  ../common/controllerfirmware.cpp
  ../common/embeddeddata.cpp
+ ../common/phoenixvolume.cpp
  ../common/vendordata.cpp
  ../common/fspmanifest.cpp
  ../common/hprangetable.cpp

@@ -968,7 +968,10 @@ void UEFITool::extract(const UINT8 mode)
                                                      tr("Volume files (*.vol *.bin);;All files (*)"));
                     break;
                 }
-                else if (subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE || subtype == EFI_SECTION_PIC) {
+                else if (subtype == EFI_SECTION_PE32
+                         || subtype == EFI_SECTION_TE
+                         || subtype == EFI_SECTION_PIC
+                         || subtype == PHOENIX_SECTION_PE32) {
                     path = QFileDialog::getSaveFileName(this, tr("Save section body to EFI executable file"),
                                                         name + ".efi",
                                                         tr("EFI executable files (*.efi *.bin);;All files (*)"));

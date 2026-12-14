@@ -332,6 +332,11 @@ private:
     bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;
     USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                          const UINT32 areaSize = UINT32_MAX);
+
+    // Older Phoenix firmware, whose files are in volumes without a header. In phoenixvolume.cpp
+    bool parsePhoenixFlash(const UModelIndex & index);
+    void parsePhoenixVolume(const UModelIndex & index);
+    UModelIndex parsePhoenixFileHeader(const UByteArray & volume, const UINT32 offset, const UModelIndex & parent);
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
@@ -380,6 +385,8 @@ private:
                                       const UModelIndex & parent, UModelIndex & index, const bool probe = false);
     USTATUS parsePostcodeSectionHeader(const UByteArray & section, const UINT32 localOffset,
                                        const UModelIndex & parent, UModelIndex & index, const bool probe = false);
+    USTATUS parsePhoenixCodeReferenceHeader(const UByteArray & section, const UINT32 localOffset,
+                                            const UModelIndex & parent, UModelIndex & index, const bool probe);
 
     USTATUS parseCompressedSectionBody(const UModelIndex & index);
     USTATUS parseGuidedSectionBody(const UModelIndex & index);
@@ -492,9 +499,9 @@ private:
     static const UINT32 amdEfsOffsets[8];
     bool isAmdContainer(const UModelIndex & index) const;
     USTATUS parseAmdRawAreas(const UModelIndex & index, const bool recursive = true);
-    void parseAmdGaps(const UModelIndex & index, const bool rawArea, const bool recursive);
-    void parseAmdGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
-                     const UModelIndex & before, const bool rawArea);
+    void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive);
+    void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
+                  const UModelIndex & before, const bool rawArea);
     void findAmdVolumes(const UByteArray & bankImage, const UModelIndex & bankIndex);
     bool inAmdVolume(const UINT32 offset, const UINT32 size) const;
     USTATUS pspAddFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & index,

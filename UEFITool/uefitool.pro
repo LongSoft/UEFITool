@@ -39,6 +39,7 @@ HEADERS += uefitool.h \
  ../common/acpi.h \
  ../common/controllerfirmware.h \
  ../common/embeddeddata.h \
+ ../common/phoenixvolume.h \
  ../common/vendordata.h \
  ../common/fspmanifest.h \
  ../common/hprangetable.h \
@@ -135,6 +136,7 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsbruteforce.cpp \
  ../common/controllerfirmware.cpp \
  ../common/embeddeddata.cpp \
+ ../common/phoenixvolume.cpp \
  ../common/vendordata.cpp \
  ../common/fspmanifest.cpp \
  ../common/hprangetable.cpp \

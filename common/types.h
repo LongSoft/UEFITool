@@ -129,6 +129,7 @@ enum VolumeSubtypes {
     Ffs3Volume,
     NvramVolume,
     AppleMicrocodeVolume,
+    PhoenixVolume,
 };
 
 enum RegionSubtypes {

@@ -32,6 +32,7 @@
 #include "intel_pfr.h"
 #include "nvram.h"
 #include "peimage.h"
+#include "phoenixvolume.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"
@@ -1839,6 +1840,8 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     if (!index.isValid())
         return U_INVALID_PARAMETER;
     if (nestedTooDeep(index))
+        return U_SUCCESS;
+    if (areaOffset == 0 && areaSize == UINT32_MAX && parsePhoenixFlash(index))
         return U_SUCCESS;
 
     // Get item data, items of a part of the body are at their offset from the start of the item as well
@@ -4896,7 +4899,8 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
     if (volumeFacts(index, volumeRecord))
         ffsVersion = volumeRecord.ffsVersion;
 
-    // Iterate over sections
+    // Iterate over sections. Those of a file in older Phoenix firmware follow each other without alignment
+    const bool unaligned = isPhoenixFile(model, index);
     UINT32 sectionSize = 0;
     while (sectionOffset < fileBodySize) {
         // Get section size
@@ -4948,6 +4952,8 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
 
         // Move to next section
         sectionOffset += sectionSize;
+        if (unaligned)
+            continue;
 
         if (!probe) {
             // Check for alignment bytes after the current section
@@ -4990,7 +4996,11 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
     // often pads its last section that way, while files seldom do, and both kinds share a volume, so a record
     // keeps the choice of each parent for the builder instead of one rule per volume
     // Only a padding that reaches a 4-byte boundary at the end of the container shows that choice
-    if (!probe && areaOffset == 0 && sectionOffset == fileBodySize && model->rowCount(index) > firstRow) {
+    if (!probe
+        && !unaligned
+        && areaOffset == 0
+        && sectionOffset == fileBodySize
+        && model->rowCount(index) > firstRow) {
         const UModelIndex lastIndex = model->index(model->rowCount(index) - 1, 0, index);
         if (model->type(lastIndex) == Types::Section && !model->hasEmptyAlignmentBytes(lastIndex)) {
             LAST_SECTION_PADDING_RECORD paddingRecord = { };
@@ -5035,6 +5045,8 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
         case PHOENIX_SECTION_POSTCODE:
         case INSYDE_SECTION_POSTCODE:
             return parsePostcodeSectionHeader(section, localOffset, parent, index, probe);
+        case PHOENIX_SECTION_CODE_REFERENCE:
+            return parsePhoenixCodeReferenceHeader(section, localOffset, parent, index, probe);
         // Common
         case EFI_SECTION_DISPOSABLE:
         case EFI_SECTION_DXE_DEPEX:
@@ -5043,6 +5055,7 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
         case EFI_SECTION_PE32:
         case EFI_SECTION_PIC:
         case EFI_SECTION_TE:
+        case PHOENIX_SECTION_PE32:
         case EFI_SECTION_COMPATIBILITY16:
         case EFI_SECTION_USER_INTERFACE:
         case EFI_SECTION_FIRMWARE_VOLUME_IMAGE:
@@ -5050,7 +5063,9 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
         // Unknown
         default:
             USTATUS result = parseCommonSectionHeader(section, localOffset, parent, index, probe);
-            if (!probe)
+            const bool phoenixType = sectionHeader.Type == PHOENIX_SECTION_UNKNOWN_C6
+                || sectionHeader.Type == PHOENIX_SECTION_UNKNOWN_D1;
+            if (!probe && !(phoenixType && isPhoenixFile(model, parent)))
                 msg(usprintf("%s: section with unknown type %02Xh", __FUNCTION__, sectionHeader.Type), index);
             return result;
     }
@@ -5118,14 +5133,27 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
     if (ffsVersion == 3 && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
         commonHeaderSize = sizeof(EFI_COMMON_SECTION_HEADER2);
     EFI_COMPRESSION_SECTION compressedSectionHeader;
-    if (!reader.read(commonHeaderSize, compressedSectionHeader))
+    UINT32 headerSize = commonHeaderSize + sizeof(EFI_COMPRESSION_SECTION);
+    UINT64 sectionEnd = section.size();
+    if (isPhoenixFile(model, parent)) {
+        // Older Phoenix firmware has the compressed stream right here, which states both sizes. It can keep some
+        // room behind it, such as for another logo
+        EFI_TIANO_HEADER streamHeader;
+        if (!reader.read(commonHeaderSize, streamHeader))
+            return U_INVALID_SECTION;
+        compressedSectionHeader.CompressionType = EFI_STANDARD_COMPRESSION;
+        compressedSectionHeader.UncompressedLength = streamHeader.OrigSize;
+        headerSize = commonHeaderSize;
+        sectionEnd = std::min(sectionEnd, (UINT64)headerSize + sizeof(streamHeader) + streamHeader.CompSize);
+    }
+    else if (!reader.read(commonHeaderSize, compressedSectionHeader))
         return U_INVALID_SECTION;
-    const UINT32 headerSize = commonHeaderSize + sizeof(EFI_COMPRESSION_SECTION);
     const UINT8 compressionType = compressedSectionHeader.CompressionType;
     const UINT32 uncompressedLength = compressedSectionHeader.UncompressedLength;
 
     UByteArray header = section.left(headerSize);
-    UByteArray body = section.mid(headerSize);
+    UByteArray body = section.mid(headerSize, (int)(sectionEnd - headerSize));
+    UByteArray tail = section.mid((int)sectionEnd);
 
     // Get info
     UString name = sectionTypeToUString(sectionHeader.Type) + UString(" section");
@@ -5135,7 +5163,7 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
     // Add tree item
     if (!probe) {
         index = model->addItem(localOffset, Types::Section, sectionHeader.Type, name, UString(), info, header,
-                               body, UByteArray(), Movable, parent);
+                               body, tail, Movable, parent);
 
         // Add the section's record
         COMPRESSED_SECTION_RECORD sectionRecord = { };
@@ -5555,7 +5583,8 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
         case EFI_SECTION_MM_DEPEX:              return parseDepexSectionBody(index);
         case EFI_SECTION_TE:                    return parseTeImageSectionBody(index);
         case EFI_SECTION_PE32:
-        case EFI_SECTION_PIC:                   return parsePeImageSectionBody(index);
+        case EFI_SECTION_PIC:
+        case PHOENIX_SECTION_PE32:              return parsePeImageSectionBody(index);
         case EFI_SECTION_USER_INTERFACE:        return parseUiSectionBody(index);
         case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: return parseRawArea(index);
         case EFI_SECTION_RAW:                   return parseRawSectionBody(index);
@@ -6787,6 +6816,9 @@ static void findVolumesWithFiles(const TreeModel* model, const UModelIndex & ind
 static bool relocatedVolumes(const TreeModel* model, const UModelIndex & volume, const UByteArray & first,
                              const UByteArray & second, const UINT32 distance)
 {
+    if (model->subtype(volume) == Subtypes::PhoenixVolume) // Its checksums are in other places
+        return false;
+
     std::set<UINT32> checksums;
     const UINT32 volumeChecksum = offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum);
     checksums.insert(volumeChecksum);
@@ -12546,13 +12578,13 @@ USTATUS FfsParser::parseAmdRawAreas(const UModelIndex & index, const bool recurs
             return parseRawArea(index);
         return U_SUCCESS;
     }
-    parseAmdGaps(index, true, recursive);
+    parseGaps(index, true, recursive);
     return U_SUCCESS;
 }
 
 // Fills the gaps between the children of an item, which are in offset order, with raw area items or padding.
 // Gap items go right before the child that follows them.
-void FfsParser::parseAmdGaps(const UModelIndex & index, const bool rawArea, const bool recursive)
+void FfsParser::parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive)
 {
     std::vector<UModelIndex> children;
     for (int i = 0; i < model->rowCount(index); i++)
@@ -12564,7 +12596,7 @@ void FfsParser::parseAmdGaps(const UModelIndex & index, const bool rawArea, cons
         const UINT32 next = i < children.size() ? model->offset(children[i]) : bodyEnd;
         if (next > covered) {
             const UModelIndex before = i < children.size() ? children[i] : UModelIndex();
-            parseAmdGap(index, covered - headerSize, next - covered, before, rawArea);
+            parseGap(index, covered - headerSize, next - covered, before, rawArea);
         }
         if (i < children.size()) {
             if (recursive)
@@ -12574,8 +12606,8 @@ void FfsParser::parseAmdGaps(const UModelIndex & index, const bool rawArea, cons
     }
 }
 
-void FfsParser::parseAmdGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
-                            const UModelIndex & before, const bool rawArea)
+void FfsParser::parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
+                         const UModelIndex & before, const bool rawArea)
 {
     model->setInsertionPoint(before);
     if (!rawArea || U_STORES_NOT_FOUND == parseRawArea(index, areaOffset, areaSize)) {
@@ -12813,7 +12845,7 @@ void FfsParser::pspAddDeferredFiles(const UByteArray & amdImage, const UModelInd
             || model->type(found) == Types::PspFile) {
             UModelIndex fileIndex;
             if (U_SUCCESS == pspAddFile(amdImage, file, index, fileIndex))
-                parseAmdGaps(model->parent(fileIndex), false, false);
+                parseGaps(model->parent(fileIndex), false, false);
             continue;
         }
         const bool exact = model->base(found) == base && model->fullSize(found) == file.size;
@@ -12841,7 +12873,7 @@ void FfsParser::pspAddDeferredFiles(const UByteArray & amdImage, const UModelInd
         else {
             UModelIndex fileIndex;
             if (U_SUCCESS == pspAddFile(amdImage, file, index, fileIndex))
-                parseAmdGaps(model->parent(fileIndex), false, false);
+                parseGaps(model->parent(fileIndex), false, false);
         }
     }
     pspInsertAnywhere = false;

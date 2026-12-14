@@ -38,6 +38,7 @@ SET(COMMON_SOURCES
  ${COMMON}/ffsbruteforce.cpp
  ${COMMON}/controllerfirmware.cpp
  ${COMMON}/embeddeddata.cpp
+ ${COMMON}/phoenixvolume.cpp
  ${COMMON}/vendordata.cpp
  ${COMMON}/fspmanifest.cpp
  ${COMMON}/hprangetable.cpp

@@ -344,6 +344,7 @@ typedef struct EFI_FFS_FILE_HEADER2_LENOVO_ {
 #define EFI_FV_FILETYPE_MM_STANDALONE         0x0E
 #define EFI_FV_FILETYPE_MM_CORE_STANDALONE    0x0F
 #define EFI_FV_FILETYPE_OEM_MIN               0xC0
+#define PHOENIX_FILETYPE_FLASH_CODE           0xC3 // Specific to Phoenix images without FFS volumes
 #define EFI_FV_FILETYPE_OEM_MAX               0xDF
 #define EFI_FV_FILETYPE_DEBUG_MIN             0xE0
 #define EFI_FV_FILETYPE_DEBUG_MAX             0xEF
@@ -446,6 +447,10 @@ typedef struct EFI_COMMON_SECTION_HEADER2_ {
 #define EFI_SECTION_MM_DEPEX              0x1C
 #define PHOENIX_SECTION_POSTCODE          0xF0 // Specific to Phoenix SCT images
 #define INSYDE_SECTION_POSTCODE           0x20 // Specific to Insyde H2O images
+#define PHOENIX_SECTION_PE32              0x1A // Specific to Phoenix images without FFS volumes
+#define PHOENIX_SECTION_CODE_REFERENCE    0xC4 // The same
+#define PHOENIX_SECTION_UNKNOWN_C6        0xC6 // The same, a 32-bit value in front of compressed data
+#define PHOENIX_SECTION_UNKNOWN_D1        0xD1 // The same, a 16-bit value of a module
 
 // Compression section
 typedef struct EFI_COMPRESSION_SECTION_ {

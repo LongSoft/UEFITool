@@ -383,6 +383,7 @@ UString fileTypeToUString(const UINT8 type)
         case EFI_FV_FILETYPE_MM_STANDALONE:         return UString("MM standalone module");
         case EFI_FV_FILETYPE_MM_CORE_STANDALONE:    return UString("MM standalone core");
         case EFI_FV_FILETYPE_PAD:                   return UString("Pad");
+        case PHOENIX_FILETYPE_FLASH_CODE:           return UString("Phoenix flash code");
     };
     return usprintf("Unknown %02Xh", type);
 }
@@ -407,6 +408,8 @@ UString sectionTypeToUString(const UINT8 type)
         case EFI_SECTION_MM_DEPEX:              return UString("MM dependency");
         case INSYDE_SECTION_POSTCODE:           return UString("Insyde postcode");
         case PHOENIX_SECTION_POSTCODE:          return UString("Phoenix postcode");
+        case PHOENIX_SECTION_PE32:              return UString("Phoenix PE32 image");
+        case PHOENIX_SECTION_CODE_REFERENCE:    return UString("Phoenix code reference");
     }
     return usprintf("Unknown %02Xh", type);
 }

@@ -146,6 +146,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("NVRAM");
             else if (subtype == Subtypes::AppleMicrocodeVolume)
                 return UString("Apple microcode");
+            else if (subtype == Subtypes::PhoenixVolume)
+                return UString("Phoenix");
             break;
         case Types::Capsule:
             if (subtype == Subtypes::AptioSignedCapsule)
