@@ -250,11 +250,15 @@ typedef struct IMD_RECORD_ {
 #define AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE 0x50535032 // "2PSP"
 #define AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE  0x44484232 // "2BHD"
 
-// A PSP file with a 100h-byte header has this signature at 10h and its size in flash at 6Ch
-#define AMD_PSP_FILE_HEADER_SIGNATURE        0x31535024 // "$PS1"
-#define AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET 0x10
-#define AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET  0x6C
-#define AMD_PSP_FILE_HEADER_SIZE             0x100
+// A PSP file can have a header of 100h bytes with this signature
+#define AMD_PSP_FILE_HEADER_SIGNATURE 0x31535024 // "$PS1"
+#define AMD_PSP_FILE_HEADER_SIZE      0x100
+
+// The types of the signature behind the signed data of a PSP file, and their sizes
+#define AMD_PSP_SIGNATURE_TYPE_RSA2048 0
+#define AMD_PSP_SIGNATURE_TYPE_RSA4096 2
+#define AMD_PSP_SIGNATURE_SIZE_RSA2048 0x100
+#define AMD_PSP_SIGNATURE_SIZE_RSA4096 0x200
 
 #define AMD_EMBEDDED_FIRMWARE_OFFSET 0x20000
 
@@ -630,6 +634,20 @@ typedef struct AMD_PSP_DIRECTORY_ENTRY_ {
         };
     };
 } AMD_PSP_DIRECTORY_ENTRY;
+
+// The known fields of the header of a PSP file. The signed size counts from the end of the header
+typedef struct AMD_PSP_FILE_HEADER_ {
+    UINT8 Unknown[16];
+    UINT32 Signature;
+    UINT32 SignedSize;
+    UINT8 Unknown2[24];
+    UINT32 Signed;
+    UINT32 SignatureType;
+    UINT8 KeyId[16];
+    UINT32 Compressed;
+    UINT8 Unknown3[32];
+    UINT32 SizeInFlash;
+} AMD_PSP_FILE_HEADER;
 
 // PSP combo directory header
 typedef struct AMD_PSP_COMBO_DIRECTORY_HEADER_ {

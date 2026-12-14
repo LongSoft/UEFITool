@@ -2848,6 +2848,63 @@ TEST_CASE("An AMD location in flash offset mode at FF000000h or above is a physi
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A signed PSP file ends with its signature, also when the size in its header leaves the signature out")
+{
+    const struct {
+        UINT32 romSize;
+        UINT32 isSigned;
+        UINT32 signatureType;
+        UINT32 compressed;
+        UINT32 entrySize;
+        UINT32 fileSize;
+    } cases[] = {
+        // The size leaves the signature out, for an RSA-2048 and an RSA-4096 one, and the entry is a larger slot
+        { 0x500, 1, 0, 0, 0x600, 0x600 },
+        { 0x500, 1, 2, 0, 0x700, 0x700 },
+        { 0x500, 1, 0, 0, 0x1000, 0x600 },
+        // The size includes the signature
+        { 0x600, 1, 0, 0, 0x1000, 0x600 },
+        // No signature, a compressed file, an unknown signature type, and no room for a signature in the entry
+        { 0x500, 0, 0, 0, 0x600, 0x500 },
+        { 0x500, 1, 0, 1, 0x600, 0x500 },
+        { 0x500, 1, 5, 0, 0x700, 0x500 },
+        { 0x500, 1, 2, 0, 0x600, 0x500 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UINT32 imageAddress = 0xFFFC0000;
+        std::string file(0x500, 'p');
+        file.replace(0, 0x100, std::string(0x100, '\0'));
+        put(file, 0x10, AMD_PSP_FILE_HEADER_SIGNATURE, 4);
+        put(file, 0x14, 0x400, 4);
+        put(file, 0x30, cases[i].isSigned, 4);
+        put(file, 0x34, cases[i].signatureType, 4);
+        put(file, 0x48, cases[i].compressed, 4);
+        put(file, 0x6C, cases[i].romSize, 4);
+        std::string bytes(0x40000, '\xFF');
+        const std::string directory =
+            amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+                         std::vector<std::string>(
+                             1, pspEntry(AMD_FW_PSP_SMU_FIRMWARE, cases[i].entrySize, imageAddress + 0x24000)));
+        bytes.replace(0x21000, directory.size(), directory);
+        bytes.replace(0x24000, file.size(), file);
+        bytes.replace(0x24500, 0x200, std::string(0x200, '\x5A'));
+        put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+        put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+            imageAddress + 0x21000, 4);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::PspFile);
+        REQUIRE(item.isValid());
+        CHECK(model.fullSize(item) == cases[i].fileSize);
+        CHECK((str(model.info(item)).find("Entry size: ") != std::string::npos)
+              == (cases[i].entrySize != cases[i].fileSize));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 // A TE image section with the given image base and stripped size, a base relocation directory of the given size,
 // and some code after the header
 static std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize)

@@ -11208,6 +11208,28 @@ void FfsParser::pspParseHpCopies(const UByteArray & amdImage,
     }
 }
 
+// The size of a PSP file. The entry size can be the size of a slot, while a header states the size of the file.
+// Some signed files leave the signature out of that size, it then follows right behind the signed data
+static UINT32 pspFileSize(const AMD_PSP_FILE_HEADER & header, const UINT32 entrySize)
+{
+    if (header.Signature != AMD_PSP_FILE_HEADER_SIGNATURE
+        || header.SizeInFlash < AMD_PSP_FILE_HEADER_SIZE
+        || header.SizeInFlash >= entrySize) {
+        return entrySize;
+    }
+    UINT32 signatureSize = 0;
+    if (header.Signed == 1
+        && header.Compressed == 0
+        && header.SizeInFlash == (UINT64)AMD_PSP_FILE_HEADER_SIZE + header.SignedSize) {
+        if (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA2048)
+            signatureSize = AMD_PSP_SIGNATURE_SIZE_RSA2048;
+        else if (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA4096)
+            signatureSize = AMD_PSP_SIGNATURE_SIZE_RSA4096;
+    }
+    return entrySize - header.SizeInFlash >= signatureSize ? header.SizeInFlash + signatureSize
+                                                           : header.SizeInFlash;
+}
+
 USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset,
                                        const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
@@ -11525,15 +11547,9 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                         fileSize = AMD_PSP_FILE_HEADER_SIZE + dataSize;
                 }
                 else if (hasHeader) {
-                    // The entry size can be the size of a slot, a file with a header states its own size
-                    UINT32 romSize = 0;
-                    UINT32 fileSignature = 0;
-                    (void)reader.read((UINT64)f->offset + AMD_PSP_FILE_HEADER_ROM_SIZE_OFFSET, romSize);
-                    (void)reader.read((UINT64)f->offset + AMD_PSP_FILE_HEADER_SIGNATURE_OFFSET, fileSignature);
-                    if (fileSignature == AMD_PSP_FILE_HEADER_SIGNATURE
-                        && romSize >= AMD_PSP_FILE_HEADER_SIZE
-                        && romSize < f->size)
-                        fileSize = romSize;
+                    AMD_PSP_FILE_HEADER header;
+                    if (reader.read(f->offset, header))
+                        fileSize = pspFileSize(header, f->size);
                 }
                 if (fileSize != f->size)
                     entrySizeInfo = usprintf("Entry size: %Xh (%u)\n", f->size, f->size);
