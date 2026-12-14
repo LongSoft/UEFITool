@@ -31,13 +31,13 @@ struct RawAreaSearch;
 #define KEYBOARD_FIRMWARE_PROJECT_SIZE    12 // "$ML0W.02.ML$"
 
 typedef struct KEYBOARD_FIRMWARE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Flags;
+    LE_UINT32 Signature;
+    LE_UINT32 Flags;
     UINT8 Unknown[16];
-    UINT32 CodeWords; // Size of the code in 16-bit words
+    LE_UINT32 CodeWords; // Size of the code in 16-bit words
     UINT8 Unknown2[36];
-    UINT32 HeaderChecksum; // Sum of the bytes in front of it
-    UINT32 CodeChecksum;   // Sum of the bytes of the code
+    LE_UINT32 HeaderChecksum; // Sum of the bytes in front of it
+    LE_UINT32 CodeChecksum;   // Sum of the bytes of the code
     UINT8 Unknown3[8];
     char Project[16];
     char Version[160];
@@ -49,14 +49,14 @@ typedef struct KEYBOARD_FIRMWARE_HEADER_ {
 #define INSYDE_KEYBOARD_BLANK_SIZE      0x200 // The tables end in front of as many blank bytes
 
 typedef struct INSYDE_KEYBOARD_HEADER_ {
-    UINT32 Signature;
-    UINT32 Unknown;
-    UINT16 Zero;
-    UINT32 Size; // The bytes from the field in front of this one up to here sum to zero
-    UINT16 Unknown2;
-    UINT16 One;
-    UINT16 Unknown3;
-    UINT16 Four;
+    LE_UINT32 Signature;
+    LE_UINT32 Unknown;
+    LE_UINT16 Zero;
+    LE_UINT32 Size; // The bytes from the field in front of this one up to here sum to zero
+    LE_UINT16 Unknown2;
+    LE_UINT16 One;
+    LE_UINT16 Unknown3;
+    LE_UINT16 Four;
 } INSYDE_KEYBOARD_HEADER;
 
 // Restore previous packing rules

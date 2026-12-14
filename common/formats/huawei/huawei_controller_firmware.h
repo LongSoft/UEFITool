@@ -34,9 +34,9 @@ struct RawAreaSearch;
 typedef struct HUAWEI_AREA_TABLE_ {
     char Signature[HUAWEI_SIGNATURE_SIZE];
     UINT8 Reserved[0x20];
-    UINT32 Unknown[2];
-    UINT32 CopyDistance; // Between the starts of the two copies
-    UINT32 Unknown2[4];
+    LE_UINT32 Unknown[2];
+    LE_UINT32 CopyDistance; // Between the starts of the two copies
+    LE_UINT32 Unknown2[4];
     UINT8 Hash[SHA256_HASH_SIZE]; // Covers the table up to here
 } HUAWEI_AREA_TABLE;
 
@@ -52,7 +52,7 @@ typedef struct HUAWEI_AREA_TABLE_ {
 typedef struct HUAWEI_FIRMWARE_HEADER_ {
     char Signature[HUAWEI_SIGNATURE_SIZE];
     UINT8 Reserved[0x20];
-    UINT32 Size;                       // Of everything behind this field
+    LE_UINT32 Size;                    // Of everything behind this field
     UINT8 FirmwareVerification[0x200]; // Covers everything behind this field
     UINT8 HeaderVerification[0x280];
     UINT8 HeaderKey[HUAWEI_KEY_SIZE];

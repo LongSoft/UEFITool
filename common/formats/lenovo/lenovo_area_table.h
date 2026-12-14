@@ -33,11 +33,11 @@ struct RawAreaSearch;
 
 // An entry of FFh bytes ends the table. Each area has a block of data behind it, which looks like a signature
 typedef struct LENOVO_AREA_ {
-    UINT32 Name; // Four characters
-    UINT16 Unknown;
-    UINT16 PageCount;
-    UINT32 Offset;     // From the start of the flash
-    UINT32 DataOffset; // From the start of the table
+    LE_UINT32 Name; // Four characters
+    LE_UINT16 Unknown;
+    LE_UINT16 PageCount;
+    LE_UINT32 Offset;     // From the start of the flash
+    LE_UINT32 DataOffset; // From the start of the table
 } LENOVO_AREA;
 
 // Restore previous packing rules

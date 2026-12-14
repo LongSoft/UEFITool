@@ -31,10 +31,10 @@ struct ParserContext;
 #define HP_ROM_LAYOUT_SIGNATURE_SIZE 16
 
 typedef struct HP_ROM_LAYOUT_ENTRY_ {
-    UINT32 Type;
-    UINT32 Address;
-    UINT32 Size;
-    UINT32 Reserved;
+    LE_UINT32 Type;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
+    LE_UINT32 Reserved;
 } HP_ROM_LAYOUT_ENTRY;
 
 // Restore previous packing rules

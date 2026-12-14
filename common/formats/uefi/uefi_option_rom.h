@@ -37,16 +37,16 @@ struct RawAreaSearch;
 #define PCI_DATA_STRUCTURE_SIGNATURE 0x52494350 // "PCIR"
 #define PCI_BASE_CLASS_DISPLAY       0x03
 typedef struct PCI_DATA_STRUCTURE_ {
-    UINT32 Signature;
-    UINT16 VendorId;
-    UINT16 DeviceId;
-    UINT16 DeviceListOffset;
-    UINT16 Length;
+    LE_UINT32 Signature;
+    LE_UINT16 VendorId;
+    LE_UINT16 DeviceId;
+    LE_UINT16 DeviceListOffset;
+    LE_UINT16 Length;
     UINT8 Revision;
     UINT8 Interface;
     UINT8 SubClass;
     UINT8 BaseClass;
-    UINT16 ImageLength; // In blocks, as the byte behind the ROM's signature
+    LE_UINT16 ImageLength; // In blocks, as the byte behind the ROM's signature
 } PCI_DATA_STRUCTURE;
 
 // Restore previous packing rules

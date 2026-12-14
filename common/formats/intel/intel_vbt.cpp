@@ -64,7 +64,7 @@ static bool readVbt(const ByteReader & reader, const UINT32 offset, IntelVbt & t
     if (memcmp(table.data.Signature, signature, sizeof(table.data.Signature)) != 0
         || (UINT64)header.DataOffset + table.data.Size > header.TableSize)
         return false;
-    table.size = isBlock ? VIDEO_BIOS_TABLE_BLOCK_SIZE : header.TableSize;
+    table.size = isBlock ? VIDEO_BIOS_TABLE_BLOCK_SIZE : (UINT16)header.TableSize;
     if (table.offset + header.TableSize > table.size || !reader.fits(offset, table.size))
         return false;
     table.platform = textAtStart(std::string(header.Platform, sizeof(header.Platform)));

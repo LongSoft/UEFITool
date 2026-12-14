@@ -42,10 +42,13 @@ extern ItemInfo nvarExtendedAttributesInfo(const UINT8 attributes);
 extern UString efiTimeToUString(const EFI_TIME & time);
 
 typedef struct NVAR_ENTRY_HEADER_ {
-    UINT32 Signature;      // NVAR
-    UINT16 Size;           // Size of the entry including header
-    UINT32 Next : 24;      // Offset to the next entry in a list, or empty if the latest in the list
-    UINT32 Attributes : 8; // Attributes
+    LE_UINT32 Signature; // NVAR
+    LE_UINT16 Size;      // Size of the entry including header
+    union {
+        // Offset to the next entry in a list, or empty if the latest in the list
+        LittleEndianBits<UINT32, 0, 24> Next;
+        LittleEndianBits<UINT32, 24, 8> Attributes; // Attributes
+    };
 } NVAR_ENTRY_HEADER;
 
 // NVAR signature
@@ -91,12 +94,12 @@ extern const UByteArray NVRAM_SYSTEM_NV_DATA_VOLUME_GUID; // D6E5092D-C7B2-4872-
 
 // Variable store header
 typedef struct VSS_VARIABLE_STORE_HEADER_ {
-    UINT32 Signature; // Signature
-    UINT32 Size;      // Size of variable store, including store header
+    LE_UINT32 Signature; // Signature
+    LE_UINT32 Size;      // Size of variable store, including store header
     UINT8 Format;     // Store format state
     UINT8 State;      // Store health state
-    UINT16 Reserved;  // Used in Apple $SVS varstores
-    UINT32 Reserved1; // Reserved
+    LE_UINT16 Reserved;  // Used in Apple $SVS varstores
+    LE_UINT32 Reserved1; // Reserved
 } VSS_VARIABLE_STORE_HEADER;
 
 // Variable start marker, the bytes AA 55 in the image
@@ -104,48 +107,48 @@ typedef struct VSS_VARIABLE_STORE_HEADER_ {
 
 // Normal variable header
 typedef struct VSS_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;   // Variable attributes
-    UINT32 NameSize;     // Size of variable name, stored as null-terminated UCS2 string
-    UINT32 DataSize;     // Size of variable data without header and name
+    LE_UINT32 Attributes; // Variable attributes
+    LE_UINT32 NameSize;   // Size of variable name, stored as null-terminated UCS2 string
+    LE_UINT32 DataSize;   // Size of variable data without header and name
     EFI_GUID VendorGuid; // Variable vendor GUID
 } VSS_VARIABLE_HEADER;
 
 // Intel variable header
 typedef struct VSS_INTEL_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;   // Variable attributes
-    UINT32 TotalSize;    // Size of variable including header
+    LE_UINT32 Attributes; // Variable attributes
+    LE_UINT32 TotalSize;  // Size of variable including header
     EFI_GUID VendorGuid; // Variable vendor GUID
 } VSS_INTEL_VARIABLE_HEADER;
 
 // Apple variation of normal variable header, with one new field
 typedef struct VSS_APPLE_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;   // Variable attributes
-    UINT32 NameSize;     // Size of variable name, stored as null-terminated UCS2 string
-    UINT32 DataSize;     // Size of variable data without header and name
+    LE_UINT32 Attributes; // Variable attributes
+    LE_UINT32 NameSize;   // Size of variable name, stored as null-terminated UCS2 string
+    LE_UINT32 DataSize;   // Size of variable data without header and name
     EFI_GUID VendorGuid; // Variable vendor GUID
-    UINT32 DataCrc32;    // CRC32 of the data
+    LE_UINT32 DataCrc32; // CRC32 of the data
 } VSS_APPLE_VARIABLE_HEADER;
 
 // Authenticated variable header, used for SecureBoot vars
 typedef struct VSS_AUTH_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;       // Variable attributes
-    UINT64 MonotonicCounter; // Monotonic counter against replay attack
+    LE_UINT32 Attributes;       // Variable attributes
+    LE_UINT64 MonotonicCounter; // Monotonic counter against replay attack
     EFI_TIME Timestamp;      // Time stamp against replay attack
-    UINT32 PubKeyIndex;      // Index in PubKey database
-    UINT32 NameSize;         // Size of variable name, stored as null-terminated UCS2 string
-    UINT32 DataSize;         // Size of variable data without header and name
+    LE_UINT32 PubKeyIndex;   // Index in PubKey database
+    LE_UINT32 NameSize;      // Size of variable name, stored as null-terminated UCS2 string
+    LE_UINT32 DataSize;      // Size of variable data without header and name
     EFI_GUID VendorGuid;     // Variable vendor GUID
 } VSS_AUTH_VARIABLE_HEADER;
 
@@ -182,11 +185,11 @@ extern const UByteArray NVRAM_FDC_STORE_GUID;                  // DDCF3616-3275-
 // Variable store header
 typedef struct VSS2_VARIABLE_STORE_HEADER_ {
     EFI_GUID Signature; // VSS2 Store Guid
-    UINT32 Size;        // Size of variable store, including store header
+    LE_UINT32 Size;     // Size of variable store, including store header
     UINT8 Format;       // Store format state
     UINT8 State;        // Store health state
-    UINT16 Reserved;
-    UINT32 Reserved1;
+    LE_UINT16 Reserved;
+    LE_UINT32 Reserved1;
 } VSS2_VARIABLE_STORE_HEADER;
 
 // VSS and VSS2 stores with default settings can end in this block behind the last variable. The upper half of the
@@ -194,8 +197,8 @@ typedef struct VSS2_VARIABLE_STORE_HEADER_ {
 #define NVRAM_VSS_TRAILER_SIGNATURE 0x53564524 // $EVS
 
 typedef struct VSS_STORE_TRAILER_ {
-    UINT32 Signature;
-    UINT16 Size;
+    LE_UINT32 Signature;
+    LE_UINT16 Size;
     UINT8 Data[8];
 } VSS_STORE_TRAILER;
 
@@ -205,8 +208,8 @@ typedef struct VSS_STORE_TRAILER_ {
 #define INSYDE_FDC_STORE_SIGNATURE 0x4344465F
 
 typedef struct INSYDE_FDC_STORE_HEADER_ {
-    UINT32 Signature; //_FDC signature
-    UINT32 Size;      // Size of the whole region
+    LE_UINT32 Signature; //_FDC signature
+    LE_UINT32 Size;      // Size of the whole region
     EFI_FIRMWARE_VOLUME_HEADER VolumeHeader;
     EFI_FV_BLOCK_MAP_ENTRY FvBlockMap[2];
 } INSYDE_FDC_STORE_HEADER;
@@ -222,19 +225,19 @@ extern const UByteArray VSS2_WORKING_BLOCK_SIGNATURE_GUID;  // 9E58292B-7C68-497
 
 typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32_ {
     EFI_GUID Signature;
-    UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
+    LE_UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
     UINT8 State;
     UINT8 Reserved[3];
-    UINT32 WriteQueueSize; // Size of the FTW block without the header
+    LE_UINT32 WriteQueueSize; // Size of the FTW block without the header
     //UINT8   WriteQueue[WriteQueueSize];
 } EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32;
 
 typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64_ {
     EFI_GUID Signature;
-    UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
+    LE_UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
     UINT8 State;
     UINT8 Reserved[3];
-    UINT64 WriteQueueSize; // Size of the FTW block without the header
+    LE_UINT64 WriteQueueSize; // Size of the FTW block without the header
     //UINT8   WriteQueue[WriteQueueSize];
 } EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64;
 
@@ -244,10 +247,10 @@ typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64_ {
 #define NVRAM_APPLE_SYSF_STORE_SIGNATURE 0x73797346 // Fsys
 #define NVRAM_APPLE_DIAG_STORE_SIGNATURE 0x64696147 // Gaid
 typedef struct APPLE_SYSF_STORE_HEADER_ {
-    UINT32 Signature; // Fsys or Gaid signature
+    LE_UINT32 Signature; // Fsys or Gaid signature
     UINT8 Unknown;    // Still unknown
-    UINT32 Unknown1;  // Still unknown
-    UINT16 Size;      // Size of variable store
+    LE_UINT32 Unknown1; // Still unknown
+    LE_UINT16 Size;     // Size of variable store
 } APPLE_SYSF_STORE_HEADER;
 
 // Apple SysF entry format
@@ -277,34 +280,34 @@ typedef struct APPLE_SYSF_STORE_HEADER_ {
 typedef struct EVSA_ENTRY_HEADER_ {
     UINT8 Type;
     UINT8 Checksum;
-    UINT16 Size;
+    LE_UINT16 Size;
 } EVSA_ENTRY_HEADER;
 
 typedef struct EVSA_STORE_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT32 Signature; // EVSA signature
-    UINT32 Attributes;
-    UINT32 StoreSize;
-    UINT32 Reserved;
+    LE_UINT32 Signature; // EVSA signature
+    LE_UINT32 Attributes;
+    LE_UINT32 StoreSize;
+    LE_UINT32 Reserved;
 } EVSA_STORE_ENTRY;
 
 typedef struct EVSA_GUID_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT16 GuidId;
+    LE_UINT16 GuidId;
     //EFI_GUID Guid;
 } EVSA_GUID_ENTRY;
 
 typedef struct EVSA_NAME_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT16 VarId;
+    LE_UINT16 VarId;
     //CHAR16 Name[];
 } EVSA_NAME_ENTRY;
 
 typedef struct EVSA_DATA_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT16 GuidId;
-    UINT16 VarId;
-    UINT32 Attributes;
+    LE_UINT16 GuidId;
+    LE_UINT16 VarId;
+    LE_UINT32 Attributes;
     //UINT8 Data[];
 } EVSA_DATA_ENTRY;
 
@@ -320,10 +323,10 @@ typedef struct EVSA_DATA_ENTRY_ {
 
 typedef struct EVSA_DATA_ENTRY_EXTENDED_ {
     EVSA_ENTRY_HEADER Header;
-    UINT16 GuidId;
-    UINT16 VarId;
-    UINT32 Attributes;
-    UINT32 DataSize;
+    LE_UINT16 GuidId;
+    LE_UINT16 VarId;
+    LE_UINT32 Attributes;
+    LE_UINT32 DataSize;
     //UINT8 Data[];
 } EVSA_DATA_ENTRY_EXTENDED;
 
@@ -337,17 +340,17 @@ extern const UByteArray NVRAM_PHOENIX_FLASH_MAP_SIGNATURE; // _FLASH_MAP
 
 typedef struct PHOENIX_FLASH_MAP_HEADER_ {
     UINT8 Signature[10]; // _FLASH_MAP signature
-    UINT16 NumEntries;   // Number of entries in the map
-    UINT32 Reserved;     // Reserved field
+    LE_UINT16 NumEntries; // Number of entries in the map
+    LE_UINT32 Reserved;   // Reserved field
 } PHOENIX_FLASH_MAP_HEADER;
 
 typedef struct PHOENIX_FLASH_MAP_ENTRY_ {
     EFI_GUID Guid;
-    UINT16 DataType;
-    UINT16 EntryType;
-    UINT64 PhysicalAddress;
-    UINT32 Size;
-    UINT32 Offset;
+    LE_UINT16 DataType;
+    LE_UINT16 EntryType;
+    LE_UINT64 PhysicalAddress;
+    LE_UINT32 Size;
+    LE_UINT32 Offset;
 } PHOENIX_FLASH_MAP_ENTRY;
 #define NVRAM_PHOENIX_FLASH_MAP_TOTAL_SIZE                 0x1000
 #define NVRAM_PHOENIX_FLASH_MAP_MAX_ENTRIES                113
@@ -376,15 +379,15 @@ extern const UByteArray NVRAM_PHOENIX_FLASH_MAP_SELF_GUID;       // 8CB71915-531
 // SLIC pubkey and marker
 //
 typedef struct OEM_ACTIVATION_PUBKEY_ {
-    UINT32 Type; // 0
-    UINT32 Size; // 0x9C
+    LE_UINT32 Type; // 0
+    LE_UINT32 Size; // 0x9C
     UINT8 KeyType;
     UINT8 Version;
-    UINT16 Reserved;
-    UINT32 Algorithm;
-    UINT32 Magic; // RSA1 signature
-    UINT32 BitLength;
-    UINT32 Exponent;
+    LE_UINT16 Reserved;
+    LE_UINT32 Algorithm;
+    LE_UINT32 Magic; // RSA1 signature
+    LE_UINT32 BitLength;
+    LE_UINT32 Exponent;
     UINT8 Modulus[128];
 } OEM_ACTIVATION_PUBKEY;
 
@@ -392,13 +395,13 @@ typedef struct OEM_ACTIVATION_PUBKEY_ {
 #define OEM_ACTIVATION_PUBKEY_MAGIC 0x31415352 // RSA1
 
 typedef struct OEM_ACTIVATION_MARKER_ {
-    UINT32 Type; // 1
-    UINT32 Size; // 0xB6
-    UINT32 Version;
+    LE_UINT32 Type; // 1
+    LE_UINT32 Size; // 0xB6
+    LE_UINT32 Version;
     UINT8 OemId[6];
     UINT8 OemTableId[8];
-    UINT64 WindowsFlag; // WINDOWS signature
-    UINT32 SlicVersion;
+    LE_UINT64 WindowsFlag; // WINDOWS signature
+    LE_UINT32 SlicVersion;
     UINT8 Reserved[16];
     UINT8 Signature[128];
 } OEM_ACTIVATION_MARKER;
@@ -411,9 +414,9 @@ typedef struct OEM_ACTIVATION_MARKER_ {
 // Phoenix CMDB, no longer used, requires no parsing
 //
 typedef struct PHOENIX_CMDB_HEADER_ {
-    UINT32 Signature;  // CMDB signature
-    UINT32 HeaderSize; // Size of this header
-    UINT32 TotalSize;  // Total size of header and chunks, without strings
+    LE_UINT32 Signature;  // CMDB signature
+    LE_UINT32 HeaderSize; // Size of this header
+    LE_UINT32 TotalSize;  // Total size of header and chunks, without strings
     // UINT8 StartChunk[3];
     // UINT8 StringChunk[5][x];
     // C_STR Strings[2*x + 1];

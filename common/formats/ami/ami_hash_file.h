@@ -33,13 +33,13 @@ extern const UByteArray AMI_VOLUME_HASH_FILE_GUID_1; // E869E15D-9A95-433E-88AA-
 // Version 1 has no address: the range starts with the volume of the DXE core
 typedef struct AMI_HASH_FILE_V1_ {
     UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 Size;
+    LE_UINT32 Size;
 } AMI_HASH_FILE_V1;
 
 typedef struct AMI_HASH_FILE_RANGE_ {
     UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 Address;
-    UINT32 Size;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
 } AMI_HASH_FILE_RANGE;
 
 #define AMI_HASH_FILE_V2_RANGES 2
@@ -51,10 +51,10 @@ typedef struct AMI_HASH_FILE_V2_ {
 #define AMI_HASH_FILE_V3_SEGMENTS 3
 typedef struct AMI_HASH_FILE_V3_ {
     UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 SegmentAddresses[AMI_HASH_FILE_V3_SEGMENTS];
-    UINT32 SegmentSizes[AMI_HASH_FILE_V3_SEGMENTS];
-    UINT32 NestedVolumeAddress;
-    UINT32 NestedVolumeSize;
+    LE_UINT32 SegmentAddresses[AMI_HASH_FILE_V3_SEGMENTS];
+    LE_UINT32 SegmentSizes[AMI_HASH_FILE_V3_SEGMENTS];
+    LE_UINT32 NestedVolumeAddress;
+    LE_UINT32 NestedVolumeSize;
     UINT8 Reserved[48]; // The short form of the file ends after the first 16 of them
 } AMI_HASH_FILE_V3;
 

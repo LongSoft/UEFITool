@@ -38,8 +38,8 @@ struct RawAreaSearch;
 
 typedef struct HP_BOOT_BLOCK_HEADER_ {
     char Marker[8];
-    UINT32 Unknown; // The last letters of the second marker
-    UINT32 Size;    // Of the whole block
+    LE_UINT32 Unknown; // The last letters of the second marker
+    LE_UINT32 Size;    // Of the whole block
     UINT8 Signature[HP_SIGNATURE_SIZE];
 } HP_BOOT_BLOCK_HEADER;
 

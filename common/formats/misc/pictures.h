@@ -55,16 +55,16 @@ typedef struct JPEG_FRAME_ {
 #define BMP_MAX_EXTRA_BYTES 3    // Some files have a few bytes more at their end
 
 typedef struct BMP_HEADER_ {
-    UINT16 Signature;
-    UINT32 FileSize;
-    UINT32 Reserved;
-    UINT32 DataOffset;
-    UINT32 InfoSize;
-    INT32 Width;
-    INT32 Height; // Negative if the rows go from the top to the bottom
-    UINT16 Planes;
-    UINT16 BitsPerPixel;
-    UINT32 Compression;
+    LE_UINT16 Signature;
+    LE_UINT32 FileSize;
+    LE_UINT32 Reserved;
+    LE_UINT32 DataOffset;
+    LE_UINT32 InfoSize;
+    LE_INT32 Width;
+    LE_INT32 Height; // Negative if the rows go from the top to the bottom
+    LE_UINT16 Planes;
+    LE_UINT16 BitsPerPixel;
+    LE_UINT32 Compression;
 } BMP_HEADER;
 
 // Restore previous packing rules

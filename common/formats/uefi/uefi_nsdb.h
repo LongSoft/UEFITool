@@ -35,10 +35,10 @@ enum NsdbMessage {
 #define NSDB_STORE_SIGNATURE 0x4244534E // NSDB
 
 typedef struct NSDB_STORE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Length;    // Size of the store, including this header
-    UINT32 MaxLength; // Size of the buffer the store was built for
-    UINT32 Reserved;
+    LE_UINT32 Signature;
+    LE_UINT32 Length;    // Size of the store, including this header
+    LE_UINT32 MaxLength; // Size of the buffer the store was built for
+    LE_UINT32 Reserved;
     // NSDB_RECORD_HEADER Records[]; each aligned to 8 bytes
 } NSDB_STORE_HEADER;
 
@@ -47,11 +47,11 @@ typedef struct NSDB_STORE_HEADER_ {
 #define NSDB_CHANGE_OFFSET_MASK 0xFFFFFF
 #define NSDB_CHANGE_VALUE_SHIFT 24
 typedef struct NSDB_RECORD_HEADER_ {
-    UINT32 DataSize;  // Size of the record, including this header
+    LE_UINT32 DataSize; // Size of the record, including this header
     UINT8 HeaderSize; // Size of the header after DataSize
     UINT8 Reserved[3];
-    UINT64 SkuId;
-    UINT16 DefaultId;
+    LE_UINT64 SkuId;
+    LE_UINT16 DefaultId;
     UINT8 Reserved1[6];
 } NSDB_RECORD_HEADER;
 

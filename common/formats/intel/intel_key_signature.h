@@ -31,16 +31,16 @@
 // bytes and a modulus of KeySize bits. An ECC key is two numbers of KeySize bits, and so is its signature
 typedef struct INTEL_BOOT_GUARD_KEY_HEADER_ {
     UINT8 Version;
-    UINT16 KeyAlgorithm;
+    LE_UINT16 KeyAlgorithm;
     UINT8 KeyVersion;
-    UINT16 KeySize;
+    LE_UINT16 KeySize;
 } INTEL_BOOT_GUARD_KEY_HEADER;
 
 typedef struct INTEL_BOOT_GUARD_SIGNATURE_HEADER_ {
-    UINT16 Scheme;
+    LE_UINT16 Scheme;
     UINT8 Version;
-    UINT16 KeySize;
-    UINT16 HashAlgorithm;
+    LE_UINT16 KeySize;
+    LE_UINT16 HashAlgorithm;
 } INTEL_BOOT_GUARD_SIGNATURE_HEADER;
 
 // Restore previous packing rules

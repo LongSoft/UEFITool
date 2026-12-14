@@ -35,9 +35,9 @@ extern UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadat
 // Capsule header
 typedef struct EFI_CAPSULE_HEADER_ {
     EFI_GUID CapsuleGuid;
-    UINT32 HeaderSize;
-    UINT32 Flags;
-    UINT32 CapsuleImageSize;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 Flags;
+    LE_UINT32 CapsuleImageSize;
 } EFI_CAPSULE_HEADER;
 
 // Capsule flags
@@ -66,9 +66,9 @@ extern const UByteArray LENOVO2_CAPSULE_GUID; // 25B5FE76-8243-4A5C-A9BD-7EE3246
 // Toshiba EFI Capsule header
 typedef struct TOSHIBA_CAPSULE_HEADER_ {
     EFI_GUID CapsuleGuid;
-    UINT32 HeaderSize;
-    UINT32 FullSize;
-    UINT32 Flags;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 FullSize;
+    LE_UINT32 Flags;
 } TOSHIBA_CAPSULE_HEADER;
 
 // Toshiba capsule GUID
@@ -78,9 +78,9 @@ extern const UByteArray TOSHIBA_CAPSULE_GUID; // 3BE07062-1D51-45D2-832B-F093257
 typedef struct APTIO_CAPSULE_HEADER_ {
     EFI_CAPSULE_HEADER CapsuleHeader;
     // offset in bytes from the beginning of the capsule header to the start of the capsule volume
-    UINT16 RomImageOffset;
+    LE_UINT16 RomImageOffset;
     // offset to the table of the module descriptors in the capsule's volume that are included in the signature calculation
-    UINT16 RomLayoutOffset;
+    LE_UINT16 RomLayoutOffset;
     //FW_CERTIFICATE   FWCert;
     //ROM_AREA         RomAreaMap[];
 } APTIO_CAPSULE_HEADER;
@@ -104,20 +104,20 @@ extern const UByteArray APTIO_UNSIGNED_CAPSULE_GUID; // 14EEBB90-890A-43DB-AED1-
 // Firmware block map entry
 // FvBlockMap ends with an entry {0x00000000, 0x00000000}
 typedef struct EFI_FV_BLOCK_MAP_ENTRY_ {
-    UINT32 NumBlocks;
-    UINT32 Length;
+    LE_UINT32 NumBlocks;
+    LE_UINT32 Length;
 } EFI_FV_BLOCK_MAP_ENTRY;
 
 // Volume header
 typedef struct EFI_FIRMWARE_VOLUME_HEADER_ {
     UINT8 ZeroVector[16];
     EFI_GUID FileSystemGuid;
-    UINT64 FvLength;
-    UINT32 Signature;
-    UINT32 Attributes;
-    UINT16 HeaderLength;
-    UINT16 Checksum;
-    UINT16 ExtHeaderOffset; //Reserved in Revision 1
+    LE_UINT64 FvLength;
+    LE_UINT32 Signature;
+    LE_UINT32 Attributes;
+    LE_UINT16 HeaderLength;
+    LE_UINT16 Checksum;
+    LE_UINT16 ExtHeaderOffset; //Reserved in Revision 1
     UINT8 Reserved;
     UINT8 Revision;
     //EFI_FV_BLOCK_MAP_ENTRY FvBlockMap[2];
@@ -251,7 +251,7 @@ extern const std::vector<UByteArray> FFSv3Volumes;
 // Extended firmware volume header
 typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_ {
     EFI_GUID FvName;
-    UINT32 ExtHeaderSize;
+    LE_UINT32 ExtHeaderSize;
 } EFI_FIRMWARE_VOLUME_EXT_HEADER;
 
 // Extended header entry
@@ -259,15 +259,15 @@ typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_ {
 // terminated by ExtHeaderType EFI_FV_EXT_TYPE_END
 #define EFI_FV_EXT_TYPE_END 0x0000
 typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_ {
-    UINT16 ExtEntrySize;
-    UINT16 ExtEntryType;
+    LE_UINT16 ExtEntrySize;
+    LE_UINT16 ExtEntryType;
 } EFI_FIRMWARE_VOLUME_EXT_ENTRY;
 
 // GUID that maps OEM file types to GUIDs
 #define EFI_FV_EXT_TYPE_OEM_TYPE 0x0001
 typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_OEM_TYPE_ {
     EFI_FIRMWARE_VOLUME_EXT_ENTRY Header;
-    UINT32 TypeMask;
+    LE_UINT32 TypeMask;
     //EFI_GUID                    Types[];
 } EFI_FIRMWARE_VOLUME_EXT_HEADER_OEM_TYPE;
 
@@ -287,8 +287,8 @@ typedef union {
         UINT8 Header;
         UINT8 File;
     } Checksum;
-    UINT16 TailReference; // Revision 1
-    UINT16 Checksum16;    // Revision 2
+    LE_UINT16 TailReference; // Revision 1
+    LE_UINT16 Checksum16;    // Revision 2
 } EFI_FFS_INTEGRITY_CHECK;
 // File header
 typedef struct EFI_FFS_FILE_HEADER_ {
@@ -308,7 +308,7 @@ typedef struct EFI_FFS_FILE_HEADER2_ {
     UINT8 Attributes;
     UINT8 Size[3]; // Set to 0xFFFFFF or 0x000000
     UINT8 State;
-    UINT64 ExtendedSize;
+    LE_UINT64 ExtendedSize;
 } EFI_FFS_FILE_HEADER2;
 
 // Lenovo large file header
@@ -319,7 +319,7 @@ typedef struct EFI_FFS_FILE_HEADER2_LENOVO_ {
     UINT8 Attributes;
     UINT8 Size[3]; // Set to 0x000000
     UINT8 State;
-    UINT32 ExtendedSize;
+    LE_UINT32 ExtendedSize;
 } EFI_FFS_FILE_HEADER2_LENOVO;
 
 // Standard data checksum, used if FFS_ATTRIB_CHECKSUM is clear
@@ -422,7 +422,7 @@ typedef struct EFI_COMMON_SECTION_HEADER_ {
 typedef struct EFI_COMMON_SECTION_HEADER2_ {
     UINT8 Size[3]; // Must be 0xFFFFFF for this header to be used
     UINT8 Type;
-    UINT32 ExtendedSize;
+    LE_UINT32 ExtendedSize;
 } EFI_COMMON_SECTION_HEADER2;
 
 // Section2 usage indicator
@@ -458,7 +458,7 @@ typedef struct EFI_COMMON_SECTION_HEADER2_ {
 
 // Compression section
 typedef struct EFI_COMPRESSION_SECTION_ {
-    UINT32 UncompressedLength;
+    LE_UINT32 UncompressedLength;
     UINT8 CompressionType;
 } EFI_COMPRESSION_SECTION;
 
@@ -471,8 +471,8 @@ typedef struct EFI_COMPRESSION_SECTION_ {
 //GUID defined section
 typedef struct EFI_GUID_DEFINED_SECTION_ {
     EFI_GUID SectionDefinitionGuid;
-    UINT16 DataOffset;
-    UINT16 Attributes;
+    LE_UINT16 DataOffset;
+    LE_UINT16 Attributes;
 } EFI_GUID_DEFINED_SECTION;
 
 // Attributes for GUID defined section
@@ -497,22 +497,22 @@ extern const UByteArray EFI_FIRMWARE_CONTENTS_SIGNED_GUID; // 0F9D89E8-9259-4F76
 // AMD Zlib-compressed section header
 typedef struct EFI_AMD_ZLIB_SECTION_HEADER_ {
     UINT8 ZeroHeader[0x14];
-    UINT32 CompressedSize;
+    LE_UINT32 CompressedSize;
     UINT8 ZeroFooter[0x100 - sizeof(UINT32) - 0x14];
     //UINT8  CompressedData[]
 } EFI_AMD_ZLIB_SECTION_HEADER;
 
 // Brotli-compressed section header
 typedef struct EFI_BROTLI_SECTION_HEADER_ {
-    UINT64 DecompressedSize;
-    UINT64 ScratchBufferSize;
+    LE_UINT64 DecompressedSize;
+    LE_UINT64 ScratchBufferSize;
     //UINT8  CompressedData[]
 } EFI_BROTLI_SECTION_HEADER;
 
 typedef struct WIN_CERTIFICATE_ {
-    UINT32 Length;
-    UINT16 Revision;
-    UINT16 CertificateType;
+    LE_UINT32 Length;
+    LE_UINT16 Revision;
+    LE_UINT16 CertificateType;
     //UINT8 CertData[];
 } WIN_CERTIFICATE;
 
@@ -536,7 +536,7 @@ extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID; // 51AA59DE-FDF2-4EA3-BC
 
 // Version section
 typedef struct EFI_VERSION_SECTION_ {
-    UINT16 BuildNumber;
+    LE_UINT16 BuildNumber;
 } EFI_VERSION_SECTION;
 
 // Freeform subtype GUID section
@@ -546,7 +546,7 @@ typedef struct EFI_FREEFORM_SUBTYPE_GUID_SECTION_ {
 
 // Phoenix SCT and Insyde postcode section
 typedef struct POSTCODE_SECTION_ {
-    UINT32 Postcode;
+    LE_UINT32 Postcode;
 } POSTCODE_SECTION;
 
 //*****************************************************************************
@@ -597,11 +597,11 @@ typedef struct POSTCODE_SECTION_ {
 typedef struct X86_RESET_VECTOR_DATA_ {
     UINT8 ApEntryVector[8]; // Base: 0xffffffd0
     UINT8 Reserved0[8];
-    UINT32 PeiCoreEntryPoint; // Base: 0xffffffe0
+    LE_UINT32 PeiCoreEntryPoint; // Base: 0xffffffe0
     UINT8 Reserved1[12];
     UINT8 ResetVector[8];     // Base: 0xfffffff0
-    UINT32 ApStartupSegment;  // Base: 0xfffffff8
-    UINT32 BootFvBaseAddress; // Base: 0xfffffffc
+    LE_UINT32 ApStartupSegment;  // Base: 0xfffffff8
+    LE_UINT32 BootFvBaseAddress; // Base: 0xfffffffc
 } X86_RESET_VECTOR_DATA;
 
 #define X86_RESET_VECTOR_DATA_UNPOPULATED 0x12345678
@@ -615,30 +615,32 @@ typedef struct X86_RESET_VECTOR_DATA_ {
 #define BPDT_YELLOW_SIGNATURE 0x00AA55AA
 
 typedef struct BPDT_HEADER_ {
-    UINT32 Signature;
-    UINT16 NumEntries;
+    LE_UINT32 Signature;
+    LE_UINT16 NumEntries;
     UINT8 HeaderVersion;
     UINT8 RedundancyFlag; // Reserved zero in version 1
-    UINT32 Checksum;
-    UINT32 IfwiVersion;
-    UINT16 FitcMajor;
-    UINT16 FitcMinor;
-    UINT16 FitcHotfix;
-    UINT16 FitcBuild;
+    LE_UINT32 Checksum;
+    LE_UINT32 IfwiVersion;
+    LE_UINT16 FitcMajor;
+    LE_UINT16 FitcMinor;
+    LE_UINT16 FitcHotfix;
+    LE_UINT16 FitcBuild;
 } BPDT_HEADER;
 
 #define BPDT_HEADER_VERSION_1 1
 #define BPDT_HEADER_VERSION_2 2
 
 typedef struct BPDT_ENTRY_ {
-    UINT32 Type : 16;
-    UINT32 SplitSubPartitionFirstPart : 1;
-    UINT32 SplitSubPartitionSecondPart : 1;
-    UINT32 CodeSubPartition : 1;
-    UINT32 UmaCacheable : 1;
-    UINT32 Reserved : 12;
-    UINT32 Offset;
-    UINT32 Size;
+    union {
+        LittleEndianBits<UINT32, 0, 16> Type;
+        LittleEndianBits<UINT32, 16, 1> SplitSubPartitionFirstPart;
+        LittleEndianBits<UINT32, 17, 1> SplitSubPartitionSecondPart;
+        LittleEndianBits<UINT32, 18, 1> CodeSubPartition;
+        LittleEndianBits<UINT32, 19, 1> UmaCacheable;
+        LittleEndianBits<UINT32, 20, 12> Reserved;
+    };
+    LE_UINT32 Offset;
+    LE_UINT32 Size;
 } BPDT_ENTRY;
 
 // https://github.com/platomav/MEAnalyzer/blob/master/MEA.py#L10595
@@ -712,8 +714,8 @@ typedef struct BPDT_ENTRY_ {
 #define CPD_SIGNATURE 0x44504324 //$CPD
 
 typedef struct CPD_REV1_HEADER_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
+    LE_UINT32 Signature;
+    LE_UINT32 NumEntries;
     UINT8 HeaderVersion; // 1
     UINT8 EntryVersion;
     UINT8 HeaderLength;
@@ -722,53 +724,53 @@ typedef struct CPD_REV1_HEADER_ {
 } CPD_REV1_HEADER;
 
 typedef struct CPD_REV2_HEADER_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
+    LE_UINT32 Signature;
+    LE_UINT32 NumEntries;
     UINT8 HeaderVersion; // 2
     UINT8 EntryVersion;
     UINT8 HeaderLength;
     UINT8 Reserved;
     UINT8 ShortName[4];
-    UINT32 Checksum;
+    LE_UINT32 Checksum;
 } CPD_REV2_HEADER;
 
 typedef struct CPD_ENTRY_ {
     UINT8 EntryName[12];
-    struct {
-        UINT32 Offset : 25;
-        UINT32 HuffmanCompressed : 1;
-        UINT32 Reserved : 6;
+    union {
+        LittleEndianBits<UINT32, 0, 25> Offset;
+        LittleEndianBits<UINT32, 25, 1> HuffmanCompressed;
+        LittleEndianBits<UINT32, 26, 6> Reserved;
     } Offset;
-    UINT32 Length;
-    UINT32 Reserved;
+    LE_UINT32 Length;
+    LE_UINT32 Reserved;
 } CPD_ENTRY;
 
 typedef struct CPD_MANIFEST_HEADER_ {
-    UINT32 HeaderType;
-    UINT32 HeaderLength;
-    UINT32 HeaderVersion;
-    UINT32 Flags;
-    UINT32 Vendor;
-    UINT32 Date;
-    UINT32 Size;
-    UINT32 HeaderId;
-    UINT32 Reserved1;
-    UINT16 VersionMajor;
-    UINT16 VersionMinor;
-    UINT16 VersionBugfix;
-    UINT16 VersionBuild;
-    UINT32 SecurityVersion;
+    LE_UINT32 HeaderType;
+    LE_UINT32 HeaderLength;
+    LE_UINT32 HeaderVersion;
+    LE_UINT32 Flags;
+    LE_UINT32 Vendor;
+    LE_UINT32 Date;
+    LE_UINT32 Size;
+    LE_UINT32 HeaderId;
+    LE_UINT32 Reserved1;
+    LE_UINT16 VersionMajor;
+    LE_UINT16 VersionMinor;
+    LE_UINT16 VersionBugfix;
+    LE_UINT16 VersionBuild;
+    LE_UINT32 SecurityVersion;
     UINT8 Reserved2[8];
     UINT8 Reserved3[64];
-    UINT32 ModulusSize;
-    UINT32 ExponentSize;
+    LE_UINT32 ModulusSize;
+    LE_UINT32 ExponentSize;
     //manifest_rsa_key_t public_key;
     //manifest_signature_t signature;
 } CPD_MANIFEST_HEADER;
 
 typedef struct CPD_EXTENTION_HEADER_ {
-    UINT32 Type;
-    UINT32 Length;
+    LE_UINT32 Type;
+    LE_UINT32 Length;
 } CPD_EXTENTION_HEADER;
 
 #define CPD_EXT_TYPE_SYSTEM_INFO             0
@@ -820,20 +822,20 @@ typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_MODULE_ {
     UINT8 Name[12];
     UINT8 Type;
     UINT8 HashAlgorithm;
-    UINT16 HashSize;
-    UINT32 MetadataSize;
+    LE_UINT16 HashSize;
+    LE_UINT32 MetadataSize;
     // UINT8  MetadataHash[]; with the actual hash size is 32 or 48 bytes
 } CPD_EXT_SIGNED_PACKAGE_INFO_MODULE;
 
 static const size_t CpdExtSignedPkgMetadataHashOffset = sizeof(CPD_EXT_SIGNED_PACKAGE_INFO_MODULE);
 
 typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 PackageName[4];
-    UINT32 Vcn;
+    LE_UINT32 Vcn;
     UINT8 UsageBitmap[16];
-    UINT32 Svn;
+    LE_UINT32 Svn;
     UINT8 FwType;
     UINT8 FwSubType;
     UINT8 NvmCompatibility;
@@ -842,14 +844,14 @@ typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_ {
 } CPD_EXT_SIGNED_PACKAGE_INFO;
 
 typedef struct CPD_EXT_MODULE_ATTRIBUTES_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 CompressionType;
     UINT8 Encryption;
-    UINT16 Reserved;
-    UINT32 UncompressedSize;
-    UINT32 CompressedSize;
-    UINT32 GlobalModuleId;
+    LE_UINT16 Reserved;
+    LE_UINT32 UncompressedSize;
+    LE_UINT32 CompressedSize;
+    LE_UINT32 GlobalModuleId;
     // UINT8  ImageHash[]; with the actual hash size is 32 or 48 bytes
 } CPD_EXT_MODULE_ATTRIBUTES;
 
@@ -860,26 +862,30 @@ static const size_t CpdExtModuleImageHashOffset = sizeof(CPD_EXT_MODULE_ATTRIBUT
 #define CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA         2
 
 typedef struct CPD_EXT_IFWI_PARTITION_MANIFEST_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 PartitionName[4];
-    UINT32 CompletePartitionLength;
-    UINT16 PartitionVersionMinor;
-    UINT16 PartitionVersionMajor;
-    UINT32 DataFormatVersion;
-    UINT32 InstanceId;
-    UINT32 SupportMultipleInstances : 1;
-    UINT32 SupportApiVersionBasedUpdate : 1;
-    UINT32 ActionOnUpdate : 2;
-    UINT32 ObeyFullUpdateRules : 1;
-    UINT32 IfrEnableOnly : 1;
-    UINT32 AllowCrossPointUpdate : 1;
-    UINT32 AllowCrossHotfixUpdate : 1;
-    UINT32 PartialUpdateOnly : 1;
-    UINT32 NotMeasured : 1;
-    UINT32 ReservedFlags : 22;
-    UINT32 HashAlgorithm : 8;
-    UINT32 HashSize : 24;
+    LE_UINT32 CompletePartitionLength;
+    LE_UINT16 PartitionVersionMinor;
+    LE_UINT16 PartitionVersionMajor;
+    LE_UINT32 DataFormatVersion;
+    LE_UINT32 InstanceId;
+    union {
+        LittleEndianBits<UINT32, 0, 1> SupportMultipleInstances;
+        LittleEndianBits<UINT32, 1, 1> SupportApiVersionBasedUpdate;
+        LittleEndianBits<UINT32, 2, 2> ActionOnUpdate;
+        LittleEndianBits<UINT32, 4, 1> ObeyFullUpdateRules;
+        LittleEndianBits<UINT32, 5, 1> IfrEnableOnly;
+        LittleEndianBits<UINT32, 6, 1> AllowCrossPointUpdate;
+        LittleEndianBits<UINT32, 7, 1> AllowCrossHotfixUpdate;
+        LittleEndianBits<UINT32, 8, 1> PartialUpdateOnly;
+        LittleEndianBits<UINT32, 9, 1> NotMeasured;
+        LittleEndianBits<UINT32, 10, 22> ReservedFlags;
+    };
+    union {
+        LittleEndianBits<UINT32, 0, 8> HashAlgorithm;
+        LittleEndianBits<UINT32, 8, 24> HashSize;
+    };
     UINT8 CompletePartitionHash[48];
     UINT8 Reserved[4];
 } CPD_EXT_IFWI_PARTITION_MANIFEST;
@@ -890,51 +896,51 @@ typedef struct CPD_EXT_IFWI_PARTITION_MANIFEST_ {
 // Entries follow the fixed part of an extension; their count is in the fixed part or follows from the length
 typedef struct CPD_EXT_SYSTEM_INFO_ENTRY_ {
     UINT8 Name[4];
-    UINT16 VersionMinor;
-    UINT16 VersionMajor;
-    UINT16 UserId;
+    LE_UINT16 VersionMinor;
+    LE_UINT16 VersionMajor;
+    LE_UINT16 UserId;
     UINT8 KeyUsage;
     UINT8 Flags;
 } CPD_EXT_SYSTEM_INFO_ENTRY;
 
 typedef struct CPD_EXT_INIT_SCRIPT_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 Reserved;
-    UINT32 EntryCount;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 Reserved;
+    LE_UINT32 EntryCount;
 } CPD_EXT_INIT_SCRIPT;
 
 // Newer firmware adds a dword to each entry
 typedef struct CPD_EXT_INIT_SCRIPT_ENTRY_ {
     UINT8 PartitionName[4];
     UINT8 ModuleName[12];
-    UINT32 InitFlowFlags;
-    UINT32 BootTypeFlags;
+    LE_UINT32 InitFlowFlags;
+    LE_UINT32 BootTypeFlags;
 } CPD_EXT_INIT_SCRIPT_ENTRY;
 
 typedef struct CPD_EXT_FEATURE_PERMISSIONS_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 EntryCount;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 EntryCount;
 } CPD_EXT_FEATURE_PERMISSIONS;
 
 typedef struct CPD_EXT_FEATURE_PERMISSIONS_ENTRY_ {
-    UINT16 UserId;
-    UINT16 Reserved;
+    LE_UINT16 UserId;
+    LE_UINT16 Reserved;
 } CPD_EXT_FEATURE_PERMISSIONS_ENTRY;
 
 typedef struct CPD_EXT_PARTITION_INFO_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 PartitionName[4];
-    UINT32 PartitionLength;
+    LE_UINT32 PartitionLength;
     UINT8 PartitionHash[32];
-    UINT32 Vcn;
-    UINT16 PartitionVersionMinor;
-    UINT16 PartitionVersionMajor;
-    UINT32 DataFormatVersion;
-    UINT32 InstanceId;
-    UINT32 Flags;
+    LE_UINT32 Vcn;
+    LE_UINT16 PartitionVersionMinor;
+    LE_UINT16 PartitionVersionMajor;
+    LE_UINT32 DataFormatVersion;
+    LE_UINT32 InstanceId;
+    LE_UINT32 Flags;
     UINT8 Reserved[20];
 } CPD_EXT_PARTITION_INFO;
 
@@ -942,106 +948,106 @@ typedef struct CPD_EXT_PARTITION_INFO_MODULE_ {
     UINT8 Name[12];
     UINT8 Type;
     UINT8 Compression;
-    UINT16 Reserved;
-    UINT32 MetadataSize;
+    LE_UINT16 Reserved;
+    LE_UINT32 MetadataSize;
     UINT8 MetadataHash[32];
 } CPD_EXT_PARTITION_INFO_MODULE;
 
 typedef struct CPD_EXT_SHARED_LIB_ATTRIBUTES_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 ContextSize;
-    UINT32 TotalAllocVirtualSpace;
-    UINT32 CodeBaseAddress;
-    UINT32 TlsSize;
-    UINT32 Reserved;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 ContextSize;
+    LE_UINT32 TotalAllocVirtualSpace;
+    LE_UINT32 CodeBaseAddress;
+    LE_UINT32 TlsSize;
+    LE_UINT32 Reserved;
 } CPD_EXT_SHARED_LIB_ATTRIBUTES;
 
 // Group IDs, 16 bits each, follow
 typedef struct CPD_EXT_PROCESS_ATTRIBUTES_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 Flags;
-    UINT32 MainThreadId;
-    UINT32 CodeBaseAddress;
-    UINT32 UncompressedCodeSize;
-    UINT32 Cm0HeapSize;
-    UINT32 BssSize;
-    UINT32 DefaultHeapSize;
-    UINT32 MainThreadEntry;
-    UINT32 AllowedSysCalls[3];
-    UINT16 UserId;
-    UINT32 Reserved0;
-    UINT16 Reserved1;
-    UINT64 Reserved2;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 Flags;
+    LE_UINT32 MainThreadId;
+    LE_UINT32 CodeBaseAddress;
+    LE_UINT32 UncompressedCodeSize;
+    LE_UINT32 Cm0HeapSize;
+    LE_UINT32 BssSize;
+    LE_UINT32 DefaultHeapSize;
+    LE_UINT32 MainThreadEntry;
+    LE_UINT32 AllowedSysCalls[3];
+    LE_UINT16 UserId;
+    LE_UINT32 Reserved0;
+    LE_UINT16 Reserved1;
+    LE_UINT64 Reserved2;
 } CPD_EXT_PROCESS_ATTRIBUTES;
 
 typedef struct CPD_EXT_THREAD_ENTRY_ {
-    UINT32 StackSize;
-    UINT32 Flags;
-    UINT32 SchedulingPolicy;
-    UINT32 Reserved;
+    LE_UINT32 StackSize;
+    LE_UINT32 Flags;
+    LE_UINT32 SchedulingPolicy;
+    LE_UINT32 Reserved;
 } CPD_EXT_THREAD_ENTRY;
 
 typedef struct CPD_EXT_DEVICE_ENTRY_ {
-    UINT32 DeviceId;
-    UINT32 Reserved;
+    LE_UINT32 DeviceId;
+    LE_UINT32 Reserved;
 } CPD_EXT_DEVICE_ENTRY;
 
 typedef struct CPD_EXT_MMIO_RANGE_ENTRY_ {
-    UINT32 BaseAddress;
-    UINT32 SizeLimit;
-    UINT32 Flags;
+    LE_UINT32 BaseAddress;
+    LE_UINT32 SizeLimit;
+    LE_UINT32 Flags;
 } CPD_EXT_MMIO_RANGE_ENTRY;
 
 typedef struct CPD_EXT_SPEC_FILE_PRODUCER_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT16 MajorNumber;
-    UINT16 Flags;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT16 MajorNumber;
+    LE_UINT16 Flags;
 } CPD_EXT_SPEC_FILE_PRODUCER;
 
 typedef struct CPD_EXT_SPEC_FILE_PRODUCER_ENTRY_ {
     UINT8 Name[12];
-    UINT16 AccessMode;
-    UINT16 UserId;
-    UINT16 GroupId;
+    LE_UINT16 AccessMode;
+    LE_UINT16 UserId;
+    LE_UINT16 GroupId;
     UINT8 MinorNumber;
     UINT8 Reserved0;
-    UINT32 Reserved1;
+    LE_UINT32 Reserved1;
 } CPD_EXT_SPEC_FILE_PRODUCER_ENTRY;
 
 typedef struct CPD_EXT_LOCKED_RANGE_ENTRY_ {
-    UINT32 RangeBase;
-    UINT32 RangeSize;
+    LE_UINT32 RangeBase;
+    LE_UINT32 RangeSize;
 } CPD_EXT_LOCKED_RANGE_ENTRY;
 
 typedef struct CPD_EXT_CLIENT_SYSTEM_INFO_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 FwSkuCapabilities;
-    UINT32 FwSkuCapabilitiesReserved[7];
-    UINT32 FwSkuAttributes;
-    UINT32 FwSkuAttributesReserved;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 FwSkuCapabilities;
+    LE_UINT32 FwSkuCapabilitiesReserved[7];
+    LE_UINT32 FwSkuAttributes;
+    LE_UINT32 FwSkuAttributesReserved;
 } CPD_EXT_CLIENT_SYSTEM_INFO;
 
 // Most firmware adds a working directory, CpdExtUserInfoWorkingDirSize bytes, to each entry
 typedef struct CPD_EXT_USER_INFO_ENTRY_ {
-    UINT16 UserId;
-    UINT16 Reserved;
-    UINT32 NvStorageQuota;
-    UINT32 RamStorageQuota;
-    UINT32 WopQuota;
+    LE_UINT16 UserId;
+    LE_UINT16 Reserved;
+    LE_UINT32 NvStorageQuota;
+    LE_UINT32 RamStorageQuota;
+    LE_UINT32 WopQuota;
 } CPD_EXT_USER_INFO_ENTRY;
 
 static const UINT32 CpdExtUserInfoWorkingDirSize = 36;
 
 typedef struct CPD_EXT_KEY_MANIFEST_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 KeyManifestType;
-    UINT32 KeyManifestSvn;
-    UINT16 OemId;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 KeyManifestType;
+    LE_UINT32 KeyManifestSvn;
+    LE_UINT16 OemId;
     UINT8 KeyManifestId;
     UINT8 Reserved[17];
 } CPD_EXT_KEY_MANIFEST;
@@ -1052,31 +1058,31 @@ typedef struct CPD_EXT_KEY_MANIFEST_ENTRY_ {
     UINT8 Reserved[16];
     UINT8 Policy;
     UINT8 HashAlgorithm;
-    UINT16 HashSize;
+    LE_UINT16 HashSize;
 } CPD_EXT_KEY_MANIFEST_ENTRY;
 
 typedef struct CPD_EXT_ANTI_CLONING_SKU_ID_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 SkuType;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 SkuType;
     UINT8 Reserved[16];
 } CPD_EXT_ANTI_CLONING_SKU_ID;
 
 // A 32- or 48-byte hash, two dwords and 16 reserved bytes follow
 typedef struct CPD_EXT_ANTI_CLONING_SKU_ID_ENTRY_ {
-    UINT32 Chunk;
-    UINT32 Size;
+    LE_UINT32 Chunk;
+    LE_UINT32 Size;
     UINT8 Day;
     UINT8 Month;
-    UINT16 Year;
+    LE_UINT16 Year;
 } CPD_EXT_ANTI_CLONING_SKU_ID_ENTRY;
 
 static const UINT32 CpdExtAntiCloningSkuIdEntryTailSize = 24;
 
 typedef struct CPD_EXT_IMR_INFO_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 EntryCount;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 EntryCount;
     UINT8 Reserved[16];
 } CPD_EXT_IMR_INFO;
 
@@ -1084,102 +1090,102 @@ typedef struct CPD_EXT_IMR_INFO_ {
 static const UINT32 CpdExtImrInfoEntrySize = 56;
 
 typedef struct CPD_EXT_BOOT_POLICY_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 NemDataPages;
-    UINT32 IbblHashAlgorithm;
-    UINT32 IbblHashSize;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 NemDataPages;
+    LE_UINT32 IbblHashAlgorithm;
+    LE_UINT32 IbblHashSize;
     UINT8 IbblHash[32];
-    UINT32 IbbHashAlgorithm;
-    UINT32 IbbHashSize;
+    LE_UINT32 IbbHashAlgorithm;
+    LE_UINT32 IbbHashSize;
     UINT8 IbbHash[32];
-    UINT32 ObbHashAlgorithm;
-    UINT32 ObbHashSize;
+    LE_UINT32 ObbHashAlgorithm;
+    LE_UINT32 ObbHashSize;
     UINT8 ObbHash[32];
-    UINT32 IbbFlags;
-    UINT64 IbbMchBar;
-    UINT64 IbbVtdBar;
-    UINT32 PmrlBase;
-    UINT32 PmrlLimit;
-    UINT32 PmrhBase;
-    UINT32 PmrhLimit;
-    UINT32 IbbEntryPoint;
-    UINT32 IbbSegmentCount;
-    UINT32 VendorAttributesSize;
+    LE_UINT32 IbbFlags;
+    LE_UINT64 IbbMchBar;
+    LE_UINT64 IbbVtdBar;
+    LE_UINT32 PmrlBase;
+    LE_UINT32 PmrlLimit;
+    LE_UINT32 PmrhBase;
+    LE_UINT32 PmrhLimit;
+    LE_UINT32 IbbEntryPoint;
+    LE_UINT32 IbbSegmentCount;
+    LE_UINT32 VendorAttributesSize;
 } CPD_EXT_BOOT_POLICY;
 
 // IOM, MGP and TBT metadata hold hashes; the hash, HashSize bytes, follows each entry
 typedef struct CPD_EXT_TCSS_METADATA_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 Reserved;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 Reserved;
 } CPD_EXT_TCSS_METADATA;
 
 typedef struct CPD_EXT_TCSS_HASH_ENTRY_ {
-    UINT32 HashType;
-    UINT32 HashAlgorithm;
-    UINT32 HashSize;
+    LE_UINT32 HashType;
+    LE_UINT32 HashAlgorithm;
+    LE_UINT32 HashSize;
 } CPD_EXT_TCSS_HASH_ENTRY;
 
 // Types 1Bh and 1Ch mean one thing in a metadata partition and another in a manifest
 typedef struct CPD_EXT_IV_METADATA_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 Iv[16];
     UINT8 ImageHash[48];
 } CPD_EXT_IV_METADATA;
 
 // Extension 43: a count, then that many dwords
 typedef struct CPD_EXT_DWORD_LIST_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 EntryCount;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 EntryCount;
 } CPD_EXT_DWORD_LIST;
 
 typedef struct CPD_EXT_SUB_BINARY_INFO_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 EntryCount;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 EntryCount;
     UINT8 Reserved[8];
 } CPD_EXT_SUB_BINARY_INFO;
 
 typedef struct CPD_EXT_SUB_BINARY_INFO_ENTRY_ {
     UINT8 Name[12];
-    UINT16 VersionMajor;
-    UINT16 VersionMinor;
-    UINT16 VersionHotfix;
-    UINT16 VersionBuild;
-    UINT32 Metadata;
+    LE_UINT16 VersionMajor;
+    LE_UINT16 VersionMinor;
+    LE_UINT16 VersionHotfix;
+    LE_UINT16 VersionBuild;
+    LE_UINT32 Metadata;
 } CPD_EXT_SUB_BINARY_INFO_ENTRY;
 
 typedef struct CPD_EXT_IPL_METADATA_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 Parameters[4];
-    UINT64 Reserved;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 Parameters[4];
+    LE_UINT64 Reserved;
 } CPD_EXT_IPL_METADATA;
 
 typedef struct CPD_EXT_RID_METADATA_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 Reserved;
-    UINT16 Rids[16];
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 Reserved;
+    LE_UINT16 Rids[16];
 } CPD_EXT_RID_METADATA;
 
 typedef struct CPD_EXT_GMF_CERTIFICATE_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 CertificateSize;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 CertificateSize;
 } CPD_EXT_GMF_CERTIFICATE;
 
 typedef struct CPD_EXT_KEY_MANIFEST_V2_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
-    UINT32 KeyManifestType;
-    UINT16 OemId;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
+    LE_UINT32 KeyManifestType;
+    LE_UINT16 OemId;
     UINT8 KeyManifestId;
     UINT8 KeyInfoType;
-    UINT32 EpsKeyType;
+    LE_UINT32 EpsKeyType;
     UINT8 Reserved[7];
     UINT8 KeyCount;
 } CPD_EXT_KEY_MANIFEST_V2;
@@ -1196,11 +1202,11 @@ typedef struct CPD_EXT_KEY_MANIFEST_V2_ENTRY_ {
 } CPD_EXT_KEY_MANIFEST_V2_ENTRY;
 
 typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_V2_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 PackageName[4];
-    UINT32 Vcn;
-    UINT32 Svn;
+    LE_UINT32 Vcn;
+    LE_UINT32 Svn;
     UINT8 Usage;
     UINT8 Reserved0;
     UINT8 FwType;
@@ -1210,8 +1216,8 @@ typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_V2_ {
 } CPD_EXT_SIGNED_PACKAGE_INFO_V2;
 
 typedef struct CPD_EXT_PARTITION_ENCRYPTION_INFO_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 TestVector[16];
     UINT8 TestVectorIv[16];
     UINT8 Reserved[7];
@@ -1221,11 +1227,11 @@ typedef struct CPD_EXT_PARTITION_ENCRYPTION_INFO_ {
 } CPD_EXT_PARTITION_ENCRYPTION_INFO;
 
 typedef struct CPD_EXT_SPS_PLATFORM_ID_ {
-    UINT32 ExtensionType;
-    UINT32 ExtensionLength;
+    LE_UINT32 ExtensionType;
+    LE_UINT32 ExtensionLength;
     UINT8 FwType[2];
     UINT8 Platform[2];
-    UINT32 Reserved;
+    LE_UINT32 Reserved;
 } CPD_EXT_SPS_PLATFORM_ID;
 
 //*****************************************************************************
@@ -1238,8 +1244,8 @@ typedef struct CPD_EXT_SPS_PLATFORM_ID_ {
 #define ENCRYPTED_DATA_SIGNATURE_SIZE 0x48 // Room for the longest signature with a key of 256 bits
 
 typedef struct ENCRYPTED_DATA_HEADER_ {
-    UINT32 Signature;
-    UINT32 TotalSize; // With this header and the signature
+    LE_UINT32 Signature;
+    LE_UINT32 TotalSize; // With this header and the signature
     UINT8 Unknown[8];
 } ENCRYPTED_DATA_HEADER;
 
@@ -1283,29 +1289,29 @@ extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID; // 41218296-CE80-41FC-BDF3-
 #define INSYDE_FLASH_DEVICE_MAP_SIGNATURE 0x4D444648 // HFDM
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_HEADER {
-    UINT32 Signature;
-    UINT32 Size;
-    UINT32 DataOffset;
-    UINT32 EntrySize;
+    LE_UINT32 Signature;
+    LE_UINT32 Size;
+    LE_UINT32 DataOffset;
+    LE_UINT32 EntrySize;
     UINT8 EntryFormat;
     UINT8 Revision;
     UINT8 ExtensionCount;
     UINT8 Checksum;
-    UINT64 FdBaseAddress;
+    LE_UINT64 FdBaseAddress;
     //INSYDE_FLASH_DEVICE_MAP_EXTENSION Extensions[ExtensionCount];
 } INSYDE_FLASH_DEVICE_MAP_HEADER;
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_EXTENSION {
-    UINT16 EntryOffset;
-    UINT16 EntryCount;
+    LE_UINT16 EntryOffset;
+    LE_UINT16 EntryCount;
 } INSYDE_FLASH_DEVICE_MAP_EXTENSION;
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_ENTRY {
     EFI_GUID RegionTypeGuid;
     UINT8 RegionId[16];
-    UINT64 RegionOffset;
-    UINT64 RegionSize;
-    UINT32 Attributes;
+    LE_UINT64 RegionOffset;
+    LE_UINT64 RegionSize;
+    LE_UINT32 Attributes;
     //UINT8    Hash[]; // Size depends on EntryFormat and EntrySize of the header
 } INSYDE_FLASH_DEVICE_MAP_ENTRY;
 
@@ -1366,8 +1372,8 @@ extern const UByteArray INSYDE_FLASH_MAP_REGION_LENOVO_VARIABLE_SUB2_GUID;
 #define DVAR_STORE_SIGNATURE 0x52415644
 
 typedef struct _DVAR_STORE_HEADER {
-    UINT32 Signature;
-    UINT32 StoreSizeC;
+    LE_UINT32 Signature;
+    LE_UINT32 StoreSizeC;
     UINT8 FlagsC;
     // DVAR_ENTRY Entries[];
 } DVAR_STORE_HEADER;

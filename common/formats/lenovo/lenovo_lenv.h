@@ -40,17 +40,17 @@ enum LenvMessage {
 // The records after the header are XORed with Key, and Checksum is the 16-bit sum of the stored bytes after the
 // header. A store never written holds a header of zeros after the signature, then erased bytes
 typedef struct LENV_STORE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Sequence;
-    UINT32 RecordCount;
+    LE_UINT32 Signature;
+    LE_UINT32 Sequence;
+    LE_UINT32 RecordCount;
     UINT8 Reserved;
     UINT8 Key;
-    UINT16 Checksum;
+    LE_UINT16 Checksum;
 } LENV_STORE_HEADER;
 
 typedef struct LENV_RECORD_HEADER_ {
     EFI_GUID Guid;
-    UINT64 DataSize;
+    LE_UINT64 DataSize;
     // UINT8 Data[DataSize];
 } LENV_RECORD_HEADER;
 
@@ -59,11 +59,11 @@ typedef struct LENV_RECORD_HEADER_ {
 #define MSDM_DATA_TYPE_KEY   1
 #define MSDM_DATA_KEY_LENGTH 29
 typedef struct MSDM_DATA_ {
-    UINT32 Version;
-    UINT32 Reserved;
-    UINT32 DataType;
-    UINT32 DataReserved;
-    UINT32 DataLength;
+    LE_UINT32 Version;
+    LE_UINT32 Reserved;
+    LE_UINT32 DataType;
+    LE_UINT32 DataReserved;
+    LE_UINT32 DataLength;
     CHAR8 Data[MSDM_DATA_KEY_LENGTH];
 } MSDM_DATA;
 

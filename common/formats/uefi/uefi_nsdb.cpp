@@ -52,7 +52,7 @@ UINT32 nsdbStoreSize(RawAreaSearch & search, const UINT32 offset)
         return 0;
     const UByteArray guid(reinterpret_cast<const char*>(&settings.Signature), sizeof(settings.Signature));
     const bool isKnown = guid == NVRAM_FDC_STORE_GUID || guid == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID;
-    return isKnown ? header.Length : 0;
+    return isKnown ? (UINT32)header.Length : 0;
 }
 
 // A variable of the first record: the size of its data, and its name for the changes that quote it
@@ -118,7 +118,7 @@ static UINT32 recordSize(const ByteReader & reader, const UINT32 offset, const b
         || !reader.fits(offset, record.DataSize))
         return 0;
     const bool areChanges = (record.DataSize - sizeof(record)) % sizeof(UINT32) == 0;
-    return isFirst || areChanges ? record.DataSize : 0;
+    return isFirst || areChanges ? (UINT32)record.DataSize : 0;
 }
 
 // The variables of the first record are items, and the changes of the others are listed in their info, each with

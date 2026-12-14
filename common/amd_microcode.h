@@ -8,19 +8,19 @@
 #pragma pack(push, 1)
 
 typedef struct AMD_MICROCODE_HEADER_ {
-    UINT16 DateYear;
+    LE_UINT16 DateYear;
     UINT8 DateDay;
     UINT8 DateMonth;
-    UINT32 UpdateRevision;
-    UINT16 LoaderID;
+    LE_UINT32 UpdateRevision;
+    LE_UINT16 LoaderID;
     UINT8 DataSize;
     UINT8 InitializationFlag;
-    UINT32 DataChecksum;
-    UINT16 NorthBridgeVEN_ID;
-    UINT16 NorthBridgeDEV_ID;
-    UINT16 SouthBridgeVEN_ID;
-    UINT16 SouthBridgeDEV_ID;
-    UINT16 ProcessorSignature;
+    LE_UINT32 DataChecksum;
+    LE_UINT16 NorthBridgeVEN_ID;
+    LE_UINT16 NorthBridgeDEV_ID;
+    LE_UINT16 SouthBridgeVEN_ID;
+    LE_UINT16 SouthBridgeDEV_ID;
+    LE_UINT16 ProcessorSignature;
     UINT8 NorthBridgeREV_ID;
     UINT8 SouthBridgeREV_ID;
     UINT8 BiosApiRevision;

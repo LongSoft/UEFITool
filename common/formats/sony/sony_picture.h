@@ -35,13 +35,13 @@ enum SonyMessage {
 #define SONY_PICTURE_SIGNATURE 0x30494124UL // $AI0
 
 typedef struct SONY_PICTURE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Size;
+    LE_UINT32 Signature;
+    LE_UINT32 Size;
     UINT8 Unknown[7];
     UINT8 Checksum; // Makes all bytes of the block sum up to 0
     // The header of the EFI 1.1 compressed stream, whose sizes don't count it
-    UINT32 CompressedSize;
-    UINT32 UncompressedSize;
+    LE_UINT32 CompressedSize;
+    LE_UINT32 UncompressedSize;
 } SONY_PICTURE_HEADER;
 
 // Restore previous packing rules

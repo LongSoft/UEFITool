@@ -56,7 +56,7 @@ typedef struct INSYDE_VERSION_TABLE_ {
 #define INSYDE_VERSION_TABLE_END           "$ENDOFBVDT" // With the size of the table in front of it
 
 typedef struct INSYDE_VERSION_TABLE_ESRT_FIELD_ {
-    UINT32 Version;
+    LE_UINT32 Version;
     EFI_GUID Guid;
 } INSYDE_VERSION_TABLE_ESRT_FIELD;
 

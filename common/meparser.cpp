@@ -643,7 +643,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             const size_t container = consistent.size() - 1;
             const UINT32 nestedEnd = (!nested.empty() && nested.back().container == container)
                 ? nested.back().ptEntry.Offset + nested.back().ptEntry.Size
-                : previous.ptEntry.Offset;
+                : (UINT32)previous.ptEntry.Offset;
             if (partition.ptEntry.Offset >= nestedEnd
                 && fptPartitionHasCpd(region, partition.ptEntry)
                 && (partition.ptEntry.Offset != previous.ptEntry.Offset
@@ -733,8 +733,8 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
                 nextNested++;
             }
             const UINT32 start = partitions[i].ptEntry.Offset;
-            const UINT32 ownSize =
-                firstNested < nextNested ? nested[firstNested].ptEntry.Offset - start : partitions[i].ptEntry.Size;
+            const UINT32 ownSize = firstNested < nextNested ? nested[firstNested].ptEntry.Offset - start
+                                                            : (UINT32)partitions[i].ptEntry.Size;
             UModelIndex partitionIndex =
                 addFptPartition(region, partitions[i].ptEntry, ownSize, localOffset + start, parent, meVersion,
                                 partitions[i].unlisted);

@@ -67,12 +67,16 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define INTEL_FIT_TYPE_EMPTY 0x7F
 
 typedef struct INTEL_FIT_ENTRY_ {
-    UINT64 Address;          // Base address of the component, must be 16-byte aligned
-    UINT32 Size : 24;        // Size of the component, of a startup module in units of 16 bytes
-    UINT32 Reserved : 8;     // Reserved, must be set to zero
-    UINT16 Version;          // BCD, minor in lower byte, major in upper byte
-    UINT8 Type : 7;          // FIT entries must be arranged in ascending order of Type
-    UINT8 ChecksumValid : 1; // Checksum must be ignored if this bit is not set
+    LE_UINT64 Address; // Base address of the component, must be 16-byte aligned
+    union {
+        LittleEndianBits<UINT32, 0, 24> Size; // Size of the component, of a startup module in units of 16 bytes
+        LittleEndianBits<UINT32, 24, 8> Reserved; // Reserved, must be set to zero
+    };
+    LE_UINT16 Version; // BCD, minor in lower byte, major in upper byte
+    union {
+        LittleEndianBits<UINT8, 0, 7> Type;          // FIT entries must be arranged in ascending order of Type
+        LittleEndianBits<UINT8, 7, 1> ChecksumValid; // Checksum must be ignored if this bit is not set
+    };
     UINT8 Checksum;          // checksum8 of all the bytes in the component and this field must add to zero
 } INTEL_FIT_ENTRY;
 
@@ -135,28 +139,28 @@ typedef struct INTEL_FIT_ENTRY_ {
 
 // The start of an ACM header, the RSA key and signature follow it, each of KeySize. All sizes count dwords
 typedef struct INTEL_ACM_HEADER_ {
-    UINT16 ModuleType;
-    UINT16 ModuleSubtype;
-    UINT32 HeaderSize;
-    UINT32 HeaderVersion;
-    UINT16 ChipsetId;
-    UINT16 Flags;
-    UINT32 ModuleVendor;
+    LE_UINT16 ModuleType;
+    LE_UINT16 ModuleSubtype;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 HeaderVersion;
+    LE_UINT16 ChipsetId;
+    LE_UINT16 Flags;
+    LE_UINT32 ModuleVendor;
     UINT8 DateDay;   // BCD
     UINT8 DateMonth; // BCD
-    UINT16 DateYear; // BCD
-    UINT32 ModuleSize;
-    UINT16 AcmSvn;
-    UINT16 SeSvn;
-    UINT32 CodeControlFlags;
-    UINT32 ErrorEntryPoint;
-    UINT32 GdtMax;
-    UINT32 GdtBase;
-    UINT32 SegmentSel;
-    UINT32 EntryPoint;
+    LE_UINT16 DateYear; // BCD
+    LE_UINT32 ModuleSize;
+    LE_UINT16 AcmSvn;
+    LE_UINT16 SeSvn;
+    LE_UINT32 CodeControlFlags;
+    LE_UINT32 ErrorEntryPoint;
+    LE_UINT32 GdtMax;
+    LE_UINT32 GdtBase;
+    LE_UINT32 SegmentSel;
+    LE_UINT32 EntryPoint;
     UINT8 Reserved[64];
-    UINT32 KeySize;
-    UINT32 ScratchSpaceSize;
+    LE_UINT32 KeySize;
+    LE_UINT32 ScratchSpaceSize;
 } INTEL_ACM_HEADER;
 
 //
@@ -174,21 +178,21 @@ typedef struct INTEL_ACM_HEADER_ {
 #define INTEL_BOOT_GUARD_MANIFEST_VERSION_2 0x20
 
 typedef struct INTEL_BOOT_GUARD_MANIFEST_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 HeaderSpecific;
-    UINT16 TotalSize;          // 0 in a Key Manifest, the size of the header in a Boot Policy
-    UINT16 KeySignatureOffset; // From the start of the manifest
+    LE_UINT16 TotalSize;          // 0 in a Key Manifest, the size of the header in a Boot Policy
+    LE_UINT16 KeySignatureOffset; // From the start of the manifest
 } INTEL_BOOT_GUARD_MANIFEST_HEADER;
 
 typedef struct INTEL_KEY_MANIFEST_V1_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 KmVersion;
     UINT8 KmSvn;
     UINT8 KmId;
-    UINT16 HashAlgorithm;
-    UINT16 HashSize;
+    LE_UINT16 HashAlgorithm;
+    LE_UINT16 HashSize;
 } INTEL_KEY_MANIFEST_V1_HEADER;
 
 typedef struct INTEL_KEY_MANIFEST_V2_HEADER_ {
@@ -197,19 +201,19 @@ typedef struct INTEL_KEY_MANIFEST_V2_HEADER_ {
     UINT8 KmVersion;
     UINT8 KmSvn;
     UINT8 KmId;
-    UINT16 FpfHashAlgorithm;
-    UINT16 HashCount;
+    LE_UINT16 FpfHashAlgorithm;
+    LE_UINT16 HashCount;
 } INTEL_KEY_MANIFEST_V2_HEADER;
 
 typedef struct INTEL_BOOT_POLICY_V1_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 Reserved0;
     UINT8 BpmRevision;
     UINT8 BpSvn;
     UINT8 AcmSvn;
     UINT8 Reserved1;
-    UINT16 NemDataSize;
+    LE_UINT16 NemDataSize;
 } INTEL_BOOT_POLICY_V1_HEADER;
 
 typedef struct INTEL_BOOT_POLICY_V2_HEADER_ {
@@ -218,7 +222,7 @@ typedef struct INTEL_BOOT_POLICY_V2_HEADER_ {
     UINT8 BpSvn;
     UINT8 AcmSvn;
     UINT8 Reserved;
-    UINT16 NemDataSize;
+    LE_UINT16 NemDataSize;
 } INTEL_BOOT_POLICY_V2_HEADER;
 
 // The elements of a Boot Policy of version 1.0 start with a signature and a version. An IBBS element ends with its
@@ -237,10 +241,10 @@ typedef struct INTEL_BOOT_POLICY_V2_HEADER_ {
 // The elements of version 2.0 and later have their sizes. The PMSG element, whose size can be 0, is this header
 // only, and the key signature follows it
 typedef struct INTEL_BOOT_POLICY_V2_ELEMENT_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 HeaderSpecific;
-    UINT16 TotalSize;
+    LE_UINT16 TotalSize;
 } INTEL_BOOT_POLICY_V2_ELEMENT_HEADER;
 
 // The start of an IBBS element of version 2.0 and later
@@ -250,7 +254,7 @@ typedef struct INTEL_BOOT_POLICY_V2_IBBS_ {
     UINT8 SetNumber;
     UINT8 Reserved1;
     UINT8 PbetValue;
-    UINT32 Flags;
+    LE_UINT32 Flags;
 } INTEL_BOOT_POLICY_V2_IBBS;
 
 //
@@ -259,13 +263,13 @@ typedef struct INTEL_BOOT_POLICY_V2_IBBS_ {
 // Its layout isn't published. Images hold a total size, 16 zero bytes, then elements, each a signature and the
 // size of the data that follows it
 typedef struct INTEL_PLATFORM_BOOT_POLICY_HEADER_ {
-    UINT32 TotalSize;
+    LE_UINT32 TotalSize;
     UINT8 Reserved[16];
 } INTEL_PLATFORM_BOOT_POLICY_HEADER;
 
 typedef struct INTEL_PLATFORM_BOOT_POLICY_ELEMENT_ {
-    UINT32 Signature;
-    UINT32 Size;
+    LE_UINT32 Signature;
+    LE_UINT32 Size;
 } INTEL_PLATFORM_BOOT_POLICY_ELEMENT;
 
 #define INTEL_PLATFORM_BOOT_POLICY_BTGC_SIGNATURE 0x43475442 // "BTGC"
@@ -287,15 +291,15 @@ typedef struct INTEL_PLATFORM_BOOT_POLICY_BTGC_ {
 // ChecksumValid bit must be 0
 // Size is not used, should be set to 0
 typedef struct INTEL_FIT_INDEX_IO_ADDRESS_ {
-    UINT16 IndexRegisterAddress;
-    UINT16 DataRegisterAddress;
+    LE_UINT16 IndexRegisterAddress;
+    LE_UINT16 DataRegisterAddress;
     UINT8 AccessWidthInBytes; // 1 => 1-byte accesses, 2 => 2-byte
     UINT8 BitPosition;        // Bit number, 15 => Bit15
-    UINT16 Index;
+    LE_UINT16 Index;
 } INTEL_FIT_INDEX_IO_ADDRESS;
 
 typedef union INTEL_FIT_POLICY_PTR_ {
-    UINT64 FlatMemoryAddress;
+    LE_UINT64 FlatMemoryAddress;
     INTEL_FIT_INDEX_IO_ADDRESS IndexIo;
 } INTEL_FIT_POLICY_PTR;
 
@@ -338,14 +342,14 @@ typedef union INTEL_FIT_POLICY_PTR_ {
 // a UINT32 size followed by that many bytes. The offsets count from the manifest's start, and two manifests can
 // follow each other
 typedef struct FASR_MANIFEST_HEADER_ {
-    UINT64 Signature;
-    UINT32 Version;
+    LE_UINT64 Signature;
+    LE_UINT32 Version;
     EFI_TIME BuildTime;
-    UINT32 SignatureOffset;
-    UINT32 PcrCount;
-    UINT32 PcrOffset; // PcrCount of a UINT32 PCR index followed by a TPML_DIGEST_VALUES
-    UINT32 EventCount;
-    UINT32 EventOffset;
+    LE_UINT32 SignatureOffset;
+    LE_UINT32 PcrCount;
+    LE_UINT32 PcrOffset; // PcrCount of a UINT32 PCR index followed by a TPML_DIGEST_VALUES
+    LE_UINT32 EventCount;
+    LE_UINT32 EventOffset;
 } FASR_MANIFEST_HEADER;
 
 // The TCG PC Client event types FASR manifests use

@@ -581,7 +581,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             }
             // A store whose size runs past the volume fails to parse below and stays unparsed, with a message;
             // the copy is cut only to stay in the data, and for the stores whose size is taken from the room left
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, (UINT32)storeHeader.Size);
 
             // This copy is required for possible FDC workaround
             UByteArray vss = volumeBody.mid(storeOffset, storeSize);
@@ -834,7 +834,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // No need to parse further, not a VSS2 store
                 goto not_vss2;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, (UINT32)storeHeader.Size);
 
             // This copy is required for possible FDC workaround
             UByteArray vss2 = volumeBody.mid(storeOffset, storeSize);
@@ -1130,7 +1130,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // No need to parse further, not a FDC store
                 goto not_fdc;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, (UINT32)storeHeader.Size);
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
@@ -1179,7 +1179,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // No need to parse further, not a SysF/Diag store
                 goto not_sysf;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.Size);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, (UINT16)storeHeader.Size);
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);
@@ -1331,7 +1331,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                 // No need to parse further, not a EVSA store
                 goto not_evsa;
             }
-            UINT32 storeSize = MIN(volumeBodySize - storeOffset, storeHeader.StoreSize);
+            UINT32 storeSize = MIN(volumeBodySize - storeOffset, (UINT32)storeHeader.StoreSize);
 
             umemstream is(volumeBody.constData() + storeOffset, storeSize);
             kaitai::kstream ks(&is);

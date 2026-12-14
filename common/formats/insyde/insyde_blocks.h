@@ -34,19 +34,19 @@ struct RawAreaSearch;
 
 // 100h bytes that look random follow in $HS2 and $HSS
 typedef struct INSYDE_HS2_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Zeros[12];
     EFI_GUID Guid;
 } INSYDE_HS2_HEADER;
 
 typedef struct INSYDE_HCS_BLOCK_ {
-    UINT32 Signature;
-    UINT32 Number;
+    LE_UINT32 Signature;
+    LE_UINT32 Number;
     UINT8 Zeros[8];
 } INSYDE_HCS_BLOCK;
 
 typedef struct INSYDE_HSS_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Zeros[28];
 } INSYDE_HSS_HEADER;
 

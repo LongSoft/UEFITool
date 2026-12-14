@@ -46,8 +46,8 @@ struct RawAreaSearch;
 #define SMSC_KEYBOARD_JUMP_SIZE    3
 
 typedef struct SMSC_KEYBOARD_HEADER_ {
-    UINT16 CodeSize;
-    UINT16 CodeChecksum;
+    LE_UINT16 CodeSize;
+    LE_UINT16 CodeChecksum;
     UINT8 Code[SMSC_KEYBOARD_FIRST_VECTOR + SMSC_KEYBOARD_VECTOR_COUNT * SMSC_KEYBOARD_VECTOR_SIZE]; // Its start
 } SMSC_KEYBOARD_HEADER;
 

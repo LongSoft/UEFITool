@@ -29,11 +29,11 @@ struct RawAreaSearch;
 #define HP_VERSION_SIGNATURE_SIZE 0x100        // Of the RSA signature that some volumes have in front of the block
 
 typedef struct HP_VERSION_BLOCK_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     char Version[5]; // Such as 0F.0A
     char BoardId[7];
     UINT8 Zeros[12];
-    UINT32 Unknown;
+    LE_UINT32 Unknown;
 } HP_VERSION_BLOCK;
 
 // Restore previous packing rules

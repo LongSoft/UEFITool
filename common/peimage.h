@@ -63,38 +63,38 @@ extern UString machineTypeToUString(UINT16 machineType);
 // under DOS it can print an error message.
 //
 typedef struct {
-    UINT16 e_magic;    // Magic number
-    UINT16 e_cblp;     // Bytes on last page of file
-    UINT16 e_cp;       // Pages in file
-    UINT16 e_crlc;     // Relocations
-    UINT16 e_cparhdr;  // Size of header in paragraphs
-    UINT16 e_minalloc; // Minimum extra paragraphs needed
-    UINT16 e_maxalloc; // Maximum extra paragraphs needed
-    UINT16 e_ss;       // Initial (relative) SS value
-    UINT16 e_sp;       // Initial SP value
-    UINT16 e_csum;     // Checksum
-    UINT16 e_ip;       // Initial IP value
-    UINT16 e_cs;       // Initial (relative) CS value
-    UINT16 e_lfarlc;   // File address of relocation table
-    UINT16 e_ovno;     // Overlay number
-    UINT16 e_res[4];   // Reserved words
-    UINT16 e_oemid;    // OEM identifier (for e_oeminfo)
-    UINT16 e_oeminfo;  // OEM information; e_oemid specific
-    UINT16 e_res2[10]; // Reserved words
-    UINT32 e_lfanew;   // File address of new header
+    LE_UINT16 e_magic;    // Magic number
+    LE_UINT16 e_cblp;     // Bytes on last page of file
+    LE_UINT16 e_cp;       // Pages in file
+    LE_UINT16 e_crlc;     // Relocations
+    LE_UINT16 e_cparhdr;  // Size of header in paragraphs
+    LE_UINT16 e_minalloc; // Minimum extra paragraphs needed
+    LE_UINT16 e_maxalloc; // Maximum extra paragraphs needed
+    LE_UINT16 e_ss;       // Initial (relative) SS value
+    LE_UINT16 e_sp;       // Initial SP value
+    LE_UINT16 e_csum;     // Checksum
+    LE_UINT16 e_ip;       // Initial IP value
+    LE_UINT16 e_cs;       // Initial (relative) CS value
+    LE_UINT16 e_lfarlc;   // File address of relocation table
+    LE_UINT16 e_ovno;     // Overlay number
+    LE_UINT16 e_res[4];   // Reserved words
+    LE_UINT16 e_oemid;    // OEM identifier (for e_oeminfo)
+    LE_UINT16 e_oeminfo;  // OEM information; e_oemid specific
+    LE_UINT16 e_res2[10]; // Reserved words
+    LE_UINT32 e_lfanew;   // File address of new header
 } EFI_IMAGE_DOS_HEADER;
 
 //
 // COFF File Header (Object and Image)
 //
 typedef struct {
-    UINT16 Machine;
-    UINT16 NumberOfSections;
-    UINT32 TimeDateStamp;
-    UINT32 PointerToSymbolTable;
-    UINT32 NumberOfSymbols;
-    UINT16 SizeOfOptionalHeader;
-    UINT16 Characteristics;
+    LE_UINT16 Machine;
+    LE_UINT16 NumberOfSections;
+    LE_UINT32 TimeDateStamp;
+    LE_UINT32 PointerToSymbolTable;
+    LE_UINT32 NumberOfSymbols;
+    LE_UINT16 SizeOfOptionalHeader;
+    LE_UINT16 Characteristics;
 } EFI_IMAGE_FILE_HEADER;
 
 //
@@ -120,8 +120,8 @@ typedef struct {
 // Header Data Directories.
 //
 typedef struct {
-    UINT32 VirtualAddress;
-    UINT32 Size;
+    LE_UINT32 VirtualAddress;
+    LE_UINT32 Size;
 } EFI_IMAGE_DATA_DIRECTORY;
 
 //
@@ -155,39 +155,39 @@ typedef struct {
     //
     // Standard fields.
     //
-    UINT16 Magic;
+    LE_UINT16 Magic;
     UINT8 MajorLinkerVersion;
     UINT8 MinorLinkerVersion;
-    UINT32 SizeOfCode;
-    UINT32 SizeOfInitializedData;
-    UINT32 SizeOfUninitializedData;
-    UINT32 AddressOfEntryPoint;
-    UINT32 BaseOfCode;
-    UINT32 BaseOfData; // PE32 contains this additional field, which is absent in PE32+.
+    LE_UINT32 SizeOfCode;
+    LE_UINT32 SizeOfInitializedData;
+    LE_UINT32 SizeOfUninitializedData;
+    LE_UINT32 AddressOfEntryPoint;
+    LE_UINT32 BaseOfCode;
+    LE_UINT32 BaseOfData; // PE32 contains this additional field, which is absent in PE32+.
     //
     // Optional Header Windows-Specific Fields.
     //
-    UINT32 ImageBase;
-    UINT32 SectionAlignment;
-    UINT32 FileAlignment;
-    UINT16 MajorOperatingSystemVersion;
-    UINT16 MinorOperatingSystemVersion;
-    UINT16 MajorImageVersion;
-    UINT16 MinorImageVersion;
-    UINT16 MajorSubsystemVersion;
-    UINT16 MinorSubsystemVersion;
-    UINT32 Win32VersionValue;
-    UINT32 SizeOfImage;
-    UINT32 SizeOfHeaders;
-    UINT32 CheckSum;
-    UINT16 Subsystem;
-    UINT16 DllCharacteristics;
-    UINT32 SizeOfStackReserve;
-    UINT32 SizeOfStackCommit;
-    UINT32 SizeOfHeapReserve;
-    UINT32 SizeOfHeapCommit;
-    UINT32 LoaderFlags;
-    UINT32 NumberOfRvaAndSizes;
+    LE_UINT32 ImageBase;
+    LE_UINT32 SectionAlignment;
+    LE_UINT32 FileAlignment;
+    LE_UINT16 MajorOperatingSystemVersion;
+    LE_UINT16 MinorOperatingSystemVersion;
+    LE_UINT16 MajorImageVersion;
+    LE_UINT16 MinorImageVersion;
+    LE_UINT16 MajorSubsystemVersion;
+    LE_UINT16 MinorSubsystemVersion;
+    LE_UINT32 Win32VersionValue;
+    LE_UINT32 SizeOfImage;
+    LE_UINT32 SizeOfHeaders;
+    LE_UINT32 CheckSum;
+    LE_UINT16 Subsystem;
+    LE_UINT16 DllCharacteristics;
+    LE_UINT32 SizeOfStackReserve;
+    LE_UINT32 SizeOfStackCommit;
+    LE_UINT32 SizeOfHeapReserve;
+    LE_UINT32 SizeOfHeapCommit;
+    LE_UINT32 LoaderFlags;
+    LE_UINT32 NumberOfRvaAndSizes;
     EFI_IMAGE_DATA_DIRECTORY DataDirectory[EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES];
 } EFI_IMAGE_OPTIONAL_HEADER32;
 
@@ -205,38 +205,38 @@ typedef struct {
     //
     // Standard fields.
     //
-    UINT16 Magic;
+    LE_UINT16 Magic;
     UINT8 MajorLinkerVersion;
     UINT8 MinorLinkerVersion;
-    UINT32 SizeOfCode;
-    UINT32 SizeOfInitializedData;
-    UINT32 SizeOfUninitializedData;
-    UINT32 AddressOfEntryPoint;
-    UINT32 BaseOfCode;
+    LE_UINT32 SizeOfCode;
+    LE_UINT32 SizeOfInitializedData;
+    LE_UINT32 SizeOfUninitializedData;
+    LE_UINT32 AddressOfEntryPoint;
+    LE_UINT32 BaseOfCode;
     //
     // Optional Header Windows-Specific Fields.
     //
-    UINT64 ImageBase;
-    UINT32 SectionAlignment;
-    UINT32 FileAlignment;
-    UINT16 MajorOperatingSystemVersion;
-    UINT16 MinorOperatingSystemVersion;
-    UINT16 MajorImageVersion;
-    UINT16 MinorImageVersion;
-    UINT16 MajorSubsystemVersion;
-    UINT16 MinorSubsystemVersion;
-    UINT32 Win32VersionValue;
-    UINT32 SizeOfImage;
-    UINT32 SizeOfHeaders;
-    UINT32 CheckSum;
-    UINT16 Subsystem;
-    UINT16 DllCharacteristics;
-    UINT64 SizeOfStackReserve;
-    UINT64 SizeOfStackCommit;
-    UINT64 SizeOfHeapReserve;
-    UINT64 SizeOfHeapCommit;
-    UINT32 LoaderFlags;
-    UINT32 NumberOfRvaAndSizes;
+    LE_UINT64 ImageBase;
+    LE_UINT32 SectionAlignment;
+    LE_UINT32 FileAlignment;
+    LE_UINT16 MajorOperatingSystemVersion;
+    LE_UINT16 MinorOperatingSystemVersion;
+    LE_UINT16 MajorImageVersion;
+    LE_UINT16 MinorImageVersion;
+    LE_UINT16 MajorSubsystemVersion;
+    LE_UINT16 MinorSubsystemVersion;
+    LE_UINT32 Win32VersionValue;
+    LE_UINT32 SizeOfImage;
+    LE_UINT32 SizeOfHeaders;
+    LE_UINT32 CheckSum;
+    LE_UINT16 Subsystem;
+    LE_UINT16 DllCharacteristics;
+    LE_UINT64 SizeOfStackReserve;
+    LE_UINT64 SizeOfStackCommit;
+    LE_UINT64 SizeOfHeapReserve;
+    LE_UINT64 SizeOfHeapCommit;
+    LE_UINT32 LoaderFlags;
+    LE_UINT32 NumberOfRvaAndSizes;
     EFI_IMAGE_DATA_DIRECTORY DataDirectory[EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES];
 } EFI_IMAGE_OPTIONAL_HEADER64;
 
@@ -247,7 +247,7 @@ typedef union _EFI_IMAGE_OPTIONAL_HEADER_POINTERS_UNION {
 } EFI_IMAGE_OPTIONAL_HEADER_POINTERS_UNION;
 
 typedef struct {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     //EFI_IMAGE_FILE_HEADER FileHeader;
     //EFI_IMAGE_OPTIONAL_HEADER OptionalHeader;
 } EFI_IMAGE_PE_HEADER;
@@ -273,17 +273,17 @@ typedef struct {
 typedef struct {
     UINT8 Name[EFI_IMAGE_SIZEOF_SHORT_NAME];
     union {
-        UINT32 PhysicalAddress;
-        UINT32 VirtualSize;
+        LE_UINT32 PhysicalAddress;
+        LE_UINT32 VirtualSize;
     } Misc;
-    UINT32 VirtualAddress;
-    UINT32 SizeOfRawData;
-    UINT32 PointerToRawData;
-    UINT32 PointerToRelocations;
-    UINT32 PointerToLinenumbers;
-    UINT16 NumberOfRelocations;
-    UINT16 NumberOfLinenumbers;
-    UINT32 Characteristics;
+    LE_UINT32 VirtualAddress;
+    LE_UINT32 SizeOfRawData;
+    LE_UINT32 PointerToRawData;
+    LE_UINT32 PointerToRelocations;
+    LE_UINT32 PointerToLinenumbers;
+    LE_UINT16 NumberOfRelocations;
+    LE_UINT16 NumberOfLinenumbers;
+    LE_UINT32 Characteristics;
 } EFI_IMAGE_SECTION_HEADER;
 
 //
@@ -421,9 +421,9 @@ typedef struct {
 // Relocation format
 //
 typedef struct {
-    UINT32 VirtualAddress;
-    UINT32 SymbolTableIndex;
-    UINT16 Type;
+    LE_UINT32 VirtualAddress;
+    LE_UINT32 SymbolTableIndex;
+    LE_UINT16 Type;
 } EFI_IMAGE_RELOCATION;
 
 //
@@ -480,8 +480,8 @@ typedef struct {
 // Based relocation format
 //
 typedef struct {
-    UINT32 VirtualAddress;
-    UINT32 SizeOfBlock;
+    LE_UINT32 VirtualAddress;
+    LE_UINT32 SizeOfBlock;
 } EFI_IMAGE_BASE_RELOCATION;
 
 //
@@ -509,10 +509,10 @@ typedef struct {
 //
 typedef struct {
     union {
-        UINT32 SymbolTableIndex; // Symbol table index of function name if line number is 0
-        UINT32 VirtualAddress;   // Virtual address of line number
+        LE_UINT32 SymbolTableIndex; // Symbol table index of function name if line number is 0
+        LE_UINT32 VirtualAddress;   // Virtual address of line number
     } Type;
-    UINT16 Linenumber; // Line number
+    LE_UINT16 Linenumber; // Line number
 } EFI_IMAGE_LINENUMBER;
 
 //
@@ -556,24 +556,24 @@ typedef struct {
 // Export Directory Table
 //
 typedef struct {
-    UINT32 Characteristics;
-    UINT32 TimeDateStamp;
-    UINT16 MajorVersion;
-    UINT16 MinorVersion;
-    UINT32 Name;
-    UINT32 Base;
-    UINT32 NumberOfFunctions;
-    UINT32 NumberOfNames;
-    UINT32 AddressOfFunctions;
-    UINT32 AddressOfNames;
-    UINT32 AddressOfNameOrdinals;
+    LE_UINT32 Characteristics;
+    LE_UINT32 TimeDateStamp;
+    LE_UINT16 MajorVersion;
+    LE_UINT16 MinorVersion;
+    LE_UINT32 Name;
+    LE_UINT32 Base;
+    LE_UINT32 NumberOfFunctions;
+    LE_UINT32 NumberOfNames;
+    LE_UINT32 AddressOfFunctions;
+    LE_UINT32 AddressOfNames;
+    LE_UINT32 AddressOfNameOrdinals;
 } EFI_IMAGE_EXPORT_DIRECTORY;
 
 //
 // Hint/Name Table
 //
 typedef struct {
-    UINT16 Hint;
+    LE_UINT16 Hint;
     UINT8 Name[1];
 } EFI_IMAGE_IMPORT_BY_NAME;
 
@@ -582,8 +582,8 @@ typedef struct {
 //
 typedef struct {
     union {
-        UINT32 Function;
-        UINT32 Ordinal;
+        LE_UINT32 Function;
+        LE_UINT32 Ordinal;
         EFI_IMAGE_IMPORT_BY_NAME* AddressOfData;
     } u1;
 } EFI_IMAGE_THUNK_DATA;
@@ -596,10 +596,10 @@ typedef struct {
 // Import Directory Table
 //
 typedef struct {
-    UINT32 Characteristics;
-    UINT32 TimeDateStamp;
-    UINT32 ForwarderChain;
-    UINT32 Name;
+    LE_UINT32 Characteristics;
+    LE_UINT32 TimeDateStamp;
+    LE_UINT32 ForwarderChain;
+    LE_UINT32 Name;
     EFI_IMAGE_THUNK_DATA* FirstThunk;
 } EFI_IMAGE_IMPORT_DESCRIPTOR;
 
@@ -607,14 +607,14 @@ typedef struct {
 // Debug Directory Format
 //
 typedef struct {
-    UINT32 Characteristics;
-    UINT32 TimeDateStamp;
-    UINT16 MajorVersion;
-    UINT16 MinorVersion;
-    UINT32 Type;
-    UINT32 SizeOfData;
-    UINT32 RVA;        // The address of the debug data when loaded, relative to the image base
-    UINT32 FileOffset; // The file pointer to the debug data
+    LE_UINT32 Characteristics;
+    LE_UINT32 TimeDateStamp;
+    LE_UINT16 MajorVersion;
+    LE_UINT16 MinorVersion;
+    LE_UINT32 Type;
+    LE_UINT32 SizeOfData;
+    LE_UINT32 RVA;        // The address of the debug data when loaded, relative to the image base
+    LE_UINT32 FileOffset; // The file pointer to the debug data
 } EFI_IMAGE_DEBUG_DIRECTORY_ENTRY;
 
 #define EFI_IMAGE_DEBUG_TYPE_CODEVIEW 2 // The Visual C++ debug information.
@@ -624,10 +624,10 @@ typedef struct {
 //
 #define CODEVIEW_SIGNATURE_NB10 0x3031424E // NB10
 typedef struct {
-    UINT32 Signature;
-    UINT32 Unknown;
-    UINT32 Unknown2;
-    UINT32 Unknown3;
+    LE_UINT32 Signature;
+    LE_UINT32 Unknown;
+    LE_UINT32 Unknown2;
+    LE_UINT32 Unknown3;
     //
     // Filename of .PDB goes here
     //
@@ -638,12 +638,12 @@ typedef struct {
 //
 #define CODEVIEW_SIGNATURE_RSDS 0x53445352 // RSDS
 typedef struct {
-    UINT32 Signature;
-    UINT32 Unknown;
-    UINT32 Unknown2;
-    UINT32 Unknown3;
-    UINT32 Unknown4;
-    UINT32 Unknown5;
+    LE_UINT32 Signature;
+    LE_UINT32 Unknown;
+    LE_UINT32 Unknown2;
+    LE_UINT32 Unknown3;
+    LE_UINT32 Unknown4;
+    LE_UINT32 Unknown5;
     //
     // Filename of .PDB goes here
     //
@@ -654,7 +654,7 @@ typedef struct {
 //
 #define CODEVIEW_SIGNATURE_MTOC 0x434F544D // MTOC
 typedef struct {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 MachOUuid[16];
     //
     //  Filename of .DLL (Mach-O with debug info) goes here
@@ -665,12 +665,12 @@ typedef struct {
 // Resource format
 //
 typedef struct {
-    UINT32 Characteristics;
-    UINT32 TimeDateStamp;
-    UINT16 MajorVersion;
-    UINT16 MinorVersion;
-    UINT16 NumberOfNamedEntries;
-    UINT16 NumberOfIdEntries;
+    LE_UINT32 Characteristics;
+    LE_UINT32 TimeDateStamp;
+    LE_UINT16 MajorVersion;
+    LE_UINT16 MinorVersion;
+    LE_UINT16 NumberOfNamedEntries;
+    LE_UINT16 NumberOfIdEntries;
     //
     // Array of EFI_IMAGE_RESOURCE_DIRECTORY_ENTRY entries goes here
     //
@@ -681,17 +681,17 @@ typedef struct {
 //
 typedef struct {
     union {
-        struct {
-            UINT32 NameOffset : 31;
-            UINT32 NameIsString : 1;
+        union {
+            LittleEndianBits<UINT32, 0, 31> NameOffset;
+            LittleEndianBits<UINT32, 31, 1> NameIsString;
         } s;
-        UINT32 Id;
+        LE_UINT32 Id;
     } u1;
     union {
-        UINT32 OffsetToData;
-        struct {
-            UINT32 OffsetToDirectory : 31;
-            UINT32 DataIsDirectory : 1;
+        LE_UINT32 OffsetToData;
+        union {
+            LittleEndianBits<UINT32, 0, 31> OffsetToDirectory;
+            LittleEndianBits<UINT32, 31, 1> DataIsDirectory;
         } s;
     } u2;
 } EFI_IMAGE_RESOURCE_DIRECTORY_ENTRY;
@@ -700,32 +700,32 @@ typedef struct {
 // Resource directory entry for string
 //
 typedef struct {
-    UINT16 Length;
-    CHAR16 String[1];
+    LE_UINT16 Length;
+    LE_CHAR16 String[1];
 } EFI_IMAGE_RESOURCE_DIRECTORY_STRING;
 
 //
 // Resource directory entry for data array
 //
 typedef struct {
-    UINT32 OffsetToData;
-    UINT32 Size;
-    UINT32 CodePage;
-    UINT32 Reserved;
+    LE_UINT32 OffsetToData;
+    LE_UINT32 Size;
+    LE_UINT32 CodePage;
+    LE_UINT32 Reserved;
 } EFI_IMAGE_RESOURCE_DATA_ENTRY;
 
 //
 // Header format for TE images, defined in the PI Specification 1.0.
 //
 typedef struct {
-    UINT16 Signature;                          // The signature for TE format = "VZ"
-    UINT16 Machine;                            // From original file header
+    LE_UINT16 Signature;                       // The signature for TE format = "VZ"
+    LE_UINT16 Machine;                         // From original file header
     UINT8 NumberOfSections;                    // From original file header
     UINT8 Subsystem;                           // From original optional header
-    UINT16 StrippedSize;                       // Number of bytes we removed from header
-    UINT32 AddressOfEntryPoint;                // Offset to entry point -- from original optional header
-    UINT32 BaseOfCode;                         // From original image -- required for ITP debug
-    UINT64 ImageBase;                          // From original file header
+    LE_UINT16 StrippedSize;                    // Number of bytes we removed from header
+    LE_UINT32 AddressOfEntryPoint;             // Offset to entry point -- from original optional header
+    LE_UINT32 BaseOfCode;                      // From original image -- required for ITP debug
+    LE_UINT64 ImageBase;                       // From original file header
     EFI_IMAGE_DATA_DIRECTORY DataDirectory[2]; // Only base relocation and debug directory
 } EFI_IMAGE_TE_HEADER;
 

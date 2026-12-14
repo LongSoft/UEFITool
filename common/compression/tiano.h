@@ -24,8 +24,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // The header of a stream. The codes end in its last but one byte, the last one is zero.
 #pragma pack(push, 1)
 typedef struct TIANO_STREAM_HEADER_ {
-    UINT32 PackedSize; // Without this header
-    UINT32 UnpackedSize;
+    LE_UINT32 PackedSize; // Without this header
+    LE_UINT32 UnpackedSize;
 } TIANO_STREAM_HEADER;
 #pragma pack(pop)
 

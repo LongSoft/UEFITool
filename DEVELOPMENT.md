@@ -95,7 +95,8 @@ Read [AGENTS.md](AGENTS.md) first. In short:
 - the code stays C++11, and size and offset arithmetic on values from an image is done in 64 bits;
 - every size, count and offset comes from an untrusted image, so check it before reading, and bound loops
   and recursion;
-- read image structures through `ByteReader` (`common/bytereader.h`), as packed structures;
+- read image structures through `ByteReader` (`common/bytereader.h`), as packed structures whose integers
+  have the `LE_` types of `common/littleendian.h`, because a host can be big-endian;
 - write pointer casts as `reinterpret_cast` or `static_cast`;
 - new code stays within 115 columns, with short comments that say why;
 - format the lines you change with `git clang-format`, and leave older lines as they are;

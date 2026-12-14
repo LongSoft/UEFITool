@@ -53,10 +53,10 @@ enum PfrMessage {
 #define PFR_CONTENT_ATTESTATION_MANIFEST 6
 
 typedef struct PFR_BLOCK_HEADER_ {
-    UINT32 Signature;
-    UINT32 ContentSize;
-    UINT32 ContentType;
-    UINT32 Reserved;
+    LE_UINT32 Signature;
+    LE_UINT32 ContentSize;
+    LE_UINT32 ContentType;
+    LE_UINT32 Reserved;
     UINT8 Sha256[32]; // zero in blocks with 384-bit keys
     UINT8 Sha384[48];
     UINT8 Reserved2[32];
@@ -70,28 +70,28 @@ typedef struct PFR_BLOCK_HEADER_ {
 #define PFR_CURVE_P384           0x08F07B47UL
 
 typedef struct PFR_KEY_ {
-    UINT32 Tag;
-    UINT32 Curve; // the signature of a key starts to count here
-    UINT32 Permissions;
-    UINT32 KeyId;
+    LE_UINT32 Tag;
+    LE_UINT32 Curve; // the signature of a key starts to count here
+    LE_UINT32 Permissions;
+    LE_UINT32 KeyId;
     UINT8 X[48];
     UINT8 Y[48];
     UINT8 Reserved[20];
 } PFR_KEY;
 
 typedef struct PFR_SIGNATURE_ {
-    UINT32 Type;
+    LE_UINT32 Type;
     UINT8 R[48];
     UINT8 S[48];
 } PFR_SIGNATURE;
 
 typedef struct PFR_BLOCK_KEYS_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Reserved[12];
     PFR_KEY RootKey;
     PFR_KEY SigningKey;
     PFR_SIGNATURE SigningKeySignature; // by the root key
-    UINT32 HeaderTag;
+    LE_UINT32 HeaderTag;
     PFR_SIGNATURE HeaderSignature; // by the signing key
 } PFR_BLOCK_KEYS;
 
@@ -99,15 +99,15 @@ typedef struct PFR_BLOCK_KEYS_ {
 #define PFR_VOLUME_MANIFEST_SIGNATURE   0xA8E7C2D4UL
 
 typedef struct PFR_MANIFEST_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Svn;
     UINT8 Reserved;
     UINT8 MajorRevision;
     UINT8 MinorRevision;
-    UINT16 Reserved2;
-    UINT16 VolumeType; // in the manifest of a firmware volume only
+    LE_UINT16 Reserved2;
+    LE_UINT16 VolumeType; // in the manifest of a firmware volume only
     UINT8 OemData[16];
-    UINT32 Size; // of the whole manifest
+    LE_UINT32 Size; // of the whole manifest
 } PFR_MANIFEST_HEADER;
 
 // Definitions follow the header of a manifest, each starting with its type
@@ -125,16 +125,16 @@ typedef struct PFR_MANIFEST_HEADER_ {
 typedef struct PFR_RANGE_DEFINITION_ {
     UINT8 Type;
     UINT8 Protection; // Bits: read, write, then recovery by the first, second and third attempt
-    UINT16 HashTypes;
-    UINT32 Reserved;
-    UINT32 Start;
-    UINT32 End;
+    LE_UINT16 HashTypes;
+    LE_UINT32 Reserved;
+    LE_UINT32 Start;
+    LE_UINT32 End;
 } PFR_RANGE_DEFINITION;
 
 // The commands that a device on a bus gets, a bit for each
 typedef struct PFR_SMBUS_RULE_ {
     UINT8 Type;
-    UINT32 Reserved;
+    LE_UINT32 Reserved;
     UINT8 Bus;
     UINT8 Rule;
     UINT8 DeviceAddress;
@@ -144,19 +144,19 @@ typedef struct PFR_SMBUS_RULE_ {
 // Where the manifest of a firmware volume is in the flash
 typedef struct PFR_VOLUME_ADDRESS_ {
     UINT8 Type;
-    UINT16 VolumeType;
+    LE_UINT16 VolumeType;
     UINT8 Reserved[5];
-    UINT32 Address;
+    LE_UINT32 Address;
 } PFR_VOLUME_ADDRESS;
 
 typedef struct PFR_VOLUME_CAPABILITIES_ {
     UINT8 Type;
-    UINT16 Reserved;
+    LE_UINT16 Reserved;
     UINT8 Revision;
-    UINT16 Size;
-    UINT32 PackageVersion;
-    UINT32 LayoutId;
-    UINT32 UpdateAction;
+    LE_UINT16 Size;
+    LE_UINT32 PackageVersion;
+    LE_UINT32 LayoutId;
+    LE_UINT32 UpdateAction;
     UINT8 Reserved2[26];
     UINT8 Description[20];
 } PFR_VOLUME_CAPABILITIES;
@@ -168,8 +168,8 @@ typedef struct PFR_ATTESTATION_ADDRESS_ {
     UINT8 Type;
     UINT8 DeviceAddress;
     UINT8 Device[46];
-    UINT32 Size;
-    UINT32 Address;
+    LE_UINT32 Size;
+    LE_UINT32 Address;
 } PFR_ATTESTATION_ADDRESS;
 
 // The manifest of a device the platform attests, with what the device has to answer. It goes on with data the
@@ -178,27 +178,27 @@ typedef struct PFR_ATTESTATION_ADDRESS_ {
 
 typedef struct PFR_ATTESTATION_MANIFEST_ {
     UINT8 DeviceUuid[16];
-    UINT32 DeviceId;
+    LE_UINT32 DeviceId;
     UINT8 DeviceModel[8];
-    UINT16 DeviceVersion;
+    LE_UINT16 DeviceVersion;
     UINT8 Reserved[16];
     UINT8 Bus;
     UINT8 DeviceAddress;
     UINT8 Connection; // one of DMTF's bindings of MCTP, such as PFR_CONNECTION_I3C
-    UINT16 ConnectionVersion;
+    LE_UINT16 ConnectionVersion;
     UINT8 Policy;
     UINT8 Svn;
     UINT8 Reserved2;
-    UINT16 Version;
-    UINT32 Curve;
-    UINT16 ManufacturerString;
-    UINT16 ManufacturerModel;
+    LE_UINT16 Version;
+    LE_UINT32 Curve;
+    LE_UINT16 ManufacturerString;
+    LE_UINT16 ManufacturerModel;
     UINT8 Reserved3[18];
-    UINT16 KeySize; // 0 without a key, but a key of 384 bits has its place all the same
+    LE_UINT16 KeySize; // 0 without a key, but a key of 384 bits has its place all the same
     UINT8 Key[96];
-    UINT32 KeyExponent;
-    UINT16 Reserved4;
-    UINT16 CertificateSize;
+    LE_UINT32 KeyExponent;
+    LE_UINT16 Reserved4;
+    LE_UINT16 CertificateSize;
 } PFR_ATTESTATION_MANIFEST;
 
 // The kinds of measurements are those of DMTF's SPDM, where bit 7 tells raw data from a hash
@@ -209,7 +209,7 @@ typedef struct PFR_MEASUREMENT_ {
     UINT8 Reserved[3];
     UINT8 Index;
     UINT8 Kind;
-    UINT16 ValueSize;
+    LE_UINT16 ValueSize;
 } PFR_MEASUREMENT;
 
 #define MAX_PFR_SHOWN_VALUE_SIZE 64 // Longer values are too long for the info

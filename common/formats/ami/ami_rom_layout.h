@@ -29,10 +29,10 @@ struct RawAreaSearch;
 #define AMI_ROM_LAYOUT_VERSION   1
 
 typedef struct AMI_ROM_LAYOUT_HEADER_ {
-    UINT32 Signature;
-    UINT32 Version;
-    UINT32 EntrySize;
-    UINT32 EntryCount;
+    LE_UINT32 Signature;
+    LE_UINT32 Version;
+    LE_UINT32 EntrySize;
+    LE_UINT32 EntryCount;
 } AMI_ROM_LAYOUT_HEADER;
 
 #define AMI_ROM_AREA_VOLUME 0
@@ -40,11 +40,11 @@ typedef struct AMI_ROM_LAYOUT_HEADER_ {
 
 typedef struct AMI_ROM_LAYOUT_ENTRY_ {
     EFI_GUID Guid;  // Zeros for an area without a name
-    UINT64 Address; // Where the area is used, which can be in RAM
-    UINT32 Offset;  // From the start of the image, which can lie anywhere in a flash dump or an update file
-    UINT32 Size;
-    UINT32 Type; // One of AMI_ROM_AREA_*
-    UINT32 Attributes;
+    LE_UINT64 Address; // Where the area is used, which can be in RAM
+    LE_UINT32 Offset;  // From the start of the image, which can lie anywhere in a flash dump or an update file
+    LE_UINT32 Size;
+    LE_UINT32 Type; // One of AMI_ROM_AREA_*
+    LE_UINT32 Attributes;
 } AMI_ROM_LAYOUT_ENTRY;
 
 // Restore previous packing rules

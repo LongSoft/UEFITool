@@ -165,23 +165,23 @@ typedef ptrdiff_t INTN;
 
 // EFI GUID
 typedef struct EFI_GUID_ {
-    UINT32 Data1;
-    UINT16 Data2;
-    UINT16 Data3;
+    LE_UINT32 Data1;
+    LE_UINT16 Data2;
+    LE_UINT16 Data3;
     UINT8 Data4[8];
 } EFI_GUID;
 
 // EFI Time
 typedef struct EFI_TIME_ {
-    UINT16 Year;  // Year:       2000 - 20XX
+    LE_UINT16 Year; // Year:       2000 - 20XX
     UINT8 Month;  // Month:      1 - 12
     UINT8 Day;    // Day:        1 - 31
     UINT8 Hour;   // Hour:       0 - 23
     UINT8 Minute; // Minute:     0 - 59
     UINT8 Second; // Second:     0 - 59
     UINT8 Reserved0;
-    UINT32 Nanosecond; // Nanosecond: 0 - 999,999,999
-    INT16 TimeZone;    // TimeZone:   -1440 to 1440 or UNSPECIFIED (0x07FF)
+    LE_UINT32 Nanosecond; // Nanosecond: 0 - 999,999,999
+    LE_INT16 TimeZone;    // TimeZone:   -1440 to 1440 or UNSPECIFIED (0x07FF)
     UINT8 Daylight;    // Daylight:   ADJUST_DAYLIGHT (1) or IN_DAYLIGHT (2)
     UINT8 Reserved1;
 } EFI_TIME;

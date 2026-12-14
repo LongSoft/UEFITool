@@ -812,18 +812,18 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         || descriptorMap.MasterBase == descriptorMap.RegionBase
         || descriptorMap.MasterBase == descriptorMap.ComponentBase) {
         msgError(IntelImageMessages::MasterBaseInvalid,
-                 usprintf("Invalid descriptor master base %02Xh", descriptorMap.MasterBase));
+                 usprintf("Invalid descriptor master base %02Xh", (UINT32)descriptorMap.MasterBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     if (descriptorMap.RegionBase > FLASH_DESCRIPTOR_MAX_BASE
         || descriptorMap.RegionBase == descriptorMap.ComponentBase) {
         msgError(IntelImageMessages::RegionBaseInvalid,
-                 usprintf("Invalid descriptor region base %02Xh", descriptorMap.RegionBase));
+                 usprintf("Invalid descriptor region base %02Xh", (UINT32)descriptorMap.RegionBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     if (descriptorMap.ComponentBase > FLASH_DESCRIPTOR_MAX_BASE) {
         msgError(IntelImageMessages::ComponentBaseInvalid,
-                 usprintf("Invalid descriptor component base %02Xh", descriptorMap.ComponentBase));
+                 usprintf("Invalid descriptor component base %02Xh", (UINT32)descriptorMap.ComponentBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
 
@@ -1033,7 +1033,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     if (descriptorVersion == 1)
         info += usprintf("\nRegions: %u", descriptorMap.NumberOfRegions + 1);
     info += usprintf("\nMasters: %u", descriptorMap.NumberOfMasters + 1);
-    info += usprintf("\nPCH straps: %u", descriptorMap.NumberOfPchStraps);
+    info += usprintf("\nPCH straps: %u", (UINT32)descriptorMap.NumberOfPchStraps);
 
     // Tiger Lake and later keep the CPU straps after the MIP table, with their offset from it and their count in
     // FLMAP2. Nothing in the descriptor marks that form: an IFWI 1.7 ME region and the bits it reserves tell it
@@ -1059,7 +1059,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         info += UString("\nPROC straps: none");
     }
     else {
-        info += usprintf("\nPROC straps: %u", descriptorMap.NumberOfProcStraps);
+        info += usprintf("\nPROC straps: %u", (UINT32)descriptorMap.NumberOfProcStraps);
     }
 
     // Set image base
@@ -1289,12 +1289,14 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             && descriptorMap.DescriptorVersion != 0) {
             const FLASH_DESCRIPTOR_VERSION* version =
                 reinterpret_cast<const FLASH_DESCRIPTOR_VERSION*>(&descriptorMap.DescriptorVersion);
-            UString versionStr = usprintf("Flash descriptor version: %d.%d", version->Major, version->Minor);
+            UString versionStr =
+                usprintf("Flash descriptor version: %d.%d", (UINT32)version->Major, (UINT32)version->Minor);
             if (version->Major != FLASH_DESCRIPTOR_VERSION_MAJOR
                 || version->Minor != FLASH_DESCRIPTOR_VERSION_MINOR) {
                 versionStr += ", unknown";
                 msgWarning(IntelImageMessages::VersionUnknown,
-                           usprintf("Unknown flash descriptor version %d.%d", version->Major, version->Minor));
+                           usprintf("Unknown flash descriptor version %d.%d", (UINT32)version->Major,
+                                    (UINT32)version->Minor));
             }
             info = versionStr + "\n" + info;
         }
@@ -1450,7 +1452,7 @@ USTATUS FfsParser::parseGbeRegion(const UByteArray & gbe, const UINT32 localOffs
     UString name("GbE region");
     UString info =
         usprintf("MAC: %02X:%02X:%02X:%02X:%02X:%02X\nVersion: %u.%u", mac.vendor[0], mac.vendor[1], mac.vendor[2],
-                 mac.device[0], mac.device[1], mac.device[2], version.major, version.minor);
+                 mac.device[0], mac.device[1], mac.device[2], version.major, (UINT32)version.minor);
 
     // Add tree item
     index = model->addItem(localOffset, Types::Region, Subtypes::GbeRegion, name, UString(), info, UByteArray(),
@@ -7434,8 +7436,8 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
 
         // Get info
         name = bpdtEntryTypeToUString(ptEntry.Type);
-        info = usprintf("Type: %Xh\nPartition offset: %Xh\nPartition length: %Xh", ptEntry.Type, ptEntry.Offset,
-                        ptEntry.Size)
+        info = usprintf("Type: %Xh\nPartition offset: %Xh\nPartition length: %Xh", (UINT32)ptEntry.Type,
+                        ptEntry.Offset, ptEntry.Size)
             + UString("\nSplit sub-partition first part: ")
             + (ptEntry.SplitSubPartitionFirstPart ? "Yes" : "No")
             + UString("\nSplit sub-partition second part: ")
@@ -7545,7 +7547,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
             UString name = bpdtEntryTypeToUString(partitions[i].ptEntry.Type);
             UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
 
-            UString info = usprintf("Type: %Xh", partitions[i].ptEntry.Type)
+            UString info = usprintf("Type: %Xh", (UINT32)partitions[i].ptEntry.Type)
                 + UString("\nSplit sub-partition first part: ")
                 + (partitions[i].ptEntry.SplitSubPartitionFirstPart ? "Yes" : "No")
                 + UString("\nSplit sub-partition second part: ")
@@ -7791,8 +7793,9 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
 
         // Get info
         name = uFromLatin1(reinterpret_cast<const char*>(cpdEntry.EntryName), sizeof(cpdEntry.EntryName));
-        info = usprintf("Entry offset: %Xh\nEntry length: %Xh\nHuffman compressed: ", cpdEntry.Offset.Offset,
-                        cpdEntry.Length)
+        info =
+            usprintf("Entry offset: %Xh\nEntry length: %Xh\nHuffman compressed: ", (UINT32)cpdEntry.Offset.Offset,
+                     cpdEntry.Length)
             + (cpdEntry.Offset.HuffmanCompressed ? "Yes" : "No");
 
         // Add tree item
@@ -7860,7 +7863,7 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
         UINT32 length = 0xFFFFFFFF; // Special guardian value
         UByteArray attributes;
 
-        if (region.size() <= partitions[i].ptEntry.Offset.Offset) {
+        if ((UINT32)region.size() <= partitions[i].ptEntry.Offset.Offset) {
             break;
         }
 
@@ -8681,18 +8684,18 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
             UINT32 hashSize = attrHeader.HashSize;
             if (hashSize > sizeof(attrHeader.CompletePartitionHash)) {
                 warning = usprintf("IFWI Partition Manifest hash size is %u, maximum allowed is %u, truncated",
-                                   attrHeader.HashSize, (UINT32)sizeof(attrHeader.CompletePartitionHash));
+                                   (UINT32)attrHeader.HashSize, (UINT32)sizeof(attrHeader.CompletePartitionHash));
                 hashSize = sizeof(attrHeader.CompletePartitionHash);
             }
             info += UString("\nPartition name: ")
                 + cpdNameToUstring(attrHeader.PartitionName, sizeof(attrHeader.PartitionName));
-            info +=
-                usprintf("\nPartition length: %Xh\nPartition version major: %Xh\nPartition version minor: %Xh\n"
-                         "Data format version: %Xh\nInstance ID: %Xh\nHash algorithm: %Xh\nHash size: %Xh\n"
-                         "Action on update: %Xh",
-                         attrHeader.CompletePartitionLength, attrHeader.PartitionVersionMajor,
-                         attrHeader.PartitionVersionMinor, attrHeader.DataFormatVersion, attrHeader.InstanceId,
-                         attrHeader.HashAlgorithm, attrHeader.HashSize, attrHeader.ActionOnUpdate);
+            info += usprintf(
+                "\nPartition length: %Xh\nPartition version major: %Xh\nPartition version minor: %Xh\n"
+                "Data format version: %Xh\nInstance ID: %Xh\nHash algorithm: %Xh\nHash size: %Xh\n"
+                "Action on update: %Xh",
+                attrHeader.CompletePartitionLength, attrHeader.PartitionVersionMajor,
+                attrHeader.PartitionVersionMinor, attrHeader.DataFormatVersion, attrHeader.InstanceId,
+                (UINT32)attrHeader.HashAlgorithm, (UINT32)attrHeader.HashSize, (UINT32)attrHeader.ActionOnUpdate);
             info +=
                 UString("\nSupport multiple instances: ") + (attrHeader.SupportMultipleInstances ? "Yes" : "No");
             info += UString("\nSupport API version based update: ")
@@ -9013,7 +9016,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             }
             // Extended entries always end in a SHA-384 hash and leave its size zero
             const UINT32 hashSize =
-                (type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT) ? SHA384_HASH_SIZE : entry.HashSize;
+                (type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT) ? SHA384_HASH_SIZE : (UINT16)entry.HashSize;
             name = cpdNameToUstring(entry.Name, sizeof(entry.Name));
             // This hash is stored reversed
             info = usprintf("Type: %Xh\nHash algorithm: %Xh\nHash size: %Xh (%u)\n", entry.Type,
@@ -9868,7 +9871,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
     AMD_PSPBIOS_COMMON_HEADER dirHeader;
     if (!reader.read(offset, dirHeader))
         return U_BUFFER_TOO_SMALL;
-    const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
+    const UINT8 dirMode = dirHeader.Version ? (UINT32)dirHeader.v1.AddrMode : (UINT32)dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::BIOSDirectory;
 
     for (UINT32 i = 0; i < numEntries; i++) {
@@ -9895,15 +9898,16 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
                          "  Subprogram: %01Xh\n  Instance: %01Xh\n  ROM ID: %01Xh\n  Reset image: %s\n"
                          "  Copy image: %s\n  Read only: %s\n  Writable: %s\n  Compressed: %s\n"
                          "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
-                         e.Type, e.RegionType, e.Flags.raw, e.SubProgram, e.Instance, e.RomId,
-                         (e.ResetImage) ? "Yes" : "No", (e.CopyImage) ? "Yes" : "No", (e.ReadOnly) ? "Yes" : "No",
-                         (e.Writable) ? "Yes" : "No", (e.Compressed) ? "Yes" : "No", e.Size, e.Size, e.Address)
+                         e.Type, e.RegionType, e.Flags.raw, (UINT32)e.SubProgram, (UINT32)e.Instance,
+                         (UINT32)e.RomId, (e.ResetImage) ? "Yes" : "No", (e.CopyImage) ? "Yes" : "No",
+                         (e.ReadOnly) ? "Yes" : "No", (e.Writable) ? "Yes" : "No", (e.Compressed) ? "Yes" : "No",
+                         e.Size, e.Size, (UINT64)e.Address)
                 + baseInfo;
             entryInfo +=
                 usprintf("Address mode: %01Xh\nDestination: %" PRIX64 "h\n", (UINT8)e.AddrMode, e.Destination);
             const UString entryText = usprintf("Type %02Xh", e.Type)
-                + (e.SubProgram ? usprintf(", Subprogram %Xh", e.SubProgram) : "")
-                + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
+                + (e.SubProgram ? usprintf(", Subprogram %Xh", (UINT32)e.SubProgram) : "")
+                + (e.Instance ? usprintf(", Instance %01Xh", (UINT32)e.Instance) : "");
             childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
                                         usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
                                         amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(),
@@ -9912,14 +9916,16 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
         const UModelIndex entryIndex = childIndex;
 
         UString nameTail = fileName
-            + ((e.SubProgram != 0 || e.Instance != 0) ? usprintf(" (%X:%01X)", e.SubProgram, e.Instance) : "");
+            + ((e.SubProgram != 0 || e.Instance != 0)
+                   ? usprintf(" (%X:%01X)", (UINT32)e.SubProgram, (UINT32)e.Instance)
+                   : "");
         if (e.Size == UINT32_MAX) {
             // A value entry holds a value in its location field, there is no file
         }
         else if (fileOffset == UINT32_MAX) {
             if (!probe && !imageState.amd.missingStart)
                 msgError(PspMessages::BiosFileLocationInvalid,
-                         usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
+                         usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", (UINT64)e.Address,
                                   (UINT8)e.AddrMode)
                              + fileName,
                          entryIndex);
@@ -9983,7 +9989,7 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
     AMD_PSPBIOS_COMMON_HEADER dirHeader;
     if (!reader.read(offset, dirHeader))
         return U_BUFFER_TOO_SMALL;
-    const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
+    const UINT8 dirMode = dirHeader.Version ? (UINT32)dirHeader.v1.AddrMode : (UINT32)dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::PSPDirectory;
 
     for (UINT32 i = 0; i < numEntries; i++) {
@@ -10008,13 +10014,13 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
             UString entryInfo = usprintf("Type: %02Xh\nSubprogram: %02Xh\nFlags: %04Xh\n"
                                          "  Instance: %01Xh\n  ROM ID: %01Xh\n  Writable: %s\n"
                                          "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
-                                         e.Type, e.SubProgram, e.Flags.raw, e.Instance, e.RomId,
-                                         (e.Writable) ? "Yes" : "No", e.Size, e.Size, e.Address)
+                                         e.Type, e.SubProgram, e.Flags.raw, (UINT32)e.Instance, (UINT32)e.RomId,
+                                         (e.Writable) ? "Yes" : "No", e.Size, e.Size, (UINT64)e.Address)
                 + baseInfo;
             entryInfo += usprintf("Address mode: %01Xh\n", (UINT8)e.AddrMode);
             const UString entryText = usprintf("Type %02Xh", e.Type)
                 + (e.SubProgram ? usprintf(", Subprogram %Xh", e.SubProgram) : "")
-                + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
+                + (e.Instance ? usprintf(", Instance %01Xh", (UINT32)e.Instance) : "");
             childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
                                         usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
                                         amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(),
@@ -10023,14 +10029,15 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
         const UModelIndex entryIndex = childIndex;
 
         UString nameTail = fileName
-            + ((e.SubProgram != 0 || e.Instance != 0) ? usprintf(" (%X:%01X)", e.SubProgram, e.Instance) : "");
+            + ((e.SubProgram != 0 || e.Instance != 0) ? usprintf(" (%X:%01X)", e.SubProgram, (UINT32)e.Instance)
+                                                      : "");
         if (e.Type == AMD_PSP_FUSE_CHAIN || e.Size == UINT32_MAX) {
             // The soft fuse chain and other value entries hold a value in their location field, there is no file
         }
         else if (fileOffset == UINT32_MAX) {
             if (!probe && !imageState.amd.missingStart)
                 msgError(PspMessages::PspFileLocationInvalid,
-                         usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
+                         usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", (UINT64)e.Address,
                                   (UINT8)e.AddrMode)
                              + fileName,
                          entryIndex);
@@ -10218,7 +10225,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
         case Subtypes::BIOSDirectory: {
             AMD_PSPBIOS_COMMON_HEADER hdr;
             (void)reader.read(offset, hdr);
-            spiEraseBlockSize = 4096 << (hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize);
+            spiEraseBlockSize = 4096 << (hdr.Version ? (UINT32)hdr.v1.SpiBlockSize : (UINT32)hdr.SpiBlockSize);
             additionalInfoValid = spiEraseBlockSize < (UINT32)amdImage.size() / 2;
             // The oldest directories have bit 31 set too, but their other fields aren't those of version 1: read
             // as such, they give regions far larger than the directory. Only those have an address mode of 0
@@ -10232,7 +10239,7 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
                     * (type == Subtypes::PSPDirectory ? sizeof(AMD_PSP_DIRECTORY_ENTRY)
                                                       : sizeof(AMD_BIOS_DIRECTORY_ENTRY));
             regionSize = additionalInfoValid && additionalInfoKnown
-                ? ((hdr.Version ? hdr.v1.DirSize : hdr.DirSize) << 12)
+                ? ((hdr.Version ? (UINT32)hdr.v1.DirSize : (UINT32)hdr.DirSize) << 12)
                 : 0;
             break;
         }
@@ -10340,8 +10347,8 @@ USTATUS FfsParser::pspParseDirectory(const UByteArray & amdImage, const UINT32 o
                            ? UString(", invalid or not present\n")
                            : usprintf(
                                  "\n  Info version: %01u\n  SPI erase block size: %Xh (%u)\n  Address mode: %01Xh\n",
-                                 hdr.Version, spiEraseBlockSize, spiEraseBlockSize,
-                                 hdr.Version ? hdr.v1.AddrMode : hdr.AddrMode));
+                                 (UINT32)hdr.Version, spiEraseBlockSize, spiEraseBlockSize,
+                                 hdr.Version ? (UINT32)hdr.v1.AddrMode : (UINT32)hdr.AddrMode));
                 break;
             }
             default: break;
@@ -10541,7 +10548,7 @@ static UINT32 pspFileSize(const AMD_PSP_FILE_HEADER & header, const UINT32 entry
             signatureSize = AMD_PSP_SIGNATURE_SIZE_RSA4096;
     }
     return entrySize - header.SizeInFlash >= signatureSize ? header.SizeInFlash + signatureSize
-                                                           : header.SizeInFlash;
+                                                           : (UINT32)header.SizeInFlash;
 }
 
 // The size of a signed file that is a part of a PSP file, or of the first file in front of the parts
@@ -11514,7 +11521,7 @@ void FfsParser::pspAddFileParts(const UByteArray & data, const PSP_FILE_ITEM & f
                    data.left(parts.front().Offset), UByteArray(), Fixed, fileIndex);
     for (size_t i = 0; i < parts.size(); i++) {
         const UINT32 partOffset = parts[i].Offset;
-        const UINT32 maxSize = (i + 1 < parts.size() ? parts[i + 1].Offset : dataSize) - partOffset;
+        const UINT32 maxSize = (i + 1 < parts.size() ? (UINT32)parts[i + 1].Offset : dataSize) - partOffset;
         AMD_PSP_FILE_HEADER header;
         (void)reader.read(partOffset, header);
         UINT32 partSize = 0;

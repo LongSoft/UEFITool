@@ -34,10 +34,10 @@ typedef struct DELL_RECORD_TABLE_HEADER_ {
     UINT8 Unknown[DELL_RECORD_TABLE_GUID_OFFSET];
     EFI_GUID VolumeGuid;
     UINT8 Unknown2[0x10];
-    UINT32 RecordOffset; // In the flash
-    UINT32 RecordsSize;
+    LE_UINT32 RecordOffset; // In the flash
+    LE_UINT32 RecordsSize;
     UINT8 Unknown3[0x0C];
-    UINT16 RecordCount;
+    LE_UINT16 RecordCount;
     UINT8 Unknown4[0x0A];
 } DELL_RECORD_TABLE_HEADER;
 

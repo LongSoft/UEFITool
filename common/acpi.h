@@ -22,14 +22,14 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // and length but no checksum or OEM fields. The table's bytes, checksum included, add up to zero.
 typedef struct EFI_ACPI_DESCRIPTION_HEADER_ {
     CHAR8 Signature[4];
-    UINT32 Length;
+    LE_UINT32 Length;
     UINT8 Revision;
     UINT8 Checksum;
     CHAR8 OemId[6];
     CHAR8 OemTableId[8];
-    UINT32 OemRevision;
+    LE_UINT32 OemRevision;
     CHAR8 CreatorId[4];
-    UINT32 CreatorRevision;
+    LE_UINT32 CreatorRevision;
 } EFI_ACPI_DESCRIPTION_HEADER;
 
 // Restore previous packing rules

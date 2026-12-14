@@ -29,8 +29,8 @@ struct RawAreaSearch;
 #define HP_RANGE_DISTANCE       0x1000 // A range starts this far behind the start of its table
 
 typedef struct HP_RANGE_ {
-    UINT32 Address;
-    UINT32 Size;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
 } HP_RANGE;
 
 // The start of a table. The first two ranges aren't known to be used for anything, the third is the one of the
@@ -41,23 +41,23 @@ typedef struct HP_RANGE_ {
 #define HP_RANGE_SIGNATURE_3072 0x180
 #define HP_RANGE_SIGNATURE_MASK 0xFFFFFF7F // The bits that both sizes of a signature share
 typedef struct HP_RANGE_TABLE_START_ {
-    UINT32 Reserved;
-    UINT32 Version;
-    UINT32 Reserved2;
-    UINT32 SignatureSize;
+    LE_UINT32 Reserved;
+    LE_UINT32 Version;
+    LE_UINT32 Reserved2;
+    LE_UINT32 SignatureSize;
     HP_RANGE Ranges[HP_RANGE_COUNT];
 } HP_RANGE_TABLE_START;
 
 // The header after the signatures, whose offset counts from the second field. The size leaves these two out
 typedef struct HP_RANGE_TABLE_HEADER_ {
-    UINT32 HeaderSize;
-    UINT32 HeaderOffset;
-    UINT32 Version;
-    UINT32 Reserved;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 HeaderOffset;
+    LE_UINT32 Version;
+    LE_UINT32 Reserved;
     char Platform[16];
-    UINT32 Year;
-    UINT16 Month;
-    UINT16 Day;
+    LE_UINT32 Year;
+    LE_UINT16 Month;
+    LE_UINT16 Day;
 } HP_RANGE_TABLE_HEADER;
 
 // Restore previous packing rules
