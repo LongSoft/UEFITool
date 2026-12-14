@@ -14,7 +14,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define INTEL_FIT_H
 
 #include "basetypes.h"
-#include "formats/intel/intel_boot_guard.h"
 #include "ubytearray.h"
 
 // Make sure we use right packing rules
@@ -119,69 +118,6 @@ typedef struct INTEL_FIT_ENTRY_ {
 // ChecksumValid bit must be 0
 // Size is not used, should be set to 0
 // Version must be 0x0100
-
-//
-// Boot Guard Boot Policy (0x0C)
-//
-// A header, its data and a key signature. Version 1.0 says nowhere where the key signature is
-#define INTEL_BOOT_POLICY_SIGNATURE         0x5F5F504243415F5FULL // "__ACBP__"
-#define INTEL_BOOT_POLICY_IBBS_SIGNATURE    0x5F5F534242495F5FULL // "__IBBS__"
-#define INTEL_BOOT_POLICY_TXTS_SIGNATURE    0x5F5F535458545F5FULL // "__TXTS__"
-#define INTEL_BOOT_POLICY_PCDS_SIGNATURE    0x5F5F534443505F5FULL // "__PCDS__"
-#define INTEL_BOOT_POLICY_PFRS_SIGNATURE    0x5F5F535246505F5FULL // "__PFRS__"
-#define INTEL_BOOT_POLICY_PMDA_SIGNATURE    0x5F5F41444D505F5FULL // "__PMDA__"
-#define INTEL_BOOT_POLICY_PMSG_SIGNATURE    0x5F5F47534D505F5FULL // "__PMSG__"
-typedef struct INTEL_BOOT_POLICY_V1_HEADER_ {
-    UINT64 Signature;
-    UINT8 Version;
-    UINT8 Reserved0;
-    UINT8 BpmRevision;
-    UINT8 BpSvn;
-    UINT8 AcmSvn;
-    UINT8 Reserved1;
-    UINT16 NemDataSize;
-} INTEL_BOOT_POLICY_V1_HEADER;
-
-typedef struct INTEL_BOOT_POLICY_V2_HEADER_ {
-    INTEL_BOOT_GUARD_MANIFEST_HEADER Header;
-    UINT8 BpmRevision;
-    UINT8 BpSvn;
-    UINT8 AcmSvn;
-    UINT8 Reserved;
-    UINT16 NemDataSize;
-} INTEL_BOOT_POLICY_V2_HEADER;
-
-// The elements of a Boot Policy of version 1.0 start with a signature and a version. An IBBS element ends with its
-// number of segments and a segment of 12 bytes each, and a PMDA element holds a count of entries
-#define INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE 9
-#define INTEL_BOOT_POLICY_MAX_ELEMENTS           8 // In both versions
-#define INTEL_BOOT_POLICY_V1_IBBS_FLAGS          12
-#define INTEL_BOOT_POLICY_V1_SEGMENT_COUNT       132
-#define INTEL_BOOT_POLICY_V1_SEGMENT_SIZE        12
-#define INTEL_BOOT_POLICY_V1_PMDA_VERSION        11
-#define INTEL_BOOT_POLICY_V1_PMDA_COUNT          15
-#define INTEL_BOOT_POLICY_V1_PMDA_ENTRIES        19
-#define INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_1   40
-#define INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_2   44
-
-// The elements of version 2.0 and later have their sizes. The PMSG element, whose size can be 0, is this header
-// only, and the key signature follows it
-typedef struct INTEL_BOOT_POLICY_V2_ELEMENT_HEADER_ {
-    UINT64 Signature;
-    UINT8 Version;
-    UINT8 HeaderSpecific;
-    UINT16 TotalSize;
-} INTEL_BOOT_POLICY_V2_ELEMENT_HEADER;
-
-// The start of an IBBS element of version 2.0 and later
-typedef struct INTEL_BOOT_POLICY_V2_IBBS_ {
-    INTEL_BOOT_POLICY_V2_ELEMENT_HEADER Header;
-    UINT8 Reserved0;
-    UINT8 SetNumber;
-    UINT8 Reserved1;
-    UINT8 PbetValue;
-    UINT32 Flags;
-} INTEL_BOOT_POLICY_V2_IBBS;
 
 //
 // Platform Boot Policy (0x04)

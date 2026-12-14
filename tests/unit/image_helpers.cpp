@@ -945,3 +945,79 @@ std::string keyManifestV1(const char* signatureHex)
     put(signature, 5, TCG_HASH_ALGORITHM_ID_SHA256, 2);
     return manifest + key + std::string(modulus.rbegin(), modulus.rend()) + signature + bytesOfHex(signatureHex);
 }
+
+std::string bootPolicyV1(const std::string & ibbHash, const SegmentList & segments)
+{
+    std::string policy = std::string("__ACBP__") + std::string(8, '\0');
+    policy[8] = 0x10;
+    put(policy, 14, 0x10, 2);
+    std::string ibbs = std::string("__IBBS__") + std::string(125 + 12 * segments.size(), '\0');
+    ibbs[8] = 1;
+    put(ibbs, 56, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(ibbs, 96, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(ibbs, 98, SHA256_HASH_SIZE, 2);
+    ibbs.replace(100, SHA256_HASH_SIZE, ibbHash);
+    ibbs[132] = (char)segments.size();
+    for (size_t i = 0; i < segments.size(); i++) {
+        put(ibbs, 133 + 12 * i + 4, segments[i].first, 4);
+        put(ibbs, 133 + 12 * i + 8, segments[i].second, 4);
+    }
+    return policy + ibbs + std::string("__PMSG__\x10") + keySignatureV2();
+}
+
+std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbHash,
+                         const HashList & ibbHashes, const SegmentList & segments, const std::string & elements)
+{
+    std::string ibbs = std::string("__IBBS__") + std::string(4 + 48, '\0');
+    ibbs[8] = 0x20;
+    ibbs += std::string(4, '\0') + postIbbHash + std::string(4 + 2 + 2, '\0');
+    put(ibbs, 12 + 48, postIbbAlgorithm, 2);
+    put(ibbs, 12 + 48 + 2, postIbbHash.size(), 2);
+    std::string hashes;
+    for (size_t i = 0; i < ibbHashes.size(); i++) {
+        std::string hash(4, '\0');
+        put(hash, 0, ibbHashes[i].first, 2);
+        put(hash, 2, ibbHashes[i].second.size(), 2);
+        hashes += hash + ibbHashes[i].second;
+    }
+    put(ibbs, ibbs.size() - 4, hashes.size(), 2);
+    put(ibbs, ibbs.size() - 2, ibbHashes.size(), 2);
+    ibbs += hashes + std::string(4 + 3 + 1, '\0');
+    ibbs[ibbs.size() - 1] = (char)segments.size();
+    for (size_t i = 0; i < segments.size(); i++) {
+        std::string segment(12, '\0');
+        put(segment, 4, segments[i].first, 4);
+        put(segment, 8, segments[i].second, 4);
+        ibbs += segment;
+    }
+    put(ibbs, 10, ibbs.size(), 2);
+    std::string pmsg = std::string("__PMSG__") + std::string(4, '\0');
+    pmsg[8] = 0x20;
+    put(pmsg, 10, pmsg.size(), 2);
+    const std::string signature = keySignatureV2();
+    std::string header = std::string("__ACBP__") + std::string(12, '\0');
+    header[8] = 0x23;
+    put(header, 10, 0x14, 2);
+    put(header, 12, header.size() + ibbs.size() + elements.size() + pmsg.size(), 2);
+    return header + ibbs + elements + pmsg + signature;
+}
+
+std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size)
+{
+    std::string entry(16 + 4, '\0');
+    entry.replace(0, 4, tag);
+    put(entry, 4, address, 4);
+    put(entry, 8, size, 4);
+    put(entry, 12, entry.size() + SHA256_HASH_SIZE, 2);
+    put(entry, 14, 1, 2);
+    put(entry, 16, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(entry, 18, SHA256_HASH_SIZE, 2);
+    std::string body = std::string(12, '\0') + entry + std::string(SHA256_HASH_SIZE, '\x5A');
+    put(body, 2, body.size() - 4, 2);
+    put(body, 4, 3, 4);
+    put(body, 8, 1, 4);
+    std::string element = std::string("__PMDA__") + std::string(4, '\0');
+    element[8] = 0x20;
+    put(element, 10, element.size() + body.size(), 2);
+    return element + body;
+}

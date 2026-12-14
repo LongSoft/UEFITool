@@ -1,0 +1,120 @@
+# Intel Boot Guard boot policies
+
+The last part of the chain of [Boot Guard](intel_boot_guard.md). The boot policy says which ranges of the flash are the
+initial boot block (IBB), the code that runs first, and has the hashes of it. The startup ACM verifies them and only then
+lets the processor run that code. Everything behind the IBB is the BIOS's own task.
+
+- **Code:** `intel_boot_policy.h` has the structures with all their fields, `intel_boot_policy.cpp` the parser,
+  `intel_boot_policy_tests.cpp` the tests.
+- **Items:** one item for each policy, with an item for each element below it.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `BootGuardManifest` | `BootPolicy` | Boot Guard boot policy |
+| `BootPolicyElement` | | IBB element, TXT element, Platform configuration data element, PFR element, Platform manufacturer data element, Key signature or Unknown element |
+
+## Where it is
+
+In a raw area: a raw file or section, or between the volumes. The FIT has an entry for it.
+
+## Example
+
+```
+Name                                    Type                   Subtype
+Boot Guard boot policy                  Boot Guard manifest    Boot policy
+  IBB element                           Boot policy element
+  TXT element                           Boot policy element
+  Platform configuration data element   Boot policy element
+  Platform manufacturer data element    Boot policy element
+  Key signature                         Boot policy element
+```
+
+The info of the policy, when the FIT lists it:
+
+```
+Version: 23h
+BPM revision: 01h
+BP SVN: 00h
+ACM SVN: 02h
+NEM data size: 0040h
+Boot policy signature: valid
+Boot policy key hash: valid
+```
+
+The Security tab shows the rest of the policy that the FIT lists: the settings, hashes and ranges of its elements, the key
+and the signature.
+
+## Layout
+
+A policy is a header and a chain of elements. The last one has the signature `__PMSG__` and is followed by a
+[key signature](intel_key_signature.md).
+
+| Version | Header | Header of an element | What is signed |
+|---------|--------|----------------------|----------------|
+| below 20h | `INTEL_BOOT_POLICY_V1_HEADER` | `INTEL_BOOT_POLICY_V1_ELEMENT_HEADER`, without a size | up to the `__PMSG__` element |
+| 20h and more | `INTEL_BOOT_POLICY_V2_HEADER`, with the offset of the key signature | `INTEL_BOOT_POLICY_V2_ELEMENT_HEADER`, with its size | up to the key signature, with the `__PMSG__` element |
+
+In version 1 only what is in an element tells where it ends, so an unknown element there ends the parsing.
+
+| Element | What |
+|---------|------|
+| `__IBBS__` | the IBB: addresses, hashes and settings |
+| `__TXTS__` | settings of Intel TXT, version 2 only |
+| `__PCDS__` | platform configuration data, version 2 only |
+| `__PFRS__` | platform firmware resilience, version 2 only |
+| `__PMDA__` | data of the platform manufacturer: ranges with a hash each, as Microsoft asks for |
+| `__PMSG__` | the key signature |
+
+### The IBB
+
+- **Hashes:** version 1 has one, of SHA-256. Version 2 has one for each algorithm, and all of them cover the same
+  segments.
+- **Segments:** all segments with the flags 0 are hashed together, in the order of the list.
+- **Several IBBs:** a policy of version 2 can have more than one IBB element, each with its number, its segments and its
+  hashes.
+- **Post-IBB hash:** of the part that the IBB verifies itself. The policy doesn't say which range that is.
+- **OBB hash:** of the BIOS behind the IBB, version 2 only. The policy doesn't say which range that is.
+
+### The ranges of the manufacturer
+
+| Version | In policies of version | Entry |
+|---------|------------------------|-------|
+| 1 | 1 | address, size and a SHA-256 hash |
+| 2 | 1 and 2 | address, size and a hash with its algorithm |
+| 3 | 2 | a tag of 4 letters too |
+
+## How it is found
+
+By `__ACBP__`, at any offset of a raw area. Code that looks for manifests holds these bytes too, so the elements have to
+lead to a key signature.
+
+## Messages
+
+| Number | Level | Message | Meaning |
+|--------|-------|---------|---------|
+| BP-001 | error | Boot Policy without IBB segments | nothing of the BIOS is protected |
+| BP-002 | error | Boot Policy without IBB hashes | the same, version 2 only |
+| BP-004 | error | Unable to parse Boot Policy | the FIT leads to something else, or the policy is damaged |
+
+Those about its signature and its key are in [intel_boot_guard.md](intel_boot_guard.md), those about its ranges in
+[messages.md](../../messages.md), under RANGE.
+
+## Decisions
+
+- **Only the policy that the FIT lists counts.** If it lists several that differ, none is checked, because nothing in the
+  image says which one the processor takes.
+- **The hash of no data** as a Post-IBB hash means that there is no such range.
+- **The SM3 hash of four zero bytes** as an IBB hash is a placeholder. The hashes of the other algorithms count.
+
+## Not done yet
+
+The elements for TXT, configuration data and PFR are shown without their fields.
+
+## Not known
+
+The range of the OBB, so its hash isn't verified.
+
+## For the image builder
+
+A change in a range that the policy covers needs a new hash and a new signature. So without the private key nothing in
+these ranges can be changed.

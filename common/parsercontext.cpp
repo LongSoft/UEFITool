@@ -34,6 +34,7 @@ void ParserContext::reset(const UByteArray & image)
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     unpackedBlocks = 0;
     protectedRanges.clear();
+    ibbHashes.clear();
     markedProtectedRanges.clear();
     deferredReferences.clear();
     integrityGroups = 0;

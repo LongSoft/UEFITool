@@ -333,17 +333,6 @@ enum FitMessage {
 };
 }
 
-// Boot Guard boot policies
-namespace BootPolicyMessages {
-enum BootPolicyMessage {
-    V1WithoutIbbSegments = MessageFormats::BootPolicy + 1,
-    V2WithoutIbbHashes = MessageFormats::BootPolicy + 2,
-    V2WithoutIbbSegments = MessageFormats::BootPolicy + 3,
-    Unreadable = MessageFormats::BootPolicy + 4,
-    KeySignatureUnreadable = MessageFormats::BootPolicy + 5,
-};
-}
-
 // Platform boot policies
 namespace PlatformBootPolicyMessages {
 enum PlatformBootPolicyMessage {

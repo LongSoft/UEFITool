@@ -196,6 +196,8 @@ struct ParserContext : public MessageSource {
 
     // The ranges whose hashes the parsers of other formats find, until the second pass knows the addresses
     std::vector<PROTECTED_RANGE> protectedRanges;
+    // The hashes of the initial boot block in the boot policy. Only the algorithm, the set and the hash are set
+    std::vector<PROTECTED_RANGE> ibbHashes;
     // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
     void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
     USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);

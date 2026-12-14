@@ -24,6 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 #include "intel_fit.h"
 #include "formats/intel/intel_boot_guard.h"
+#include "formats/intel/intel_boot_policy.h"
 #include "iteminfo.h"
 #include "ffsparser.h"
 
@@ -37,8 +38,7 @@ public:
           ffsParser(parser),
           bgAcmFound(false),
           bgKeyManifestFound(false),
-          bgBootPolicyFound(false),
-          checkedManifest(false)
+          bgBootPolicyFound(false)
     { }
     ~FitParser() { }
 
@@ -78,16 +78,9 @@ private:
     bool bgAcmFound;
     bool bgKeyManifestFound;
     bool bgBootPolicyFound;
-    // Whether the manifest being parsed is the one the checks run on; the others add no ranges or hashes
-    bool checkedManifest;
     BootGuardChain chain;
-    // A region the checked Boot Policy's PMDA lists, whose tag names the OEM FIT entries that point at it
-    struct PmdaRegion {
-        UINT32 address;
-        UINT32 size;
-        UString tag;
-    };
-    std::vector<PmdaRegion> pmdaRegions;
+    // What the checked Boot Policy's PMDA lists, whose tags name the OEM entries of the FIT that point there
+    std::vector<IntelPmdaRange> pmdaRanges;
 
     void findFitRecursive(const UModelIndex & index, UModelIndex & found, UINT32 & fitOffset);
     bool showSecondBootBlockPointer(const UModelIndex & index, const UINT32 fitAddress);
@@ -109,9 +102,5 @@ private:
     USTATUS parseFitEntryFasrManifests(const UByteArray & item, const UINT32 localOffset,
                                        const UModelIndex & parent, ItemInfo & info);
     bool parseFasrManifest(const UByteArray & manifest, const UINT32 base, const UModelIndex & parent);
-    UString bootPolicySignatureText(const UByteArray & data, const BootGuardManifest & place,
-                                    const UINT32 signedSize, const UINT32 elementHeaderSize);
-    USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
-                                             const UModelIndex & parent, ItemInfo & info, UINT32 & realSize);
 };
 #endif // FITPARSER_H

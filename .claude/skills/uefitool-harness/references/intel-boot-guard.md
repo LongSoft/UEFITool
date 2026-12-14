@@ -2,10 +2,9 @@
 
 `FfsParser::performSecondPass` finds the FIT, `FitParser::parseFit` parses it, and
 `FfsParser::checkProtectedRanges` compares the IBB hashes of the boot policy with the image.
-ACMs and key manifests (KM) are parsed in `common/formats/intel/intel_acm.cpp` and `intel_key_manifest.cpp`, and
-what ACMs and manifests share is in `intel_boot_guard.cpp` next to them. Boot policy manifests (BPM) are Kaitai
-parsers: `common/ksy/intel_acbp_v1/v2.ksy`. Signature checks are C in `common/crypto`, under
-`-fbounds-safety` like the hashes.
+ACMs, key manifests (KM) and boot policy manifests (BPM) are parsed in `common/formats/intel/`, in
+`intel_acm.cpp`, `intel_key_manifest.cpp` and `intel_boot_policy.cpp`; what they share is in
+`intel_boot_guard.cpp`. Signature checks are C in `common/crypto`, under `-fbounds-safety` like the hashes.
 
 ## Finding the FIT
 

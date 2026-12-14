@@ -21,49 +21,18 @@
 #include "types.h"
 #include "utility.h"
 #include "crypto/sha2.h"
-#include "crypto/sm3.h"
 #include "crypto/rsa.h"
 #include "bytereader.h"
 #include "formats/intel/intel_acm.h"
 #include "formats/intel/intel_boot_guard.h"
+#include "formats/intel/intel_boot_policy.h"
 #include "formats/intel/intel_key_manifest.h"
 #include "formats/intel/intel_microcode.h"
 #include "keydatabase.h"
 
-#include "umemstream.h"
-#include "kaitai/kaitaistream.h"
-#include "generated/kaitai_intel_acbp_v1.h"
-#include "generated/kaitai_intel_acbp_v2.h"
 
 #include <algorithm>
 #include <map>
-
-// Some v2 Boot Policies store the hash of no data as their post-IBB hash, which no range of the image can
-// match: they protect no post-IBB range
-static bool isHashOfNoData(const UINT16 algorithm, const UByteArray & hash)
-{
-    const UINT8 none = 0;
-    UINT8 noDataHash[SHA384_HASH_SIZE] = { };
-    if (algorithm == TCG_HASH_ALGORITHM_ID_SHA256 && hash.size() == SHA256_HASH_SIZE)
-        sha256(&none, 0, noDataHash);
-    else if (algorithm == TCG_HASH_ALGORITHM_ID_SHA384 && hash.size() == SHA384_HASH_SIZE)
-        sha384(&none, 0, noDataHash);
-    else
-        return false;
-    return hash == UByteArray(reinterpret_cast<const char*>(noDataHash), hash.size());
-}
-
-// Some v2 Boot Policies store the SM3 of four zero bytes as their SM3 IBB hash, next to hashes of other
-// algorithms that match the IBB: a placeholder, which the other hashes overrule
-static bool isSm3Placeholder(const UINT16 algorithm, const UByteArray & hash)
-{
-    if (algorithm != TCG_HASH_ALGORITHM_ID_SM3 || hash.size() != SM3_HASH_SIZE)
-        return false;
-    const UINT8 zeros[4] = { };
-    UINT8 placeholder[SM3_HASH_SIZE] = { };
-    sm3(zeros, sizeof(zeros), placeholder);
-    return hash == UByteArray(reinterpret_cast<const char*>(placeholder), SM3_HASH_SIZE);
-}
 
 // The FIT entries of one manifest kind: how many there are, and the entry whose manifest the checks run on
 struct FitManifests {
@@ -251,7 +220,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     bgKeyManifestFound = false;
     bgBootPolicyFound = false;
     chain = BootGuardChain();
-    pmdaRegions.clear();
+    pmdaRanges.clear();
 
     // Check sanity
     if (!index.isValid()) {
@@ -409,9 +378,13 @@ void FitParser::parseFitComponent(const FitTable & table, const UINT32 number, c
             checkedKmIndex = component.item;
     }
     else if (type == INTEL_FIT_TYPE_BOOT_GUARD_BOOT_POLICY) {
-        checkedManifest = number == table.checkedBootPolicy;
-        (void)parseFitEntryBootGuardBootPolicy(item, localOffset, component.item, component.info, component.size);
-        if (checkedManifest)
+        const BootGuardManifest place = { component.item, localOffset, number == table.checkedBootPolicy };
+        if (showIntelBootPolicy(*ffsParser, item, place, chain, pmdaRanges, component.info) == U_SUCCESS)
+            bgBootPolicyFound = true;
+        else if (!isEmptyFitArea("Boot Policy", item, localOffset, component.size, component.item, component.info))
+            ffsParser->msgError(BootPolicyMessages::Unreadable, UString("Unable to parse Boot Policy"),
+                                component.item);
+        if (place.checked)
             checkedBpIndex = component.item;
     }
     else if (type == INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY) {
@@ -468,25 +441,25 @@ void FitParser::verifyPolicyKeyHashes(std::vector<FitComponent> & components)
     }
 }
 
-// An entry of a platform manufacturer at the address and size of a region the checked Boot Policy's PMDA lists is
-// named after the region's tag
+// An entry of a platform manufacturer at the address and size of a range the checked Boot Policy's PMDA lists is
+// named after the range's tag
 void FitParser::namePmdaRegions(const FitTable & table, std::vector<FitComponent> & components)
 {
     for (size_t i = 1; i < components.size(); i++) {
         const INTEL_FIT_ENTRY & entry = table.entries[i];
         FitComponent & component = components[i];
-        size_t region = 0;
-        while (region < pmdaRegions.size()
-               && (pmdaRegions[region].address != entry.Address || pmdaRegions[region].size != entry.Size)) {
-            region++;
+        size_t number = 0;
+        while (number < pmdaRanges.size()
+               && (pmdaRanges[number].address != entry.Address || pmdaRanges[number].size != entry.Size)) {
+            number++;
         }
-        if (!INTEL_FIT_TYPE_IS_OEM(entry.Type) || component.namedByContents || region == pmdaRegions.size())
+        if (!INTEL_FIT_TYPE_IS_OEM(entry.Type) || component.namedByContents || number == pmdaRanges.size())
             continue;
 
-        component.name = UString("PMDA region ") + pmdaRegions[region].tag;
+        component.name = UString("PMDA region ") + pmdaRanges[number].tag;
         // A _FBM region starts with a table of ranges, which only its tag tells from other data
         ReferenceTarget target;
-        if (pmdaRegions[region].tag == UString("_FBM")
+        if (pmdaRanges[number].tag == UString("_FBM")
             && resolvePhysicalAddress(model, table.image, entry.Address, target)) {
             addFbmRanges(model->full(target.item), target.offset, entry.Size, component.info);
         }
@@ -846,556 +819,4 @@ bool FitParser::parseFasrManifest(const UByteArray & manifest, const UINT32 base
 
     ffsParser->securityInfo += manifestInfo + eventsInfo;
     return true;
-}
-
-// What the entry of a Boot Policy shows of it. Both layouts of the manifest are tried one after the other, so what
-// the first one left behind goes
-static void addBootPolicyInfo(ItemInfo & info, const UINT32 localOffset, const UINT8 version, const UINT8 bpSvn,
-                              const UINT8 acmSvn)
-{
-    info = ItemInfo();
-    info.hex("Local offset", localOffset, 8);
-    info.hex("Manifest version", version, 2);
-    info.hex("BP SVN", bpSvn, 2);
-    info.hex("ACM SVN", acmSvn, 2);
-}
-
-// The lines about the key signature of a boot policy, and the checks of it. It covers everything in front of it,
-// or in front of the element that holds it
-UString FitParser::bootPolicySignatureText(const UByteArray & data, const BootGuardManifest & place,
-                                           const UINT32 signedSize, const UINT32 elementHeaderSize)
-{
-    IntelKeySignature keySignature;
-    if (!readIntelKeySignature(ByteReader(data), (UINT64)place.offset + signedSize + elementHeaderSize,
-                               keySignature)) {
-        ffsParser->msgError(BootPolicyMessages::KeySignatureUnreadable,
-                            UString("Unable to parse the key signature of the Boot Policy"), place.item);
-        return UString();
-    }
-    const BootGuardPart & part = bootGuardBootPolicy;
-    const UByteArray key(reinterpret_cast<const char*>(keySignature.key.data()), (int)keySignature.key.size());
-    if (place.checked)
-        chain.policyKey = key;
-    UString text = bootGuardKeyText(*ffsParser, part, keySignature, place.item);
-    if (keySignature.keyHeader.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA) {
-        text += bootGuardKeyHashLine(part, "", TCG_HASH_ALGORITHM_ID_SHA256, key);
-        text += bootGuardKeyHashLine(part, "", TCG_HASH_ALGORITHM_ID_SHA384, key);
-    }
-    const UByteArray signedData = data.mid((int)place.offset, (int)signedSize);
-    return text + bootGuardSignatureText(*ffsParser, part, keySignature, signedData, place);
-}
-
-USTATUS FitParser::parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
-                                                    const UModelIndex & parent, ItemInfo & info, UINT32 & realSize)
-{
-    const BootGuardManifest place = { parent, localOffset, checkedManifest };
-
-    // v1
-    try {
-        umemstream is(bootPolicy.constData(), bootPolicy.size());
-        is.seekg(localOffset, is.beg);
-        kaitai::kstream ks(&is);
-        kaitai_intel_acbp_v1_t parsed(&ks);
-
-        // Valid BPM found
-        addBootPolicyInfo(info, localOffset, parsed.version(), parsed.bp_svn(), parsed.acm_svn());
-
-        UString bpInfo = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"
-                                  "Structure ID: '__ACBP__'\n"
-                                  "Version: %02Xh\n"
-                                  "BPM revision: %02Xh\n"
-                                  "BP SVN: %02Xh\n"
-                                  "ACM SVN: %02Xh\n"
-                                  "NEM data size: %04Xh\n",
-                                  model->base(parent) + localOffset, parsed.version(), parsed.bpm_revision(),
-                                  parsed.bp_svn(), parsed.acm_svn(), parsed.nem_data_size());
-
-        bpInfo += UString("Boot policy elements:\n");
-        for (const auto & element : *parsed.elements()) {
-            const auto & element_header = element->header();
-
-            UINT64 structure_id = (UINT64)element_header->structure_id();
-            const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
-
-            bpInfo += UString("Structure ID: '")
-                + uFromLatin1(structure_id_bytes, sizeof(structure_id))
-                + usprintf("'\nVersion: %02Xh\n", element_header->version());
-
-            // IBBS
-            if (element->_is_null_ibbs_body() == false) {
-                const kaitai_intel_acbp_v1_t::ibbs_body_t* ibbs_body = element->ibbs_body();
-
-                // Valid IBBS element found
-                bpInfo += usprintf("Flags: %08Xh\n"
-                                   "MCH BAR: %016" PRIX64 "h\n"
-                                   "VT-d BAR: %016" PRIX64 "h\n"
-                                   "DMA protection base 0: %08Xh\n"
-                                   "DMA protection limit 0: %08Xh\n"
-                                   "DMA protection base 1: %016" PRIX64 "h\n"
-                                   "DMA protection limit 1: %016" PRIX64 "h\n"
-                                   "IBB entry point: %08Xh\n"
-                                   "IBB segment count: %02Xh\n",
-                                   ibbs_body->flags(), ibbs_body->mch_bar(), ibbs_body->vtd_bar(),
-                                   ibbs_body->dma_protection_base0(), ibbs_body->dma_protection_limit0(),
-                                   ibbs_body->dma_protection_base1(), ibbs_body->dma_protection_limit1(),
-                                   ibbs_body->ibb_entry_point(), ibbs_body->num_ibb_segments());
-
-                // Check for non-empty PostIbbHash
-                if (ibbs_body->post_ibb_hash()->len_hash() == 0) {
-                    bpInfo += UString("Post-IBB hash: N/A\n");
-                }
-                else {
-                    // Add postIbbHash protected range
-                    // The v1 hash is 32 bytes long, whatever its length field states
-                    const std::string postIbbHashBytes = ibbs_body->post_ibb_hash()->hash();
-                    UByteArray postIbbHash(
-                        postIbbHashBytes.data(),
-                        (int)std::min(postIbbHashBytes.size(), (size_t)ibbs_body->post_ibb_hash()->len_hash()));
-                    if (getPaddingType(postIbbHash) == Subtypes::DataPadding) {
-                        PROTECTED_RANGE range = { };
-                        range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB;
-                        range.Source = parent;
-                        range.AlgorithmId = ibbs_body->post_ibb_hash()->hash_algorithm_id();
-                        range.Hash = postIbbHash;
-                        if (checkedManifest)
-                            ffsParser->protectedRanges.push_back(range);
-                    }
-
-                    // Add PostIbbHash
-                    bpInfo += UString("Post-IBB hash (")
-                        + hashTypeToUString(ibbs_body->post_ibb_hash()->hash_algorithm_id())
-                        + "): ";
-                    bpInfo += hexBytes(ibbs_body->post_ibb_hash()->hash(), false,
-                                       ibbs_body->post_ibb_hash()->len_hash());
-                    bpInfo += "\n";
-                }
-
-                // Add IbbHash
-                bpInfo +=
-                    UString("IBB hash (") + hashTypeToUString(ibbs_body->ibb_hash()->hash_algorithm_id()) + "): ";
-                bpInfo += hexBytes(ibbs_body->ibb_hash()->hash(), false, ibbs_body->ibb_hash()->len_hash());
-                bpInfo += "\n";
-                const std::string ibbHashBytes = ibbs_body->ibb_hash()->hash();
-                PROTECTED_RANGE ibbHash = { };
-                ibbHash.AlgorithmId = ibbs_body->ibb_hash()->hash_algorithm_id();
-                const size_t ibbHashSize =
-                    std::min((size_t)ibbs_body->ibb_hash()->len_hash(), ibbHashBytes.size());
-                ibbHash.Hash = UByteArray(ibbHashBytes.data(), (int)ibbHashSize);
-                if (checkedManifest)
-                    ffsParser->ibbHashes.push_back(ibbHash);
-
-                // Check for non-empty IbbSegments
-                if (ibbs_body->num_ibb_segments() == 0) {
-                    bpInfo += UString("IBB segments: N/A\n");
-                    ffsParser->msgError(BootPolicyMessages::V1WithoutIbbSegments,
-                                        UString("Boot Policy without IBB segments"), parent);
-                }
-                else {
-                    bpInfo += UString("IBB segments:\n");
-                    for (UINT8 i = 0; i < ibbs_body->num_ibb_segments(); i++) {
-                        const auto & current_segment = ibbs_body->ibb_segments()->at(i);
-
-                        bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n", current_segment->flags(),
-                                           current_segment->base(), current_segment->size());
-
-                        if (current_segment->flags() == kaitai_intel_acbp_v1_t::IBB_SEGMENT_TYPE_IBB
-                            && current_segment->base() != 0xFFFFFFFF
-                            && current_segment->size() != 0
-                            && current_segment->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = { };
-                            range.Offset = current_segment->base();
-                            range.Size = current_segment->size();
-                            range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                            range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB;
-                            range.Source = parent;
-                            if (checkedManifest)
-                                ffsParser->protectedRanges.push_back(range);
-                        }
-                    }
-                }
-            }
-            // PMDA
-            else if (element->_is_null_pmda_body() == false) {
-                kaitai_intel_acbp_v1_t::pmda_body_t* pmda_body = element->pmda_body();
-
-                // Valid Microsoft PMDA element found
-                bpInfo += usprintf("Total size: %04Xh\n"
-                                   "Version: %08Xh\n"
-                                   "Entry count: %08Xh\n",
-                                   pmda_body->total_size(), pmda_body->version(), pmda_body->num_entries());
-                if (pmda_body->num_entries() == 0) {
-                    bpInfo += UString("PMDA entries: N/A\n");
-                }
-                else {
-                    bpInfo += UString("PMDA entries:\n");
-                    // v1 entries
-                    if (pmda_body->_is_null_entries_v1() == false) {
-                        for (UINT32 i = 0; i < pmda_body->num_entries(); i++) {
-                            const auto & current_element = pmda_body->entries_v1()->at(i);
-
-                            // Add element
-                            bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n", current_element->base(),
-                                               current_element->size());
-
-                            // Add hash
-                            bpInfo += "SHA256: ";
-                            bpInfo += hexBytes(current_element->hash());
-                            bpInfo += "\n";
-
-                            // Add protected range
-                            if (current_element->base() != 0xFFFFFFFF
-                                && current_element->size() != 0
-                                && current_element->size() != 0xFFFFFFFF) {
-                                PROTECTED_RANGE range = { };
-                                range.Offset = current_element->base();
-                                range.Size = current_element->size();
-                                range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
-                                range.Source = parent;
-                                range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                                range.Hash = UByteArray(current_element->hash().data(),
-                                                        (UINT32)current_element->hash().size());
-                                if (checkedManifest)
-                                    ffsParser->protectedRanges.push_back(range);
-                            }
-                        }
-                    }
-                    // v2 entries
-                    else if (pmda_body->_is_null_entries_v2() == false) {
-                        for (UINT32 i = 0; i < pmda_body->num_entries(); i++) {
-                            const auto & current_element = pmda_body->entries_v2()->at(i);
-
-                            // Add element
-                            bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n", current_element->base(),
-                                               current_element->size());
-
-                            // Add hash. The v1 hash field is 32 bytes long, and a shorter hash like SHA-1 fills
-                            // only the start of it, as the length field states
-                            const std::string hashBytes = current_element->hash()->hash();
-                            const size_t hashSize =
-                                std::min(hashBytes.size(), (size_t)current_element->hash()->len_hash());
-                            bpInfo += hashTypeToUString(current_element->hash()->hash_algorithm_id()) + ": ";
-                            bpInfo += hexBytes(hashBytes, false, hashSize);
-                            bpInfo += "\n";
-
-                            // Add protected range
-                            if (current_element->base() != 0xFFFFFFFF
-                                && current_element->size() != 0
-                                && current_element->size() != 0xFFFFFFFF) {
-                                PROTECTED_RANGE range = { };
-                                range.Offset = current_element->base();
-                                range.Size = current_element->size();
-                                range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
-                                range.Source = parent;
-                                range.AlgorithmId = current_element->hash()->hash_algorithm_id();
-                                range.Hash = UByteArray(hashBytes.data(), (int)hashSize);
-                                if (checkedManifest)
-                                    ffsParser->protectedRanges.push_back(range);
-                            }
-                        }
-                    }
-                }
-            }
-            // PMSG
-            else if (element->_is_null_pmsg_body() == false) {
-                // The PMSG element ends the manifest, and the elements before it are signed
-                const kaitai_intel_acbp_v1_t::pmsg_body_t* body = element->pmsg_body();
-                const size_t numbersSize =
-                    body->public_key()->modulus().size() + body->signature()->signature().size();
-                const UINT64 elementSize =
-                    INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE + INTEL_RSA_KEY_SIGNATURE_FIELDS + numbersSize;
-                const UINT32 signedSize = (UINT32)(ks.pos() - elementSize - localOffset);
-                bpInfo += bootPolicySignatureText(bootPolicy, place, signedSize,
-                                                  INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE);
-            }
-        }
-
-        ffsParser->securityInfo += bpInfo + "\n";
-        bgBootPolicyFound = true;
-        return U_SUCCESS;
-    }
-    catch (...) {
-        // Do nothing here, will try parsing as v2 next
-    }
-
-    // v2
-    try {
-        umemstream is(bootPolicy.constData(), bootPolicy.size());
-        is.seekg(localOffset, is.beg);
-        kaitai::kstream ks(&is);
-        kaitai_intel_acbp_v2_t parsed(&ks); // This already verified the version to be >= 0x20
-        // Valid BPM found
-        addBootPolicyInfo(info, localOffset, parsed.version(), parsed.bp_svn(), parsed.acm_svn());
-
-        // Add BP header and body info
-        UString bpInfo = usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n"
-                                  "Structure ID: '__ACBP__'\n"
-                                  "Version: %02Xh\n"
-                                  "Header specific: %02Xh\n"
-                                  "Total size: %04Xh\n"
-                                  "Key signature offset: %04Xh\n"
-                                  "BPM revision: %02Xh\n"
-                                  "BP SVN: %02Xh\n"
-                                  "ACM SVN: %02Xh\n"
-                                  "NEM data size: %04Xh\n",
-                                  model->base(parent) + localOffset, parsed.version(), parsed.header_specific(),
-                                  parsed.total_size(), parsed.key_signature_offset(), parsed.bpm_revision(),
-                                  parsed.bp_svn(), parsed.acm_svn(), parsed.nem_data_size());
-
-        bpInfo += UString("Boot policy elements:\n");
-        for (const auto & element : *parsed.elements()) {
-            const kaitai_intel_acbp_v2_t::header_t* element_header = element->header();
-
-            UINT64 structure_id = element_header->structure_id();
-            const char* structure_id_bytes = reinterpret_cast<const char*>(&structure_id);
-
-            bpInfo += UString("Structure ID: '")
-                + uFromLatin1(structure_id_bytes, sizeof(structure_id))
-                + usprintf("'\nVersion: %02Xh\n"
-                           "Header specific: %02Xh\n"
-                           "Total size: %04Xh\n",
-                           element_header->version(), element_header->header_specific(),
-                           element_header->total_size());
-
-            // IBBS
-            if (element->_is_null_ibbs_body() == false) {
-                const kaitai_intel_acbp_v2_t::ibbs_body_t* ibbs_body = element->ibbs_body();
-
-                // Valid IBBS element found
-                bpInfo += usprintf("Set number: %02Xh\n"
-                                   "PBET value: %02Xh\n"
-                                   "Flags: %08Xh\n"
-                                   "MCH BAR: %016" PRIX64 "h\n"
-                                   "VT-d BAR: %016" PRIX64 "h\n"
-                                   "DMA protection base 0: %08Xh\n"
-                                   "DMA protection limit 0: %08Xh\n"
-                                   "DMA protection base 1: %016" PRIX64 "h\n"
-                                   "DMA protection limit 1: %016" PRIX64 "h\n"
-                                   "IBB entry point: %08Xh\n"
-                                   "IBB hashes size: %02Xh\n"
-                                   "IBB hash count: %02Xh\n"
-                                   "IBB segment count: %02Xh\n",
-                                   ibbs_body->set_number(), ibbs_body->pbet_value(), ibbs_body->flags(),
-                                   ibbs_body->mch_bar(), ibbs_body->vtd_bar(), ibbs_body->dma_protection_base0(),
-                                   ibbs_body->dma_protection_limit0(), ibbs_body->dma_protection_base1(),
-                                   ibbs_body->dma_protection_limit1(), ibbs_body->ibb_entry_point(),
-                                   ibbs_body->ibb_digests_size(), ibbs_body->num_ibb_digests(),
-                                   ibbs_body->num_ibb_segments());
-
-                // Check for non-empty PostIbbHash
-                if (ibbs_body->post_ibb_digest()->len_hash() == 0) {
-                    bpInfo += UString("Post-IBB hash: N/A\n");
-                }
-                else {
-                    // Add postIbbHash protected range
-                    UByteArray postIbbHash(ibbs_body->post_ibb_digest()->hash().data(),
-                                           ibbs_body->post_ibb_digest()->len_hash());
-                    const bool noData =
-                        isHashOfNoData(ibbs_body->post_ibb_digest()->hash_algorithm_id(), postIbbHash);
-                    if (getPaddingType(postIbbHash) == Subtypes::DataPadding && !noData) {
-                        PROTECTED_RANGE range = { };
-                        range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB;
-                        range.Source = parent;
-                        range.AlgorithmId = ibbs_body->post_ibb_digest()->hash_algorithm_id();
-                        range.Hash = postIbbHash;
-                        if (checkedManifest)
-                            ffsParser->protectedRanges.push_back(range);
-                    }
-
-                    // Add PostIbbHash
-                    bpInfo += UString("Post-IBB hash (")
-                        + hashTypeToUString(ibbs_body->post_ibb_digest()->hash_algorithm_id())
-                        + "): ";
-                    bpInfo += hexBytes(ibbs_body->post_ibb_digest()->hash(), false,
-                                       ibbs_body->post_ibb_digest()->len_hash());
-                    bpInfo += noData ? UString(", the hash of no data, no post-IBB range\n") : UString("\n");
-                }
-
-                // Check for non-empty ObbHash
-                if (ibbs_body->obb_digest() == 0) {
-                    bpInfo += UString("OBB hash: N/A\n");
-                }
-                else {
-                    // Add ObbHash
-                    bpInfo += UString("OBB hash (")
-                        + hashTypeToUString(ibbs_body->obb_digest()->hash_algorithm_id())
-                        + "): ";
-                    bpInfo +=
-                        hexBytes(ibbs_body->obb_digest()->hash(), false, ibbs_body->obb_digest()->len_hash());
-                    bpInfo += "\n";
-
-                    // Add ObbHash protected range
-                    UByteArray obbHash(ibbs_body->obb_digest()->hash().data(),
-                                       ibbs_body->obb_digest()->len_hash());
-                    // An empty hash, as policies with the NULL algorithm hold, checks nothing
-                    if (!obbHash.isEmpty() && getPaddingType(obbHash) == Subtypes::DataPadding) {
-                        PROTECTED_RANGE range = { };
-                        range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB;
-                        range.AlgorithmId = ibbs_body->obb_digest()->hash_algorithm_id();
-                        range.Hash = obbHash;
-                        range.Source = parent;
-                        if (checkedManifest)
-                            ffsParser->protectedRanges.push_back(range);
-
-                        // The policy names no OBB range, and a guessed one would free or block the wrong bytes
-                        ffsParser->addIntegrity(parent, IntegrityMechanisms::BootGuardObb, range.AlgorithmId,
-                                                IntegrityResults::NotVerified, ++ffsParser->integrityGroups, 0, 0);
-                    }
-                }
-
-                // Check for non-empty IbbHashes
-                if (ibbs_body->num_ibb_digests() == 0) {
-                    bpInfo += UString("IBB hashes: N/A\n");
-                    ffsParser->msgError(BootPolicyMessages::V2WithoutIbbHashes,
-                                        UString("Boot Policy without IBB hashes"), parent);
-                }
-                else {
-                    bpInfo += UString("IBB hashes:\n");
-                    for (UINT16 i = 0; i < ibbs_body->num_ibb_digests(); i++) {
-                        const auto & current_hash = ibbs_body->ibb_digests()->at(i);
-                        const std::string hash = current_hash->hash();
-                        bpInfo += hashTypeToUString(current_hash->hash_algorithm_id()) + ": ";
-                        bpInfo += hexBytes(hash, false, current_hash->len_hash());
-                        PROTECTED_RANGE ibbHash = { };
-                        ibbHash.AlgorithmId = current_hash->hash_algorithm_id();
-                        ibbHash.IbbSet = ibbs_body->set_number();
-                        ibbHash.Hash = UByteArray(hash.data(), (int)hash.size());
-                        const bool placeholder = isSm3Placeholder(ibbHash.AlgorithmId, ibbHash.Hash);
-                        bpInfo += placeholder ? ", a placeholder, not verified\n" : "\n";
-                        if (checkedManifest && !placeholder)
-                            ffsParser->ibbHashes.push_back(ibbHash);
-                    }
-                }
-
-                // Check for non-empty IbbSegments
-                if (ibbs_body->num_ibb_segments() == 0) {
-                    bpInfo += UString("IBB segments: N/A\n");
-                    ffsParser->msgError(BootPolicyMessages::V2WithoutIbbSegments,
-                                        UString("Boot Policy without IBB segments"), parent);
-                }
-                else {
-                    bpInfo += UString("IBB segments:\n");
-                    for (UINT8 i = 0; i < ibbs_body->num_ibb_segments(); i++) {
-                        const auto & current_segment = ibbs_body->ibb_segments()->at(i);
-
-                        bpInfo += usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n", current_segment->flags(),
-                                           current_segment->base(), current_segment->size());
-
-                        if (current_segment->flags() == kaitai_intel_acbp_v2_t::IBB_SEGMENT_TYPE_IBB
-                            && current_segment->base() != 0xFFFFFFFF
-                            && current_segment->size() != 0
-                            && current_segment->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = { };
-                            range.Offset = current_segment->base();
-                            range.Size = current_segment->size();
-                            range.Type = PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB;
-                            range.Source = parent;
-                            range.IbbSet = ibbs_body->set_number();
-                            range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-                            if (checkedManifest)
-                                ffsParser->protectedRanges.push_back(range);
-                        }
-                    }
-                }
-            }
-            // PMDA
-            else if (element->_is_null_pmda_body() == false) {
-                kaitai_intel_acbp_v2_t::pmda_body_t* pmda_body = element->pmda_body();
-
-                // Valid Microsoft PMDA element found
-                bpInfo += usprintf("Total size: %04Xh\n"
-                                   "Version: %08Xh\n"
-                                   "Entry count: %08Xh\n",
-                                   pmda_body->total_size(), pmda_body->version(), pmda_body->num_entries());
-
-                if (pmda_body->num_entries() == 0) {
-                    bpInfo += UString("PMDA entries: N/A\n");
-                }
-                else if (pmda_body->_is_null_entries_v2() == false) {
-                    // Version 2 entries have no entry ID or version
-                    bpInfo += UString("PMDA entries:\n");
-                    for (UINT32 i = 0; i < pmda_body->num_entries(); i++) {
-                        const auto & current_entry = pmda_body->entries_v2()->at(i);
-                        const std::string hashBytes = current_entry->hash()->hash();
-
-                        // Add element
-                        bpInfo += usprintf("Address: %08Xh, Size: %08Xh\n", current_entry->base(),
-                                           current_entry->size());
-
-                        // Add hash
-                        bpInfo += hashTypeToUString(current_entry->hash()->hash_algorithm_id()) + ": ";
-                        bpInfo += hexBytes(hashBytes);
-                        bpInfo += "\n";
-
-                        // Add protected range
-                        if (current_entry->base() != 0xFFFFFFFF
-                            && current_entry->size() != 0
-                            && current_entry->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = { };
-                            range.Offset = current_entry->base();
-                            range.Size = current_entry->size();
-                            range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
-                            range.Source = parent;
-                            range.AlgorithmId = current_entry->hash()->hash_algorithm_id();
-                            range.Hash = UByteArray(hashBytes.data(), (int)hashBytes.size());
-                            if (checkedManifest)
-                                ffsParser->protectedRanges.push_back(range);
-                        }
-                    }
-                }
-                else {
-                    bpInfo += UString("PMDA entries:\n");
-                    for (UINT32 i = 0; i < pmda_body->num_entries(); i++) {
-                        const auto & current_entry = pmda_body->entries_v3()->at(i);
-
-                        UINT64 entry_id = current_entry->entry_id();
-                        const char* entry_id_bytes = reinterpret_cast<const char*>(&entry_id);
-
-                        // Add element
-                        bpInfo += UString("Entry ID: '")
-                            + uFromLatin1(entry_id_bytes, 4)
-                            + usprintf("', Version: %04Xh, Address: %08Xh, Size: %08Xh\n",
-                                       current_entry->version(), current_entry->base(), current_entry->size());
-
-                        // Add hash
-                        bpInfo += hashTypeToUString(current_entry->hash()->hash_algorithm_id()) + ": ";
-                        bpInfo +=
-                            hexBytes(current_entry->hash()->hash(), false, current_entry->hash()->len_hash());
-                        bpInfo += "\n";
-
-                        // Add protected range
-                        if (current_entry->base() != 0xFFFFFFFF
-                            && current_entry->size() != 0
-                            && current_entry->size() != 0xFFFFFFFF) {
-                            PROTECTED_RANGE range = { };
-                            range.Offset = current_entry->base();
-                            range.Size = current_entry->size();
-                            range.Type = PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA;
-                            range.Source = parent;
-                            range.AlgorithmId = current_entry->hash()->hash_algorithm_id();
-                            range.Hash = UByteArray(current_entry->hash()->hash().data(),
-                                                    current_entry->hash()->hash().size());
-                            if (checkedManifest)
-                                ffsParser->protectedRanges.push_back(range);
-                        }
-                        if (checkedManifest) {
-                            const PmdaRegion region = { current_entry->base(), current_entry->size(),
-                                                        uFromLatin1(entry_id_bytes, 4) };
-                            pmdaRegions.push_back(region);
-                        }
-                    }
-                }
-            }
-            bpInfo += "\n";
-        }
-
-        bpInfo += bootPolicySignatureText(bootPolicy, place, parsed.key_signature_offset(), 0);
-        ffsParser->securityInfo += bpInfo + "\n";
-        bgBootPolicyFound = true;
-        return U_SUCCESS;
-    }
-    catch (...) {
-        if (!isEmptyFitArea("Boot Policy", bootPolicy, localOffset, realSize, parent, info))
-            ffsParser->msgError(BootPolicyMessages::Unreadable, UString("Unable to parse Boot Policy"), parent);
-        return U_INVALID_BOOT_GUARD_BOOT_POLICY;
-    }
 }

@@ -156,9 +156,6 @@ private:
     NvramParser* nvramParser;
     MeParser* meParser;
 
-    // IBB hashes the Boot Policy Manifest states, with AlgorithmId and Hash set, checked against the IBB ranges
-    std::vector<PROTECTED_RANGE> ibbHashes;
-
     bool nvramMeFitParsing;
 
     // Brute-force mode, and the search state parse() resets
@@ -295,7 +292,6 @@ private:
     void splitExecutableAtBiosInfo(const UModelIndex & index);
     void splitExecutableAtFit();
     USTATUS parseFitTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent);
-    USTATUS parseBootPolicy(const UByteArray & policy, const UINT32 localOffset, const UModelIndex & parent);
     bool parseHpBootBlockSection(const UModelIndex & index);
     void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
                           const std::vector<std::pair<UINT32, UString>> & fetDirectories,

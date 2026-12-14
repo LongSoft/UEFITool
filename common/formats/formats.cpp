@@ -49,6 +49,7 @@
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_acm.h"
+#include "intel/intel_boot_policy.h"
 #include "intel/intel_fsp.h"
 #include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
@@ -224,6 +225,8 @@ static const RawAreaFormat formatTable[] = {
       intelAcmSize, parseIntelAcm },
     { INTEL_KEY_MANIFEST_VALUE, WHOLE_VALUE, 0, Types::BootGuardManifest, 0,
       intelKeyManifestSize, parseIntelKeyManifest },
+    { INTEL_BOOT_POLICY_VALUE, WHOLE_VALUE, 0, Types::BootGuardManifest, 0,
+      intelBootPolicySize, parseIntelBootPolicy },
 };
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));

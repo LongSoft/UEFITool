@@ -16,10 +16,10 @@
 #define INTEL_FSP_H
 
 #include "../../basetypes.h"
-#include "../../intel_fit.h"
 #include "../../messagenumbers.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
+#include "intel_boot_guard.h"
 
 struct ParserContext;
 struct RawAreaSearch;

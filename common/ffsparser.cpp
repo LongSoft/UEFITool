@@ -159,7 +159,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     // Reset global parser state
     reset(buffer);
-    ibbHashes.clear();
     bruteForceFound = 0;
     bruteForceFinds.clear();
     bruteForceWork.clear();
@@ -1961,12 +1960,6 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                          UString("BPDT store parsing failed with error ") + errorCodeToUString(result), index);
             }
         }
-        else if (itemType == Types::BootGuardManifest) {
-            const UByteArray policy = data.mid(itemOffset, itemSize);
-            result = parseBootPolicy(policy, headerSize + itemOffset, index);
-            if (result)
-                addPadding(model, headerSize + itemOffset, policy, index);
-        }
         else if (itemType == Types::DirectoryTable) {
             UByteArray store = data.mid(itemOffset, itemSize);
             result = parseFitTable(store, headerSize + itemOffset, index);
@@ -2792,95 +2785,6 @@ void FfsParser::splitExecutableAtFit()
     splitExecutable(index, tables);
 }
 
-// An element of a Boot Policy, with its offset in the manifest
-struct BootPolicyElement {
-    UINT64 signature;
-    UINT32 offset;
-};
-
-// The elements of the version 1.0 Boot Policy at the given offset, the last of which holds the key signature.
-// Returns false if they don't lead to one. Only an element's contents tell where it ends
-static bool bootPolicyV1Elements(const ByteReader & reader, const UINT64 start,
-                                 std::vector<BootPolicyElement> & elements)
-{
-    UINT64 offset = start + sizeof(INTEL_BOOT_POLICY_V1_HEADER);
-    for (UINT32 i = 0; i < INTEL_BOOT_POLICY_MAX_ELEMENTS; i++) {
-        UINT64 signature = 0;
-        if (!reader.read(offset, signature))
-            return false;
-        const BootPolicyElement element = { signature, (UINT32)(offset - start) };
-        elements.push_back(element);
-        if (signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE)
-            return true;
-        if (signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE) {
-            UINT8 segments = 0;
-            if (!reader.read(offset + INTEL_BOOT_POLICY_V1_SEGMENT_COUNT, segments))
-                return false;
-            offset += INTEL_BOOT_POLICY_V1_SEGMENT_COUNT
-                + sizeof(segments)
-                + (UINT64)segments * INTEL_BOOT_POLICY_V1_SEGMENT_SIZE;
-        }
-        else if (signature == INTEL_BOOT_POLICY_PMDA_SIGNATURE) {
-            UINT32 version = 0, entries = 0;
-            if (!reader.read(offset + INTEL_BOOT_POLICY_V1_PMDA_VERSION, version)
-                || !reader.read(offset + INTEL_BOOT_POLICY_V1_PMDA_COUNT, entries)) {
-                return false;
-            }
-            offset += INTEL_BOOT_POLICY_V1_PMDA_ENTRIES
-                + (UINT64)entries
-                    * (version == 1 ? INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_1
-                                    : INTEL_BOOT_POLICY_V1_PMDA_ENTRY_SIZE_2);
-        }
-        else {
-            return false;
-        }
-    }
-    return false;
-}
-
-// The same for a manifest of a later version, whose elements have to lead to the key signature its header names
-static bool bootPolicyV2Elements(const ByteReader & reader, const UINT32 keySignatureOffset,
-                                 std::vector<BootPolicyElement> & elements)
-{
-    UINT32 offset = sizeof(INTEL_BOOT_POLICY_V2_HEADER);
-    for (UINT32 i = 0; i < INTEL_BOOT_POLICY_MAX_ELEMENTS && offset < keySignatureOffset; i++) {
-        INTEL_BOOT_POLICY_V2_ELEMENT_HEADER header;
-        if (!reader.read(offset, header))
-            return false;
-        const BootPolicyElement element = { header.Signature, offset };
-        elements.push_back(element);
-        if (header.Signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE)
-            return offset + sizeof(header) == keySignatureOffset;
-        if (header.TotalSize < sizeof(header))
-            return false;
-        offset += header.TotalSize;
-    }
-    return false;
-}
-
-// The size of the Boot Policy at the given offset, or 0 if there is none. Code that looks for manifests holds
-// their signatures too, so a manifest has to end with a key signature
-static UINT32 bootPolicySize(const UByteArray & data, const UINT32 offset)
-{
-    const ByteReader reader(data);
-    INTEL_BOOT_GUARD_MANIFEST_HEADER header;
-    if (!reader.read(offset, header) || header.Signature != INTEL_BOOT_POLICY_SIGNATURE)
-        return 0;
-    UINT64 keySignature = 0;
-    std::vector<BootPolicyElement> elements;
-    if (header.Version >= INTEL_BOOT_GUARD_MANIFEST_VERSION_2) {
-        if (header.TotalSize != sizeof(INTEL_BOOT_POLICY_V2_HEADER)
-            || header.KeySignatureOffset < header.TotalSize)
-            return 0;
-        keySignature = header.KeySignatureOffset;
-    }
-    else if (bootPolicyV1Elements(reader, offset, elements)) {
-        keySignature = elements.back().offset + INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE;
-    }
-    const UINT64 end = keySignature == 0 ? 0 : intelKeySignatureEnd(reader, offset + keySignature);
-    return end == 0 ? 0 : (UINT32)(end - offset);
-}
-
 // Whether the next file starts right at the end of the one before, where the bytes up to the aligned place should
 // be blank. Some old volumes are built like that. A file at the aligned place comes first, and the size of a file
 // whose own header is wrong tells nothing
@@ -2895,107 +2799,6 @@ static bool nextFileIsUnaligned(const UByteArray & volumeBody, const UINT32 file
         && readValidFileHeader(reader, fileOffset, header)
         && readValidFileHeader(reader, fileEnd, header)
         && !readValidFileHeader(reader, aligned, header);
-}
-
-static UString bootPolicyInfo(const UINT8 version, const UINT8 revision, const UINT8 bpSvn, const UINT8 acmSvn,
-                              const UINT16 nemDataSize)
-{
-    return usprintf("Version: %02Xh\nBPM revision: %02Xh\nBP SVN: %02Xh\nACM SVN: %02Xh\nNEM data size: %04Xh",
-                    version, revision, bpSvn, acmSvn, nemDataSize);
-}
-
-static UString bootPolicyElementName(const UINT64 signature)
-{
-    switch (signature) {
-        case INTEL_BOOT_POLICY_IBBS_SIGNATURE: return UString("IBB element");
-        case INTEL_BOOT_POLICY_TXTS_SIGNATURE: return UString("TXT element");
-        case INTEL_BOOT_POLICY_PCDS_SIGNATURE: return UString("Platform configuration data element");
-        case INTEL_BOOT_POLICY_PFRS_SIGNATURE: return UString("PFR element");
-        case INTEL_BOOT_POLICY_PMDA_SIGNATURE: return UString("Platform manufacturer data element");
-        case INTEL_BOOT_POLICY_PMSG_SIGNATURE: return UString("Key signature");
-    }
-    return UString("Unknown element");
-}
-
-// The main fields of an element. The lists of ranges and hashes, the key and the signature are in the Security tab
-static UString bootPolicyElementInfo(const UByteArray & data, const UINT64 signature, const bool version2)
-{
-    const ByteReader reader(data);
-    UINT8 version = 0;
-    (void)reader.read(sizeof(signature), version);
-    UString info = UString("Structure ID: ")
-        + visibleAsciiOrHex(reinterpret_cast<const UINT8*>(&signature), sizeof(signature))
-        + usprintf("\nVersion: %02Xh", version);
-    if (signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE && version2) {
-        INTEL_BOOT_POLICY_V2_IBBS ibbs;
-        if (reader.read(0, ibbs))
-            info += usprintf("\nSet number: %02Xh\nFlags: %08Xh", ibbs.SetNumber, ibbs.Flags);
-    }
-    else if (signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE) {
-        UINT32 flags = 0;
-        UINT8 segments = 0;
-        if (reader.read(INTEL_BOOT_POLICY_V1_IBBS_FLAGS, flags)
-            && reader.read(INTEL_BOOT_POLICY_V1_SEGMENT_COUNT, segments))
-            info += usprintf("\nFlags: %08Xh\nIBB segment count: %u", flags, segments);
-    }
-    else if (signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE) {
-        const UINT32 keyOffset = version2 ? (UINT32)sizeof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER)
-                                          : INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_SIZE;
-        INTEL_BOOT_GUARD_KEY_HEADER key;
-        INTEL_BOOT_GUARD_SIGNATURE_HEADER signatureHeader;
-        if (!reader.read(keyOffset, key))
-            return info;
-        const bool ecc = key.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC;
-        const UINT32 keySize = ecc ? 2 * key.KeySize / 8 : (UINT32)sizeof(UINT32) + key.KeySize / 8;
-        if (reader.read(keyOffset + sizeof(key) + keySize, signatureHeader))
-            info += usprintf("\nKey algorithm: %s\nKey size: %u bits\nSignature scheme: %04Xh\nHash algorithm: ",
-                             ecc ? "ECC" : "RSA", key.KeySize, signatureHeader.Scheme)
-                + hashTypeToUString(signatureHeader.HashAlgorithm);
-    }
-    return info;
-}
-
-USTATUS FfsParser::parseBootPolicy(const UByteArray & policy, const UINT32 localOffset, const UModelIndex & parent)
-{
-    const ByteReader reader(policy);
-    INTEL_BOOT_GUARD_MANIFEST_HEADER header;
-    INTEL_BOOT_POLICY_V1_HEADER headerV1;
-    INTEL_BOOT_POLICY_V2_HEADER headerV2;
-    // The smallest policy is larger than each of these
-    if (!reader.read(0, header) || !reader.read(0, headerV1) || !reader.read(0, headerV2))
-        return U_INVALID_PARAMETER;
-
-    const bool version2 = header.Version >= INTEL_BOOT_GUARD_MANIFEST_VERSION_2;
-    UString info;
-    UINT32 headerSize = 0;
-    if (version2) {
-        headerSize = sizeof(headerV2);
-        info = bootPolicyInfo(header.Version, headerV2.BpmRevision, headerV2.BpSvn, headerV2.AcmSvn,
-                              headerV2.NemDataSize);
-    }
-    else {
-        headerSize = sizeof(headerV1);
-        info = bootPolicyInfo(header.Version, headerV1.BpmRevision, headerV1.BpSvn, headerV1.AcmSvn,
-                              headerV1.NemDataSize);
-    }
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::BootGuardManifest, Subtypes::BootPolicy, UString("Boot Guard boot policy"), UString(),
-        info, policy.left(headerSize), policy.mid(headerSize), UByteArray(), fixed, parent);
-
-    std::vector<BootPolicyElement> elements;
-    if (!(version2 ? bootPolicyV2Elements(reader, header.KeySignatureOffset, elements)
-                   : bootPolicyV1Elements(reader, 0, elements)))
-        return U_SUCCESS;
-    for (size_t i = 0; i < elements.size(); i++) {
-        const UINT32 offset = elements[i].offset;
-        const UINT32 end = i + 1 < elements.size() ? elements[i + 1].offset : (UINT32)policy.size();
-        const UByteArray data = policy.mid(offset, end - offset);
-        model->addItem(offset, Types::BootPolicyElement, 0, bootPolicyElementName(elements[i].signature),
-                       UString(), bootPolicyElementInfo(data, elements[i].signature, version2), UByteArray(), data,
-                       UByteArray(), fixed, index);
-    }
-    return U_SUCCESS;
 }
 
 // Finds the next item at the start or behind it
@@ -3120,17 +2923,6 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
             item.type = Types::DirectoryTable;
             item.size = fitSize;
             item.alternativeSize = fitSize;
-            item.offset = offset;
-            break;
-        }
-        else if (signature == (UINT32)INTEL_BOOT_POLICY_SIGNATURE) {
-            const UINT32 policySize = bootPolicySize(data, offset);
-            if (policySize == 0 || isBodyOfRawFile(ByteReader(data), offset, policySize))
-                continue;
-
-            item.type = Types::BootGuardManifest;
-            item.size = policySize;
-            item.alternativeSize = policySize;
             item.offset = offset;
             break;
         }

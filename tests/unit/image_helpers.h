@@ -246,4 +246,22 @@ extern const char* const keyManifestSignature65537;
 // A Boot Guard v1 Key Manifest whose key states the exponent 10001h, with the given signature
 std::string keyManifestV1(const char* signatureHex);
 
+// Hashes by their algorithms, and ranges by their addresses and sizes
+typedef std::vector<std::pair<UINT16, std::string>> HashList;
+typedef std::vector<std::pair<UINT32, UINT32>> SegmentList;
+
+// A Boot Guard v1 Boot Policy of one IBBS element, without a post-IBB hash and with the SHA-256 hash of the IBB
+// and the IBB segments, and a key signature that doesn't verify
+std::string bootPolicyV1(const std::string & ibbHash, const SegmentList & segments);
+
+// A Boot Guard v2 Boot Policy of an IBBS element with the given post-IBB hash, IBB hashes and IBB segments, other
+// elements, and a key signature that doesn't verify
+std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbHash,
+                         const HashList & ibbHashes = HashList(), const SegmentList & segments = SegmentList(),
+                         const std::string & elements = std::string());
+
+// A Boot Guard v2 PMDA element of version 3 that lists one range, by tag, address and size, with a SHA-256 hash
+// that doesn't match it
+std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size);
+
 #endif // IMAGE_HELPERS_H

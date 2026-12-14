@@ -6,9 +6,9 @@ one vouches for the next:
 1. The processor verifies the startup [ACM](intel_acm.md) and runs it.
 2. The ACM verifies the [key manifest](intel_key_manifest.md), whose key has its hash in the fuses of the chipset.
 3. The key manifest has the hash of the key that signs the boot policy.
-4. The boot policy has the hashes of the parts of the BIOS that run first.
+4. The [boot policy](intel_boot_policy.md) has the hashes of the parts of the BIOS that run first.
 
-The FIT leads to all three. The parser of the boot policy isn't in this folder yet.
+The FIT leads to all three.
 
 - **Code:** `intel_boot_guard.h` and `intel_boot_guard.cpp` hold what the parsers of these parts have in common,
   `intel_boot_guard_tests.cpp` its tests.

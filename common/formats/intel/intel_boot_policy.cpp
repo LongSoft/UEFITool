@@ -1,0 +1,710 @@
+/* intel_boot_policy.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of the boot policies of Intel's Boot Guard, called through the table of formats and by the parser of
+ the FIT.
+ */
+
+#include "intel_boot_policy.h"
+
+#include <algorithm>
+
+#include "../../bytereader.h"
+#include "../../ffs.h"
+#include "../../iteminfo.h"
+#include "../../parsercontext.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../formats.h"
+
+struct PolicyHash {
+    UINT16 algorithm;
+    UByteArray hash;
+};
+
+// What an IBBS element says about the initial boot block (IBB)
+struct IbbElement {
+    UINT8 setNumber;
+    UINT8 pbetValue;
+    INTEL_BOOT_POLICY_IBB_SETTINGS settings;
+    PolicyHash postIbbHash; // Of the part behind the IBB
+    UINT32 entryPoint;
+    UINT16 hashesSize;
+    std::vector<PolicyHash> hashes; // Version 1 has one
+    PolicyHash obbHash;             // Version 2 only
+    std::vector<INTEL_BOOT_POLICY_IBB_SEGMENT> segments;
+};
+
+struct PmdaEntry {
+    UString tag; // Version 3 only, like the version
+    UINT16 version;
+    UINT32 address;
+    UINT32 size;
+    PolicyHash hash;
+};
+
+struct PmdaElement {
+    INTEL_BOOT_POLICY_PMDA header;
+    std::vector<PmdaEntry> entries;
+};
+
+// What is in an element of one of these two kinds
+struct ElementContents {
+    IbbElement ibb;
+    PmdaElement pmda;
+};
+
+static bool isVersion1(const IntelBootPolicy & policy)
+{
+    return policy.header.Version < INTEL_BOOT_GUARD_MANIFEST_VERSION_2;
+}
+
+// Reads a value and moves on behind it
+template <typename T> static bool readNext(const ByteReader & reader, UINT64 & offset, T & value)
+{
+    if (!reader.read(offset, value))
+        return false;
+    offset += sizeof(value);
+    return true;
+}
+
+// The same for a hash with its header, which takes as many bytes as it states unless there is a fixed room for it
+static bool readNextHash(const ByteReader & reader, UINT64 & offset, const UINT16 room, PolicyHash & hash)
+{
+    INTEL_BOOT_POLICY_HASH_HEADER header;
+    if (!readNext(reader, offset, header))
+        return false;
+    const UINT16 size = room == 0 ? header.HashSize : room;
+    std::vector<char> bytes;
+    if (!reader.readArray(offset, size, bytes))
+        return false;
+    offset += size;
+    hash.algorithm = header.HashAlgorithm;
+    hash.hash = UByteArray(bytes.data(), std::min(size, header.HashSize));
+    return true;
+}
+
+// The size of an element of version 1, or 0 if it can't be told. The counts come from the image, so the elements
+// behind it may be past its end
+static UINT64 elementSizeV1(const ByteReader & reader, const UINT64 offset, const UINT64 signature)
+{
+    if (signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE) {
+        INTEL_BOOT_POLICY_V1_IBBS ibbs;
+        if (!reader.read(offset, ibbs))
+            return 0;
+        return sizeof(ibbs) + (UINT64)ibbs.SegmentCount * sizeof(INTEL_BOOT_POLICY_IBB_SEGMENT);
+    }
+    if (signature != INTEL_BOOT_POLICY_PMDA_SIGNATURE)
+        return 0;
+    INTEL_BOOT_POLICY_PMDA pmda;
+    if (!reader.read(offset + sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER), pmda))
+        return 0;
+    UINT64 entrySize = sizeof(INTEL_BOOT_POLICY_PMDA_ENTRY) + INTEL_BOOT_POLICY_V1_HASH_SIZE;
+    if (pmda.Version == INTEL_BOOT_POLICY_PMDA_V2)
+        entrySize += sizeof(INTEL_BOOT_POLICY_HASH_HEADER);
+    else if (pmda.Version != INTEL_BOOT_POLICY_PMDA_V1)
+        return 0;
+    return sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER) + sizeof(pmda) + pmda.EntryCount * entrySize;
+}
+
+static bool readElementsV1(const ByteReader & reader, const UINT64 start, IntelBootPolicy & policy)
+{
+    UINT64 offset = policy.headerSize;
+    for (UINT32 i = 0; i < INTEL_BOOT_POLICY_MAX_ELEMENTS; i++) {
+        INTEL_BOOT_POLICY_V1_ELEMENT_HEADER header;
+        if (!reader.read(start + offset, header))
+            return false;
+        const UINT64 size = elementSizeV1(reader, start + offset, header.Signature);
+        const IntelBootPolicyElement element = { header.Signature, header.Version, 0, 0,
+                                                 (UINT32)offset,   (UINT32)size };
+        policy.elements.push_back(element);
+        if (header.Signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE) {
+            policy.signedSize = (UINT32)offset;
+            return true;
+        }
+        if (size == 0)
+            return false;
+        offset += size;
+    }
+    return false;
+}
+
+// The elements have to lead to the key signature that the header of the policy states
+static bool readElementsV2(const ByteReader & reader, const UINT64 start, IntelBootPolicy & policy)
+{
+    UINT32 offset = policy.headerSize;
+    for (UINT32 i = 0; i < INTEL_BOOT_POLICY_MAX_ELEMENTS; i++) {
+        INTEL_BOOT_POLICY_V2_ELEMENT_HEADER header;
+        if (!reader.read(start + offset, header))
+            return false;
+        const IntelBootPolicyElement element = { header.Signature, header.Version, header.HeaderSpecific,
+                                                 header.TotalSize, offset,         header.TotalSize };
+        policy.elements.push_back(element);
+        if (header.Signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE) {
+            policy.signedSize = offset + (UINT32)sizeof(header);
+            return policy.signedSize == policy.header.KeySignatureOffset;
+        }
+        if (header.TotalSize < sizeof(header))
+            return false;
+        offset += header.TotalSize;
+    }
+    return false;
+}
+
+static bool readHeaderV1(const ByteReader & reader, const UINT64 offset, IntelBootPolicy & policy)
+{
+    INTEL_BOOT_POLICY_V1_HEADER header;
+    if (!reader.read(offset, header))
+        return false;
+    policy.revision = header.BpmRevision;
+    policy.bpSvn = header.BpSvn;
+    policy.acmSvn = header.AcmSvn;
+    policy.nemDataSize = header.NemDataSize;
+    policy.headerSize = sizeof(header);
+    return true;
+}
+
+static bool readHeaderV2(const ByteReader & reader, const UINT64 offset, IntelBootPolicy & policy)
+{
+    INTEL_BOOT_POLICY_V2_HEADER header;
+    if (!reader.read(offset, header) || header.Header.TotalSize != sizeof(header))
+        return false;
+    policy.revision = header.BpmRevision;
+    policy.bpSvn = header.BpSvn;
+    policy.acmSvn = header.AcmSvn;
+    policy.nemDataSize = header.NemDataSize;
+    policy.headerSize = sizeof(header);
+    return true;
+}
+
+bool readIntelBootPolicy(const ByteReader & reader, const UINT64 offset, IntelBootPolicy & policy)
+{
+    if (!reader.read(offset, policy.header) || policy.header.Signature != INTEL_BOOT_POLICY_SIGNATURE)
+        return false;
+    UINT64 keySignature = offset;
+    if (isVersion1(policy)) {
+        if (!readHeaderV1(reader, offset, policy) || !readElementsV1(reader, offset, policy))
+            return false;
+        keySignature += policy.signedSize + sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER);
+    }
+    else {
+        if (!readHeaderV2(reader, offset, policy) || !readElementsV2(reader, offset, policy))
+            return false;
+        keySignature += policy.signedSize;
+    }
+    if (!readIntelKeySignature(reader, keySignature, policy.keySignature))
+        return false;
+    policy.size = (UINT32)(policy.keySignature.end - offset);
+    policy.elements.back().size = policy.size - policy.elements.back().offset;
+    return true;
+}
+
+static bool readIbbElementV1(const ByteReader & reader, IbbElement & ibb)
+{
+    INTEL_BOOT_POLICY_V1_IBBS ibbs;
+    if (!reader.read(0, ibbs))
+        return false;
+    const char* const postIbbHash = reinterpret_cast<const char*>(ibbs.PostIbbHashData);
+    const char* const ibbHash = reinterpret_cast<const char*>(ibbs.IbbHashData);
+    const UINT16 room = INTEL_BOOT_POLICY_V1_HASH_SIZE;
+    const UINT16 postIbbSize = ibbs.PostIbbHash.HashSize;
+    const UINT16 ibbSize = ibbs.IbbHash.HashSize;
+    ibb.settings = ibbs.Settings;
+    ibb.entryPoint = ibbs.EntryPoint;
+    ibb.postIbbHash.algorithm = ibbs.PostIbbHash.HashAlgorithm;
+    ibb.postIbbHash.hash = UByteArray(postIbbHash, std::min(room, postIbbSize));
+    const PolicyHash hash = { ibbs.IbbHash.HashAlgorithm, UByteArray(ibbHash, std::min(room, ibbSize)) };
+    ibb.hashes.push_back(hash);
+    return reader.readArray(sizeof(ibbs), ibbs.SegmentCount, ibb.segments);
+}
+
+static bool readIbbElementV2(const ByteReader & reader, IbbElement & ibb)
+{
+    INTEL_BOOT_POLICY_V2_IBBS ibbs;
+    INTEL_BOOT_POLICY_V2_IBB_HASHES hashes;
+    UINT64 offset = 0;
+    if (!readNext(reader, offset, ibbs)
+        || !readNextHash(reader, offset, 0, ibb.postIbbHash)
+        || !readNext(reader, offset, hashes))
+        return false;
+    ibb.setNumber = ibbs.SetNumber;
+    ibb.pbetValue = ibbs.PbetValue;
+    ibb.settings = ibbs.Settings;
+    ibb.entryPoint = hashes.EntryPoint;
+    ibb.hashesSize = hashes.HashesSize;
+    for (UINT16 i = 0; i < hashes.HashCount; i++) {
+        PolicyHash hash;
+        if (!readNextHash(reader, offset, 0, hash))
+            return false;
+        ibb.hashes.push_back(hash);
+    }
+    INTEL_BOOT_POLICY_V2_IBB_SEGMENTS segments;
+    return readNextHash(reader, offset, 0, ibb.obbHash)
+        && readNext(reader, offset, segments)
+        && reader.readArray(offset, segments.SegmentCount, ibb.segments);
+}
+
+static bool readPmdaEntry(const ByteReader & reader, UINT64 & offset, const UINT32 version, const UINT16 hashRoom,
+                          PmdaEntry & entry)
+{
+    entry.version = 0;
+    if (version == INTEL_BOOT_POLICY_PMDA_V3) {
+        INTEL_BOOT_POLICY_PMDA_ENTRY_V3 tagged;
+        if (!readNext(reader, offset, tagged))
+            return false;
+        entry.tag = uFromLatin1(reinterpret_cast<const char*>(tagged.Tag), sizeof(tagged.Tag));
+        entry.version = tagged.Version;
+        entry.address = tagged.Address;
+        entry.size = tagged.Size;
+        return readNextHash(reader, offset, hashRoom, entry.hash);
+    }
+    INTEL_BOOT_POLICY_PMDA_ENTRY range;
+    if (!readNext(reader, offset, range))
+        return false;
+    entry.address = range.Address;
+    entry.size = range.Size;
+    if (version == INTEL_BOOT_POLICY_PMDA_V2)
+        return readNextHash(reader, offset, hashRoom, entry.hash);
+    UINT8 hash[INTEL_BOOT_POLICY_V1_HASH_SIZE];
+    if (!readNext(reader, offset, hash))
+        return false;
+    entry.hash.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
+    entry.hash.hash = UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));
+    return true;
+}
+
+static bool readPmdaElement(const ByteReader & reader, const bool inVersion1, PmdaElement & pmda)
+{
+    UINT64 offset = sizeof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER) + sizeof(UINT16);
+    UINT16 hashRoom = 0;
+    UINT32 firstVersion = INTEL_BOOT_POLICY_PMDA_V2;
+    if (inVersion1) {
+        offset = sizeof(INTEL_BOOT_POLICY_V1_ELEMENT_HEADER);
+        hashRoom = INTEL_BOOT_POLICY_V1_HASH_SIZE;
+        firstVersion = INTEL_BOOT_POLICY_PMDA_V1;
+    }
+    if (!readNext(reader, offset, pmda.header))
+        return false;
+    const UINT32 version = pmda.header.Version;
+    if (version < firstVersion || version > firstVersion + 1)
+        return false;
+    for (UINT32 i = 0; i < pmda.header.EntryCount; i++) {
+        PmdaEntry entry;
+        if (!readPmdaEntry(reader, offset, version, hashRoom, entry))
+            return false;
+        pmda.entries.push_back(entry);
+    }
+    return true;
+}
+
+// Reads what is in the elements of the policy, which starts the data
+static bool readContents(const UByteArray & data, const IntelBootPolicy & policy,
+                         std::vector<ElementContents> & contents)
+{
+    const bool inVersion1 = isVersion1(policy);
+    contents.resize(policy.elements.size());
+    for (size_t i = 0; i < policy.elements.size(); i++) {
+        const IntelBootPolicyElement & element = policy.elements[i];
+        const UByteArray elementData = data.mid((int)element.offset, (int)element.size);
+        const ByteReader reader(elementData);
+        bool isRead = true;
+        if (element.signature == INTEL_BOOT_POLICY_PMDA_SIGNATURE)
+            isRead = readPmdaElement(reader, inVersion1, contents[i].pmda);
+        else if (element.signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE && inVersion1)
+            isRead = readIbbElementV1(reader, contents[i].ibb);
+        else if (element.signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE)
+            isRead = readIbbElementV2(reader, contents[i].ibb);
+        if (!isRead)
+            return false;
+    }
+    return true;
+}
+
+UINT32 intelBootPolicySize(RawAreaSearch & search, const UINT32 offset)
+{
+    IntelBootPolicy policy;
+    if (!readIntelBootPolicy(search.reader, offset, policy) || isBodyOfRawFile(search.reader, offset, policy.size))
+        return 0;
+    return policy.size;
+}
+
+static const char* elementName(const UINT64 signature)
+{
+    switch (signature) {
+        case INTEL_BOOT_POLICY_IBBS_SIGNATURE: return "IBB element";
+        case INTEL_BOOT_POLICY_TXTS_SIGNATURE: return "TXT element";
+        case INTEL_BOOT_POLICY_PCDS_SIGNATURE: return "Platform configuration data element";
+        case INTEL_BOOT_POLICY_PFRS_SIGNATURE: return "PFR element";
+        case INTEL_BOOT_POLICY_PMDA_SIGNATURE: return "Platform manufacturer data element";
+        case INTEL_BOOT_POLICY_PMSG_SIGNATURE: return "Key signature";
+    }
+    return "Unknown element";
+}
+
+// The main fields of an element
+static UString elementInfo(const UByteArray & data, const IntelBootPolicyElement & element,
+                           const IntelBootPolicy & policy)
+{
+    const ByteReader reader(data);
+    ItemInfo info;
+    info.text("Structure ID",
+              visibleAsciiOrHex(reinterpret_cast<const UINT8*>(&element.signature), sizeof(element.signature)));
+    info.hex("Version", element.version, 2);
+    if (element.signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE) {
+        const IntelKeySignature & keySignature = policy.keySignature;
+        const bool isEcc = keySignature.keyHeader.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_ECC;
+        const char* const algorithm = isEcc ? "ECC" : "RSA";
+        info.text("Key algorithm", UString(algorithm));
+        info.text("Key size", usprintf("%u bits", keySignature.keyHeader.KeySize));
+        info.hex("Signature scheme", keySignature.signatureHeader.Scheme, 4);
+        info.text("Hash algorithm", hashTypeToUString(keySignature.signatureHeader.HashAlgorithm));
+    }
+    else if (element.signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE && isVersion1(policy)) {
+        INTEL_BOOT_POLICY_V1_IBBS ibbs;
+        if (reader.read(0, ibbs)) {
+            info.hex("Flags", ibbs.Settings.Flags, 8);
+            info.number("IBB segment count", ibbs.SegmentCount);
+        }
+    }
+    else if (element.signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE) {
+        INTEL_BOOT_POLICY_V2_IBBS ibbs;
+        if (reader.read(0, ibbs)) {
+            info.hex("Set number", ibbs.SetNumber, 2);
+            info.hex("Flags", ibbs.Settings.Flags, 8);
+        }
+    }
+    return info.lines();
+}
+
+static void addVersions(ItemInfo & info, const IntelBootPolicy & policy)
+{
+    info.hex("BPM revision", policy.revision, 2);
+    info.hex("BP SVN", policy.bpSvn, 2);
+    info.hex("ACM SVN", policy.acmSvn, 2);
+    info.hex("NEM data size", policy.nemDataSize, 4);
+}
+
+USTATUS parseIntelBootPolicy(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                             const UModelIndex & parent)
+{
+    IntelBootPolicy policy;
+    if (!readIntelBootPolicy(ByteReader(data), 0, policy))
+        return U_INVALID_BOOT_GUARD_BOOT_POLICY;
+    ItemInfo info;
+    info.hex("Version", policy.header.Version, 2);
+    addVersions(info, policy);
+    TreeModel* model = context.model;
+    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
+    const UModelIndex index = model->addItem(localOffset, Types::BootGuardManifest, Subtypes::BootPolicy,
+                                             UString("Boot Guard boot policy"), UString(), info.lines(),
+                                             data.left((int)policy.headerSize), data.mid((int)policy.headerSize),
+                                             UByteArray(), fixed, parent);
+    for (size_t i = 0; i < policy.elements.size(); i++) {
+        const IntelBootPolicyElement & element = policy.elements[i];
+        const UByteArray body = data.mid((int)element.offset, (int)element.size);
+        model->addItem(element.offset, Types::BootPolicyElement, 0, UString(elementName(element.signature)),
+                       UString(), elementInfo(body, element, policy), UByteArray(), body, UByteArray(), fixed,
+                       index);
+    }
+    return U_SUCCESS;
+}
+
+static UString hashText(const PolicyHash & hash)
+{
+    return hexBytes(byteString(hash.hash));
+}
+
+// An empty hash, as policies with the NULL algorithm hold, or one of FFh or 00h bytes verifies nothing
+static bool isHash(const PolicyHash & hash)
+{
+    return !hash.hash.isEmpty() && getPaddingType(hash.hash) == Subtypes::DataPadding;
+}
+
+// Some policies store the hash of no data as the one of the part behind the IBB, which no range of the image can
+// match: they protect no such range
+static bool isHashOfNoData(const PolicyHash & hash)
+{
+    return !hash.hash.isEmpty() && hash.hash == hashOf(hash.algorithm, UByteArray());
+}
+
+// Some policies store the SM3 hash of four zero bytes, next to hashes of other algorithms that match the IBB: a
+// placeholder, which the other hashes overrule
+static bool isSm3Placeholder(const PolicyHash & hash)
+{
+    return hash.algorithm == TCG_HASH_ALGORITHM_ID_SM3
+        && hash.hash == hashOf(hash.algorithm, UByteArray(sizeof(UINT32), '\0'));
+}
+
+// Whether a range of the policy is one of the flash
+static bool isRange(const UINT32 address, const UINT32 size)
+{
+    return address != INTEL_BOOT_POLICY_NOT_SET && size != 0 && size != INTEL_BOOT_POLICY_NOT_SET;
+}
+
+static UString settingsText(const IbbElement & ibb, const bool inVersion1)
+{
+    const INTEL_BOOT_POLICY_IBB_SETTINGS & settings = ibb.settings;
+    ItemInfo info;
+    if (!inVersion1) {
+        info.hex("Set number", ibb.setNumber, 2);
+        info.hex("PBET value", ibb.pbetValue, 2);
+    }
+    info.hex("Flags", settings.Flags, 8);
+    info.hex("MCH BAR", settings.MchBar, 16);
+    info.hex("VT-d BAR", settings.VtdBar, 16);
+    info.hex("DMA protection base 0", settings.DmaProtectionBase0, 8);
+    info.hex("DMA protection limit 0", settings.DmaProtectionLimit0, 8);
+    info.hex("DMA protection base 1", settings.DmaProtectionBase1, 16);
+    info.hex("DMA protection limit 1", settings.DmaProtectionLimit1, 16);
+    info.hex("IBB entry point", ibb.entryPoint, 8);
+    if (!inVersion1) {
+        info.hex("IBB hashes size", ibb.hashesSize, 2);
+        info.hex("IBB hash count", ibb.hashes.size(), 2);
+    }
+    info.hex("IBB segment count", ibb.segments.size(), 2);
+    return info.toString();
+}
+
+static UString hashesText(const IbbElement & ibb)
+{
+    if (ibb.hashes.empty())
+        return UString("IBB hashes: N/A\n");
+    UString text("IBB hashes:\n");
+    for (size_t i = 0; i < ibb.hashes.size(); i++) {
+        const PolicyHash & hash = ibb.hashes[i];
+        text += hashTypeToUString(hash.algorithm) + UString(": ") + hashText(hash);
+        if (isSm3Placeholder(hash))
+            text += UString(", a placeholder, not verified");
+        text += UString("\n");
+    }
+    return text;
+}
+
+static UString segmentsText(const IbbElement & ibb)
+{
+    if (ibb.segments.empty())
+        return UString("IBB segments: N/A\n");
+    UString text("IBB segments:\n");
+    for (size_t i = 0; i < ibb.segments.size(); i++) {
+        const INTEL_BOOT_POLICY_IBB_SEGMENT & segment = ibb.segments[i];
+        text +=
+            usprintf("Flags: %04Xh, Address: %08Xh, Size: %08Xh\n", segment.Flags, segment.Address, segment.Size);
+    }
+    return text;
+}
+
+static UString hashLine(const char* label, const PolicyHash & hash, const char* remark = "")
+{
+    return UString(label)
+        + UString(" (")
+        + hashTypeToUString(hash.algorithm)
+        + UString("): ")
+        + hashText(hash)
+        + UString(remark)
+        + UString("\n");
+}
+
+static UString ibbText(const IbbElement & ibb, const bool inVersion1)
+{
+    UString text = settingsText(ibb, inVersion1);
+    if (ibb.postIbbHash.hash.isEmpty())
+        text += UString("Post-IBB hash: N/A\n");
+    else if (isHashOfNoData(ibb.postIbbHash))
+        text += hashLine("Post-IBB hash", ibb.postIbbHash, ", the hash of no data, no post-IBB range");
+    else
+        text += hashLine("Post-IBB hash", ibb.postIbbHash);
+    if (inVersion1)
+        return text + hashLine("IBB hash", ibb.hashes[0]) + segmentsText(ibb);
+    return text + hashLine("OBB hash", ibb.obbHash) + hashesText(ibb) + segmentsText(ibb);
+}
+
+static PROTECTED_RANGE rangeOfPolicy(const UINT8 type, const UModelIndex & item, const PolicyHash & hash)
+{
+    PROTECTED_RANGE range = { };
+    range.Type = type;
+    range.Source = item;
+    range.AlgorithmId = hash.algorithm;
+    range.Hash = hash.hash;
+    return range;
+}
+
+// The hashes are compared with the ranges they cover once the addresses are known
+static void keepIbbHashes(ParserContext & context, const UModelIndex & item, const IbbElement & ibb)
+{
+    const PolicyHash & postIbb = ibb.postIbbHash;
+    if (isHash(postIbb) && !isHashOfNoData(postIbb))
+        context.protectedRanges.push_back(rangeOfPolicy(PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB, item, postIbb));
+    if (isHash(ibb.obbHash)) {
+        context.protectedRanges.push_back(rangeOfPolicy(PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB, item, ibb.obbHash));
+        // The policy names no OBB range, and a guessed one would free or block the wrong bytes
+        context.integrityGroups += 1;
+        context.addIntegrity(item, IntegrityMechanisms::BootGuardObb, ibb.obbHash.algorithm,
+                             IntegrityResults::NotVerified, context.integrityGroups, 0, 0);
+    }
+    for (size_t i = 0; i < ibb.hashes.size(); i++) {
+        if (isSm3Placeholder(ibb.hashes[i]))
+            continue;
+        PROTECTED_RANGE hash = rangeOfPolicy(0, UModelIndex(), ibb.hashes[i]);
+        hash.IbbSet = ibb.setNumber;
+        context.ibbHashes.push_back(hash);
+    }
+}
+
+static void keepIbbSegments(ParserContext & context, const UModelIndex & item, const IbbElement & ibb)
+{
+    const PolicyHash noHash = { TCG_HASH_ALGORITHM_ID_SHA256, UByteArray() };
+    for (size_t i = 0; i < ibb.segments.size(); i++) {
+        const INTEL_BOOT_POLICY_IBB_SEGMENT & segment = ibb.segments[i];
+        if (segment.Flags != INTEL_BOOT_POLICY_IBB_SEGMENT_HASHED || !isRange(segment.Address, segment.Size))
+            continue;
+        PROTECTED_RANGE range = rangeOfPolicy(PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB, item, noHash);
+        range.Offset = segment.Address;
+        range.Size = segment.Size;
+        range.IbbSet = ibb.setNumber;
+        context.protectedRanges.push_back(range);
+    }
+}
+
+static void keepIbbRanges(ParserContext & context, const UModelIndex & item, const IbbElement & ibb)
+{
+    keepIbbHashes(context, item, ibb);
+    keepIbbSegments(context, item, ibb);
+}
+
+static UString pmdaText(const PmdaElement & pmda)
+{
+    ItemInfo info;
+    info.hex("Total size", pmda.header.TotalSize, 4);
+    info.hex("Version", pmda.header.Version, 8);
+    info.hex("Entry count", pmda.header.EntryCount, 8);
+    if (pmda.entries.empty())
+        return info.toString() + UString("PMDA entries: N/A\n");
+    UString text = info.toString() + UString("PMDA entries:\n");
+    for (size_t i = 0; i < pmda.entries.size(); i++) {
+        const PmdaEntry & entry = pmda.entries[i];
+        if (pmda.header.Version == INTEL_BOOT_POLICY_PMDA_V3)
+            text += UString("Entry ID: '") + entry.tag + usprintf("', Version: %04Xh, ", entry.version);
+        text += usprintf("Address: %08Xh, Size: %08Xh\n", entry.address, entry.size);
+        text += hashTypeToUString(entry.hash.algorithm) + UString(": ") + hashText(entry.hash) + UString("\n");
+    }
+    return text;
+}
+
+static void keepPmdaRanges(ParserContext & context, const UModelIndex & item, const PmdaElement & pmda,
+                           std::vector<IntelPmdaRange> & pmdaRanges)
+{
+    for (size_t i = 0; i < pmda.entries.size(); i++) {
+        const PmdaEntry & entry = pmda.entries[i];
+        if (pmda.header.Version == INTEL_BOOT_POLICY_PMDA_V3) {
+            const IntelPmdaRange tagged = { entry.address, entry.size, entry.tag };
+            pmdaRanges.push_back(tagged);
+        }
+        if (!isRange(entry.address, entry.size))
+            continue;
+        PROTECTED_RANGE range = rangeOfPolicy(PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA, item, entry.hash);
+        range.Offset = entry.address;
+        range.Size = entry.size;
+        context.protectedRanges.push_back(range);
+    }
+}
+
+static UString policyText(const IntelBootPolicy & policy, const UINT32 base)
+{
+    ItemInfo info;
+    info.text("Structure ID", UString("'__ACBP__'"));
+    info.hex("Version", policy.header.Version, 2);
+    if (!isVersion1(policy)) {
+        info.hex("Header specific", policy.header.HeaderSpecific, 2);
+        info.hex("Total size", policy.header.TotalSize, 4);
+        info.hex("Key signature offset", policy.header.KeySignatureOffset, 4);
+    }
+    addVersions(info, policy);
+    return usprintf("Intel BootGuard Boot Policy Manifest found at base %Xh\n", base)
+        + info.toString()
+        + UString("Boot policy elements:\n");
+}
+
+static UString elementText(const IntelBootPolicyElement & element, const bool inVersion1)
+{
+    const char* const signature = reinterpret_cast<const char*>(&element.signature);
+    ItemInfo info;
+    info.text("Structure ID", UString("'") + uFromLatin1(signature, sizeof(element.signature)) + UString("'"));
+    info.hex("Version", element.version, 2);
+    if (!inVersion1) {
+        info.hex("Header specific", element.headerSpecific, 2);
+        info.hex("Total size", element.totalSize, 4);
+    }
+    return info.toString();
+}
+
+static void reportMissingParts(ParserContext & context, const UModelIndex & item, const IbbElement & ibb)
+{
+    if (ibb.hashes.empty())
+        context.msgError(BootPolicyMessages::WithoutIbbHashes, UString("Boot Policy without IBB hashes"), item);
+    if (ibb.segments.empty())
+        context.msgError(BootPolicyMessages::WithoutIbbSegments, UString("Boot Policy without IBB segments"),
+                         item);
+}
+
+static UString signatureText(ParserContext & context, const UByteArray & data, const IntelBootPolicy & policy,
+                             const BootGuardManifest & place, BootGuardChain & chain)
+{
+    const BootGuardPart & part = bootGuardBootPolicy;
+    const IntelKeySignature & keySignature = policy.keySignature;
+    const UByteArray key(reinterpret_cast<const char*>(keySignature.key.data()), (int)keySignature.key.size());
+    if (place.checked)
+        chain.policyKey = key;
+    UString text = bootGuardKeyText(context, part, keySignature, place.item);
+    if (keySignature.keyHeader.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA) {
+        text += bootGuardKeyHashLine(part, "", TCG_HASH_ALGORITHM_ID_SHA256, key);
+        text += bootGuardKeyHashLine(part, "", TCG_HASH_ALGORITHM_ID_SHA384, key);
+    }
+    return text + bootGuardSignatureText(context, part, keySignature, data.left((int)policy.signedSize), place);
+}
+
+USTATUS showIntelBootPolicy(ParserContext & context, const UByteArray & data, const BootGuardManifest & place,
+                            BootGuardChain & chain, std::vector<IntelPmdaRange> & pmdaRanges, ItemInfo & info)
+{
+    IntelBootPolicy policy;
+    if (!readIntelBootPolicy(ByteReader(data), place.offset, policy))
+        return U_INVALID_BOOT_GUARD_BOOT_POLICY;
+    const UByteArray policyData = data.mid((int)place.offset, (int)policy.size);
+    std::vector<ElementContents> contents;
+    if (!readContents(policyData, policy, contents))
+        return U_INVALID_BOOT_GUARD_BOOT_POLICY;
+    info.hex("Local offset", place.offset, 8);
+    info.hex("Manifest version", policy.header.Version, 2);
+    info.hex("BP SVN", policy.bpSvn, 2);
+    info.hex("ACM SVN", policy.acmSvn, 2);
+
+    const bool inVersion1 = isVersion1(policy);
+    UString text = policyText(policy, context.model->base(place.item) + place.offset);
+    for (size_t i = 0; i < policy.elements.size(); i++) {
+        const UINT64 signature = policy.elements[i].signature;
+        text += elementText(policy.elements[i], inVersion1);
+        if (signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE) {
+            text += ibbText(contents[i].ibb, inVersion1);
+            reportMissingParts(context, place.item, contents[i].ibb);
+            if (place.checked)
+                keepIbbRanges(context, place.item, contents[i].ibb);
+        }
+        else if (signature == INTEL_BOOT_POLICY_PMDA_SIGNATURE) {
+            text += pmdaText(contents[i].pmda);
+            if (place.checked)
+                keepPmdaRanges(context, place.item, contents[i].pmda, pmdaRanges);
+        }
+        if (!inVersion1)
+            text += UString("\n");
+    }
+    text += signatureText(context, policyData, policy, place, chain);
+    context.securityInfo += text + UString("\n");
+    return U_SUCCESS;
+}

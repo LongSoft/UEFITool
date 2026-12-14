@@ -406,93 +406,6 @@ TEST_CASE("The tag in front of an AMD microcode is the header of its item")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// A Boot Guard v1 Boot Policy of one IBBS element: no post-IBB hash, the SHA-256 hash of the IBB, and the
-// IBB segments, each an address and a size
-static std::string bootPolicy(const std::string & ibbHash, const std::vector<std::pair<UINT32, UINT32>> & segments)
-{
-    std::string policy = std::string("__ACBP__") + std::string(8, '\0');
-    policy[8] = 0x10;
-    put(policy, 14, 0x10, 2);
-    std::string ibbs = std::string("__IBBS__") + std::string(125 + 12 * segments.size(), '\0');
-    ibbs[8] = 1;
-    put(ibbs, 56, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(ibbs, 96, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(ibbs, 98, SHA256_HASH_SIZE, 2);
-    ibbs.replace(100, SHA256_HASH_SIZE, ibbHash);
-    ibbs[132] = (char)segments.size();
-    for (size_t i = 0; i < segments.size(); i++) {
-        put(ibbs, 133 + 12 * i + 4, segments[i].first, 4);
-        put(ibbs, 133 + 12 * i + 8, segments[i].second, 4);
-    }
-    return policy + ibbs;
-}
-
-typedef std::vector<std::pair<UINT16, std::string>> HashList;
-typedef std::vector<std::pair<UINT32, UINT32>> SegmentList;
-
-// A Boot Guard v2 Boot Policy of an IBBS element with the given post-IBB hash, IBB hashes (algorithm, bytes)
-// and IBB segments (address, size), a PMSG element and a 2048-bit key signature that doesn't verify
-static std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbHash,
-                                const HashList & ibbHashes = HashList(),
-                                const SegmentList & segments = SegmentList(),
-                                const std::string & elements = std::string())
-{
-    std::string ibbs = std::string("__IBBS__") + std::string(4 + 48, '\0');
-    ibbs[8] = 0x20;
-    ibbs += std::string(4, '\0') + postIbbHash + std::string(4 + 2 + 2, '\0');
-    put(ibbs, 12 + 48, postIbbAlgorithm, 2);
-    put(ibbs, 12 + 48 + 2, postIbbHash.size(), 2);
-    std::string hashes;
-    for (size_t i = 0; i < ibbHashes.size(); i++) {
-        std::string hash(4, '\0');
-        put(hash, 0, ibbHashes[i].first, 2);
-        put(hash, 2, ibbHashes[i].second.size(), 2);
-        hashes += hash + ibbHashes[i].second;
-    }
-    put(ibbs, ibbs.size() - 4, hashes.size(), 2);
-    put(ibbs, ibbs.size() - 2, ibbHashes.size(), 2);
-    ibbs += hashes + std::string(4 + 3 + 1, '\0');
-    ibbs[ibbs.size() - 1] = (char)segments.size();
-    for (size_t i = 0; i < segments.size(); i++) {
-        std::string segment(12, '\0');
-        put(segment, 4, segments[i].first, 4);
-        put(segment, 8, segments[i].second, 4);
-        ibbs += segment;
-    }
-    put(ibbs, 10, ibbs.size(), 2);
-    std::string pmsg = std::string("__PMSG__") + std::string(4, '\0');
-    pmsg[8] = 0x20;
-    put(pmsg, 10, pmsg.size(), 2);
-    const std::string signature = keySignatureV2();
-    std::string header = std::string("__ACBP__") + std::string(12, '\0');
-    header[8] = 0x23;
-    put(header, 10, 0x14, 2);
-    put(header, 12, header.size() + ibbs.size() + elements.size() + pmsg.size(), 2);
-    return header + ibbs + elements + pmsg + signature;
-}
-
-// A Boot Guard v2 PMDA element of version 3 that lists one region, by tag, address and size, with a SHA-256
-// hash that doesn't match it
-static std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size)
-{
-    std::string entry(16 + 4, '\0');
-    entry.replace(0, 4, tag);
-    put(entry, 4, address, 4);
-    put(entry, 8, size, 4);
-    put(entry, 12, entry.size() + SHA256_HASH_SIZE, 2);
-    put(entry, 14, 1, 2);
-    put(entry, 16, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(entry, 18, SHA256_HASH_SIZE, 2);
-    std::string body = std::string(12, '\0') + entry + std::string(SHA256_HASH_SIZE, '\x5A');
-    put(body, 2, body.size() - 4, 2);
-    put(body, 4, 3, 4);
-    put(body, 8, 1, 4);
-    std::string element = std::string("__PMDA__") + std::string(4, '\0');
-    element[8] = 0x20;
-    put(element, 10, element.size() + body.size(), 2);
-    return element + body;
-}
-
 // A Boot Policy whose IBB lists the 16 body bytes of the data file at 48h the given number of times, with the
 // right hash of them or a wrong one
 static std::string ibbPolicy(const size_t listed, const bool right)
@@ -504,9 +417,7 @@ static std::string ibbPolicy(const size_t listed, const bool right)
     sha256(ibb.data(), (unsigned long)ibb.size(), computed);
     const std::string hash =
         right ? std::string(reinterpret_cast<const char*>(computed), SHA256_HASH_SIZE) : std::string(32, '\x5A');
-    return bootPolicy(
-        hash,
-        std::vector<std::pair<UINT32, UINT32>>(listed, std::make_pair(topAddress(0x10000, 0x60), (UINT32)0x10)));
+    return bootPolicyV1(hash, SegmentList(listed, std::make_pair(topAddress(0x10000, 0x60), (UINT32)0x10)));
 }
 
 TEST_CASE("A FIT entry pointing at an area of FFh or 00h bytes finds it empty, not a manifest it can't parse")
@@ -591,6 +502,18 @@ TEST_CASE("The area of a FIT entry shorter than 1000h bytes is empty whatever fo
     }
 }
 
+// The records of the IBB on the policy that this entry of the FIT leads to
+static std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entry)
+{
+    const std::vector<INTEGRITY_RECORD> all = integrityOf(model, fitTarget(model, entry));
+    std::vector<INTEGRITY_RECORD> records;
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].mechanism == IntegrityMechanisms::BootGuardIbb)
+            records.push_back(all[i]);
+    }
+    return records;
+}
+
 TEST_CASE("A FIT listing one Boot Policy twice is wrong, and the policy is checked once")
 {
     const UByteArray image =
@@ -598,11 +521,8 @@ TEST_CASE("A FIT listing one Boot Policy twice is wrong, and the policy is check
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<INTEGRITY_RECORD> integrity =
-        integrityOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
-    CHECK(integrity.size() == 1);
-    REQUIRE(!integrity.empty());
-    CHECK(integrity[0].mechanism == IntegrityMechanisms::BootGuardIbb);
+    const std::vector<INTEGRITY_RECORD> integrity = ibbRecords(model, 1);
+    REQUIRE(integrity.size() == 1);
     CHECK(integrity[0].offset == 0x60);
     CHECK(integrity[0].size == 0x10);
     CHECK(integrity[0].result == IntegrityResults::Valid);
@@ -621,9 +541,8 @@ TEST_CASE("Two copies of one Boot Policy the FIT lists are checked once")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex volume = firstItem(model, Types::Volume);
-    CHECK(integrityOf(model, model.index(1, 0, volume)).size() == 1);
-    CHECK(integrityOf(model, model.index(2, 0, volume)).empty());
+    CHECK(ibbRecords(model, 1).size() == 1);
+    CHECK(integrityOf(model, fitTarget(model, 2)).empty());
     CHECK(hasMessage(parser, "The FIT lists 2 Boot Policies where one is allowed"));
     CHECK_FALSE(hasMessage(parser, "they differ"));
     CHECK_FALSE(hasMessage(parser, "hash mismatch"));
@@ -643,9 +562,8 @@ TEST_CASE("Of two different Boot Policies the FIT lists, none is checked")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex volume = firstItem(model, Types::Volume);
-    CHECK(integrityOf(model, model.index(1, 0, volume)).empty());
-    CHECK(integrityOf(model, model.index(2, 0, volume)).empty());
+    CHECK(integrityOf(model, fitTarget(model, 1)).empty());
+    CHECK(integrityOf(model, fitTarget(model, 2)).empty());
     CHECK(hasMessage(parser,
                      "The FIT lists 2 Boot Policies where one is allowed, and they differ, so none is "
                      "checked"));
@@ -661,93 +579,12 @@ TEST_CASE("A segment a Boot Policy lists twice is one integrity record")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    const std::vector<INTEGRITY_RECORD> integrity =
-        integrityOf(model, model.index(1, 0, firstItem(model, Types::Volume)));
-    CHECK(integrity.size() == 1);
-    REQUIRE(!integrity.empty());
+    const std::vector<INTEGRITY_RECORD> integrity = ibbRecords(model, 1);
+    REQUIRE(integrity.size() == 1);
     CHECK(integrity[0].offset == 0x60);
     CHECK(integrity[0].size == 0x10);
     CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK(ParserInvariants(&model).verify(image).empty());
-}
-
-// A version 2 Boot Policy whose IBB is the 16 body bytes of the data file at 60h, with their right SHA-256
-// hash and the given SM3 hash
-static UByteArray sm3PolicyImage(const std::string & sm3Hash)
-{
-    const std::string ibb(16, 'x');
-    UINT8 hash[SHA256_HASH_SIZE];
-    sha256(ibb.data(), (unsigned long)ibb.size(), hash);
-    HashList hashes;
-    hashes.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SHA256,
-                                    std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)));
-    hashes.push_back(std::make_pair((UINT16)TCG_HASH_ALGORITHM_ID_SM3, sm3Hash));
-    const std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_NULL, std::string(), hashes,
-                                            SegmentList(1, std::make_pair(topAddress(0x10000, 0x60), 0x10u)));
-    return manifestImage(std::vector<std::string>(1, policy), std::vector<size_t>(1, 0));
-}
-
-// The results of the IBB integrity records of the Boot Policy
-static std::vector<UINT8> ibbResults(const TreeModel & model)
-{
-    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, firstItem(model, Types::BootGuardManifest));
-    std::vector<UINT8> results;
-    for (size_t i = 0; i < integrity.size(); i++) {
-        if (integrity[i].mechanism == IntegrityMechanisms::BootGuardIbb)
-            results.push_back(integrity[i].result);
-    }
-    return results;
-}
-
-TEST_CASE("An SM3 IBB hash of four zero bytes is a placeholder the other hashes overrule")
-{
-    const UINT8 zeros[4] = { };
-    UINT8 placeholder[SM3_HASH_SIZE];
-    sm3(zeros, sizeof(zeros), placeholder);
-    const UByteArray image =
-        sm3PolicyImage(std::string(reinterpret_cast<const char*>(placeholder), SM3_HASH_SIZE));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(ibbResults(model) == std::vector<UINT8>(1, IntegrityResults::Valid));
-    CHECK_FALSE(hasMessage(parser, "Boot Guard IBB SM3 hash mismatch"));
-    CHECK(parser.getSecurityInfo().contains("SM3: AFCC870F"));
-    CHECK(parser.getSecurityInfo().contains(", a placeholder, not verified"));
-
-    // Any other wrong SM3 hash is a mismatch
-    TreeModel otherModel;
-    FfsParser otherParser(&otherModel);
-    REQUIRE(otherParser.parse(sm3PolicyImage(std::string(SM3_HASH_SIZE, 'Z'))) == U_SUCCESS);
-    CHECK(ibbResults(otherModel) == std::vector<UINT8>(1, IntegrityResults::Invalid));
-    CHECK(hasMessage(otherParser, "Boot Guard IBB SM3 hash mismatch"));
-}
-
-TEST_CASE("A version 2 post-IBB hash of no data protects no range")
-{
-    UINT8 empty[SHA384_HASH_SIZE];
-    const UINT8 none = 0;
-    sha384(&none, 0, empty);
-    const std::string noData(reinterpret_cast<const char*>(empty), SHA384_HASH_SIZE);
-    const UByteArray image =
-        manifestImage(std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, noData)),
-                      std::vector<size_t>(1, 0));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(parser.getSecurityInfo().contains("Post-IBB hash (SHA384): 38B060A7"));
-    CHECK(parser.getSecurityInfo().contains("the hash of no data, no post-IBB range"));
-    CHECK_FALSE(hasMessage(parser, "post-IBB"));
-    CHECK_FALSE(hasMessage(parser, "Post-IBB"));
-    CHECK(ParserInvariants(&model).verify(image).empty());
-
-    // Any other hash stands for a range, which this image has no DXE volume to check
-    const UByteArray other = manifestImage(
-        std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA384, std::string(48, 'Z'))),
-        std::vector<size_t>(1, 0));
-    TreeModel otherModel;
-    FfsParser otherParser(&otherModel);
-    REQUIRE(otherParser.parse(other) == U_SUCCESS);
-    CHECK(hasMessage(otherParser, "post-IBB protected range hash can't be verified"));
 }
 
 // A volume ending at 4 GB: a data file with the body given at 60h, a Boot Guard v2 policy file whose PMDA lists
@@ -1184,8 +1021,7 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
     sha256(modulus.data(), (unsigned long)modulus.size(), computed);
     const std::string hash(reinterpret_cast<const char*>(computed), SHA256_HASH_SIZE);
 
-    const std::string policyV1 =
-        bootPolicy(std::string(32, '\x5A'), SegmentList()) + std::string("__PMSG__\x10") + keySignatureV2();
+    const std::string policyV1 = bootPolicyV1(std::string(32, '\x5A'), SegmentList());
     const std::string policyV2 = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
     const std::string otherV1 = keyManifestV1(keyManifestSignature65537);
     const std::string otherV2 = keyManifestV2();
@@ -1256,148 +1092,6 @@ TEST_CASE("The OEM FIT entry of a _FBM region shows the ranges its table lists, 
     FfsParser tooManyParser(&tooManyModel);
     REQUIRE(tooManyParser.parse(pmdaRegionImage("_FBM", tooMany)) == U_SUCCESS);
     CHECK(fitEntryInfo(tooManyModel, 2).find("\nRanges: 3, more than the region holds\n") != std::string::npos);
-}
-
-TEST_CASE("A boot policy whose key signature is damaged is an error, and its other parts are shown")
-{
-    const std::string signature = keySignatureV2();
-    std::string damaged[] = {
-        bootPolicy(std::string(32, '\x5A'), SegmentList()) + std::string("__PMSG__\x10") + signature,
-        bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A')),
-    };
-    for (size_t i = 0; i < 2; i++) {
-        CAPTURE(i);
-        // An algorithm that isn't known
-        put(damaged[i], damaged[i].size() - signature.size() + 1, 2, 2);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(manifestImage(std::vector<std::string>(1, damaged[i]), std::vector<size_t>(1, 0)))
-                == U_SUCCESS);
-        CHECK(messageLevel(parser, "Unable to parse the key signature of the Boot Policy")
-              == MessageLevels::Error);
-        CHECK(str(parser.getSecurityInfo()).find("\nBPM revision: ") != std::string::npos);
-        CHECK(parser.getPublicKeys().empty());
-    }
-}
-
-TEST_CASE("A Boot Guard boot policy in a raw area is an item, whether or not a FIT lists it")
-{
-    const struct {
-        std::string component;
-        UINT8 type;
-        UINT8 subtype;
-        UINT32 headerSize;
-        const char* name;
-        const char* info;
-    } cases[] = {
-        { bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A')), Types::BootGuardManifest,
-          Subtypes::BootPolicy, 0x14, "Boot Guard boot policy",
-          "\nVersion: 23h\nBPM revision: 00h\nBP SVN: 00h\nACM SVN: 00h\nNEM data size: 0000h\n" },
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        const UByteArray image = componentImage(cases[i].component);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, cases[i].type) == 1);
-        const UModelIndex item = firstItem(model, cases[i].type);
-        CHECK(model.subtype(item) == cases[i].subtype);
-        CHECK(model.base(item) == 0x68);
-        CHECK(model.headerSize(item) == cases[i].headerSize);
-        CHECK(model.fullSize(item) == cases[i].component.size());
-        CHECK(str(model.name(item)) == cases[i].name);
-        // Keys, signatures and lists are for the Security tab
-        CHECK((str(model.info(item)) + "\n").find(cases[i].info) != std::string::npos);
-        CHECK(str(model.info(item)).find("public key") == std::string::npos);
-        CHECK_FALSE(model.fixed(item));
-        CHECK_FALSE(model.fixed(item.parent()));
-        // Nothing vouches for a component no FIT lists, so it is no part of what the Security tab tells
-        CHECK(parser.getSecurityInfo().isEmpty());
-        CHECK(parser.getPublicKeys().empty());
-        CHECK(ParserInvariants(&model).verify(image).empty());
-    }
-}
-
-TEST_CASE("The elements of a Boot Guard boot policy are items in it")
-{
-    const SegmentList segments(2, std::make_pair(0xFFFF0000U, 0x10U));
-    const std::string signature = keySignatureV2();
-    // A version 1.0 manifest has the version of its key signature element in front of the key signature
-    const std::string policyV1 =
-        bootPolicy(std::string(32, '\x5A'), segments) + std::string("__PMSG__\x10", 9) + signature;
-    const std::string txt = std::string("__TXTS__\x22\0\x10\0\0\0\0\0", 16);
-    const std::string other = std::string("__WXYZ__\x30\0\x0E\0\x01\x02", 14);
-    const std::string policyV2 = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'), HashList(),
-                                              segments, txt + other + pmdaElement("TAG1", 0xFFFF0000, 0x10));
-    std::string broken = policyV2;
-    const size_t place = broken.find("__TXTS__");
-    REQUIRE(place != std::string::npos);
-    broken[place + 10] = 0x0F; // Its size doesn't lead to the next element
-
-    struct Element {
-        const char* name;
-        const char* info;
-    };
-    const Element elementsV1[] = {
-        { "IBB element", "Structure ID: __IBBS__\nVersion: 01h\nFlags: 00000000h\nIBB segment count: 2\n" },
-        { "Key signature",
-          "Structure ID: __PMSG__\nVersion: 10h\nKey algorithm: RSA\nKey size: 2048 bits\n"
-          "Signature scheme: 0014h\nHash algorithm: SHA256\n" },
-    };
-    const Element elementsV2[] = {
-        { "IBB element", "Structure ID: __IBBS__\nVersion: 20h\nSet number: 00h\nFlags: 00000000h\n" },
-        { "TXT element", "Structure ID: __TXTS__\nVersion: 22h\n" },
-        { "Unknown element", "Structure ID: __WXYZ__\nVersion: 30h\n" },
-        { "Platform manufacturer data element", "Structure ID: __PMDA__\nVersion: 20h\n" },
-        { "Key signature",
-          "Structure ID: __PMSG__\nVersion: 20h\nKey algorithm: RSA\nKey size: 2048 bits\n"
-          "Signature scheme: 0014h\nHash algorithm: SHA256\n" },
-    };
-    const struct {
-        std::string policy;
-        const Element* elements;
-        int count;
-    } cases[] = { { policyV1, elementsV1, 2 }, { policyV2, elementsV2, 5 }, { broken, NULL, 0 } };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        const UByteArray image = componentImage(cases[i].policy);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::BootGuardManifest) == 1);
-        const UModelIndex policy = firstItem(model, Types::BootGuardManifest);
-        CHECK(model.fullSize(policy) == cases[i].policy.size());
-        REQUIRE(model.rowCount(policy) == cases[i].count);
-        for (int j = 0; j < cases[i].count; j++) {
-            CAPTURE(j);
-            const UModelIndex element = model.index(j, 0, policy);
-            CHECK(model.type(element) == Types::BootPolicyElement);
-            CHECK(str(model.name(element)) == cases[i].elements[j].name);
-            CHECK(model.text(element).isEmpty());
-            CHECK((str(model.info(element)) + "\n").find(cases[i].elements[j].info) != std::string::npos);
-        }
-    }
-}
-
-TEST_CASE("The signature of a Boot Guard boot policy alone makes no item")
-{
-    std::vector<std::string> near;
-    std::string policy = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
-    put(policy, 10, 0x15, 2);
-    near.push_back(policy);
-    near.push_back(std::string("__ACBP__") + std::string(0x40, '\x10'));
-    for (size_t i = 0; i < near.size(); i++) {
-        CAPTURE(i);
-        const UByteArray image = componentImage(near[i]);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::BootGuardManifest) == 0);
-        CHECK_FALSE(hasMessage(parser, "Manifest"));
-        CHECK_FALSE(hasMessage(parser, "Policy"));
-    }
 }
 
 TEST_CASE("A FIT entry shows a startup module's size in bytes, which its Size field counts in units of 16")
