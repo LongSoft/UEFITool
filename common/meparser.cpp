@@ -836,4 +836,196 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
     return U_SUCCESS;
 }
 
+// The manifest of an ME 6 or 7 code partition at the offset given, all of it in the data, and its partition name
+static bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEADER & header,
+                         UByteArray & name)
+{
+    if (!ByteReader(data).read(offset, header)
+        || header.HeaderType != ME_MANIFEST_HEADER_TYPE
+        || header.Vendor != ME_MANIFEST_VENDOR_INTEL
+        || header.HeaderId != ME_MANIFEST_HEADER_ID)
+        return false;
+    const UINT64 nameOffset = (UINT64)header.HeaderLength * sizeof(UINT32);
+    const UINT64 size = (UINT64)header.Size * sizeof(UINT32);
+    if (nameOffset + ME_MANIFEST_NAME_AREA_SIZE > size || offset + size > (UINT64)data.size())
+        return false;
+    name = data.mid((int)(offset + nameOffset), 4);
+    return true;
+}
+
+// The offsets of a manifest's extensions with the signature and length given, at dword offsets past its module
+// entries, as some extensions have unused bytes before them
+static std::vector<UINT64> meManifestExtensions(const UByteArray & data, const UINT64 offset,
+                                                const CPD_MANIFEST_HEADER & header, const UINT32 signature,
+                                                const UINT32 length)
+{
+    std::vector<UINT64> found;
+    const ByteReader reader(data);
+    const UINT64 end = offset + (UINT64)header.Size * sizeof(UINT32);
+    for (UINT64 position = offset
+             + (UINT64)header.HeaderLength * sizeof(UINT32)
+             + ME_MANIFEST_NAME_AREA_SIZE
+             + (UINT64)header.Reserved1 * ME_MANIFEST_MODULE_SIZE;
+         position + length <= end; position += sizeof(UINT32)) {
+        UINT32 tag = 0;
+        UINT32 dwords = 0;
+        if (reader.read(position, tag)
+            && tag == signature
+            && reader.read(position + sizeof(UINT32), dwords)
+            && dwords == length / sizeof(UINT32))
+            found.push_back(position);
+    }
+    return found;
+}
+
+struct ME_UPDATE_PARTITION {
+    UINT32 offset;
+    UINT32 size;
+    UINT8 subtype;
+    UINT64 entryOffset; // The update partition's entry naming the partition, or 0
+    bool sizedByManifest;
+    friend bool operator<(const ME_UPDATE_PARTITION & lhs, const ME_UPDATE_PARTITION & rhs)
+    {
+        return lhs.offset < rhs.offset;
+    }
+};
+
+USTATUS MeParser::parseMeUpdateImage(const UByteArray & image, const UINT32 localOffset,
+                                     const UModelIndex & parent, UModelIndex & index)
+{
+    CPD_MANIFEST_HEADER header;
+    UByteArray name;
+    if (!meManifestAt(image, 0, header, name))
+        return U_INVALID_ME_PARTITION_TABLE;
+
+    const ByteReader reader(image);
+    std::vector<ME_UPDATE_PARTITION> partitions;
+    if (name == UByteArray("UPDP", 4)) {
+        // An ME 6 update partition names the other code partitions of the image in entries leading to their
+        // manifests, places the glue partition, if any, and ends where the first of them starts
+        const std::vector<UINT64> entries =
+            meManifestExtensions(image, 0, header, ME_UDC_SIGNATURE, sizeof(ME_UDC_ENTRY));
+        for (size_t i = 0; i < entries.size(); i++) {
+            ME_UDC_ENTRY entry;
+            CPD_MANIFEST_HEADER partitionHeader;
+            UByteArray partitionName;
+            if (!reader.read(entries[i], entry))
+                return U_INVALID_ME_PARTITION_TABLE;
+            const UINT64 offset = entries[i] + entry.Offset;
+            if (!meManifestAt(image, offset, partitionHeader, partitionName)
+                || partitionName != UByteArray(entry.Name, sizeof(entry.Name))
+                || entry.Size < (UINT64)partitionHeader.Size * sizeof(UINT32)
+                || offset + entry.Size > (UINT64)image.size())
+                return U_INVALID_ME_PARTITION_TABLE;
+            ME_UPDATE_PARTITION partition = { (UINT32)offset, entry.Size, Subtypes::CodeFptPartition, entries[i],
+                                              false };
+            partitions.push_back(partition);
+        }
+        if (partitions.empty())
+            return U_INVALID_ME_PARTITION_TABLE;
+        const std::vector<UINT64> glue =
+            meManifestExtensions(image, 0, header, ME_GLT_SIGNATURE, sizeof(ME_GLT_ENTRY));
+        if (glue.size() > 1)
+            return U_INVALID_ME_PARTITION_TABLE;
+        ME_GLT_ENTRY glueEntry;
+        if (glue.size() == 1 && reader.read(glue[0], glueEntry) && glueEntry.Size > 0) {
+            const UINT64 offset = glue[0] + glueEntry.Offset;
+            if (offset + glueEntry.Size > (UINT64)image.size())
+                return U_INVALID_ME_PARTITION_TABLE;
+            ME_UPDATE_PARTITION partition = { (UINT32)offset, glueEntry.Size, Subtypes::GlutFptPartition, 0,
+                                              false };
+            partitions.push_back(partition);
+        }
+        std::sort(partitions.begin(), partitions.end());
+        if (partitions[0].offset < (UINT64)header.Size * sizeof(UINT32))
+            return U_INVALID_ME_PARTITION_TABLE;
+        ME_UPDATE_PARTITION updatePartition = { 0, partitions[0].offset, Subtypes::CodeFptPartition, 0, false };
+        partitions.insert(partitions.begin(), updatePartition);
+        for (size_t i = 1; i < partitions.size(); i++) {
+            if (partitions[i].offset < (UINT64)partitions[i - 1].offset + partitions[i - 1].size)
+                return U_INVALID_ME_PARTITION_TABLE;
+        }
+    }
+    else {
+        // ME 7 code partitions follow each other at 1000h boundaries, each as long as the code size its manifest
+        // gives, with FFh bytes up to the next one
+        UINT64 offset = 0;
+        CPD_MANIFEST_HEADER partitionHeader;
+        UByteArray partitionName;
+        while (offset < (UINT64)image.size() && meManifestAt(image, offset, partitionHeader, partitionName)) {
+            const std::vector<UINT64> sizes =
+                meManifestExtensions(image, offset, partitionHeader, ME_MCP_SIGNATURE, sizeof(ME_MCP_EXTENSION));
+            ME_MCP_EXTENSION extension;
+            if (sizes.size() != 1
+                || !reader.read(sizes[0], extension)
+                || extension.CodeSize < (UINT64)partitionHeader.Size * sizeof(UINT32)
+                || offset + extension.CodeSize > (UINT64)image.size())
+                break;
+            ME_UPDATE_PARTITION partition = { (UINT32)offset, extension.CodeSize, Subtypes::CodeFptPartition, 0,
+                                              true };
+            partitions.push_back(partition);
+            offset = (offset + extension.CodeSize + 0xFFF) & ~0xFFFULL;
+        }
+        if (partitions.empty())
+            return U_INVALID_ME_PARTITION_TABLE;
+    }
+
+    // The image takes the version of FTPR, as an ME region does
+    UString version;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        if (meManifestAt(image, partitions[i].offset, header, name)
+            && (name == UByteArray("FTPR", 4) || version.isEmpty()))
+            version = usprintf("%u.%u.%u.%u", header.VersionMajor, header.VersionMinor, header.VersionBugfix,
+                               header.VersionBuild);
+    }
+    index =
+        model->addItem(localOffset, Types::Image, Subtypes::MeUpdateImage, UString("ME update image"), UString(),
+                       UString("Version: ") + version, UByteArray(), image, UByteArray(), Fixed, parent);
+
+    UINT32 end = 0;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        const ME_UPDATE_PARTITION & partition = partitions[i];
+        if (partition.offset > end)
+            addPadding(model, end, image.mid(end, partition.offset - end), index);
+        const UByteArray body = image.mid(partition.offset, partition.size);
+        UString partitionName("GLUT");
+        UString info;
+        if (partition.subtype == Subtypes::CodeFptPartition) {
+            (void)meManifestAt(image, partition.offset, header, name);
+            partitionName = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(name.constData()), 4);
+            info = usprintf("Version: %u.%u.%u.%u\nModules: %u", header.VersionMajor, header.VersionMinor,
+                            header.VersionBugfix, header.VersionBuild, header.Reserved1);
+        }
+        bool hashValid = true;
+        if (partition.sizedByManifest) {
+            info += usprintf("\nCode size: %Xh", partition.size);
+        }
+        else if (partition.entryOffset != 0) {
+            // The entry keeps the partition's SHA-256 byte-reversed, which the info shows in digest order
+            ME_UDC_ENTRY entry;
+            (void)reader.read(partition.entryOffset, entry);
+            UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
+            std::reverse(stored.begin(), stored.end());
+            UINT8 digest[SHA256_HASH_SIZE];
+            sha256(body.constData(), (unsigned long)body.size(), digest);
+            const UByteArray calculated(reinterpret_cast<const char*>(digest), SHA256_HASH_SIZE);
+            hashValid = stored == calculated;
+            info += UString("\nHash: ")
+                + UString(stored.toHex().constData())
+                + (hashValid ? UString(", valid")
+                             : UString(", invalid, should be ") + UString(calculated.toHex().constData()));
+        }
+        const UModelIndex partitionIndex =
+            model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName, UString(), info,
+                           UByteArray(), body, UByteArray(), Fixed, index);
+        if (!hashValid)
+            msg(usprintf("%s: ", __FUNCTION__) + partitionName + UString(" partition hash is invalid"),
+                partitionIndex);
+        end = partition.offset + partition.size;
+    }
+    if (end < (UINT32)image.size())
+        addPadding(model, end, image.mid(end), index);
+    return U_SUCCESS;
+}
+
 #endif // U_ENABLE_ME_PARSING_SUPPORT

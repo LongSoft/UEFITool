@@ -86,6 +86,8 @@ enum ItemTypes {
     FlashDescriptor,
     // A PE or TE image outside an image section, found by a brute-force search
     ExecutableImage,
+    // A code partition of an ME 6 or 7 update image, which has no partition table
+    MePartition,
 };
 }
 
@@ -94,6 +96,7 @@ enum ImageSubtypes {
     IntelImage = 90,
     UefiImage,
     AmdImage,
+    MeUpdateImage,
 };
 
 enum CapsuleSubtypes {

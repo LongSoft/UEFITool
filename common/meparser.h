@@ -40,6 +40,10 @@ public:
     // ME parsing
     USTATUS parseMeRegionBody(const UModelIndex & index);
     USTATUS parseOsseRegionBody(const UModelIndex & index);
+    // An ME 6 or 7 update image, whose code partitions follow each other without a partition table. Adds
+    // nothing and returns an error when the data isn't one
+    USTATUS parseMeUpdateImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
+                               UModelIndex & index);
     // An FPT and its partitions at localOffset of parent, laid out as in an ME region. checksumValid tells
     // whether the header has a checksum the parser knows how to check, and it matches
     USTATUS parseFptStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,
@@ -97,6 +101,15 @@ public:
     {
         U_UNUSED_PARAMETER(index);
         return U_SUCCESS;
+    }
+    USTATUS parseMeUpdateImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
+                               UModelIndex & index)
+    {
+        U_UNUSED_PARAMETER(image);
+        U_UNUSED_PARAMETER(localOffset);
+        U_UNUSED_PARAMETER(parent);
+        U_UNUSED_PARAMETER(index);
+        return U_INVALID_ME_PARTITION_TABLE;
     }
     USTATUS parseFptStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,
                           UModelIndex & index, bool & checksumValid)

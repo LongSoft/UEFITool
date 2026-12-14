@@ -98,6 +98,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::AcpiTable:                 return UString("ACPI table");
         case Types::FlashDescriptor:           return UString("Descriptor");
         case Types::ExecutableImage:           return UString("Executable image");
+        case Types::MePartition:               return UString("ME partition");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -113,6 +114,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("UEFI");
             else if (subtype == Subtypes::AmdImage)
                 return UString("AMD");
+            else if (subtype == Subtypes::MeUpdateImage)
+                return UString("ME");
             break;
         case Types::Padding:
             if (subtype == Subtypes::ZeroPadding)
@@ -214,6 +217,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Invalid");
             break;
         case Types::FptPartition:
+        case Types::MePartition:
             if (subtype == Subtypes::CodeFptPartition)
                 return UString("Code");
             else if (subtype == Subtypes::DataFptPartition)

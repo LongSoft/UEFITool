@@ -328,10 +328,12 @@ USTATUS FfsParser::parseImage(const UByteArray & buffer, const UINT32 localOffse
     // Try parsing as Intel image, once the image is in the tree its data can't be parsed as another image
     USTATUS result = parseIntelImage(buffer, localOffset, parent, index);
     if (U_SUCCESS != result && !index.isValid()) {
-        // Try parsing as AMD image, then as an ME region, then as generic UEFI image or file
+        // Try parsing as AMD image, then as an ME region or update image, then as generic UEFI image or file
         result = parseAMDImage(buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid() && isMeRegionFile(buffer))
             result = parseMeRegion(buffer, localOffset, parent, index);
+        if (U_SUCCESS != result && !index.isValid())
+            result = meParser->parseMeUpdateImage(buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid())
             result = parseGenericImage(buffer, localOffset, parent, index);
     }

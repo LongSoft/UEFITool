@@ -2425,6 +2425,181 @@ TEST_CASE("An ME region or update file is parsed as an ME region")
     CHECK(rootSubtype(meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10)) == Subtypes::UefiImage);
 }
 
+// The manifest an ME 6 or 7 code partition starts with: the header, version 6.2.50.1062, the partition name and
+// 8 bytes, no module entries, then the extensions given, with the manifest's size covering them
+static std::string meManifest(const std::string & name, const std::string & extensions)
+{
+    std::string manifest(0x290, '\0');
+    put(manifest, 0x00, 4, 4);
+    put(manifest, 0x04, 0x284 / 4, 4);
+    put(manifest, 0x08, 0x10000, 4);
+    put(manifest, 0x10, 0x8086, 4);
+    manifest.replace(0x1C, 4, "$MN2");
+    put(manifest, 0x24, 6, 2);
+    put(manifest, 0x26, 2, 2);
+    put(manifest, 0x28, 50, 2);
+    put(manifest, 0x2A, 1062, 2);
+    manifest.replace(0x284, 4, name);
+    manifest += extensions;
+    put(manifest, 0x18, manifest.size() / 4, 4);
+    return manifest;
+}
+
+// An update partition's entry naming a code partition at the offset given from the entry, with the partition's
+// SHA-256 stored byte-reversed
+static std::string udcEntry(const std::string & name, const UINT32 offset, const std::string & partition)
+{
+    std::string entry(0x44, '\0');
+    entry.replace(0, 4, "$UDC");
+    put(entry, 0x04, 0x44 / 4, 4);
+    entry.replace(0x08, 4, name);
+    UINT8 digest[32];
+    sha256(partition.data(), (unsigned long)partition.size(), digest);
+    for (size_t i = 0; i < 32; i++)
+        entry[0x0C + i] = (char)digest[31 - i];
+    entry.replace(0x2C, 4, name);
+    put(entry, 0x3C, offset, 4);
+    put(entry, 0x40, partition.size(), 4);
+    return entry;
+}
+
+// An update partition's entry giving the glue partition's place from the entry, or offset and size 0 for none
+static std::string gltExtension(const UINT32 offset, const UINT32 size)
+{
+    std::string extension(0x10, '\0');
+    extension.replace(0, 4, "$GLT");
+    put(extension, 0x04, 0x10 / 4, 4);
+    put(extension, 0x08, offset, 4);
+    put(extension, 0x0C, size, 4);
+    return extension;
+}
+
+static std::string mcpExtension(const UINT32 codeSize, const UINT32 manifestSize)
+{
+    std::string extension(0x38, '\0');
+    extension.replace(0, 4, "$MCP");
+    put(extension, 0x04, 0x38 / 4, 4);
+    put(extension, 0x08, codeSize, 4);
+    put(extension, 0x0C, manifestSize, 4);
+    return extension;
+}
+
+static std::string padTo(std::string data, const size_t size, const char fill)
+{
+    data.resize(size, fill);
+    return data;
+}
+
+// An ME 6 update image: the update partition at 0, whose entries name FTPR at 1000h and NFTP at 2000h, and
+// with glue, an 800h-byte GLUT partition at 3000h
+static std::string me6UpdateImage(const bool glue = false)
+{
+    const std::string ftpr = padTo(meManifest("FTPR", std::string()), 0x1000, 'f');
+    const std::string nftp = padTo(meManifest("NFTP", std::string()), 0x1000, 'n');
+    const std::string updp = meManifest("UPDP",
+                                        udcEntry("FTPR", 0x1000 - 0x290, ftpr)
+                                            + udcEntry("NFTP", 0x2000 - 0x2D4, nftp)
+                                            + (glue ? gltExtension(0x3000 - 0x318, 0x800) : gltExtension(0, 0)));
+    return padTo(updp, 0x1000, '\0') + ftpr + nftp + (glue ? padTo("GLUT", 0x800, 'g') : std::string());
+}
+
+static std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<UModelIndex> children;
+    for (int i = 0; i < model.rowCount(index); i++)
+        children.push_back(model.index(i, 0, index));
+    return children;
+}
+
+TEST_CASE("An ME 6 update image holds the partitions its update partition names, with their hashes checked")
+{
+    const UByteArray image = toBytes(me6UpdateImage());
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    CHECK(model.type(root) == Types::Image);
+    CHECK(model.subtype(root) == Subtypes::MeUpdateImage);
+    CHECK(str(model.info(root)).find("Version: 6.2.50.1062") != std::string::npos);
+    const std::vector<UModelIndex> partitions = childrenOf(model, root);
+    REQUIRE(partitions.size() == 3);
+    const char* names[] = { "UPDP", "FTPR", "NFTP" };
+    for (size_t i = 0; i < 3; i++) {
+        CHECK(model.type(partitions[i]) == Types::MePartition);
+        CHECK(model.subtype(partitions[i]) == Subtypes::CodeFptPartition);
+        CHECK(str(model.name(partitions[i])) == names[i]);
+        CHECK(model.offset(partitions[i]) == i * 0x1000);
+        CHECK(model.fullSize(partitions[i]) == 0x1000);
+    }
+    CHECK(str(model.info(partitions[1])).find(", valid") != std::string::npos);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // A partition whose bytes changed says so
+    std::string changed = me6UpdateImage();
+    changed[0x2F00] = 'x';
+    TreeModel changedModel;
+    FfsParser changedParser(&changedModel);
+    REQUIRE(changedParser.parse(toBytes(changed)) == U_SUCCESS);
+    CHECK(str(changedModel.info(childrenOf(changedModel, changedModel.index(0, 0))[2])).find(", invalid")
+          != std::string::npos);
+    CHECK(hasMessage(changedParser, "NFTP partition hash is invalid"));
+}
+
+TEST_CASE("An ME 6 update image holds the glue partition its update partition places")
+{
+    const UByteArray image = toBytes(me6UpdateImage(true));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<UModelIndex> partitions = childrenOf(model, model.index(0, 0));
+    REQUIRE(partitions.size() == 4);
+    CHECK(model.type(partitions[3]) == Types::MePartition);
+    CHECK(model.subtype(partitions[3]) == Subtypes::GlutFptPartition);
+    CHECK(str(model.name(partitions[3])) == "GLUT");
+    CHECK(model.offset(partitions[3]) == 0x3000);
+    CHECK(model.fullSize(partitions[3]) == 0x800);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // A glue partition past the end of the image is no ME update image
+    TreeModel cutModel;
+    FfsParser cutParser(&cutModel);
+    (void)cutParser.parse(toBytes(me6UpdateImage(true).substr(0, 0x3400)));
+    CHECK(cutModel.subtype(cutModel.index(0, 0)) == Subtypes::UefiImage);
+}
+
+TEST_CASE("An ME 7 update image holds its partitions by the code sizes of their manifests")
+{
+    // FTPR's code ends at 1800h, and NFTP starts at the next 1000h boundary, after FFh bytes
+    const std::string ftprManifest = meManifest("FTPR", mcpExtension(0x1800, 0x2C8));
+    const std::string nftpManifest = meManifest("NFTP", mcpExtension(0x1000, 0x2C8));
+    const UByteArray image =
+        toBytes(padTo(padTo(ftprManifest, 0x1800, 'f'), 0x2000, '\xFF') + padTo(nftpManifest, 0x1000, 'n'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    CHECK(model.subtype(root) == Subtypes::MeUpdateImage);
+    const std::vector<UModelIndex> children = childrenOf(model, root);
+    REQUIRE(children.size() == 3);
+    CHECK(str(model.name(children[0])) == "FTPR");
+    CHECK(model.fullSize(children[0]) == 0x1800);
+    CHECK(model.type(children[1]) == Types::Padding);
+    CHECK(str(model.name(children[2])) == "NFTP");
+    CHECK(model.offset(children[2]) == 0x2000);
+    CHECK(model.fullSize(children[2]) == 0x1000);
+    CHECK(str(model.info(children[0])).find("Code size: 1800h") != std::string::npos);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A manifest whose partitions can't be found is no ME update image")
+{
+    // An entry leading to bytes without a manifest, and a code partition without a code size
+    std::string image = me6UpdateImage();
+    image.replace(0x2000 + 0x1C, 4, "$XXX");
+    CHECK(rootSubtype(image) == Subtypes::UefiImage);
+    CHECK(rootSubtype(padTo(meManifest("FTPR", std::string()), 0x2000, 'f')) == Subtypes::UefiImage);
+}
+
 TEST_CASE("The boot path of an Intel image is a recovery path")
 {
     // The ACM file at 48h, both startup ACM entries pointing into its header, then the FIT file at 160h with

@@ -114,6 +114,47 @@ typedef struct IFWI_17_LAYOUT_HEADER_ {
 
 #define ME_MANIFEST_HEADER_ID 0x324E4D24 //$MN2
 
+// ME 6 and 7 code partitions start with a manifest: the header of CPD_MANIFEST_HEADER with the number of module
+// entries in Reserved1, the RSA key and signature, the partition name and 8 bytes, the module entries of 60h
+// bytes, then the extensions, each a signature and a length in dwords, with unused bytes between some of them
+#define ME_MANIFEST_HEADER_TYPE    4
+#define ME_MANIFEST_VENDOR_INTEL   0x8086
+#define ME_MANIFEST_MODULE_SIZE    0x60
+#define ME_MANIFEST_NAME_AREA_SIZE 0x0C
+#define ME_UDC_SIGNATURE           0x43445524 //$UDC
+#define ME_MCP_SIGNATURE           0x50434D24 //$MCP
+#define ME_GLT_SIGNATURE           0x544C4724 //$GLT
+
+// An extension of an ME 6 update partition's manifest naming a code partition of the update image
+typedef struct ME_UDC_ENTRY_ {
+    UINT32 Signature;
+    UINT32 Length; // In dwords
+    CHAR8 Name[4];
+    UINT8 Hash[32]; // SHA-256 of the whole partition, stored byte-reversed
+    CHAR8 Name2[4]; // The name again
+    UINT8 Reserved[12];
+    UINT32 Offset; // From the start of this entry
+    UINT32 Size;
+} ME_UDC_ENTRY;
+
+// An extension of an ME 6 update partition's manifest placing the glue partition of the update image, with
+// offset and size 0 when there is none
+typedef struct ME_GLT_ENTRY_ {
+    UINT32 Signature;
+    UINT32 Length; // In dwords
+    UINT32 Offset; // From the start of this entry
+    UINT32 Size;
+} ME_GLT_ENTRY;
+
+// An extension of an ME 7 code partition's manifest giving the partition's size
+typedef struct ME_MCP_EXTENSION_ {
+    UINT32 Signature;
+    UINT32 Length;   // In dwords
+    UINT32 CodeSize; // Of the whole partition, manifest included
+    UINT32 ManifestSize;
+    UINT8 Reserved[40];
+} ME_MCP_EXTENSION;
+
 // Restore previous packing rules
 #pragma pack(pop)
 

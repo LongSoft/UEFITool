@@ -496,6 +496,7 @@ void UEFITool::populateUi(const QModelIndex & current)
                                      || type == Types::IfwiHeader
                                      || type == Types::IfwiPartition
                                      || type == Types::FptPartition
+                                     || type == Types::MePartition
                                      || type == Types::FptEntry
                                      || type == Types::BpdtPartition
                                      || type == Types::BpdtEntry

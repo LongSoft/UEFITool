@@ -135,6 +135,7 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
         case Types::Capsule:
         case Types::IfwiPartition:
         case Types::FptPartition:
+        case Types::MePartition:
         case Types::BpdtPartition:
         case Types::PspFile:
         case Types::ExecutableImage: return true;
