@@ -9,15 +9,17 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Writes fuzzing seeds out of firmware images. For the whole-image target, these are small items the parser finds
- on its own in a raw area (volumes, BPDT stores, microcode, ...). For the wrapped targets, they are the inputs
- the wrappers in fuzz_common.h expect. Usage: uefitool_seeds -o dir [--target t] [--max-size bytes] image...
+ Writes fuzzing seeds out of firmware images. For the whole-image target, these are small items of every format
+ (volumes, capsules, microcode, ...), as the parser finds most of them on its own in a raw area. For the wrapped
+ targets, they are the inputs the wrappers in fuzz_common.h expect.
+ Usage: uefitool_seeds -o dir [--target t] [--max-size bytes] [--per-type count] image...
  */
 
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <set>
 #include <string>
 
@@ -32,9 +34,46 @@
 
 enum SeedTarget { ImageTarget, NvramTarget, MeTarget, FitTarget };
 
+// What the seeds are limited by, and what was written
+struct SeedOutput {
+    std::string dir;
+    size_t maxSize;
+    int maxPerType;
+    std::set<UINT32> seen;
+    std::map<UINT8, int> written;
+    int total;
+};
+
 static bool hasChildOfType(const TreeModel & model, const UModelIndex & index, UINT8 type)
 {
     return model.rowCount(index) > 0 && model.type(model.index(0, 0, index)) == type;
+}
+
+// What holds items of other formats, and is no format that needs seeds of its own
+static bool isFrame(const UINT8 type)
+{
+    switch (type) {
+        case Types::Root:
+        case Types::Image:
+        case Types::Region:
+        case Types::Padding:
+        case Types::File:
+        case Types::Section:
+        case Types::FreeSpace: return true;
+        default:               return false;
+    }
+}
+
+// An item of a format, and not a part of one, such as an entry of a store
+static bool isWholeFormat(const TreeModel & model, const UModelIndex & index)
+{
+    if (isFrame(model.type(index)))
+        return false;
+    const UModelIndex parent = model.parent(index);
+    if (!parent.isValid())
+        return true;
+    const UINT8 parentType = model.type(parent);
+    return isFrame(parentType) || parentType == Types::Volume || parentType == Types::Capsule;
 }
 
 // The seed for the target that the item gives, or nothing
@@ -44,13 +83,7 @@ static UByteArray seedOf(const TreeModel & model, const UModelIndex & index, See
     const UINT8 subtype = model.subtype(index);
     switch (target) {
         case ImageTarget:
-            if (type == Types::Volume
-                || type == Types::Capsule
-                || type == Types::BpdtStore
-                || type == Types::IntelMicrocode
-                || type == Types::AmdMicrocode
-                || type == Types::InsydeFlashDeviceMapStore
-                || type == Types::DellDvarStore)
+            if (isWholeFormat(model, index))
                 return static_cast<const TreeItem*>(index.internalPointer())->full();
             break;
         case NvramTarget:
@@ -68,22 +101,28 @@ static UByteArray seedOf(const TreeModel & model, const UModelIndex & index, See
     return UByteArray();
 }
 
-static void walk(const TreeModel & model, const UModelIndex & index, const std::string & dir, SeedTarget target,
-                 size_t maxSize, std::set<UINT32> & seen, int & written)
+static void writeSeed(SeedOutput & output, const UByteArray & seed, const UINT8 type, const char* kind)
 {
-    const UByteArray seed = seedOf(model, index, target);
-    if (!seed.isEmpty() && (size_t)seed.size() <= maxSize) {
-        const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const Bytef*>(seed.constData()), (uInt)seed.size());
-        if (seen.insert(crc).second) {
-            char name[64];
-            snprintf(name, sizeof(name), "/%02X-%08X.bin", model.type(index), crc);
-            std::ofstream f((dir + name).c_str(), std::ios::binary);
-            f.write(seed.constData(), seed.size());
-            written++;
-        }
-    }
+    if (seed.isEmpty() || (size_t)seed.size() > output.maxSize || output.written[type] >= output.maxPerType)
+        return;
+    const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const Bytef*>(seed.constData()), (uInt)seed.size());
+    if (!output.seen.insert(crc).second)
+        return;
+    char name[64];
+    snprintf(name, sizeof(name), "/%s-%08X.bin", kind, crc);
+    std::ofstream f((output.dir + name).c_str(), std::ios::binary);
+    f.write(seed.constData(), seed.size());
+    output.written[type]++;
+    output.total++;
+}
+
+static void walk(const TreeModel & model, const UModelIndex & index, SeedTarget target, SeedOutput & output)
+{
+    char kind[8];
+    snprintf(kind, sizeof(kind), "%02X", model.type(index));
+    writeSeed(output, seedOf(model, index, target), model.type(index), kind);
     for (int i = 0; i < model.rowCount(index); i++)
-        walk(model, model.index(i, 0, index), dir, target, maxSize, seen, written);
+        walk(model, model.index(i, 0, index), target, output);
 }
 
 // The size of the structure a FIT entry points to, if the FIT target parses that type
@@ -152,31 +191,35 @@ static UByteArray fitSeed(const UByteArray & image)
 
 int main(int argc, char* argv[])
 {
-    std::string dir;
+    SeedOutput output;
+    output.maxSize = 256 * 1024;
+    output.maxPerType = INT32_MAX;
+    output.total = 0;
     SeedTarget target = ImageTarget;
-    size_t maxSize = 256 * 1024;
     int first = 1;
-    for (; first < argc && argv[first][0] == '-'; first++) {
-        if (!strcmp(argv[first], "-o") && first + 1 < argc)
-            dir = argv[++first];
-        else if (!strcmp(argv[first], "--max-size") && first + 1 < argc)
-            maxSize = (size_t)strtoul(argv[++first], NULL, 0);
-        else if (!strcmp(argv[first], "--target") && first + 1 < argc) {
-            const std::string name = argv[++first];
-            target = name == "nvram" ? NvramTarget
-                : name == "me"       ? MeTarget
-                : name == "fit"      ? FitTarget
-                                     : ImageTarget;
-        }
+    for (; first + 1 < argc && argv[first][0] == '-'; first += 2) {
+        const std::string option = argv[first];
+        const std::string value = argv[first + 1];
+        if (option == "-o")
+            output.dir = value;
+        else if (option == "--max-size")
+            output.maxSize = (size_t)strtoul(value.c_str(), NULL, 0);
+        else if (option == "--per-type")
+            output.maxPerType = atoi(value.c_str());
+        else if (option == "--target" && value == "nvram")
+            target = NvramTarget;
+        else if (option == "--target" && value == "me")
+            target = MeTarget;
+        else if (option == "--target" && value == "fit")
+            target = FitTarget;
     }
-    if (dir.empty() || first >= argc) {
+    if (output.dir.empty() || first >= argc) {
         std::cerr
-            << "Usage: uefitool_seeds -o dir [--target image|nvram|me|fit] [--max-size bytes] image..."
+            << "Usage: uefitool_seeds -o dir [--target image|nvram|me|fit] [--max-size bytes]"
+            << " [--per-type count] image..."
             << std::endl;
         return 2;
     }
-    std::set<UINT32> seen;
-    int written = 0;
     for (int i = first; i < argc; i++) {
         std::ifstream in(argv[i], std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -184,23 +227,15 @@ int main(int argc, char* argv[])
             continue;
         const UByteArray image(bytes.data(), (int32_t)bytes.size());
         if (target == FitTarget) {
-            const UByteArray seed = fitSeed(image);
-            const UINT32 crc =
-                (UINT32)crc32(0, reinterpret_cast<const Bytef*>(seed.constData()), (uInt)seed.size());
-            if (!seed.isEmpty() && seen.insert(crc).second) {
-                char name[64];
-                snprintf(name, sizeof(name), "/FIT-%08X.bin", crc);
-                std::ofstream((dir + name).c_str(), std::ios::binary).write(seed.constData(), seed.size());
-                written++;
-            }
+            writeSeed(output, fitSeed(image), Types::IntelFit, "FIT");
             continue;
         }
         TreeModel model;
         FfsParser parser(&model);
         (void)parser.parse(image);
         for (int r = 0; r < model.rowCount(); r++)
-            walk(model, model.index(r, 0), dir, target, maxSize, seen, written);
+            walk(model, model.index(r, 0), target, output);
     }
-    std::cout << written << " seeds written to " << dir << std::endl;
+    std::cout << output.total << " seeds written to " << output.dir << std::endl;
     return 0;
 }

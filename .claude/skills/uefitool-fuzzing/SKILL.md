@@ -30,7 +30,8 @@ their own watchers and word-split paths.
   fork job execs the binary again. Test fixes with `~/UEFITool-builds/fuzz` instead
   (`harness.py build --only fuzz`).
 - **Seeds:**
-  - the `uefitool_seeds` tool of the tests project extracts items from corpus images;
+  - the `uefitool_seeds` tool of the tests project extracts items of every format from corpus images.
+    `--per-type 12 --max-size 65536` keeps the set small;
   - `scripts/make_amd_seeds.py <corpus> <out>` makes the AMD seeds;
   - the `fuzzreplay` and `fuzzreplay_bruteforce` CTests of the fuzz build replay `fuzz-regressions` and
     `crafted` through the image and brute-force targets.
