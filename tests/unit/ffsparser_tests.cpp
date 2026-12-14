@@ -1917,6 +1917,71 @@ TEST_CASE("An AMD image is mapped by its highest volume top file, whatever the o
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A BIOS binary the PSP copies to RAM doesn't map its AMD image")
+{
+    // The binary in the middle of the image holds the only volume top file, and the image ends at 4 GB
+    std::string bytes(0x40000, '\xFF');
+    const std::string volume = topVolume(std::vector<std::string>(), 0, 0x8000);
+    bytes.replace(0x28000, volume.size(), volume);
+    bytes.replace(0x2FFF0, 3, "\x90\x90\xE9");
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, 0x8000, 4);
+    put(entry, 8, 0xFFFC0000 + 0x28000, 8);
+    put(entry, 16, 0x9D00000, 8);
+    placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::PspFile) == 1);
+    REQUIRE(countItems(model, Types::Volume) == 1);
+    const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+    REQUIRE(mappings.size() == 1);
+    CHECK(mappings[0].addressDiff == 0x100000000ULL - 0x40000);
+    CHECK(parser.getAddressDiff() == 0x100000000ULL - 0x40000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Bytes behind the flash of an AMD image don't move its end from 4 GB")
+{
+    // A 16 MB flash with 410h more bytes after it, with and without a volume top file at the end of the flash
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string bytes(0x1000000, '\xFF');
+        const std::string volume = i == 0
+            ? topVolume(std::vector<std::string>(), 0, 0x8000)
+            : ffsVolume(std::vector<std::string>(
+                  1, ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "data"))));
+        bytes.replace(0xFF8000, volume.size(), volume);
+        bytes.replace(0xFFFFF0, 3, "\x90\x90\xE9");
+        std::string entry(24, '\0');
+        entry[0] = (char)AMD_BIOS_BIN;
+        put(entry, 2, 0x0001, 2); // reset image
+        put(entry, 4, 0x8000, 4);
+        put(entry, 8, 0xFFFF8000, 8);
+        put(entry, 16, 0x9D00000, 8);
+        placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+        const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+        put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFF021000, 4);
+        put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFF022000, 4);
+        const UByteArray image = toBytes(bytes + std::string(0x410, 'f'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::PspFile) == 1);
+        const UModelIndex found = firstItem(model, Types::Volume);
+        REQUIRE(found.isValid());
+        REQUIRE(model.base(found) == 0xFF8000);
+        CHECK(str(model.info(found)).find("Header address: FFFF8000h") != std::string::npos);
+        CHECK(parser.getAddressDiff() == 0xFF000000ULL);
+        const UModelIndex footer = model.findByBase(0x1000000);
+        CHECK(str(model.info(footer)).find("ddress:") == std::string::npos);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 // A 256 KB AMD image whose BIOS directory names 8000h bytes at 24000h as the uncompressed BIOS binary the
 // processor starts in. The binary ends with the bytes given, and there is a small volume in its middle
 static std::string amdImageWithBiosBinary(const std::string & end)

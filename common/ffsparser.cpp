@@ -5294,6 +5294,17 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     const UINT32 vtfSize = model->fullSize(lastVtf);
     addressDiff = 0xFFFFFFFFULL - model->base(lastVtf) - vtfSize + 1;
 
+    // The PSP copies the BIOS binary it starts an AMD processor in to RAM, so the VTF in there says nothing about
+    // the flash. Each bank of the image ends at 4 GB, and the first pass mapped it like that
+    if (model->findParentOfType(lastVtf, Types::PspFile).isValid()) {
+        for (size_t i = 0; i < indexesAddressDiffs.size(); i++) {
+            const UINT64 bankBase = model->base(indexesAddressDiffs[i].first);
+            if (model->base(lastVtf) >= bankBase
+                && model->base(lastVtf) < bankBase + model->fullSize(indexesAddressDiffs[i].first))
+                addressDiff = indexesAddressDiffs[i].second;
+        }
+    }
+
     // The FIT pointer sits right below 4 GB, at the end of the last VTF in most images. Some images keep reset
     // code of their own after the last volume, and there the end of the image is the top of the address space
     const UByteArray vtfBody = model->body(lastVtf);
@@ -10573,7 +10584,11 @@ USTATUS FfsParser::parseAMDImage(const UByteArray & amdImage, const UINT32 local
 
         typename std::decay<decltype(indexesAddressDiffs)>::type::value_type p;
         p.first = bankIndex;
-        p.second = 0x100000000ULL - model->base(p.first) - model->fullSize(p.first);
+        // The flash of the bank ends at 4 GB. One over 16 MB has 32 MB or more, so in a shorter bank the bytes
+        // past 16 MB lie behind the flash, such as a footer of the file
+        const UINT32 bankSize = model->fullSize(p.first);
+        const UINT32 flashSize = bankSize > pageSize && bankSize < 2 * pageSize ? pageSize : bankSize;
+        p.second = 0x100000000ULL - model->base(p.first) - flashSize;
         addressDiff = p.second;
         indexesAddressDiffs.push_back(p);
     }
