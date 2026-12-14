@@ -435,7 +435,7 @@ private:
     USTATUS parsePfrBlock(const UByteArray & block, const UINT32 localOffset, const UModelIndex & parent);
     void parsePfrManifest(const UModelIndex & index);
     void checkPfrBlocks(const UModelIndex & index);
-    void checkPfrSignatures(const UModelIndex & item);
+    void checkPfrSignatures(const UModelIndex & item, std::vector<std::pair<UString, UINT32>> & shownKeys);
     void checkPfrRanges(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft);
     USTATUS parseVendorData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & parent);
     void checkVendorData(const UModelIndex & index);

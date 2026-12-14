@@ -10326,6 +10326,51 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
     }
 }
 
+TEST_CASE("The keys that Intel's firmware resilience blocks share are in the security text once")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(2, 1, 1));
+    regions.push_back(region(1, 2, 4));
+    std::string valid = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + ffsVolume(std::vector<std::string>(), 0x1000)
+        + std::string(0x2000, '\xFF');
+    const std::string block = signedPfrBlock(valid);
+    valid.replace(0x3000, block.size(), block);
+    valid.replace(0x4000, block.size(), block);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        // The second block has another root key, and the signing key is still the same
+        std::string bytes = valid;
+        if (i == 1)
+            bytes[0x40A0] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::PfrBlock) == 2);
+        const std::string security = str(parser.getSecurityInfo());
+        const size_t first = security.find("Intel PFR block found at base 3000h\n");
+        const size_t second = security.find("Intel PFR block found at base 4000h\n");
+        REQUIRE(first != std::string::npos);
+        REQUIRE(second != std::string::npos);
+        const std::string firstText = security.substr(first, second - first);
+        const std::string secondText = security.substr(second);
+        CHECK(firstText.find("ECDSA P-256 root key:\n11A40665") != std::string::npos);
+        CHECK(firstText.find("ECDSA P-256 signing key 2h:\n11A40665") != std::string::npos);
+        CHECK(firstText.find("Signing key signature:\n4E4C528B") != std::string::npos);
+        CHECK(secondText.find(i == 0 ? "ECDSA P-256 root key: same as in the block at base 3000h\n"
+                                     : "ECDSA P-256 root key:\n10A40665")
+              != std::string::npos);
+        CHECK(secondText.find("ECDSA P-256 signing key 2h: same as in the block at base 3000h\n"
+                              "Signing key signature: same as in the block at base 3000h\n")
+              != std::string::npos);
+        CHECK(secondText.find(i == 0 ? "Signing key signature check: passed\nHeader signature:\n877E095C"
+                                     : "Signing key signature check: failed\nHeader signature:\n877E095C")
+              != std::string::npos);
+    }
+}
+
 TEST_CASE("ITE controller firmware without a size ends at a blank bank, the next firmware or the next volume")
 {
     const std::string plain = iteFirmware("ITE EC-V14.4", 0x10100);

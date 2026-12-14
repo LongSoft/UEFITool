@@ -241,9 +241,22 @@ void FfsParser::parsePfrManifest(const UModelIndex & index)
     model->addInfoLine(index, usprintf("Range count: %u\n", rangeCount));
 }
 
+// All blocks of an image can hold the same keys, so a block only names the first one that holds its key
+static UString pfrKeyText(const UString & label, const std::string & numbers, const UINT32 blockBase,
+                          std::vector<std::pair<UString, UINT32>> & shownKeys)
+{
+    const UString text = label + hexBytes(numbers, true) + UString("\n");
+    for (size_t i = 0; i < shownKeys.size(); i++) {
+        if (shownKeys[i].first == text)
+            return label + usprintf(" same as in the block at base %Xh\n", shownKeys[i].second);
+    }
+    shownKeys.push_back(std::make_pair(text, blockBase));
+    return text;
+}
+
 // The root key signs the signing key, which signs the header with the hash of the content. The platform knows the
 // hash of its root key, and nothing in the image tells it
-void FfsParser::checkPfrSignatures(const UModelIndex & item)
+void FfsParser::checkPfrSignatures(const UModelIndex & item, std::vector<std::pair<UString, UINT32>> & shownKeys)
 {
     const UByteArray header = model->header(item);
     const ByteReader reader(header);
@@ -268,13 +281,15 @@ void FfsParser::checkPfrSignatures(const UModelIndex & item)
         pfrSignatureValid(keys.SigningKey, keys.HeaderSignature, header.left(sizeof(PFR_BLOCK_HEADER)));
     const UINT32 rootSize = pfrNumberSize(keys.RootKey);
     const UINT32 signingSize = pfrNumberSize(keys.SigningKey);
-    securityInfo += usprintf("ECDSA P-%u root key:", rootSize * 8)
-        + hexBytes(pfrNumbers(keys.RootKey.X, keys.RootKey.Y, rootSize), true)
-        + usprintf("\nECDSA P-%u signing key %Xh:", signingSize * 8, keys.SigningKey.KeyId)
-        + hexBytes(pfrNumbers(keys.SigningKey.X, keys.SigningKey.Y, signingSize), true)
-        + UString("\nSigning key signature:")
-        + hexBytes(pfrNumbers(keys.SigningKeySignature.R, keys.SigningKeySignature.S, rootSize), true)
-        + usprintf("\nSigning key signature check: %s\nHeader signature:", keyValid ? "passed" : "failed")
+    const UINT32 base = model->base(item);
+    securityInfo += pfrKeyText(usprintf("ECDSA P-%u root key:", rootSize * 8),
+                               pfrNumbers(keys.RootKey.X, keys.RootKey.Y, rootSize), base, shownKeys);
+    securityInfo += pfrKeyText(usprintf("ECDSA P-%u signing key %Xh:", signingSize * 8, keys.SigningKey.KeyId),
+                               pfrNumbers(keys.SigningKey.X, keys.SigningKey.Y, signingSize), base, shownKeys);
+    securityInfo +=
+        pfrKeyText(UString("Signing key signature:"),
+                   pfrNumbers(keys.SigningKeySignature.R, keys.SigningKeySignature.S, rootSize), base, shownKeys);
+    securityInfo += usprintf("Signing key signature check: %s\nHeader signature:", keyValid ? "passed" : "failed")
         + hexBytes(pfrNumbers(keys.HeaderSignature.R, keys.HeaderSignature.S, signingSize), true)
         + usprintf("\nHeader signature check: %s\n", headerValid ? "passed" : "failed");
     model->addInfoLine(item, usprintf("Signature check: %s\n", keyValid && headerValid ? "passed" : "failed"));
@@ -354,13 +369,14 @@ void FfsParser::checkPfrRanges(const UModelIndex & index, const UModelIndex & it
 void FfsParser::checkPfrBlocks(const UModelIndex & index)
 {
     UINT64 sizeLeft = (UINT64)openedImage.size() * MAX_PFR_CHECK_IMAGE_SIZES;
+    std::vector<std::pair<UString, UINT32>> shownKeys;
     for (size_t i = 0; i < pfrBlocks.size(); i++) {
         const UModelIndex & item = pfrBlocks[i];
         const UINT8 subtype = model->subtype(item);
         securityInfo += usprintf("Intel PFR block found at base %Xh\nContent: ", model->base(item))
             + itemSubtypeToUString(Types::PfrBlock, subtype)
             + UString("\n");
-        checkPfrSignatures(item);
+        checkPfrSignatures(item, shownKeys);
         if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock)
             checkPfrRanges(index, item, sizeLeft);
         securityInfo += UString("\n");
