@@ -177,3 +177,66 @@ TEST_CASE("A pin in data the PSP decompresses doesn't break R6")
     CHECK(model.addRecord(inside, pinRecord));
     CHECK(broken(model).empty());
 }
+
+// The test image mapped to the 16 bytes below 4 GB: a root with two children of 8 bytes
+static UModelIndex mappedImage(TreeModel & model)
+{
+    const UModelIndex root = add(model, 0, image(), UModelIndex());
+    add(model, 0, image().left(8), root);
+    add(model, 8, image().mid(8), root);
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    mappingRecord.addressDiff = 0xFFFFFFF0;
+    model.addRecord(root, mappingRecord);
+    return root;
+}
+
+// A reference held in a field of 4 bytes
+static REFERENCE_RECORD reference(const UINT32 field, const UINT64 value, const bool notFound)
+{
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = value;
+    referenceRecord.field = field;
+    referenceRecord.width = 4;
+    referenceRecord.encoding = ReferenceEncodings::PhysicalAddress;
+    referenceRecord.notFound = notFound;
+    return referenceRecord;
+}
+
+TEST_CASE("References in different fields of an item are fine, two in one field break R5")
+{
+    TreeModel model;
+    const UModelIndex first = model.index(0, 0, mappedImage(model));
+    CHECK(model.addRecord(first, reference(0, 0xFFFFFFF8, false)));
+    CHECK(model.addRecord(first, reference(4, 0xFFFFFFFC, false)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(first, reference(4, 0xFFFFFFF8, false)));
+    CHECK(broken(model) == only("R5-facts"));
+}
+
+TEST_CASE("A reference whose field runs past its item breaks R7")
+{
+    TreeModel model;
+    const UModelIndex root = mappedImage(model);
+    CHECK(model.addRecord(model.index(0, 0, root), reference(4, 0xFFFFFFF8, false)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(model.index(1, 0, root), reference(6, 0xFFFFFFF8, false)));
+    CHECK(broken(model) == only("R7-references"));
+}
+
+TEST_CASE("A reference that resolves although marked not found breaks R7")
+{
+    TreeModel model;
+    const UModelIndex first = model.index(0, 0, mappedImage(model));
+    // An address below the mapped space leads nowhere, so marked not found, it is fine
+    CHECK(model.addRecord(first, reference(0, 0x1000, true)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(first, reference(4, 0xFFFFFFF8, true)));
+    CHECK(broken(model) == only("R7-references"));
+
+    TreeModel unmarked;
+    CHECK(unmarked.addRecord(unmarked.index(0, 0, mappedImage(unmarked)), reference(0, 0x1000, false)));
+    CHECK(broken(unmarked) == only("R7-references"));
+}

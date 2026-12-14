@@ -33,6 +33,7 @@
 #include "../../common/ffs.h"
 #include "../../common/types.h"
 #include "../../common/records.h"
+#include "../../common/resolver.h"
 #include "../../common/bytereader.h"
 #include "../../common/guiddatabase.h"
 #include "../../common/keydatabase.h"
@@ -147,7 +148,18 @@ static std::string pinReasonName(const UINT8 reason)
     return o.str();
 }
 
-static std::string recordText(const ItemRecord & record)
+// An encoding the printer doesn't know prints as its number, so a new one shows in the snapshots
+static std::string referenceEncodingName(const UINT8 encoding)
+{
+    if (encoding == ReferenceEncodings::PhysicalAddress)
+        return "physical-address";
+    std::ostringstream o;
+    o << (unsigned)encoding;
+    return o.str();
+}
+
+// A record of the item at index; a reference also shows where it leads, as the item's path and the offset there
+static std::string recordText(const TreeModel & model, const UModelIndex & index, const ItemRecord & record)
 {
     std::ostringstream o;
     VOLUME_RECORD volume;
@@ -164,6 +176,7 @@ static std::string recordText(const ItemRecord & record)
     TE_IMAGE_BASE_TYPE_RECORD teBaseType;
     NVAR_ENTRY_RECORD nvar;
     ADDRESS_MAPPING_RECORD mapping;
+    REFERENCE_RECORD reference;
     PAD_FILE_GUID_RECORD padFileGuid;
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
     PIN_RECORD pin;
@@ -233,6 +246,25 @@ static std::string recordText(const ItemRecord & record)
             << hex(nvar.next);
     else if (decode(record, mapping))
         o << "address-mapping addressDiff=" << hex(mapping.addressDiff);
+    else if (decode(record, reference)) {
+        o
+            << "reference encoding="
+            << referenceEncodingName(reference.encoding)
+            << " field="
+            << hex(reference.field)
+            << " width="
+            << (unsigned)reference.width
+            << " value="
+            << hex(reference.value)
+            << " notFound="
+            << (unsigned)reference.notFound
+            << " target=";
+        ReferenceTarget target;
+        if (resolveReference(&model, index, reference, target))
+            o << path(target.item) << '+' << hex(target.offset);
+        else
+            o << '-';
+    }
     else if (decode(record, padFileGuid))
         o << "pad-file-guid guid=" << guid(padFileGuid.guid) << " count=" << padFileGuid.count;
     else if (decode(record, lastSectionPadding))
@@ -299,7 +331,7 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
 
     const std::vector<ItemRecord> records = model.records(index);
     for (size_t i = 0; i < records.size(); i++)
-        out << "  record: " << recordText(records[i]) << '\n';
+        out << "  record: " << recordText(model, index, records[i]) << '\n';
     lines(out, "  | ", str(model.info(index)));
 
     for (int i = 0; i < model.rowCount(index); i++)

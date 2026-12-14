@@ -201,6 +201,9 @@ private:
     UINT32 imageBase;
     UINT64 addressDiff;
     UINT32 fitPointer;
+    // The item holding the FIT pointer and the pointer's offset in its bytes, for the reference to the FIT
+    UModelIndex fitPointerSource;
+    UINT32 fitPointerField;
     UINT64 pspMaxOffset;
     UINT32 pspRomSize;
     UINT32 pspSlotBase;
@@ -479,6 +482,19 @@ private:
     // Records why an item must stay at its address, once for each reason and detail; only on items with fixed
     // addresses
     void addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail = 0);
+    // Adds a record while the item has room for it and for the pin that says the rest were left out, which
+    // takes the last place; returns false for a record left out
+    template <typename T> bool addRecord(const UModelIndex & index, const T & record)
+    {
+        if (model->recordCount(index) < MAX_ITEM_RECORDS - 1)
+            return model->addRecord(index, record);
+        dropRecord(index);
+        return false;
+    }
+    void dropRecord(const UModelIndex & index);
+    // Records a field of the source item that holds a reference, marked not found when it leads to no item
+    bool addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
+                      const UINT8 encoding);
     // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
     // anything in the data is parsed
     void addPspDecompression(const UModelIndex & index);

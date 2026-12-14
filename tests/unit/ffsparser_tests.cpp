@@ -24,6 +24,7 @@
 #include "../../common/ffsreport.h"
 #include "../../common/intel_fit.h"
 #include "../../common/parserinvariants.h"
+#include "../../common/resolver.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
 #include "../../common/zlib/zlib.h"
@@ -136,6 +137,16 @@ static bool hasMessage(const FfsParser & parser, const std::string & text)
         if (str(messages[i].first).find(text) != std::string::npos)
             return true;
     return false;
+}
+
+static size_t messageCount(const FfsParser & parser, const std::string & text)
+{
+    const std::vector<std::pair<UString, UModelIndex>> messages = parser.getMessages();
+    size_t count = 0;
+    for (size_t i = 0; i < messages.size(); i++)
+        if (str(messages[i].first).find(text) != std::string::npos)
+            count++;
+    return count;
 }
 
 // The first item of a type in tree order, or an invalid index
@@ -262,6 +273,85 @@ TEST_CASE("FIT entries are looked up through the address mapping, the image's fi
     CHECK(fit[1].second == volume);
     CHECK(fit[2].second == model.index(0, 0, volume));
     CHECK_FALSE(hasMessage(parser, "not found in the image"));
+}
+
+static std::vector<REFERENCE_RECORD> referencesOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<REFERENCE_RECORD> references;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::Reference);
+    for (size_t i = 0; i < found.size(); i++) {
+        REFERENCE_RECORD referenceRecord = { };
+        if (ByteReader(found[i].data).read(0, referenceRecord))
+            references.push_back(referenceRecord);
+    }
+    return references;
+}
+
+TEST_CASE("The FIT pointer and the FIT entries are references to their items")
+{
+    // A data file at 48h with its body at 60h, then the FIT file at 70h with the table in its body at 88h
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, 0x88)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) == 4);
+    const UModelIndex dataFile = model.index(0, 0, volume);
+    const UModelIndex fitFile = model.index(1, 0, volume);
+    const UModelIndex vtf = model.index(3, 0, volume);
+
+    const std::vector<REFERENCE_RECORD> pointer = referencesOf(model, vtf);
+    REQUIRE(pointer.size() == 1);
+    CHECK(pointer[0].field == 0x18 + 0xE8 - INTEL_FIT_POINTER_OFFSET);
+    CHECK(pointer[0].width == 4);
+    CHECK(pointer[0].encoding == ReferenceEncodings::PhysicalAddress);
+    CHECK(pointer[0].value == topAddress(0x10000, 0x88));
+    CHECK(pointer[0].notFound == 0);
+    ReferenceTarget target;
+    REQUIRE(resolveReference(&model, vtf, pointer[0], target));
+    CHECK(target.item == fitFile);
+    CHECK(target.offset == 0x18);
+
+    const std::vector<REFERENCE_RECORD> fitEntries = referencesOf(model, fitFile);
+    REQUIRE(fitEntries.size() == 1);
+    CHECK(fitEntries[0].field == 0x18 + 0x10);
+    CHECK(fitEntries[0].width == 8);
+    CHECK(fitEntries[0].encoding == ReferenceEncodings::PhysicalAddress);
+    CHECK(fitEntries[0].value == topAddress(0x10000, 0x60));
+    CHECK(fitEntries[0].notFound == 0);
+    REQUIRE(resolveReference(&model, fitFile, fitEntries[0], target));
+    CHECK(target.item == dataFile);
+    CHECK(target.offset == 0x18);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A FIT with more entries than an item holds records for pins the FIT's item and says so")
+{
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        5000, std::make_pair((UINT64)topAddress(0x20000, 0x60), (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x20000, 0x88), 0x20000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex fitFile = model.index(1, 0, firstItem(model, Types::Volume));
+    CHECK(model.recordCount(fitFile) == MAX_ITEM_RECORDS);
+    const std::vector<ItemRecord> records = model.records(fitFile);
+    REQUIRE(!records.empty());
+    REQUIRE(records.back().kind == RecordKinds::Pin);
+    PIN_RECORD pinRecord = { };
+    REQUIRE(ByteReader(records.back().data).read(0, pinRecord));
+    CHECK(pinRecord.reason == PinReasons::NotUnderstood);
+    CHECK(pinRecord.detail == NotUnderstoodCauses::RecordsDropped);
+    CHECK(messageCount(parser, "too many records for one item") == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
 TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")

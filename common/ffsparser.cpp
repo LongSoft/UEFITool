@@ -11,6 +11,7 @@
  */
 
 #include "ffsparser.h"
+#include "resolver.h"
 #include "bytereader.h"
 
 #include <map>
@@ -160,6 +161,8 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     imageBase = 0;
     addressDiff = 0x100000000ULL;
     fitPointer = 0;
+    fitPointerSource = UModelIndex();
+    fitPointerField = 0;
     indexesAddressDiffs.clear();
     pspFilesList.clear();
     pspBiosImages.clear();
@@ -4715,8 +4718,11 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     // The FIT pointer sits right below 4 GB, at the end of the last VTF in most images. Some images keep reset
     // code of their own after the last volume, and there the end of the image is the top of the address space
     const UByteArray vtfBody = model->body(lastVtf);
-    if (vtfBody.size() >= INTEL_FIT_POINTER_OFFSET)
-        (void)ByteReader(vtfBody).read(vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitPointer);
+    if (vtfBody.size() >= INTEL_FIT_POINTER_OFFSET
+        && ByteReader(vtfBody).read(vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitPointer)) {
+        fitPointerSource = lastVtf;
+        fitPointerField = model->headerSize(lastVtf) + (UINT32)vtfBody.size() - INTEL_FIT_POINTER_OFFSET;
+    }
     UINT32 imageEndPointer = 0;
     if (!fitSignatureAt(fitPointer, addressDiff)
         && openedImage.size() >= INTEL_FIT_POINTER_OFFSET
@@ -4729,6 +4735,12 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
                 index);
             addressDiff = imageEndDiff;
             fitPointer = imageEndPointer;
+            // The pointer lies in the deepest item holding the end of the image, or in the root itself
+            const UINT32 pointerBase = (UINT32)openedImage.size() - INTEL_FIT_POINTER_OFFSET;
+            fitPointerSource = model->findByBase(pointerBase);
+            if (!fitPointerSource.isValid())
+                fitPointerSource = index;
+            fitPointerField = pointerBase - model->base(fitPointerSource);
         }
     }
 
@@ -4805,6 +4817,31 @@ void FfsParser::addPin(const UModelIndex & index, const UINT8 reason, const UINT
     pinRecord.reason = reason;
     pinRecord.detail = detail;
     model->addRecord(index, pinRecord);
+}
+
+// Called for a record that doesn't fit: the item's last place goes to a pin, as the builder can't update facts
+// it doesn't know, so the item stays where it is. Only the first record left out finds that place free
+void FfsParser::dropRecord(const UModelIndex & index)
+{
+    if (model->recordCount(index) != MAX_ITEM_RECORDS - 1)
+        return;
+    addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::RecordsDropped);
+    msg(usprintf("%s: too many records for one item, the rest are left out and the item stays where it is",
+                 __FUNCTION__),
+        index);
+}
+
+bool FfsParser::addReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
+                             const UINT8 encoding)
+{
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = value;
+    referenceRecord.field = field;
+    referenceRecord.width = width;
+    referenceRecord.encoding = encoding;
+    ReferenceTarget target;
+    referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
+    return addRecord(source, referenceRecord);
 }
 
 void FfsParser::addPspDecompression(const UModelIndex & index)

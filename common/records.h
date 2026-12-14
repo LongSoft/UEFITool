@@ -49,6 +49,11 @@ namespace PinReasons {
 enum : UINT8 { RunsInPlace = 1, RomHole = 2, FfsFixedAttribute = 3, LocatedByAddress = 4, NotUnderstood = 5 };
 }
 
+// The detail of a NotUnderstood pin: what the parser couldn't account for, so the builder can't move the item
+namespace NotUnderstoodCauses {
+enum : UINT8 { AlignmentBytes = 1, DataPadding = 2, UnknownRegion = 3, RecordsDropped = 4 };
+}
+
 // How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
 // or 8 bytes
 namespace ReferenceEncodings {

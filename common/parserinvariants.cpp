@@ -17,7 +17,9 @@
 #include <set>
 #include <string>
 
+#include "bytereader.h"
 #include "records.h"
+#include "resolver.h"
 #include "treeitem.h"
 
 static UString hex(UINT64 v)
@@ -128,12 +130,13 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         }
     }
 
-    // R5: each kind of record once, each pad file GUID once, and no two pins alike; R6: pins only on items with
-    // fixed addresses
+    // R5: each kind of record once, each pad file GUID once, no two pins alike and one reference per field;
+    // R6: pins only on items with fixed addresses; R7: reference fields in the item, found when they resolve
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;
     std::set<std::string> pins;
+    std::set<UINT32> referenceFields;
     for (size_t i = 0; i < records.size(); i++) {
         const ItemRecord & record = records[i];
         if (record.kind == RecordKinds::PadFileGuid) {
@@ -144,6 +147,23 @@ void ParserInvariants::checkItem(const UModelIndex & index)
         else if (record.kind == RecordKinds::Pin) {
             if (!pins.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
                 report("R5-facts", index, "two pins alike");
+        }
+        else if (record.kind == RecordKinds::Reference) {
+            REFERENCE_RECORD referenceRecord = { };
+            if (!ByteReader(record.data).read(0, referenceRecord))
+                continue;
+            if (!referenceFields.insert(referenceRecord.field).second)
+                report("R5-facts", index, "two references in one field");
+            if ((UINT64)referenceRecord.field + referenceRecord.width > model->fullSize(index))
+                report("R7-references", index,
+                       UString("a reference field runs past the item at ") + hex(referenceRecord.field));
+            ReferenceTarget target;
+            if (resolveReference(model, index, referenceRecord, target) == (referenceRecord.notFound != 0))
+                report("R7-references", index,
+                       UString("a reference at ")
+                           + hex(referenceRecord.field)
+                           + (referenceRecord.notFound ? UString(" marked not found resolves")
+                                                       : UString(" leads to no item")));
         }
         else {
             kindCounts[record.kind]++;

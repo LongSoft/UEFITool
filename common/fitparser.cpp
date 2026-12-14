@@ -79,6 +79,11 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     }
     // Explicitly set the item containing FIT as fixed
     model->setFixed(fitIndex, true);
+    // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT
+    if (ffsParser->fitPointerSource.isValid()) {
+        (void)ffsParser->addReference(ffsParser->fitPointerSource, ffsParser->fitPointerField, 4,
+                                      ffsParser->fitPointer, ReferenceEncodings::PhysicalAddress);
+    }
 
     // The FIT is an array of entries, the first of which is the header with the number of entries
     UByteArray fitBody = model->body(fitIndex);
@@ -172,7 +177,14 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
         // Only elements in the image need to be parsed, and an entry at FFFFFFFFh is a placeholder
         else if (currentEntry.Address < 0xFFFFFFFFUL) {
             ReferenceTarget target;
-            if (resolvePhysicalAddress(model, index, currentEntry.Address, target)) {
+            const bool found = resolvePhysicalAddress(model, index, currentEntry.Address, target);
+            // An entry pointing into the image is a reference the builder updates, found or not
+            if (found || currentEntry.Address >= ffsParser->addressDiff) {
+                const UINT32 field = model->headerSize(fitIndex) + fitOffset + i * (UINT32)sizeof(INTEL_FIT_ENTRY);
+                (void)ffsParser->addReference(fitIndex, field, 8, currentEntry.Address,
+                                              ReferenceEncodings::PhysicalAddress);
+            }
+            if (found) {
                 itemIndex = target.item;
                 UByteArray item = model->full(itemIndex);
                 UINT32 localOffset = target.offset;
