@@ -878,6 +878,77 @@ TEST_CASE("Phoenix hash file entries hold SHA-384 hashes when only that layout p
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// A volume of a Phoenix hash file that states the size of its table as its own, so the last 18h bytes of the table
+// lie after it. The table has an entry for the 10h bytes of the data file at 60h, and one holding the hash given
+static std::string phoenixShortFileVolume(const bool sha384Entries, const std::string & secondHash)
+{
+    std::vector<std::pair<UINT32, UINT32>> areas(1, std::make_pair(0u, 0x10000u));
+    std::vector<std::string> files = phoenixFiles(phoenixFlashMap(areas), sha384Entries);
+    std::string & file = files[2];
+    put(file, sizeof(EFI_FFS_FILE_HEADER) + 8, 2, 4);
+    file += hashEntry(secondHash, 0x60, 0x10);
+    const UINT32 tableSize = (UINT32)(file.size() - sizeof(EFI_FFS_FILE_HEADER));
+    put(file, 0x14, tableSize, 3);
+    file[0x10] = 0;
+    UINT8 sum = 0;
+    for (size_t i = 0; i < 0x17; i++)
+        sum = (UINT8)(sum + (i == 0x11 ? 0 : (UINT8)file[i]));
+    file[0x10] = (char)(0x100 - sum);
+    return ffsVolume(files, 0x10000);
+}
+
+TEST_CASE("A Phoenix hash file that states the size of its table as its own holds the whole table")
+{
+    for (int sha384Entries = 0; sha384Entries < 2; sha384Entries++) {
+        CAPTURE(sha384Entries);
+        // The second entry holds the hash of 10h bytes of FFh, which its range isn't
+        const std::string empty(0x10, '\xFF');
+        UINT8 digest[SHA384_HASH_SIZE];
+        if (sha384Entries)
+            sha384(empty.data(), (unsigned long)empty.size(), digest);
+        else
+            sha256(empty.data(), (unsigned long)empty.size(), digest);
+        const size_t hashSize = sha384Entries ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
+        const std::string emptyHash(reinterpret_cast<const char*>(digest), hashSize);
+        const UINT32 tableSize = (UINT32)(12 + 2 * (hashSize + 8));
+
+        const UByteArray image = toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        const UModelIndex hashFile = model.index(2, 0, volume);
+        CHECK(model.body(hashFile).size() == (int)tableSize);
+        CHECK(hasMessage(parser,
+                         str(usprintf("Phoenix protected ranges hash file states the size of its table, "
+                                      "%Xh, as its own, which is %Xh",
+                                      tableSize, tableSize + 0x18))
+                             .c_str()));
+        CHECK_FALSE(hasMessage(parser, "file header parsing failed"));
+        CHECK_FALSE(hasMessage(parser, "unknown or corrupted Phoenix"));
+        REQUIRE(model.rowCount(volume) == 4);
+        CHECK(model.type(model.index(3, 0, volume)) == Types::FreeSpace);
+
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, hashFile);
+        REQUIRE(coverage.size() == 2);
+        CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+        CHECK(coverage[1].verdict == CoverageVerdicts::Invalid);
+        CHECK(hasMessage(parser,
+                         "Phoenix protected range [60h:70h] isn't empty, but its hash is the one of an "
+                         "empty range"));
+        CHECK_FALSE(hasMessage(parser, "hash mismatch"));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+
+        // Any other hash is a mismatch
+        TreeModel otherModel;
+        FfsParser otherParser(&otherModel);
+        REQUIRE(otherParser.parse(toBytes(phoenixShortFileVolume(sha384Entries != 0, std::string(hashSize, 'h'))))
+                == U_SUCCESS);
+        CHECK(hasMessage(otherParser, "Phoenix protected range [60h:70h] hash mismatch"));
+        CHECK_FALSE(hasMessage(otherParser, "empty range"));
+    }
+}
+
 TEST_CASE("Phoenix hash file entries whose ranges fit no layout are checked in none")
 {
     std::string table = std::string("$HASHTBL") + std::string(4, '\0');

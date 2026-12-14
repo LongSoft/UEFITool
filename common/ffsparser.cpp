@@ -2977,6 +2977,27 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
     return parseRawArea(paddingIndex);
 }
 
+// A Phoenix protected ranges hash file can state the size of its table as its own, leaving out its header, so the
+// end of the table lies after the file. Returns how many bytes the size is short by. A right size is never taken
+// for a short one: no number of entries makes the two layouts' tables differ by a file header
+static UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOffset, const UINT32 fileSize)
+{
+    const ByteReader reader(volumeBody);
+    EFI_FFS_FILE_HEADER fileHeader;
+    PROTECTED_RANGE_VENDOR_HASH_FILE_HEADER_PHOENIX table;
+    if (!reader.read(fileOffset, fileHeader)
+        || !reader.read((UINT64)fileOffset + sizeof(fileHeader), table)
+        || table.Signature != BG_VENDOR_HASH_FILE_SIGNATURE_PHOENIX
+        || table.NumEntries == 0
+        || volumeBody.mid(fileOffset, sizeof(EFI_GUID)) != PROTECTED_RANGE_VENDOR_HASH_FILE_GUID_PHOENIX)
+        return 0;
+    const UINT64 count = table.NumEntries;
+    if (fileSize != sizeof(table) + count * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY)
+        && fileSize != sizeof(table) + count * sizeof(PROTECTED_RANGE_VENDOR_HASH_FILE_ENTRY_SHA384))
+        return 0;
+    return reader.fits(fileOffset, (UINT64)fileSize + sizeof(fileHeader)) ? (UINT32)sizeof(fileHeader) : 0;
+}
+
 USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 {
     // Sanity check
@@ -3106,9 +3127,17 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         }
 
         // Parse current file's header
+        const UINT32 shortBy = phoenixHashFileShortBy(volumeBody, fileOffset, fileSize);
+        fileSize += shortBy;
         UModelIndex fileIndex;
         USTATUS result =
             parseFileHeader(volumeBody.mid(fileOffset, fileSize), volumeHeaderSize + fileOffset, index, fileIndex);
+        if (!probe && shortBy > 0) {
+            msg(usprintf("%s: Phoenix protected ranges hash file states the size of its table, %Xh, as its own, "
+                         "which is %Xh",
+                         __FUNCTION__, fileSize - shortBy, fileSize),
+                fileIndex.isValid() ? fileIndex : index);
+        }
         if (result) {
             if (probe)
                 return U_STORES_NOT_FOUND;
@@ -5956,6 +5985,18 @@ static UINT8 rangeVerdict(const bool knownAlgorithm, const UByteArray & digest, 
     return digest == range.Hash ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
 }
 
+// A Phoenix hash file can list a range with the hash of as many FFh bytes, though the range isn't empty
+static bool isEmptyRangeHash(const PROTECTED_RANGE & range)
+{
+    const UByteArray empty((int)range.Size, '\xFF');
+    UByteArray digest((int)range.Hash.size(), '\x00');
+    if (range.AlgorithmId == TCG_HASH_ALGORITHM_ID_SHA384)
+        sha384(empty.constData(), empty.size(), digest.data());
+    else
+        sha256(empty.constData(), empty.size(), digest.data());
+    return digest == range.Hash;
+}
+
 // The end of a volume's files: where the free space at its end starts, or its full size without one
 static UINT32 volumeUsedSize(const TreeModel* model, const UModelIndex & volume)
 {
@@ -6411,10 +6452,13 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 }
 
                 if (digest != protectedRanges[i].Hash) {
-                    msg(usprintf(
-                            "%s: Phoenix protected range [%Xh:%Xh] hash mismatch, opened image may refuse to boot",
-                            __FUNCTION__, protectedRanges[i].Offset,
-                            protectedRanges[i].Offset + protectedRanges[i].Size),
+                    const UString range = usprintf("[%Xh:%Xh]", protectedRanges[i].Offset,
+                                                   protectedRanges[i].Offset + protectedRanges[i].Size);
+                    msg(usprintf("%s: Phoenix protected range ", __FUNCTION__)
+                            + range
+                            + (isEmptyRangeHash(protectedRanges[i])
+                                   ? UString(" isn't empty, but its hash is the one of an empty range")
+                                   : UString(" hash mismatch, opened image may refuse to boot")),
                         model->findByBase(protectedRanges[i].Offset));
                 }
                 addCoverage(protectedRanges[i].Source, CoverageChecks::Phoenix, protectedRanges[i].AlgorithmId,
