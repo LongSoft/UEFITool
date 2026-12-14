@@ -66,6 +66,9 @@ HEADERS += uefitool.h \
  ../common/formats/insyde/insyde_version_table.h \
  ../common/formats/intel/intel_bios_info.h \
  ../common/formats/intel/intel_pfr.h \
+ ../common/formats/lenovo/lenovo_area_table.h \
+ ../common/formats/lenovo/lenovo_flash_map.h \
+ ../common/formats/lenovo/lenovo_vpd.h \
  ../common/amd_microcode.h \
  ../common/treemodel.h \
  ../common/LZMA/LzmaCompress.h \
@@ -161,6 +164,9 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/insyde/insyde_version_table.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
  ../common/formats/intel/intel_pfr.cpp \
+ ../common/formats/lenovo/lenovo_area_table.cpp \
+ ../common/formats/lenovo/lenovo_flash_map.cpp \
+ ../common/formats/lenovo/lenovo_vpd.cpp \
  ../common/hprangetable.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \

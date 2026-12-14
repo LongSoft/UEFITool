@@ -22,6 +22,9 @@
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_pfr.h"
+#include "lenovo/lenovo_area_table.h"
+#include "lenovo/lenovo_flash_map.h"
+#include "lenovo/lenovo_vpd.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
 
@@ -42,6 +45,12 @@ static const RawAreaFormat formatTable[] = {
       insydeStoredFileSize, parseInsydeStoredFile },
     { INSYDE_VERSION_TABLE_VALUE, WHOLE_VALUE, 0, Types::VendorData, 0,
       insydeVersionTableSize, parseInsydeVersionTable },
+    { LENOVO_AREA_TABLE_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      lenovoAreaTableSize, parseLenovoAreaTable },
+    { LENOVO_FLASH_MAP_SIGNATURE, WHOLE_VALUE, 0, Types::DirectoryTable, 0,
+      lenovoFlashMapSize, parseLenovoFlashMap },
+    { LENOVO_VPD_SIGNATURE, WHOLE_VALUE, 0, Types::VendorData, 0,
+      lenovoVpdSize, parseLenovoVpd },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
       pfrBlockSize, parsePfrBlock },
     { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,

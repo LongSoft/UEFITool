@@ -41,6 +41,9 @@ SET(COMMON_SOURCES
  formats/insyde/insyde_version_table.cpp
  formats/intel/intel_bios_info.cpp
  formats/intel/intel_pfr.cpp
+ formats/lenovo/lenovo_area_table.cpp
+ formats/lenovo/lenovo_flash_map.cpp
+ formats/lenovo/lenovo_vpd.cpp
  brotli/common/constants.c
  brotli/common/context.c
  brotli/common/dictionary.c

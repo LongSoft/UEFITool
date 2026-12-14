@@ -27,46 +27,6 @@
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
-// Lenovo's vital product data
-#define LENOVO_VPD_SIGNATURE 0x505655AAUL // AA55h, VP
-#define LENOVO_VPD_TEXT      "D\0RESERVE"
-#define LENOVO_VPD_SIZE      0x200
-
-typedef struct LENOVO_VPD_ {
-    UINT32 Signature;
-    char Text[9];
-    char BiosId[8];
-    UINT8 Unknown[5];
-    char ControllerFirmwareId[8]; // Or two numbers
-} LENOVO_VPD;
-
-// Lenovo's map of the flash in ThinkPads with AMD processors: ranges up to one of FFh bytes, which fill the rest
-// of the block. What a range is for isn't there
-#define LENOVO_FLASH_MAP_SIGNATURE  0x4444414CUL // LADD
-#define LENOVO_FLASH_MAP_SIGNATURE2 0x00000052UL // R
-#define LENOVO_FLASH_MAP_SIZE       0x1000
-
-typedef struct LENOVO_FLASH_RANGE_ {
-    UINT32 Offset; // From the start of the flash
-    UINT32 Size;
-} LENOVO_FLASH_RANGE;
-
-// Lenovo's table of areas of the flash in desktops with AMD processors: entries up to one of FFh bytes. Each area
-// has a block of data behind the table that looks like a signature, but what it signs isn't known
-#define LENOVO_AREA_TABLE_SIGNATURE  0x4242495FUL // _IBB, the name of the first area
-#define LENOVO_AREA_TABLE_SIGNATURE2 0x4558445FUL // _DXE, the name of the second
-#define LENOVO_AREA_MAX_COUNT        16
-#define LENOVO_AREA_PAGE_SIZE        0x1000
-#define LENOVO_AREA_DATA_SIZE        0x200
-
-typedef struct LENOVO_AREA_ {
-    UINT32 Name; // Four characters
-    UINT16 Unknown;
-    UINT16 PageCount;
-    UINT32 Offset;     // From the start of the flash
-    UINT32 DataOffset; // From the start of the table
-} LENOVO_AREA;
-
 // AMI's table of the areas of the image it was built with. An offset counts from the start of that image, which
 // can lie anywhere in a flash dump or an update file, and the address is where an area is used, which can be RAM
 #define AMI_ROM_LAYOUT_SIGNATURE 0x4C4D4F52UL // ROML
@@ -384,9 +344,6 @@ inline bool isHpCopyTableValue(const UINT32 value)
 inline bool isVendorDataValue(const UINT32 value)
 {
     switch (value) {
-        case LENOVO_VPD_SIGNATURE:
-        case LENOVO_FLASH_MAP_SIGNATURE:
-        case LENOVO_AREA_TABLE_SIGNATURE:
         case AMI_ROM_LAYOUT_SIGNATURE:
         case HP_VERSION_SIGNATURE:
         case HP_BOOT_BLOCK_VALUE:
