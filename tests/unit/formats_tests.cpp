@@ -26,6 +26,8 @@ struct TestContext : public ParserContext {
     USTATUS parseFile(const UByteArray &, const UINT32, const UModelIndex &) { return U_SUCCESS; }
     void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
     void parseNvramStores(const UModelIndex &) { }
+    USTATUS parseFileBody(const UModelIndex &) { return U_SUCCESS; }
+    void parseGaps(const UModelIndex &) { }
 };
 
 // Formats that state their size in the byte behind their value, or are told by nothing but a byte of EEh

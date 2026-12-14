@@ -1,0 +1,364 @@
+/* phoenix_volume_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of the parser of Phoenix volumes.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../ffs.h"
+#include "../../ffsparser.h"
+#include "../../guiddatabase.h"
+#include "../../parserinvariants.h"
+#include "../../records.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "phoenix_volume.h"
+
+TEST_SUITE_BEGIN("phoenix_volume");
+
+// A name in the place of a GUID, whose ninth byte is FFh
+static std::string phoenixName(const std::string & name)
+{
+    std::string field = name;
+    field.resize(15, '\0');
+    field.insert(8, 1, '\xFF');
+    return field;
+}
+
+static std::string phoenixFile(const std::string & name, const UINT8 type, const std::string & body,
+                               const UINT8 attributes = 0)
+{
+    std::string header(8, '\0');
+    header[0] = '\xF8';
+    header[1] = (char)attributes;
+    put(header, 4, 0x18 + body.size(), 3);
+    header[7] = (char)type;
+    header += name;
+    UINT8 headerSum = 0xF8; // Doesn't count
+    for (size_t i = 0; i < header.size(); i++)
+        headerSum = (UINT8)(headerSum - (UINT8)header[i]);
+    UINT8 dataSum = 0;
+    for (size_t i = 0; i < body.size(); i++)
+        dataSum = (UINT8)(dataSum - (UINT8)body[i]);
+    header[2] = (char)headerSum;
+    header[3] = type == EFI_FV_FILETYPE_PAD ? '\0' : (char)dataSum;
+    return header + body;
+}
+
+// What a range of the flash holds, by the GUID it has in the directory of older Phoenix firmware
+static const char phoenixFilesGuid[] = "BA1FD9FE7BD3EA4E87292EF29FB37A78";
+
+static const char phoenixDataGuid[] = "630FAEF68C5F1643A2EA76B9AF762756";
+
+static const char phoenixBlocksGuid[] = "FDE821FD2525954ABB9047EC5763FF9E";
+
+static const char phoenixDefaultsGuid[] = "D01023C054D73945B0CF9F9F2618D4A9";
+
+static const char phoenixVariablesGuid[] = "112BF272ABCEE242958A0DA1622D94E3";
+
+static std::string phoenixRange(const char* guid, const UINT32 address, const UINT32 size)
+{
+    std::string entry = bytesOfHex(guid);
+    entry.resize(24, '\0');
+    put(entry, 16, address, 4);
+    put(entry, 20, size, 4);
+    return entry;
+}
+
+// Sections that unpack from EFI 1.1 compression: a UI section with the name "Packed" and a raw section
+static const char packedPhoenixSections[] =
+    "3C0000005200000000345255B645635D7BE12127E627A7A77C66621A686D15A170EB7007"
+    "F620007F069C0C82E5127CDC35EDFAA5E5AB6135D38BD4AF2A336E71B2FFD000";
+
+// The last 128 KB of a flash with older Phoenix firmware: data with an option ROM, then a range with files, which
+// follow each other without alignment, as their sections do
+static std::string phoenixFlash(const std::string & ranges)
+{
+    std::string directory("\x01\0\x08\0\0\0\0\0", 8);
+    put(directory, 4, 8 + ranges.size(), 4);
+    const std::string code = phoenixName("0000000021");
+    std::string files = phoenixFile(phoenixName("volumedir.bin2"), EFI_FV_FILETYPE_RAW, directory + ranges, 0x42);
+    files += phoenixFile(std::string(16, '\x21'), EFI_FV_FILETYPE_PEIM,
+                         ffsSection(EFI_SECTION_USER_INTERFACE, std::string("P\0e\0i\0m\0\0\0", 10))
+                             + ffsSection(0xD1, "ab")
+                             + ffsSection(0xC4, code + std::string("\x10\x03\xFF\xFF\x03\0", 6)));
+    files += std::string(5, '\xFF');
+    files += phoenixFile(std::string(16, '\x22'), EFI_FV_FILETYPE_DRIVER,
+                         ffsSection(0xC6, "abcd")
+                             + ffsSection(EFI_SECTION_COMPRESSION, bytesOfHex(packedPhoenixSections)));
+    files += phoenixFile(
+        std::string(16, '\x23'), EFI_FV_FILETYPE_FREEFORM,
+        ffsSection(EFI_SECTION_COMPRESSION, bytesOfHex(packedPhoenixSections) + std::string(0x21, '\0'))
+            + std::string(pe32Section(0x10000, 0, 0)).replace(3, 1, "\x1A"));
+    files += phoenixFile(code, 0xC3, std::string(0x101, '\x90'), 0x40);
+    files += std::string(0x100, '\xFF');
+    files += phoenixFile(std::string(16, '\xFF'), EFI_FV_FILETYPE_PAD,
+                         std::string(0x10000 - 0x18 - files.size(), '\xFF'));
+    std::string flash(0x10000, '\xFF');
+    flash.replace(0x2000, 0x400, optionRom(3));
+    return flash + files;
+}
+
+static const std::string phoenixRanges =
+    phoenixRange(phoenixDataGuid, 0xFFFE0000, 0x10000) + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0x10000);
+
+// A variable of older Phoenix firmware: its name, attributes and data, of the first vendor GUID in the store
+static std::string phoenixVariable(const std::string & name, const UINT32 attributes, const std::string & data)
+{
+    std::string variable(10, '\0');
+    for (size_t i = 0; i <= name.size(); i++) {
+        variable += i < name.size() ? name[i] : '\0';
+        variable += '\0';
+    }
+    variable[2] = 1;
+    variable[3] = (char)variable.size();
+    variable[4] = 1;
+    put(variable, 5, attributes, 4);
+    variable += data;
+    put(variable, 0, variable.size(), 2);
+    putChecksum8(variable, 9);
+    return variable;
+}
+
+TEST_CASE("Files of older Phoenix firmware are found by the directory of the flash")
+{
+    const std::string behind[] = { "", std::string(0x252, '\x11') };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(phoenixFlash(phoenixRanges) + behind[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::OptionRom) == 1);
+        REQUIRE(countItems(model, Types::Volume) == 1);
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        CHECK(model.subtype(volume) == Subtypes::PhoenixVolume);
+        CHECK(str(model.name(volume)) == "FED91FBA-D37B-4EEA-8729-2EF29FB37A78");
+        CHECK(str(model.info(volume)).find("Address: FFFF0000h") != std::string::npos);
+        CHECK(model.base(volume) == 0x10000);
+        CHECK(model.fullSize(volume) == 0x10000);
+
+        struct Expected {
+            UINT8 type;
+            const char* name;
+            const char* text;
+            UINT32 offset;
+            UINT32 size;
+        };
+        const UINT32 pe32 = (UINT32)pe32Section(0x10000, 0, 0).size();
+        const Expected expected[] = {
+            { EFI_FV_FILETYPE_RAW, "volumedir.bin2", "", 0, 0x50 },
+            { EFI_FV_FILETYPE_PEIM, "21212121-2121-2121-2121-212121212121", "Peim", 0x50, 0x46 },
+            { EFI_FV_FILETYPE_DRIVER, "22222222-2222-2222-2222-222222222222", "Packed", 0x9B, 0x68 },
+            { EFI_FV_FILETYPE_FREEFORM, "23232323-2323-2323-2323-232323232323", "Packed", 0x103, pe32 + 0x81 },
+            { 0xC3, "0000000021", "", pe32 + 0x184, 0x119 },
+            { EFI_FV_FILETYPE_PAD, "Padding file", "", pe32 + 0x39D, 0xFC63 - pe32 },
+        };
+        std::vector<UModelIndex> files;
+        for (int row = 0; row < model.rowCount(volume); row++)
+            if (model.type(model.index(row, 0, volume)) == Types::File)
+                files.push_back(model.index(row, 0, volume));
+        REQUIRE(files.size() == 6);
+        for (size_t j = 0; j < 6; j++) {
+            CAPTURE(j);
+            CHECK(model.subtype(files[j]) == expected[j].type);
+            CHECK(str(model.name(files[j])) == expected[j].name);
+            CHECK(str(model.text(files[j])) == expected[j].text);
+            CHECK(model.offset(files[j]) == expected[j].offset);
+            CHECK(model.fullSize(files[j]) == expected[j].size);
+            CHECK(str(model.info(files[j])).find(", invalid") == std::string::npos);
+        }
+        FILE_RECORD fileRecord;
+        REQUIRE(model.record(files[1], fileRecord));
+        CHECK(str(guidToUString(fileRecord.guid, false)) == expected[1].name);
+
+        // A code reference names the file its code is in, and no section has to start at a multiple of 4
+        REQUIRE(model.rowCount(files[1]) == 3);
+        const UModelIndex reference = model.index(2, 0, files[1]);
+        CHECK(model.offset(reference) == 0x2C);
+        CHECK(str(model.name(reference)) == "Phoenix code reference section");
+        CHECK(str(model.info(reference)).find("Code file: 0000000021\nCode address: FFFF0310h\n")
+              != std::string::npos);
+
+        // The size of the unpacked data is in the stream, and no other fields are in front of that
+        REQUIRE(model.rowCount(files[2]) == 2);
+        const UModelIndex packed = model.index(1, 0, files[2]);
+        CHECK(model.headerSize(packed) == 4);
+        CHECK(str(model.info(packed)).find("Compression algorithm: EFI 1.1") != std::string::npos);
+        CHECK(str(model.info(packed)).find("Decompressed size: 52h (82)") != std::string::npos);
+        REQUIRE(model.rowCount(packed) == 2);
+        CHECK(model.subtype(model.index(1, 0, packed)) == EFI_SECTION_RAW);
+
+        // A section can be larger than its stream, and one more type holds images
+        REQUIRE(model.rowCount(files[3]) == 2);
+        const UModelIndex roomy = model.index(0, 0, files[3]);
+        CHECK(model.bodySize(roomy) == 0x44);
+        CHECK(model.tailSize(roomy) == 0x21);
+        CHECK(model.rowCount(roomy) == 2);
+        CHECK(str(model.name(model.index(1, 0, files[3]))) == "Phoenix PE32 image section");
+        CHECK(str(model.info(model.index(1, 0, files[3]))).find("Image base: 10000h") != std::string::npos);
+
+        // Names of modules are kept by the GUID of their file, which isn't where an FFS file has it
+        const GuidDatabase names = guidDatabaseFromTreeRecursive(&model, model.index(0, 0));
+        EFI_GUID guid;
+        memset(&guid, 0x23, sizeof(guid));
+        REQUIRE(names.count(guid) == 1);
+        CHECK(str(names.find(guid)->second) == "Packed");
+        CHECK(messageCount(parser, "") == 0);
+    }
+}
+
+TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tables")
+{
+    std::string blocks("NAPI\x17\0\0ESCD\x17\0\x0E\0PCID\x25\0\x03\0", 0x17);
+    putChecksum8(blocks, 6);
+    blocks += "block of ESCD.abc";
+    blocks.resize(0x1000, '\0');
+    putChecksum8(blocks, 0xFFF);
+    std::string store = std::string("\x12\0", 2) + std::string(16, '\x31') + std::string("\x02\0", 2);
+    store += phoenixVariable("Lang", 7, "eng") + phoenixVariable("Timeout", 3, std::string("\x05\0", 2));
+    const size_t variablesEnd = store.size();
+    store.resize(0x1000, '\0');
+    putChecksum8(store, variablesEnd);
+
+    std::string flash = phoenixFlash(phoenixRange(phoenixDataGuid, 0xFFFE0000, 0xD000)
+                                     + phoenixRange(phoenixBlocksGuid, 0xFFFED000, 0x1000)
+                                     + phoenixRange(phoenixDefaultsGuid, 0xFFFEE000, 0x1000)
+                                     + phoenixRange(phoenixVariablesGuid, 0xFFFEF000, 0x1000)
+                                     + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0x10000));
+    flash.replace(0xD000, 0x1000, blocks);
+    flash.replace(0xE000, 0x1000, store);
+    for (int damaged = 0; damaged < 2; damaged++) {
+        CAPTURE(damaged);
+        if (damaged) {
+            flash[0xE000 + variablesEnd - 1] = '\x11'; // The last byte of the last variable
+            flash[0xD800] = '\x11';                    // Behind the last block
+        }
+        const UByteArray image = toBytes(flash);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(messageCount(parser, "") == 0);
+
+        // The range of variables that is still blank stays blank
+        CHECK(countItems(model, Types::DirectoryTable) == 3);
+        std::vector<UModelIndex> tables;
+        const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
+        for (size_t i = 0; i < items.size(); i++)
+            if (model.type(items[i]) == Types::DirectoryTable)
+                tables.push_back(items[i]);
+        tables.push_back(firstItem(model, Types::DirectoryTable, firstItem(model, Types::Volume)));
+        REQUIRE(tables.size() == 3);
+        CHECK(str(model.name(tables[0])) == "Phoenix block directory");
+        CHECK(model.base(tables[0]) == 0xD000);
+        CHECK(model.headerSize(tables[0]) == 0x17);
+        CHECK(model.fullSize(tables[0]) == 0x1000);
+        // Its blocks are only named, and its last byte is the checksum of the whole range
+        CHECK(model.rowCount(tables[0]) == 0);
+        const std::string blocksInfo = str(model.info(tables[0]));
+        CHECK(blocksInfo.find("Blocks: ESCD, PCID\nDirectory checksum: ") != std::string::npos);
+        CHECK(blocksInfo.find("h, valid\nChecksum: ") != std::string::npos);
+        CHECK((blocksInfo.find("h, invalid, should be ") != std::string::npos) == (damaged == 1));
+
+        CHECK(str(model.name(tables[1])) == "Phoenix variable store");
+        CHECK(model.base(tables[1]) == 0xE000);
+        CHECK(model.headerSize(tables[1]) == 0x14);
+        CHECK(model.fullSize(tables[1]) == 0x1000);
+        CHECK(str(model.info(tables[1])).find("Address: FFFEE000h\nVendor GUIDs: 1\nVariables: 2\nChecksum: ")
+              != std::string::npos);
+        CHECK(str(model.info(tables[1])).find(damaged ? "Checksum: invalid" : "Checksum: valid")
+              != std::string::npos);
+        REQUIRE(model.rowCount(tables[1]) == 3);
+        const UModelIndex lang = model.index(0, 0, tables[1]);
+        CHECK(str(model.name(lang)) == "Lang");
+        CHECK(model.body(lang) == toBytes("eng"));
+        CHECK(str(model.info(lang))
+                  .find("Vendor GUID: 31313131-3131-3131-3131-313131313131\n"
+                        "Attributes: 00000007h (")
+              != std::string::npos);
+        CHECK(str(model.info(lang)).find("h, valid") != std::string::npos);
+        const UModelIndex timeout = model.index(1, 0, tables[1]);
+        CHECK(str(model.name(timeout)) == "Timeout");
+        CHECK(model.bodySize(timeout) == 2);
+        CHECK((str(model.info(timeout)).find(", invalid, should be ") != std::string::npos) == (damaged == 1));
+
+        CHECK(str(model.name(tables[2])) == "Phoenix flash directory");
+        CHECK(model.base(tables[2]) == 0x10018);
+        CHECK(model.headerSize(tables[2]) == 8);
+        REQUIRE(model.rowCount(tables[2]) == 5);
+        const UModelIndex range = model.index(4, 0, tables[2]);
+        CHECK(str(model.name(range)) == "FED91FBA-D37B-4EEA-8729-2EF29FB37A78");
+        CHECK(str(model.info(range)).find("Address: FFFF0000h\nSize: 10000h (65536)") != std::string::npos);
+    }
+
+    // A store whose variables don't fit, or a directory whose blocks don't, is data
+    flash = flash.replace(0xE014, 1, "\xFF").replace(0xD00D, 1, "\xFF");
+    putChecksum8(flash, 0xD006);
+    const UByteArray image = toBytes(flash);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::DirectoryTable) == 1);
+}
+
+TEST_CASE("A directory of older Phoenix firmware that doesn't match the flash is data")
+{
+    const std::string flash = phoenixFlash(phoenixRanges);
+    const std::string shortRanges =
+        phoenixRange(phoenixDataGuid, 0xFFFE0000, 0x10000) + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0xF000);
+    const std::string gapRanges =
+        phoenixRange(phoenixDataGuid, 0xFFFE0000, 0xF000) + phoenixRange(phoenixFilesGuid, 0xFFFF0000, 0x10000);
+    const std::string images[] = {
+        std::string(flash).replace(0x10002, 1, "\x55"), // The checksum of the directory's header
+        std::string(flash).replace(0x10003, 1, "\x55"), // The checksum of its data
+        std::string(flash).replace(0x10054, 1, "\x55"), // The size of the next file
+        std::string(flash).replace(0x103F0, 1, "\x55"), // Data between the files
+        phoenixFlash(shortRanges),
+        phoenixFlash(gapRanges),
+        std::string(0x1000, '\xFF') + flash, // The flash doesn't end at a multiple of 64 KB
+        flash.substr(0, 0x11000)             // Nor is it cut
+    };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(images[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Volume) == 0);
+        CHECK(countItems(model, Types::OptionRom) == 1);
+    }
+}
+
+TEST_CASE("Unexpected alignment bytes behind a code reference are the last line of its info")
+{
+    std::string reference(sizeof(PHOENIX_CODE_REFERENCE_SECTION), '\x21'); // 2 bytes short of a multiple of 4
+    const std::string sections = ffsSection(PHOENIX_SECTION_CODE_REFERENCE, reference)
+        + "\x55\xAA"
+        + ffsSection(EFI_SECTION_RAW, std::string(0x20, '\x42'));
+    const UByteArray image =
+        toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x21, EFI_FV_FILETYPE_PEIM, sections)), 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex section = firstItem(model, Types::Section);
+    REQUIRE(model.subtype(section) == PHOENIX_SECTION_CODE_REFERENCE);
+    CHECK(str(model.info(section)).find("\nUnknown: 2121h\nAlignment bytes: 55 AA") != std::string::npos);
+}
+
+TEST_SUITE_END();

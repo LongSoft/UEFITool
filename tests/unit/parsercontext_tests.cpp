@@ -21,6 +21,8 @@ struct TestContext : public ParserContext {
     USTATUS parseFile(const UByteArray &, const UINT32, const UModelIndex &) { return U_SUCCESS; }
     void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
     void parseNvramStores(const UModelIndex &) { }
+    USTATUS parseFileBody(const UModelIndex &) { return U_SUCCESS; }
+    void parseGaps(const UModelIndex &) { }
 };
 
 TEST_CASE("All formats share one limit for the bytes they hash")

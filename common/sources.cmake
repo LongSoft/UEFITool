@@ -21,7 +21,6 @@ SET(COMMON_SOURCES
  parsercontext.cpp
  parserinvariants.cpp
  peimage.cpp
- phoenixvolume.cpp
  resolver.cpp
  treeitem.cpp
  treemodel.cpp
@@ -61,6 +60,7 @@ SET(COMMON_SOURCES
  formats/lenovo/lenovo_vpd.cpp
  formats/misc/pictures.cpp
  formats/msi/msi_data.cpp
+ formats/phoenix/phoenix_volume.cpp
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_nsdb.cpp
  formats/uefi/uefi_option_rom.cpp

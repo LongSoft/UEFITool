@@ -44,6 +44,7 @@
 #include "formats/intel/intel_pfr.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
+#include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_nsdb.h"
 #include "formats/uefi/uefi_option_rom.h"
 #include "formats/uefi/uefi_startup_ap.h"
@@ -53,7 +54,6 @@
 #include "iteminfo.h"
 #include "nvram.h"
 #include "peimage.h"
-#include "phoenixvolume.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"
@@ -1781,7 +1781,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         return U_INVALID_PARAMETER;
     if (nestedTooDeep(index))
         return U_SUCCESS;
-    if (areaOffset == 0 && areaSize == UINT32_MAX && parsePhoenixFlash(index))
+    if (areaOffset == 0 && areaSize == UINT32_MAX && parsePhoenixFlash(*this, index))
         return U_SUCCESS;
 
     // Get item data, items of a part of the body are at their offset from the start of the item as well
@@ -3763,7 +3763,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
                     for (UINT32 i = 0; i < numAlignmentBytes; i++) {
                         info += usprintf(i ? " %02X" : "%02X", (UINT8)alignmentBytes.at(i));
                     }
-                    model->addInfo(fileIndex, UString("\nAlignment bytes: ") + info);
+                    model->addInfoLine(fileIndex, UString("Alignment bytes: ") + info);
                 }
 
                 // Store alignment bytes for upholding parsing pre/post-conditions (aka "every byte is accounted for")
@@ -4494,7 +4494,7 @@ USTATUS FfsParser::parseSections(const UByteArray & sections, const UModelIndex 
                     for (UINT32 i = 0; i < numAlignmentBytes; i++) {
                         info += usprintf(i ? " %02X" : "%02X", (UINT8)alignmentBytes.at(i));
                     }
-                    model->addInfo(sectionIndex, UString("\nAlignment bytes: ") + info);
+                    model->addInfoLine(sectionIndex, UString("Alignment bytes: ") + info);
                 }
 
                 // Store alignment bytes for upholding parsing pre/post-conditions (aka "every byte is accounted for")
@@ -4560,7 +4560,7 @@ USTATUS FfsParser::parseSectionHeader(const UByteArray & section, const UINT32 l
         case INSYDE_SECTION_POSTCODE:
             return parsePostcodeSectionHeader(section, localOffset, parent, index, probe);
         case PHOENIX_SECTION_CODE_REFERENCE:
-            return parsePhoenixCodeReferenceHeader(section, localOffset, parent, index, probe);
+            return parsePhoenixCodeReference(*this, section, localOffset, parent, index, probe);
         // Common
         case EFI_SECTION_DISPOSABLE:
         case EFI_SECTION_DXE_DEPEX:

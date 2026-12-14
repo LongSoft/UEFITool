@@ -33,7 +33,6 @@ HEADERS += uefitool.h \
  ../common/gbe.h \
  ../common/acpi.h \
  ../common/controllerfirmware.h \
- ../common/phoenixvolume.h \
  ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
@@ -86,6 +85,7 @@ HEADERS += uefitool.h \
  ../common/formats/lenovo/lenovo_vpd.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/msi/msi_data.h \
+ ../common/formats/phoenix/phoenix_volume.h \
  ../common/formats/sony/sony_picture.h \
  ../common/formats/uefi/uefi_nsdb.h \
  ../common/formats/uefi/uefi_option_rom.h \
@@ -169,7 +169,6 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsparser.cpp \
  ../common/ffsbruteforce.cpp \
  ../common/controllerfirmware.cpp \
- ../common/phoenixvolume.cpp \
  ../common/messages.cpp \
  ../common/iteminfo.cpp \
  ../common/parsercontext.cpp \
@@ -206,6 +205,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/msi/msi_data.cpp \
+ ../common/formats/phoenix/phoenix_volume.cpp \
  ../common/formats/sony/sony_picture.cpp \
  ../common/formats/uefi/uefi_nsdb.cpp \
  ../common/formats/uefi/uefi_option_rom.cpp \

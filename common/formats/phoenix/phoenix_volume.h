@@ -1,4 +1,4 @@
-/* phoenixvolume.h
+/* phoenix_volume.h
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -9,21 +9,17 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- Phoenix SecureCore firmware from before its move to FFS volumes. The flash consists of ranges, which a file in one
- of them lists, and the ranges with files hold them without a volume header.
+ Phoenix SecureCore firmware from before its move to FFS volumes.
  */
 
-#ifndef PHOENIXVOLUME_H
-#define PHOENIXVOLUME_H
+#ifndef PHOENIX_VOLUME_H
+#define PHOENIX_VOLUME_H
 
-#include <vector>
+#include "../../basetypes.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
 
-#include "basetypes.h"
-#include "bytereader.h"
-#include "ffs.h"
-#include "treemodel.h"
-#include "ubytearray.h"
-#include "ustring.h"
+struct ParserContext;
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -90,40 +86,15 @@ typedef struct PHOENIX_BLOCK_ENTRY_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// The end of the flash is looked for at every erase block, and the files are walked for each of them. The chipset
-// maps at most 16 MB of flash below 4 GB, which bounds that search too
-#define PHOENIX_FLASH_BLOCK_SIZE 0x10000
-#define MAX_PHOENIX_FLASH_SIZE   0x1000000
-#define MAX_PHOENIX_NAMES        16
-#define MAX_PHOENIX_RANGES       64
-
-enum PhoenixRangeContents {
-    PhoenixFiles,
-    PhoenixVariables,
-    PhoenixBlocks,
-    PhoenixOtherData,
-};
-
-// A range of the flash
-struct PHOENIX_RANGE {
-    UINT8 contents;
-    UINT32 offset;
-    UINT32 size;
-    UINT32 address;
-    EFI_GUID guid;
-};
-
-// Reads the header of a file that ends before the given place, with a right checksum
-bool readPhoenixFileHeader(const ByteReader & reader, const UINT32 offset, const UINT32 end,
-                           PHOENIX_FILE_HEADER & header);
-
-// The ranges in data at the given offset in the image, none when no directory in the data fits it
-std::vector<PHOENIX_RANGE> findPhoenixRanges(const UByteArray & data, const UINT32 imageOffset);
-
-// The name of a file, empty when it has a GUID. Some names have no FFh byte, but zeros behind them
-UString phoenixFileName(const EFI_GUID & name);
+// Adds the ranges of a flash with such firmware to the item that holds it. Returns false without adding anything
+// when no directory in the data fits it
+bool parsePhoenixFlash(ParserContext & context, const UModelIndex & index);
 
 // Whether an item is a file of such firmware, whose sections follow rules of their own
 bool isPhoenixFile(const TreeModel* model, const UModelIndex & index);
 
-#endif // PHOENIXVOLUME_H
+// Adds a section that names the file with the code of a module, or only tells whether it is one
+USTATUS parsePhoenixCodeReference(ParserContext & context, const UByteArray & section, const UINT32 localOffset,
+                                  const UModelIndex & parent, UModelIndex & index, const bool probe);
+
+#endif // PHOENIX_VOLUME_H

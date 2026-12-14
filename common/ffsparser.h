@@ -232,14 +232,6 @@ private:
     USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                          const UINT32 areaSize = UINT32_MAX) override;
 
-    // Older Phoenix firmware, whose files are in volumes without a header. In phoenixvolume.cpp
-    bool parsePhoenixFlash(const UModelIndex & index);
-    void parsePhoenixVolume(const UModelIndex & index);
-    UModelIndex parsePhoenixFileHeader(const UByteArray & volume, const UINT32 offset, const UModelIndex & parent);
-    void parsePhoenixDirectory(const UModelIndex & file);
-    void parsePhoenixVariables(const UByteArray & range, const UINT32 address, const UINT32 localOffset,
-                               const UModelIndex & parent);
-    void parsePhoenixBlocks(const UByteArray & range, const UINT32 localOffset, const UModelIndex & parent);
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
@@ -247,7 +239,7 @@ private:
     bool isZeroGuidMicrocodeVolume(const UByteArray & volume, const UINT16 headerLength);
     USTATUS parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                             UModelIndex & index);
-    USTATUS parseFileBody(const UModelIndex & index);
+    USTATUS parseFileBody(const UModelIndex & index) override;
     USTATUS parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent) override;
     USTATUS parseSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent,
                                UModelIndex & index, const bool probe = false);
@@ -289,8 +281,6 @@ private:
                                       const UModelIndex & parent, UModelIndex & index, const bool probe = false);
     USTATUS parsePostcodeSectionHeader(const UByteArray & section, const UINT32 localOffset,
                                        const UModelIndex & parent, UModelIndex & index, const bool probe = false);
-    USTATUS parsePhoenixCodeReferenceHeader(const UByteArray & section, const UINT32 localOffset,
-                                            const UModelIndex & parent, UModelIndex & index, const bool probe);
 
     USTATUS parseCompressedSectionBody(const UModelIndex & index);
     USTATUS parseGuidedSectionBody(const UModelIndex & index);
@@ -383,6 +373,7 @@ private:
     static const UINT32 amdEfsOffsets[8];
     bool isAmdContainer(const UModelIndex & index) const;
     USTATUS parseAmdRawAreas(const UModelIndex & index, const bool recursive = true);
+    void parseGaps(const UModelIndex & index) override { parseGaps(index, true, false); }
     void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive);
     void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
                   const UModelIndex & before, const bool rawArea);

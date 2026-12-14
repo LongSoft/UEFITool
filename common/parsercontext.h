@@ -141,6 +141,10 @@ struct ParserContext : public MessageSource {
                                  const UINT32 areaSize = UINT32_MAX) = 0;
     // Adds and parses a file that isn't in a volume
     virtual USTATUS parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent) = 0;
+    // Parses the body of a file that is in the tree already
+    virtual USTATUS parseFileBody(const UModelIndex & index) = 0;
+    // Parses the gaps between the children of an item as data of any format
+    virtual void parseGaps(const UModelIndex & index) = 0;
     // Adds and parses a PE or TE image that isn't in a section
     virtual void parseExecutable(const UByteArray & image, const UINT32 localOffset,
                                  const UModelIndex & parent) = 0;
