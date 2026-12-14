@@ -443,12 +443,12 @@ private:
     bool bruteForceSearchable(const UModelIndex & index) const;
     void collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const;
     void bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner, std::vector<UModelIndex> & found);
-    // What the search reads from a leaf once: where a file header could start, from its type and state, running
-    // byte sums for the checksums of files, and the facts of the volume it is in. The search marks where no run of
+    // What the search reads from a leaf once: the kinds of candidate that may start at each offset, running byte
+    // sums for the checksums of files, and the facts of the volume it is in. The search marks where no run of
     // sections starts, and counts down the bytes each detector may still parse candidates over
     struct BruteForceLeafIndex {
         bool ownImageAtStart;
-        std::vector<bool> fileHeaders;
+        std::vector<UINT8> starts;
         std::vector<UINT8> sums;
         VOLUME_RECORD facts;
         std::vector<bool> noSections;

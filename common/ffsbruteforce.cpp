@@ -273,14 +273,30 @@ void FfsParser::bruteForceRestoreAncestorStates(const std::vector<BruteForceAnce
     }
 }
 
-// Running byte sums of data, from which the 8-bit sum of any range of it takes one subtraction
+// The kinds of candidate that may start at an offset of a leaf, from the first bytes each detector checks, found
+// in one pass over the leaf. The search calls only the detectors of the kinds marked at an offset, which still
+// check the candidate in full, as calling each of them at every offset would take most of the search's time
+enum BruteForceStart {
+    BfStartSignature = 0x01,
+    BfStartAcpiTable = 0x02,
+    BfStartExecutable = 0x04,
+    BfStartFileHeader = 0x08,
+    BfStartSections = 0x10
+};
+
+// Running byte sums of data, from which the 8-bit sum of any range of it takes one subtraction. The sum is kept
+// in a local, as the compiler must read it back from the vector otherwise: a byte store may change any byte
 static void runningSums(const UByteArray & data, std::vector<UINT8> & sums)
 {
-    sums.resize((size_t)data.size() + 1);
-    sums[0] = 0;
+    const size_t size = (size_t)data.size();
+    sums.resize(size + 1);
     const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
-    for (int i = 0; i < data.size(); i++)
-        sums[i + 1] = (UINT8)(sums[i] + bytes[i]);
+    UINT8 sum = 0;
+    sums[0] = sum;
+    for (size_t i = 0; i < size; i++) {
+        sum = (UINT8)(sum + bytes[i]);
+        sums[i + 1] = sum;
+    }
 }
 
 // A file type is a standard or an OEM one, and a state has the header and the data valid, for either erase
@@ -525,50 +541,119 @@ void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex
         leafIndex.workOutAt[detector] = UINT32_MAX;
     }
 
-    const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
-    leafIndex.fileHeaders.assign((size_t)data.size(), false);
-    for (UINT64 i = 0; i + sizeof(EFI_FFS_FILE_HEADER) <= (UINT64)data.size(); i++) {
-        leafIndex.fileHeaders[(size_t)i] = ffsFileTypeValid(bytes[i + offsetof(EFI_FFS_FILE_HEADER, Type)])
-            && ffsFileStateValid(bytes[i + offsetof(EFI_FFS_FILE_HEADER, State)]);
+    // What each byte value can be in the first bytes of a candidate, from the checks the detectors make. The pass
+    // looks the bytes up and combines the answers with & instead of comparing them, as on most data the branches
+    // of the comparisons go either way at random. The last kind is the first byte of an image or store signature
+    enum {
+        ByteAcpi = 0x01,
+        ByteFileType = 0x02,
+        ByteFileState = 0x04,
+        ByteSectionType = 0x08,
+        ByteSignature = 0x10
+    };
+    UINT8 kinds[256];
+    for (int value = 0; value < 256; value++) {
+        kinds[value] = (acpiSignatureCharValid((CHAR8)value) ? ByteAcpi : 0)
+            | (ffsFileTypeValid((UINT8)value) ? ByteFileType : 0)
+            | (ffsFileStateValid((UINT8)value) ? ByteFileState : 0)
+            | (bruteForceSectionTypeKnown((UINT8)value) ? ByteSectionType : 0);
     }
-    leafIndex.noSections.assign((size_t)data.size(), false);
+    const UINT32 signatures[] = { FLASH_DESCRIPTOR_SIGNATURE, AMD_EMBEDDED_FIRMWARE_SIGNATURE,
+                                  FPT_HEADER_SIGNATURE, CPD_SIGNATURE, NVRAM_NVAR_ENTRY_SIGNATURE };
+    for (size_t i = 0; i < sizeof(signatures) / sizeof(signatures[0]); i++)
+        kinds[signatures[i] & 0xFF] |= ByteSignature;
+
+    // The signature of an image or store marks the offset its structure would start at, which lies before it when
+    // the signature isn't the structure's first field. Other kinds are marked by their own first bytes: two for
+    // images, four for ACPI tables, the type and state of a file and the type of a section
+    const UINT64 size = (UINT64)data.size();
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
+    std::vector<UINT8> & starts = leafIndex.starts;
+    starts.assign((size_t)size, 0);
+    for (UINT64 at = 0; at < size; at++) {
+        UINT8 marks = 0;
+        if (at + sizeof(EFI_ACPI_DESCRIPTION_HEADER) <= size
+            && (kinds[bytes[at]] & kinds[bytes[at + 1]] & kinds[bytes[at + 2]] & kinds[bytes[at + 3]] & ByteAcpi))
+            marks |= BfStartAcpiTable;
+        if (signatureAt(data, at, EFI_IMAGE_DOS_SIGNATURE, sizeof(UINT16))
+            || signatureAt(data, at, EFI_IMAGE_TE_SIGNATURE, sizeof(UINT16)))
+            marks |= BfStartExecutable;
+        if (at + sizeof(EFI_FFS_FILE_HEADER) <= size) {
+            const bool typeValid = (kinds[bytes[at + offsetof(EFI_FFS_FILE_HEADER, Type)]] & ByteFileType) != 0;
+            const bool stateValid = (kinds[bytes[at + offsetof(EFI_FFS_FILE_HEADER, State)]] & ByteFileState) != 0;
+            if (typeValid & stateValid)
+                marks |= BfStartFileHeader;
+        }
+        if (at + sizeof(EFI_COMMON_SECTION_HEADER) <= size
+            && (kinds[bytes[at + offsetof(EFI_COMMON_SECTION_HEADER, Type)]] & ByteSectionType))
+            marks |= BfStartSections;
+        starts[(size_t)at] |= marks;
+
+        UINT32 signature;
+        if (at + sizeof(signature) > size || !(kinds[bytes[at]] & ByteSignature))
+            continue;
+        std::memcpy(&signature, bytes + at, sizeof(signature));
+        switch (signature) {
+            case FLASH_DESCRIPTOR_SIGNATURE:
+                if (at >= offsetof(FLASH_DESCRIPTOR_HEADER, Signature))
+                    starts[(size_t)(at - offsetof(FLASH_DESCRIPTOR_HEADER, Signature))] |= BfStartSignature;
+                break;
+            case AMD_EMBEDDED_FIRMWARE_SIGNATURE:
+                for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); i++) {
+                    if (at >= amdEfsOffsets[i])
+                        starts[(size_t)(at - amdEfsOffsets[i])] |= BfStartSignature;
+                }
+                break;
+            // A partition table may start at the ROM bypass vector before its signature
+            case FPT_HEADER_SIGNATURE:
+                starts[(size_t)at] |= BfStartSignature;
+                if (at >= ME_ROM_BYPASS_VECTOR_SIZE)
+                    starts[(size_t)(at - ME_ROM_BYPASS_VECTOR_SIZE)] |= BfStartSignature;
+                break;
+            case CPD_SIGNATURE:
+            case NVRAM_NVAR_ENTRY_SIGNATURE: starts[(size_t)at] |= BfStartSignature; break;
+        }
+    }
+    leafIndex.noSections.assign((size_t)size, false);
 }
 
-// The detectors are tried at each offset in order, and the first that accepts a candidate starting there wins
+// The detectors are tried at each offset in order, and the first that accepts a candidate starting there wins.
+// Those of the kinds the leaf's index rules out at the offset aren't called
 bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
                                    BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
                                    BruteForceFind & find)
 {
+    const UINT8 starts = leafIndex.starts[offset];
     // A flash image holds volumes and stores the raw-area scanner would find on their own
-    if (bruteForceIntelImageAt(data, offset, leafIndex, find))
-        return true;
-    if (bruteForceAmdImageAt(data, offset, leafIndex, find))
-        return true;
-    if (bruteForceMeStoreAt(BfFptStore, data, offset, leafIndex, find))
-        return true;
-    if (bruteForceMeStoreAt(BfCpdStore, data, offset, leafIndex, find))
-        return true;
-    if (bruteForceNvarStoreAt(data, offset, leafIndex, find))
-        return true;
-    if (bruteForceRawAreaItemAt(scanner, data, offset, leafIndex, rawHit, find))
+    if (starts & BfStartSignature) {
+        if (bruteForceIntelImageAt(data, offset, leafIndex, find)
+            || bruteForceAmdImageAt(data, offset, leafIndex, find)
+            || bruteForceMeStoreAt(BfFptStore, data, offset, leafIndex, find)
+            || bruteForceMeStoreAt(BfCpdStore, data, offset, leafIndex, find)
+            || bruteForceNvarStoreAt(data, offset, leafIndex, find))
+            return true;
+    }
+    // The next item the raw-area scanner found lies ahead until the search gets to it
+    if ((!rawHit.valid || rawHit.offset <= offset)
+        && bruteForceRawAreaItemAt(scanner, data, offset, leafIndex, rawHit, find))
         return true;
 
     // ACPI tables, images, files and sections outside volumes, which no parser looks for, come last, as they have
     // no signature or a short one. Sections have the weakest headers of all
-    if (bruteForceAcpiTableAt(data, leafIndex.sums, offset, find))
+    if ((starts & BfStartAcpiTable) && bruteForceAcpiTableAt(data, leafIndex.sums, offset, find))
         return true;
-    if (bruteForceExecutableAt(data, offset, leafIndex, find))
+    if ((starts & BfStartExecutable) && bruteForceExecutableAt(data, offset, leafIndex, find))
         return true;
     std::vector<std::pair<UINT32, UINT32>> files;
     VOLUME_RECORD facts;
-    if (leafIndex.fileHeaders[offset] && ffsRunAt(data, leafIndex.sums, offset, files, facts)) {
+    if ((starts & BfStartFileHeader) && ffsRunAt(data, leafIndex.sums, offset, files, facts)) {
         find.detector = BfFfsFiles;
         find.offset = offset;
         find.size = files.back().first + files.back().second - offset;
         find.cutSize = 0;
         return true;
     }
-    return bruteForceSectionsAt(data, offset, leafIndex, find);
+    return (starts & BfStartSections) && bruteForceSectionsAt(data, offset, leafIndex, find);
 }
 
 bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
@@ -1211,14 +1296,14 @@ static UINT32 nextOverrunningImage(const UByteArray & data, const bool te, const
 
 // The same for FFS files, whose checksums make them surer than an image's sizes. A volume an image carries holds
 // files that end inside the image
-static UINT32 nextOverrunningFile(const UByteArray & data, const std::vector<bool> & fileHeaders,
+static UINT32 nextOverrunningFile(const UByteArray & data, const std::vector<UINT8> & starts,
                                   const std::vector<UINT8> & sums, const UINT32 offset, const UINT32 limit)
 {
     for (UINT64 at = (UINT64)offset + 1; at < (UINT64)offset + limit; at++) {
         UINT32 size;
         bool large;
         UINT8 emptyByte;
-        if (fileHeaders[(size_t)at]
+        if ((starts[(size_t)at] & BfStartFileHeader)
             && ffsFileAt(data, sums, (UINT32)at, size, large, emptyByte)
             && at + size > (UINT64)offset + limit)
             return (UINT32)at;
@@ -1248,10 +1333,9 @@ bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 off
     for (;;) {
         if (!bruteForceSpend(leafIndex, BfExecutable, offset, limit))
             return false;
-        const UINT32 next =
-            std::min(std::min(nextOverrunningImage(data, false, offset, limit),
-                              nextOverrunningImage(data, true, offset, limit)),
-                     nextOverrunningFile(data, leafIndex.fileHeaders, leafIndex.sums, offset, limit));
+        const UINT32 next = std::min(std::min(nextOverrunningImage(data, false, offset, limit),
+                                              nextOverrunningImage(data, true, offset, limit)),
+                                     nextOverrunningFile(data, leafIndex.starts, leafIndex.sums, offset, limit));
         if (next == UINT32_MAX)
             break;
         limit = next - offset;
@@ -1536,7 +1620,7 @@ bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offse
         UModelIndex probed;
         if (bruteForceSpend(leafIndex, BfSections, offset, sizes[i])
             && scratchParser.parseSectionHeader(data.mid(starts[i], sizes[i]), 0, root, probed, true) == U_SUCCESS
-            && nextOverrunningFile(data, leafIndex.fileHeaders, leafIndex.sums, starts[i], sizes[i]) == UINT32_MAX
+            && nextOverrunningFile(data, leafIndex.starts, leafIndex.sums, starts[i], sizes[i]) == UINT32_MAX
             && nextOverrunningImage(data, false, starts[i], sizes[i]) == UINT32_MAX
             && nextOverrunningImage(data, true, starts[i], sizes[i]) == UINT32_MAX)
             continue;
