@@ -22,6 +22,7 @@
 #include "digest/sha2.h"
 #include "ffsparser.h"
 #include "intel_fit.h"
+#include "peimage.h"
 #include "types.h"
 #include "utility.h"
 
@@ -962,11 +963,30 @@ bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
         || model->subtype(block) != Subtypes::HpVendorData)
         return false;
     if (canUnpackVendorData(index))
-        parseRawArea(index);
+        parseUnpackedVendorData(index);
     return true;
 }
 
-// Unpacks Fujitsu's packed data and searches it like other raw data, or tells in the info what it is
+// Searches the unpacked data of an item. It is a padding below the item if nothing in it is known
+void FfsParser::parseUnpackedVendorData(const UModelIndex & index)
+{
+    parseRawArea(index);
+    if (model->rowCount(index) == 0)
+        addPadding(model, model->headerSize(index), model->uncompressedData(index), index);
+}
+
+static bool isPeImage(const UByteArray & data)
+{
+    const ByteReader reader(data);
+    EFI_IMAGE_DOS_HEADER dosHeader;
+    EFI_IMAGE_PE_HEADER peHeader;
+    return reader.read(0, dosHeader)
+        && dosHeader.e_magic == EFI_IMAGE_DOS_SIGNATURE
+        && reader.read(dosHeader.e_lfanew, peHeader)
+        && peHeader.Signature == EFI_IMAGE_PE_SIGNATURE;
+}
+
+// Unpacks Fujitsu's packed data and searches it like other raw data, unless the whole of it is a PE32 image
 void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & index)
 {
     if (!canUnpackVendorData(index))
@@ -980,10 +1000,10 @@ void FfsParser::parseFujitsuPacked(const UByteArray & data, const UModelIndex & 
     const UByteArray signature(FUJITSU_FLASH_SETTINGS, sizeof(FUJITSU_FLASH_SETTINGS) - 1);
     if (unpacked.mid(8, signature.size()) == signature)
         model->addInfo(index, UString("Contents: Insyde flash tool settings\n"), false);
-    else if (parsePeImageSectionBody(index, true) == U_SUCCESS)
-        model->addInfo(index, UString("Contents: PE32 image\n"), false);
+    if (isPeImage(unpacked))
+        parseExecutableImage(addExecutableImage(unpacked, model->headerSize(index), index));
     else
-        parseRawArea(index);
+        parseUnpackedVendorData(index);
 }
 
 // Parses the files or the packed volumes of HP's boot block backup. What follows them is blank
@@ -1006,7 +1026,7 @@ void FfsParser::parseHpBootBlock(const UByteArray & data, const UModelIndex & in
         }
         model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
         setUnpackedData(model, index, unpacked);
-        parseRawArea(index);
+        parseUnpackedVendorData(index);
         return;
     }
 

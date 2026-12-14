@@ -6492,6 +6492,33 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     return U_SUCCESS;
 }
 
+// Adds a PE or TE image found outside of a section, which parseExecutableImage fills then
+UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32 localOffset,
+                                          const UModelIndex & parent)
+{
+    UINT16 signature = 0;
+    (void)ByteReader(image).read(0, signature);
+    const bool te = (signature == EFI_IMAGE_TE_SIGNATURE);
+    return model->addItem(localOffset, Types::ExecutableImage,
+                          te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
+                          UString(te ? "TE image" : "PE32 image"), UString(), UString(), UByteArray(), image,
+                          UByteArray(), Movable, parent);
+}
+
+// The image sections' parsers add the info, as they read only the body of an item
+void FfsParser::parseExecutableImage(const UModelIndex & index)
+{
+    if (model->subtype(index) == Subtypes::TeExecutableImage)
+        (void)parseTeImageSectionBody(index, false);
+    else
+        (void)parsePeImageSectionBody(index, false);
+
+    // They add it after a section's own, so it starts with a line break this item has no use for
+    const UString info = model->info(index);
+    if (info.length() > 0 && info[0] == '\n')
+        model->setInfo(index, info.mid(1, info.length() - 1));
+}
+
 
 // Image parsers run inside files and sections only in brute-force mode, so an item below an image below one of
 // them lies in an image that mode found

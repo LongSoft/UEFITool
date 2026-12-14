@@ -5617,17 +5617,20 @@ static std::string efiStream(const std::string & data)
     return stream;
 }
 
-TEST_CASE("What is known of the contents of Fujitsu's packed data is in its info")
+TEST_CASE("Fujitsu's packed data holds a PE32 image, or a padding if nothing is known in it")
 {
     const std::string section = pe32Section(0, 0x2022, 0);
     const struct {
         std::string data;
         const char* info;
+        UINT8 type;
     } cases[] = {
         { std::string(8, '\0') + "$_IFLASH_INI_IMG" + std::string(0x40, 'i'),
-          "Contents: Insyde flash tool settings\nNumber of pieces: 1\nUnpacked size: 58h (88)" },
-        { section.substr(sizeof(EFI_COMMON_SECTION_HEADER)),
-          "Contents: PE32 image\nNumber of pieces: 1\nUnpacked size: 148h (328)\nDOS signature: 5A4Dh" }
+          "Contents: Insyde flash tool settings\nNumber of pieces: 1\nUnpacked size: 58h (88)", Types::Padding },
+        { section.substr(sizeof(EFI_COMMON_SECTION_HEADER)), "Number of pieces: 1\nUnpacked size: 148h (328)",
+          Types::ExecutableImage },
+        { std::string(0x80, 'x'), "Number of pieces: 1\nUnpacked size: 80h (128)", Types::Padding },
+        { "MZ" + std::string(0x80, 'x'), "Number of pieces: 1\nUnpacked size: 82h (130)", Types::Padding }
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -5650,9 +5653,18 @@ TEST_CASE("What is known of the contents of Fujitsu's packed data is in its info
         const UModelIndex item = firstItem(model, Types::VendorData);
         REQUIRE(item.isValid());
         CHECK(model.uncompressedData(item) == toBytes(cases[i].data));
-        CHECK(model.rowCount(item) == 0);
         CHECK(str(model.text(item)) == "");
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
+        CHECK(str(model.info(item)).find("DOS signature") == std::string::npos);
+        REQUIRE(model.rowCount(item) == 1);
+        const UModelIndex child = model.index(0, 0, item);
+        REQUIRE(model.type(child) == cases[i].type);
+        CHECK(model.body(child) == toBytes(cases[i].data));
+        if (cases[i].type == Types::Padding)
+            continue;
+        CHECK(str(model.name(child)) == "PE32 image");
+        CHECK(model.subtype(child) == Subtypes::Pe32ExecutableImage);
+        CHECK(str(model.info(child)).find("\nDOS signature: 5A4Dh\n") != std::string::npos);
     }
 }
 

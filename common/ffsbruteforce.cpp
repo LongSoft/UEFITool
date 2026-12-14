@@ -1451,17 +1451,10 @@ bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 off
     return true;
 }
 
-// The image sections' parsers add the info of an image found outside a section, as they read only its body
 void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteForceFind & find)
 {
-    const UByteArray image = model->wholeBody(leaf).mid(find.offset, find.size);
-    UINT16 signature = 0;
-    (void)ByteReader(image).read(0, signature);
-    const bool te = (signature == EFI_IMAGE_TE_SIGNATURE);
-    const UModelIndex index = model->addItem(model->headerSize(leaf) + find.offset, Types::ExecutableImage,
-                                             te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
-                                             UString(te ? "TE image" : "PE32 image"), UString(), UString(),
-                                             UByteArray(), image, UByteArray(), Movable, leaf);
+    const UModelIndex index = addExecutableImage(model->wholeBody(leaf).mid(find.offset, find.size),
+                                                 model->headerSize(leaf) + find.offset, leaf);
     if (find.cutSize > 0)
         msgError(usprintf("%s: image size %Xh is cut short by %Xh bytes ", __FUNCTION__, find.size + find.cutSize,
                           find.cutSize)
@@ -1469,15 +1462,7 @@ void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteFor
                                    ? "at the end of the data searched"
                                    : "where an image or file that runs past it starts"),
                  index);
-    if (te)
-        (void)parseTeImageSectionBody(index, false);
-    else
-        (void)parsePeImageSectionBody(index, false);
-
-    // The parsers add their info after a section's own, so it starts with a line break this item has no use for
-    const UString info = model->info(index);
-    if (info.length() > 0 && info[0] == '\n')
-        model->setInfo(index, info.mid(1, info.length() - 1));
+    parseExecutableImage(index);
 }
 
 // The size of the header of a section that can be in a run, or 0 for one that can't: a type no file holds, or a

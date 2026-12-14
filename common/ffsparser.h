@@ -398,6 +398,8 @@ private:
                            UModelIndex & index);
     USTATUS parsePeImageSectionBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseTeImageSectionBody(const UModelIndex & index, const bool probe = false);
+    UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
+    void parseExecutableImage(const UModelIndex & index);
     void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
@@ -430,6 +432,7 @@ private:
     void parseHpBootBlock(const UByteArray & data, const UModelIndex & index);
     bool canUnpackVendorData(const UModelIndex & index);
     bool parseHpBootBlockSection(const UModelIndex & index);
+    void parseUnpackedVendorData(const UModelIndex & index);
     void checkFspManifests();
     UString checkFspHash(const UModelIndex & item, const FspComponent & component, const UINT64 itemAddress);
     USTATUS parseControllerFirmware(const UByteArray & firmware, const UINT32 localOffset,
