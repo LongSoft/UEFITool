@@ -593,6 +593,18 @@ UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray &
                           UString(), UByteArray(), padding, UByteArray(), Fixed, parent);
 }
 
+void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest, const UModelIndex & store)
+{
+    if (rest.isEmpty())
+        return;
+    if (!isUniformByte(rest, ERASED_BYTE)) {
+        addPadding(model, offset, rest, store);
+        return;
+    }
+    model->addItem(offset, Types::FreeSpace, 0, UString("Free space"), UString(), UString(), UByteArray(), rest,
+                   UByteArray(), Fixed, store);
+}
+
 ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent)
 {
     const UINT8 parentType = model->type(parent);

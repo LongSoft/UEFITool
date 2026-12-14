@@ -172,6 +172,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/controllers/smsc_firmware_tests.cpp
                ${COMMON}/formats/controllers/smsc_keyboard_firmware_tests.cpp
                ${COMMON}/formats/controllers/ti_firmware_tests.cpp
+               ${COMMON}/formats/dell/dell_dvar_tests.cpp
                ${COMMON}/formats/dell/dell_hash_table_tests.cpp
                ${COMMON}/formats/dell/dell_record_table_tests.cpp
                ${COMMON}/formats/dell/dell_signature_tests.cpp

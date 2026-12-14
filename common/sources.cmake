@@ -46,6 +46,7 @@ SET(COMMON_SOURCES
  formats/controllers/smsc_firmware.cpp
  formats/controllers/smsc_keyboard_firmware.cpp
  formats/controllers/ti_firmware.cpp
+ formats/dell/dell_dvar.cpp
  formats/dell/dell_hash_table.cpp
  formats/dell/dell_record_table.cpp
  formats/dell/dell_signature.cpp
@@ -124,7 +125,6 @@ SET(COMMON_SOURCES
  third-party/LZMA/SDK/C/LzmaDec.c
  compression/tiano.cpp
  generated/kaitai_ami_nvar.cpp
- generated/kaitai_dell_dvar.cpp
  generated/kaitai_edk2_vss.cpp
  generated/kaitai_edk2_vss2.cpp
  kaitai/kaitaistream.cpp

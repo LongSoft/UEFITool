@@ -135,6 +135,10 @@ UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index);
 UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray & padding,
                        const UModelIndex & parent);
 
+// Adds what is behind the last entry of a store: free space when all of it is blank, a padding when it isn't, and
+// nothing when the store is full
+void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest, const UModelIndex & store);
+
 // Data in a file is found by the file's GUID and can move with it, data anywhere else in the image can't. Nothing
 // finds a padding file by its GUID, so its data can't move either
 ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent);

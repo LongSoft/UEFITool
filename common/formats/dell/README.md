@@ -1,12 +1,14 @@
 # Formats of Dell
 
-Dell keeps the hashes of the flash in a volume of its own, which holds tables in place of files.
+Dell keeps the hashes of the flash in a volume of its own, which holds tables in place of files, and its settings in
+stores of its own.
 
 ## Which format leads to which
 
 - The volume starts with a [record table](dell_record_table.md), where other volumes have their first file.
 - The [hash tables](dell_hash_table.md) and the [SIST blocks](dell_sist_block.md) follow. Each has a
   [signature](dell_signature.md) in the 40h bytes in front of it.
+- The [DVAR stores](dell_dvar.md) are in raw files and between the volumes, and nothing points to them.
 
 ## Formats
 
@@ -16,3 +18,4 @@ Dell keeps the hashes of the flash in a volume of its own, which holds tables in
 | [Dell hash table](dell_hash_table.md) | flash ranges with their hashes, and the codes that find the damage in a page |
 | [Dell SIST block](dell_sist_block.md) | signed block whose content is not known |
 | [Dell signatures](dell_signature.md) | signature in front of the two above |
+| [Dell DVAR store](dell_dvar.md) | variables with inverted numbers |

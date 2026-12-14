@@ -32,6 +32,7 @@
 #include "controllers/smsc_firmware.h"
 #include "controllers/smsc_keyboard_firmware.h"
 #include "controllers/ti_firmware.h"
+#include "dell/dell_dvar.h"
 #include "dell/dell_hash_table.h"
 #include "dell/dell_record_table.h"
 #include "dell/dell_sist_block.h"
@@ -291,6 +292,8 @@ const RawAreaFormats nvramFormats(nvramFormatTable, sizeof(nvramFormatTable) / s
 
 // clang-format off
 static const RawAreaFormat looseNvramFormatTable[] = {
+    { DVAR_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::DellDvarStore, 0,
+      dellDvarSize, parseDellDvar },
     { INSYDE_FDC_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::FdcStore, 0,
       insydeFdcSize, parseInsydeFdc },
 };

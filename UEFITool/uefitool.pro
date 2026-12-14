@@ -69,6 +69,7 @@ HEADERS += uefitool.h \
  ../common/formats/controllers/smsc_firmware.h \
  ../common/formats/controllers/smsc_keyboard_firmware.h \
  ../common/formats/controllers/ti_firmware.h \
+ ../common/formats/dell/dell_dvar.h \
  ../common/formats/dell/dell_hash_table.h \
  ../common/formats/dell/dell_record_table.h \
  ../common/formats/dell/dell_signature.h \
@@ -144,7 +145,6 @@ HEADERS += uefitool.h \
  ../common/crypto/rsa.h \
  ../common/crypto/ecdsa.h \
  ../common/generated/kaitai_ami_nvar.h \
- ../common/generated/kaitai_dell_dvar.h \
  ../common/generated/kaitai_edk2_vss.h \
  ../common/generated/kaitai_edk2_vss2.h \
  ../common/kaitai/kaitaistream.h \
@@ -215,6 +215,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/controllers/smsc_firmware.cpp \
  ../common/formats/controllers/smsc_keyboard_firmware.cpp \
  ../common/formats/controllers/ti_firmware.cpp \
+ ../common/formats/dell/dell_dvar.cpp \
  ../common/formats/dell/dell_hash_table.cpp \
  ../common/formats/dell/dell_record_table.cpp \
  ../common/formats/dell/dell_signature.cpp \
@@ -310,7 +311,6 @@ SOURCES += uefitool_main.cpp \
  ../common/crypto/rsa.c \
  ../common/crypto/ecdsa.c \
  ../common/generated/kaitai_ami_nvar.cpp \
- ../common/generated/kaitai_dell_dvar.cpp \
  ../common/generated/kaitai_edk2_vss.cpp \
  ../common/generated/kaitai_edk2_vss2.cpp \
  ../common/kaitai/kaitaistream.cpp \

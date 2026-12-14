@@ -72,7 +72,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | EVSA | Phoenix EVSA stores | [phoenix_evsa.md](formats/phoenix/phoenix_evsa.md) |
 | CMDB | Phoenix CMDB stores | [phoenix_cmdb.md](formats/phoenix/phoenix_cmdb.md) |
 | DELL | Dell hash tables and signatures | below |
-| DVAR | Dell DVAR stores | below |
+| DVAR | Dell DVAR stores | [dell_dvar.md](formats/dell/dell_dvar.md) |
 | HP | HP tables, signatures and the backup of the boot block | below |
 | LENV | Lenovo LENV stores | [lenovo_lenv.md](formats/lenovo/lenovo_lenv.md) |
 | SYSF | Apple SysF stores | [apple_sysf.md](formats/apple/apple_sysf.md) |
@@ -530,15 +530,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | DELL-001 | error | Signature of the ... is invalid |
 | DELL-002 | warning | ME range at flash offset ... in the Dell hash table has an invalid hash |
 | DELL-003 | error | Range at flash offset ... in the Dell hash table has an invalid hash |
-
-## DVAR: Dell DVAR stores
-
-| Number | Level | Message |
-|---|---|---|
-| DVAR-001 | warning | DVAR entry with unknown state ... |
-| DVAR-002 | warning | DVAR entry with unknown flags ... |
-| DVAR-003 | warning | DVAR entry with unknown type ... |
-| DVAR-004 | error | ... variable with invalid namespace GUID |
 
 ## HP: HP tables, signatures and the backup of the boot block
 

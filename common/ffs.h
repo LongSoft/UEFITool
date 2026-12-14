@@ -1286,49 +1286,6 @@ extern const UByteArray HP_PUBLIC_KEY_FILE_GUID; // D1500A61-B121-4468-819C-FA54
 // Dell's volume of hash tables
 extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID; // 41218296-CE80-41FC-BDF3-001CBD0395C7
 
-//
-// Dell variables
-//
-#define DVAR_STORE_SIGNATURE 0x52415644
-
-typedef struct _DVAR_STORE_HEADER {
-    UINT32 Signature;
-    UINT32 StoreSizeC;
-    UINT8 FlagsC;
-    // DVAR_ENTRY Entries[];
-} DVAR_STORE_HEADER;
-
-typedef struct _DVAR_ENTRY_HEADER {
-    UINT8 StateC; // Values are stored in 2-complement format, can be converted with (Val = 0xFF - ValC)
-    UINT8 FlagsC;
-    UINT8 TypeC;
-    UINT8 AttributesC;
-    UINT8 NamespaceIdC;
-    // The rest is variable depending on Flags and Types
-    // EFI_GUID NamespaceGuid;
-    // UINT8 or UINT16 NameId, or UINT8 NameSize and NameSize characters;
-    // UINT8 or UINT16 DataSize;
-    // UINT8 Data[DataSize];
-} DVAR_ENTRY_HEADER;
-
-#define DVAR_ENTRY_STATE_STORING  0x01
-#define DVAR_ENTRY_STATE_STORED   0x05
-#define DVAR_ENTRY_STATE_DELETING 0x15
-#define DVAR_ENTRY_STATE_DELETED  0x55
-
-// The name is an ID, or a string of plain characters after a UINT8 length
-#define DVAR_ENTRY_FLAG_NAME_STRING 0x01
-#define DVAR_ENTRY_FLAG_NAME_ID     0x02
-// This kind of variables is used to store namespace guids, the "deleted" state for them is ignored
-#define DVAR_ENTRY_FLAG_NAMESPACE_GUID 0x04
-
-// Bit 0 stands for a data size of 16 bits, bit 2 for a name ID of 16 bits. Entries with a string for a name have
-// the first two of these types
-#define DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8   0x00 // Both NameId and DataSize are UINT8
-#define DVAR_ENTRY_TYPE_DATA_SIZE_16            0x01 // DataSize is UINT16, there is no NameId
-#define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8  0x04 // NameId is UINT16, DataSize is UINT8
-#define DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_16 0x05 // Both NameId and DataSize are UINT16
-
 // Restore previous packing rules
 #pragma pack(pop)
 

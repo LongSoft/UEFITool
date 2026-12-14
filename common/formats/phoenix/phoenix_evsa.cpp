@@ -279,13 +279,6 @@ USTATUS parsePhoenixEvsa(ParserContext & context, const UByteArray & data, const
             addGuidOrName(context, data, store.entries[i], index);
     }
 
-    const UByteArray rest = data.mid(store.entriesEnd);
-    if (rest.isEmpty())
-        return U_SUCCESS;
-    if (isUniformByte(rest, ERASED_BYTE))
-        context.model->addItem(store.entriesEnd, Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
-                               UByteArray(), rest, UByteArray(), Fixed, index);
-    else
-        addPadding(context.model, store.entriesEnd, rest, index);
+    addStoreRest(context.model, store.entriesEnd, data.mid(store.entriesEnd), index);
     return U_SUCCESS;
 }

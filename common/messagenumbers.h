@@ -497,16 +497,6 @@ enum DellMessage {
 };
 }
 
-// Dell DVAR stores
-namespace DvarMessages {
-enum DvarMessage {
-    EntryStateUnknown = MessageFormats::Dvar + 1,
-    EntryFlagsUnknown = MessageFormats::Dvar + 2,
-    EntryTypeUnknown = MessageFormats::Dvar + 3,
-    NamespaceGuidInvalid = MessageFormats::Dvar + 4,
-};
-}
-
 // HP tables, signatures and the backup of the boot block
 namespace HpMessages {
 enum HpMessage {
