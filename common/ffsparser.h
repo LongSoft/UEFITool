@@ -22,6 +22,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ustring.h"
 #include "ubytearray.h"
 #include "parsercontext.h"
+#include "formats/formats.h"
 #include "intel_microcode.h"
 #include "amd_microcode.h"
 #include "descriptor.h"
@@ -368,10 +369,7 @@ private:
     // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
     // the size it finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a
     // broken option ROM, picture or HP table covers, so they don't read it again
-    USTATUS findNextRawAreaItem(const UModelIndex & index, const UByteArray & data, const UINT32 localOffset,
-                                UINT8 & nextItemType, UINT32 & nextItemOffset, UINT32 & nextItemSize,
-                                UINT32 & nextItemAlternativeSize, const bool placeOnly = false,
-                                UINT32* coveredEnd = NULL);
+    USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item);
     UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
                        const UINT8 revision);
     UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);
@@ -461,11 +459,9 @@ private:
     };
     // The next item the raw-area scanner finds in a leaf, which holds until the search gets past it
     struct BruteForceRawHit {
+        BruteForceRawHit() : valid(false), coveredEnd(0) { }
         bool valid;
-        UINT8 type;
-        UINT32 offset;
-        UINT32 size;
-        UINT32 altSize;
+        RawAreaItem item;
         UINT32 coveredEnd;
     };
     // The fixed flag and text of an item above a find, which the find leaves as the normal parse set them
@@ -518,7 +514,7 @@ private:
                                      BruteForceFind & find);
     static bool bruteForceSectionValid(const UByteArray & data, const UINT32 offset, const UINT32 size,
                                        const UINT32 headerSize, BruteForceLeafIndex & leafIndex);
-    bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const BruteForceRawHit & hit);
+    bool bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const RawAreaItem & hit);
     void bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
                            std::vector<UModelIndex> & found);
     void bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find);

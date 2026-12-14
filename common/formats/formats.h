@@ -16,38 +16,80 @@
 #ifndef FORMATS_H
 #define FORMATS_H
 
+#include <vector>
+
 #include "../basetypes.h"
 #include "../bytereader.h"
 #include "../treemodel.h"
 #include "../ubytearray.h"
 
 struct ParserContext;
+struct RawAreaFormat;
 
+// A search of data that can hold anything, for one item after the other
+struct RawAreaSearch {
+    // The data has to stay where it is while it is searched
+    RawAreaSearch(ParserContext & parserContext, const UByteArray & searchedData,
+                  const UModelIndex & item = UModelIndex())
+        : context(parserContext),
+          data(searchedData),
+          reader(searchedData),
+          index(item),
+          placeOnly(false),
+          coveredEnd(0)
+    { }
+
+    ParserContext & context;
+    const UByteArray & data;
+    const ByteReader reader;
+    UModelIndex index; // The item the data belongs to, for messages
+    bool placeOnly;    // The search is for a place alone, and adds no messages
+    UINT32 coveredEnd; // Up to here the data was read already for an item that turned out to be none
+};
+
+struct RawAreaItem {
+    RawAreaItem() : type(0), format(NULL), offset(0), size(0), alternativeSize(0) { }
+
+    UINT8 type;
+    const RawAreaFormat* format; // Its entry in the table of formats, or NULL if it has none yet
+    UINT32 offset;
+    UINT32 size;
+    UINT32 alternativeSize; // Of a volume, as its block map gives it
+};
+
+// What the search has to know of a format
 struct RawAreaFormat {
-    UINT32 value; // The first four bytes of its data
+    // The bits of the mask have this value at the offset from the start of the data. A format that nothing marks
+    // has a mask of 0, and is asked at every offset
+    UINT32 value;
+    UINT32 mask;
+    UINT32 valueOffset;
     UINT8 itemType;
     // The boundary in the flash its data starts at, where the blank rest up to the next one belongs to the item
     // as its alignment bytes. 0 if there is none
     UINT32 alignment;
     // The size of the data at the offset, or 0 if it only looks like this format
-    UINT32 (*size)(const ByteReader & reader, const UINT32 offset);
+    UINT32 (*size)(RawAreaSearch & search, const UINT32 offset);
     // Adds the items of the data, or fails without adding any, and then the data becomes a padding
     USTATUS (*parse)(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                      const UModelIndex & parent);
-    // Verify the items kept with ParserContext::verifyLater, or NULL: once the image is parsed, and once its
-    // address is known and its FIT is parsed too
-    void (*verify)(ParserContext & context, const UModelIndex & root);
-    void (*verifyWithAddress)(ParserContext & context, const UModelIndex & root);
 };
 
-extern const RawAreaFormat rawAreaFormats[];
-extern const size_t rawAreaFormatCount;
+#define BYTE_VALUES 0x100
 
-// The format whose data starts with the value, or NULL. The search asks at every offset, so this has to be quick
-const RawAreaFormat* rawAreaFormatByValue(const UINT32 value);
-const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType);
+// The formats in the order they are asked, where the first one that finds its data wins. The search asks at every
+// byte, so they are grouped by the first byte of their value, and most bytes ask none
+class RawAreaFormats {
+public:
+    RawAreaFormats(const RawAreaFormat* formats, const size_t count);
 
-// Verifies the items of all formats, with the functions for one of the two steps
-void verifyFormats(ParserContext & context, const UModelIndex & root, const bool withAddress);
+    // Finds an item with its value at the offset, which doesn't start in front of the start of the search
+    bool find(RawAreaSearch & search, const UINT32 start, const UINT32 offset, RawAreaItem & item) const;
+
+private:
+    std::vector<const RawAreaFormat*> byFirstByte[BYTE_VALUES];
+};
+
+extern const RawAreaFormats rawAreaFormats;
 
 #endif // FORMATS_H

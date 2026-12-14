@@ -28,7 +28,9 @@
 #include "controllerfirmware.h"
 #include "embeddeddata.h"
 #include "formats/formats.h"
+#include "formats/controllers/microchip_manifest.h"
 #include "formats/intel/intel_bios_info.h"
+#include "formats/intel/intel_pfr.h"
 #include "guiddatabase.h"
 #include "me.h"
 #include "intel_fit.h"
@@ -165,7 +167,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
         checkVendorData(root);
-        verifyFormats(*this, root, false);
+        verifyPfrBlocks(*this, root);
         if (imageState.lastVtf.isValid() || imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
@@ -1775,14 +1777,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     UINT32 headerSize = model->headerSize(index) + areaOffset;
 
     // Search for the first item
-    UINT8 prevItemType = 0;
-    UINT32 prevItemOffset = 0;
-    UINT32 prevItemSize = 0;
-    UINT32 prevItemAltSize = 0;
-
-    UINT32 coveredEnd = 0;
-    USTATUS result = findNextRawAreaItem(index, data, 0, prevItemType, prevItemOffset, prevItemSize,
-                                         prevItemAltSize, false, &coveredEnd);
+    RawAreaSearch search(*this, data, index);
+    RawAreaItem found;
+    USTATUS result = findNextRawAreaItem(search, 0, found);
     if (result) {
         // No need to parse further
         return U_STORES_NOT_FOUND;
@@ -1790,7 +1787,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
 
     // Set base of protected regions to be the first volume
     if (model->type(index) == Types::Region && model->subtype(index) == Subtypes::BiosRegion) {
-        imageState.protectedRegionsBase = (UINT64)model->base(index) + areaOffset + prevItemOffset;
+        imageState.protectedRegionsBase = (UINT64)model->base(index) + areaOffset + found.offset;
     }
 
     // Paddings fix the items above them in place, which an area of nothing but NSDB stores, FITs and components a
@@ -1798,21 +1795,22 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
 
     // First item is not at the beginning of this raw area
-    if (prevItemOffset > 0) {
-        UByteArray padding = data.left(prevItemOffset);
+    if (found.offset > 0) {
+        UByteArray padding = data.left(found.offset);
         // Add tree item
         addRawAreaPadding(headerSize, padding, index);
     }
 
     // Search for and parse all items
-    UINT8 itemType = prevItemType;
-    UINT32 itemOffset = prevItemOffset;
-    UINT32 itemSize = prevItemSize;
-    UINT32 itemAltSize = prevItemAltSize;
+    UINT32 itemsEnd = found.offset; // Of the items added so far
     std::vector<SPLIT_PARTITION_INFO> splitPartitions;
     bool onlyMovableItems = true;
 
     while (!result) {
+        const UINT8 itemType = found.type;
+        const UINT32 itemOffset = found.offset;
+        const UINT32 itemAltSize = found.alternativeSize;
+        UINT32 itemSize = found.size;
         UINT32 itemSignature = 0;
         (void)ByteReader(data).read(itemOffset, itemSignature);
         const bool nsdbStore = itemType == Types::DirectoryTable && itemSignature == NSDB_STORE_SIGNATURE;
@@ -1821,15 +1819,9 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         onlyMovableItems = onlyMovableItems
             && (nsdbStore || fit || itemType == Types::IntelAcm || itemType == Types::BootGuardManifest);
 
-        // Padding between items, the size of the first item isn't checked yet and its end can wrap 32 bits
-        if ((UINT64)itemOffset > (UINT64)prevItemOffset + prevItemSize) {
-            UINT32 paddingOffset = prevItemOffset + prevItemSize;
-            UINT32 paddingSize = itemOffset - paddingOffset;
-            UByteArray padding = data.mid(paddingOffset, paddingSize);
-
-            // Add tree item
-            addRawAreaPadding(headerSize + paddingOffset, padding, index);
-        }
+        // Padding between items
+        if (itemOffset > itemsEnd)
+            addRawAreaPadding(headerSize + itemsEnd, data.mid(itemsEnd, itemOffset - itemsEnd), index);
 
         // A volume whose length runs into the next one must not swallow it
         const UINT32 headerItemSize = itemSize;
@@ -1858,9 +1850,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                                headerSize + itemOffset, itemSize, (UINT32)data.size() - itemOffset),
                 paddingIndex);
 
-            // Update variables
-            prevItemOffset = itemOffset;
-            prevItemSize = (UINT32)padding.size();
+            itemsEnd = (UINT32)data.size();
             break;
         }
 
@@ -1978,7 +1968,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
             if (result)
                 addPadding(model, headerSize + itemOffset, block, index);
         }
-        else if (const RawAreaFormat* format = rawAreaFormatByType(itemType)) {
+        else if (const RawAreaFormat* format = found.format) {
             const UByteArray block = data.mid(itemOffset, itemSize);
             result = format->parse(*this, block, headerSize + itemOffset, index);
             if (result) {
@@ -2369,24 +2359,13 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         // Go to next item
         if (model->rowCount(index) > 0)
             reportFirstPassProgress(model->index(model->rowCount(index) - 1, 0, index));
-        prevItemOffset = itemOffset;
-        prevItemSize = itemSize;
-        prevItemType = itemType;
-        result = findNextRawAreaItem(index, data, itemOffset + prevItemSize, itemType, itemOffset, itemSize,
-                                     itemAltSize, false, &coveredEnd);
-
-        // Silence value not used after assignment warning
-        (void)prevItemType;
+        itemsEnd = itemOffset + itemSize;
+        result = findNextRawAreaItem(search, itemsEnd, found);
     }
 
     // Padding at the end of raw area
-    itemOffset = prevItemOffset + prevItemSize;
-    if ((UINT32)data.size() > itemOffset) {
-        UByteArray padding = data.mid(itemOffset);
-
-        // Add tree item
-        addRawAreaPadding(headerSize + itemOffset, padding, index);
-    }
+    if ((UINT32)data.size() > itemsEnd)
+        addRawAreaPadding(headerSize + itemsEnd, data.mid(itemsEnd), index);
 
     if (onlyMovableItems)
         restoreAncestorStates(ancestorStates);
@@ -3578,32 +3557,29 @@ USTATUS FfsParser::parseBootGuardManifest(const UByteArray & manifest, const UIN
     return U_SUCCESS;
 }
 
-USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArray & data,
-                                       const UINT32 localOffset, UINT8 & nextItemType, UINT32 & nextItemOffset,
-                                       UINT32 & nextItemSize, UINT32 & nextItemAlternativeSize,
-                                       const bool placeOnly, UINT32* coveredEnd)
+// Finds the next item at the start or behind it
+USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item)
 {
-    UINT32 dataSize = (UINT32)data.size();
+    const UByteArray & data = search.data;
+    const ByteReader & reader = search.reader;
+    const UINT32 dataSize = (UINT32)data.size();
 
     if (dataSize < sizeof(UINT32))
         return U_STORES_NOT_FOUND;
 
-    const ByteReader reader(data);
+    item = RawAreaItem();
     CONTROLLER_FIRMWARE_PLACE firmware = { };
-    UINT32 ownCoveredEnd = 0;
-    if (!coveredEnd)
-        coveredEnd = &ownCoveredEnd;
-    UINT32 offset = localOffset;
+    UINT32 offset = start;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
         UINT32 restSize = dataSize - offset;
         if (isFujitsuPieceCount(signature) && fujitsuPackedSize(reader, offset) != 0) {
             // Other formats start with such small numbers too, so this goes in front of them
-            nextItemType = Types::VendorData;
-            nextItemSize = fujitsuPackedSize(reader, offset);
-            nextItemAlternativeSize = nextItemSize;
-            nextItemOffset = offset;
+            item.type = Types::VendorData;
+            item.size = fujitsuPackedSize(reader, offset);
+            item.alternativeSize = item.size;
+            item.offset = offset;
             break;
         }
         else if (signature == INTEL_MICROCODE_HEADER_VERSION_1) { // Intel microcode
@@ -3618,15 +3594,15 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
 
             // All checks passed, microcode found
-            nextItemType = Types::IntelMicrocode;
-            nextItemSize = ucodeHeader.TotalSize;
-            nextItemAlternativeSize = ucodeHeader.TotalSize;
-            nextItemOffset = offset;
+            item.type = Types::IntelMicrocode;
+            item.size = ucodeHeader.TotalSize;
+            item.alternativeSize = ucodeHeader.TotalSize;
+            item.offset = offset;
             break;
         }
         else if (signature == EFI_FV_SIGNATURE) {
             // The signature is inside the header, so the volume must not start before the search start
-            if (offset < localOffset + EFI_FV_SIGNATURE_OFFSET)
+            if (offset < start + EFI_FV_SIGNATURE_OFFSET)
                 continue;
 
             // The smallest volume header holds one block map entry and the zero entry that ends the map
@@ -3645,7 +3621,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             }
 
             // Calculate alternative volume size using its BlockMap, which must end before the data does
-            nextItemAlternativeSize = 0;
+            item.alternativeSize = 0;
             UINT64 entryOffset = (UINT64)volumeOffset + sizeof(EFI_FIRMWARE_VOLUME_HEADER);
             EFI_FV_BLOCK_MAP_ENTRY entry;
             bool blockMapEnds = false;
@@ -3654,7 +3630,7 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                     blockMapEnds = true;
                     break;
                 }
-                nextItemAlternativeSize += entry.NumBlocks * entry.Length;
+                item.alternativeSize += entry.NumBlocks * entry.Length;
                 entryOffset += sizeof(EFI_FV_BLOCK_MAP_ENTRY);
             }
             if (!blockMapEnds) {
@@ -3662,9 +3638,9 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             }
 
             // All checks passed, volume found
-            nextItemType = Types::Volume;
-            nextItemSize = (UINT32)volumeHeader.FvLength;
-            nextItemOffset = volumeOffset;
+            item.type = Types::Volume;
+            item.size = (UINT32)volumeHeader.FvLength;
+            item.offset = volumeOffset;
             break;
         }
         else if (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE) {
@@ -3704,19 +3680,19 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
 
             // Check size candidate
             if (sizeCandidate == 0 || sizeCandidate > restSize) {
-                if (!placeOnly)
+                if (!search.placeOnly)
                     msgError(BpdtMessages::StoreSizeInvalid,
                              usprintf("Invalid BpdtStore size (sizeCandidate = %Xh, restSize = %Xh)",
                                       sizeCandidate, restSize),
-                             index);
+                             search.index);
                 continue;
             }
 
             // All checks passed, BPDT found
-            nextItemType = Types::BpdtStore;
-            nextItemSize = sizeCandidate;
-            nextItemAlternativeSize = sizeCandidate;
-            nextItemOffset = offset;
+            item.type = Types::BpdtStore;
+            item.size = sizeCandidate;
+            item.alternativeSize = sizeCandidate;
+            item.offset = offset;
             break;
         }
         else if (signature == NSDB_STORE_SIGNATURE) {
@@ -3725,10 +3701,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
 
             NSDB_STORE_HEADER nsdbHeader;
             (void)reader.read(offset, nsdbHeader);
-            nextItemType = Types::DirectoryTable;
-            nextItemSize = nsdbHeader.Length;
-            nextItemAlternativeSize = nsdbHeader.Length;
-            nextItemOffset = offset;
+            item.type = Types::DirectoryTable;
+            item.size = nsdbHeader.Length;
+            item.alternativeSize = nsdbHeader.Length;
+            item.offset = offset;
             break;
         }
         else if (signature == (UINT32)INTEL_FIT_SIGNATURE) {
@@ -3736,10 +3712,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             if (fitSize == 0)
                 continue;
 
-            nextItemType = Types::DirectoryTable;
-            nextItemSize = fitSize;
-            nextItemAlternativeSize = fitSize;
-            nextItemOffset = offset;
+            item.type = Types::DirectoryTable;
+            item.size = fitSize;
+            item.alternativeSize = fitSize;
+            item.offset = offset;
             break;
         }
         else if (signature == (UINT32)INTEL_KEY_MANIFEST_SIGNATURE
@@ -3749,10 +3725,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             if (manifestSize == 0 || isBodyOfStrayFile(data, offset, manifestSize))
                 continue;
 
-            nextItemType = Types::BootGuardManifest;
-            nextItemSize = manifestSize;
-            nextItemAlternativeSize = manifestSize;
-            nextItemOffset = offset;
+            item.type = Types::BootGuardManifest;
+            item.size = manifestSize;
+            item.alternativeSize = manifestSize;
+            item.offset = offset;
             break;
         }
         else if ((signature & 0xFFFF) == INTEL_ACM_MODULE_TYPE
@@ -3761,90 +3737,83 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             if (acmSize == 0)
                 continue;
 
-            nextItemType = Types::IntelAcm;
-            nextItemSize = acmSize;
-            nextItemAlternativeSize = acmSize;
-            nextItemOffset = offset;
+            item.type = Types::IntelAcm;
+            item.size = acmSize;
+            item.alternativeSize = acmSize;
+            item.offset = offset;
             break;
         }
         else if (isControllerFirmwareValue(signature)
-                 && findControllerFirmware(data, localOffset, offset, signature, firmware)) {
+                 && findControllerFirmware(data, start, offset, signature, firmware)) {
             // Firmware that doesn't state its size ends at the next item. That can be more of such firmware, of
             // which only the place counts, so this goes no deeper
             if (firmware.size == 0) {
                 UINT32 end = dataSize;
                 UINT32 searchOffset = offset + CONTROLLER_FIRMWARE_MIN_SIZE;
-                for (UINT32 i = 0; !placeOnly && i <= CONTROLLER_FIRMWARE_MAX_INNER_BLOCKS; i++) {
+                RawAreaSearch placeSearch(search.context, data, search.index);
+                placeSearch.placeOnly = true;
+                for (UINT32 i = 0; !search.placeOnly && i <= CONTROLLER_FIRMWARE_MAX_INNER_BLOCKS; i++) {
                     end = dataSize;
-                    if (findNextRawAreaItem(index, data, searchOffset, nextItemType, nextItemOffset, nextItemSize,
-                                            nextItemAlternativeSize, true)
-                        != U_SUCCESS)
+                    RawAreaItem next;
+                    if (findNextRawAreaItem(placeSearch, searchOffset, next) != U_SUCCESS)
                         break;
-                    end = nextItemOffset;
-                    if (nextItemType != Types::ControllerFirmware
-                        || (nextItemOffset - firmware.offset) % CONTROLLER_FIRMWARE_ALIGNMENT == 0)
+                    end = next.offset;
+                    if (next.type != Types::ControllerFirmware
+                        || (next.offset - firmware.offset) % CONTROLLER_FIRMWARE_ALIGNMENT == 0)
                         break;
-                    searchOffset = nextItemOffset + nextItemSize;
+                    searchOffset = next.offset + next.size;
                 }
                 firmware.size = controllerFirmwareOpenSize(data, firmware.offset, end);
             }
 
-            nextItemType = Types::ControllerFirmware;
-            nextItemSize = firmware.size;
-            nextItemAlternativeSize = firmware.size;
-            nextItemOffset = firmware.offset;
+            item.type = Types::ControllerFirmware;
+            item.size = firmware.size;
+            item.alternativeSize = firmware.size;
+            item.offset = firmware.offset;
             break;
         }
-        else if (offset >= *coveredEnd && isHpCopyTableValue(signature)) {
+        else if (offset >= search.coveredEnd && isHpCopyTableValue(signature)) {
             UINT32 coveredSize = 0;
             const UINT32 tableSize = hpCopyTableSize(data, offset, coveredSize);
             if (tableSize == 0) {
-                *coveredEnd = offset + coveredSize;
+                search.coveredEnd = offset + coveredSize;
                 continue;
             }
 
-            nextItemType = Types::VendorData;
-            nextItemSize = tableSize;
-            nextItemAlternativeSize = tableSize;
-            nextItemOffset = offset;
+            item.type = Types::VendorData;
+            item.size = tableSize;
+            item.alternativeSize = tableSize;
+            item.offset = offset;
             break;
         }
         else if (isVendorDataValue(signature)) {
             UINT32 blockOffset = 0;
-            const UINT32 blockSize = findVendorData(data, localOffset, offset, blockOffset);
+            const UINT32 blockSize = findVendorData(data, start, offset, blockOffset);
             if (blockSize == 0)
                 continue;
 
-            nextItemType = Types::VendorData;
-            nextItemSize = blockSize;
-            nextItemAlternativeSize = blockSize;
-            nextItemOffset = blockOffset;
+            item.type = Types::VendorData;
+            item.size = blockSize;
+            item.alternativeSize = blockSize;
+            item.offset = blockOffset;
             break;
         }
-        else if (offset >= *coveredEnd && isEmbeddedDataValue(signature)) {
+        else if (offset >= search.coveredEnd && isEmbeddedDataValue(signature)) {
             UINT32 coveredSize = 0;
-            EMBEDDED_DATA_INFO item;
-            const UINT32 blockSize = embeddedDataSize(data, offset, coveredSize, item);
+            EMBEDDED_DATA_INFO block;
+            const UINT32 blockSize = embeddedDataSize(data, offset, coveredSize, block);
             if (blockSize == 0) {
-                *coveredEnd = offset + coveredSize;
+                search.coveredEnd = offset + coveredSize;
                 continue;
             }
 
-            nextItemType = item.type;
-            nextItemSize = blockSize;
-            nextItemAlternativeSize = blockSize;
-            nextItemOffset = offset;
+            item.type = block.type;
+            item.size = blockSize;
+            item.alternativeSize = blockSize;
+            item.offset = offset;
             break;
         }
-        else if (const RawAreaFormat* format = rawAreaFormatByValue(signature)) {
-            const UINT32 formatSize = format->size(reader, offset);
-            if (formatSize == 0)
-                continue;
-
-            nextItemType = format->itemType;
-            nextItemSize = formatSize;
-            nextItemAlternativeSize = formatSize;
-            nextItemOffset = offset;
+        else if (rawAreaFormats.find(search, start, offset, item)) {
             break;
         }
         else if (signature == RECOVERY_STARTUP_AP_DATA_X86_SIGNATURE) {
@@ -3856,17 +3825,17 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
             }
 
-            nextItemType = Types::StartupApDataEntry;
-            nextItemSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
-            nextItemAlternativeSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
-            nextItemOffset = offset;
+            item.type = Types::StartupApDataEntry;
+            item.size = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
+            item.alternativeSize = RECOVERY_STARTUP_AP_DATA_X86_SIZE;
+            item.offset = offset;
             break;
         }
         else if (signature == 0 && hpRangeTableSize(data, offset) != 0) {
-            nextItemType = Types::DirectoryTable;
-            nextItemSize = hpRangeTableSize(data, offset);
-            nextItemAlternativeSize = nextItemSize;
-            nextItemOffset = offset;
+            item.type = Types::DirectoryTable;
+            item.size = hpRangeTableSize(data, offset);
+            item.alternativeSize = item.size;
+            item.offset = offset;
             break;
         }
         else if (signature == LENV_STORE_SIGNATURE) {
@@ -3875,10 +3844,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
 
             // The tables found in raw areas are told apart by their signatures
-            nextItemType = Types::DirectoryTable;
-            nextItemSize = LENV_STORE_COPY_SIZE;
-            nextItemAlternativeSize = LENV_STORE_COPY_SIZE;
-            nextItemOffset = offset;
+            item.type = Types::DirectoryTable;
+            item.size = LENV_STORE_COPY_SIZE;
+            item.alternativeSize = LENV_STORE_COPY_SIZE;
+            item.offset = offset;
             break;
         }
         else if (signature == INSYDE_FLASH_DEVICE_MAP_SIGNATURE) {
@@ -3891,19 +3860,19 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
 
             if (fdmHeader.Revision > 4) {
-                if (!placeOnly)
+                if (!search.placeOnly)
                     msgWarning(
                         FdmMessages::RevisionUnknown,
                         usprintf("Insyde Flash Device Map candidate with unknown revision %u", fdmHeader.Revision),
-                        index);
+                        search.index);
                 continue;
             }
 
             // All checks passed, FDM found
-            nextItemType = Types::InsydeFlashDeviceMapStore;
-            nextItemSize = fdmHeader.Size;
-            nextItemAlternativeSize = fdmHeader.Size;
-            nextItemOffset = offset;
+            item.type = Types::InsydeFlashDeviceMapStore;
+            item.size = fdmHeader.Size;
+            item.alternativeSize = fdmHeader.Size;
+            item.offset = offset;
             break;
         }
         else if (nvramMeFitParsing && signature == DVAR_STORE_SIGNATURE) {
@@ -3916,10 +3885,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
 
             // All checks passed, DVAR store found
-            nextItemType = Types::DellDvarStore;
-            nextItemSize = storeSize;
-            nextItemAlternativeSize = storeSize;
-            nextItemOffset = offset;
+            item.type = Types::DellDvarStore;
+            item.size = storeSize;
+            item.alternativeSize = storeSize;
+            item.offset = offset;
             break;
         }
         else if (nvramMeFitParsing
@@ -3940,10 +3909,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
             }
 
             // All checks passed, VSS store found
-            nextItemType = Types::VssStore;
-            nextItemSize = vssHeader.Size;
-            nextItemAlternativeSize = vssHeader.Size;
-            nextItemOffset = offset;
+            item.type = Types::VssStore;
+            item.size = vssHeader.Size;
+            item.alternativeSize = vssHeader.Size;
+            item.offset = offset;
             break;
         }
         else if (nvramMeFitParsing && signature == INSYDE_FDC_STORE_SIGNATURE) {
@@ -3956,10 +3925,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
             }
 
-            nextItemType = Types::FdcStore;
-            nextItemSize = fdcHeader.Size;
-            nextItemAlternativeSize = fdcHeader.Size;
-            nextItemOffset = offset;
+            item.type = Types::FdcStore;
+            item.size = fdcHeader.Size;
+            item.alternativeSize = fdcHeader.Size;
+            item.offset = offset;
             break;
         }
         else if (nvramMeFitParsing
@@ -3978,10 +3947,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
             }
 
-            nextItemType = Types::Vss2Store;
-            nextItemSize = storeHeader.Size;
-            nextItemAlternativeSize = storeHeader.Size;
-            nextItemOffset = offset;
+            item.type = Types::Vss2Store;
+            item.size = storeHeader.Size;
+            item.alternativeSize = storeHeader.Size;
+            item.offset = offset;
             break;
         }
 
@@ -4003,10 +3972,10 @@ USTATUS FfsParser::findNextRawAreaItem(const UModelIndex & index, const UByteArr
                 continue;
             }
 
-            nextItemType = Types::AmdMicrocode;
-            nextItemSize = microcodeLen;
-            nextItemAlternativeSize = microcodeLen;
-            nextItemOffset = offset;
+            item.type = Types::AmdMicrocode;
+            item.size = microcodeLen;
+            item.alternativeSize = microcodeLen;
+            item.offset = offset;
             break;
         }
     }
@@ -4027,13 +3996,12 @@ USTATUS FfsParser::parseVolumeNonUefiData(const UByteArray & data, const UINT32 
         return U_INVALID_PARAMETER;
 
     // Blocks vendors put at the end of a volume are known data, and so is HP's signature in front of one
-    UINT8 type = 0;
-    UINT32 offset = 0;
-    UINT32 size = 0;
-    UINT32 alternativeSize = 0;
-    if (findNextRawAreaItem(index, data, 0, type, offset, size, alternativeSize, true) == U_SUCCESS
-        && type == Types::VendorData
-        && (offset == 0 || offset == HP_VERSION_SIGNATURE_SIZE))
+    RawAreaSearch search(*this, data, index);
+    search.placeOnly = true;
+    RawAreaItem item;
+    if (findNextRawAreaItem(search, 0, item) == U_SUCCESS
+        && item.type == Types::VendorData
+        && (item.offset == 0 || item.offset == HP_VERSION_SIGNATURE_SIZE))
         return parseRawArea(index, localOffset - model->headerSize(index), (UINT32)data.size());
 
     // Add padding tree item
@@ -6632,7 +6600,8 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
                 deferredReferences[i].second.encoding = ReferenceEncodings::BiosRegionAddress;
         }
         checkHpRangeTables(index);
-        verifyFormats(*this, index, true);
+        verifyPfrRootKeys(*this, index);
+        verifyControllerManifests(*this, index);
         return U_SUCCESS;
     }
 
@@ -7515,7 +7484,8 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
 
     // HP's ranges hold the whole BIOS, so they go first and leave the Boot Guard ones their own marking
     checkHpRangeTables(index);
-    verifyFormats(*this, index, true);
+    verifyPfrRootKeys(*this, index);
+    verifyControllerManifests(*this, index);
 
     // Find BG-protected ranges and the IBB sets they belong to
     UByteArray protectedParts;
@@ -12688,10 +12658,10 @@ USTATUS FfsParser::parseAmdRawAreas(const UModelIndex & index, const bool recurs
     const bool pspFile = model->type(index) == Types::PspFile;
 
     if (model->rowCount(index) == 0 && pspFile) {
-        UINT8 itemType;
-        UINT32 itemOffset, itemSize, itemAltSize;
         const UByteArray body = model->body(index);
-        if (U_SUCCESS == findNextRawAreaItem(index, body, 0, itemType, itemOffset, itemSize, itemAltSize))
+        RawAreaSearch search(*this, body, index);
+        RawAreaItem item;
+        if (findNextRawAreaItem(search, 0, item) == U_SUCCESS)
             return parseRawArea(index);
         return U_SUCCESS;
     }
@@ -12744,17 +12714,16 @@ void FfsParser::findAmdVolumes(const UByteArray & bankImage, const UModelIndex &
     // What the search reports is reported again when the bank is parsed
     const size_t messageCount = messagesVector.size();
     const UINT64 bankSize = (UINT64)bankImage.size();
-    UINT8 itemType;
-    UINT32 itemOffset = 0, itemSize = 0, itemAltSize = 0;
-    USTATUS result = findNextRawAreaItem(bankIndex, bankImage, 0, itemType, itemOffset, itemSize, itemAltSize);
-    while (result == U_SUCCESS && itemSize > 0) {
-        const UINT64 itemEnd = std::min((UINT64)itemOffset + itemSize, bankSize);
-        if (itemType == Types::Volume)
-            imageState.amd.volumeRanges.push_back(std::make_pair(itemOffset, (UINT32)itemEnd));
+    RawAreaSearch search(*this, bankImage, bankIndex);
+    RawAreaItem item;
+    USTATUS result = findNextRawAreaItem(search, 0, item);
+    while (result == U_SUCCESS && item.size > 0) {
+        const UINT64 itemEnd = std::min((UINT64)item.offset + item.size, bankSize);
+        if (item.type == Types::Volume)
+            imageState.amd.volumeRanges.push_back(std::make_pair(item.offset, (UINT32)itemEnd));
         if (itemEnd >= bankSize)
             break;
-        result = findNextRawAreaItem(bankIndex, bankImage, (UINT32)itemEnd, itemType, itemOffset, itemSize,
-                                     itemAltSize);
+        result = findNextRawAreaItem(search, (UINT32)itemEnd, item);
     }
     messagesVector.resize(messageCount);
 }

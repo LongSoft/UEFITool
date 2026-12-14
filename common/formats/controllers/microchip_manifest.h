@@ -16,11 +16,11 @@
 #define MICROCHIP_MANIFEST_H
 
 #include "../../basetypes.h"
-#include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
 
 struct ParserContext;
+struct RawAreaSearch;
 
 namespace MicrochipMessages {
 enum MicrochipMessage {
@@ -111,9 +111,9 @@ typedef struct CONTROLLER_BIOS_VERSION_HEADER_ {
 #define MAX_VERIFIED_CONTROLLER_MANIFESTS    16
 
 // The sizes of the data at an offset, or 0 if there is none
-UINT32 controllerDirectorySize(const ByteReader & reader, const UINT32 offset);
-UINT32 controllerManifestSize(const ByteReader & reader, const UINT32 offset);
-UINT32 controllerBiosVersionSize(const ByteReader & reader, const UINT32 offset);
+UINT32 controllerDirectorySize(RawAreaSearch & search, const UINT32 offset);
+UINT32 controllerManifestSize(RawAreaSearch & search, const UINT32 offset);
+UINT32 controllerBiosVersionSize(RawAreaSearch & search, const UINT32 offset);
 
 USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                  const UModelIndex & parent);

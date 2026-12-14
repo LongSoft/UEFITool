@@ -19,15 +19,18 @@
 #include <utility>
 #include <vector>
 
+#include "../../bytereader.h"
 #include "../../crypto/rsa.h"
 #include "../../intel_fit.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../formats.h"
 
-UINT32 controllerDirectorySize(const ByteReader & reader, const UINT32 offset)
+UINT32 controllerDirectorySize(RawAreaSearch & search, const UINT32 offset)
 {
+    const ByteReader & reader = search.reader;
     const UINT32 size =
         sizeof(CONTROLLER_DIRECTORY_HEADER) + CONTROLLER_DIRECTORY_ENTRIES * sizeof(CONTROLLER_DIRECTORY_ENTRY);
     CONTROLLER_DIRECTORY_HEADER header;
@@ -115,8 +118,9 @@ static bool readControllerRangeList(const ByteReader & reader, const UINT32 mani
     return true;
 }
 
-UINT32 controllerManifestSize(const ByteReader & reader, const UINT32 offset)
+UINT32 controllerManifestSize(RawAreaSearch & search, const UINT32 offset)
 {
+    const ByteReader & reader = search.reader;
     CONTROLLER_MANIFEST_HEADER header;
     if (!reader.read(offset, header) || header.Signature != CONTROLLER_MANIFEST_SIGNATURE)
         return 0;
@@ -197,8 +201,9 @@ static bool isDigit(const char c)
     return c >= '0' && c <= '9';
 }
 
-UINT32 controllerBiosVersionSize(const ByteReader & reader, const UINT32 offset)
+UINT32 controllerBiosVersionSize(RawAreaSearch & search, const UINT32 offset)
 {
+    const ByteReader & reader = search.reader;
     CONTROLLER_BIOS_VERSION_HEADER header;
     if (!reader.read(offset, header)
         || header.Signature != CONTROLLER_BIOS_VERSION_SIGNATURE

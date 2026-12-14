@@ -18,44 +18,54 @@
 #include "controllers/microchip_manifest.h"
 #include "intel/intel_pfr.h"
 
+#define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
+
 // clang-format off
-const RawAreaFormat rawAreaFormats[] = {
-    // Value, item type, alignment, size, parse, verify, verify with the address
-    { PFR_BLOCK_SIGNATURE, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
-      pfrBlockSize, parsePfrBlock, verifyPfrBlocks, verifyPfrRootKeys },
-    { CONTROLLER_DIRECTORY_SIGNATURE, Types::ControllerDirectory, 0,
-      controllerDirectorySize, parseControllerDirectory, NULL, NULL },
-    { CONTROLLER_MANIFEST_SIGNATURE, Types::ControllerManifest, 0,
-      controllerManifestSize, parseControllerManifest, NULL, verifyControllerManifests },
-    { CONTROLLER_BIOS_VERSION_SIGNATURE, Types::ControllerBiosVersion, 0,
-      controllerBiosVersionSize, parseControllerBiosVersion, NULL, NULL },
+static const RawAreaFormat formatTable[] = {
+    // Value, its mask and offset, item type, alignment, size, parse
+    { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
+      pfrBlockSize, parsePfrBlock },
+    { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,
+      controllerDirectorySize, parseControllerDirectory },
+    { CONTROLLER_MANIFEST_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerManifest, 0,
+      controllerManifestSize, parseControllerManifest },
+    { CONTROLLER_BIOS_VERSION_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerBiosVersion, 0,
+      controllerBiosVersionSize, parseControllerBiosVersion },
 };
 // clang-format on
-const size_t rawAreaFormatCount = sizeof(rawAreaFormats) / sizeof(rawAreaFormats[0]);
+const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));
 
-const RawAreaFormat* rawAreaFormatByValue(const UINT32 value)
+RawAreaFormats::RawAreaFormats(const RawAreaFormat* formats, const size_t count)
 {
-    for (size_t i = 0; i < rawAreaFormatCount; i++) {
-        if (rawAreaFormats[i].value == value)
-            return &rawAreaFormats[i];
+    for (size_t i = 0; i < count; i++) {
+        for (UINT32 firstByte = 0; firstByte < BYTE_VALUES; firstByte++) {
+            if ((UINT8)((firstByte ^ formats[i].value) & formats[i].mask) == 0)
+                byFirstByte[firstByte].push_back(&formats[i]);
+        }
     }
-    return NULL;
 }
 
-const RawAreaFormat* rawAreaFormatByType(const UINT8 itemType)
+bool RawAreaFormats::find(RawAreaSearch & search, const UINT32 start, const UINT32 offset,
+                          RawAreaItem & item) const
 {
-    for (size_t i = 0; i < rawAreaFormatCount; i++) {
-        if (rawAreaFormats[i].itemType == itemType)
-            return &rawAreaFormats[i];
+    UINT32 value = 0;
+    if (!search.reader.read(offset, value))
+        return false;
+    const std::vector<const RawAreaFormat*> & formats = byFirstByte[(UINT8)value];
+    for (size_t i = 0; i < formats.size(); i++) {
+        const RawAreaFormat & format = *formats[i];
+        if (((value ^ format.value) & format.mask) != 0 || offset < (UINT64)start + format.valueOffset)
+            continue;
+        const UINT32 itemOffset = offset - format.valueOffset;
+        const UINT32 size = format.size(search, itemOffset);
+        if (size == 0)
+            continue;
+        item.type = format.itemType;
+        item.format = &format;
+        item.offset = itemOffset;
+        item.size = size;
+        item.alternativeSize = size;
+        return true;
     }
-    return NULL;
-}
-
-void verifyFormats(ParserContext & context, const UModelIndex & root, const bool withAddress)
-{
-    for (size_t i = 0; i < rawAreaFormatCount; i++) {
-        const auto verify = withAddress ? rawAreaFormats[i].verifyWithAddress : rawAreaFormats[i].verify;
-        if (verify)
-            verify(context, root);
-    }
+    return false;
 }

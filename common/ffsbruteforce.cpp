@@ -183,7 +183,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     const UByteArray data = model->wholeBody(leaf);
     const UINT32 dataSize = (UINT32)data.size();
     const UINT32 headerSize = model->headerSize(leaf);
-    BruteForceRawHit rawHit = { false, 0, 0, 0, 0, 0 };
+    BruteForceRawHit rawHit;
 
     // An image at the start of an image found before, of an image section, or of a raw section or file is that
     // item's own, which the find or the normal parse already shows. Other sections, such as unknown or freeform
@@ -722,7 +722,7 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
             return true;
     }
     // The next item the raw-area scanner found lies ahead until the search gets to it
-    if ((!rawHit.valid || rawHit.offset <= offset)
+    if ((!rawHit.valid || rawHit.item.offset <= offset)
         && bruteForceRawAreaItemAt(scanner, data, offset, leafIndex, rawHit, find))
         return true;
 
@@ -751,40 +751,40 @@ bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & 
     // The raw-area scanner reports the next item from where it starts, which stays the next one until the search
     // passes it; a candidate its parser rejects is passed, and the scanner goes on from the byte after it
     const UINT32 dataSize = (UINT32)data.size();
-    if (!rawHit.valid || rawHit.offset < offset) {
+    if (!rawHit.valid || rawHit.item.offset < offset) {
         rawHit.valid = true;
-        if (scanner.findNextRawAreaItem(UModelIndex(), data, offset, rawHit.type, rawHit.offset, rawHit.size,
-                                        rawHit.altSize, false, &rawHit.coveredEnd)
-            != U_SUCCESS)
-            rawHit.offset = UINT32_MAX;
+        RawAreaSearch search(scanner, data);
+        search.coveredEnd = rawHit.coveredEnd;
+        if (scanner.findNextRawAreaItem(search, offset, rawHit.item) != U_SUCCESS)
+            rawHit.item.offset = UINT32_MAX;
+        rawHit.coveredEnd = search.coveredEnd;
     }
-    if (rawHit.offset != offset || rawHit.size == 0)
+    if (rawHit.item.offset != offset || rawHit.item.size == 0)
         return false;
 
     // A volume may run past the end of the leaf, which then holds the part of it that is there
-    const bool cut = rawHit.size > dataSize - offset;
-    if (cut && rawHit.type != Types::Volume)
+    const bool cut = rawHit.item.size > dataSize - offset;
+    if (cut && rawHit.item.type != Types::Volume)
         return false;
     find.detector = BfRawAreaItem;
     find.offset = offset;
-    find.size = cut ? dataSize - offset : rawHit.size;
-    find.cutSize = rawHit.size - find.size;
+    find.size = cut ? dataSize - offset : rawHit.item.size;
+    find.cutSize = rawHit.item.size - find.size;
     return bruteForceSpend(leafIndex, BfRawAreaItem, offset, find.size)
-        && bruteForceRawItemValid(scanner, data.mid(offset, find.size), rawHit);
+        && bruteForceRawItemValid(scanner, data.mid(offset, find.size), rawHit.item);
 }
 
 // A candidate counts only when its parser accepts it, so it is parsed in a scratch tree first, and one that
 // is rejected adds nothing to the tree, not even padding with a message
-bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate,
-                                       const BruteForceRawHit & hit)
+bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const RawAreaItem & hit)
 {
     // The raw-area parser parses the find on its own, where the scanner must find the same item first
-    UINT8 type;
-    UINT32 offset, size, altSize;
-    if (scanner.findNextRawAreaItem(UModelIndex(), candidate, 0, type, offset, size, altSize) != U_SUCCESS
-        || type != hit.type
-        || offset != 0
-        || size != hit.size)
+    RawAreaSearch search(scanner, candidate);
+    RawAreaItem item;
+    if (scanner.findNextRawAreaItem(search, 0, item) != U_SUCCESS
+        || item.type != hit.type
+        || item.offset != 0
+        || item.size != hit.size)
         return false;
 
     TreeModel scratchModel;
@@ -794,7 +794,7 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
     if (hit.type == Types::Volume) {
         // Of a cut volume only the header can be checked, so its block map must agree with its length too
         const bool cut = (UINT32)candidate.size() < hit.size;
-        if (cut && hit.altSize != hit.size)
+        if (cut && hit.alternativeSize != hit.size)
             return false;
         UModelIndex volumeIndex;
         EFI_FIRMWARE_VOLUME_HEADER header;

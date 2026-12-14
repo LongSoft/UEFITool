@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "../../bytereader.h"
 #include "../../crypto/ecdsa.h"
 #include "../../crypto/sha2.h"
 #include "../../intel_fit.h"
@@ -28,6 +29,7 @@
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../formats.h"
 
 // A range of the flash, with the hash that a manifest has of it. Most ranges of the platform's manifest have none
 struct PfrRange {
@@ -179,8 +181,9 @@ static bool pfrSignatureValid(const PFR_KEY & key, const PFR_SIGNATURE & signatu
     return result == ECDSA_SIGNATURE_VALID;
 }
 
-UINT32 pfrBlockSize(const ByteReader & reader, const UINT32 offset)
+UINT32 pfrBlockSize(RawAreaSearch & search, const UINT32 offset)
 {
+    const ByteReader & reader = search.reader;
     PFR_BLOCK_HEADER blockHeader;
     UINT32 keysSignature = 0;
     if (!reader.read(offset, blockHeader) || !reader.read((UINT64)offset + PFR_BLOCK_KEYS_OFFSET, keysSignature))

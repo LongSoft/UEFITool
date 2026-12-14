@@ -15,11 +15,11 @@
 #define INTEL_PFR_H
 
 #include "../../basetypes.h"
-#include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
 
 struct ParserContext;
+struct RawAreaSearch;
 
 namespace PfrMessages {
 enum PfrMessage {
@@ -223,7 +223,7 @@ typedef struct PFR_MEASUREMENT_ {
 #pragma pack(pop)
 
 // The size of the block at the offset, or 0 if there is none
-UINT32 pfrBlockSize(const ByteReader & reader, const UINT32 offset);
+UINT32 pfrBlockSize(RawAreaSearch & search, const UINT32 offset);
 
 // Adds the item of a block, with the definitions of a manifest or the firmware in the block below it
 USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
