@@ -1611,6 +1611,100 @@ static void placeAmdDirectories(std::string & image, const std::vector<std::stri
     put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
 }
 
+// An image slot header of a primary slot whose PSP L2 directory is at the address, with a right checksum
+static std::string amdSlotHeader(const UINT32 l2Address)
+{
+    std::string ish(0x20, '\0');
+    put(ish, 4, 0xFFFFFFFF, 4);
+    put(ish, 0x10, l2Address, 4);
+    put(ish, 0x18, 0x1000, 4);
+    put(ish, 0, fletcher32(ish.substr(4)), 4);
+    return ish;
+}
+
+// A PSP directory entry of the type and size at the physical address
+static std::string pspEntry(const UINT8 type, const UINT32 size, const UINT64 address)
+{
+    std::string entry(16, '\0');
+    entry[0] = (char)type;
+    put(entry, 4, size, 4);
+    put(entry, 8, address, 8);
+    return entry;
+}
+
+TEST_CASE("Unused pointers of the embedded firmware structure name no directory, and are not taken for one")
+{
+    std::string image(0x40000, '\xFF');
+    placeAmdDirectories(image, std::vector<std::string>());
+    put(image, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS0_Entry), 0, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(hasMessage(parser, "NewPSP directory table is not provided"));
+    CHECK(hasMessage(parser, "BIOS0 directory table is not provided"));
+    CHECK(hasMessage(parser, "BIOS1 directory table at offset 22000h"));
+    CHECK_FALSE(hasMessage(parser, "invalid offset specified"));
+    CHECK_FALSE(hasMessage(parser, "there is no directory table"));
+    CHECK_FALSE(hasMessage(parser, "invalid or not provided"));
+}
+
+TEST_CASE("A/B recovery entries and the backup pointer lead to image slot headers, which have no cookie")
+{
+    // The PSP directory at 21000h names the slot headers at 24000h and 25000h, each leading to a PSP L2
+    // directory, and the structure's backup pointer names the first slot header too
+    const UINT32 imageAddress = 0xFFFC0000;
+    std::string image(0x40000, '\xFF');
+    placeAmdDirectories(image, std::vector<std::string>());
+    std::vector<std::string> entries;
+    entries.push_back(pspEntry(AMD_FW_RECOVERYAB_A, 0x20, imageAddress + 0x24000));
+    entries.push_back(pspEntry(AMD_FW_RECOVERYAB_B, 0x20, imageAddress + 0x25000));
+    const std::string psp = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, entries);
+    image.replace(0x21000, psp.size(), psp);
+    const std::string l2 = amdDirectory(AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    image.replace(0x26000, l2.size(), l2);
+    image.replace(0x27000, l2.size(), l2);
+    image.replace(0x24000, 0x20, amdSlotHeader(imageAddress + 0x26000));
+    image.replace(0x25000, 0x20, amdSlotHeader(imageAddress + 0x27000));
+    put(image, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory),
+        imageAddress + 0x24000, 4);
+    const UByteArray bytes = toBytes(image);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(bytes) == U_SUCCESS);
+    CHECK(hasMessage(parser, "BackupPSP directory table at offset 24000h"));
+    CHECK_FALSE(hasMessage(parser, "unsupported cookie"));
+    CHECK_FALSE(hasMessage(parser, "failed to parse PSP directory file"));
+    CHECK_FALSE(hasMessage(parser, "BackupPSP directory table is invalid"));
+    CHECK(ParserInvariants(&model).verify(bytes).empty());
+}
+
+TEST_CASE("A backup pointer that leads to erased bytes of a volume is taken for no slot header")
+{
+    // FFh bytes and 00h bytes both have the Fletcher-32 checksum FFFFFFFFh, which is also what erased flash
+    // holds in place of a checksum. The volume around the pointer's target has to stay whole
+    const UINT32 imageAddress = 0xFFFC0000;
+    const char fills[] = { '\xFF', '\x00' };
+    for (size_t i = 0; i < sizeof(fills); i++) {
+        CAPTURE(i);
+        std::string image(0x40000, '\xFF');
+        placeAmdDirectories(image, std::vector<std::string>());
+        const std::string volume = ffsVolume(
+            std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x2000, fills[i]))));
+        image.replace(0x30000, volume.size(), volume);
+        image.replace(0x31000, 4, std::string(4, '\xFF'));
+        put(image, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory),
+            imageAddress + 0x31000, 4);
+        const UByteArray bytes = toBytes(image);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(bytes) == U_SUCCESS);
+        CHECK(firstItem(model, Types::Volume).isValid());
+        CHECK_FALSE(hasMessage(parser, "BackupPSP directory table at offset"));
+        CHECK(hasMessage(parser, "BackupPSP directory table is invalid or not provided"));
+        CHECK(ParserInvariants(&model).verify(bytes).empty());
+    }
+}
+
 // A 256 KB AMD image whose BIOS directory names one BIOS image that the PSP decompresses to the destination:
 // the zlib data of a volume with a file of the fixed attribute, behind a header of 100h bytes. The data is a
 // file of its own, or the body of an AMD zlib GUIDed section in a volume of the image. Like a real BIOS image,

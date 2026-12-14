@@ -9005,6 +9005,31 @@ USTATUS FfsParser::decompressBios(const UByteArray & fileImage, UByteArray & dec
     return U_SUCCESS;
 }
 
+// Whether a dword is the cookie of a PSP, BIOS or combo directory table, which image slot headers don't have
+static bool isAmdDirectoryCookie(const UINT32 cookie)
+{
+    return cookie == AMD_PSP_DIRECTORY_HEADER_SIGNATURE
+        || cookie == AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE
+        || cookie == AMD_BIOS_HEADER_SIGNATURE
+        || cookie == AMD_BHDL2_HEADER_SIGNATURE
+        || cookie == AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE
+        || cookie == AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE;
+}
+
+// Whether an image slot header with a checksum that holds is at the offset
+static bool isAmdSlotHeader(const UByteArray & amdImage, const UINT32 offset)
+{
+    AMD_ISH_DIRECTORY_TABLE tbl;
+    if (!ByteReader(amdImage).read(offset, tbl))
+        return false;
+    const UINT32 checksumOffset =
+        offsetof(AMD_ISH_DIRECTORY_TABLE, Checksum) + sizeof(AMD_ISH_DIRECTORY_TABLE::Checksum);
+    // Erased bytes and zeros have the checksum FFFFFFFFh, the value an erased checksum field holds too
+    return tbl.Checksum != 0xFFFFFFFF
+        && fletcher32(amdImage.mid(offset + checksumOffset, sizeof(AMD_ISH_DIRECTORY_TABLE) - checksumOffset))
+        == tbl.Checksum;
+}
+
 USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT32 offset,
                                         const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
@@ -9321,15 +9346,19 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
                 // Special files - tables
                 case AMD_FW_L2_PTR:
                 case AMD_FW_RECOVERYAB_A:
-                case AMD_FW_RECOVERYAB_B:
-                    // Can be a PSP directory or ISH table
-                    result = pspParseDirectory(amdImage, fileOffset, Subtypes::PSPDirectory, entryIndex,
-                                               childIndex, probe);
-                    if (result != U_SUCCESS && e.Type != AMD_FW_L2_PTR)
+                case AMD_FW_RECOVERYAB_B: {
+                    // A recovery slot entry leads to a PSP directory or to an ISH table, which has no cookie
+                    UINT32 cookie = 0;
+                    (void)reader.read(fileOffset, cookie);
+                    if (e.Type == AMD_FW_L2_PTR || isAmdDirectoryCookie(cookie))
+                        result = pspParseDirectory(amdImage, fileOffset, Subtypes::PSPDirectory, entryIndex,
+                                                   childIndex, probe);
+                    else
                         result = pspParseISHDirectory(amdImage, fileOffset, entryIndex, childIndex, probe);
                     if (result == U_SUCCESS)
                         nameTail.clear();
                     break;
+                }
                 case AMD_FW_BIOS_TABLE: {
                     // The BIOS directory of an A/B recovery slot is located from the PSP directory of the slot
                     const UINT32 slotBase = pspSlotBase;
@@ -9877,8 +9906,22 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             result = U_INVALID_PARAMETER;
             UINT32 dirPtr = 0;
             (void)reader.read(dirPtrOffs, dirPtr);
+            // A pointer of 0 or FFFFFFFFh is unused
+            if (dirPtr == 0 || dirPtr == 0xFFFFFFFF) {
+                if (!probe)
+                    msg(usprintf("%s: %s directory table is not provided", __FUNCTION__, dir.name), index);
+                continue;
+            }
             const UINT32 dirOffs = pspDirectoryOffset(amdImage, dirPtr);
-            if (dirOffs < UINT32_MAX)
+            // The backup pointer of an A/B recovery layout leads to the ISH table of a slot, which has no cookie
+            UINT32 cookie = 0;
+            const bool slotHeader = dir.ptrOffs == offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory)
+                && dirOffs < UINT32_MAX
+                && !(reader.read(dirOffs, cookie) && isAmdDirectoryCookie(cookie))
+                && isAmdSlotHeader(amdImage, dirOffs);
+            if (slotHeader)
+                result = pspParseISHDirectory(amdImage, dirOffs, index, childIndex, probe);
+            else if (dirOffs < UINT32_MAX)
                 result = pspParseDirectory(amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
             if (result == U_SUCCESS) {
                 if (dirOffs > offset && dirOffs < endOffset) {
@@ -9889,7 +9932,8 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                     msg(usprintf("%s: %s directory table at offset %Xh", __FUNCTION__, dir.name, dirOffs),
                         childIndex);
                     model->setText(childIndex, usprintf("FET %s", dir.name));
-                    fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
+                    if (!slotHeader)
+                        fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
                 }
                 foundDirs++;
             }
@@ -9917,6 +9961,11 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             result = U_INVALID_PARAMETER;
             UINT32 dirPtr = 0;
             (void)reader.read(dirPtrOffs, dirPtr);
+            if (dirPtr == 0 || dirPtr == 0xFFFFFFFF) {
+                if (!probe)
+                    msg(usprintf("%s: %s directory table is not provided", __FUNCTION__, dir.name), index);
+                continue;
+            }
             const UINT32 dirOffs = pspDirectoryOffset(amdImage, dirPtr);
             if (dirOffs < UINT32_MAX)
                 result = pspParseDirectory(amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
