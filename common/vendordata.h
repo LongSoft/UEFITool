@@ -254,7 +254,7 @@ typedef struct DELL_HASH_RECORD_ {
     UINT32 FlashOffset;
     UINT32 PageCount;
     UINT16 MeVersion[4]; // Major, minor, hotfix, build, all FFFFh for a range of the BIOS
-    UINT32 Unknown;
+    UINT32 LastPage;     // 100000h less the hashed bytes of the last page, in the upper 20 bits
     UINT8 Hash[0x20]; // SHA-256
 } DELL_HASH_RECORD;
 

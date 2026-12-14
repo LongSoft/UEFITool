@@ -884,6 +884,18 @@ static bool isDellBiosRange(const DELL_HASH_RECORD & record)
     return true;
 }
 
+// How much of a range is hashed, from its start, or 0 when that isn't known. Only a range of one page is ever
+// hashed in part, as the header and the partition table of the ME region are
+static UINT32 dellHashedSize(const DELL_HASH_RECORD & record)
+{
+    const UINT32 lastPageSize = 0x100000 - (record.LastPage >> 12);
+    if ((record.LastPage & 0xFFF) != 0 || lastPageSize > DELL_PAGE_SIZE)
+        return 0;
+    if (lastPageSize == DELL_PAGE_SIZE)
+        return record.PageCount * DELL_PAGE_SIZE;
+    return record.PageCount == 1 ? lastPageSize : 0;
+}
+
 // The records of a table in the bytes of its item
 static std::vector<DELL_HASH_RECORD> dellHashRecords(const ByteReader & reader)
 {
@@ -923,6 +935,9 @@ static void describeDellHashTable(const UByteArray & data, VENDOR_DATA_INFO & it
         entry.size = sizeof(record);
         entry.name = UString("Flash range");
         entry.info = usprintf("Range offset: %Xh\nRange size: %Xh (%u)\n", record.FlashOffset, size, size);
+        const UINT32 hashedSize = dellHashedSize(record);
+        if (hashedSize != 0 && hashedSize != size)
+            entry.info += usprintf("Hashed size: %Xh (%u)\n", hashedSize, hashedSize);
         if (!isDellBiosRange(record))
             entry.info += usprintf("ME version: %u.%u.%u.%u\n", record.MeVersion[0], record.MeVersion[1],
                                    record.MeVersion[2], record.MeVersion[3]);
@@ -1519,6 +1534,22 @@ void FfsParser::checkDellSignature(const UModelIndex & item)
                  item);
 }
 
+// Compares a range with its hash. Returns the verdict, or 0 when the image doesn't hold the range
+static UINT8 dellRangeVerdict(const UByteArray & image, const INT64 flashStart, const DELL_HASH_RECORD & record,
+                              UINT64 & sizeLeft)
+{
+    const INT64 offset = flashStart + record.FlashOffset;
+    const UINT64 size = dellHashedSize(record);
+    if (size == 0 || offset < 0 || (UINT64)offset + size > (UINT64)image.size() || size > sizeLeft)
+        return 0;
+    sizeLeft -= size;
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(image.constData() + offset, (size_t)size, hash);
+    return memcmp(hash, record.Hash, sizeof(hash)) == 0 ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
+}
+
+// The ranges of the ME are the header of its region, its partition table and its boot partition, and the table was
+// made for one version of them. An image can have another one, so only a wrong hash of a BIOS range is an error
 void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex & item, UINT64 & sizeLeft)
 {
     const UByteArray bytes = model->header(item) + model->body(item);
@@ -1526,7 +1557,7 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
     std::vector<INT64> starts;
     const bool certain = dellFlashStarts(model, item, (UINT32)openedImage.size(), records, starts);
 
-    // The right place is the one with the most matching hashes. Ranges outside of the image have no verdict
+    // The right place is the one where most hashes of BIOS ranges match
     std::vector<UINT8> verdicts(records.size(), 0);
     INT64 flashStart = 0;
     size_t mostValid = 0;
@@ -1535,19 +1566,11 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
         size_t valid = 0;
         size_t invalid = 0;
         for (size_t k = 0; k < records.size(); k++) {
-            const INT64 offset = starts[j] + records[k].FlashOffset;
-            const UINT64 size = (UINT64)records[k].PageCount * DELL_PAGE_SIZE;
-            if (!isDellBiosRange(records[k])
-                || offset < 0
-                || (UINT64)offset + size > (UINT64)openedImage.size()
-                || size > sizeLeft)
+            if (!isDellBiosRange(records[k]))
                 continue;
-            sizeLeft -= size;
-            UINT8 hash[SHA256_HASH_SIZE];
-            sha256(openedImage.constData() + offset, (size_t)size, hash);
-            const bool matches = memcmp(hash, records[k].Hash, sizeof(hash)) == 0;
-            found[k] = matches ? CoverageVerdicts::Valid : CoverageVerdicts::Invalid;
-            (matches ? valid : invalid)++;
+            found[k] = dellRangeVerdict(openedImage, starts[j], records[k], sizeLeft);
+            valid += found[k] == CoverageVerdicts::Valid;
+            invalid += found[k] == CoverageVerdicts::Invalid;
         }
         if (j == 0 || valid > mostValid) {
             verdicts = found;
@@ -1558,58 +1581,74 @@ void FfsParser::checkDellHashTable(const UModelIndex & index, const UModelIndex 
             break;
     }
     // Without a match nothing tells if the image lies there
-    if (!certain && mostValid == 0)
-        verdicts.assign(records.size(), 0);
+    const bool placed = certain || mostValid != 0;
+    for (size_t j = 0; j < records.size(); j++) {
+        if (!placed)
+            verdicts[j] = 0;
+        else if (!isDellBiosRange(records[j]))
+            verdicts[j] = dellRangeVerdict(openedImage, flashStart, records[j], sizeLeft);
+    }
 
     checkDellSignature(item);
     bool checked = false;
     bool failed = false;
     for (size_t j = 0; j < records.size(); j++) {
         const DELL_HASH_RECORD & record = records[j];
+        const bool isBiosRange = isDellBiosRange(record);
+        const bool valid = verdicts[j] == CoverageVerdicts::Valid;
+        const bool invalid = verdicts[j] == CoverageVerdicts::Invalid;
         // A table can name the same ranges at their places in flashes of two sizes
         bool otherPlace = false;
-        for (size_t k = 0; k < records.size() && verdicts[j] == CoverageVerdicts::Invalid; k++)
+        for (size_t k = 0; k < records.size() && invalid; k++)
             otherPlace = otherPlace
                 || (verdicts[k] == CoverageVerdicts::Valid
                     && memcmp(records[k].Hash, record.Hash, sizeof(record.Hash)) == 0);
-        const bool counts = verdicts[j] != 0 && !otherPlace;
+
+        UString result("passed");
+        if (!placed)
+            result = UString("not checked, no range fits the image");
+        else if (dellHashedSize(record) == 0)
+            result = UString("not checked, the size of the hashed data isn't known");
+        else if (otherPlace)
+            result = UString("not checked, the data is at the place of another entry");
+        else if (invalid)
+            result = UString(isBiosRange ? "failed" : "failed, the image has other ME data");
+        else if (!valid)
+            result = UString("not checked, the image doesn't hold the range");
+        result = UString("Hash check: ") + result + UString("\n");
+        const UModelIndex entry = model->index((int)j, 0, item);
+        model->addInfoLine(entry, result);
 
         securityInfo +=
             usprintf("Flash offset: %08Xh Size: %Xh", record.FlashOffset, record.PageCount * DELL_PAGE_SIZE);
-        if (!isDellBiosRange(record))
+        if (!isBiosRange)
             securityInfo += usprintf(" ME version: %u.%u.%u.%u", record.MeVersion[0], record.MeVersion[1],
                                      record.MeVersion[2], record.MeVersion[3]);
-        const UModelIndex entry = model->index((int)j, 0, item);
-        const UString rangeResult = usprintf("Hash check: %s\n",
-                                             !counts                                      ? "not checked"
-                                                 : verdicts[j] == CoverageVerdicts::Valid ? "passed"
-                                                                                          : "failed");
-        model->addInfoLine(entry, rangeResult);
         securityInfo += UString("\nHash: ")
             + hexBytes(std::string(reinterpret_cast<const char*>(record.Hash), sizeof(record.Hash)), false)
             + UString("\n")
-            + rangeResult;
-        if (!counts)
+            + result;
+        if (!valid && (!invalid || otherPlace || !isBiosRange))
             continue;
 
-        checked = true;
+        checked = checked || isBiosRange;
         PROTECTED_RANGE range = { };
         range.Offset = (UINT32)(flashStart + record.FlashOffset);
-        range.Size = record.PageCount * DELL_PAGE_SIZE;
+        range.Size = dellHashedSize(record);
         range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
         range.Type = PROTECTED_RANGE_VENDOR_HASH_DELL;
         range.Source = item;
         addCoverage(item, CoverageChecks::DellRanges, range.AlgorithmId, verdicts[j], ++coverageGroups,
                     range.Offset, range.Size);
         markProtectedRange(index, range);
-        if (verdicts[j] == CoverageVerdicts::Invalid) {
+        if (invalid) {
             failed = true;
             msgError(usprintf("%s: range at flash offset %Xh in the Dell hash table has an invalid hash",
                               __FUNCTION__, record.FlashOffset),
                      entry);
         }
     }
-    const UString result = UString("Range check: ")
+    const UString result = UString("BIOS range check: ")
         + UString(!checked     ? "not checked, no range fits the image"
                       : failed ? "failed"
                                : "passed");

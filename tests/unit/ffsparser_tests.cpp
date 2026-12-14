@@ -12889,14 +12889,16 @@ TEST_CASE("Insyde's software list shows its product and has the unpacked list in
 }
 
 // A record of Dell's hash table: a running page number, the offset in the flash and the number of pages, then the
-// version of the ME for one of its ranges, a field nobody knows and the hash
-static std::string dellHashRecord(const UINT32 page, const UINT32 offset, const std::string & hashed,
-                                  const bool me = false)
+// version of the ME for one of its ranges, how much of the last page is hashed, and the hash
+static std::string dellHashRecord(const UINT32 page, const UINT32 offset, const std::string & range,
+                                  const bool me = false, const UINT32 lastPageSize = 0x1000)
 {
+    const std::string hashed = range.substr(0, range.size() - 0x1000 + lastPageSize);
     std::string record(0x18, '\xFF');
     put(record, 0, page, 4);
     put(record, 4, offset, 4);
-    put(record, 8, hashed.size() / 0x1000, 4);
+    put(record, 8, range.size() / 0x1000, 4);
+    put(record, 20, 0U - (lastPageSize << 12), 4);
     if (me)
         record.replace(12, 8, std::string("\x0F\0\0\0\x29\0\x6E\x08", 8));
     UINT8 digest[SHA256_HASH_SIZE];
@@ -12999,7 +13001,7 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         // Dell's key didn't make the signature of this table
         CHECK(info.find("Signature check: failed\n") != std::string::npos);
         CHECK(hasMessage(parser, "signature of the Dell hash table is invalid"));
-        CHECK((info + "\n").find(std::string("Range check: ") + cases[i].result + "\n") != std::string::npos);
+        CHECK((info + "\n").find(std::string("BIOS range check: ") + cases[i].result + "\n") != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
 
         // An item for each record, zeros up to the data that the header leads to, and that data
@@ -13022,7 +13024,8 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         CHECK(model.offset(tableData) == 0x610);
         CHECK(model.fullSize(tableData) == 0xA30);
         const std::string firstInfo = str(model.info(model.index(0, 0, table))) + "\n";
-        const char* const results[] = { "passed", "failed", "passed", "not checked", "not checked" };
+        const char* const results[] = { "passed", "failed", "passed", "not checked, no range fits the image",
+                                        "not checked, no range fits the image" };
         CHECK(firstInfo.find(std::string("Hash check: ") + results[i] + "\n") != std::string::npos);
         const bool isMeRange = i == 4;
         CHECK((firstInfo.find("ME version: ") != std::string::npos) == isMeRange);
@@ -13064,9 +13067,60 @@ TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex table = firstItem(model, Types::DirectoryTable);
         REQUIRE(table.isValid());
-        CHECK(str(model.info(table)).find(i == 0 ? "Range check: passed" : "Range check: failed")
+        CHECK(str(model.info(table)).find(i == 0 ? "BIOS range check: passed" : "BIOS range check: failed")
               != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == (i == 1));
+    }
+}
+
+TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a mismatch is no error")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 0));
+    regions.push_back(region(1, 1, 6));
+    const std::string first = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string last = topVolume(std::vector<std::string>(), 0, 0x1000);
+    const std::string other(0x1000, 'x');
+    const std::string descriptor = intelDescriptor(regions);
+    const std::string bios = dellHashRecord(0, 0x1000, first);
+    const struct {
+        std::string record;
+        const char* info;
+        UINT32 coverage; // The size of the range that is recorded as checked, or 0
+    } cases[] = {
+        { dellHashRecord(1, 0x1000, first, true, 0x48),
+          "Range size: 1000h (4096)\nHashed size: 48h (72)\nME version: 15.0.41.2158\nHash: ", 0x48 },
+        { dellHashRecord(1, 0x1000, first, true),
+          "Range size: 1000h (4096)\nME version: 15.0.41.2158\nHash: ", 0x1000 },
+        { dellHashRecord(1, 0, descriptor + first, true), "Range size: 2000h (8192)\nME version: ", 0x2000 },
+        { dellHashRecord(1, 0x1000, other, true, 0x48), "\nHash check: failed, the image has other ME data\n", 0 },
+        { dellHashRecord(1, 0x100000, other, true),
+          "\nHash check: not checked, the image doesn't hold the range\n", 0 },
+        // Only single pages are known to be hashed in part, and a part isn't longer than a page
+        { dellHashRecord(1, 0, descriptor + first, true, 0x48),
+          "\nHash check: not checked, the size of the hashed data isn't known\n", 0 },
+        { dellHashRecord(1, 0x1000, first, true, 0x48).replace(20, 4, std::string("\xFF\xFF\xFF\xFF", 4)),
+          "\nHash check: not checked, the size of the hashed data isn't known\n", 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::vector<std::pair<UINT32, std::string>> blocks(
+            1, std::make_pair(0xFC0, dellHashTable(bios + cases[i].record)));
+        const UByteArray image = toBytes(descriptor + first + dellVolume(blocks) + last);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex table = firstItem(model, Types::DirectoryTable);
+        REQUIRE(table.isValid());
+        CHECK(str(model.info(table)).find("BIOS range check: passed") != std::string::npos);
+        CHECK_FALSE(hasMessage(parser, "Dell hash table has an invalid hash"));
+        const std::string info = str(model.info(model.index(1, 0, table))) + "\n";
+        CHECK(info.find(cases[i].info) != std::string::npos);
+        CHECK((info.find("Hash check: passed\n") != std::string::npos) == (cases[i].coverage != 0));
+        const std::vector<COVERAGE_RECORD> coverage = coverageOf(model, table);
+        REQUIRE(coverage.size() == (cases[i].coverage != 0 ? 2 : 1));
+        if (cases[i].coverage != 0)
+            CHECK(coverage[1].size == cases[i].coverage);
     }
 }
 
