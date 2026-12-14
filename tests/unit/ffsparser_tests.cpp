@@ -6636,6 +6636,35 @@ TEST_CASE("Huffman modules of an ME code partition without a chunk table stay a 
     CHECK(items[2].find("HOSTCOMM 750h ") == 0);
 }
 
+TEST_CASE("Two CSE partition entries for the same bytes are one module, without a message")
+{
+    // The entry of another place inside the module still gets one
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string file = cseModuleFile(std::string(0x300, 'm'), CPD_EXT_MODULE_COMPRESSION_TYPE_UNCOMPRESSED, 0,
+                                         std::string(SHA256_HASH_SIZE, '\0'));
+        // The manifest moves behind the fourth entry
+        put(file, 0x04, 4, 4);
+        const std::string manifest = file.substr(0x60, 0x80);
+        file.replace(0x60, 0x80, std::string(0x80, '\0'));
+        file.replace(0x80, 0x80, manifest);
+        put(file, 0x14 + 12, 0x80, 4);
+        put(file, 0x14 + 16, 0x80, 4);
+        file.replace(0x14 + 24 * 3, 6, "second");
+        put(file, 0x14 + 24 * 3 + 12, 0x200 + 0x100 * i, 4);
+        put(file, 0x14 + 24 * 3 + 16, 0x300 - 0x100 * i, 4);
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex module = parseCseModule(file, model, messages);
+        REQUIRE(module.isValid());
+        CHECK(model.offset(module) == 0x200);
+        size_t inside = 0;
+        for (size_t k = 0; k < messages.size(); k++)
+            inside += messages[k].find("inside another CPD partition") != std::string::npos ? 1 : 0;
+        CHECK(inside == i);
+    }
+}
+
 TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn't unpack gets a message")
 {
     TreeModel model;

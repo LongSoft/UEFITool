@@ -9283,9 +9283,12 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
             }
             // Check if the partition is located inside the previous one
             else if (partition.ptEntry.Offset.Offset + partition.ptEntry.Length <= previousPartitionEnd) {
-                msgWarning(
-                    usprintf("%s: CPD partition is located inside another CPD partition, skipped", __FUNCTION__),
-                    partition.index);
+                // An entry for the very same bytes is a second name for them, which the table shows
+                if (partition.ptEntry.Offset.Offset != previous.ptEntry.Offset.Offset
+                    || partition.ptEntry.Length != previous.ptEntry.Length)
+                    msgWarning(usprintf("%s: CPD partition is located inside another CPD partition, skipped",
+                                        __FUNCTION__),
+                               partition.index);
                 continue;
             }
             else {
