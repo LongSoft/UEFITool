@@ -5791,7 +5791,17 @@ TEST_CASE("DVAR entries hold their name as an ID or a string, and a string one c
     CHECK(str(model.info(model.index(0, 0, store))).find("Name: TimeZone\n") != std::string::npos);
     CHECK(model.type(model.index(5, 0, store)) == Types::FreeSpace);
     CHECK_FALSE(hasMessage(parser, "DVAR entry with unknown"));
-    CHECK(messageCount(parser, "variable with invalid NamespaceGuid") == 1);
+    CHECK(messageCount(parser, "variable with invalid namespace GUID") == 1);
+
+    // Labels are words, whatever the fields are called in the structures
+    const std::string guidInfo = str(model.info(model.index(0, 0, store)));
+    CHECK(guidInfo.find("Namespace ID: 2h\n") != std::string::npos);
+    CHECK(guidInfo.find("Namespace GUID: 4E4E4E4E-4E4E-4E4E-4E4E-4E4E4E4E4E4E") != std::string::npos);
+    CHECK(str(model.info(model.index(4, 0, store))).find("Name ID: 15h\n") != std::string::npos);
+    const std::string volumeInfo = str(model.info(firstItem(model, Types::Volume)));
+    CHECK(volumeInfo.find("Zero vector:\n") != std::string::npos);
+    CHECK(volumeInfo.find("File system GUID: 8C8CE578-8A3D-4F1C-9935-896185C32DD3") != std::string::npos);
+    CHECK(volumeInfo.find("Number of blocks: 1h (1), valid") != std::string::npos);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

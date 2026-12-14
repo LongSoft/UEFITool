@@ -1095,7 +1095,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     }
     else {
         // From Skylake on these 16 bytes are the EC region pointer
-        info = descriptorVersion == 1 ? UString("ReservedVector:") : UString("EC region pointer:");
+        info = descriptorVersion == 1 ? UString("Reserved vector:") : UString("EC region pointer:");
         info += usprintf("\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
                          "%02X %02X %02X %02X %02X %02X %02X %02X",
                          reserved[0], reserved[1], reserved[2], reserved[3], reserved[4], reserved[5], reserved[6],
@@ -2219,10 +2219,10 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
 
                         UString text = hasNameString ? uFromLatin1(nameString.c_str(), nameString.size())
                                                      : usprintf("%X", nameId);
-                        info = usprintf("State: %02Xh\nFlags: %02Xh\nType: %02Xh\nNamespaceId: %Xh\n",
+                        info = usprintf("State: %02Xh\nFlags: %02Xh\nType: %02Xh\nNamespace ID: %Xh\n",
                                         entry->state(), entry->flags(), entry->type(), entry->namespace_id())
                             + (hasNameString ? UString("Name: ") + text + UString("\n")
-                                             : usprintf("NameId: %Xh\n", nameId));
+                                             : usprintf("Name ID: %Xh\n", nameId));
                         name.clear();
 
                         // State of a variable with a NamespaceGuid only applies to its name, not to the GUID, so
@@ -2234,7 +2234,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                             const EFI_GUID guid =
                                 readUnaligned(reinterpret_cast<const EFI_GUID*>(guidBytes.c_str()));
                             name = guidToUString(guid);
-                            info += UString("NamespaceGuid: ") + guidToUString(guid, false);
+                            info += UString("Namespace GUID: ") + guidToUString(guid, false);
                             guidMap.insert(std::pair<UINT8, EFI_GUID>(entry->namespace_id(), guid));
                         }
 
@@ -2277,13 +2277,13 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
                             model->setText(current, UString());
                             msg(usprintf("%s: ", __FUNCTION__)
                                     + itemSubtypeToUString(Types::DellDvarEntry, model->subtype(current))
-                                    + UString(" variable with invalid NamespaceGuid"),
+                                    + UString(" variable with invalid namespace GUID"),
                                 current);
                         }
                         else { // Variable is OK, rename it
                             model->setName(current, guid);
                             model->addInfo(current,
-                                           UString("NamespaceGuid: ") + guidToUString(guidMap[id], false));
+                                           UString("Namespace GUID: ") + guidToUString(guidMap[id], false));
                         }
                     }
                 }
@@ -2504,8 +2504,8 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     UString name = guidToUString(volumeHeader.FileSystemGuid);
     const UINT8* zeroVector = volumeHeader.ZeroVector;
     UString info =
-        usprintf("ZeroVector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
-                 "%02X %02X %02X %02X %02X %02X %02X %02X\nFileSystem GUID: ",
+        usprintf("Zero vector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
+                 "%02X %02X %02X %02X %02X %02X %02X %02X\nFile system GUID: ",
                  zeroVector[0], zeroVector[1], zeroVector[2], zeroVector[3], zeroVector[4], zeroVector[5],
                  zeroVector[6], zeroVector[7], zeroVector[8], zeroVector[9], zeroVector[10], zeroVector[11],
                  zeroVector[12], zeroVector[13], zeroVector[14], zeroVector[15])
@@ -2515,7 +2515,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         + (msgInvalidChecksum ? usprintf(", invalid, should be %04Xh", calculated) : UString(", valid"));
 
     // Block size and blocks number
-    UString infoNumBlocks = usprintf("NumBlocks: %Xh (%u)", entry.NumBlocks, entry.NumBlocks);
+    UString infoNumBlocks = usprintf("Number of blocks: %Xh (%u)", entry.NumBlocks, entry.NumBlocks);
     UString infoLength = usprintf("Length: %Xh (%u)", entry.Length, entry.Length);
     if (entry.NumBlocks == 0) {
         infoNumBlocks += UString(", invalid, can not be zero");
@@ -5765,7 +5765,7 @@ USTATUS FfsParser::parseResetVectorData(const UModelIndex & vtf)
                             "Reset vector: %02X %02X %02X %02X %02X %02X %02X %02X\n"
                             "PEI core entry point: %08Xh\n"
                             "AP startup segment: %08Xh\n"
-                            "BootFV base address: %08Xh\n",
+                            "Boot FV base address: %08Xh\n",
                             ap[0], ap[1], ap[2], ap[3], ap[4], ap[5], ap[6], ap[7], reset[0], reset[1], reset[2],
                             reset[3], reset[4], reset[5], reset[6], reset[7], resetVectorData.PeiCoreEntryPoint,
                             resetVectorData.ApStartupSegment, resetVectorData.BootFvBaseAddress);
@@ -7744,7 +7744,7 @@ USTATUS FfsParser::parseBpdtRegion(const UByteArray & region, const UINT32 local
 
     UString name = UString("BPDT partition table");
     UString info =
-        usprintf("Number of entries: %u\nVersion: %02Xh\nRedundancyFlag: %Xh\nChecksum: %08Xh",
+        usprintf("Number of entries: %u\nVersion: %02Xh\nRedundancy flag: %Xh\nChecksum: %08Xh",
                  ptHeader.NumEntries, ptHeader.HeaderVersion, ptHeader.RedundancyFlag, ptHeader.Checksum);
     // Version 2 headers keep a CRC32 of the header after the signature and of the entries, with the checksum
     // field zeroed. What version 1 headers keep there is not known, so only its value is shown
@@ -10043,7 +10043,7 @@ USTATUS FfsParser::pspParseISHDirectory(const UByteArray & amdImage, const UINT3
             + (checksum == tbl.Checksum ? "valid\n" : usprintf("invalid, should be %08Xh\n", checksum))
             + usprintf("PSP L2 location: %Xh, ", tbl.L2Address)
             + baseInfo;
-        details += usprintf("Boot priority: %08Xh%s\nSlot max size: %Xh (%u)\nPspId: %08Xh\n", tbl.BootPriority,
+        details += usprintf("Boot priority: %08Xh%s\nSlot max size: %Xh (%u)\nPSP ID: %08Xh\n", tbl.BootPriority,
                             tbl.BootPriority == 0xFFFFFFFF ? " (primary)"
                                 : tbl.BootPriority == 1    ? " (secondary)"
                                                            : "",
@@ -10201,7 +10201,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
                 fileOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, fileOffset)) : "invalid\n";
             UString entryInfo =
                 usprintf("Type: %02Xh\nRegion type: %02Xh\nFlags: %04Xh\n"
-                         "  SubProgram: %01Xh\n  Instance: %01Xh\n  RomId: %01Xh\n  Reset image: %s\n"
+                         "  Subprogram: %01Xh\n  Instance: %01Xh\n  ROM ID: %01Xh\n  Reset image: %s\n"
                          "  Copy image: %s\n  Read only: %s\n  Writable: %s\n  Compressed: %s\n"
                          "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
                          e.Type, e.RegionType, e.Flags.raw, e.SubProgram, e.Instance, e.RomId,
@@ -10211,7 +10211,7 @@ USTATUS FfsParser::pspParseBIOSEntries(const UByteArray & amdImage, const UINT32
             entryInfo +=
                 usprintf("Address mode: %01Xh\nDestination: %" PRIX64 "h\n", (UINT8)e.AddrMode, e.Destination);
             const UString entryText = usprintf("Type %02Xh", e.Type)
-                + (e.SubProgram ? usprintf(", SubProgram %Xh", e.SubProgram) : "")
+                + (e.SubProgram ? usprintf(", Subprogram %Xh", e.SubProgram) : "")
                 + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
             childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
                                         usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
@@ -10307,15 +10307,15 @@ USTATUS FfsParser::pspParsePSPEntries(const UByteArray & amdImage, const UINT32 
         if (!probe) {
             const UString baseInfo =
                 fileOffset < UINT32_MAX ? usprintf("base: %Xh\n", offsetToBase(parent, fileOffset)) : "invalid\n";
-            UString entryInfo = usprintf("Type: %02Xh\nSubProgram: %02Xh\nFlags: %04Xh\n"
-                                         "  Instance: %01Xh\n  RomId: %01Xh\n  Writable: %s\n"
+            UString entryInfo = usprintf("Type: %02Xh\nSubprogram: %02Xh\nFlags: %04Xh\n"
+                                         "  Instance: %01Xh\n  ROM ID: %01Xh\n  Writable: %s\n"
                                          "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
                                          e.Type, e.SubProgram, e.Flags.raw, e.Instance, e.RomId,
                                          (e.Writable) ? "Yes" : "No", e.Size, e.Size, e.Address)
                 + baseInfo;
             entryInfo += usprintf("Address mode: %01Xh\n", (UINT8)e.AddrMode);
             const UString entryText = usprintf("Type %02Xh", e.Type)
-                + (e.SubProgram ? usprintf(", SubProgram %Xh", e.SubProgram) : "")
+                + (e.SubProgram ? usprintf(", Subprogram %Xh", e.SubProgram) : "")
                 + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
             childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
                                         usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
@@ -11073,9 +11073,9 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
             UString typeStr = "Type: " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
             typeStr += dirDiff ? " (different directories types)"
                                : usprintf(" (%s directory file)", ref.dir ? "BIOS" : "PSP");
-            const UString subStr = "SubProgram: " + UString(subDiff ? "*" : usprintf("%02Xh", ref.sub));
+            const UString subStr = "Subprogram: " + UString(subDiff ? "*" : usprintf("%02Xh", ref.sub));
             const UString instStr = "Instance: " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
-            const UString romStr = "RomId: " + UString(romDiff ? "*" : usprintf("%01Xh", ref.rom));
+            const UString romStr = "ROM ID: " + UString(romDiff ? "*" : usprintf("%01Xh", ref.rom));
             const UString wrStr = "Writable: " + UString(wrDiff ? "*" : ref.wr ? "Yes" : "No");
             const UString flagsStr = "Flags: " + UString(flagsDiff ? "*" : usprintf("%04Xh", ref.flags));
             UString infoStr = typeStr + "\n" + subStr + "\n" + instStr + "\n" + romStr + "\n" + wrStr + "\n";
@@ -11106,7 +11106,7 @@ USTATUS FfsParser::pspParseEFStructure(const UByteArray & amdImage, const UINT32
                 infoStr += flagsStr + "\n";
             UString textStr = "Type " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
             if (subDiff || ref.sub)
-                textStr += ", SubProgram " + UString(subDiff ? "*" : usprintf("%Xh", ref.sub));
+                textStr += ", Subprogram " + UString(subDiff ? "*" : usprintf("%Xh", ref.sub));
             if (instDiff || ref.inst)
                 textStr += ", Instance " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
             first = true;

@@ -730,7 +730,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     UINT64 monotonicCounter = (UINT64)variable->len_name() + ((UINT64)variable->len_data() << 32);
                     info += usprintf("\nMonotonic counter: %" PRIX64 "h\nTimestamp: ", monotonicCounter)
                         + efiTimeToUString(*reinterpret_cast<const EFI_TIME*>(variable->timestamp().c_str()))
-                        + usprintf("\nPubKey index: %u", variable->pubkey_index());
+                        + usprintf("\nPublic key index: %u", variable->pubkey_index());
                 }
                 else if (!variable->_is_null_apple_data_crc32()) {
                     // Calculate CRC32 of the variable data
@@ -915,7 +915,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                     UINT64 monotonicCounter = (UINT64)variable->len_name() + ((UINT64)variable->len_data() << 32);
                     info += usprintf("\nMonotonic counter: %" PRIX64 "h\nTimestamp: ", monotonicCounter)
                         + efiTimeToUString(*reinterpret_cast<const EFI_TIME*>(variable->timestamp().c_str()))
-                        + usprintf("\nPubKey index: %u", variable->pubkey_index());
+                        + usprintf("\nPublic key index: %u", variable->pubkey_index());
                 }
 
                 // Add tree item
@@ -1341,7 +1341,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         + guidToUString(guid, false)
                         + usprintf("\nType: %02Xh\nChecksum: %02Xh", entry->entry_type(), entry->checksum())
                         + checksumInfo
-                        + usprintf("\nGuidId: %04Xh", guidEntry->guid_id());
+                        + usprintf("\nGUID ID: %04Xh", guidEntry->guid_id());
                     subtype = Subtypes::GuidEvsaEntry;
                     guidMap.insert(std::pair<UINT16, EFI_GUID>(guidEntry->guid_id(), guid));
                 }
@@ -1359,7 +1359,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         + name
                         + usprintf("\nType: %02Xh\nChecksum: %02Xh", entry->entry_type(), entry->checksum())
                         + checksumInfo
-                        + usprintf("\nVarId: %04Xh", nameEntry->var_id());
+                        + usprintf("\nVariable ID: %04Xh", nameEntry->var_id());
                     subtype = Subtypes::NameEvsaEntry;
                     nameMap.insert(std::pair<UINT16, UString>(nameEntry->var_id(), name));
                 }
@@ -1396,7 +1396,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
 
                     info = usprintf("Type: %02Xh\nChecksum: %02Xh", entry->entry_type(), entry->checksum())
                         + checksumInfo
-                        + usprintf("\nVarId: %04Xh\nGuidId: %04Xh\nAttributes: %08Xh", dataEntry->var_id(),
+                        + usprintf("\nVariable ID: %04Xh\nGUID ID: %04Xh\nAttributes: %08Xh", dataEntry->var_id(),
                                    dataEntry->guid_id(), attributes);
                     const UString attributesText = evsaAttributesToUString(attributes);
                     if (!attributesText.isEmpty())
@@ -1431,20 +1431,21 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
                         model->setSubtype(current, Subtypes::InvalidEvsaEntry);
                         model->setName(current, UString("Invalid"));
                         model->setText(current, UString());
-                        msg(usprintf("%s: data variable with invalid GuidId and invalid VarId", __FUNCTION__),
+                        msg(usprintf("%s: data variable with invalid GUID ID and invalid variable ID",
+                                     __FUNCTION__),
                             current);
                     }
                     else if (guid.isEmpty()) { // Guid not found
                         model->setSubtype(current, Subtypes::InvalidEvsaEntry);
                         model->setName(current, UString("Invalid"));
                         model->setText(current, UString());
-                        msg(usprintf("%s: data variable with invalid GuidId", __FUNCTION__), current);
+                        msg(usprintf("%s: data variable with invalid GUID ID", __FUNCTION__), current);
                     }
                     else if (name.isEmpty()) { // Name not found
                         model->setSubtype(current, Subtypes::InvalidEvsaEntry);
                         model->setName(current, UString("Invalid"));
                         model->setText(current, UString());
-                        msg(usprintf("%s: data variable with invalid VarId", __FUNCTION__), current);
+                        msg(usprintf("%s: data variable with invalid variable ID", __FUNCTION__), current);
                     }
                     else { // Variable is OK, rename it
                         if (dataHeader.Header.Type == NVRAM_EVSA_ENTRY_TYPE_DATA_INVALID) {
