@@ -190,13 +190,14 @@ typedef struct VSS2_VARIABLE_STORE_HEADER_ {
 } VSS2_VARIABLE_STORE_HEADER;
 
 // VSS and VSS2 stores with default settings can end in this block behind the last variable. The upper half of the
-// header's Reserved1 is its size then. VSS2 entries, 4-byte aligned elsewhere, have no alignment in such stores
+// header's Reserved1 is its size then, and Reserved tells apart the sets of defaults for one SKU. VSS2 entries
+// have no alignment in such stores, elsewhere they are 4-byte aligned
 #define NVRAM_VSS_TRAILER_SIGNATURE 0x53564524 // $EVS
 
 typedef struct VSS_STORE_TRAILER_ {
     UINT32 Signature;
     UINT16 Size;
-    UINT8 Data[8];
+    UINT64 SkuId; // Of the board the settings are for
 } VSS_STORE_TRAILER;
 
 //

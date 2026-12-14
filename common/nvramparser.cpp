@@ -131,14 +131,12 @@ static bool vssStoreTrailer(const ByteReader & reader, const UINT32 offset, cons
 }
 
 // The info lines of a trailer, to add below those of its store
-static UString vssTrailerInfo(const VSS_STORE_TRAILER & trailer)
+static UString vssTrailerInfo(const VSS_STORE_TRAILER & trailer, const UINT16 defaultId)
 {
-    UString data;
-    for (size_t i = 0; i < sizeof(trailer.Data); i++)
-        data += usprintf("%02X", trailer.Data[i]);
     ItemInfo info;
     info.text("Trailer", "$EVS");
-    info.text("Trailer data", data);
+    info.hex("SKU ID", trailer.SkuId);
+    info.number("Default ID", defaultId);
     return info.below();
 }
 
@@ -674,7 +672,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             info = usprintf("Format: %02Xh\nState: %02Xh\nReserved: %02Xh\nReserved1: %04Xh", parsed.format(),
                             parsed.state(), parsed.reserved(), parsed.reserved1());
             if (hasTrailer)
-                info += vssTrailerInfo(trailer);
+                info += vssTrailerInfo(trailer, storeHeader.Reserved);
 
             // Add header tree item
             UModelIndex headerIndex =
@@ -893,7 +891,7 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index, const UINT3
             info = usprintf("Format: %02Xh\nState: %02Xh\nReserved: %02Xh\nReserved1: %04Xh", parsed.format(),
                             parsed.state(), parsed.reserved(), parsed.reserved1());
             if (hasTrailer)
-                info += vssTrailerInfo(trailer);
+                info += vssTrailerInfo(trailer, storeHeader.Reserved);
 
             // Add header tree item
             UModelIndex headerIndex =

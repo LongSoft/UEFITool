@@ -12,8 +12,9 @@ Phoenix and Insyde formats, and Apple's. Read this before changing it.
   header: bytes that are merely not empty can be anything.
 
 - **`$EVS` block:** a VSS or VSS2 store with default settings ends in 14 bytes: the signature, a UINT16 with the
-  block's size, and a UINT64 with the SKU ID the settings are for. The header's reserved field repeats the size
-  and the low byte of the ID.
+  block's size, and a UINT64 with the SKU ID the settings are for. The header's second
+  reserved field repeats the size and the low byte of the ID, and the first one is the default ID: 0 or 1, for
+  two sets of defaults of one SKU.
 
 ## Insyde FDC stores
 

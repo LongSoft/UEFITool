@@ -4396,7 +4396,8 @@ TEST_CASE("VSS2 stores with default settings are found outside NVRAM volumes")
         // of, the second one right behind its last variable
         const std::string guid(NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID.constData(), 16);
         const std::string header = guid + std::string("\0\0\0\0\x5A\xFE\0\0", 8);
-        std::string first = header
+        const std::string manufacturingHeader = guid + std::string("\0\0\0\0\x5A\xFE\x01\0", 8);
+        std::string first = manufacturingHeader
             + std::string("\x31\0\x0E\0", 4)
             + vss2Variable("Setup", "abcde")
             + vss2Variable("PchSetup", "abc")
@@ -4424,7 +4425,7 @@ TEST_CASE("VSS2 stores with default settings are found outside NVRAM volumes")
         REQUIRE(model.rowCount(store) == 2);
         CHECK(str(model.text(model.index(1, 0, store))) == "PchSetup");
         CHECK(model.tailSize(store) == 14);
-        CHECK(str(model.info(store)).find("\nTrailer: $EVS\nTrailer data: 3100000000000000") != std::string::npos);
+        CHECK(str(model.info(store)).find("\nTrailer: $EVS\nSKU ID: 31h\nDefault ID: 1") != std::string::npos);
     }
 }
 
@@ -4463,7 +4464,7 @@ TEST_CASE("The block behind the variables of a VSS store with default settings i
         const int children = cases[i].isTrailer ? 2 : 3;
         CHECK(model.rowCount(vss) == children);
         const std::string info = str(model.info(vss));
-        const bool hasLines = info.find("\nTrailer: $EVS\nTrailer data: 0200000000000000") != std::string::npos;
+        const bool hasLines = info.find("\nTrailer: $EVS\nSKU ID: 2h\nDefault ID: 0") != std::string::npos;
         CHECK(hasLines == cases[i].isTrailer);
     }
 }
