@@ -695,10 +695,10 @@ static std::string phoenixFlashMap(const std::vector<std::pair<UINT32, UINT32>> 
 }
 
 // FFh padding of 1000h, then a flash image of 10000h: a volume ending at 4 GB with the 16 body bytes of a data
-// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data at 60h, of a
-// SHA-256 or SHA-384 hash. The bytes given follow the flash image
+// file at 60h, a file holding the flash maps, and a Phoenix hash file of one entry for the data, at 60h or the
+// offset given, of a SHA-256 or SHA-384 hash. The bytes given follow the flash image
 static UByteArray phoenixImage(const std::string & maps, const std::string & after = std::string(),
-                               const bool sha384Entry = false)
+                               const bool sha384Entry = false, const UINT32 dataOffset = 0x60)
 {
     const std::string data(16, 'x');
     UINT8 digest[SHA384_HASH_SIZE];
@@ -710,7 +710,7 @@ static UByteArray phoenixImage(const std::string & maps, const std::string & aft
     put(table, 8, 1, 4);
     table += hashEntry(
         std::string(reinterpret_cast<const char*>(digest), sha384Entry ? SHA384_HASH_SIZE : SHA256_HASH_SIZE),
-        0x60, 0x10);
+        dataOffset, 0x10);
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
     files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, maps));
@@ -796,6 +796,33 @@ TEST_CASE("A Phoenix flash image ends with the last VTF of its container, whatev
     CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
     CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A Phoenix flash image whose start is cut off has its ranges counted from before the image")
+{
+    // The flash image of 12000h ends with the VTF at 11000h, so its first 1000h bytes are not in the image
+    std::vector<std::pair<UINT32, UINT32>> areas(1, std::make_pair(0u, 0x12000u));
+    const std::string after(0x2000, 'p');
+    const UByteArray image = phoenixImage(phoenixFlashMap(areas), after, false, 0x2060);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<COVERAGE_RECORD> coverage =
+        coverageOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
+    REQUIRE(coverage.size() == 1);
+    CHECK(coverage[0].offset == 0x1060);
+    CHECK(coverage[0].verdict == CoverageVerdicts::Valid);
+    CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // A range in the part cut off has no bytes to check
+    const UByteArray cutImage = phoenixImage(phoenixFlashMap(areas), after, false, 0x60);
+    TreeModel cutModel;
+    FfsParser cutParser(&cutModel);
+    REQUIRE(cutParser.parse(cutImage) == U_SUCCESS);
+    CHECK(coverageOf(cutModel, cutModel.index(2, 0, firstItem(cutModel, Types::Volume))).empty());
+    CHECK(hasMessage(cutParser, "is outside of the opened image, its hash can't be checked"));
+    CHECK_FALSE(hasMessage(cutParser, "hash mismatch"));
 }
 
 TEST_CASE("Phoenix hash file entries hold SHA-384 hashes when only that layout puts their ranges in the image")

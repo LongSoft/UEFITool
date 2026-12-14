@@ -5828,8 +5828,9 @@ static UINT64 lastVtfEnd(const TreeModel* model, const UModelIndex & index)
 
 // Phoenix hash file ranges count from the start of the flash image, held by a BIOS region, an image or a
 // capsule's raw file. It ends with the last VTF in there, as other data can follow it, or else with the
-// container. Its flash maps give its size as the largest end of an area, and those of one container must agree
-static bool phoenixFlashImageBase(const TreeModel* model, const UModelIndex & hashFile, UINT64 & base)
+// container. Its flash maps give its size as the largest end of an area, and those of one container must agree.
+// The base of a flash image whose start is cut off lies before the container, and can be negative
+static bool phoenixFlashImageBase(const TreeModel* model, const UModelIndex & hashFile, INT64 & base)
 {
     for (UModelIndex container = model->parent(hashFile); container.isValid();
          container = model->parent(container)) {
@@ -5875,9 +5876,7 @@ static bool phoenixFlashImageBase(const TreeModel* model, const UModelIndex & ha
             const UINT64 bodyStart = (UINT64)model->base(container) + model->header(container).size();
             const UINT64 vtfEnd = lastVtfEnd(model, container);
             const UINT64 flashEnd = vtfEnd != 0 ? vtfEnd : bodyStart + body.size();
-            if (flashEnd - bodyStart < size)
-                return false;
-            base = flashEnd - size;
+            base = (INT64)flashEnd - (INT64)size;
             return true;
         }
     }
@@ -5904,7 +5903,7 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
     // Find BG-protected ranges and the IBB sets they belong to
     UByteArray protectedParts;
     UModelIndex phoenixHashFile;
-    UINT64 phoenixBase = 0;
+    INT64 phoenixBase = 0;
     std::vector<UINT8> ibbSets;
     bool bgProtectedRangeFound = false;
     for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
@@ -6248,8 +6247,9 @@ USTATUS FfsParser::checkProtectedRanges(const UModelIndex & index)
                 if (protectedRanges[i].Source != phoenixHashFile) {
                     phoenixHashFile = protectedRanges[i].Source;
                     if (!phoenixFlashImageBase(model, phoenixHashFile, phoenixBase))
-                        phoenixBase = protectedRegionsBase;
+                        phoenixBase = (INT64)protectedRegionsBase;
                 }
+                // A range that starts before the image wraps to an offset far past its end, so it is outside too
                 protectedRanges[i].Offset += (UINT32)phoenixBase;
                 if (protectedRangeOutsideImage(protectedRanges[i], "Phoenix"))
                     continue;
