@@ -2176,8 +2176,9 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         isUnknown = false;
         isNvramVolume = true;
     }
-    // Check for Apple Microcode volume
-    else if (guid == EFI_APPLE_MICROCODE_VOLUME_GUID) {
+    // Check for Apple Microcode volume, which older Apple images mark with a file system GUID of all zeros
+    else if (guid == EFI_APPLE_MICROCODE_VOLUME_GUID
+             || (guid == ZERO_GUID && isZeroGuidMicrocodeVolume(volume, volumeHeader.HeaderLength))) {
         isUnknown = false;
         isAppleMicrocodeVolume = true;
         headerSize = EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE;
@@ -6185,6 +6186,18 @@ USTATUS FfsParser::parseVendorHashFile(const UByteArray & fileGuid, const UModel
     }
 
     return U_SUCCESS;
+}
+
+// A volume with a file system GUID of all zeros is an Apple microcode volume only with the layout of those: empty
+// bytes from the header up to 100h, then a microcode update
+bool FfsParser::isZeroGuidMicrocodeVolume(const UByteArray & volume, const UINT16 headerLength)
+{
+    const ByteReader reader(volume);
+    INTEL_MICROCODE_HEADER ucodeHeader;
+    return headerLength < EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE
+        && isUniformByte(volume.mid(headerLength, EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE - headerLength), 0xFF)
+        && reader.read(EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE, ucodeHeader)
+        && intelMicrocodeHeaderValid(&ucodeHeader);
 }
 
 USTATUS FfsParser::parseMicrocodeVolumeBody(const UModelIndex & index)

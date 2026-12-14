@@ -281,6 +281,7 @@ private:
                               UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseMicrocodeVolumeBody(const UModelIndex & index);
+    bool isZeroGuidMicrocodeVolume(const UByteArray & volume, const UINT16 headerLength);
     USTATUS parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                             UModelIndex & index);
     USTATUS parseFileBody(const UModelIndex & index);

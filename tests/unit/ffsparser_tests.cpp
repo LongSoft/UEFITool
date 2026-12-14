@@ -2078,6 +2078,44 @@ static UModelIndex firstOfSubtype(const TreeModel & model, const UINT8 type, con
     return UModelIndex();
 }
 
+// A volume of the file system GUID given, its body all FFh but for the data given at 100h
+static std::string volumeWithDataAt100h(const std::string & guid, const std::string & data)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x2000);
+    volume.replace(0x10, 16, guid);
+    put(volume, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+    volume.replace(0x100, data.size(), data);
+    return volume;
+}
+
+TEST_CASE("A volume of zero file system GUID is an Apple microcode volume only with its layout")
+{
+    const std::string zero(16, '\0');
+    const UByteArray image = toBytes(volumeWithDataAt100h(zero, microcodeUpdate(0x3D0, 0x400)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(firstOfSubtype(model, Types::Volume, Subtypes::AppleMicrocodeVolume).isValid());
+    CHECK(countItems(model, Types::IntelMicrocode) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // A byte set before 100h, or no update at 100h, leaves the volume unknown
+    std::string early = volumeWithDataAt100h(zero, microcodeUpdate(0x3D0, 0x400));
+    early[0x80] = 0;
+    TreeModel earlyModel;
+    FfsParser earlyParser(&earlyModel);
+    REQUIRE(earlyParser.parse(toBytes(early)) == U_SUCCESS);
+    CHECK(firstOfSubtype(earlyModel, Types::Volume, Subtypes::UnknownVolume).isValid());
+    TreeModel dataModel;
+    FfsParser dataParser(&dataModel);
+    REQUIRE(dataParser.parse(toBytes(volumeWithDataAt100h(zero, std::string(0x40, 'x')))) == U_SUCCESS);
+    CHECK(firstOfSubtype(dataModel, Types::Volume, Subtypes::UnknownVolume).isValid());
+}
+
 TEST_CASE("The boot path of an Intel image is a recovery path")
 {
     // The ACM file at 48h, both startup ACM entries pointing into its header, then the FIT file at 160h with
