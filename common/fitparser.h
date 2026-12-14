@@ -73,6 +73,8 @@ private:
     UByteArray bgBpHashSha256;
     UByteArray bgBpHashSha384;
     UByteArray bgBpHashSm3;
+    // The SHA-384 hash of the checked Key Manifest's public key, modulus then exponent
+    UByteArray bgKmKeyHashSha384;
     UString securityInfo;
     std::vector<std::pair<UString, UByteArray>> publicKeys;
     // A region the checked Boot Policy's PMDA lists, whose tag names the OEM FIT entries that point at it
@@ -95,6 +97,8 @@ private:
                              UString & info, UINT32 & realSize);
     USTATUS parseFitEntryBootGuardKeyManifest(const UByteArray & keyManifest, const UINT32 localOffset,
                                               const UModelIndex & parent, UString & info, UINT32 & realSize);
+    USTATUS parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
+                                            const UModelIndex & parent, UString & info, UByteArray & keyHash);
     USTATUS parseFitEntryBootGuardBootPolicy(const UByteArray & bootPolicy, const UINT32 localOffset,
                                              const UModelIndex & parent, UString & info, UINT32 & realSize);
     void checkManifestSignature(const UString & manifest, const UINT8 coverageCheck, const UINT32 localOffset,

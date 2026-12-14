@@ -128,6 +128,7 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     bgBpHashSha256 = UByteArray();
     bgBpHashSha384 = UByteArray();
     bgBpHashSm3 = UByteArray();
+    bgKmKeyHashSha384 = UByteArray();
     pmdaRegions.clear();
 
     // Check sanity
@@ -232,6 +233,8 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
     UModelIndex bpIndex;
     // The rows of OEM entries in the table, with their entry numbers
     std::vector<std::pair<size_t, UINT32>> oemRows;
+    // The rows of Platform Boot Policies in the table, with the key hashes they hold
+    std::vector<std::pair<size_t, UByteArray>> policyKeyHashes;
     for (UINT32 i = 1; i < fitHeader.Size; i++) {
         currentStrings.clear();
         UString info;
@@ -306,6 +309,15 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
                         bpIndex = itemIndex;
                         break;
 
+                    case INTEL_FIT_TYPE_PLATFORM_BOOT_POLICY: {
+                        UByteArray keyHash;
+                        (void)parseFitEntryPlatformBootPolicy(item, localOffset, itemIndex, info, keyHash);
+                        if (!keyHash.isEmpty()) {
+                            policyKeyHashes.push_back(std::make_pair(fitTable.size(), keyHash));
+                        }
+                        break;
+                    }
+
                     default:
                         if (INTEL_FIT_TYPE_IS_OEM(currentEntry.Type)) {
                             // A platform manufacturer can give microcode updates a type of its own, which the
@@ -359,6 +371,24 @@ USTATUS FitParser::parseFit(const UModelIndex & index)
             oemRows.push_back(std::make_pair(fitTable.size(), i));
         }
         fitTable.push_back(std::pair<std::vector<UString>, UModelIndex>(currentStrings, itemIndex));
+    }
+
+    // A Platform Boot Policy holds the hash of the key the Key Manifest is signed with, and the Key Manifest comes
+    // after it in the FIT, so they are compared once every entry is read
+    for (size_t i = 0; i < policyKeyHashes.size(); i++) {
+        if (bgKmKeyHashSha384.isEmpty()) {
+            break;
+        }
+        std::pair<std::vector<UString>, UModelIndex> & row = fitTable[policyKeyHashes[i].first];
+        if (policyKeyHashes[i].second == bgKmKeyHashSha384) {
+            row.first[5] += UString(", key hash matches the Key Manifest's key");
+        }
+        else {
+            row.first[5] += UString(", key hash differs from the Key Manifest's key");
+            msg(usprintf("%s: Platform Boot Policy key hash differs from the Key Manifest's public key hash",
+                         __FUNCTION__),
+                row.second);
+        }
     }
 
     // An OEM entry at the address and size of a region the checked Boot Policy's PMDA lists is named after the
@@ -474,6 +504,52 @@ USTATUS FitParser::parseFitEntryMicrocode(const UByteArray & microcode, const UI
                     ucodeHeader.UpdateRevision, ucodeHeader.DateDay, ucodeHeader.DateMonth, ucodeHeader.DateYear);
     realSize = ucodeHeader.TotalSize;
 
+    return U_SUCCESS;
+}
+
+// Decodes as much of a Platform Boot Policy as images show, and returns the key hash its BTGC element holds
+USTATUS FitParser::parseFitEntryPlatformBootPolicy(const UByteArray & policy, const UINT32 localOffset,
+                                                   const UModelIndex & parent, UString & info,
+                                                   UByteArray & keyHash)
+{
+    const ByteReader reader(policy);
+    INTEL_PLATFORM_BOOT_POLICY_HEADER header;
+    if (!reader.read(localOffset, header)
+        || header.TotalSize < sizeof(header)
+        || !reader.fits(localOffset, header.TotalSize)) {
+        msg(usprintf("%s: Platform Boot Policy doesn't fit in its item", __FUNCTION__), parent);
+        return U_INVALID_PARAMETER;
+    }
+
+    info = usprintf("LocalOffset: %08Xh, Total size: %Xh", localOffset, header.TotalSize);
+    UString policyInfo = usprintf("Platform Boot Policy found at base %Xh\nTotal size: %Xh\n",
+                                  model->base(parent) + localOffset, header.TotalSize);
+    INTEL_PLATFORM_BOOT_POLICY_ELEMENT element;
+    UINT32 offset = sizeof(header);
+    while (header.TotalSize - offset >= sizeof(element) && reader.read((UINT64)localOffset + offset, element)) {
+        if (element.Size > header.TotalSize - offset - sizeof(element)) {
+            msg(usprintf("%s: Platform Boot Policy element at %Xh runs past the policy", __FUNCTION__, offset),
+                parent);
+            break;
+        }
+        INTEL_PLATFORM_BOOT_POLICY_BTGC btgc;
+        if (element.Signature == INTEL_PLATFORM_BOOT_POLICY_BTGC_SIGNATURE
+            && element.Size >= sizeof(btgc)
+            && reader.read((UINT64)localOffset + offset + sizeof(element), btgc)) {
+            keyHash = UByteArray(reinterpret_cast<const char*>(btgc.KeyHash), sizeof(btgc.KeyHash));
+            policyInfo += usprintf("Element: BTGC, data size %Xh\nUnknown: ", element.Size);
+            policyInfo += hexBytes(std::string(reinterpret_cast<const char*>(btgc.Unknown), sizeof(btgc.Unknown)));
+            policyInfo += UString("\nKey Hash (SHA384): ");
+            policyInfo += hexBytes(std::string(keyHash.constData(), keyHash.size()));
+            policyInfo += "\n";
+        }
+        else {
+            policyInfo += usprintf("Element: %08Xh, data size %Xh\n", element.Signature, element.Size);
+        }
+        offset += sizeof(element) + element.Size;
+    }
+
+    securityInfo += policyInfo + "\n";
     return U_SUCCESS;
 }
 
@@ -770,6 +846,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         }
         kmInfo += "\n";
         sha384(dataToHash.constData(), dataToHash.size(), hash);
+        if (checkedManifest)
+            bgKmKeyHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus+Exponent, SHA384): ");
         for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
             kmInfo += usprintf("%02X", hash[i]);
@@ -918,6 +996,8 @@ USTATUS FitParser::parseFitEntryBootGuardKeyManifest(const UByteArray & keyManif
         }
         kmInfo += "\n";
         sha384(dataToHash.constData(), dataToHash.size(), hash);
+        if (checkedManifest)
+            bgKmKeyHashSha384 = UByteArray(reinterpret_cast<const char*>(hash), SHA384_HASH_SIZE);
         kmInfo += usprintf("Key Manifest Public Key Hash (Modulus+Exponent, SHA384): ");
         for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
             kmInfo += usprintf("%02X", hash[i]);
