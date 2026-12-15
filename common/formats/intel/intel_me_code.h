@@ -43,6 +43,9 @@ struct ParserContext;
 #define ME_UPV_SIGNATURE            0x56505524 //$UPV
 #define ME_CHUNK_TABLE_SIGNATURE    0x54554C4C //LLUT
 
+#define ME_EXTENSION_SIGNATURE_START  '$'    // The first character of every known extension signature
+#define ME_UPDATE_PARTITION_ALIGNMENT 0x1000 // ME 7 update images start their partitions at these boundaries
+
 // What the extensions of a manifest start with. All known signatures start with a dollar sign
 typedef struct ME_EXTENSION_HEADER_ {
     UINT32 Signature;

@@ -46,21 +46,24 @@ bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEA
 
 UString meManifestInfo(const CPD_MANIFEST_HEADER & header)
 {
-    return usprintf("Version: %u.%u.%u.%u\nModules: %u", header.VersionMajor, header.VersionMinor,
-                    header.VersionBugfix, header.VersionBuild, header.Reserved1);
+    ItemInfo info;
+    info.text("Version",
+              usprintf("%u.%u.%u.%u", header.VersionMajor, header.VersionMinor, header.VersionBugfix,
+                       header.VersionBuild));
+    info.number("Modules", header.Reserved1);
+    return info.lines();
 }
 
-// A SHA-256, given in hash order, as lines of an info that start with a line break, with whether the data matches
-static UString meHashInfo(const char* label, const UByteArray & stored, const UByteArray & data, bool & valid)
+// Adds the lines of a SHA-256, given in hash order, and returns whether the data matches it
+static bool addMeHash(ItemInfo & info, const char* label, const UByteArray & stored, const UByteArray & data)
 {
     UByteArray calculated(SHA256_HASH_SIZE, '\x00');
     sha256(data.constData(), (unsigned long)data.size(), calculated.data());
-    valid = stored == calculated;
-    ItemInfo info;
+    const bool valid = stored == calculated;
     info.hash(label, byteString(stored), byteString(calculated));
     if (valid)
         info.text("  Stored hash", UString(stored.toHex().constData()));
-    return info.below();
+    return valid;
 }
 
 static UString meModuleName(const ME_MODULE_ENTRY & entry)
@@ -91,12 +94,11 @@ static UByteArray meModuleHash(const ME_MODULE_ENTRY & entry)
 static UINT32 meExtensionSize(const ByteReader & reader, const UINT64 offset, const UINT64 end)
 {
     ME_EXTENSION_HEADER header;
-    return reader.read(offset, header)
-            && (header.Signature & 0xFF) == '$'
-            && header.Length >= sizeof(header) / sizeof(UINT32)
-            && offset + (UINT64)header.Length * sizeof(UINT32) <= end
-        ? header.Length * (UINT32)sizeof(UINT32)
-        : 0;
+    if (!reader.read(offset, header) || (UINT8)header.Signature != ME_EXTENSION_SIGNATURE_START)
+        return 0;
+    if (header.Length < sizeof(header) / sizeof(UINT32) || offset + (UINT64)header.Length * sizeof(UINT32) > end)
+        return 0;
+    return header.Length * (UINT32)sizeof(UINT32);
 }
 
 static bool parseMeManifestExtensions(ParserContext & context, const UByteArray & partition, const UINT32 start,
@@ -104,13 +106,23 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
 static bool addMeModule(ParserContext & context, const UByteArray & module, const UINT32 offset,
                         const ME_MODULE_ENTRY & entry, const bool isTxe, const UModelIndex & parent);
 
-struct ME_CODE_PART {
+struct MeCodePart {
     UINT64 offset;
     UINT64 size;
     UINT8 subtype;
     ME_MODULE_ENTRY module;
-    friend bool operator<(const ME_CODE_PART & lhs, const ME_CODE_PART & rhs) { return lhs.offset < rhs.offset; }
+    friend bool operator<(const MeCodePart & lhs, const MeCodePart & rhs) { return lhs.offset < rhs.offset; }
 };
+
+// The name of a module, or of the chunk table and the data that the Huffman modules share
+static UString meCodePartName(const MeCodePart & part)
+{
+    if (part.subtype == Subtypes::ChunkTableMeModule)
+        return UString("Chunk table");
+    if (part.subtype == Subtypes::HuffmanDataMeModule)
+        return UString("Huffman data");
+    return meModuleName(part.module);
+}
 
 // The contents of an ME 6 to 10 or TXE 1 and 2 code partition: the manifest, the modules it lists, and in front of
 // them the chunk table and the data that all Huffman modules share
@@ -126,7 +138,9 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     const UModelIndex manifest =
         addMeManifest(context, 0, Types::MeModule, Subtypes::ManifestMeModule, UString("Manifest"),
                       partition.left(offset), partition.mid(offset, manifestSize - offset), index);
-    context.model->addInfo(manifest, usprintf("\nModules: %u", header.Reserved1));
+    ItemInfo modules;
+    modules.number("Modules", header.Reserved1);
+    context.model->addInfo(manifest, modules.below());
 
     // The place of the second entry, or of the blank one behind the last, tells how long entries are
     UINT32 next = 0;
@@ -134,21 +148,25 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         && next != ME_MODULE_SIGNATURE
         && next != 0xFFFFFFFF;
     const UINT32 entrySize = isTxe ? ME_MANIFEST_TXE_MODULE_SIZE : ME_MANIFEST_MODULE_SIZE;
-    std::vector<ME_CODE_PART> parts;
+    std::vector<MeCodePart> parts;
     UINT32 chunkTableOffset = 0;
     for (UINT32 i = 0; i < header.Reserved1 && (UINT64)offset + entrySize <= manifestSize; i++) {
         ME_MODULE_ENTRY entry;
         if (!reader.read(offset, entry) || entry.Signature != ME_MODULE_SIGNATURE)
             break;
-        UString info = UString("Compression algorithm: ") + meCompressionToUString(entry.Flags);
-        info += usprintf("\nModule offset: %Xh\nPacked size: %Xh (%u)\nCode size: %Xh (%u)\nMemory size: %Xh (%u)"
-                         "\nMemory address: %08Xh\nEntry point: %08Xh\nFlags: %08Xh\nUnknown: %Xh\nImage hash: ",
-                         entry.Offset, entry.PackedSize, entry.PackedSize, entry.CodeSize, entry.CodeSize,
-                         entry.MemorySize, entry.MemorySize, entry.MemoryAddress, entry.EntryPoint, entry.Flags,
-                         entry.Unknown2[0]);
-        info += UString(meModuleHash(entry).toHex().constData());
+        ItemInfo info;
+        info.text("Compression algorithm", meCompressionToUString(entry.Flags));
+        info.hex("Module offset", entry.Offset);
+        info.size("Packed size", entry.PackedSize);
+        info.size("Code size", entry.CodeSize);
+        info.size("Memory size", entry.MemorySize);
+        info.hex("Memory address", entry.MemoryAddress, 8);
+        info.hex("Entry point", entry.EntryPoint, 8);
+        info.hex("Flags", entry.Flags, 8);
+        info.hex("Unknown", entry.Unknown2[0]);
+        info.text("Image hash", UString(meModuleHash(entry).toHex().constData()));
         context.model->addItem(offset, Types::MeManifestEntry, Subtypes::ModuleMeManifestEntry,
-                               meModuleName(entry), UString(), info, UByteArray(),
+                               meModuleName(entry), UString(), info.lines(), UByteArray(),
                                partition.mid(offset, entrySize), UByteArray(), Fixed, manifest);
         offset += entrySize;
 
@@ -161,8 +179,8 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         }
 
         if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_HUFFMAN) {
-            const ME_CODE_PART part = { entry.Offset, entry.PackedSize != 0 ? entry.PackedSize : entry.CodeSize,
-                                        Subtypes::CodeMeModule, entry };
+            const UINT32 size = entry.PackedSize != 0 ? entry.PackedSize : entry.CodeSize;
+            const MeCodePart part = { entry.Offset, size, Subtypes::CodeMeModule, entry };
             parts.push_back(part);
             continue;
         }
@@ -174,9 +192,9 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
             continue;
         chunkTableOffset = entry.Offset;
         const UINT64 tableSize = sizeof(table) + (UINT64)table.Count * sizeof(UINT32);
-        const ME_CODE_PART tablePart = { entry.Offset, tableSize, Subtypes::ChunkTableMeModule, entry };
-        const ME_CODE_PART dataPart = { entry.Offset + tableSize, table.DataSize, Subtypes::HuffmanDataMeModule,
-                                        entry };
+        const MeCodePart tablePart = { entry.Offset, tableSize, Subtypes::ChunkTableMeModule, entry };
+        const MeCodePart dataPart = { entry.Offset + tableSize, table.DataSize, Subtypes::HuffmanDataMeModule,
+                                      entry };
         parts.push_back(tablePart);
         parts.push_back(dataPart);
     }
@@ -186,10 +204,8 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     bool modulesValid = true;
     UINT64 end = manifestSize;
     for (size_t i = 0; i < parts.size(); i++) {
-        const ME_CODE_PART & part = parts[i];
-        const UString name = part.subtype == Subtypes::ChunkTableMeModule ? UString("Chunk table")
-            : part.subtype == Subtypes::HuffmanDataMeModule               ? UString("Huffman data")
-                                                                          : meModuleName(part.module);
+        const MeCodePart & part = parts[i];
+        const UString name = meCodePartName(part);
         if (part.offset + part.size > (UINT64)partition.size()) {
             context.msgError(MeCodeMessages::ModuleTooBig,
                              name + UString(" doesn't fit into its partition, skipped"), index);
@@ -219,12 +235,14 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         }
         ME_CHUNK_TABLE_HEADER table;
         (void)reader.read(part.offset, table);
-        const UString info = usprintf("Chunks: %u\nChunk size: %Xh (%u)\nMemory address: %08Xh\nData offset: %Xh\n"
-                                      "Data size: %Xh (%u)\nChipset: ",
-                                      table.Count, table.ChunkSize, table.ChunkSize, table.MemoryAddress,
-                                      table.DataOffset, table.DataSize, table.DataSize)
-            + uFromLatin1(reinterpret_cast<const char*>(table.Chipset), sizeof(table.Chipset));
-        context.model->addItem((UINT32)part.offset, Types::MeModule, part.subtype, name, UString(), info,
+        ItemInfo info;
+        info.number("Chunks", table.Count);
+        info.size("Chunk size", table.ChunkSize);
+        info.hex("Memory address", table.MemoryAddress, 8);
+        info.hex("Data offset", table.DataOffset);
+        info.size("Data size", table.DataSize);
+        info.text("Chipset", uFromLatin1(reinterpret_cast<const char*>(table.Chipset), sizeof(table.Chipset)));
+        context.model->addItem((UINT32)part.offset, Types::MeModule, part.subtype, name, UString(), info.lines(),
                                data.left(sizeof(table)), data.mid(sizeof(table)), UByteArray(), Fixed, index);
     }
     if (end < (UINT64)partition.size())
@@ -263,23 +281,24 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
         ME_MCP_EXTENSION sizes;
         ME_UPV_EXTENSION versions;
         if (header.Signature == ME_MCP_SIGNATURE && size >= sizeof(sizes) && reader.read(offset, sizes)) {
-            info = usprintf("Code size: %Xh (%u)\nManifest size: %Xh (%u)\nPartition offset: %Xh", sizes.CodeSize,
-                            sizes.CodeSize, sizes.ManifestSize, sizes.ManifestSize, sizes.PartitionOffset);
+            ItemInfo lines;
+            lines.size("Code size", sizes.CodeSize);
+            lines.size("Manifest size", sizes.ManifestSize);
+            lines.hex("Partition offset", sizes.PartitionOffset);
             ME_MCP_EXTENSION_VERSION version;
             if (size >= sizeof(sizes) + sizeof(version) && reader.read(offset + sizeof(sizes), version))
-                info += usprintf("\nPartition version: %Xh", version.PartitionVersion);
+                lines.hex("Partition version", version.PartitionVersion);
             // A manifest has one, and only the first is checked
             const UByteArray hash(reinterpret_cast<const char*>(sizes.CodeHash), sizeof(sizes.CodeHash));
             if (!codeHashChecked && reader.fits(manifestSize, sizes.CodeSize)) {
                 const UByteArray code = partition.mid(manifestSize, sizes.CodeSize);
-                info += meHashInfo("Code hash", hash, code, codeHashValid);
+                codeHashValid = addMeHash(lines, "Code hash", hash, code);
                 codeHashChecked = true;
             }
             else {
-                ItemInfo hashInfo;
-                hashInfo.text("Code hash", UString(hash.toHex().constData()));
-                info += hashInfo.below();
+                lines.text("Code hash", UString(hash.toHex().constData()));
             }
+            info = lines.lines();
         }
         else if (header.Signature == ME_UPV_SIGNATURE && reader.read(offset, versions)) {
             for (UINT32 i = 0; i < versions.Count; i++) {
@@ -307,17 +326,19 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
 static bool addMeModule(ParserContext & context, const UByteArray & module, const UINT32 offset,
                         const ME_MODULE_ENTRY & entry, const bool isTxe, const UModelIndex & parent)
 {
-    UString info = UString("Compression algorithm: ") + meCompressionToUString(entry.Flags);
+    ItemInfo info;
+    info.text("Compression algorithm", meCompressionToUString(entry.Flags));
     const UModelIndex index =
         context.model->addItem(offset, Types::MeModule, Subtypes::CodeMeModule, meModuleName(entry), UString(),
-                               info, UByteArray(), module, UByteArray(), Fixed, parent);
-    if (isUniformByte(module, 0xFF))
+                               info.lines(), UByteArray(), module, UByteArray(), Fixed, parent);
+    if (isUniformByte(module, ERASED_BYTE))
         return false;
 
     const UByteArray hash = meModuleHash(entry);
     if (ME_MODULE_COMPRESSION(entry.Flags) == ME_MODULE_COMPRESSION_NONE) {
-        bool valid = true;
-        context.model->addInfo(index, meHashInfo("Image hash", hash, module, valid));
+        ItemInfo hashInfo;
+        const bool valid = addMeHash(hashInfo, "Image hash", hash, module);
+        context.model->addInfo(index, hashInfo.below());
         if (!valid)
             context.msgError(MeCodeMessages::ModuleHashInvalid, UString("Module doesn't match its image hash"),
                              index);
@@ -344,7 +365,9 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
         context.msgError(MeCodeMessages::ModuleDataEmpty, UString("Decompressed data is empty"), index);
         return false;
     }
-    context.model->addInfo(index, usprintf("\nLZMA dictionary size: %Xh", dictionarySize));
+    ItemInfo dictionary;
+    dictionary.hex("LZMA dictionary size", dictionarySize);
+    context.model->addInfo(index, dictionary.below());
     return addUnpackedMeModule(context, index, unpacked, hash);
 }
 
@@ -373,13 +396,13 @@ static std::vector<UINT64> meManifestExtensions(const UByteArray & data, const U
     return found;
 }
 
-struct ME_UPDATE_PARTITION {
+struct MeUpdatePartition {
     UINT32 offset;
     UINT32 size;
     UINT8 subtype;
     UINT64 entryOffset; // The update partition's entry naming the partition, or 0
     UINT32 codeSize;    // From the manifest that gives the partition's size, or 0
-    friend bool operator<(const ME_UPDATE_PARTITION & lhs, const ME_UPDATE_PARTITION & rhs)
+    friend bool operator<(const MeUpdatePartition & lhs, const MeUpdatePartition & rhs)
     {
         return lhs.offset < rhs.offset;
     }
@@ -394,7 +417,7 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
         return U_INVALID_ME_PARTITION_TABLE;
 
     const ByteReader reader(image);
-    std::vector<ME_UPDATE_PARTITION> partitions;
+    std::vector<MeUpdatePartition> partitions;
     if (name == UByteArray("UPDP", 4)) {
         // An ME 6 update partition names the other code partitions of the image in entries leading to their
         // manifests, places the glue partition, if any, and ends where the first of them starts
@@ -412,8 +435,8 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
                 || entry.Size < (UINT64)partitionHeader.Size * sizeof(UINT32)
                 || offset + entry.Size > (UINT64)image.size())
                 return U_INVALID_ME_PARTITION_TABLE;
-            ME_UPDATE_PARTITION partition = { (UINT32)offset, entry.Size, Subtypes::CodeFptPartition, entries[i],
-                                              0 };
+            MeUpdatePartition partition = { (UINT32)offset, entry.Size, Subtypes::CodeFptPartition, entries[i],
+                                            0 };
             partitions.push_back(partition);
         }
         if (partitions.empty())
@@ -427,13 +450,13 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
             const UINT64 offset = glue[0] + glueEntry.Offset;
             if (offset + glueEntry.Size > (UINT64)image.size())
                 return U_INVALID_ME_PARTITION_TABLE;
-            ME_UPDATE_PARTITION partition = { (UINT32)offset, glueEntry.Size, Subtypes::GlutFptPartition, 0, 0 };
+            MeUpdatePartition partition = { (UINT32)offset, glueEntry.Size, Subtypes::GlutFptPartition, 0, 0 };
             partitions.push_back(partition);
         }
         std::sort(partitions.begin(), partitions.end());
         if (partitions[0].offset < (UINT64)header.Size * sizeof(UINT32))
             return U_INVALID_ME_PARTITION_TABLE;
-        ME_UPDATE_PARTITION updatePartition = { 0, partitions[0].offset, Subtypes::CodeFptPartition, 0, 0 };
+        MeUpdatePartition updatePartition = { 0, partitions[0].offset, Subtypes::CodeFptPartition, 0, 0 };
         partitions.insert(partitions.begin(), updatePartition);
         for (size_t i = 1; i < partitions.size(); i++) {
             if (partitions[i].offset < (UINT64)partitions[i - 1].offset + partitions[i - 1].size)
@@ -455,10 +478,12 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
             const UINT64 size = (UINT64)partitionHeader.Size * sizeof(UINT32) + extension.CodeSize;
             if (offset + size > (UINT64)image.size())
                 break;
-            ME_UPDATE_PARTITION partition = { (UINT32)offset, (UINT32)size, Subtypes::CodeFptPartition, 0,
-                                              extension.CodeSize };
+            MeUpdatePartition partition = { (UINT32)offset, (UINT32)size, Subtypes::CodeFptPartition, 0,
+                                            extension.CodeSize };
             partitions.push_back(partition);
-            offset = (offset + size + 0xFFF) & ~0xFFFULL;
+            offset = (offset + size + ME_UPDATE_PARTITION_ALIGNMENT - 1)
+                / ME_UPDATE_PARTITION_ALIGNMENT
+                * ME_UPDATE_PARTITION_ALIGNMENT;
         }
         if (partitions.empty())
             return U_INVALID_ME_PARTITION_TABLE;
@@ -478,7 +503,7 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
 
     UINT32 end = 0;
     for (size_t i = 0; i < partitions.size(); i++) {
-        const ME_UPDATE_PARTITION & partition = partitions[i];
+        const MeUpdatePartition & partition = partitions[i];
         if (partition.offset > end)
             addPadding(context.model, end, image.mid(end, partition.offset - end), index);
         const UByteArray body = image.mid(partition.offset, partition.size);
@@ -490,8 +515,9 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
             info = meManifestInfo(header);
         }
         bool hashValid = true;
+        ItemInfo sizeOrHash;
         if (partition.codeSize != 0) {
-            info += usprintf("\nCode size: %Xh (%u)", partition.codeSize, partition.codeSize);
+            sizeOrHash.size("Code size", partition.codeSize);
         }
         else if (partition.entryOffset != 0) {
             // The entry keeps the partition's SHA-256 byte-reversed, which the info shows in hash order
@@ -499,8 +525,9 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
             (void)reader.read(partition.entryOffset, entry);
             UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
             std::reverse(stored.begin(), stored.end());
-            info += meHashInfo("Hash", stored, body, hashValid);
+            hashValid = addMeHash(sizeOrHash, "Hash", stored, body);
         }
+        info += sizeOrHash.below();
         const UModelIndex partitionIndex =
             context.model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName,
                                    UString(), info, UByteArray(), body, UByteArray(), Fixed, index);
