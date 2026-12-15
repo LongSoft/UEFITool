@@ -212,6 +212,10 @@ enum ItemTypes {
 
     // Default settings for one or more boards, in the form with a section for each
     DefaultSettings,
+
+    // The flash regions in an update capsule for Surface devices
+    SurfaceRegionList,
+    SurfaceRegionListEntry,
 };
 }
 

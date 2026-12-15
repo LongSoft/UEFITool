@@ -69,6 +69,7 @@
 #include "lenovo/lenovo_flash_map.h"
 #include "lenovo/lenovo_lenv.h"
 #include "lenovo/lenovo_vpd.h"
+#include "microsoft/microsoft_region_list.h"
 #include "microsoft/microsoft_slic.h"
 #include "misc/fasr_manifest.h"
 #include "misc/pictures.h"
@@ -151,6 +152,8 @@ static const RawAreaFormat formatTable[] = {
       lenovoLenvStoreSize, parseLenovoLenvStore },
     { LENOVO_VPD_SIGNATURE, WHOLE_VALUE, 0, Types::LenovoVpd, 0,
       lenovoVpdSize, parseLenovoVpd },
+    { SURFACE_REGION_LIST_SIGNATURE, WHOLE_VALUE, 0, Types::SurfaceRegionList, 0,
+      surfaceRegionListSize, parseSurfaceRegionList },
     { BMP_SIGNATURE, BMP_SIGNATURE_MASK, 0, Types::Picture, 0,
       bmpPictureSize, parsePicture },
     { JPEG_SIGNATURE, JPEG_SIGNATURE_MASK, 0, Types::Picture, 0,

@@ -90,6 +90,7 @@ SET(COMMON_SOURCES
  formats/lenovo/lenovo_flash_map.cpp
  formats/lenovo/lenovo_lenv.cpp
  formats/lenovo/lenovo_vpd.cpp
+ formats/microsoft/microsoft_region_list.cpp
  formats/microsoft/microsoft_slic.cpp
  formats/misc/fasr_manifest.cpp
  formats/misc/pictures.cpp

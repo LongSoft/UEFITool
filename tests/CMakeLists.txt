@@ -218,6 +218,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/lenovo/lenovo_flash_map_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_lenv_tests.cpp
                ${COMMON}/formats/lenovo/lenovo_vpd_tests.cpp
+               ${COMMON}/formats/microsoft/microsoft_region_list_tests.cpp
                ${COMMON}/formats/microsoft/microsoft_slic_tests.cpp
                ${COMMON}/formats/misc/fasr_manifest_tests.cpp
                ${COMMON}/formats/misc/pictures_tests.cpp

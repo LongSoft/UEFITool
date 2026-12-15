@@ -113,6 +113,7 @@ HEADERS += uefitool.h \
  ../common/formats/lenovo/lenovo_flash_map.h \
  ../common/formats/lenovo/lenovo_lenv.h \
  ../common/formats/lenovo/lenovo_vpd.h \
+ ../common/formats/microsoft/microsoft_region_list.h \
  ../common/formats/microsoft/microsoft_slic.h \
  ../common/formats/misc/fasr_manifest.h \
  ../common/formats/misc/pictures.h \
@@ -260,6 +261,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_flash_map.cpp \
  ../common/formats/lenovo/lenovo_lenv.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
+ ../common/formats/microsoft/microsoft_region_list.cpp \
  ../common/formats/microsoft/microsoft_slic.cpp \
  ../common/formats/misc/fasr_manifest.cpp \
  ../common/formats/misc/pictures.cpp \

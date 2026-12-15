@@ -474,7 +474,8 @@ static bool cutsRawArea(const UINT8 type)
         case Types::VssStore:
         case Types::Vss2Store:
         case Types::FdcStore:
-        case Types::DellDvarStore:      return true;
+        case Types::DellDvarStore:
+        case Types::SurfaceRegionList:  return true;
         default:                        return false;
     }
 }
