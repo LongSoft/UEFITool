@@ -119,6 +119,25 @@ TEST_CASE("A descriptor with a BIOS region as long as the image is Gigabyte's on
     CHECK(messageCount(halfParser, "BIOS region is located outside of the opened image") == 1);
 }
 
+TEST_CASE("A GbE region cut short before its MAC address and version is an item all the same")
+{
+    // The image ends 5 bytes into the GbE region in block 3, too few for the MAC address
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::MeRegion, 1, 1));
+    regions.push_back(region(Subtypes::BiosRegion, 2, 2));
+    regions.push_back(region(Subtypes::GbeRegion, 3, 3));
+    const std::string bytes = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + ffsVolume(std::vector<std::string>(), 0x1000)
+        + std::string(5, '\x11');
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::vector<std::string> items = imageItems(bytes, parser, model);
+    REQUIRE(items.size() == 4);
+    CHECK(items[2] == "BIOS region 2000h 1000h");
+    CHECK(items[3] == "GbE region 3000h 5h, missing FFBh (4091)");
+}
+
 TEST_CASE("A region no parser is made for is searched for volumes like other raw data")
 {
     const UINT8 types[] = { Subtypes::EcRegion, Subtypes::Reserved2Region };
