@@ -57,7 +57,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PFR | Intel PFR blocks | [intel_pfr.md](formats/intel/intel_pfr.md) |
 | ME | Intel ME regions | below |
 | FPT | The partition table of ME regions | [intel_fpt.md](formats/intel/intel_fpt.md) |
-| IFWI | IFWI layouts of ME regions | below |
+| IFWI | IFWI layouts of ME regions | [intel_ifwi.md](formats/intel/intel_ifwi.md) |
 | BPDT | Boot partition descriptor tables | [intel_bpdt.md](formats/intel/intel_bpdt.md) |
 | CPD | Code partition directories | [intel_cpd.md](formats/intel/intel_cpd.md) |
 | MECODE | Code partitions of ME 6 to 10 | [intel_me_code.md](formats/intel/intel_me_code.md) |
@@ -344,23 +344,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | ME-004 | error | ME region too small to fit IFWI 1.6 layout header | when looking for the layout |
 | ME-005 | error | ME region too small to fit IFWI 1.7 layout header | when looking for the layout |
 | ME-006 | warning | Unknown ME region format |  |
-
-## IFWI: IFWI layouts of ME regions
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| IFWI-001 | error | ME region too small to fit IFWI 1.6 layout header | when parsing it |
-| IFWI-002 | error | IFWI partition has intersection with IFWI layout header, skipped | IFWI 1.6 |
-| IFWI-003 | error | IFWI partition is located outside of the opened image, skipped | IFWI 1.6 |
-| IFWI-004 | error | IFWI partition can't fit into the region, truncated | IFWI 1.6 |
-| IFWI-005 | warning | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.6 |
-| IFWI-006 | error | IFWI partition intersects with previous one, skipped | IFWI 1.6 |
-| IFWI-007 | error | ME region too small to fit IFWI 1.7 layout header | when parsing it |
-| IFWI-008 | error | IFWI partition has intersection with IFWI layout header, skipped | IFWI 1.7 |
-| IFWI-009 | error | IFWI partition is located outside of the opened image, skipped | IFWI 1.7 |
-| IFWI-010 | error | IFWI partition can't fit into the region, truncated | IFWI 1.7 |
-| IFWI-011 | warning | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.7 |
-| IFWI-012 | error | IFWI partition intersects with previous one, skipped | IFWI 1.7 |
 
 ## AMD: AMD images and their embedded firmware structure
 

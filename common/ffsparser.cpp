@@ -45,6 +45,7 @@
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_cse_extension.h"
 #include "formats/intel/intel_fpt.h"
+#include "formats/intel/intel_ifwi.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_key_signature.h"
@@ -70,7 +71,6 @@
 #include "formats/uefi/uefi_volume_entry.h"
 #include "formats/uefi/uefi_vss.h"
 #include "guiddatabase.h"
-#include "me.h"
 #include "iteminfo.h"
 #include "nvram.h"
 #include "peimage.h"
@@ -80,7 +80,6 @@
 #include "keydatabase.h"
 
 #include "nvramparser.h"
-#include "meparser.h"
 
 #include "crypto/sha1.h"
 #include "crypto/sha2.h"
@@ -103,14 +102,12 @@ FfsParser::FfsParser(TreeModel* treeModel)
       bruteForceStopped(false)
 {
     nvramParser = new NvramParser(treeModel, this);
-    meParser = new MeParser(treeModel, this);
 }
 
 // Destructor
 FfsParser::~FfsParser()
 {
     delete nvramParser;
-    delete meParser;
 }
 
 // Obtain security info
@@ -296,26 +293,6 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
     }
     // Try parsing as some image
     return parseImage(buffer, 0, UModelIndex(), index);
-}
-
-// ME region extracts and the engine's update images keep their partition table after the ROM bypass vector:
-// 16 bytes of FFh or zeros, with any header checksum, or code before a header whose checksum holds. As in the
-// partition table parser, the checksum covers the header length's bytes up to the end of the header
-static bool isMeRegionFile(const UByteArray & data)
-{
-    FPT_HEADER header;
-    if (!ByteReader(data).read(ME_ROM_BYPASS_VECTOR_SIZE, header) || header.Signature != FPT_HEADER_SIGNATURE)
-        return false;
-    const UByteArray vector = data.left(ME_ROM_BYPASS_VECTOR_SIZE);
-    const UINT32 headerEnd = ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
-    return vector == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\xFF')
-        || vector == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00')
-        || (header.HeaderLength >= sizeof(FPT_HEADER)
-            && header.HeaderLength <= headerEnd
-            && calculateChecksum8(
-                   reinterpret_cast<const UINT8*>(data.constData()) + headerEnd - header.HeaderLength,
-                   header.HeaderLength)
-                == 0);
 }
 
 USTATUS FfsParser::parseImage(const UByteArray & buffer, const UINT32 localOffset, const UModelIndex & parent,
@@ -625,23 +602,6 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
     return U_ITEM_NOT_FOUND;
 }
 
-// Tiger Lake and later ME regions start with an IFWI 1.7 layout. Tried after IFWI 1.6, as MeParser does: both
-// keep an FPT at the start of their data partition
-static bool isIfwi17MeRegion(const UByteArray & region)
-{
-    const ByteReader reader(region);
-    IFWI_16_LAYOUT_HEADER header16;
-    IFWI_17_LAYOUT_HEADER header17;
-    UINT32 signature = 0;
-    if (reader.read(0, header16)
-        && reader.read(header16.DataPartition.Offset, signature)
-        && signature == FPT_HEADER_SIGNATURE)
-        return false;
-    return reader.read(0, header17)
-        && reader.read(header17.DataPartition.Offset, signature)
-        && signature == FPT_HEADER_SIGNATURE;
-}
-
 // Region 2 holds an $IMD image directory instead of ME firmware on server flash without a PCH. The directory's
 // CRC-32 tells it from data that only starts with the signature
 static bool isImdRegion(const UByteArray & region)
@@ -656,18 +616,6 @@ static bool isImdRegion(const UByteArray & region)
     uLong crc = crc32(0, bytes, offsetof(IMD_HEADER, Crc32));
     crc = crc32(crc, bytes + sizeof(IMD_HEADER), header.Size - sizeof(IMD_HEADER));
     return (UINT32)crc == header.Crc32;
-}
-
-// Region 10 holds the Innovation Engine on servers, and on Lunar Lake and later the OSSE: an IFWI 1.7 layout
-// whose data partition is empty and whose boot partitions start with a BPDT
-static bool isOsseRegion(const UByteArray & region)
-{
-    const ByteReader reader(region);
-    IFWI_17_LAYOUT_HEADER header;
-    UINT32 signature = 0;
-    return reader.read(0, header)
-        && reader.read(header.BootPartition[0].Offset, signature)
-        && (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE);
 }
 
 // A flash master's read and write access bits, or "erased" for a master left erased, whose bits would read as
@@ -1515,7 +1463,7 @@ USTATUS FfsParser::parseMeRegion(const UByteArray & me, const UINT32 localOffset
         msgWarning(MeMessages::RegionEmpty, UString("ME region is empty"), index);
     }
     else {
-        meParser->parseMeRegionBody(index);
+        parseMeRegionBody(*this, index);
     }
 
     return U_SUCCESS;
@@ -1528,7 +1476,7 @@ USTATUS FfsParser::parseOsseRegion(const UByteArray & osse, const UINT32 localOf
     // reads its partitions
     index = model->addItem(localOffset, Types::Region, Subtypes::OsseRegion, UString("OSSE region"), UString(),
                            UString(), UByteArray(), osse, UByteArray(), Fixed, parent);
-    meParser->parseOsseRegionBody(index);
+    parseOsseRegionBody(*this, index);
     return U_SUCCESS;
 }
 
@@ -1702,7 +1650,7 @@ USTATUS FfsParser::parseDevExp1Region(const UByteArray & devExp1, const UINT32 l
         || (reader.read(ME_ROM_BYPASS_VECTOR_SIZE, bypassedSignature)
             && bypassedSignature == FPT_HEADER_SIGNATURE);
     if (!emptyRegion && startsWithFpt) {
-        meParser->parseMeRegionBody(index);
+        parseMeRegionBody(*this, index);
     }
     return U_SUCCESS;
 }

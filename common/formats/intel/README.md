@@ -1,6 +1,6 @@
 # Formats of Intel
 
-Formats of Intel's platforms. The parsers of the flash descriptor and the ME aren't in this folder yet.
+Formats of Intel's platforms. The parser of the flash descriptor isn't in this folder yet.
 
 ## Which format leads to which
 
@@ -17,6 +17,12 @@ Formats of Intel's platforms. The parsers of the flash descriptor and the ME are
   [Platform Boot Policy](intel_platform_boot_policy.md) instead of fuses.
 - [Microcode](intel_microcode.md) is found by the FIT, which has an entry for each update.
 - A video BIOS, which is an [option ROM](../uefi/uefi_option_rom.md), holds a [video BIOS table](intel_vbt.md) too.
+- An ME region starts with a [partition table](intel_fpt.md) or an [IFWI layout](intel_ifwi.md), whose data
+  partition starts with a partition table and whose boot partitions with a [BPDT](intel_bpdt.md). The partitions of
+  both tables lead to [CPD partitions](intel_cpd.md), and on ME 6 to 10 to [code partitions](intel_me_code.md) that
+  start with a manifest.
+- A CPD partition holds a [manifest](intel_me_manifest.md), whose [extensions](intel_cse_extension.md) say what the
+  partition and its modules are.
 
 ## Formats
 
@@ -38,3 +44,10 @@ Formats of Intel's platforms. The parsers of the flash descriptor and the ME are
 | [Boot Guard key manifest](intel_key_manifest.md) | hashes of the keys that sign other parts |
 | [Boot Guard boot policy](intel_boot_policy.md) | hashes of the parts of the BIOS that run first |
 | [Platform Boot Policy](intel_platform_boot_policy.md) | the hash of the first key of Boot Guard, on platforms without a chipset |
+| [ME region layouts](intel_ifwi.md) | how an ME region places its partitions |
+| [ME partition tables](intel_fpt.md) | the partitions of an ME region |
+| [BPDT](intel_bpdt.md) | the partitions of boot partitions and of some BIOS regions |
+| [CPD partitions](intel_cpd.md) | code partition directories of ME 11 and later |
+| [Intel ME manifests](intel_me_manifest.md) | signed manifests of ME, TXE and CSE firmware |
+| [CSE manifest extensions](intel_cse_extension.md) | what a CSE manifest says about its partition and modules |
+| [ME 6 to 10 code partitions](intel_me_code.md) | manifests and modules of code partitions before CSE |

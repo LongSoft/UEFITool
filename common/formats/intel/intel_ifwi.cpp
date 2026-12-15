@@ -1,34 +1,82 @@
-/* meparser.cpp
+/* intel_ifwi.cpp
 
- Copyright (c) 2019, Nikolaj Schlej. All rights reserved.
-
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
- http://opensource.org/licenses/bsd-license.php.
+ http://opensource.org/licenses/bsd-license.php
 
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
+ The layouts of ME regions: a partition table at the start, or an IFWI 1.6 or 1.7 layout.
  */
 
-#include <algorithm>
-#include <map>
+#include "intel_ifwi.h"
 
-#include "bytereader.h"
-#include "ffs.h"
-#include "formats/intel/intel_bpdt.h"
-#include "formats/intel/intel_cpd.h"
-#include "formats/intel/intel_cse_extension.h"
-#include "formats/intel/intel_fpt.h"
-#include "formats/intel/intel_me_code.h"
-#include "formats/intel/intel_me_manifest.h"
-#include "iteminfo.h"
-#include "me.h"
-#include "meparser.h"
-#include "messagenumbers.h"
-#include "records.h"
-#include "utility.h"
+#include <algorithm>
+#include <vector>
+
+#include "../../bytereader.h"
+#include "../../messagenumbers.h"
+#include "../../parsercontext.h"
+#include "../../utility.h"
+#include "intel_bpdt.h"
+#include "intel_fpt.h"
+
+// ME region extracts and the engine's update images keep their partition table after the ROM bypass vector:
+// 16 bytes of FFh or zeros, with any header checksum, or code before a header whose checksum holds. As in the
+// partition table parser, the checksum covers the header length's bytes up to the end of the header
+bool isMeRegionFile(const UByteArray & data)
+{
+    FPT_HEADER header;
+    if (!ByteReader(data).read(ME_ROM_BYPASS_VECTOR_SIZE, header) || header.Signature != FPT_HEADER_SIGNATURE)
+        return false;
+    const UByteArray vector = data.left(ME_ROM_BYPASS_VECTOR_SIZE);
+    const UINT32 headerEnd = ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
+    return vector == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\xFF')
+        || vector == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00')
+        || (header.HeaderLength >= sizeof(FPT_HEADER)
+            && header.HeaderLength <= headerEnd
+            && calculateChecksum8(
+                   reinterpret_cast<const UINT8*>(data.constData()) + headerEnd - header.HeaderLength,
+                   header.HeaderLength)
+                == 0);
+}
+
+// Tiger Lake and later ME regions start with an IFWI 1.7 layout. Tried after IFWI 1.6, as the layout search does:
+// both keep an FPT at the start of their data partition
+bool isIfwi17MeRegion(const UByteArray & region)
+{
+    const ByteReader reader(region);
+    IFWI_16_LAYOUT_HEADER header16;
+    IFWI_17_LAYOUT_HEADER header17;
+    UINT32 signature = 0;
+    if (reader.read(0, header16)
+        && reader.read(header16.DataPartition.Offset, signature)
+        && signature == FPT_HEADER_SIGNATURE)
+        return false;
+    return reader.read(0, header17)
+        && reader.read(header17.DataPartition.Offset, signature)
+        && signature == FPT_HEADER_SIGNATURE;
+}
+
+// Region 10 holds the Innovation Engine on servers, and on Lunar Lake and later the OSSE: an IFWI 1.7 layout
+// whose data partition is empty and whose boot partitions start with a BPDT
+bool isOsseRegion(const UByteArray & region)
+{
+    const ByteReader reader(region);
+    IFWI_17_LAYOUT_HEADER header;
+    UINT32 signature = 0;
+    return reader.read(0, header)
+        && reader.read(header.BootPartition[0].Offset, signature)
+        && (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE);
+}
+
+static USTATUS parseIfwi16Region(ParserContext & context, const UByteArray & region, const UModelIndex & parent,
+                                 UModelIndex & index, UString & meVersion);
+static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & region, const UModelIndex & parent,
+                                 UModelIndex & index, UString & meVersion);
 
 struct IFWI_PARTITION_INFO {
     IFWI_HEADER_ENTRY ptEntry;
@@ -40,9 +88,9 @@ struct IFWI_PARTITION_INFO {
     }
 };
 
-USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
+USTATUS parseMeRegionBody(ParserContext & context, const UModelIndex & index)
 {
-    if (!ffsParser->nvramMeFitParsing)
+    if (!context.nvramMeFitParsing)
         return U_SUCCESS;
 
     // Sanity check
@@ -54,7 +102,7 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
     bool parsing_done = false;
 
     // Obtain ME region
-    UByteArray meRegion = model->body(index);
+    UByteArray meRegion = context.model->body(index);
     const ByteReader reader(meRegion);
 
     // Check ME signature to determine its version
@@ -63,14 +111,14 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         UINT32 signature = 0;
         UINT32 bypassedSignature = 0;
         if (!reader.read(0, signature) || !reader.read(ME_ROM_BYPASS_VECTOR_SIZE, bypassedSignature)) {
-            ffsParser->msgError(MeMessages::TooSmallForBypassVector,
-                                UString("ME region too small to fit ROM bypass vector"), index);
+            context.msgError(MeMessages::TooSmallForBypassVector,
+                             UString("ME region too small to fit ROM bypass vector"), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
         else if (signature == FPT_HEADER_SIGNATURE || bypassedSignature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
-            status = parseFptRegion(*ffsParser, meRegion, index, ptIndex, meVersion);
+            status = parseFptRegion(context, meRegion, index, ptIndex, meVersion);
             parsing_done = true;
         }
     }
@@ -81,14 +129,14 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         IFWI_16_LAYOUT_HEADER ifwi16Header;
         UINT32 signature = 0;
         if (!reader.read(0, ifwi16Header)) {
-            ffsParser->msgError(MeMessages::TooSmallForIfwi16,
-                                UString("ME region too small to fit IFWI 1.6 layout header"), index);
+            context.msgError(MeMessages::TooSmallForIfwi16,
+                             UString("ME region too small to fit IFWI 1.6 layout header"), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
         else if (reader.read(ifwi16Header.DataPartition.Offset, signature) && signature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
-            status = parseIfwi16Region(meRegion, index, ptIndex, meVersion);
+            status = parseIfwi16Region(context, meRegion, index, ptIndex, meVersion);
             parsing_done = true;
         }
     }
@@ -98,29 +146,29 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
         IFWI_17_LAYOUT_HEADER ifwi17Header;
         UINT32 signature = 0;
         if (!reader.read(0, ifwi17Header)) {
-            ffsParser->msgError(MeMessages::TooSmallForIfwi17,
-                                UString("ME region too small to fit IFWI 1.7 layout header"), index);
+            context.msgError(MeMessages::TooSmallForIfwi17,
+                             UString("ME region too small to fit IFWI 1.7 layout header"), index);
             status = U_INVALID_ME_PARTITION_TABLE;
             parsing_done = true;
         }
         else if (reader.read(ifwi17Header.DataPartition.Offset, signature) && signature == FPT_HEADER_SIGNATURE) {
             UModelIndex ptIndex;
-            status = parseIfwi17Region(meRegion, index, ptIndex, meVersion);
+            status = parseIfwi17Region(context, meRegion, index, ptIndex, meVersion);
             parsing_done = true;
         }
     }
 
     // Something else entirely
     if (!parsing_done) {
-        ffsParser->msgWarning(MeMessages::FormatUnknown, UString("Unknown ME region format"), index);
+        context.msgWarning(MeMessages::FormatUnknown, UString("Unknown ME region format"), index);
     }
 
     // Add version info
     if (meVersion.isEmpty()) {
-        model->addInfo(index, UString("Version: unknown\n"));
+        context.model->addInfo(index, UString("Version: unknown\n"));
     }
     else {
-        model->addInfo(index, UString("Version: ") + meVersion + UString("\n"));
+        context.model->addInfo(index, UString("Version: ") + meVersion + UString("\n"));
     }
 
     return status;
@@ -128,9 +176,9 @@ USTATUS MeParser::parseMeRegionBody(const UModelIndex & index)
 
 // The OSSE region is an IFWI 1.7 layout, with BPDTs in its boot partitions. The engine has no FTPR partition to
 // give a version
-USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
+USTATUS parseOsseRegionBody(ParserContext & context, const UModelIndex & index)
 {
-    if (!ffsParser->nvramMeFitParsing)
+    if (!context.nvramMeFitParsing)
         return U_SUCCESS;
 
     // Sanity check
@@ -139,16 +187,16 @@ USTATUS MeParser::parseOsseRegionBody(const UModelIndex & index)
 
     UModelIndex ptIndex;
     UString version;
-    return parseIfwi17Region(model->body(index), index, ptIndex, version);
+    return parseIfwi17Region(context, context.model->body(index), index, ptIndex, version);
 }
 
-USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
-                                    UString & meVersion)
+static USTATUS parseIfwi16Region(ParserContext & context, const UByteArray & region, const UModelIndex & parent,
+                                 UModelIndex & index, UString & meVersion)
 {
     IFWI_16_LAYOUT_HEADER ifwiHeader;
     if (!ByteReader(region).read(0, ifwiHeader)) {
-        ffsParser->msgError(IfwiMessages::V16TooSmall,
-                            UString("ME region too small to fit IFWI 1.6 layout header"), parent);
+        context.msgError(IfwiMessages::V16TooSmall, UString("ME region too small to fit IFWI 1.6 layout header"),
+                         parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -171,8 +219,8 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         ifwiHeader.BootPartition[3].Size, ifwiHeader.BootPartition[4].Offset, ifwiHeader.BootPartition[4].Size,
         ifwiHeader.Checksum);
     // Add tree item
-    index = model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header, UByteArray(),
-                           Fixed, parent);
+    index = context.model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header,
+                                   UByteArray(), Fixed, parent);
 
     std::vector<IFWI_PARTITION_INFO> partitions;
     // Add data partition
@@ -204,22 +252,20 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
-            ffsParser->msgError(IfwiMessages::V16PartitionOverlapsHeader,
-                                UString("IFWI partition has intersection with IFWI layout header, skipped"),
-                                index);
+            context.msgError(IfwiMessages::V16PartitionOverlapsHeader,
+                             UString("IFWI partition has intersection with IFWI layout header, skipped"), index);
             continue;
         }
 
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
-                ffsParser->msgError(IfwiMessages::V16PartitionOutsideImage,
-                                    UString("IFWI partition is located outside of the opened image, skipped"),
-                                    index);
+                context.msgError(IfwiMessages::V16PartitionOutsideImage,
+                                 UString("IFWI partition is located outside of the opened image, skipped"), index);
                 continue;
             }
-            ffsParser->msgError(IfwiMessages::V16PartitionTooBig,
-                                UString("IFWI partition can't fit into the region, truncated"), index);
+            context.msgError(IfwiMessages::V16PartitionTooBig,
+                             UString("IFWI partition can't fit into the region, truncated"), index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
 
@@ -229,14 +275,14 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
         if (partition.ptEntry.Offset < previousPartitionEnd) {
             // Check if the partition is located inside the previous one
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
-                ffsParser->msgWarning(IfwiMessages::V16PartitionInsideAnother,
-                                      UString("IFWI partition is located inside another IFWI partition, skipped"),
-                                      index);
+                context.msgWarning(IfwiMessages::V16PartitionInsideAnother,
+                                   UString("IFWI partition is located inside another IFWI partition, skipped"),
+                                   index);
                 continue;
             }
             else {
-                ffsParser->msgError(IfwiMessages::V16PartitionsOverlap,
-                                    UString("IFWI partition intersects with previous one, skipped"), index);
+                context.msgError(IfwiMessages::V16PartitionsOverlap,
+                                 UString("IFWI partition intersects with previous one, skipped"), index);
                 continue;
             }
         }
@@ -286,39 +332,38 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
             }
 
             // Add tree item
-            partitionIndex =
-                model->addItem(partitions[i].ptEntry.Offset, partitions[i].type, partitions[i].subtype, name,
-                               UString(), UString(), UByteArray(), partition, UByteArray(), Fixed, parent);
+            partitionIndex = context.model->addItem(partitions[i].ptEntry.Offset, partitions[i].type,
+                                                    partitions[i].subtype, name, UString(), UString(),
+                                                    UByteArray(), partition, UByteArray(), Fixed, parent);
 
             // Parse partition further
             if (partitions[i].subtype == Subtypes::DataIfwiPartition) {
                 UModelIndex dataPartitionFptRegionIndex;
-                parseFptRegion(*ffsParser, partition, partitionIndex, dataPartitionFptRegionIndex, meVersion);
+                parseFptRegion(context, partition, partitionIndex, dataPartitionFptRegionIndex, meVersion);
             }
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 // Parse code partition contents
                 UModelIndex bootPartitionBpdtRegionIndex;
-                parseBpdtRegion(*ffsParser, partition, 0, 0, partitionIndex, bootPartitionBpdtRegionIndex,
-                                meVersion);
+                parseBpdtRegion(context, partition, 0, 0, partitionIndex, bootPartitionBpdtRegionIndex, meVersion);
             }
         }
         else if (partitions[i].type == Types::Padding) {
             // Add tree item
-            addPadding(model, partitions[i].ptEntry.Offset, partition, parent);
+            addPadding(context.model, partitions[i].ptEntry.Offset, partition, parent);
         }
     }
 
     return U_SUCCESS;
 }
 
-USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
-                                    UString & meVersion)
+static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & region, const UModelIndex & parent,
+                                 UModelIndex & index, UString & meVersion)
 {
     const ByteReader reader(region);
     IFWI_17_LAYOUT_HEADER ifwiHeader;
     if (!reader.read(0, ifwiHeader)) {
-        ffsParser->msgError(IfwiMessages::V17TooSmall,
-                            UString("ME region too small to fit IFWI 1.7 layout header"), parent);
+        context.msgError(IfwiMessages::V17TooSmall, UString("ME region too small to fit IFWI 1.7 layout header"),
+                         parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
 
@@ -362,8 +407,8 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
             usprintf("Error log offset:       %Xh\nError log size:         %Xh\n", errorLog.Offset, errorLog.Size);
     }
     // Add tree item
-    index = model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header, UByteArray(),
-                           Fixed, parent);
+    index = context.model->addItem(0, Types::IfwiHeader, 0, name, UString(), info, UByteArray(), header,
+                                   UByteArray(), Fixed, parent);
 
     std::vector<IFWI_PARTITION_INFO> partitions;
     // Add data partition
@@ -403,22 +448,20 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
-            ffsParser->msgError(IfwiMessages::V17PartitionOverlapsHeader,
-                                UString("IFWI partition has intersection with IFWI layout header, skipped"),
-                                index);
+            context.msgError(IfwiMessages::V17PartitionOverlapsHeader,
+                             UString("IFWI partition has intersection with IFWI layout header, skipped"), index);
             continue;
         }
 
         // Check that the partition is fully present in the image
         if ((UINT64)partition.ptEntry.Offset + partition.ptEntry.Size > (UINT64)region.size()) {
             if ((UINT32)partition.ptEntry.Offset >= (UINT32)region.size()) {
-                ffsParser->msgError(IfwiMessages::V17PartitionOutsideImage,
-                                    UString("IFWI partition is located outside of the opened image, skipped"),
-                                    index);
+                context.msgError(IfwiMessages::V17PartitionOutsideImage,
+                                 UString("IFWI partition is located outside of the opened image, skipped"), index);
                 continue;
             }
-            ffsParser->msgError(IfwiMessages::V17PartitionTooBig,
-                                UString("IFWI partition can't fit into the region, truncated"), index);
+            context.msgError(IfwiMessages::V17PartitionTooBig,
+                             UString("IFWI partition can't fit into the region, truncated"), index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
 
@@ -428,14 +471,14 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
         if (partition.ptEntry.Offset < previousPartitionEnd) {
             // Check if the partition is located inside the previous one
             if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
-                ffsParser->msgWarning(IfwiMessages::V17PartitionInsideAnother,
-                                      UString("IFWI partition is located inside another IFWI partition, skipped"),
-                                      index);
+                context.msgWarning(IfwiMessages::V17PartitionInsideAnother,
+                                   UString("IFWI partition is located inside another IFWI partition, skipped"),
+                                   index);
                 continue;
             }
             else {
-                ffsParser->msgError(IfwiMessages::V17PartitionsOverlap,
-                                    UString("IFWI partition intersects with previous one, skipped"), index);
+                context.msgError(IfwiMessages::V17PartitionsOverlap,
+                                 UString("IFWI partition intersects with previous one, skipped"), index);
                 continue;
             }
         }
@@ -494,16 +537,16 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                 partitionInfo = usprintf("State: empty (%02Xh)", (UINT8)emptyByte);
 
             // Add tree item
-            partitionIndex =
-                model->addItem(partitions[i].ptEntry.Offset, partitions[i].type, partitions[i].subtype, name,
-                               UString(), partitionInfo, UByteArray(), partition, UByteArray(), Fixed, parent);
+            partitionIndex = context.model->addItem(partitions[i].ptEntry.Offset, partitions[i].type,
+                                                    partitions[i].subtype, name, UString(), partitionInfo,
+                                                    UByteArray(), partition, UByteArray(), Fixed, parent);
 
             // Parse partition further
             if (partitions[i].subtype == Subtypes::DataIfwiPartition) {
                 if (emptyByte > UINT8_MAX) {
                     UModelIndex dataPartitionFptRegionIndex;
-                    parseFptRegion(*ffsParser, partition, partitionIndex, dataPartitionFptRegionIndex, meVersion,
-                                   0, NULL, redundant);
+                    parseFptRegion(context, partition, partitionIndex, dataPartitionFptRegionIndex, meVersion, 0,
+                                   NULL, redundant);
                 }
             }
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
@@ -512,19 +555,18 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                 UINT32 signature = 0;
                 if (ByteReader(partition).read(0, signature) && signature == FPT_HEADER_SIGNATURE) {
                     // Parse as FptRegion
-                    parseFptRegion(*ffsParser, partition, partitionIndex, bootPartitionRegionIndex, meVersion, 0,
+                    parseFptRegion(context, partition, partitionIndex, bootPartitionRegionIndex, meVersion, 0,
                                    NULL, redundant);
                 }
                 else {
                     // Parse as BpdtRegion
-                    parseBpdtRegion(*ffsParser, partition, 0, 0, partitionIndex, bootPartitionRegionIndex,
-                                    meVersion);
+                    parseBpdtRegion(context, partition, 0, 0, partitionIndex, bootPartitionRegionIndex, meVersion);
                 }
             }
         }
         else if (partitions[i].type == Types::Padding) {
             // Add tree item
-            addPadding(model, partitions[i].ptEntry.Offset, partition, parent);
+            addPadding(context.model, partitions[i].ptEntry.Offset, partition, parent);
         }
     }
 

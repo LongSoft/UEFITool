@@ -25,8 +25,6 @@
 #include "ffs.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_fpt.h"
-#include "me.h"
-#include "meparser.h"
 #include "messagenumbers.h"
 #include "nvram.h"
 #include "nvramparser.h"

@@ -51,6 +51,19 @@ typedef struct CPD_MANIFEST_HEADER_ {
     //manifest_signature_t signature;
 } CPD_MANIFEST_HEADER;
 
+// The version behind the signature of an ME manifest, $MN2, or $MAN in older firmware
+typedef struct ME_VERSION_ {
+    UINT32 Signature;
+    UINT32 Reserved;
+    UINT16 Major;
+    UINT16 Minor;
+    UINT16 Bugfix;
+    UINT16 Build;
+} ME_VERSION;
+
+#define ME_VERSION_SIGNATURE  0x4E414D24 //$MAN
+#define ME_VERSION_SIGNATURE2 0x324E4D24 //$MN2
+
 // Restore previous packing rules
 #pragma pack(pop)
 

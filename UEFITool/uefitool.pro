@@ -23,7 +23,6 @@ HEADERS += uefitool.h \
  ../common/keydatabase.h \
  ../common/nvram.h \
  ../common/nvramparser.h \
- ../common/meparser.h \
  ../common/ffsops.h \
  ../common/basetypes.h \
  ../common/bounds_safety.h \
@@ -31,7 +30,6 @@ HEADERS += uefitool.h \
  ../common/descriptor.h \
  ../common/gbe.h \
  ../common/acpi.h \
- ../common/me.h \
  ../common/ffs.h \
  ../common/peimage.h \
  ../common/protectedranges.h \
@@ -105,6 +103,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_cse_extension.h \
  ../common/formats/intel/intel_fit.h \
  ../common/formats/intel/intel_fpt.h \
+ ../common/formats/intel/intel_ifwi.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_fsp_info.h \
  ../common/formats/intel/intel_punit_firmware.h \
@@ -192,7 +191,6 @@ SOURCES += uefitool_main.cpp \
  ../common/keydatabase.cpp \
  ../common/nvram.cpp \
  ../common/nvramparser.cpp \
- ../common/meparser.cpp \
  ../common/ffsops.cpp \
  ../common/protectedranges.cpp \
  ../common/types.cpp \
@@ -262,6 +260,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_cse_extension.cpp \
  ../common/formats/intel/intel_fit.cpp \
  ../common/formats/intel/intel_fpt.cpp \
+ ../common/formats/intel/intel_ifwi.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_fsp_info.cpp \
  ../common/formats/intel/intel_punit_firmware.cpp \

@@ -19,7 +19,6 @@
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../keydatabase.h"
-#include "../../me.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../utility.h"

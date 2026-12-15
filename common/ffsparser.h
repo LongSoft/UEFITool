@@ -61,7 +61,6 @@ typedef struct AMD_EFS_ITEM_ {
 class NvramParser;
 struct FmpCapsule;
 struct VolumeEntries;
-class MeParser;
 
 // The parsers of the formats get the context it is derived from
 class FfsParser : private ParserContext {
@@ -121,7 +120,6 @@ public:
 
 private:
     NvramParser* nvramParser;
-    MeParser* meParser;
 
     // Brute-force mode, and the search state parse() resets
     bool bruteForce;
@@ -443,7 +441,6 @@ private:
                           const UINT32 tailSize, const UModelIndex & parent, UModelIndex & index);
 
     friend class NvramParser; // Make FFS parsing routines accessible to NvramParser
-    friend class MeParser;    // Make FFS parsing routines accessible to MeParser
 };
 
 #endif // FFSPARSER_H
