@@ -218,28 +218,6 @@ typedef struct VSCC_TABLE_ENTRY_ {
 #define FLASH_DESCRIPTOR_OEM_SECTION_BASE 0x0F00
 #define FLASH_DESCRIPTOR_OEM_SECTION_SIZE 0x100
 
-// The image directory that region 2 holds instead of ME firmware on server flash without a PCH. It names the parts
-// the image was built from and their versions, with no offsets or sizes
-#define IMD_SIGNATURE 0x444D4924 // "$IMD"
-
-typedef struct IMD_HEADER_ {
-    UINT32 Signature;
-    UINT32 Size; // The header and every record
-    UINT32 Unknown;
-    UINT32 Crc32; // CRC-32 of Size bytes, this field left out
-} IMD_HEADER;
-
-// Records follow the header up to Size, one after another. Properties fill a record past this fixed part up to its
-// length: a key and a value, each a length byte and that many bytes
-typedef struct IMD_RECORD_ {
-    UINT8 Type;
-    UINT16 Length; // The whole record
-    CHAR8 Name[32];
-    UINT16 Version[4];
-    UINT16 Unknown;
-    UINT16 Value;
-} IMD_RECORD;
-
 
 // AMD signatures
 #define AMD_EMBEDDED_FIRMWARE_SIGNATURE          0x55AA55AA

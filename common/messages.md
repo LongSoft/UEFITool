@@ -44,7 +44,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | VSS | VSS and VSS2 stores | [uefi_vss.md](formats/uefi/uefi_vss.md) |
 | FTW | Fault tolerant write stores | [uefi_ftw.md](formats/uefi/uefi_ftw.md) |
 | IFD | Intel images and their flash descriptor | below |
-| IMD | $IMD directories | below |
+| IMD | $IMD directories | [intel_imd.md](formats/intel/intel_imd.md) |
 | UCODE | Intel microcode | [intel_microcode.md](formats/intel/intel_microcode.md) |
 | FIT | The firmware interface table | [intel_fit.md](formats/intel/intel_fit.md) |
 | ACM | Intel authenticated code modules | [intel_acm.md](formats/intel/intel_acm.md) |
@@ -326,13 +326,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IFD-015 | error | VSCC table at ..., ... bytes, runs past the descriptor |
 | IFD-016 | warning | SPI flash with unknown JEDEC ID ... found in VSCC table |
 | IFD-017 | warning | Region of unknown type found |
-
-## IMD: $IMD directories
-
-| Number | Level | Message |
-|---|---|---|
-| IMD-001 | error | Properties of $IMD record at ... run past it |
-| IMD-002 | error | $IMD record at ... doesn't fit in the directory |
 
 ## ME: Intel ME regions
 

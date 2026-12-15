@@ -23,6 +23,7 @@ Formats of Intel's platforms. The parser of the flash descriptor isn't in this f
   start with a manifest.
 - A CPD partition holds a [manifest](intel_me_manifest.md), whose [extensions](intel_cse_extension.md) say what the
   partition and its modules are.
+- Server flash without a PCH keeps an [$IMD image directory](intel_imd.md) in region 2 instead of an ME region.
 
 ## Formats
 
@@ -51,3 +52,4 @@ Formats of Intel's platforms. The parser of the flash descriptor isn't in this f
 | [Intel ME manifests](intel_me_manifest.md) | signed manifests of ME, TXE and CSE firmware |
 | [CSE manifest extensions](intel_cse_extension.md) | what a CSE manifest says about its partition and modules |
 | [ME 6 to 10 code partitions](intel_me_code.md) | manifests and modules of code partitions before CSE |
+| [$IMD image directories](intel_imd.md) | the parts and versions an image of server flash without a PCH was built from |

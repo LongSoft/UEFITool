@@ -24,6 +24,7 @@
 #include "../../common/formats/intel/intel_cse_extension.h"
 #include "../../common/formats/intel/intel_fpt.h"
 #include "../../common/formats/intel/intel_ifwi.h"
+#include "../../common/formats/intel/intel_imd.h"
 #include "../../common/formats/intel/intel_me_code.h"
 #include "../../common/formats/intel/intel_me_manifest.h"
 #include "../../common/parserinvariants.h"
