@@ -32,12 +32,14 @@ enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus
                                              const uint8_t* U_COUNTED_BY(data_size) U_NONNULL data,
                                              uint32_t data_size);
 
-// Opens an RSASSA-PKCS1-v1_5 signature with SHA256 and returns the hash it holds, for signatures of data that only
-// the hash can tell. The key and the signature are as above
-enum rsa_signature_check rsa_signed_sha256(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
-                                           uint32_t modulus_size, uint32_t exponent,
-                                           const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
-                                           uint32_t signature_size, uint8_t* U_COUNTED_BY(32) U_NONNULL hash);
+// Opens an RSASSA-PKCS1-v1_5 signature with SHA256 or SHA384 and returns the hash it holds, in a buffer of the
+// hash's size. It is for signatures of data that only the hash can tell, and tells a signature of other data from
+// one that doesn't open with the key. The key and the signature are as above
+enum rsa_signature_check rsa_signed_hash(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                         uint32_t modulus_size, uint32_t exponent,
+                                         const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                         uint32_t signature_size, uint16_t hash_algorithm,
+                                         uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash, uint32_t hash_size);
 
 // Checks an RSASSA-PKCS1-v1_5 signature of a hash alone, without the DigestInfo that names its algorithm, as the
 // oldest of Intel's modules have it. The key and the signature are as above

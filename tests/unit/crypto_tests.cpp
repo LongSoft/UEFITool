@@ -230,12 +230,48 @@ TEST_CASE("The hash that an RSA signature holds can be read with the key it was 
         if (cases[i].changed >= 0)
             signature[cases[i].changed] = (char)(signature.at(cases[i].changed) ^ 1);
         UINT8 hash[SHA256_HASH_SIZE] = { };
-        CHECK(rsa_signed_sha256(reinterpret_cast<const UINT8*>(n.constData()), (UINT32)n.size(), 65537,
-                                reinterpret_cast<const UINT8*>(signature.constData()), (UINT32)signature.size(),
-                                hash)
+        CHECK(rsa_signed_hash(reinterpret_cast<const UINT8*>(n.constData()), (UINT32)n.size(), 65537,
+                              reinterpret_cast<const UINT8*>(signature.constData()), (UINT32)signature.size(),
+                              TCG_HASH_ALGORITHM_ID_SHA256, hash, sizeof(hash))
               == cases[i].result);
         CHECK((memcmp(hash, expected, sizeof(hash)) == 0) == (cases[i].result == RSA_SIGNATURE_VALID));
     }
+}
+
+// The PKCS#1 v1.5 signature of "UEFITool RSA test" with SHA384, made with the published test key of
+// manifestKeyModulus and the exponent 65537
+static const char* rsaPkcs1Sha384 =
+    "6C312810965638CC3BEEAE68E994C937DE840DCEE86952D3118C0DC82A28C03E74BD1EC1E7BE7A2D07B2501E368EF567"
+    "F1F7A9C8D86B6DA50F32A8F101DC242745F955FCF0B37FAA88B603FF7E46F30B7059CFF9678440C71858C9961036240B"
+    "5ABC9882103E237F6F95F788B0448AB74A4475CC37EF474847473FAFC5A3DFA513E16A9D2054864DDC1BFE269E67E87D"
+    "6A12FC9C7A3A759796B08F24FDBA05AAED15ADA49B8EA2E625998F242194B0174127EDBB282799D2119ABA7BCD5BEAAE"
+    "FAA5621C22F97AA349503D18F4B27F9D6B2008C290FFAE48D1FCD7F3EEFC0CEF0323485CF5D1F31649E6949B739E5049"
+    "EB2B6CBA501A1830E0525BC6906020AF";
+
+TEST_CASE("The hash that an RSA signature holds is read with the algorithm it was made with")
+{
+    const UByteArray n = fromHex(manifestKeyModulus);
+    const UByteArray signature = fromHex(rsaPkcs1Sha384);
+    const UINT8* key = reinterpret_cast<const UINT8*>(n.constData());
+    const UINT8* value = reinterpret_cast<const UINT8*>(signature.constData());
+    UINT8 hash[SHA384_HASH_SIZE] = { };
+    CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(),
+                          TCG_HASH_ALGORITHM_ID_SHA384, hash, sizeof(hash))
+          == RSA_SIGNATURE_VALID);
+    CHECK(UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash))
+          == hashOf(TCG_HASH_ALGORITHM_ID_SHA384, UByteArray("UEFITool RSA test", 17)));
+
+    // Read as a signature of a SHA256 hash, the name of the algorithm in it doesn't fit
+    UINT8 shortHash[SHA256_HASH_SIZE] = { };
+    CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(),
+                          TCG_HASH_ALGORITHM_ID_SHA256, shortHash, sizeof(shortHash))
+          == RSA_SIGNATURE_INVALID);
+    CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(),
+                          TCG_HASH_ALGORITHM_ID_SHA384, shortHash, sizeof(shortHash))
+          == RSA_SIGNATURE_NOT_SUPPORTED);
+    CHECK(rsa_signed_hash(key, (UINT32)n.size(), 65537, value, (UINT32)signature.size(),
+                          TCG_HASH_ALGORITHM_ID_SHA1, shortHash, 20)
+          == RSA_SIGNATURE_NOT_SUPPORTED);
 }
 
 TEST_CASE("An RSA signature of a hash without the name of its algorithm verifies with the hash it was made of")

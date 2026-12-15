@@ -53,8 +53,9 @@ SHA-1 isn't safe any more, as two texts with the same hash can be made. It is he
 `rsa_check_bare_hash` verifies a PKCS#1 v1.5 signature of a hash without the name of its algorithm in front of it. Intel's
 oldest modules have such signatures. The padding is compared as well.
 
-`rsa_signed_sha256` opens a PKCS#1 v1.5 signature and returns the hash in it. It is for signatures where nothing says which
-data they cover: the hash tells, once something in the image is found to have it.
+`rsa_signed_hash` opens a PKCS#1 v1.5 signature with SHA256 or SHA384 and returns the hash in it. It is for signatures where
+nothing says which data they cover: the hash tells, once something in the image is found to have it. It also tells a
+signature of other data, which opens, from one that doesn't open with the key, as when a key is stored in another byte order.
 
 ## ECDSA
 

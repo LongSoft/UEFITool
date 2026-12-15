@@ -38,9 +38,9 @@ UByteArray openHpSignature(const ParserContext & context, const std::string & si
     for (size_t i = 0; file >= 0 && i < MAX_HP_KEY_FILES; i++) {
         const UByteArray key = image.mid(file + sizeof(EFI_FFS_FILE_HEADER), (int)signature.size());
         UINT8 hash[SHA256_HASH_SIZE];
-        const int result = rsa_signed_sha256(reinterpret_cast<const UINT8*>(key.constData()), (UINT32)key.size(),
-                                             HP_SIGNATURE_EXPONENT, reinterpret_cast<const UINT8*>(value.data()),
-                                             (UINT32)value.size(), hash);
+        const int result = rsa_signed_hash(reinterpret_cast<const UINT8*>(key.constData()), (UINT32)key.size(),
+                                           HP_SIGNATURE_EXPONENT, reinterpret_cast<const UINT8*>(value.data()),
+                                           (UINT32)value.size(), TCG_HASH_ALGORITHM_ID_SHA256, hash, sizeof(hash));
         if (result == RSA_SIGNATURE_VALID) {
             keyLine = usprintf("Public key: in the file at base %Xh\n", file);
             return UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));

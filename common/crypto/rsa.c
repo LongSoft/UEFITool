@@ -169,25 +169,34 @@ enum rsa_signature_check rsa_check_signature(const uint8_t* U_COUNTED_BY(modulus
     return rsa_check_pss(em, modulus_size, hash, hash_size, hash_algorithm);
 }
 
-enum rsa_signature_check rsa_signed_sha256(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
-                                           uint32_t modulus_size, uint32_t exponent,
-                                           const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
-                                           uint32_t signature_size,
-                                           uint8_t* U_COUNTED_BY(SHA256_HASH_SIZE) U_NONNULL hash)
+enum rsa_signature_check rsa_signed_hash(const uint8_t* U_COUNTED_BY(modulus_size) U_NONNULL modulus,
+                                         uint32_t modulus_size, uint32_t exponent,
+                                         const uint8_t* U_COUNTED_BY(signature_size) U_NONNULL signature,
+                                         uint32_t signature_size, uint16_t hash_algorithm,
+                                         uint8_t* U_COUNTED_BY(hash_size) U_NONNULL hash, uint32_t hash_size)
 {
     uint8_t em[RSA_MAX_SIZE];
-    uint8_t signed_hash[SHA256_HASH_SIZE];
-    enum rsa_signature_check result = rsa_open(modulus, modulus_size, exponent, signature, signature_size, em);
+    uint8_t signed_hash[RSA_MAX_HASH_SIZE];
+    enum rsa_signature_check result;
+    uint32_t algorithm_size = 0;
+
+    if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
+        algorithm_size = SHA256_HASH_SIZE;
+    if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
+        algorithm_size = SHA384_HASH_SIZE;
+    if (algorithm_size == 0 || hash_size != algorithm_size)
+        return RSA_SIGNATURE_NOT_SUPPORTED;
+    result = rsa_open(modulus, modulus_size, exponent, signature, signature_size, em);
     if (result != RSA_SIGNATURE_VALID)
         return result;
-    if (modulus_size < SHA256_HASH_SIZE)
+    if (modulus_size < hash_size)
         return RSA_SIGNATURE_INVALID;
 
     // The hash is the last part of the message, so comparing it with itself leaves the check of all in front of it
-    memcpy(signed_hash, em + (modulus_size - SHA256_HASH_SIZE), SHA256_HASH_SIZE);
-    result = rsa_check_pkcs1(em, modulus_size, signed_hash, SHA256_HASH_SIZE, TCG_HASH_ALGORITHM_ID_SHA256);
+    memcpy(signed_hash, em + (modulus_size - hash_size), hash_size);
+    result = rsa_check_pkcs1(em, modulus_size, signed_hash, hash_size, hash_algorithm);
     if (result == RSA_SIGNATURE_VALID)
-        memcpy(hash, signed_hash, SHA256_HASH_SIZE);
+        memcpy(hash, signed_hash, hash_size);
     return result;
 }
 
