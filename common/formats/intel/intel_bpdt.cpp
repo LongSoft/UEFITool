@@ -89,27 +89,27 @@ UINT32 bpdtStoreSize(RawAreaSearch & search, const UINT32 offset)
     if (!reader.readArray(offset + sizeof(BPDT_HEADER), bpdtHeader.NumEntries, ptEntries))
         return 0;
 
-    UINT32 sizeCandidate = 0;
-    // Parse partition table
+    // The partitions' ends are added in 64 bits, so an end past 4 GB doesn't wrap around to one that fits
+    UINT64 sizeCandidate = 0;
     for (UINT16 i = 0; i < bpdtHeader.NumEntries; i++) {
         const BPDT_ENTRY & ptEntry = ptEntries[i];
-        // Check that entry is present in the image
-        if (bpdtEntryUsed(ptEntry) && sizeCandidate < ptEntry.Offset + ptEntry.Size) {
-            sizeCandidate = ptEntry.Offset + ptEntry.Size;
-        }
+        const UINT64 partitionEnd = (UINT64)ptEntry.Offset + ptEntry.Size;
+        if (bpdtEntryUsed(ptEntry) && sizeCandidate < partitionEnd)
+            sizeCandidate = partitionEnd;
     }
 
     // Check size candidate
     if (sizeCandidate == 0 || sizeCandidate > restSize) {
         if (!search.placeOnly)
-            search.context.msgError(
-                BpdtMessages::StoreSizeInvalid,
-                usprintf("Invalid BpdtStore size (sizeCandidate = %Xh, restSize = %Xh)", sizeCandidate, restSize),
-                search.index);
+            search.context.msgError(BpdtMessages::StoreSizeInvalid,
+                                    usprintf("Invalid BpdtStore size (sizeCandidate = %" PRIX64
+                                             "h, restSize = %Xh)",
+                                             sizeCandidate, restSize),
+                                    search.index);
         return 0;
     }
 
-    return sizeCandidate;
+    return (UINT32)sizeCandidate;
 }
 
 // Parses what a partition holds: a secondary BPDT, whose offsets count from the start of the table that lists

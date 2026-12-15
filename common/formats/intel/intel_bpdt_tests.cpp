@@ -20,7 +20,10 @@
 #include "../../../tests/unit/me_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffs.h"
+#include "../../ffsparser.h"
+#include "../../messagenumbers.h"
 #include "../../treemodel.h"
+#include "../../types.h"
 #include "intel_bpdt.h"
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
@@ -57,6 +60,25 @@ TEST_CASE("The instance ID of a PCOD or DCOD partition of a BPDT is its Text, ot
         CHECK(str(model.name(partition)) == cases[i].name);
         CHECK(str(model.text(partition)) == cases[i].text);
         CHECK((str(model.info(partition)).find("\nInstance ID: 8102h") != std::string::npos) == (i < 2));
+    }
+}
+
+TEST_CASE("A table in a raw area whose partition ends past the data is no BPDT there, also when its end wraps")
+{
+    // The one partition of the table runs past the 2000h bytes of data, at 1000h and at FFFFF000h, where its end
+    // fits only when the offset and the size are added in 32 bits
+    const UINT32 offsets[] = { 0x1000, 0xFFFFF000 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string data = splitBootPartition(std::string(0x1000, 'x'), 0);
+        put(data, 0x1C, offsets[i], 4);
+        put(data, 0x20, 0x2000, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        // Data with nothing in it is not found to be an image
+        (void)parser.parse(toBytes(data));
+        CHECK(countItems(model, Types::BpdtStore) == 0);
+        CHECK(messagePosition(parser, BpdtMessages::StoreSizeInvalid) >= 0);
     }
 }
 
