@@ -1,6 +1,7 @@
 """Tests of distill.py, the quick set of corpus images. Run: harness.py selftest"""
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -137,6 +138,29 @@ class Quick(unittest.TestCase):
             self.assertEqual(distill.load(corpus), self.quick)
         finally:
             shutil.rmtree(corpus)
+
+
+
+class ChangedLines(unittest.TestCase):
+    # git's empty tree: a diff against it counts every line of the files in the index, and needs no commit
+    EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+
+    def test_parser_sources_count_in_every_folder_of_common_but_tests_and_other_files_do_not(self):
+        repo = tempfile.mkdtemp()
+        try:
+            files = {'common/ffsparser.cpp': 3, 'common/formats/intel/intel_image.cpp': 2,
+                     'common/formats/intel/intel_image_tests.cpp': 5, 'common/compression/tiano.cpp': 1,
+                     'tests/unit/image_helpers.cpp': 7, 'README.md': 4}
+            for name, lines in files.items():
+                path = os.path.join(repo, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, 'w') as f:
+                    f.write('x\n' * lines)
+            subprocess.run(['git', '-C', repo, 'init', '-q'], check=True)
+            subprocess.run(['git', '-C', repo, 'add', '-A'], check=True)
+            self.assertEqual(distill.changed_lines(repo, self.EMPTY_TREE), 3 + 2 + 1)
+        finally:
+            shutil.rmtree(repo)
 
 
 if __name__ == '__main__':

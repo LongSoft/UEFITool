@@ -852,5 +852,23 @@ class BruteForceWork(unittest.TestCase):
             shutil.rmtree(builds)
 
 
+
+class DistillSources(unittest.TestCase):
+    def test_the_branches_of_common_the_formats_and_the_compression_code_count_but_not_their_tests(self):
+        repo = tempfile.mkdtemp()
+        try:
+            for name in ('common/ffsparser.cpp', 'common/ffsparser.h', 'common/formats/intel/intel_image.cpp',
+                         'common/formats/intel/intel_image_tests.cpp', 'common/compression/tiano.cpp',
+                         'common/compression/tiano_tests.cpp', 'common/third-party/lzma/LzmaDec.c'):
+                path = os.path.join(repo, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, 'w').close()
+            self.assertEqual([os.path.relpath(p, repo) for p in harness.distill_sources(repo)],
+                             ['common/ffsparser.cpp', 'common/formats/intel/intel_image.cpp',
+                              'common/compression/tiano.cpp'])
+        finally:
+            shutil.rmtree(repo)
+
+
 if __name__ == '__main__':
     unittest.main()

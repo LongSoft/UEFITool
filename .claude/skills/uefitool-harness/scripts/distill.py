@@ -15,8 +15,9 @@ QUICK_SET = os.path.join('meta', 'quick-set.json')
 REDISTILL_LINES = 1000
 # A run shorter than this counts as this long, so a tiny image doesn't win on a rounding error
 MIN_SECONDS = 0.05
-# The parser sources whose changes count toward distilling again
-PARSER_PATHS = ('common/*.cpp', 'common/*.h')
+# The parser sources whose changes count toward distilling again. A `*` of a git pathspec crosses folders, so
+# these reach the format and compression folders too, and their unit tests are left out
+PARSER_PATHS = ('common/*.cpp', 'common/*.h', ':(exclude)*_tests.cpp')
 # Digests and keys printed whole, which differ in every image
 HEX_RUN = re.compile(r'\b[0-9A-Fa-f]{16,}\b')
 

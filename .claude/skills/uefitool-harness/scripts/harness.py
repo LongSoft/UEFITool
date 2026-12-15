@@ -1838,13 +1838,18 @@ def cmd_lint(a):
     sys.exit(1 if found else 0)
 
 
-def format_sources():
-    """The parsers of the formats with folders of their own, their tests left out"""
+def folder_sources(repo, folder):
+    """The sources of a folder of common/ and of the folders in it, their tests left out"""
     out = []
-    for folder, _, files in os.walk(os.path.join(REPO, 'common', 'formats')):
-        out += [os.path.relpath(os.path.join(folder, f), REPO) for f in files
+    for path, _, files in os.walk(os.path.join(repo, 'common', folder)):
+        out += [os.path.relpath(os.path.join(path, f), repo) for f in files
                 if f.endswith('.cpp') and not f.endswith('_tests.cpp')]
     return sorted(out)
+
+
+def format_sources():
+    """The parsers of the formats with folders of their own, their tests left out"""
+    return folder_sources(REPO, 'formats')
 
 
 def parser_sources():
@@ -1893,10 +1898,12 @@ def cmd_coverage(a):
     print('report: ' + os.path.join(a.out, name))
 
 
-def distill_sources():
-    """The sources whose branches count: the parsers and the rest of common/"""
-    out = [os.path.join(REPO, 'common', n) for n in sorted(os.listdir(os.path.join(REPO, 'common')))]
-    return [p for p in out if p.endswith('.cpp')] + [os.path.join(REPO, s) for s in format_sources()]
+def distill_sources(repo):
+    """The sources whose branches count: the parsers and the rest of common/, the formats and our own
+    compression code"""
+    out = [os.path.join(repo, 'common', n) for n in sorted(os.listdir(os.path.join(repo, 'common')))]
+    own = folder_sources(repo, 'formats') + folder_sources(repo, 'compression')
+    return [p for p in out if p.endswith('.cpp')] + [os.path.join(repo, s) for s in own]
 
 
 def distill_features(names, paths, a, table):
@@ -1907,7 +1914,7 @@ def distill_features(names, paths, a, table):
     if not os.path.exists(binary):
         sys.exit('no %s, run harness.py build --only cov first' % binary)
     profdata, cov = coverage.llvm_tool(bdir, 'llvm-profdata'), coverage.llvm_tool(bdir, 'llvm-cov')
-    sources = distill_sources()
+    sources = distill_sources(REPO)
     masks, seconds = dict.fromkeys(names, 0), dict.fromkeys(names, 0.0)
     for prefix, options, backend in (('', [], 'qt'), ('bf:', ['--brute-force'], 'bruteforce-nonqt')):
         missing = [n for n in names if not os.path.exists(os.path.join(CORPUS, 'snapshots', backend,
