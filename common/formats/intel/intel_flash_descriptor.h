@@ -147,6 +147,9 @@ typedef struct FLASH_DESCRIPTOR_REGION_SECTION_ {
     UINT16 PttLimit;        //
 } FLASH_DESCRIPTOR_REGION_SECTION;
 
+// A base and a limit both left erased mark an unused region entry
+#define FLASH_DESCRIPTOR_REGION_ENTRY_ERASED 0xFFFF
+
 // Master section
 typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_ {
     UINT16 BiosId;
