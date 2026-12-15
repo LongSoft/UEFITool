@@ -55,7 +55,7 @@ static ItemInfo nvarAttributesInfo(const UINT8 attributes)
         info.hex("Attributes", attributes, 2);
         return info;
     }
-    info.bits("Attributes", attributes, names, 2);
+    info.bitsByMask("Attributes", attributes, names, 2);
     return info;
 }
 
@@ -67,7 +67,7 @@ static ItemInfo nvarExtendedAttributesInfo(const UINT8 attributes)
         { NVRAM_NVAR_ENTRY_EXT_TIME_BASED, "TimeBasedAuthWrite" },
     };
     ItemInfo info;
-    info.bits("Extended attributes", attributes, names, 2);
+    info.bitsByMask("Extended attributes", attributes, names, 2);
     return info;
 }
 

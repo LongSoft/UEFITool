@@ -50,7 +50,7 @@ ItemInfo vssAttributesInfo(const UINT32 attributes)
         { NVRAM_VSS_VARIABLE_APPLE_DATA_CHECKSUM, "AppleChecksum" },
     };
     ItemInfo info;
-    info.bits("Attributes", attributes, names, 8);
+    info.bitsByMask("Attributes", attributes, names, 8);
     return info;
 }
 

@@ -118,7 +118,7 @@ TEST_CASE("Item info names the bits of a value, and shows the ones without a nam
     info.bits("Protection", 0x15, { "read", "write" });
     info.bits("Protection", 0x07, { "read", NULL, "write" });
     const std::vector<ItemInfo::BitName> byMask = { { 0x80, "locked" }, { 0x01, "read" } };
-    info.bits("Protection", 0x83, byMask, 2);
+    info.bitsByMask("Protection", 0x83, byMask, 2);
     info.names("Protection", 0x03, std::vector<UString>(1, UString("open")), 2);
     CHECK(str(info.toString())
           == "Protection: 03h (read, write)\nProtection: 00h (none)\nProtection: 15h (read, unknown 14h)\n"

@@ -50,12 +50,14 @@ public:
     // Protection: 03h (read, write), with the names of the bits from the lowest one on, NULL for an unknown one
     void bits(const char* label, const UINT64 value, const std::vector<const char*> & bitNames,
               const UINT32 digits = 0);
-    // The same with the bits given by their masks
+    // The same with the bits given by their masks. A name of its own, because a list of two names converts to a
+    // vector of either kind (as a range of two pointers) in some standard libraries, which makes a call ambiguous
     struct BitName {
         UINT64 mask;
         const char* name;
     };
-    void bits(const char* label, const UINT64 value, const std::vector<BitName> & bitNames, const UINT32 digits);
+    void bitsByMask(const char* label, const UINT64 value, const std::vector<BitName> & bitNames,
+                    const UINT32 digits);
 
     // Signature: valid
     void result(const char* label, const bool valid);

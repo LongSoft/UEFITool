@@ -171,11 +171,11 @@ void ItemInfo::bits(const char* label, const UINT64 value, const std::vector<con
         if (bit.name)
             named.push_back(bit);
     }
-    bits(label, value, named, digits);
+    bitsByMask(label, value, named, digits);
 }
 
-void ItemInfo::bits(const char* label, const UINT64 value, const std::vector<BitName> & bitNames,
-                    const UINT32 digits)
+void ItemInfo::bitsByMask(const char* label, const UINT64 value, const std::vector<BitName> & bitNames,
+                          const UINT32 digits)
 {
     UINT64 unknown = value;
     std::vector<UString> values;

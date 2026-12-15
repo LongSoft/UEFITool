@@ -166,7 +166,7 @@ static ItemInfo attributesInfo(const UINT32 attributes)
         { 0x00000040, "AppendWrite" }, { EVSA_DATA_EXTENDED_HEADER, "ExtendedHeader" },
     };
     ItemInfo info;
-    info.bits("Attributes", attributes, names, 8);
+    info.bitsByMask("Attributes", attributes, names, 8);
     return info;
 }
 
