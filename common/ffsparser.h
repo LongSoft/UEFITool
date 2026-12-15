@@ -273,6 +273,7 @@ private:
     USTATUS parseCompressedSectionBody(const UModelIndex & index);
     USTATUS parseGuidedSectionBody(const UModelIndex & index);
     USTATUS parseVersionSectionBody(const UModelIndex & index);
+    USTATUS parseMmDepexSectionBody(const UModelIndex & index);
     USTATUS parseDepexSectionBody(const UModelIndex & index);
     USTATUS parseUiSectionBody(const UModelIndex & index);
     USTATUS parseRawSectionBody(const UModelIndex & index);

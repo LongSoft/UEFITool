@@ -46,6 +46,7 @@
 #include "formats/intel/intel_key_signature.h"
 #include "formats/intel/intel_microcode.h"
 #include "formats/intel/intel_pfr.h"
+#include "formats/intel/intel_string_packs.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
 #include "formats/phoenix/phoenix_cmos_map.h"
@@ -4223,8 +4224,8 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
         case EFI_SECTION_FREEFORM_SUBTYPE_GUID: return parseFreeformGuidedSectionBody(index);
         case EFI_SECTION_VERSION:               return parseVersionSectionBody(index);
         case EFI_SECTION_DXE_DEPEX:
-        case EFI_SECTION_PEI_DEPEX:
-        case EFI_SECTION_MM_DEPEX:              return parseDepexSectionBody(index);
+        case EFI_SECTION_PEI_DEPEX:             return parseDepexSectionBody(index);
+        case EFI_SECTION_MM_DEPEX:              return parseMmDepexSectionBody(index);
         case EFI_SECTION_TE:                    return parseTeImageSectionBody(index);
         case EFI_SECTION_PE32:
         case EFI_SECTION_PIC:
@@ -4506,6 +4507,15 @@ USTATUS FfsParser::parseVersionSectionBody(const UModelIndex & index)
     model->addInfo(index, UString("\nVersion string: ") + uFromUcs2(body.constData(), body.size()));
 
     return U_SUCCESS;
+}
+
+USTATUS FfsParser::parseMmDepexSectionBody(const UModelIndex & index)
+{
+    // Older drivers of Intel keep the string packs of the Framework's HII in a section of the type that PI gave to
+    // MM dependencies later
+    if (addStringPacks(*this, index))
+        return U_SUCCESS;
+    return parseDepexSectionBody(index);
 }
 
 USTATUS FfsParser::parseDepexSectionBody(const UModelIndex & index)
