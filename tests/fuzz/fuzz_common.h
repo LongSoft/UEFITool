@@ -29,6 +29,8 @@
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
+#include "../../common/third-party/LZMA/LzmaCompress.h"
+#include "../../common/third-party/LZMA/LzmaDecompress.h"
 #include "../../common/utility.h"
 
 // Parses the image, aborts on the first invariant violation, then builds the text report UEFIExtract writes.
@@ -172,6 +174,41 @@ inline UByteArray amdImage(const UByteArray & input)
     putBytes(image, AMD_EMBEDDED_FIRMWARE_OFFSET, input.left(AMD_INPUT_MAX_SIZE));
     put(image, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
     return image;
+}
+
+// The largest container of split code the split-code target takes. The joiner reads it whole on every run, so
+// larger ones slow the runs down without reaching more of the code
+const UINT32 SPLIT_CODE_INPUT_MAX_SIZE = 0x10000;
+
+inline UByteArray section(UINT8 type, const UByteArray & body)
+{
+    UByteArray s(sizeof(EFI_COMMON_SECTION_HEADER), '\0');
+    put(s, 0, s.size() + body.size(), 3);
+    put(s, 3, type, 1);
+    return s + body;
+}
+
+// A volume with a file that holds the input packed as older Intel firmware packs split code: LZMA in a compressed
+// section, behind 4 bytes that the parser skips. An input the compressor refuses gives an empty volume
+inline UByteArray splitCodeVolume(const UByteArray & container)
+{
+    // The compressor wants room for the worst case of the data behind the LZMA header
+    const UINT32 room = (UINT32)(container.size() + container.size() / 3 + 128 + LZMA_HEADER_SIZE);
+    UByteArray packed(room, '\0');
+    UINT32 packedSize = room;
+    const USTATUS result =
+        LzmaCompress(reinterpret_cast<const UINT8*>(container.constData()), (UINT32)container.size(),
+                     reinterpret_cast<UINT8*>(packed.data()), &packedSize, SPLIT_CODE_INPUT_MAX_SIZE);
+    if (result != U_SUCCESS)
+        return volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID, UByteArray());
+
+    UByteArray body(sizeof(EFI_COMPRESSION_SECTION), '\0');
+    put(body, 0, container.size(), 4);
+    put(body, 4, EFI_CUSTOMIZED_COMPRESSION, 1);
+    body += UByteArray(sizeof(UINT32), '\0') + packed.left((int32_t)packedSize);
+    const UByteArray fileGuid(16, '\x53');
+    return volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID,
+                  file(fileGuid, EFI_FV_FILETYPE_FREEFORM, section(EFI_SECTION_COMPRESSION, body)));
 }
 
 } // namespace FuzzImage

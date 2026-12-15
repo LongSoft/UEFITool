@@ -11,7 +11,8 @@ their own watchers and word-split paths.
 
 ## Targets and builds
 
-- **Targets:** `tests/fuzz/`. Every target parses an image and aborts on the first invariant violation.
+- **Targets:** `tests/fuzz/`. Every target but `splitcode` parses an image and aborts on the first invariant
+  violation.
   - `treecheck_fuzzer`: whole images, called "image" in fuzz.py. Built with `FUZZ_BRUTE_FORCE` it is the
     `bruteforce` target, which parses them with the brute-force search on.
   - `wrapped_fuzzer.cpp`: puts its input where one parser looks for data (`fuzz_common.h`):
@@ -19,6 +20,10 @@ their own watchers and word-split paths.
     - `me`: the ME region of a descriptor image;
     - `fit`: a FIT pointed to by the VTF;
     - `amd`: 20000h of a 256 KB image.
+    - `splitcode`: a container of Intel's split code, which goes straight to the joiner. Packing it with LZMA on
+      every run would spend the runs in the encoder, so the target packs it into an image only when
+      `UEFITOOL_FUZZ_IMAGE` asks for one, and then parses and checks that image like the others. Its seeds
+      are small containers built with the real opcode table; the containers in images are too large.
   - The dictionaries are `tests/fuzz/*.dict`.
 - **Fuzz data:** `~/UEFITool-fuzz` by default (`UEFITOOL_FUZZ`).
   - `build/` is the campaign build: a clang with libFuzzer (Apple's has none), `UEFITOOL_TESTS_FUZZ=ON`,

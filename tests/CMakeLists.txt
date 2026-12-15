@@ -69,10 +69,15 @@ IF(UEFITOOL_TESTS_SANITIZE)
   SET(SAN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
   TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
   TARGET_LINK_OPTIONS(uefitool_common PUBLIC ${SAN_FLAGS})
-  # The vendored LZMA SDK loads unaligned words on purpose on CPUs that allow it and has no switch to stop that
+  # The vendored LZMA SDK loads and stores unaligned words on purpose on CPUs that allow it and has no switch to
+  # stop that. Its encoder, built only for the split-code fuzz target, also works out a position slot from a match
+  # distance of 0 with undefined operations, and reads the slot only for long distances
   SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/Bra.c ${COMMON}/third-party/LZMA/SDK/C/Bra86.c
                               ${COMMON}/third-party/LZMA/SDK/C/CpuArch.c ${COMMON}/third-party/LZMA/SDK/C/LzmaDec.c
+                              ${COMMON}/third-party/LZMA/SDK/C/LzFind.c
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=alignment)
+  SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/LzmaEnc.c
+                              PROPERTIES COMPILE_OPTIONS -fno-sanitize=undefined)
 ENDIF()
 
 IF(UEFITOOL_TESTS_FUZZ)
@@ -90,14 +95,19 @@ IF(UEFITOOL_TESTS_FUZZ)
   TARGET_COMPILE_DEFINITIONS(uefitool_bruteforce_fuzzer PRIVATE FUZZ_BRUTE_FORCE)
   TARGET_LINK_LIBRARIES(uefitool_bruteforce_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_bruteforce_fuzzer PRIVATE -fsanitize=fuzzer)
-  # Targets that wrap the input into an image where the NVRAM, ME, FIT or AMD parser finds it
-  FOREACH(WRAPPED nvram me fit amd)
+  # Targets that wrap the input into an image where the NVRAM, ME, FIT or AMD parser finds it, and the target
+  # of the joiner of split code
+  FOREACH(WRAPPED nvram me fit amd splitcode)
     STRING(TOUPPER ${WRAPPED} WRAPPED_UPPER)
     ADD_EXECUTABLE(uefitool_${WRAPPED}_fuzzer fuzz/wrapped_fuzzer.cpp)
     TARGET_COMPILE_DEFINITIONS(uefitool_${WRAPPED}_fuzzer PRIVATE FUZZ_TARGET_${WRAPPED_UPPER})
     TARGET_LINK_LIBRARIES(uefitool_${WRAPPED}_fuzzer PRIVATE uefitool_common)
     TARGET_LINK_OPTIONS(uefitool_${WRAPPED}_fuzzer PRIVATE -fsanitize=fuzzer)
   ENDFOREACH()
+  # The split-code target packs an input with the image builder's LZMA encoder when it saves it as an image
+  SET(LZMA_ENCODER_SOURCES ${COMMON_BUILDER_SOURCES})
+  LIST(FILTER LZMA_ENCODER_SOURCES INCLUDE REGEX "/LZMA/")
+  TARGET_SOURCES(uefitool_splitcode_fuzzer PRIVATE ${LZMA_ENCODER_SOURCES})
   # Replays the regression and crafted inputs through the fuzz target, which shows reads of uninitialized fields
   ENABLE_TESTING()
   FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)

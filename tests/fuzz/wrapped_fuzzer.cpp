@@ -11,9 +11,15 @@
 
  libFuzzer targets that wrap the input into an image where one parser finds it (FUZZ_TARGET_NVRAM, _ME, _FIT
  or _AMD), then run the same checks as treecheck_fuzzer.cpp on the whole image.
+
+ FUZZ_TARGET_SPLITCODE gives its input, a container of Intel's split code, to the joiner. Packing it with LZMA on
+ every run would spend the runs in the LZMA encoder, so it packs it into an image only when the image is to be
+ saved (UEFITOOL_FUZZ_IMAGE), and then parses and checks that image as the others do.
  */
 
 #include "fuzz_common.h"
+
+#include "../../common/compression/intel_split_code.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 {
@@ -35,8 +41,18 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     if (size < sizeof(AMD_EMBEDDED_FIRMWARE) || size > FuzzImage::AMD_INPUT_MAX_SIZE)
         return 0;
     parseAndCheck(FuzzImage::amdImage(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size)));
+#elif defined(FUZZ_TARGET_SPLITCODE)
+    if (size > FuzzImage::SPLIT_CODE_INPUT_MAX_SIZE)
+        return 0;
+    const UByteArray container(reinterpret_cast<const char*>(data), (int32_t)size);
+    if (getenv("UEFITOOL_FUZZ_IMAGE")) {
+        parseAndCheck(FuzzImage::splitCodeVolume(container));
+        return 0;
+    }
+    UByteArray joined;
+    (void)joinSplitCode(container, joined);
 #else
-#error "Define FUZZ_TARGET_NVRAM, FUZZ_TARGET_ME, FUZZ_TARGET_FIT or FUZZ_TARGET_AMD"
+#error "Define FUZZ_TARGET_NVRAM, FUZZ_TARGET_ME, FUZZ_TARGET_FIT, FUZZ_TARGET_AMD or FUZZ_TARGET_SPLITCODE"
 #endif
     return 0;
 }

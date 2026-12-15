@@ -42,6 +42,8 @@ TARGETS = OrderedDict([
              ['-max_len=524096', '-timeout=30', '-use_value_profile=1'])),
     ('amd', ('uefitool_amd_fuzzer', os.path.join(F, 'amd'), 'amd.dict',
              ['-max_len=131072', '-timeout=30', '-use_value_profile=1'])),
+    ('splitcode', ('uefitool_splitcode_fuzzer', os.path.join(F, 'splitcode'), 'splitcode.dict',
+                   ['-max_len=65536', '-timeout=10', '-use_value_profile=1'])),
 ])
 
 
