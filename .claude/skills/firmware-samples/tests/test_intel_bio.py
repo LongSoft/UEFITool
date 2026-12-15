@@ -112,6 +112,58 @@ def place(address):
     return address - TOP + FLASH
 
 
+# The areas of the ROM layout in the newer updates: boot block, DXE volume, main volume, a volume without
+# startup modules, and the board's own data
+AREAS = [(TOP - 0x10000, 0x10000), (TOP - 0x30000, 0x20000), (TOP - 0x40000, 0x10000), (TOP - 0x48000, 0x8000),
+         (TOP - 0x58000, 0x10000)]
+BOOT_AREA, DXE_AREA, MAIN_AREA, PLAIN_AREA, BOARD_AREA = (address for address, _ in AREAS)
+BIOS_START = 0x2000  # Of the BIOS region of dump()
+
+
+def pe32_linked(address, size):
+    """A volume with one PE32 image, linked for its place when the volume is at the address"""
+    image = bytearray(0x80)
+    image[:2] = b'MZ'
+    image[0x3C:0x40] = struct.pack('<I', 0x40)
+    image[0x40:0x44] = b'PE\0\0'
+    image[0x58:0x5A] = struct.pack('<H', 0x10B)
+    image[0x74:0x78] = struct.pack('<I', address + 72 + 24 + 4)
+    return volume([file(DRIVER, 6, section(intel_bio.SECTION_PE32, bytes(image)))], size)
+
+
+def layout_boot(areas, marker):
+    """A boot block linked for the end of the flash, with a ROM layout of the areas"""
+    entries = b''.join(struct.pack('<QIIII', address, place(address) - BIOS_START, size, 0, 0)
+                       for address, size in areas)
+    layout = section(0x18, intel_bio.ROM_LAYOUT.bytes_le + entries + b'\0' * 24)
+    module = b'VZ'.ljust(16, b'\0') + struct.pack('<Q', BOOT_AREA + 72 + 24 + 4) + marker
+    return volume([file(DRIVER, 6, section(intel_bio.SECTION_TE, module)), file('0dca793a', 2, layout)], 0x10000)
+
+
+def layout_parts(version=2, areas=AREAS):
+    return [file(intel_bio.BOOT, 1, layout_boot(areas, b'%d' % version)),
+            file('5ba2dcf0', 1, linked(MAIN_AREA, 0x10000, ID % (100 + version))),
+            file('adb9c28d', 1, linked(DXE_AREA, 0x10000, ID % (100 + version))),
+            file('a90af0b1', 1, pe32_linked(DXE_AREA, 0x20000)),
+            file('1150e536', 1, volume([], 0x8000)),
+            file(DRIVER, intel_bio.FILE_DRIVER, section(0x10, b'updater'))]
+
+
+def layout_update(parts=None):
+    """An update with a ROM layout: a volume of the parts in a GUID-defined section, and a signature"""
+    inner = volume(layout_parts() if parts is None else parts)
+    body = b'\x98\x07\x40\x24'.ljust(16, b'\0') + struct.pack('<2H', 24, 0) + inner
+    outer = volume([file(intel_bio.PARTS, 11, section(2, body)), file('8cb42898', 1, b'\x53' * 0x100)])
+    return intel_bio.LAYOUT_CAPSULE.bytes_le + struct.pack('<4I', 0x20, 0, len(outer) + 0x20, 0) + outer
+
+
+def layout_dump(version=1, areas=AREAS):
+    """dump() with an older BIOS in the areas of a ROM layout"""
+    image = bytearray(dump(version, MAIN_AREA))
+    image[place(BOOT_AREA):] = layout_boot(areas, b'%d' % version)
+    return bytes(image)
+
+
 class IntelBio(unittest.TestCase):
     def test_parts_go_where_the_update_says(self):
         image, lines = intel_bio.convert(update(), dump())
@@ -236,6 +288,69 @@ class IntelBio(unittest.TestCase):
         extra = [file(intel_bio.ME_START, 2, packed(start)),
                  file(intel_bio.ME_CODE, 2, packed(code + b'\x77' * 0x1000))]
         self.refused('larger than the one of the dump', update(extra=extra), dump())
+
+    def test_an_update_with_a_rom_layout_puts_each_part_in_its_area(self):
+        image, lines = intel_bio.convert(layout_update(), layout_dump())
+        self.assertEqual(len(image), FLASH)
+        self.assertEqual(image[place(BOOT_AREA):], layout_boot(AREAS, b'2'))
+        self.assertEqual(image[place(MAIN_AREA):][:0x10000], linked(MAIN_AREA, 0x10000, ID % 102))
+        self.assertEqual(image[place(DXE_AREA):][:0x20000], pe32_linked(DXE_AREA, 0x20000))
+        self.assertEqual(image[place(PLAIN_AREA):][:0x8000], volume([], 0x8000))
+        self.assertIn('%7Xh - %7Xh  volume 5BA2DCF0: replaced' % (place(MAIN_AREA), place(MAIN_AREA) + 0x10000),
+                      lines)
+        self.assertIn('%7Xh - %7Xh  boot block: replaced' % (place(BOOT_AREA), FLASH), lines)
+
+    def test_areas_without_a_part_keep_the_data_of_the_board(self):
+        image, lines = intel_bio.convert(layout_update(), layout_dump())
+        self.assertEqual(image[:place(PLAIN_AREA)], layout_dump()[:place(PLAIN_AREA)])
+        self.assertIn('%7Xh - %7Xh  kept from the dump' % (place(BOARD_AREA), place(BOARD_AREA) + 0x10000), lines)
+        self.assertIn('   1000h -    2000h  ME region: kept', lines)
+
+    def test_a_part_linked_for_an_area_of_another_size_is_left_out(self):
+        _, lines = intel_bio.convert(layout_update(), layout_dump())
+        self.assertIn('Volume ADB9C28D left out: it is linked for %Xh, and the ROM layout has no area of its size '
+                      'there' % DXE_AREA, lines)
+
+    def test_the_same_version_gives_the_dump_back(self):
+        same = bytearray(layout_dump(2))
+        same[place(DXE_AREA):place(DXE_AREA) + 0x20000] = pe32_linked(DXE_AREA, 0x20000)
+        same[place(PLAIN_AREA):place(PLAIN_AREA) + 0x8000] = volume([], 0x8000)
+        image, lines = intel_bio.convert(layout_update(), bytes(same))
+        self.assertEqual(image, same)
+        self.assertFalse(any('replaced' in line for line in lines))
+
+    def test_a_part_without_startup_modules_needs_the_only_area_of_its_size(self):
+        parts = layout_parts() + [file('77777777', 1, volume([], 0x10000))]
+        self.refused('volume 77777777 has no startup modules, and the ROM layout has 3 areas of its size',
+                     layout_update(parts), layout_dump())
+
+    def test_two_parts_for_one_area_are_refused(self):
+        parts = layout_parts() + [file('77777777', 1, linked(MAIN_AREA, 0x10000))]
+        self.refused('two parts for the area at %Xh' % MAIN_AREA, layout_update(parts), layout_dump())
+
+    def test_the_dump_needs_the_same_rom_layout(self):
+        self.refused('the dump has another ROM layout', layout_update(), layout_dump(areas=AREAS[:-1]))
+        self.refused('the dump has another ROM layout', layout_update(), dump(1, MAIN_AREA))
+
+    def test_a_rom_layout_that_does_not_fit_the_bios_region_is_refused(self):
+        shifted = bytearray(layout_dump())
+        shifted[0x44:0x46] = struct.pack('<H', 3)
+        self.refused('the ROM layout does not fit the BIOS region of the dump', layout_update(), bytes(shifted))
+
+    def test_the_boot_block_of_an_update_with_a_rom_layout(self):
+        parts = layout_parts()
+        parts[0] = file(intel_bio.BOOT, 1, linked(BOOT_AREA, 0x10000))
+        self.refused('the boot block has no ROM layout', layout_update(parts), layout_dump())
+        self.refused('the update has no boot block', layout_update(layout_parts()[1:]), layout_dump())
+
+    def test_an_update_with_a_rom_layout_is_checked_like_the_others(self):
+        other = layout_dump().replace(b'ABCDE10X', b'FGHIJ10X')
+        self.refused('the dump is of FGHIJ10X.86A', layout_update(), other)
+        self.refused('does not write the ME region', layout_update(), layout_dump(), True)
+        starts = [b'VZ'.ljust(16, b'\0') + struct.pack('<Q', address) for address in (MAIN_AREA, DXE_AREA)]
+        twice = volume([file(DRIVER, 6, section(intel_bio.SECTION_TE, start)) for start in starts], 0x10000)
+        parts = layout_parts() + [file('77777777', 1, twice)]
+        self.refused('linked for 2 addresses', layout_update(parts), layout_dump())
 
 
 if __name__ == '__main__':

@@ -13,7 +13,7 @@ python3 -I intel_bio.py UPDATE.BIO DUMP.BIN OUT.BIN [--me]
   without an ME has a flash without a descriptor, which is all BIOS.
 - **OUT.BIN:** the dump with the BIOS of the update in it.
 - **`--me`** writes the ME region of the update too, which loses the ME's settings. Without it, the ME region of
-  the dump stays, even if the update has another version.
+  the dump stays, even if the update has another version. Updates with a ROM layout (below) are refused with it.
 
 It prints what it wrote and where, and whether the dump had the same there:
 
@@ -37,11 +37,11 @@ It writes nothing, and says why, when:
 - the dump has something behind its BIOS region;
 - the update doesn't prove the address of a part, as described below.
 
-The signature itself isn't verified. Two kinds of update aren't known to the script:
-- capsules with the GUID B9829153-B5AB-4391-B69A-E3A943F72FCC, which have another layout ("not an Intel BIOS
-  update");
+The signature itself isn't verified. These kinds of update aren't known to the script:
 - updates whose startup modules have no TE header. The flash holds their parts in another arrangement than the
-  update does ("linked for 0 addresses").
+  update does ("linked for 0 addresses");
+- updates with a ROM layout whose boot block is packed ("the update has no boot block");
+- updates with a ROM layout that has several areas of the size of a part without startup modules.
 
 ## The format
 
@@ -97,3 +97,37 @@ each address from data that proves it:
 - **BIOS settings:** they are those of the dump. After a change of the version, load the defaults.
 - **Space between the parts:** it stays as it is in the dump, because the board keeps data there. Only a dump
   with another layout loses it.
+
+## Newer updates, with a ROM layout
+
+A capsule with the GUID 539182B9-ABB5-4391-B69A-E3A943F72FCC, with a volume of three files:
+
+| File | What |
+|------|------|
+| D1157A19-7DD0-4483-AAD1-3B1F969644EF | a volume in a GUID-defined section: the drivers of the updater and the parts |
+| 12D58591-E491-4E89-A081-3A3CE413181C | data of the updater |
+| 8CB42898-12A6-44E7-AD58-957AFE5F9947 | 100h bytes of data of the updater |
+
+The parts are raw files that hold whole volumes:
+
+| File | Part | Place |
+|------|------|-------|
+| AFCCAA0E | boot block, with the ROM layout | the area it is linked for, at the end of the flash |
+| 5BA2DCF0, ADB9C28D | main volume, twice, linked for two addresses | the area it is linked for; the other copy has no area of its size there and is left out |
+| A90AF0B1 | DXE volume | the area it is linked for |
+| 1150E536 | a volume without startup modules | the only area of its size |
+| 098D0689, D005D5F0 | two ME images | not written |
+| 3D93D660 | a small table of the updater | not written |
+
+### How the places are found
+
+- **ROM layout:** the boot block lists every area of the BIOS region, with its address, its offset in the region
+  and its size (`common/formats/ami/ami_rom_layout.md`). The layout of the dump's boot block must be the same, and
+  every area must lie where its address says.
+- **Parts with startup modules:** the image base of their TE or PE32 images, less the place in the volume, is the
+  address of the volume. It goes to the area at that address, which has its size.
+- **Parts without:** they go to the area of their size, which must be the only one of that size.
+- **Areas without a part,** such as the BIOS settings, keep the data of the dump, and so does the ME region.
+
+These updates have no hash the script can check, so a damaged update is only refused where it breaks a volume.
+With a dump of the same version, the result is the dump: these boards keep the parts as the update has them.

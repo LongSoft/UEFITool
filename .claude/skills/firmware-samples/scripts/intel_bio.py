@@ -15,6 +15,9 @@ import sys
 import uuid
 
 CAPSULE = uuid.UUID('3B6686BD-0D76-4030-B70E-B5519E2FC5A0')
+LAYOUT_CAPSULE = uuid.UUID('539182B9-ABB5-4391-B69A-E3A943F72FCC')  # Newer updates, with a ROM layout
+ROM_LAYOUT = uuid.UUID('88A15A4F-977D-4682-B17C-DA1F316C1F32')
+ROM_LAYOUT_ENTRY = struct.Struct('<QIIII')  # Address, offset in the BIOS region, size, type, attributes
 TOP = 0x100000000
 PAGE = 0x1000
 FLASH_START = TOP - 0x1000000  # The lowest address of a flash of 16 MB
@@ -29,9 +32,13 @@ CEDARVIEW = '8f145101'  # Microcode of Cedarview processors, which their boards 
 CEDARVIEW_WRITER = '5ab29d9e'
 ME_START = '2c581f6e'
 ME_CODE = '59c72682'
+PARTS = 'd1157a19'  # The volume of the parts in a newer update
 
 SECTION_COMPRESSED = 0x01
+SECTION_PE32 = 0x10
 SECTION_TE = 0x12
+SECTION_GUID_FREEFORM = 0x18
+PE32_MAGIC = struct.pack('<H', 0x10B)
 FILE_RAW = 0x01
 FILE_DRIVER = 0x07
 
@@ -97,13 +104,34 @@ def updaters(update):
         yield data
 
 
-def linked_address(volume):
-    """Where a volume has to be: startup modules run from the flash, so they are linked for their place in it"""
+def image_base(section, data):
+    """The address a TE or 32-bit PE32 image is linked for, or None"""
+    if section == SECTION_TE and data[:2] == b'VZ':
+        return struct.unpack_from('<Q', data, 16)[0]
+    if section != SECTION_PE32 or data[:2] != b'MZ' or len(data) < 0x40:
+        return None
+    pe = struct.unpack_from('<I', data, 0x3C)[0]
+    if data[pe + 24:pe + 26] != PE32_MAGIC or pe + 56 > len(data):
+        return None
+    return struct.unpack_from('<I', data, pe + 52)[0]
+
+
+def linked_addresses(volume, kinds):
+    """Where a volume has to be: startup modules run from the flash, so they are linked for their place in it.
+    Only modules in sections of the kinds count"""
     found = set()
     for _, _, contents, start in files(volume):
         for section, data, offset in sections(contents):
-            if section == SECTION_TE and data[:2] == b'VZ':
-                found.add((struct.unpack_from('<Q', data, 16)[0] - start - offset) % TOP)
+            base = image_base(section, data) if section in kinds else None
+            if base is not None:
+                found.add((base - start - offset) % TOP)
+    return found
+
+
+def linked_address(volume):
+    """The older updates whose startup modules are PE32 images keep their parts in another arrangement than the
+    flash, so only TE images count"""
+    found = linked_addresses(volume, (SECTION_TE,))
     if len(found) != 1:
         raise Refused('a volume is linked for %d addresses' % len(found))
     return found.pop()
@@ -198,6 +226,61 @@ def me_region(updater):
     return None
 
 
+def rom_layout(boot):
+    """[(address, offset in the BIOS region, size)] of the areas of the flash, which the boot block lists"""
+    for _, _, contents, _ in files(boot):
+        for section, data, _ in sections(contents):
+            if section == SECTION_GUID_FREEFORM and data[:16] == ROM_LAYOUT.bytes_le:
+                return layout_areas(data[16:])
+    raise Refused('the boot block has no ROM layout')
+
+
+def layout_areas(entries):
+    areas = []
+    for place in range(0, len(entries) - ROM_LAYOUT_ENTRY.size + 1, ROM_LAYOUT_ENTRY.size):
+        address, offset, size, _, _ = ROM_LAYOUT_ENTRY.unpack_from(entries, place)
+        if address == 0:  # The entry that ends the list
+            return areas
+        areas.append((address, offset, size))
+    raise Refused('the ROM layout has no end')
+
+
+def layout_parts(update):
+    """{address: (what, data)} of the parts of an update with a ROM layout, the areas, and a line for each part
+    left out. A part goes to the area of the address it is linked for, or without startup modules, to the only
+    area of its size"""
+    header = struct.unpack_from('<I', update, 16)[0]
+    holder = next((contents for name, _, contents, _ in files(update, header) if name == PARTS), None)
+    if holder is None or b'_FVH' not in holder:
+        raise Refused('the update has no volume of parts')
+    parts = {name: contents for name, kind, contents, _ in files(holder, holder.index(b'_FVH') - 40)
+             if kind == FILE_RAW and contents[40:44] == b'_FVH'}
+    if BOOT not in parts:
+        raise Refused('the update has no boot block')
+    areas = rom_layout(parts[BOOT])
+    sizes = [size for _, _, size in areas]
+    placed, left_out = {}, []
+    for name, data in sorted(parts.items()):
+        what = 'boot block' if name == BOOT else 'volume %s' % name.upper()
+        linked = linked_addresses(data, (SECTION_TE, SECTION_PE32))
+        if len(linked) > 1:
+            raise Refused('the %s is linked for %d addresses' % (what, len(linked)))
+        if not linked and sizes.count(len(data)) != 1:
+            raise Refused('the %s has no startup modules, and the ROM layout has %d areas of its size'
+                          % (what, sizes.count(len(data))))
+        address = linked.pop() if linked else next(area[0] for area in areas if area[2] == len(data))
+        if not any(area[0] == address and area[2] == len(data) for area in areas):
+            left_out.append('%s left out: it is linked for %Xh, and the ROM layout has no area of its size there'
+                            % (what[0].upper() + what[1:], address))
+            continue
+        if address in placed:
+            raise Refused('two parts for the area at %Xh' % address)
+        placed[address] = (what, data)
+    if placed.get(TOP - len(parts[BOOT])) != ('boot block', parts[BOOT]):
+        raise Refused('the boot block does not end at 4 GB')
+    return placed, areas, left_out
+
+
 def regions(image):
     """(BIOS, ME) regions of a flash image, each as (start, end). A flash without a descriptor is all BIOS"""
     if image[16:20] != bytes.fromhex('5aa5f00f'):
@@ -216,9 +299,8 @@ def board(data):
     return found.group(1).decode() if found else None
 
 
-def convert(update, dump, with_me=False):
-    """The flash image, and a line for each part"""
-    updater = max(updaters(update), key=len)  # Only the larger one has the ME
+def checked_regions(update, dump):
+    """The (BIOS, ME) regions of a dump of the board the update is for"""
     bios, me = regions(dump)
     if bios[1] != len(dump):
         raise Refused('the BIOS region does not end with the dump, it may have more data behind it')
@@ -227,6 +309,55 @@ def convert(update, dump, with_me=False):
         raise Refused('the dump has no BIOS ID')
     if wanted is None or wanted != present:
         raise Refused('the update is for the board %s, the dump is of %s' % (wanted, present))
+    return bios, me
+
+
+def convert_with_layout(update, dump, with_me):
+    """convert() for the newer updates, whose boot block lists the areas of the flash. The dump must have the same
+    areas, and the ones without a part keep its data"""
+    bios, me = checked_regions(update, dump)
+    if with_me:
+        raise Refused('the script does not write the ME region of updates with a ROM layout')
+    placed, areas, left_out = layout_parts(update)
+    fits = all(bios[0] + offset == address - TOP + len(dump) and address + size <= TOP
+               for address, offset, size in areas)
+    if not fits:
+        raise Refused('the ROM layout does not fit the BIOS region of the dump')
+    boot = next(size for address, _, size in areas if address + size == TOP)
+    try:
+        same_layout = rom_layout(dump[len(dump) - boot:]) == areas
+    except Refused:
+        same_layout = False
+    if not same_layout:
+        raise Refused('the dump has another ROM layout')
+
+    image = bytearray(dump)
+    lines, end = [], bios[0]
+    for address, offset, size in sorted(areas, key=lambda area: area[1]):
+        start = bios[0] + offset
+        if start < end:
+            raise Refused('the areas of the ROM layout overlap')
+        end = start + size
+        if address not in placed:
+            lines.append('%7Xh - %7Xh  kept from the dump' % (start, end))
+            continue
+        what, data = placed[address]
+        image[start:end] = data
+        same = dump[start:end] == data
+        lines.append('%7Xh - %7Xh  %s: %s' % (start, end, what, 'the same' if same else 'replaced'))
+    lines += left_out
+    lines.append('%7Xh - %7Xh  ME region: kept' % me if me else 'ME region: the dump has none')
+    lines.append('The update was not checked for damage: it has no hash the script knows')
+    lines.append('Everything else is from the dump, the settings too')
+    return bytes(image), lines
+
+
+def convert(update, dump, with_me=False):
+    """The flash image, and a line for each part"""
+    if update[:16] == LAYOUT_CAPSULE.bytes_le:
+        return convert_with_layout(update, dump, with_me)
+    updater = max(updaters(update), key=len)  # Only the larger one has the ME
+    bios, me = checked_regions(update, dump)
 
     parts = [(what, address - TOP + len(dump), data) for what, address, data in bios_parts(updater)]
     first = parts[0][1]
