@@ -50,6 +50,9 @@ typedef struct BPDT_HEADER_ {
 #define BPDT_HEADER_VERSION_1 1
 #define BPDT_HEADER_VERSION_2 2
 
+// An entry with this offset, like one with an offset or a size of 0, leads to no partition
+#define BPDT_ENTRY_OFFSET_UNUSED 0xFFFFFFFF
+
 typedef struct BPDT_ENTRY_ {
     UINT32 Type : 16;
     UINT32 SplitSubPartitionFirstPart : 1;

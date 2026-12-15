@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../iteminfo.h"
 #include "../../ffs.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
@@ -35,6 +36,31 @@ typedef struct BPDT_PARTITION_INFO_ {
         return lhs.ptEntry.Offset < rhs.ptEntry.Offset;
     }
 } BPDT_PARTITION_INFO;
+
+// An entry without an offset or a size leads to no partition
+static bool bpdtEntryUsed(const BPDT_ENTRY & entry)
+{
+    return entry.Offset != 0 && entry.Offset != BPDT_ENTRY_OFFSET_UNUSED && entry.Size != 0;
+}
+
+// The flags of an entry, which the info of its partition repeats
+static void bpdtEntryFlags(ItemInfo & info, const BPDT_ENTRY & entry)
+{
+    info.yesNo("Split sub-partition first part", entry.SplitSubPartitionFirstPart);
+    info.yesNo("Split sub-partition second part", entry.SplitSubPartitionSecondPart);
+    info.yesNo("Code sub-partition", entry.CodeSubPartition);
+    info.yesNo("UMA cacheable", entry.UmaCacheable);
+}
+
+// Version 2 headers keep a CRC32 of the header after the signature and of the entries, with the checksum field
+// zeroed
+static UINT32 bpdtChecksum(const UByteArray & region, const BPDT_HEADER & header, const UINT32 tableSize)
+{
+    const UINT32 coveredOffset = sizeof(header.Signature);
+    UByteArray covered = region.mid(coveredOffset, tableSize - coveredOffset);
+    memset(covered.data() + offsetof(BPDT_HEADER, Checksum) - coveredOffset, 0, sizeof(header.Checksum));
+    return (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
+}
 
 // The size of a BPDT that the search found by its signature, from the ends of its partitions, or 0 if it only
 // looks like one
@@ -68,10 +94,7 @@ UINT32 bpdtStoreSize(RawAreaSearch & search, const UINT32 offset)
     for (UINT16 i = 0; i < bpdtHeader.NumEntries; i++) {
         const BPDT_ENTRY & ptEntry = ptEntries[i];
         // Check that entry is present in the image
-        if (ptEntry.Offset != 0
-            && ptEntry.Offset != 0xFFFFFFFF
-            && ptEntry.Size != 0
-            && sizeCandidate < ptEntry.Offset + ptEntry.Size) {
+        if (bpdtEntryUsed(ptEntry) && sizeCandidate < ptEntry.Offset + ptEntry.Size) {
             sizeCandidate = ptEntry.Offset + ptEntry.Size;
         }
     }
@@ -87,6 +110,50 @@ UINT32 bpdtStoreSize(RawAreaSearch & search, const UINT32 offset)
     }
 
     return sizeCandidate;
+}
+
+// Parses what a partition holds: a secondary BPDT, whose offsets count from the start of the table that lists
+// it, a code partition directory, a BPDT of its own, or the second part of a split partition
+static void parseBpdtPartition(ParserContext & context, const UByteArray & partition, const BPDT_ENTRY & entry,
+                               const UModelIndex & partitionIndex,
+                               std::vector<SplitPartitionPart>* splitPartitions)
+{
+    if (entry.Type == BPDT_ENTRY_TYPE_S_BPDT && !context.nestedTooDeep(partitionIndex)) {
+        UModelIndex sbpdtIndex;
+        UString sbpdtVersion;
+        parseBpdtRegion(context, partition, 0, entry.Offset, partitionIndex, sbpdtIndex, sbpdtVersion,
+                        splitPartitions);
+    }
+
+    UINT32 partitionSignature = 0;
+    (void)ByteReader(partition).read(0, partitionSignature);
+    SplitPartitionPart splitPartition;
+    splitPartition.type = entry.Type;
+    splitPartition.isFirst = entry.SplitSubPartitionFirstPart != 0;
+    splitPartition.index = partitionIndex;
+    const bool isBpdt = partitionSignature == BPDT_GREEN_SIGNATURE || partitionSignature == BPDT_YELLOW_SIGNATURE;
+    if (partitionSignature == CPD_SIGNATURE && splitPartition.isFirst && splitPartitions != NULL) {
+        splitPartitions->push_back(splitPartition);
+    }
+    else if (partitionSignature == CPD_SIGNATURE) {
+        UModelIndex cpdIndex;
+        parseCpdRegion(context, partition, 0, partitionIndex, cpdIndex);
+    }
+    // EFW and SOC ESE package partitions, and some of unknown type, hold a BPDT of their own with offsets from
+    // their start
+    else if (entry.Type != BPDT_ENTRY_TYPE_S_BPDT && isBpdt && !context.nestedTooDeep(partitionIndex)) {
+        UModelIndex nestedIndex;
+        UString nestedVersion;
+        parseBpdtRegion(context, partition, 0, 0, partitionIndex, nestedIndex, nestedVersion, splitPartitions);
+    }
+    // The second part of a split sub-partition goes on where the first part, listed in another BPDT, stops, so its
+    // modules can't be placed from here. Volumes in it, like the NVRAM of an OBB, are found
+    else if (entry.SplitSubPartitionSecondPart && splitPartitions != NULL && !splitPartition.isFirst) {
+        splitPartitions->push_back(splitPartition);
+    }
+    else if (entry.SplitSubPartitionSecondPart) {
+        (void)context.parseRawArea(partitionIndex);
+    }
 }
 
 USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, const UINT32 localOffset,
@@ -125,27 +192,21 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
     UByteArray header = region.left(sizeof(BPDT_HEADER));
     UByteArray body = region.mid(sizeof(BPDT_HEADER), ptBodySize);
 
-    UString name = UString("BPDT partition table");
-    UString info =
-        usprintf("Number of entries: %u\nVersion: %02Xh\nRedundancy flag: %Xh\nChecksum: %08Xh",
-                 ptHeader.NumEntries, ptHeader.HeaderVersion, ptHeader.RedundancyFlag, ptHeader.Checksum);
-    // Version 2 headers keep a CRC32 of the header after the signature and of the entries, with the checksum
-    // field zeroed. What version 1 headers keep there is not known, so only its value is shown
-    if (ptHeader.HeaderVersion == BPDT_HEADER_VERSION_2) {
-        const UINT32 coveredOffset = sizeof(ptHeader.Signature);
-        UByteArray covered = region.mid(coveredOffset, ptSize - coveredOffset);
-        memset(covered.data() + offsetof(BPDT_HEADER, Checksum) - coveredOffset, 0, sizeof(ptHeader.Checksum));
-        const UINT32 calculated =
-            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
-        info += (calculated == ptHeader.Checksum) ? UString(", valid")
-                                                  : usprintf(", invalid, should be %08Xh", calculated);
-    }
-    info += usprintf("\nIFWI version: %Xh\nFITC version: %u.%u.%u.%u", ptHeader.IfwiVersion, ptHeader.FitcMajor,
-                     ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild);
-
-    // Add tree item
-    index = model->addItem(localOffset, Types::BpdtStore, 0, name, UString(), info, header, body, UByteArray(),
-                           Fixed, parent);
+    ItemInfo tableInfo;
+    tableInfo.number("Number of entries", ptHeader.NumEntries);
+    tableInfo.hex("Version", ptHeader.HeaderVersion, 2);
+    tableInfo.hex("Redundancy flag", ptHeader.RedundancyFlag);
+    // What version 1 headers keep in the checksum field is not known, so only its value is shown
+    if (ptHeader.HeaderVersion == BPDT_HEADER_VERSION_2)
+        tableInfo.checksum("Checksum", ptHeader.Checksum, bpdtChecksum(region, ptHeader, ptSize), 8);
+    else
+        tableInfo.hex("Checksum", ptHeader.Checksum, 8);
+    tableInfo.hex("IFWI version", ptHeader.IfwiVersion);
+    tableInfo.text(
+        "FITC version",
+        usprintf("%u.%u.%u.%u", ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild));
+    index = model->addItem(localOffset, Types::BpdtStore, 0, UString("BPDT partition table"), UString(),
+                           tableInfo.lines(), header, body, UByteArray(), Fixed, parent);
 
     // Adjust offset
     UINT32 offset = sizeof(BPDT_HEADER);
@@ -156,28 +217,20 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
         // Populate entry header
         const BPDT_ENTRY & ptEntry = ptEntries[i];
 
-        // Get info
-        name = bpdtEntryTypeToUString(ptEntry.Type);
-        info = usprintf("Type: %Xh\nPartition offset: %Xh\nPartition length: %Xh", ptEntry.Type, ptEntry.Offset,
-                        ptEntry.Size)
-            + UString("\nSplit sub-partition first part: ")
-            + (ptEntry.SplitSubPartitionFirstPart ? "Yes" : "No")
-            + UString("\nSplit sub-partition second part: ")
-            + (ptEntry.SplitSubPartitionSecondPart ? "Yes" : "No")
-            + UString("\nCode sub-partition: ")
-            + (ptEntry.CodeSubPartition ? "Yes" : "No")
-            + UString("\nUMA cacheable: ")
-            + (ptEntry.UmaCacheable ? "Yes" : "No");
-
-        // Add tree item
+        ItemInfo entryInfo;
+        entryInfo.hex("Type", ptEntry.Type);
+        entryInfo.hex("Partition offset", ptEntry.Offset);
+        entryInfo.hex("Partition length", ptEntry.Size);
+        bpdtEntryFlags(entryInfo, ptEntry);
         UByteArray entry(reinterpret_cast<const char*>(&ptEntry), sizeof(BPDT_ENTRY));
-        UModelIndex entryIndex = model->addItem(localOffset + offset, Types::BpdtEntry, 0, name, UString(), info,
-                                                UByteArray(), entry, UByteArray(), Fixed, index);
+        UModelIndex entryIndex =
+            model->addItem(localOffset + offset, Types::BpdtEntry, 0, bpdtEntryTypeToUString(ptEntry.Type),
+                           UString(), entryInfo.lines(), UByteArray(), entry, UByteArray(), Fixed, index);
 
         // Adjust offset
         offset += sizeof(BPDT_ENTRY);
 
-        if (ptEntry.Offset != 0 && ptEntry.Offset != 0xFFFFFFFF && ptEntry.Size != 0) {
+        if (bpdtEntryUsed(ptEntry)) {
             // Add to partitions vector
             BPDT_PARTITION_INFO partition = { };
             partition.type = Types::BpdtPartition;
@@ -228,14 +281,12 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
                                    partition.index);
                 continue;
             }
-            else {
-                context.msgError(BpdtMessages::PartitionsOverlap,
-                                 UString("BPDT partition intersects with previous one, skipped"), partition.index);
-                continue;
-            }
+            context.msgError(BpdtMessages::PartitionsOverlap,
+                             UString("BPDT partition intersects with previous one, skipped"), partition.index);
+            continue;
         }
         // Check for padding between the previous partition and this one
-        else if (partition.ptEntry.Offset > previousPartitionEnd) {
+        if (partition.ptEntry.Offset > previousPartitionEnd) {
             BPDT_PARTITION_INFO padding = { };
             padding.ptEntry.Offset = previousPartitionEnd;
             padding.ptEntry.Size = partition.ptEntry.Offset - previousPartitionEnd;
@@ -264,102 +315,40 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
 
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
-        if (partitions[i].type == Types::BpdtPartition) {
-            // Get info
-            UString name = bpdtEntryTypeToUString(partitions[i].ptEntry.Type);
-            UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
-
-            UString info = usprintf("Type: %Xh", partitions[i].ptEntry.Type)
-                + UString("\nSplit sub-partition first part: ")
-                + (partitions[i].ptEntry.SplitSubPartitionFirstPart ? "Yes" : "No")
-                + UString("\nSplit sub-partition second part: ")
-                + (partitions[i].ptEntry.SplitSubPartitionSecondPart ? "Yes" : "No")
-                + UString("\nCode sub-partition: ")
-                + (partitions[i].ptEntry.CodeSubPartition ? "Yes" : "No")
-                + UString("\nUMA cacheable: ")
-                + (partitions[i].ptEntry.UmaCacheable ? "Yes" : "No");
-
-            UString text = name;
-
-            // Add tree item
-            UModelIndex partitionIndex =
-                model->addItem(localOffset + partitions[i].ptEntry.Offset, Types::BpdtPartition, 0, name, text,
-                               info, UByteArray(), partition, UByteArray(), Fixed, parent);
-
-            // Populate ME version from FTPR partition
-            if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_FTPR) {
-                meVersion = getMeVersionFromPartition(partition);
-            }
-
-            // Special case of S-BPDT
-            if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_S_BPDT && !context.nestedTooDeep(partitionIndex)) {
-                UModelIndex sbpdtIndex;
-                UString meVersion;
-                // Third parameter is a fixup for S-BPDT offset entries, because they are calculated from the start
-                // of BIOS region
-                parseBpdtRegion(context, partition, 0, partitions[i].ptEntry.Offset, partitionIndex, sbpdtIndex,
-                                meVersion, splitPartitions);
-            }
-
-            // Parse code partitions
-            UINT32 partitionSignature = 0;
-            (void)ByteReader(partition).read(0, partitionSignature);
-            SplitPartitionPart splitPartition;
-            splitPartition.type = partitions[i].ptEntry.Type;
-            splitPartition.isFirst = partitions[i].ptEntry.SplitSubPartitionFirstPart != 0;
-            splitPartition.index = partitionIndex;
-            if (partitionSignature == CPD_SIGNATURE && splitPartition.isFirst && splitPartitions != NULL) {
-                splitPartitions->push_back(splitPartition);
-            }
-            else if (partitionSignature == CPD_SIGNATURE) {
-                // Parse code partition contents
-                UModelIndex cpdIndex;
-                parseCpdRegion(context, partition, 0, partitionIndex, cpdIndex);
-            }
-            // EFW and SOC ESE package partitions, and some of unknown type, hold a BPDT of their own with offsets
-            // from their start
-            else if (partitions[i].ptEntry.Type != BPDT_ENTRY_TYPE_S_BPDT
-                     && (partitionSignature == BPDT_GREEN_SIGNATURE || partitionSignature == BPDT_YELLOW_SIGNATURE)
-                     && !context.nestedTooDeep(partitionIndex)) {
-                UModelIndex nestedIndex;
-                UString nestedVersion;
-                parseBpdtRegion(context, partition, 0, 0, partitionIndex, nestedIndex, nestedVersion,
-                                splitPartitions);
-            }
-            // The second part of a split sub-partition goes on where the first part, listed in another BPDT,
-            // stops, so its modules can't be placed from here. Volumes in it, like the NVRAM of an OBB, are found
-            else if (partitions[i].ptEntry.SplitSubPartitionSecondPart) {
-                if (splitPartitions != NULL && !splitPartition.isFirst)
-                    splitPartitions->push_back(splitPartition);
-                else
-                    (void)context.parseRawArea(partitionIndex);
-            }
-
-            // Known types have gaps between them, so the name table decides which ones are known
-            if (name.startsWith("Unknown")) {
-                context.msgWarning(BpdtMessages::EntryTypeUnknown, UString("BPDT entry of unknown type found"),
-                                   partitionIndex);
-            }
+        const BPDT_ENTRY & entry = partitions[i].ptEntry;
+        const UByteArray partition = region.mid(entry.Offset, entry.Size);
+        if (partitions[i].type == Types::Padding) {
+            addPadding(model, localOffset + entry.Offset, partition, parent);
+            continue;
         }
-        else if (partitions[i].type == Types::Padding) {
-            UByteArray padding = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
+        if (partitions[i].type != Types::BpdtPartition)
+            continue;
 
-            // Add tree item
-            addPadding(model, localOffset + partitions[i].ptEntry.Offset, padding, parent);
+        const UString name = bpdtEntryTypeToUString(entry.Type);
+        ItemInfo info;
+        info.hex("Type", entry.Type);
+        bpdtEntryFlags(info, entry);
+        const UModelIndex partitionIndex =
+            model->addItem(localOffset + entry.Offset, Types::BpdtPartition, 0, name, name, info.lines(),
+                           UByteArray(), partition, UByteArray(), Fixed, parent);
+        if (entry.Type == BPDT_ENTRY_TYPE_FTPR)
+            meVersion = getMeVersionFromPartition(partition);
+        parseBpdtPartition(context, partition, entry, partitionIndex, splitPartitions);
+
+        // Known types have gaps between them, so the name table decides which ones are known
+        if (name.startsWith("Unknown")) {
+            context.msgWarning(BpdtMessages::EntryTypeUnknown, UString("BPDT entry of unknown type found"),
+                               partitionIndex);
         }
     }
 
-    // Try getting ME version from RBEP partition if it's still not found
-    if (meVersion.isEmpty()) {
-        for (size_t i = 0; i < partitions.size(); i++) {
-            if (partitions[i].type == Types::BpdtPartition) {
-                // Populate ME version from RBEP partition
-                if (partitions[i].ptEntry.Type == BPDT_ENTRY_TYPE_RBEP) {
-                    UByteArray partition = region.mid(partitions[i].ptEntry.Offset, partitions[i].ptEntry.Size);
-                    meVersion = getMeVersionFromPartition(partition);
-                }
-            }
-        }
+    // Without a Bring Up partition, the version comes from the ROM Boot Extensions, the last of them
+    if (!meVersion.isEmpty())
+        return U_SUCCESS;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        const BPDT_ENTRY & entry = partitions[i].ptEntry;
+        if (partitions[i].type == Types::BpdtPartition && entry.Type == BPDT_ENTRY_TYPE_RBEP)
+            meVersion = getMeVersionFromPartition(region.mid(entry.Offset, entry.Size));
     }
 
     return U_SUCCESS;
