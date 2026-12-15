@@ -1322,6 +1322,74 @@ TEST_CASE("A PE32 section holding a legacy option ROM says so, with the ROM's si
     CHECK(shortInfo.find("Vendor ID") == std::string::npos);
 }
 
+TEST_CASE("A Freeform section that holds an executable shows its headers, and keeps its GUID as its name")
+{
+    const std::string subtype(sizeof(EFI_GUID), '\x5A');
+    const std::string pe = pe32Section(0, 0x0102, 0x10).substr(4);
+    // An executable, an option ROM, and an executable when only the firmware volumes are parsed
+    const std::string bodies[] = { pe, optionRom(2), pe };
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::string> files(
+            1,
+            ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM,
+                    ffsSection(EFI_SECTION_FREEFORM_SUBTYPE_GUID, subtype + bodies[i])));
+        const UByteArray image = toBytes(ffsVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setNvramMeFitParsing(i != 2);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex section = firstItem(model, Types::Section);
+        REQUIRE(section.isValid());
+        CHECK(model.subtype(section) == EFI_SECTION_FREEFORM_SUBTYPE_GUID);
+        CHECK(str(model.name(section)) == "5A5A5A5A-5A5A-5A5A-5A5A-5A5A5A5A5A5A");
+        const bool executable = i == 0;
+        CHECK((str(model.info(section)).find("PE signature: 00004550h\nMachine type: x86\n") != std::string::npos)
+              == executable);
+        CHECK(model.records(section, RecordKinds::Pe32ImageSection).empty() == !executable);
+        const bool holdsRom = i == 1;
+        const int children = holdsRom ? 1 : 0;
+        CHECK(model.rowCount(section) == children);
+        if (holdsRom)
+            CHECK(model.type(model.index(0, 0, section)) == Types::OptionRom);
+        CHECK(countMessages(parser, std::string(), section) == 0);
+    }
+}
+
+// A PE32 image with its code in a section of its own, so that the brute-force search can tell where it ends
+static std::string peWithSection()
+{
+    std::string pe = pe32Section(0, 0x0102, 0x10).substr(4);
+    const size_t fileHeader = 0x44;
+    const size_t sectionTable = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER) + sizeof(EFI_IMAGE_OPTIONAL_HEADER32);
+    std::string section(sizeof(EFI_IMAGE_SECTION_HEADER), '\0');
+    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, SizeOfRawData), pe.size() - sectionTable, 4);
+    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, PointerToRawData), sectionTable + section.size(), 4);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, NumberOfSections), 1, 2);
+    pe.insert(sectionTable, section);
+    return pe;
+}
+
+TEST_CASE("The brute-force search finds no second executable in a Freeform section that shows one")
+{
+    const std::string subtype(sizeof(EFI_GUID), '\x5A');
+    const std::string pe = peWithSection();
+    std::vector<std::string> files(
+        1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_FREEFORM_SUBTYPE_GUID, subtype + pe)));
+    const UByteArray image = toBytes(ffsVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex section = firstItem(model, Types::Section);
+    REQUIRE(section.isValid());
+    CHECK_FALSE(model.records(section, RecordKinds::Pe32ImageSection).empty());
+    CHECK(model.rowCount(section) == 0);
+    CHECK(countItems(model, Types::ExecutableImage) == 0);
+}
+
 // The first file of a topVolume begins at 48h, behind the volume header; its first section at 60h, and that
 // section's image at 64h, behind the section header
 static const size_t firstImageOffset = 0x64;

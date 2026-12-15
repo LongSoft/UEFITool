@@ -179,13 +179,16 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
     return false;
 }
 
-// An image found before, or a section that holds one
+// An image found before, or a section that holds one. A Freeform section holds one when the normal parse took its
+// body as an executable, which gave it the record of an executable section
 bool FfsParser::isExecutable(const UModelIndex & index) const
 {
     const UINT8 type = model->type(index);
     const UINT8 subtype = model->subtype(index);
     if (type != Types::Section)
         return type == Types::ExecutableImage;
+    if (subtype == EFI_SECTION_FREEFORM_SUBTYPE_GUID)
+        return !model->records(index, RecordKinds::Pe32ImageSection).empty();
     return subtype == EFI_SECTION_PE32
         || subtype == PHOENIX_SECTION_PE32
         || subtype == EFI_SECTION_PIC
@@ -193,8 +196,8 @@ bool FfsParser::isExecutable(const UModelIndex & index) const
 }
 
 // An image at the start of an executable, or of a raw section or file, is that item's own, which the find or the
-// normal parse already shows. Other sections, such as unknown or freeform ones, are data to the normal parse, so
-// an image at their start is a find
+// normal parse already shows. Other sections, such as unknown ones or freeform ones without an executable, are
+// data to the normal parse, so an image at their start is a find
 bool FfsParser::startsWithOwnImage(const UModelIndex & leaf) const
 {
     const UINT8 subtype = model->subtype(leaf);

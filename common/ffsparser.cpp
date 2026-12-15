@@ -3061,6 +3061,10 @@ USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
     const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
     if (subtypeGuid == AMI_ROM_LAYOUT_SECTION_GUID && parseAmiOlderRomLayout(*this, index) == U_SUCCESS)
         return U_SUCCESS;
+    // AMI's store of option ROMs keeps a UEFI driver in a section of this kind as a bare executable, without an
+    // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name
+    if (nvramMeFitParsing && parsePeImageSectionBody(index, true) == U_SUCCESS)
+        return U_SUCCESS;
     return parseRawArea(index);
 }
 
