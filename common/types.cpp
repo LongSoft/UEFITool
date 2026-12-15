@@ -133,6 +133,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::DefaultSettings:            return UString("Default settings");
         case Types::SurfaceRegionList:          return UString("Surface region list");
         case Types::SurfaceRegionListEntry:     return UString("Surface region list entry");
+        case Types::PowerUnitFirmware:          return UString("Power unit firmware");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
         case Types::InsydeBlock:                return UString("Insyde block");
@@ -387,6 +388,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::UsbControllerFirmware:
         case Types::UsbcControllerFirmware:
         case Types::ChipsetFirmware:
+        case Types::PowerUnitFirmware:
             switch (subtype) {
                 case Subtypes::SmscControllerFirmware:      return UString("SMSC");
                 case Subtypes::MicrochipControllerFirmware: return UString("Microchip");
@@ -402,10 +404,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::InfineonControllerFirmware:  return UString("Infineon");
                 case Subtypes::TiControllerFirmware:        return UString("TI");
                 case Subtypes::ParadeControllerFirmware:    return UString("Parade");
+                case Subtypes::IntelControllerFirmware:     return UString("Intel");
                 case Subtypes::UnknownControllerFirmware:   return UString("Unknown");
                 case Subtypes::ControllerFirmwareLoader:    return UString("Loader");
                 case Subtypes::ControllerFirmwareParts:     return UString("Parts");
                 case Subtypes::ControllerFirmwarePart:      return UString("Part");
+                case Subtypes::ControllerFirmwarePage:      return UString("Page");
             }
             break;
         case Types::StartupApDataEntry:

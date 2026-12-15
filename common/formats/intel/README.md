@@ -30,6 +30,7 @@ Formats of Intel's platforms. The parsers of the flash descriptor and the ME are
 | [BIOS ID](intel_bios_id.md) | board, version and build time of the BIOS |
 | [BIOS info table](intel_bios_info.md) | parts of the flash, for the BIOS itself |
 | [HII string packs](intel_string_packs.md) | strings of older drivers, in sections of type 1Ch |
+| [P-unit firmware](intel_punit_firmware.md) | code of the power unit of Cedarview processors |
 | [Intel video BIOS table](intel_vbt.md) | settings of the board's displays |
 | [Intel microcode](intel_microcode.md) | updates of the microcode in the processors |
 | [Intel ACM](intel_acm.md) | signed modules of code, such as the one that starts Boot Guard |

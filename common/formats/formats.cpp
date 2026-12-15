@@ -60,6 +60,7 @@
 #include "intel/intel_fit.h"
 #include "intel/intel_fsp.h"
 #include "intel/intel_fsp_info.h"
+#include "intel/intel_punit_firmware.h"
 #include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
 #include "intel/intel_pfr.h"
@@ -166,6 +167,8 @@ static const RawAreaFormat formatTable[] = {
       intelBiosIdSize, parseIntelBiosId },
     { DELL_BIOS_ID_VALUE, WHOLE_VALUE, 0, Types::BiosId, 0,
       intelBiosIdSize, parseIntelBiosId },
+    { PUNIT_TITLE_VALUE, WHOLE_VALUE, PUNIT_TITLE_VALUE_OFFSET, Types::PowerUnitFirmware, 0,
+      intelPunitFirmwareSize, parseIntelPunitFirmware },
     { INTEL_FSP_INFO_SIGNATURE, WHOLE_VALUE, 0, Types::FspInfoHeader, 0,
       intelFspInfoSize, parseIntelFspInfo },
     { UEFI_IMAGE_DESCRIPTOR_SIGNATURE, WHOLE_VALUE, 0, Types::ImageDescriptor, 0,

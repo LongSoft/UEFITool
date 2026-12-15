@@ -80,6 +80,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_fit.cpp
  formats/intel/intel_fsp.cpp
  formats/intel/intel_fsp_info.cpp
+ formats/intel/intel_punit_firmware.cpp
  formats/intel/intel_boot_policy.cpp
  formats/intel/intel_key_manifest.cpp
  formats/intel/intel_key_signature.cpp

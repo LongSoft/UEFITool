@@ -216,6 +216,8 @@ enum ItemTypes {
     // The flash regions in an update capsule for Surface devices
     SurfaceRegionList,
     SurfaceRegionListEntry,
+    // Firmware of the power unit of a processor, which the BIOS loads into it
+    PowerUnitFirmware,
 };
 }
 
@@ -462,10 +464,12 @@ enum ControllerFirmwareSubtypes {
     InfineonControllerFirmware,
     TiControllerFirmware,
     ParadeControllerFirmware,
+    IntelControllerFirmware,
     UnknownControllerFirmware = 202,
     ControllerFirmwareLoader,
     ControllerFirmwareParts,
     ControllerFirmwarePart,
+    ControllerFirmwarePage,
 };
 
 enum StartupApDataEntrySubtypes {
