@@ -22,6 +22,7 @@
 #include "../../ustring.h"
 #include "intel_me_manifest.h"
 
+class ItemInfo;
 struct ParserContext;
 
 // Make sure we use right packing rules
@@ -144,7 +145,8 @@ typedef struct ME_UPV_ENTRY_ {
 
 // The manifest an ME 6 to 10 code partition starts with, all of it in the data, and its partition name
 bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEADER & header, UByteArray & name);
-UString meManifestInfo(const CPD_MANIFEST_HEADER & header);
+// Adds the version of the manifest and the number of its modules
+void addMeManifestInfo(ItemInfo & info, const CPD_MANIFEST_HEADER & header);
 
 // The contents of an ME 6 to 10 or TXE 1 and 2 code partition: the manifest, the modules it lists, and in front of
 // them the chunk table and the data that all Huffman modules share

@@ -84,6 +84,16 @@ typedef struct FPT_HEADER_ENTRY_ {
 // In an IFWI 1.7 layout with the redundancy flag, the backup of a partition table stands this far behind it
 #define FPT_BACKUP_DISTANCE 0x1000
 
+// A table with this many entries or more is taken for damage
+#define FPT_ENTRIES_LIMIT 0x100
+// An entry leads to no partition with this offset or EntryValid
+#define FPT_ENTRY_OFFSET_ERASED 0xFFFFFFFF
+#define FPT_ENTRY_NOT_VALID     0xFF
+// Each number of the tool version of a table written without one
+#define FPT_FITC_VERSION_NOT_SET 0xFFFF
+// Code partitions behind the last one a table lists start at these boundaries, counted from the first of them
+#define FPT_UNLISTED_PARTITION_ALIGNMENT 0x1000
+
 // Restore previous packing rules
 #pragma pack(pop)
 

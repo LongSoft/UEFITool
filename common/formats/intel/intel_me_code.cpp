@@ -44,14 +44,12 @@ bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEA
     return true;
 }
 
-UString meManifestInfo(const CPD_MANIFEST_HEADER & header)
+void addMeManifestInfo(ItemInfo & info, const CPD_MANIFEST_HEADER & header)
 {
-    ItemInfo info;
     info.text("Version",
               usprintf("%u.%u.%u.%u", header.VersionMajor, header.VersionMinor, header.VersionBugfix,
                        header.VersionBuild));
     info.number("Modules", header.Reserved1);
-    return info.lines();
 }
 
 // Adds the lines of a SHA-256, given in hash order, and returns whether the data matches it
@@ -508,16 +506,15 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
             addPadding(context.model, end, image.mid(end, partition.offset - end), index);
         const UByteArray body = image.mid(partition.offset, partition.size);
         UString partitionName("GLUT");
-        UString info;
+        ItemInfo info;
         if (partition.subtype == Subtypes::CodeFptPartition) {
             (void)meManifestAt(image, partition.offset, header, name);
             partitionName = visibleAsciiOrHex(reinterpret_cast<const UINT8*>(name.constData()), 4);
-            info = meManifestInfo(header);
+            addMeManifestInfo(info, header);
         }
         bool hashValid = true;
-        ItemInfo sizeOrHash;
         if (partition.codeSize != 0) {
-            sizeOrHash.size("Code size", partition.codeSize);
+            info.size("Code size", partition.codeSize);
         }
         else if (partition.entryOffset != 0) {
             // The entry keeps the partition's SHA-256 byte-reversed, which the info shows in hash order
@@ -525,12 +522,11 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
             (void)reader.read(partition.entryOffset, entry);
             UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
             std::reverse(stored.begin(), stored.end());
-            hashValid = addMeHash(sizeOrHash, "Hash", stored, body);
+            hashValid = addMeHash(info, "Hash", stored, body);
         }
-        info += sizeOrHash.below();
         const UModelIndex partitionIndex =
             context.model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName,
-                                   UString(), info, UByteArray(), body, UByteArray(), Fixed, index);
+                                   UString(), info.lines(), UByteArray(), body, UByteArray(), Fixed, index);
         if (!hashValid)
             context.msgError(MeCodeMessages::UpdatePartitionHashInvalid,
                              partitionName + UString(" partition hash is invalid"), partitionIndex);

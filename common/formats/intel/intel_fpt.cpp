@@ -42,14 +42,14 @@ static UModelIndex addFptEntry(ParserContext & context, const FPT_HEADER_ENTRY &
 static void addFptBackup(ParserContext & context, const UByteArray & backupTable, const UByteArray & primaryTable,
                          const UINT32 localOffset, const UModelIndex & parent);
 
-struct FPT_PARTITION_INFO {
+struct FptPartitionInfo {
     FPT_HEADER_ENTRY ptEntry;
     UINT8 type;
     UModelIndex index;
     size_t container; // For a partition nested in another one, the index of that one in the partition map
     bool unlisted;    // Found behind the last partition of the table, which has no entry for it
     // A partition goes before the ones it holds, which start where it does or later and are smaller
-    friend bool operator<(const FPT_PARTITION_INFO & lhs, const FPT_PARTITION_INFO & rhs)
+    friend bool operator<(const FptPartitionInfo & lhs, const FptPartitionInfo & rhs)
     {
         return lhs.ptEntry.Offset < rhs.ptEntry.Offset
             || (lhs.ptEntry.Offset == rhs.ptEntry.Offset && lhs.ptEntry.Size > rhs.ptEntry.Size);
@@ -67,17 +67,23 @@ static bool fptPartitionHasCpd(const UByteArray & region, const FPT_HEADER_ENTRY
 }
 
 // The version of the tool that made the image. Some tables were written without one, which left the field blank
-static UString fitcVersionInfo(const UINT16 major, const UINT16 minor, const UINT16 hotfix, const UINT16 build)
+static void addFitcVersion(ItemInfo & info, const UINT16 major, const UINT16 minor, const UINT16 hotfix,
+                           const UINT16 build)
 {
-    if ((major & minor & hotfix & build) == 0xFFFF)
-        return UString("FITC version: not set, all FFh\n");
-    return usprintf("FITC version: %u.%u.%u.%u\n", major, minor, hotfix, build);
+    if ((major & minor & hotfix & build) == FPT_FITC_VERSION_NOT_SET) {
+        info.text("FITC version", UString("not set, all FFh"));
+        return;
+    }
+    info.text("FITC version", usprintf("%u.%u.%u.%u", major, minor, hotfix, build));
 }
 
 // Whether an entry leads to a partition. Absent and erased ones stay in the table only
 static bool fptEntryValid(const FPT_HEADER_ENTRY & entry)
 {
-    return entry.Offset != 0 && entry.Offset != 0xFFFFFFFF && entry.Size != 0 && entry.EntryValid != 0xFF;
+    return entry.Offset != 0
+        && entry.Offset != FPT_ENTRY_OFFSET_ERASED
+        && entry.Size != 0
+        && entry.EntryValid != FPT_ENTRY_NOT_VALID;
 }
 
 // The header and the entries of the partition table at the offset, or nothing when none is there
@@ -86,7 +92,7 @@ static UByteArray fptBytes(const UByteArray & data, const UINT64 offset)
     FPT_HEADER header;
     if (!ByteReader(data).read(offset, header)
         || header.Signature != FPT_HEADER_SIGNATURE
-        || header.NumEntries >= 0x100)
+        || header.NumEntries >= FPT_ENTRIES_LIMIT)
         return UByteArray();
     const UINT64 size = sizeof(FPT_HEADER) + (UINT64)header.NumEntries * sizeof(FPT_HEADER_ENTRY);
     return offset + size <= (UINT64)data.size() ? data.mid((int)offset, (int)size) : UByteArray();
@@ -96,9 +102,13 @@ static UByteArray fptBytes(const UByteArray & data, const UINT64 offset)
 static bool startsWithBpdt(const UByteArray & partition)
 {
     BPDT_HEADER header;
-    return ByteReader(partition).read(0, header)
-        && (header.Signature == BPDT_GREEN_SIGNATURE || header.Signature == BPDT_YELLOW_SIGNATURE)
-        && (header.HeaderVersion == BPDT_HEADER_VERSION_1 || header.HeaderVersion == BPDT_HEADER_VERSION_2);
+    if (!ByteReader(partition).read(0, header))
+        return false;
+    const bool knownSignature =
+        header.Signature == BPDT_GREEN_SIGNATURE || header.Signature == BPDT_YELLOW_SIGNATURE;
+    const bool knownVersion =
+        header.HeaderVersion == BPDT_HEADER_VERSION_1 || header.HeaderVersion == BPDT_HEADER_VERSION_2;
+    return knownSignature && knownVersion;
 }
 
 // The size of the code partition at the offset given, which the partition info in its manifest holds, in one
@@ -187,10 +197,25 @@ static const struct {
 };
 #define KNOWN_FPT_PARTITION_TYPES 5U // All but the last one, which stands for the others
 
-static UString fptPartitionTypeLine(const UINT8 type)
+static void addFptPartitionType(ItemInfo & info, const UINT8 type)
 {
-    return usprintf("Partition type: %02Xh (%s)", type,
-                    fptPartitionTypes[std::min((UINT32)type, KNOWN_FPT_PARTITION_TYPES)].name);
+    const char* name = fptPartitionTypes[std::min((UINT32)type, KNOWN_FPT_PARTITION_TYPES)].name;
+    info.named("Partition type", type, UString(name), 2);
+}
+
+// Whether a partition that starts inside the one before it becomes that one's child: it has modules, starts behind
+// the partitions nested there before it, and isn't a copy of the one before
+static bool nestsInPrevious(const UByteArray & region, const FptPartitionInfo & partition,
+                            const std::vector<FptPartitionInfo> & consistent,
+                            const std::vector<FptPartitionInfo> & nested)
+{
+    const FptPartitionInfo & previous = consistent.back();
+    UINT32 nestedEnd = previous.ptEntry.Offset;
+    if (!nested.empty() && nested.back().container == consistent.size() - 1)
+        nestedEnd = nested.back().ptEntry.Offset + nested.back().ptEntry.Size;
+    const bool copy =
+        partition.ptEntry.Offset == previous.ptEntry.Offset && partition.ptEntry.Size == previous.ptEntry.Size;
+    return partition.ptEntry.Offset >= nestedEnd && fptPartitionHasCpd(region, partition.ptEntry) && !copy;
 }
 
 // Adds an FPT partition, and what its first ownSize bytes hold: the CPD or BPDT of a code partition, or a backup
@@ -207,13 +232,17 @@ static UModelIndex addFptPartition(ParserContext & context, const UByteArray & r
     if (!partition.isEmpty() && fill != Subtypes::DataPadding)
         subtype = fill == Subtypes::OnePadding ? Subtypes::OneFptPartition : Subtypes::ZeroFptPartition;
     const UByteArray contents = partition.left(ownSize);
-    UString info = unlisted ? UString("FPT entry: absent") : fptPartitionTypeLine(entry.Type);
+    ItemInfo info;
+    if (unlisted)
+        info.text("FPT entry", UString("absent"));
+    else
+        addFptPartitionType(info, entry.Type);
     CPD_MANIFEST_HEADER manifest;
     UByteArray manifestName;
     const bool hasManifest = entry.Type == 0 && meManifestAt(contents, 0, manifest, manifestName);
     if (hasManifest)
-        info += UString("\n") + meManifestInfo(manifest);
-    UModelIndex index = context.model->addItem(offset, Types::FptPartition, subtype, name, UString(), info,
+        addMeManifestInfo(info, manifest);
+    UModelIndex index = context.model->addItem(offset, Types::FptPartition, subtype, name, UString(), info.lines(),
                                                UByteArray(), partition, UByteArray(), Fixed, parent);
 
     // Populate ME version from FTPR partition
@@ -249,6 +278,49 @@ static UModelIndex addFptPartition(ParserContext & context, const UByteArray & r
     return index;
 }
 
+// The fields of a header of version 21h, and its CRC32 of the header and the entries, with its own field zeroed.
+// Returns whether the CRC32 matches
+static bool addFpt21Header(ItemInfo & info, const UByteArray & table, const FPT_HEADER_21 & header)
+{
+    info.hex("Flags", header.Flags);
+    info.hex("Ticks to add", header.TicksToAdd, 4);
+    info.hex("Tokens to add", header.TokensToAdd, 4);
+    info.hex("SPS flags", header.SPSFlags);
+    addFitcVersion(info, header.FitcMajor, header.FitcMinor, header.FitcHotfix, header.FitcBuild);
+    UByteArray covered = table;
+    memset(covered.data() + offsetof(FPT_HEADER_21, HeaderCrc32), 0, sizeof(header.HeaderCrc32));
+    const UINT32 calculated =
+        (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
+    info.checksum("CRC32 checksum", header.HeaderCrc32, calculated, 8);
+    return calculated == header.HeaderCrc32;
+}
+
+// The fields of an older header, and its checksum8 of HeaderLength bytes up to the end of the header, so a length
+// of 30h takes in the ROM bypass vector. Another length leaves nothing known to check. Returns whether the
+// checksum could be checked and matches
+static bool addFptHeader(ItemInfo & info, const UByteArray & region, const UINT32 romBypassVectorSize,
+                         const FPT_HEADER & header)
+{
+    info.hex("Flash cycle life", header.FlashCycleLife, 4);
+    info.hex("Flash cycle limit", header.FlashCycleLimit, 4);
+    info.hex("UMA size", header.UmaSize);
+    info.hex("Flags", header.Flags);
+    addFitcVersion(info, header.FitcMajor, header.FitcMinor, header.FitcHotfix, header.FitcBuild);
+    const bool checkable = header.HeaderLength >= sizeof(FPT_HEADER)
+        && header.HeaderLength <= romBypassVectorSize + sizeof(FPT_HEADER);
+    if (!checkable) {
+        info.hex("Checksum", header.HeaderChecksum, 2);
+        return false;
+    }
+    const UINT32 bypassBytes = header.HeaderLength - sizeof(FPT_HEADER);
+    UByteArray covered = region.mid(romBypassVectorSize - bypassBytes, header.HeaderLength);
+    memset(covered.data() + bypassBytes + offsetof(FPT_HEADER, HeaderChecksum), 0, sizeof(header.HeaderChecksum));
+    const UINT8 calculated =
+        calculateChecksum8(reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
+    info.checksum("Checksum", header.HeaderChecksum, calculated, 2);
+    return calculated == header.HeaderChecksum;
+}
+
 // Adds the item of the partition table at the start of the region, behind the ROM bypass vector. For a backup, the
 // info says whether it is a copy of the primary table
 static UModelIndex addFptStore(ParserContext & context, const UByteArray & region,
@@ -260,86 +332,53 @@ static UModelIndex addFptStore(ParserContext & context, const UByteArray & regio
     if (!reader.read(romBypassVectorSize, ptHeader))
         return UModelIndex();
     const UINT32 ptBodySize = ptHeader.NumEntries * sizeof(FPT_HEADER_ENTRY);
+    const UByteArray header = region.left(romBypassVectorSize + sizeof(FPT_HEADER));
+    const UByteArray body = region.mid(header.size(), ptBodySize);
 
-    // Get info
-    UByteArray header = region.left(romBypassVectorSize + sizeof(FPT_HEADER));
-    UByteArray body = region.mid(header.size(), ptBodySize);
+    // A backup says first whether it is a copy of the primary table
+    ItemInfo info;
+    if (primaryTable != NULL) {
+        const bool matches = region.mid(romBypassVectorSize, primaryTable->size()) == *primaryTable;
+        const char* answer = matches ? "yes" : "no";
+        info.text("Matches the primary table", UString(answer));
+    }
+    const char* vector = romBypassVectorSize != 0 ? "present" : "absent";
+    info.text("ROM bypass vector", UString(vector));
+    info.number("Number of entries", ptHeader.NumEntries);
+    info.hex("Header version", ptHeader.HeaderVersion, 2);
+    info.hex("Entry version", ptHeader.EntryVersion, 2);
+    info.hex("Header length", ptHeader.HeaderLength, 2);
 
-    UString info;
-
-    // Special case of FPT header version 2.1, which is as long as the others
+    // Headers of version 21h are as long as the others, with other fields and a CRC32
+    bool valid = false;
     FPT_HEADER_21 ptHeader21;
     if (ptHeader.HeaderVersion == FPT_HEADER_VERSION_21 && reader.read(romBypassVectorSize, ptHeader21)) {
-
-        info = usprintf(
-            "ROM bypass vector: %s\nNumber of entries: %u\nHeader version: %02Xh\nEntry version: %02Xh\n"
-            "Header length: %02Xh\nFlags: %Xh\nTicks to add: %04Xh\nTokens to add: %04Xh\nSPS flags: %Xh\n",
-            (romBypassVectorSize ? "present" : "absent"), ptHeader21.NumEntries, ptHeader21.HeaderVersion,
-            ptHeader21.EntryVersion, ptHeader21.HeaderLength, ptHeader21.Flags, ptHeader21.TicksToAdd,
-            ptHeader21.TokensToAdd, ptHeader21.SPSFlags);
-        info += fitcVersionInfo(ptHeader21.FitcMajor, ptHeader21.FitcMinor, ptHeader21.FitcHotfix,
-                                ptHeader21.FitcBuild)
-            + usprintf("CRC32 checksum: %08Xh", ptHeader21.HeaderCrc32);
-
-        // The CRC32 covers the header and the entries, with its own field zeroed
-        UByteArray covered = region.mid(romBypassVectorSize, sizeof(FPT_HEADER_21) + ptBodySize);
-        memset(covered.data() + offsetof(FPT_HEADER_21, HeaderCrc32), 0, sizeof(ptHeader21.HeaderCrc32));
-        const UINT32 calculated =
-            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
-        info += (calculated == ptHeader21.HeaderCrc32) ? UString(", valid")
-                                                       : usprintf(", invalid, should be %08Xh", calculated);
-        if (checksumValid)
-            *checksumValid = calculated == ptHeader21.HeaderCrc32;
+        const UByteArray table = region.mid(romBypassVectorSize, sizeof(FPT_HEADER_21) + ptBodySize);
+        valid = addFpt21Header(info, table, ptHeader21);
     }
-    // Default handling for all other versions, may be too generic in some corner cases
     else {
-        info = usprintf(
-            "ROM bypass vector: %s\nNumber of entries: %u\nHeader version: %02Xh\nEntry version: %02Xh\n"
-            "Header length: %02Xh\nFlash cycle life: %04Xh\nFlash cycle limit: %04Xh\nUMA size: %Xh\nFlags: %Xh\n",
-            (romBypassVectorSize ? "present" : "absent"), ptHeader.NumEntries, ptHeader.HeaderVersion,
-            ptHeader.EntryVersion, ptHeader.HeaderLength, ptHeader.FlashCycleLife, ptHeader.FlashCycleLimit,
-            ptHeader.UmaSize, ptHeader.Flags);
-        info += fitcVersionInfo(ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild)
-            + usprintf("Checksum: %02Xh", ptHeader.HeaderChecksum);
-
-        // The checksum covers the header length bytes up to the end of the header, so a header length of 30h
-        // takes in the ROM bypass vector. Another length leaves nothing known to check
-        if (ptHeader.HeaderLength >= sizeof(FPT_HEADER)
-            && ptHeader.HeaderLength <= romBypassVectorSize + sizeof(FPT_HEADER)) {
-            const UINT32 bypassBytes = ptHeader.HeaderLength - sizeof(FPT_HEADER);
-            UByteArray covered = region.mid(romBypassVectorSize - bypassBytes, ptHeader.HeaderLength);
-            memset(covered.data() + bypassBytes + offsetof(FPT_HEADER, HeaderChecksum), 0,
-                   sizeof(ptHeader.HeaderChecksum));
-            const UINT8 calculated =
-                calculateChecksum8(reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
-            info += (calculated == ptHeader.HeaderChecksum) ? UString(", valid")
-                                                            : usprintf(", invalid, should be %02Xh", calculated);
-            if (checksumValid)
-                *checksumValid = calculated == ptHeader.HeaderChecksum;
-        }
+        valid = addFptHeader(info, region, romBypassVectorSize, ptHeader);
     }
+    if (checksumValid)
+        *checksumValid = valid;
 
-    if (primaryTable != NULL) {
-        info = UString("Matches the primary table: ")
-            + UString(region.mid(romBypassVectorSize, primaryTable->size()) == *primaryTable ? "yes\n" : "no\n")
-            + info;
-    }
-
-    // Add tree item
-    return context.model->addItem(
-        localOffset, Types::FptStore, primaryTable != NULL ? Subtypes::BackupFptStore : Subtypes::PrimaryFptStore,
-        UString("FPT partition table"), UString(), info, header, body, UByteArray(), Fixed, parent);
+    const UINT8 subtype = primaryTable != NULL ? Subtypes::BackupFptStore : Subtypes::PrimaryFptStore;
+    return context.model->addItem(localOffset, Types::FptStore, subtype, UString("FPT partition table"), UString(),
+                                  info.lines(), header, body, UByteArray(), Fixed, parent);
 }
 
 // Adds an entry of a partition table
 static UModelIndex addFptEntry(ParserContext & context, const FPT_HEADER_ENTRY & entry, const UINT32 offset,
                                const UModelIndex & table)
 {
-    const UString info = usprintf("Partition offset: %Xh\nPartition length: %Xh\n", entry.Offset, entry.Size)
-        + fptPartitionTypeLine(entry.Type);
+    ItemInfo info;
+    info.hex("Partition offset", entry.Offset);
+    info.hex("Partition length", entry.Size);
+    addFptPartitionType(info, entry.Type);
+    const UINT8 subtype = fptEntryValid(entry) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry;
     return context.model->addItem(
-        offset, Types::FptEntry, fptEntryValid(entry) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry,
-        visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4), UString(), info, UByteArray(),
+        offset, Types::FptEntry, subtype, visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4),
+        UString(), info.lines(), UByteArray(),
         UByteArray(reinterpret_cast<const char*>(&entry), sizeof(FPT_HEADER_ENTRY)), UByteArray(), Fixed, table);
 }
 
@@ -374,7 +413,7 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
     }
 
     // Check numEntries to be sane
-    if (ptHeader.NumEntries >= 0x100) {
+    if (ptHeader.NumEntries >= FPT_ENTRIES_LIMIT) {
         context.msgError(FptMessages::TooManyEntries, UString("Too many FPT partition table entries"), parent);
         return U_INVALID_ME_PARTITION_TABLE;
     }
@@ -393,7 +432,7 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
     index = addFptStore(context, region, romBypassVectorSize, localOffset, parent, NULL, checksumValid);
 
     // Add partition table entries
-    std::vector<FPT_PARTITION_INFO> partitions;
+    std::vector<FptPartitionInfo> partitions;
     UINT32 offset = romBypassVectorSize + sizeof(FPT_HEADER);
     if ((UINT64)ptSize >= reader.size()) {
         context.msgError(FptMessages::TableFillsRegion, UString("Corrupted ME region, too many header entries"),
@@ -408,7 +447,7 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
         // Add valid partitions
         if (fptEntryValid(entries[i])) { // Skip absent and invalid partitions
             // Add to partitions vector
-            FPT_PARTITION_INFO partition = { };
+            FptPartitionInfo partition = { };
             partition.type = Types::FptPartition;
             partition.ptEntry = entries[i];
             partition.index = entryIndex;
@@ -428,7 +467,7 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
                 || (UINT64)entry.Offset + entry.Size <= backupOffset);
     }
     if (backupFits) {
-        FPT_PARTITION_INFO partition = { };
+        FptPartitionInfo partition = { };
         partition.type = Types::FptStore;
         partition.ptEntry.Offset = (UINT32)backupOffset;
         partition.ptEntry.Size = (UINT32)backupTable.size();
@@ -440,10 +479,10 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
     // intersect the previous one, with paddings between them. A single pass keeps tables with many invalid
     // entries from taking quadratic time
     std::stable_sort(partitions.begin(), partitions.end());
-    std::vector<FPT_PARTITION_INFO> consistent;
-    std::vector<FPT_PARTITION_INFO> nested;
+    std::vector<FptPartitionInfo> consistent;
+    std::vector<FptPartitionInfo> nested;
     for (size_t i = 0; i < partitions.size(); i++) {
-        FPT_PARTITION_INFO & partition = partitions[i];
+        FptPartitionInfo & partition = partitions[i];
 
         // Check intersection with the partition table header
         if (partition.ptEntry.Offset < ptSize) {
@@ -473,44 +512,32 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
         // A partition with children that starts in the previous one takes precedence there as its child, cut at
         // its end. Update partitions hold the code partitions they update, and a debug launch module can sit in
         // the unused end of a code partition. Copies of the previous partition add nothing and are skipped
-        if (partition.ptEntry.Offset < previousPartitionEnd) {
-            const FPT_PARTITION_INFO & previous = consistent.back();
-            const size_t container = consistent.size() - 1;
-            const UINT32 nestedEnd = (!nested.empty() && nested.back().container == container)
-                ? nested.back().ptEntry.Offset + nested.back().ptEntry.Size
-                : previous.ptEntry.Offset;
-            if (partition.ptEntry.Offset >= nestedEnd
-                && fptPartitionHasCpd(region, partition.ptEntry)
-                && (partition.ptEntry.Offset != previous.ptEntry.Offset
-                    || partition.ptEntry.Size != previous.ptEntry.Size)) {
-                if (partition.ptEntry.Offset + partition.ptEntry.Size > previousPartitionEnd) {
-                    context.msgError(FptMessages::PartitionCrossesEnd,
-                                     UString("FPT partition crosses the end of the one it starts in, truncated"),
-                                     partition.index);
-                    partition.ptEntry.Size = previousPartitionEnd - partition.ptEntry.Offset;
-                }
-                partition.container = container;
-                nested.push_back(partition);
-                continue;
+        if (partition.ptEntry.Offset < previousPartitionEnd
+            && nestsInPrevious(region, partition, consistent, nested)) {
+            if (partition.ptEntry.Offset + partition.ptEntry.Size > previousPartitionEnd) {
+                context.msgError(FptMessages::PartitionCrossesEnd,
+                                 UString("FPT partition crosses the end of the one it starts in, truncated"),
+                                 partition.index);
+                partition.ptEntry.Size = previousPartitionEnd - partition.ptEntry.Offset;
             }
+            partition.container = consistent.size() - 1;
+            nested.push_back(partition);
+            continue;
         }
         if (partition.ptEntry.Offset < previousPartitionEnd) {
-            // Check if the partition is located inside the previous one
-            if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd) {
+            // Inside the previous partition, or running past its end
+            if (partition.ptEntry.Offset + partition.ptEntry.Size <= previousPartitionEnd)
                 context.msgInfo(FptMessages::PartitionInsideAnother,
                                 UString("FPT partition is located inside another FPT partition, skipped"),
                                 partition.index);
-                continue;
-            }
-            else {
+            else
                 context.msgError(FptMessages::PartitionsOverlap,
                                  UString("FPT partition intersects with previous one, skipped"), partition.index);
-                continue;
-            }
+            continue;
         }
         // Check for padding between the previous partition and this one
-        else if (partition.ptEntry.Offset > previousPartitionEnd) {
-            FPT_PARTITION_INFO padding = { };
+        if (partition.ptEntry.Offset > previousPartitionEnd) {
+            FptPartitionInfo padding = { };
             padding.ptEntry.Offset = previousPartitionEnd;
             padding.ptEntry.Size = partition.ptEntry.Offset - previousPartitionEnd;
             padding.type = Types::Padding;
@@ -521,7 +548,7 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
     partitions.swap(consistent);
 
     // Without any valid partition, the rest of the region after the partition table becomes a single padding
-    FPT_PARTITION_INFO padding = { };
+    FptPartitionInfo padding = { };
     if (partitions.empty()) {
         padding.ptEntry.Offset = ptSize;
         padding.ptEntry.Size = ptSize < (UINT32)region.size() ? (UINT32)region.size() - ptSize : 0;
@@ -532,7 +559,7 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
     // counted from the first of them, with a padding before it when needed
     const UINT64 firstUnlisted = (UINT64)partitions.back().ptEntry.Offset + partitions.back().ptEntry.Size;
     UINT64 unlistedOffset = firstUnlisted;
-    FPT_PARTITION_INFO unlisted = { };
+    FptPartitionInfo unlisted = { };
     unlisted.type = Types::FptPartition;
     unlisted.unlisted = true;
     while (findUnlistedPartition(region, unlistedOffset, entries, unlisted.ptEntry)) {
@@ -544,8 +571,11 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
             partitions.push_back(padding);
         }
         partitions.push_back(unlisted);
-        unlistedOffset =
-            firstUnlisted + ((unlistedOffset + unlisted.ptEntry.Size - firstUnlisted + 0xFFF) & ~0xFFFULL);
+        const UINT64 used = unlistedOffset + unlisted.ptEntry.Size - firstUnlisted;
+        unlistedOffset = firstUnlisted
+            + (used + FPT_UNLISTED_PARTITION_ALIGNMENT - 1)
+                / FPT_UNLISTED_PARTITION_ALIGNMENT
+                * FPT_UNLISTED_PARTITION_ALIGNMENT;
     }
     // Check for padding after the last partition
     if ((UINT32)partitions.back().ptEntry.Offset + (UINT32)partitions.back().ptEntry.Size
@@ -559,48 +589,43 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
     // Partition map is consistent
     size_t nextNested = 0;
     for (size_t i = 0; i < partitions.size(); i++) {
-        if (partitions[i].type == Types::FptPartition) {
-            // Partitions nested in this one follow it in offset order, and its own contents end where they start
-            const size_t firstNested = nextNested;
-            while (nextNested < nested.size() && nested[nextNested].container == i) {
-                nextNested++;
-            }
-            const UINT32 start = partitions[i].ptEntry.Offset;
-            const UINT32 ownSize =
-                firstNested < nextNested ? nested[firstNested].ptEntry.Offset - start : partitions[i].ptEntry.Size;
-            UModelIndex partitionIndex =
-                addFptPartition(context, region, partitions[i].ptEntry, ownSize, localOffset + start, parent,
-                                meVersion, partitions[i].unlisted);
-            if (firstNested == nextNested) {
-                continue;
-            }
-
-            // Without contents of its own, the start of the partition before the nested ones becomes a padding
-            if (ownSize > 0 && context.model->rowCount(partitionIndex) == 0) {
-                addPadding(context.model, 0, region.mid(start, ownSize), partitionIndex);
-            }
-            UINT32 end = ownSize;
-            for (size_t j = firstNested; j < nextNested; j++) {
-                const UINT32 nestedOffset = nested[j].ptEntry.Offset - start;
-                if (nestedOffset > end) {
-                    addPadding(context.model, end, region.mid(start + end, nestedOffset - end), partitionIndex);
-                }
-                addFptPartition(context, region, nested[j].ptEntry, nested[j].ptEntry.Size, nestedOffset,
-                                partitionIndex, meVersion);
-                end = nestedOffset + nested[j].ptEntry.Size;
-            }
-            if (end < partitions[i].ptEntry.Size) {
-                addPadding(context.model, end, region.mid(start + end, partitions[i].ptEntry.Size - end),
-                           partitionIndex);
-            }
+        const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
+        if (partitions[i].type == Types::FptStore) {
+            addFptBackup(context, backupTable, primaryTable, localOffset + entry.Offset, parent);
+            continue;
         }
-        else if (partitions[i].type == Types::FptStore) {
-            addFptBackup(context, backupTable, primaryTable, localOffset + partitions[i].ptEntry.Offset, parent);
-        }
-        else if (partitions[i].type == Types::Padding) {
-            const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
+        if (partitions[i].type == Types::Padding) {
             addPadding(context.model, localOffset + entry.Offset, region.mid(entry.Offset, entry.Size), parent);
+            continue;
         }
+
+        // Partitions nested in this one follow it in offset order, and its own contents end where they start
+        const size_t firstNested = nextNested;
+        while (nextNested < nested.size() && nested[nextNested].container == i)
+            nextNested++;
+        const UINT32 start = entry.Offset;
+        UINT32 ownSize = entry.Size;
+        if (firstNested < nextNested)
+            ownSize = nested[firstNested].ptEntry.Offset - start;
+        const UModelIndex partitionIndex = addFptPartition(context, region, entry, ownSize, localOffset + start,
+                                                           parent, meVersion, partitions[i].unlisted);
+        if (firstNested == nextNested)
+            continue;
+
+        // Without contents of its own, the start of the partition before the nested ones becomes a padding
+        if (ownSize > 0 && context.model->rowCount(partitionIndex) == 0)
+            addPadding(context.model, 0, region.mid(start, ownSize), partitionIndex);
+        UINT32 end = ownSize;
+        for (size_t j = firstNested; j < nextNested; j++) {
+            const UINT32 nestedOffset = nested[j].ptEntry.Offset - start;
+            if (nestedOffset > end)
+                addPadding(context.model, end, region.mid(start + end, nestedOffset - end), partitionIndex);
+            addFptPartition(context, region, nested[j].ptEntry, nested[j].ptEntry.Size, nestedOffset,
+                            partitionIndex, meVersion);
+            end = nestedOffset + nested[j].ptEntry.Size;
+        }
+        if (end < entry.Size)
+            addPadding(context.model, end, region.mid(start + end, entry.Size - end), partitionIndex);
     }
 
     // Without a version in FTPR, take the one of RBEP, or in firmware older than FTPR, of CODE
