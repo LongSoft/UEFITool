@@ -5,9 +5,10 @@ the flash chips, and say which master (BIOS, ME, GbE, EC and others) may read an
 that follow set up the chipset and the processor before they start, and the VSCC table lists the flash chips the
 board can have.
 
-- **Code:** `intel_flash_descriptor.h` has the structures, `intel_flash_descriptor.cpp` the region sizes, the
-  names of flash chips, the access of masters and the top swap block size, `intel_flash_descriptor_tests.cpp` the
-  tests. The parser of Intel images, still in `ffsparser.cpp`, reads the descriptor and its regions.
+- **Code:** `intel_flash_descriptor.h` has the structures, `intel_flash_descriptor.cpp` reads the descriptor
+  and builds the info of the descriptor region and the counts in the image's info, and
+  `intel_flash_descriptor_tests.cpp` has the tests. The parser of Intel images, still in `ffsparser.cpp`, places
+  the regions by the descriptor and adds the items.
 - **Items:** the descriptor region, region 0 of the image. In the 16 KB layout of Meteor Lake and later, it holds
   the descriptor, two backup slots and spare space as items of their own.
 
@@ -94,6 +95,8 @@ The messages of the descriptor and of the image's regions are listed under IFD i
 ## Decisions
 
 - An erased master shows as "erased", since its bits would read as access to every region.
+- The descriptor of ICH8 to ICH10 has no bytes before its signature, so its info names that layout in their
+  place.
 - A top swap block size that leads to an erased reset vector, when the startup code's copy is at another distance
   from the end of the BIOS region, is reported.
 - The flash chips of the VSCC table are named by a table of JEDEC IDs, or by the maker the first byte names.

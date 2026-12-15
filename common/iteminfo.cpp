@@ -221,6 +221,13 @@ void ItemInfo::hash(const char* label, const std::string & stored, const std::st
     info += indent + UString("Computed hash: ") + hexBytes(computed) + UString("\n");
 }
 
+void ItemInfo::rows(const char* heading, const std::vector<UString> & rows)
+{
+    info += UString(heading) + UString(":\n");
+    for (size_t i = 0; i < rows.size(); i++)
+        info += rows[i] + UString("\n");
+}
+
 UString ItemInfo::lines() const
 {
     if (info.isEmpty())

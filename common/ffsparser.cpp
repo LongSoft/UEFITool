@@ -607,79 +607,17 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
 USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 localOffset,
                                    const UModelIndex & parent, UModelIndex & index)
 {
-    // Check for buffer size to be greater or equal to descriptor region size
-    if (intelImage.size() < FLASH_DESCRIPTOR_SIZE) {
-        msgError(IntelImageMessages::TooSmall,
-                 usprintf("Input file is smaller than minimum descriptor size of %Xh (%u) bytes",
-                          FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE));
-        return U_ITEM_NOT_FOUND;
-    }
-
-    // Store the beginning of descriptor as descriptor base address
+    IntelDescriptor descriptor;
+    USTATUS result = readIntelDescriptor(*this, intelImage, descriptor);
+    if (result)
+        return result;
+    const FLASH_DESCRIPTOR_REGION_SECTION & regionSection = descriptor.regionSection;
+    const UINT32 regionSectionOffset = descriptor.regionSectionOffset;
     const ByteReader reader(intelImage);
-    FLASH_DESCRIPTOR_HEADER descriptor;
-    if (!reader.read(0, descriptor)) {
-        return U_ITEM_NOT_FOUND;
-    }
-
-    // Check descriptor signature. ICH8 to ICH10 put it at the start, with the map right after it and no reserved
-    // vector; every other base in the descriptor counts from the start of the flash either way
-    UINT32 descriptorMapOffset = sizeof(FLASH_DESCRIPTOR_HEADER);
-    UINT32 ichSignature = 0;
-    if (descriptor.Signature != FLASH_DESCRIPTOR_SIGNATURE) {
-        if (!reader.read(0, ichSignature) || ichSignature != FLASH_DESCRIPTOR_SIGNATURE)
-            return U_ITEM_NOT_FOUND;
-        descriptorMapOffset = sizeof(UINT32);
-    }
-
-    // Parse descriptor map
-    FLASH_DESCRIPTOR_MAP descriptorMap;
-    FLASH_DESCRIPTOR_UPPER_MAP upperMap;
-    if (!reader.read(descriptorMapOffset, descriptorMap)
-        || !reader.read(FLASH_DESCRIPTOR_UPPER_MAP_BASE, upperMap)) {
-        return U_INVALID_FLASH_DESCRIPTOR;
-    }
-
-    // Check sanity of base values
-    if (descriptorMap.MasterBase > FLASH_DESCRIPTOR_MAX_BASE
-        || descriptorMap.MasterBase == descriptorMap.RegionBase
-        || descriptorMap.MasterBase == descriptorMap.ComponentBase) {
-        msgError(IntelImageMessages::MasterBaseInvalid,
-                 usprintf("Invalid descriptor master base %02Xh", descriptorMap.MasterBase));
-        return U_INVALID_FLASH_DESCRIPTOR;
-    }
-    if (descriptorMap.RegionBase > FLASH_DESCRIPTOR_MAX_BASE
-        || descriptorMap.RegionBase == descriptorMap.ComponentBase) {
-        msgError(IntelImageMessages::RegionBaseInvalid,
-                 usprintf("Invalid descriptor region base %02Xh", descriptorMap.RegionBase));
-        return U_INVALID_FLASH_DESCRIPTOR;
-    }
-    if (descriptorMap.ComponentBase > FLASH_DESCRIPTOR_MAX_BASE) {
-        msgError(IntelImageMessages::ComponentBaseInvalid,
-                 usprintf("Invalid descriptor component base %02Xh", descriptorMap.ComponentBase));
-        return U_INVALID_FLASH_DESCRIPTOR;
-    }
-
-    // The bases of descriptor sections count 16-byte units
-    const UINT32 regionSectionOffset = (UINT32)descriptorMap.RegionBase * 0x10;
-    FLASH_DESCRIPTOR_REGION_SECTION regionSection;
-    FLASH_DESCRIPTOR_COMPONENT_SECTION componentSection;
-    if (!reader.read(regionSectionOffset, regionSection)
-        || !reader.read((UINT32)descriptorMap.ComponentBase * 0x10, componentSection)) {
-        return U_INVALID_FLASH_DESCRIPTOR;
-    }
-
-    // Legacy descriptors hardcode a read clock of zero, and put masters 20h after the regions, room for 8 entries.
-    // Alder Lake and later zero the read clock too, but their masters leave room for 16 region entries
-    UINT8 descriptorVersion = 1;
-    if (componentSection.FlashParameters.ReadClockFrequency != 0
-        || (descriptorMap.MasterBase > descriptorMap.RegionBase
-            && (UINT32)(descriptorMap.MasterBase - descriptorMap.RegionBase) * 0x10 >= 16 * sizeof(UINT32)))
-        descriptorVersion = 2;
 
     // Takes a region's data from the image. One of two flash chips, or a dump cut short, holds only a part of the
     // regions, so the part of one that is there stays, and one wholly past the end of the image is left out
-    auto takeRegion = [&](REGION_INFO & region) -> bool {
+    auto takeRegion = [&](IntelRegion & region) -> bool {
         const UINT32 imageSize = (UINT32)intelImage.size();
         if (region.offset + region.length > imageSize) {
             msgWarning(
@@ -701,10 +639,10 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     };
 
     // Regions
-    std::vector<REGION_INFO> regions;
+    std::vector<IntelRegion> regions;
 
     // ME region
-    REGION_INFO me;
+    IntelRegion me;
     UINT32 meEnd = 0;
     me.type = Subtypes::MeRegion;
     me.offset = 0;
@@ -726,7 +664,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     bool biosRegionEmpty = false;
     UINT64 flashEnd = 0;
     if (regionSection.BiosLimit && regionSection.BiosLimit >= regionSection.BiosBase) {
-        REGION_INFO bios;
+        IntelRegion bios;
         bios.type = Subtypes::BiosRegion;
         bios.offset = calculateRegionOffset(regionSection.BiosBase);
         bios.length = calculateRegionSize(regionSection.BiosBase, regionSection.BiosLimit);
@@ -755,7 +693,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
 
     // Add all other regions
     for (UINT8 i = Subtypes::GbeRegion; i <= Subtypes::PttRegion; i++) {
-        if (descriptorVersion == 1 && i == Subtypes::MicrocodeRegion)
+        if (descriptor.version == 1 && i == Subtypes::MicrocodeRegion)
             break; // Do not parse Microcode and other following regions for legacy descriptors
 
         // The section holds a base and a limit for each region type
@@ -766,7 +704,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             return U_INVALID_FLASH_DESCRIPTOR;
         }
         if (regionLimit && regionLimit >= regionBase && !(regionBase == 0xFFFF && regionLimit == 0xFFFF)) {
-            REGION_INFO region;
+            IntelRegion region;
             region.type = i;
             region.offset = calculateRegionOffset(regionBase);
             region.length = calculateRegionSize(regionBase, regionLimit);
@@ -781,32 +719,21 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Sort regions in ascending order
     std::sort(regions.begin(), regions.end());
 
-    // Region 0 is the descriptor region: 16 KB from Meteor Lake on, with the descriptor, its backup copy and spare
-    // space, and 64 KB on some server boards. Older descriptors leave the entry zero for 4 KB
-    UINT32 descriptorRegionSize = FLASH_DESCRIPTOR_SIZE;
-    const UINT32 descriptorEntrySize = calculateRegionSize(0, regionSection.DescriptorLimit);
     const UINT32 firstRegionOffset = regions.empty() ? (UINT32)intelImage.size() : regions.front().offset;
-    if (regionSection.DescriptorBase == 0
-        && descriptorEntrySize > descriptorRegionSize
-        && descriptorEntrySize <= firstRegionOffset)
-        descriptorRegionSize = descriptorEntrySize;
+    const UINT32 descriptorRegionSize = intelDescriptorRegionSize(descriptor, firstRegionOffset);
 
     // The 16 KB layout names regions 9 and 10 padding and ESE recovery boot. Lunar Lake and later keep the OSSE
     // in region 10 instead, which its contents tell
-    const bool resilientLayout =
-        descriptorVersion == 2 && descriptorRegionSize == FLASH_DESCRIPTOR_RESILIENT_REGION_SIZE;
-    bool osseRegionFound = false;
+    const bool resilientLayout = isResilientDescriptor(descriptor, descriptorRegionSize);
     for (size_t i = 0; i < regions.size(); i++) {
-        if (regions[i].type == Subtypes::OsseRegion)
-            osseRegionFound = true;
-        else if (resilientLayout && regions[i].type == Subtypes::DevExp2Region)
+        if (resilientLayout && regions[i].type == Subtypes::DevExp2Region)
             regions[i].type = Subtypes::PaddingRegion;
         else if (resilientLayout && regions[i].type == Subtypes::IeRegion)
             regions[i].type = Subtypes::EseRegion;
     }
 
     // Check for intersections and paddings between regions
-    REGION_INFO region;
+    IntelRegion region;
     // Check intersection with the descriptor
     if (firstRegionOffset < descriptorRegionSize) {
         msgError(IntelImageMessages::RegionOverlapsDescriptor,
@@ -842,7 +769,7 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             region.length = regions[i].offset - previousRegionEnd;
             region.data = intelImage.mid(region.offset, region.length);
             region.type = getPaddingType(region.data);
-            std::vector<REGION_INFO>::iterator iter = regions.begin();
+            std::vector<IntelRegion>::iterator iter = regions.begin();
             std::advance(iter, i);
             regions.insert(iter, region);
         }
@@ -860,40 +787,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
     // Region map is consistent
 
     // Intel image
-    UString name("Intel image");
-    // Counts are zero-based in storage. Skylake and later reserve the region count and keep it zero
-    UString info = usprintf("Flash chips: %u", descriptorMap.NumberOfFlashChips + 1);
-    if (descriptorVersion == 1)
-        info += usprintf("\nRegions: %u", descriptorMap.NumberOfRegions + 1);
-    info += usprintf("\nMasters: %u", descriptorMap.NumberOfMasters + 1);
-    info += usprintf("\nPCH straps: %u", descriptorMap.NumberOfPchStraps);
-
-    // Tiger Lake and later keep the CPU straps after the MIP table, with their offset from it and their count in
-    // FLMAP2. Nothing in the descriptor marks that form: an IFWI 1.7 ME region and the bits it reserves tell it
-    // from the older strap base and count, which Meteor Lake S and some servers keep
-    UINT32 flmap2 = 0;
-    if (!reader.read(descriptorMapOffset + 2 * sizeof(UINT32), flmap2)) {
-        return U_INVALID_FLASH_DESCRIPTOR;
-    }
-    const UINT32 cpuStraps = (flmap2 >> FLASH_DESCRIPTOR_CPU_STRAPS_COUNT_SHIFT) & 0xFF;
-    if (descriptorVersion == 2
-        && cpuStraps != 0
-        && (flmap2 & FLASH_DESCRIPTOR_CPU_STRAPS_RESERVED) == 0
-        && upperMap.MipTableBase != 0
-        && upperMap.MipTableBase != 0xFF
-        && isIfwi17MeRegion(me.data)) {
-        const UINT32 cpuStrapsOffset =
-            ((UINT32)upperMap.MipTableBase << 4) + (flmap2 & FLASH_DESCRIPTOR_CPU_STRAPS_OFFSET_MASK);
-        info += usprintf("\nCPU straps: %u at %Xh", cpuStraps, cpuStrapsOffset + localOffset);
-    }
-    else if (flmap2 == FLASH_DESCRIPTOR_MAP_ERASED) {
-        // Descriptors without processor straps, such as some server ones, leave FLMAP2 erased, and its count
-        // would read as 255 straps
-        info += UString("\nPROC straps: none");
-    }
-    else {
-        info += usprintf("\nPROC straps: %u", descriptorMap.NumberOfProcStraps);
-    }
+    ItemInfo imageInfo;
+    addIntelDescriptorCounts(imageInfo, descriptor, me.data, localOffset);
 
     // Set image base
     imageState.imageBase = model->base(parent) + localOffset;
@@ -901,8 +796,8 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
         imageState.cutFlashEnd = imageState.imageBase + flashEnd;
 
     // Add Intel image tree item
-    index = model->addItem(localOffset, Types::Image, Subtypes::IntelImage, name, UString(), info, UByteArray(),
-                           intelImage, UByteArray(), Fixed, parent);
+    index = model->addItem(localOffset, Types::Image, Subtypes::IntelImage, UString("Intel image"), UString(),
+                           imageInfo.lines(), UByteArray(), intelImage, UByteArray(), Fixed, parent);
     // Only the Gigabyte layout can leave the BIOS region no bytes, when the ME region ends at the end of the image
     if (biosRegionEmpty)
         msgWarning(
@@ -912,294 +807,19 @@ USTATUS FfsParser::parseIntelImage(const UByteArray & intelImage, const UINT32 l
             index);
 
     // Descriptor
-    // Get descriptor info
-    UByteArray body = intelImage.left(descriptorRegionSize);
-    name = UString("Descriptor region");
-    const UINT8* reserved = descriptor.ReservedVector;
-    if (descriptorMapOffset != sizeof(FLASH_DESCRIPTOR_HEADER)) {
-        info = UString("Signature at 0h, ICH8 to ICH10 layout");
-    }
-    else {
-        // From Skylake on these 16 bytes are the EC region pointer
-        info = descriptorVersion == 1 ? UString("Reserved vector:") : UString("EC region pointer:");
-        info += usprintf("\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
-                         "%02X %02X %02X %02X %02X %02X %02X %02X",
-                         reserved[0], reserved[1], reserved[2], reserved[3], reserved[4], reserved[5], reserved[6],
-                         reserved[7], reserved[8], reserved[9], reserved[10], reserved[11], reserved[12],
-                         reserved[13], reserved[14], reserved[15]);
-    }
-
-    // Add offsets of actual regions
-    for (size_t i = 0; i < regions.size(); i++) {
-        if (regions[i].type != Subtypes::ZeroPadding
-            && regions[i].type != Subtypes::OnePadding
-            && regions[i].type != Subtypes::DataPadding)
-            info += "\n"
-                + itemSubtypeToUString(Types::Region, regions[i].type)
-                + usprintf(" region offset: %Xh", regions[i].offset + localOffset);
-    }
-
-    // ICH8 to ICH10 have no strap for it
-    if (descriptorMapOffset != sizeof(FLASH_DESCRIPTOR_HEADER)) {
-        info += UString("\nTop swap block size: 64 KB, fixed by the chipset");
-    }
-    else {
-        UINT32 topSwapBlockSize = 0;
-        info += topSwapInfo(reader, descriptorMap, topSwapBlockSize);
-        for (size_t i = 0; i < regions.size(); i++) {
-            const UINT32 copy = regions[i].type == Subtypes::BiosRegion
-                ? misplacedTopSwapCopy(regions[i].data, topSwapBlockSize)
-                : 0;
-            if (copy)
-                msgWarning(IntelImageMessages::TopSwapBlockEmpty,
-                           UString("The top swap block size of ")
-                               + topSwapSizeToUString(topSwapBlockSize)
-                               + UString(" leads to an empty block, the copy of the startup code is ")
-                               + topSwapSizeToUString(copy)
-                               + UString(" below the end of the BIOS region"),
-                           index);
-        }
-    }
-
-    // The 16 KB descriptor region keeps a backup copy of the descriptor after it, for the platform to recover
-    // from. A copy that differs is worth a warning: an edit made to one of them only
-    FLASH_DESCRIPTOR_HEADER backupHeader;
-    if (descriptorRegionSize >= 2 * FLASH_DESCRIPTOR_SIZE
-        && reader.read(FLASH_DESCRIPTOR_SIZE, backupHeader)
-        && backupHeader.Signature == FLASH_DESCRIPTOR_SIGNATURE) {
-        const bool identical =
-            intelImage.mid(FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE) == intelImage.left(FLASH_DESCRIPTOR_SIZE);
-        info += usprintf("\nBackup copy at %Xh: %s", FLASH_DESCRIPTOR_SIZE + localOffset,
-                         identical ? "identical" : "differs");
-        if (!identical) {
-            msgError(IntelImageMessages::BackupCopyDiffers,
-                     usprintf("Descriptor backup copy at %Xh differs from the descriptor",
-                              FLASH_DESCRIPTOR_SIZE + localOffset),
-                     index);
-        }
-    }
-
-    // The 16 KB layout hashes the descriptor with SHA-256, over its dwords byte-swapped and with the hash field
-    // set to FFh, and stores the hash byte-reversed. A zero field means the descriptor isn't hashed
-    if (resilientLayout) {
-        UByteArray hashed(FLASH_DESCRIPTOR_SIZE, '\xFF');
-        for (UINT32 i = 0; i < FLASH_DESCRIPTOR_SIZE; i++) {
-            if (i < FLASH_DESCRIPTOR_HASH_OFFSET || i >= FLASH_DESCRIPTOR_HASH_OFFSET + FLASH_DESCRIPTOR_HASH_SIZE)
-                hashed[i ^ 3] = intelImage[i];
-        }
-        UINT8 hash[SHA256_HASH_SIZE];
-        sha256(hashed.constData(), hashed.size(), hash);
-        UByteArray expectedHash(FLASH_DESCRIPTOR_HASH_SIZE, '\x00');
-        for (UINT32 i = 0; i < FLASH_DESCRIPTOR_HASH_SIZE; i++)
-            expectedHash[i] = (char)hash[FLASH_DESCRIPTOR_HASH_SIZE - 1 - i];
-        UByteArray storedHash = intelImage.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
-        ItemInfo hashInfo;
-        if (storedHash == UByteArray(FLASH_DESCRIPTOR_HASH_SIZE, '\x00')) {
-            hashInfo.text("Descriptor hash", UString("not set"));
-        }
-        else if (storedHash == expectedHash) {
-            hashInfo.result("Descriptor hash", true);
-            hashInfo.text("  Stored hash", UString(storedHash.toHex().constData()));
-        }
-        else {
-            hashInfo.hash("Descriptor hash", byteString(storedHash), byteString(expectedHash));
-            msgError(IntelImageMessages::HashInvalid,
-                     usprintf("Descriptor hash at %Xh doesn't match the descriptor",
-                              FLASH_DESCRIPTOR_HASH_OFFSET + localOffset),
-                     index);
-        }
-        info += hashInfo.below();
-
-        // A signed manifest at 800h lets the platform verify the descriptor, when the image enables that
-        UINT32 recoveryPolicy = 0;
-        CPD_MANIFEST_HEADER fdvManifest;
-        if (!reader.read(FLASH_DESCRIPTOR_RECOVERY_POLICY_OFFSET, recoveryPolicy)
-            || !reader.read(FLASH_DESCRIPTOR_FDV_MANIFEST_OFFSET, fdvManifest)) {
-            return U_INVALID_FLASH_DESCRIPTOR;
-        }
-        info += usprintf("\nRecovery policy: %08Xh", recoveryPolicy);
-        info += usprintf("\nFDV manifest: %s", fdvManifest.HeaderId == ME_MANIFEST_HEADER_ID ? "present" : "none");
-    }
-
-    // Region access settings
-    if (descriptorVersion == 1) {
-        FLASH_DESCRIPTOR_MASTER_SECTION masterSection;
-        std::vector<UINT32> masters;
-        if (!reader.read((UINT32)descriptorMap.MasterBase * 0x10, masterSection)
-            || !reader.readArray((UINT32)descriptorMap.MasterBase * 0x10, 3, masters)) {
-            return U_INVALID_FLASH_DESCRIPTOR;
-        }
-        info += UString("\nRegion access settings:");
-        info += UString("\nBIOS: ") + masterAccess(masters[0], descriptorVersion);
-        info += UString(" ME: ") + masterAccess(masters[1], descriptorVersion);
-        info += UString("\nGbE:  ") + masterAccess(masters[2], descriptorVersion);
-
-        // BIOS access table
-        if (masters[0] == FLASH_DESCRIPTOR_MAP_ERASED) {
-            info += UString("\nBIOS access table: none, the BIOS master is erased");
-        }
-        else {
-            info += UString("\nBIOS access table:")
-                + UString("\n      Read  Write")
-                + usprintf("\nDesc  %s  %s",
-                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
-                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
-            info += UString("\nBIOS  Yes   Yes")
-                + usprintf("\nME    %s  %s",
-                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
-                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
-            info += usprintf("\nGbE   %s  %s",
-                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
-                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
-            info += usprintf("\nPDR   %s  %s",
-                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
-                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
-        }
-    }
-    else if (descriptorVersion == 2) {
-        // The masters are BIOS, ME, GbE, a reserved one and EC, and the 16 KB layout adds masters 6 and 7
-        const UINT32 masterSectionOffset = (UINT32)descriptorMap.MasterBase * 0x10;
-        FLASH_DESCRIPTOR_MASTER_SECTION_V2 masterSection;
-        std::vector<UINT32> masters;
-        if (!reader.read(masterSectionOffset, masterSection)
-            || !reader.readArray(masterSectionOffset, resilientLayout ? FLASH_DESCRIPTOR_MASTER_7_INDEX + 1 : 5,
-                                 masters)) {
-            return U_INVALID_FLASH_DESCRIPTOR;
-        }
-        info += UString("\nRegion access settings:");
-        info += UString("\nBIOS: ") + masterAccess(masters[0], descriptorVersion);
-        info += UString("\nME:   ") + masterAccess(masters[1], descriptorVersion);
-        info += UString("\nGbE:  ") + masterAccess(masters[2], descriptorVersion);
-        info += UString("\nEC:   ") + masterAccess(masters[4], descriptorVersion);
-
-        // Lunar Lake and later put an OSSE master before the ESE one. Only their OSSE region tells them from
-        // Meteor Lake and Arrow Lake, so one without that region shows the Meteor Lake masters
-        if (resilientLayout) {
-            const UINT32 master6 = masters[FLASH_DESCRIPTOR_MASTER_6_INDEX];
-            const UINT32 master7 = masters[FLASH_DESCRIPTOR_MASTER_7_INDEX];
-            if (osseRegionFound) {
-                info += UString("\nOSSE: ") + masterAccess(master6, descriptorVersion);
-                info += UString("\nESE:  ") + masterAccess(master7, descriptorVersion);
-            }
-            else {
-                info += UString("\nESE:  ") + masterAccess(master6, descriptorVersion);
-            }
-        }
-
-        // BIOS access table
-        if (masters[0] == FLASH_DESCRIPTOR_MAP_ERASED) {
-            info += UString("\nBIOS access table: none, the BIOS master is erased");
-        }
-        else {
-            info += UString("\nBIOS access table:")
-                + UString("\n      Read  Write")
-                + usprintf("\nDesc  %s  %s",
-                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ",
-                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_DESC ? "Yes " : "No  ");
-            info += UString("\nBIOS  Yes   Yes")
-                + usprintf("\nME    %s  %s",
-                           masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ",
-                           masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ME ? "Yes " : "No  ");
-            info += usprintf("\nGbE   %s  %s",
-                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ",
-                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_GBE ? "Yes " : "No  ");
-            info += usprintf("\nPDR   %s  %s",
-                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ",
-                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_PDR ? "Yes " : "No  ");
-            info += usprintf("\nEC    %s  %s",
-                             masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ",
-                             masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_EC ? "Yes " : "No  ");
-            if (resilientLayout) {
-                info += usprintf("\n%-4s  %s  %s", osseRegionFound ? "OSSE" : "ESE",
-                                 masterSection.BiosRead & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ",
-                                 masterSection.BiosWrite & FLASH_DESCRIPTOR_REGION_ACCESS_ESE ? "Yes " : "No  ");
-            }
-        }
-
-        // Prepend descriptor version if present. Some Coffee Lake and later descriptors leave the field zero,
-        // which is no version either
-        if (descriptorMap.DescriptorVersion != FLASH_DESCRIPTOR_VERSION_INVALID
-            && descriptorMap.DescriptorVersion != 0) {
-            const FLASH_DESCRIPTOR_VERSION* version =
-                reinterpret_cast<const FLASH_DESCRIPTOR_VERSION*>(&descriptorMap.DescriptorVersion);
-            UString versionStr = usprintf("Flash descriptor version: %d.%d", version->Major, version->Minor);
-            if (version->Major != FLASH_DESCRIPTOR_VERSION_MAJOR
-                || version->Minor != FLASH_DESCRIPTOR_VERSION_MINOR) {
-                versionStr += ", unknown";
-                msgWarning(IntelImageMessages::VersionUnknown,
-                           usprintf("Unknown flash descriptor version %d.%d", version->Major, version->Minor));
-            }
-            info = versionStr + "\n" + info;
-        }
-    }
-
-    // VSCC table
-    // The table is part of the descriptor: one that runs past it would list bytes of the next region. Descriptors
-    // without a table, such as some server ones, leave the upper map erased
-    UINT32 upperMapDword = 0;
-    if (!reader.read(FLASH_DESCRIPTOR_UPPER_MAP_BASE, upperMapDword)) {
-        return U_INVALID_FLASH_DESCRIPTOR;
-    }
-    const UINT32 vsccTableOffset = (UINT32)upperMap.VsccTableBase << 4;
-    const UINT32 vsccTableBytes = (UINT32)upperMap.VsccTableSize * sizeof(UINT32);
-    UINT32 vsccEntries = 0;
-    if (upperMapDword != FLASH_DESCRIPTOR_MAP_ERASED) {
-        if (vsccTableOffset + vsccTableBytes <= FLASH_DESCRIPTOR_SIZE) {
-            vsccEntries = vsccTableBytes / sizeof(VSCC_TABLE_ENTRY);
-        }
-        else {
-            msgError(IntelImageMessages::VsccTableTooBig,
-                     usprintf("VSCC table at %Xh, %Xh bytes, runs past the descriptor", vsccTableOffset,
-                              vsccTableBytes),
-                     index);
-        }
-    }
-    info += UString("\nFlash chips in VSCC table:");
-    VSCC_TABLE_ENTRY entry;
-    UINT8 chipsListed = 0;
-    for (UINT32 i = 0; i < vsccEntries; i++) {
-        if (!reader.read(vsccTableOffset + i * sizeof(VSCC_TABLE_ENTRY), entry))
-            break;
-        // ICH9 tables leave their unused slots zero
-        if (entry.VendorId == 0 && entry.DeviceId0 == 0 && entry.DeviceId1 == 0)
-            continue;
-        chipsListed++;
-        UString jedecId = jedecIdToUString(entry.VendorId, entry.DeviceId0, entry.DeviceId1);
-        info += usprintf("\n%02X%02X%02X (", entry.VendorId, entry.DeviceId0, entry.DeviceId1)
-            + jedecId
-            + UString(")");
-        if (jedecId.startsWith("Unknown")) {
-            msgWarning(IntelImageMessages::FlashChipUnknown,
-                       usprintf("SPI flash with unknown JEDEC ID %02X%02X%02X found in VSCC table", entry.VendorId,
-                                entry.DeviceId0, entry.DeviceId1),
-                       index);
-        }
-    }
-    // Meteor Lake and later descriptors, and a few older ones, give the VSCC table no entries. Saying so keeps
-    // the heading from reading as a list that failed to show
-    if (chipsListed == 0)
-        info += UString(" none");
-
-    // Add descriptor tree item
-    UModelIndex regionIndex = model->addItem(0, Types::Region, Subtypes::DescriptorRegion, name, UString(), info,
-                                             UByteArray(), body, UByteArray(), Fixed, index);
-
-    // The 16 KB layout splits the region into the descriptor, its backup copy, a second backup slot and spare
-    // space, 4 KB each
-    if (resilientLayout) {
-        const UINT8 partSubtypes[] = { Subtypes::MainFlashDescriptor, Subtypes::BackupFlashDescriptor,
-                                       Subtypes::BackupFlashDescriptor, Subtypes::SpareFlashDescriptor };
-        const char* partNames[] = { "Descriptor", "Backup 1", "Backup 2", "Spare" };
-        for (UINT32 i = 0; i < sizeof(partSubtypes); i++) {
-            const UINT32 partOffset = i * FLASH_DESCRIPTOR_SIZE;
-            model->addItem(partOffset, Types::FlashDescriptor, partSubtypes[i], UString(partNames[i]), UString(),
-                           UString(), UByteArray(), body.mid(partOffset, FLASH_DESCRIPTOR_SIZE), UByteArray(),
-                           Fixed, regionIndex);
-        }
-    }
+    ItemInfo descriptorInfo;
+    result = addIntelDescriptorInfo(*this, intelImage, descriptor, regions, descriptorRegionSize, localOffset,
+                                    index, descriptorInfo);
+    if (result)
+        return result;
+    const UByteArray body = intelImage.left(descriptorRegionSize);
+    UModelIndex regionIndex =
+        model->addItem(0, Types::Region, Subtypes::DescriptorRegion, UString("Descriptor region"), UString(),
+                       descriptorInfo.lines(), UByteArray(), body, UByteArray(), Fixed, index);
+    if (resilientLayout)
+        addResilientDescriptorParts(*this, body, regionIndex);
 
     // Parse regions
-    USTATUS result = U_SUCCESS;
     USTATUS parseResult = U_SUCCESS;
     for (size_t i = 0; i < regions.size(); i++) {
         region = regions[i];

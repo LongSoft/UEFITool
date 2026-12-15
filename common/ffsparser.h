@@ -32,19 +32,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffs.h"
 #include "records.h"
 
-// Region info
-typedef struct REGION_INFO_ {
-    UINT32 offset = 0;
-    UINT32 length = 0;
-    UINT32 missing = 0; // bytes past the end of the image
-    UINT8 type = 0;
-    UByteArray data;
-    friend bool operator<(const struct REGION_INFO_ & lhs, const struct REGION_INFO_ & rhs)
-    {
-        return lhs.offset < rhs.offset;
-    }
-} REGION_INFO;
-
 // AMD embedded firmware structure, to add to the tree once the files of its directories are added
 typedef struct AMD_EFS_ITEM_ {
     UINT32 offset;

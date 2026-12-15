@@ -218,16 +218,35 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("ICH8 to ICH10 swap blocks of 64 KB")
+// An Intel image of ICH8 to ICH10, whose descriptor starts with the signature, and its map follows
+static std::string ichImage()
 {
-    // Their descriptor starts with the signature, and its map follows
     std::string bytes = intelImage(false);
     const std::string map = bytes.substr(0x10, 0x14);
     bytes.replace(0, 0x14, map);
     bytes.replace(0x14, 0x10, std::string(0x10, '\xFF'));
+    return bytes;
+}
+
+TEST_CASE("ICH8 to ICH10 swap blocks of 64 KB")
+{
     TreeModel model;
     FfsParser parser(&model);
-    CHECK(regionInfo(bytes, parser, model).find("\nTop swap block size: 64 KB, fixed by the chipset")
+    CHECK(regionInfo(ichImage(), parser, model).find("\nTop swap block size: 64 KB, fixed by the chipset")
+          != std::string::npos);
+}
+
+TEST_CASE("The descriptor of ICH8 to ICH10 names its layout where others show the bytes before the signature")
+{
+    // The parser's lines follow the sizes the model gives every item
+    TreeModel model;
+    FfsParser parser(&model);
+    CHECK(regionInfo(ichImage(), parser, model).find("(4096)\nLayout: ICH8 to ICH10, signature at 0h\n")
+          != std::string::npos);
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    CHECK(regionInfo(intelImage(false), otherParser, otherModel)
+              .find("(4096)\nEC region pointer:\nFF FF FF FF FF FF FF FF\nFF FF FF FF FF FF FF FF\nME region")
           != std::string::npos);
 }
 

@@ -65,6 +65,11 @@ public:
     void checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits);
     // Image hash: valid, or invalid with both values below
     void hash(const char* label, const std::string & stored, const std::string & computed);
+    // BIOS access table:
+    //       Read  Write
+    // Desc  Yes   No
+    // with the rows of a table whose columns line up, or of a list, as they are below the heading
+    void rows(const char* heading, const std::vector<UString> & rows);
 
     void add(const ItemInfo & lines) { info += lines.info; }
     const UString & toString() const { return info; }

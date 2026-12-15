@@ -195,3 +195,15 @@ TEST_CASE("Item info takes over the lines of another one")
     info.add(ItemInfo());
     CHECK(str(info.toString()) == "Bus: 1\nVendor: Acme\n");
 }
+
+TEST_CASE("Item info keeps the rows of a table below its heading as they are")
+{
+    // Columns line up by the spaces in the rows, the last of which are kept
+    std::vector<UString> rows;
+    rows.push_back(UString("      Read  Write"));
+    rows.push_back(UString("Desc  Yes   No  "));
+    ItemInfo info;
+    info.rows("BIOS access table", rows);
+    info.rows("Flash chips", std::vector<UString>());
+    CHECK(str(info.toString()) == "BIOS access table:\n      Read  Write\nDesc  Yes   No  \nFlash chips:\n");
+}

@@ -16,11 +16,15 @@
 #ifndef INTEL_FLASH_DESCRIPTOR_H
 #define INTEL_FLASH_DESCRIPTOR_H
 
+#include <vector>
+
 #include "../../basetypes.h"
+#include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "../../ustring.h"
 
-class ByteReader;
+class ItemInfo;
+struct ParserContext;
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -173,6 +177,10 @@ typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_V2_ {
     UINT32 EcWrite : 12;
 } FLASH_DESCRIPTOR_MASTER_SECTION_V2;
 
+// The masters of legacy descriptors are BIOS, ME and GbE; later ones add a reserved one and EC
+#define FLASH_DESCRIPTOR_MASTERS_V1      3
+#define FLASH_DESCRIPTOR_MASTERS_V2      5
+#define FLASH_DESCRIPTOR_MASTER_EC_INDEX 4
 // Masters 6 and 7 of the 16 KB layout, by their index in the section
 #define FLASH_DESCRIPTOR_MASTER_6_INDEX 5
 #define FLASH_DESCRIPTOR_MASTER_7_INDEX 6
@@ -197,11 +205,20 @@ typedef struct FLASH_DESCRIPTOR_UPPER_MAP_ {
     UINT8 MipTableBase; // Cannon Lake and later, bits [11:4]
 } FLASH_DESCRIPTOR_UPPER_MAP;
 
+// A base of the upper map left erased
+#define FLASH_DESCRIPTOR_BASE_ERASED 0xFF
+
+// FLMAP2, the third dword of the map, read as a dword: its layout differs between platforms, and some leave
+// it erased
+#define FLASH_DESCRIPTOR_FLMAP2_OFFSET 8
 // FLMAP2 from Tiger Lake on: the CPU straps follow the MIP table, at an offset in bits [11:2]
 #define FLASH_DESCRIPTOR_CPU_STRAPS_OFFSET_MASK 0x00000FFC
 #define FLASH_DESCRIPTOR_CPU_STRAPS_COUNT_SHIFT 16
 // Bits reserved in that form, set in the older one by the strap count and register-init fields
 #define FLASH_DESCRIPTOR_CPU_STRAPS_RESERVED 0xFF00F003
+
+// Bits 9:8 of the second PCH strap, which tell the two strap layouts with 90 straps apart
+#define FLASH_DESCRIPTOR_STRAP_FAMILY_MASK 0x300
 
 // VSCC table entry structure
 typedef struct VSCC_TABLE_ENTRY_ {
@@ -227,23 +244,56 @@ typedef struct VSCC_TABLE_ENTRY_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// Calculate address of data structure addressed by descriptor address format
-// 8 bit base or limit
-extern const UINT8* calculateAddress8(const UINT8* baseAddress, const UINT8 baseOrLimit);
-// 16 bit base or limit
-extern const UINT8* calculateAddress16(const UINT8* baseAddress, const UINT16 baseOrLimit);
+// A region of an Intel image as the descriptor places it, or a padding between regions
+struct IntelRegion {
+    UINT32 offset = 0;
+    UINT32 length = 0;
+    UINT32 missing = 0; // bytes past the end of the image
+    UINT8 type = 0;
+    UByteArray data;
+    friend bool operator<(const IntelRegion & lhs, const IntelRegion & rhs) { return lhs.offset < rhs.offset; }
+};
 
-// Calculate offset of region using it's base
-extern UINT32 calculateRegionOffset(const UINT16 base);
-// Calculate size of region using it's base and limit
-extern UINT32 calculateRegionSize(const UINT16 base, const UINT16 limit);
+// A flash descriptor as read from the start of an Intel image, with the sections its map leads to
+struct IntelDescriptor {
+    FLASH_DESCRIPTOR_HEADER header;
+    UINT32 mapOffset; // 14h, or 4h in ICH8 to ICH10, which have no reserved vector
+    FLASH_DESCRIPTOR_MAP map;
+    UINT32 flmap2;
+    FLASH_DESCRIPTOR_UPPER_MAP upperMap;
+    UINT32 upperMapDword; // FFFFFFFFh in descriptors without a VSCC table
+    UINT32 regionSectionOffset;
+    FLASH_DESCRIPTOR_REGION_SECTION regionSection;
+    FLASH_DESCRIPTOR_COMPONENT_SECTION componentSection;
+    UINT8 version; // 1 for legacy descriptors, 2 from Skylake on
+};
 
-// Return human-readable chip name for given JEDEC ID
-extern UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1);
+// The offset and size of a region from its base and limit, in 4 KB units
+UINT32 calculateRegionOffset(const UINT16 base);
+UINT32 calculateRegionSize(const UINT16 base, const UINT16 limit);
 
-UString masterAccess(const UINT32 master, const UINT8 descriptorVersion);
-UString topSwapSizeToUString(const UINT32 size);
-UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP & descriptorMap, UINT32 & size);
-UINT32 misplacedTopSwapCopy(const UByteArray & bios, const UINT32 size);
+// The name of a flash chip by its JEDEC ID, or "Unknown" with its maker where the first byte names one
+UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1);
+
+// Reads the descriptor at the start of an image and checks its map. U_ITEM_NOT_FOUND when there is none
+USTATUS readIntelDescriptor(ParserContext & context, const UByteArray & image, IntelDescriptor & descriptor);
+
+// The size of the descriptor region: 4 KB, or what its own entry says when that fits before the first region
+UINT32 intelDescriptorRegionSize(const IntelDescriptor & descriptor, const UINT32 firstRegionOffset);
+// Whether the descriptor region has the 16 KB layout of Meteor Lake and later
+bool isResilientDescriptor(const IntelDescriptor & descriptor, const UINT32 regionSize);
+
+// The counts of the descriptor's map, for the info of the Intel image. The CPU straps of Tiger Lake and later
+// are told by the ME region
+void addIntelDescriptorCounts(ItemInfo & info, const IntelDescriptor & descriptor, const UByteArray & meRegion,
+                              const UINT32 localOffset);
+// The info of the descriptor region, with its checks, which report on the image's item
+USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image,
+                               const IntelDescriptor & descriptor, const std::vector<IntelRegion> & regions,
+                               const UINT32 regionSize, const UINT32 localOffset, const UModelIndex & imageIndex,
+                               ItemInfo & info);
+// The descriptor, its two backup slots and the spare space of the 16 KB layout, as items of the region
+void addResilientDescriptorParts(ParserContext & context, const UByteArray & region,
+                                 const UModelIndex & regionIndex);
 
 #endif // INTEL_FLASH_DESCRIPTOR_H
