@@ -172,14 +172,37 @@ static USTATUS parseBiosRegion(ParserContext & context, const UByteArray & bios,
     return context.parseRawArea(index);
 }
 
-// The regions an Intel image's descriptor places, before the paddings between them are added
+// The regions an Intel image's descriptor places, and the paddings between them
 struct IntelRegionMap {
     std::vector<IntelRegion> regions;
     IntelRegion me;      // Its data tells the form of the CPU straps
     UINT32 meEnd = 0;    // Where Gigabyte's layout starts the BIOS region
     UINT64 flashEnd = 0; // The end of the BIOS region, past the end of a dump cut short
     bool biosRegionEmpty = false;
+    UINT32 descriptorRegionSize = 0;
+    bool resilientLayout = false; // The 16 KB layout, which names regions 9 and 10 apart
+    // Messages about the regions wait for the image item, which is added only once the map is usable
+    std::vector<Message> messages;
 };
+
+// Keeps a message about the regions until the item it goes on is known
+static void keepMessage(IntelRegionMap & map, const UINT8 level, const UINT32 number, const UString & text)
+{
+    const Message message = { level, number, text, UModelIndex() };
+    map.messages.push_back(message);
+}
+
+// Adds the messages kept about the regions, in their order, to the item given
+static void addRegionMessages(ParserContext & context, const IntelRegionMap & map, const UModelIndex & index)
+{
+    for (size_t i = 0; i < map.messages.size(); i++) {
+        const Message & message = map.messages[i];
+        if (message.level == MessageLevels::Error)
+            context.msgError(message.number, message.text, index);
+        else
+            context.msgWarning(message.number, message.text, index);
+    }
+}
 
 // A limit below the base marks an unused region. Its size would wrap around, and the region's end would come
 // before its start, so that the padding after it covered the region itself
@@ -200,20 +223,18 @@ static IntelRegion regionAt(const UINT8 type, const UINT16 base, const UINT16 li
 // Takes a region's data from the image. One of two flash chips, or a dump cut short, holds only a part of the
 // regions, so the part of one that is there stays, and one wholly past the end of the image is left out
 static bool takeRegion(ParserContext & context, const UByteArray & image, IntelRegion & region,
-                       const UModelIndex & messageIndex)
+                       IntelRegionMap & map)
 {
     const UINT32 imageSize = (UINT32)image.size();
     if (region.offset + region.length > imageSize) {
         UString where(" region goes on behind the end of the opened image");
         if (region.offset >= imageSize)
             where = UString(" region is located outside of the opened image");
-        context.msgWarning(
-            IntelImageMessages::RegionOutsideImage,
-            itemSubtypeToUString(Types::Region, region.type)
-                + where
-                + UString(
-                    ". If your system uses dual-chip storage, please append another part to the opened image"),
-            messageIndex);
+        keepMessage(map, MessageLevels::Warning, IntelImageMessages::RegionOutsideImage,
+                    itemSubtypeToUString(Types::Region, region.type)
+                        + where
+                        + UString(". If your system uses dual-chip storage, please append another part to the "
+                                  "opened image"));
         context.imageState.intelImageIsCut = true;
         if (region.offset >= imageSize)
             return false;
@@ -226,7 +247,7 @@ static bool takeRegion(ParserContext & context, const UByteArray & image, IntelR
 
 // The ME region, or the $IMD image directory that server flash without a PCH keeps in region 2
 static void addMeRegion(ParserContext & context, const UByteArray & image, const IntelDescriptor & descriptor,
-                        const UModelIndex & messageIndex, IntelRegionMap & map)
+                        IntelRegionMap & map)
 {
     const FLASH_DESCRIPTOR_REGION_SECTION & section = descriptor.regionSection;
     map.me.type = Subtypes::MeRegion;
@@ -234,7 +255,7 @@ static void addMeRegion(ParserContext & context, const UByteArray & image, const
         return;
     map.me = regionAt(Subtypes::MeRegion, section.MeBase, section.MeLimit);
     map.meEnd = map.me.offset + map.me.length;
-    if (!takeRegion(context, image, map.me, messageIndex))
+    if (!takeRegion(context, image, map.me, map))
         return;
     if (isImdRegion(map.me.data))
         map.me.type = Subtypes::ImdRegion;
@@ -244,20 +265,20 @@ static void addMeRegion(ParserContext & context, const UByteArray & image, const
 // The BIOS region, which every image has. Gigabyte's descriptor gives it the whole flash, and it starts where the
 // ME region ends
 static USTATUS addBiosRegion(ParserContext & context, const UByteArray & image, const IntelDescriptor & descriptor,
-                             const UModelIndex & messageIndex, IntelRegionMap & map)
+                             IntelRegionMap & map)
 {
     const FLASH_DESCRIPTOR_REGION_SECTION & section = descriptor.regionSection;
     if (!regionEntryUsed(section.BiosBase, section.BiosLimit)) {
-        context.msgError(IntelImageMessages::BiosRegionMissing,
-                         UString("Descriptor parsing failed, BIOS region not found in descriptor"));
+        keepMessage(map, MessageLevels::Error, IntelImageMessages::BiosRegionMissing,
+                    UString("Descriptor parsing failed, BIOS region not found in descriptor"));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     IntelRegion bios = regionAt(Subtypes::BiosRegion, section.BiosBase, section.BiosLimit);
     const UINT32 imageSize = (UINT32)image.size();
     if (bios.offset == 0 && bios.length == imageSize) {
         if (!map.me.offset) {
-            context.msgWarning(IntelImageMessages::GigabyteBiosRegionUnknown,
-                               UString("Can't determine BIOS region start from Gigabyte-specific descriptor"));
+            keepMessage(map, MessageLevels::Warning, IntelImageMessages::GigabyteBiosRegionUnknown,
+                        UString("Can't determine BIOS region start from Gigabyte-specific descriptor"));
             return U_INVALID_FLASH_DESCRIPTOR;
         }
         bios.offset = std::min(map.meEnd, imageSize);
@@ -266,7 +287,7 @@ static USTATUS addBiosRegion(ParserContext & context, const UByteArray & image, 
 
     map.biosRegionEmpty = bios.length == 0;
     map.flashEnd = (UINT64)bios.offset + bios.length;
-    if (!map.biosRegionEmpty && takeRegion(context, image, bios, messageIndex))
+    if (!map.biosRegionEmpty && takeRegion(context, image, bios, map))
         map.regions.push_back(bios);
     return U_SUCCESS;
 }
@@ -274,8 +295,7 @@ static USTATUS addBiosRegion(ParserContext & context, const UByteArray & image, 
 // Regions 3 to 15, of which legacy descriptors have 3 to 6. Lunar Lake and later keep the OSSE in region 10,
 // which its layout tells
 static USTATUS addOtherRegions(ParserContext & context, const UByteArray & image,
-                               const IntelDescriptor & descriptor, const UModelIndex & messageIndex,
-                               IntelRegionMap & map)
+                               const IntelDescriptor & descriptor, IntelRegionMap & map)
 {
     const ByteReader reader(image);
     for (UINT8 i = Subtypes::GbeRegion; i <= Subtypes::PttRegion; i++) {
@@ -292,7 +312,7 @@ static USTATUS addOtherRegions(ParserContext & context, const UByteArray & image
         if (!regionEntryUsed(base, limit) || erased)
             continue;
         IntelRegion region = regionAt(i, base, limit);
-        if (region.length == 0 || !takeRegion(context, image, region, messageIndex))
+        if (region.length == 0 || !takeRegion(context, image, region, map))
             continue;
         if (region.type == Subtypes::IeRegion && isOsseRegion(region.data))
             region.type = Subtypes::OsseRegion;
@@ -314,16 +334,15 @@ static IntelRegion paddingRegion(const UByteArray & image, const UINT32 offset, 
 
 // Adds the paddings between the descriptor and the first region, between regions and behind the last one. A
 // region that overlaps the descriptor or another region leaves the region map unusable
-static USTATUS addPaddingRegions(ParserContext & context, const UByteArray & image,
-                                 const UINT32 descriptorRegionSize, const UModelIndex & messageIndex,
-                                 std::vector<IntelRegion> & regions)
+static USTATUS addPaddingRegions(const UByteArray & image, IntelRegionMap & map)
 {
+    std::vector<IntelRegion> & regions = map.regions;
+    const UINT32 descriptorRegionSize = map.descriptorRegionSize;
     const UINT32 firstRegionOffset = regions.empty() ? (UINT32)image.size() : regions.front().offset;
     if (firstRegionOffset < descriptorRegionSize) {
-        context.msgError(IntelImageMessages::RegionOverlapsDescriptor,
-                         itemSubtypeToUString(Types::Region, regions.front().type)
-                             + UString(" region has intersection with flash descriptor"),
-                         messageIndex);
+        keepMessage(map, MessageLevels::Error, IntelImageMessages::RegionOverlapsDescriptor,
+                    itemSubtypeToUString(Types::Region, regions.front().type)
+                        + UString(" region has intersection with flash descriptor"));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     if (firstRegionOffset > descriptorRegionSize)
@@ -333,12 +352,11 @@ static USTATUS addPaddingRegions(ParserContext & context, const UByteArray & ima
     for (size_t i = 1; i < regions.size(); i++) {
         const UINT32 previousRegionEnd = regions[i - 1].offset + regions[i - 1].length;
         if (regions[i].offset < previousRegionEnd) {
-            context.msgError(IntelImageMessages::RegionsOverlap,
-                             itemSubtypeToUString(Types::Region, regions[i].type)
-                                 + UString(" region has intersection with ")
-                                 + itemSubtypeToUString(Types::Region, regions[i - 1].type)
-                                 + UString(" region"),
-                             messageIndex);
+            keepMessage(map, MessageLevels::Error, IntelImageMessages::RegionsOverlap,
+                        itemSubtypeToUString(Types::Region, regions[i].type)
+                            + UString(" region has intersection with ")
+                            + itemSubtypeToUString(Types::Region, regions[i - 1].type)
+                            + UString(" region"));
             return U_INVALID_FLASH_DESCRIPTOR;
         }
         if (regions[i].offset > previousRegionEnd) {
@@ -356,6 +374,35 @@ static USTATUS addPaddingRegions(ParserContext & context, const UByteArray & ima
     if (lastRegionEnd < (UINT64)image.size())
         regions.push_back(paddingRegion(image, (UINT32)lastRegionEnd, (UINT32)(image.size() - lastRegionEnd)));
     return U_SUCCESS;
+}
+
+// Reads the regions the descriptor places, in the order of their offsets, and adds the paddings between them
+static USTATUS readRegionMap(ParserContext & context, const UByteArray & image, const IntelDescriptor & descriptor,
+                             IntelRegionMap & map)
+{
+    addMeRegion(context, image, descriptor, map);
+    USTATUS result = addBiosRegion(context, image, descriptor, map);
+    if (result)
+        return result;
+    result = addOtherRegions(context, image, descriptor, map);
+    if (result)
+        return result;
+    std::vector<IntelRegion> & regions = map.regions;
+    std::sort(regions.begin(), regions.end());
+
+    const UINT32 firstRegionOffset = regions.empty() ? (UINT32)image.size() : regions.front().offset;
+    map.descriptorRegionSize = intelDescriptorRegionSize(descriptor, firstRegionOffset);
+
+    // The 16 KB layout names regions 9 and 10 padding and ESE recovery boot. Lunar Lake and later keep the OSSE
+    // in region 10 instead, which its contents tell
+    map.resilientLayout = isResilientDescriptor(descriptor, map.descriptorRegionSize);
+    for (size_t i = 0; i < regions.size(); i++) {
+        if (map.resilientLayout && regions[i].type == Subtypes::DevExp2Region)
+            regions[i].type = Subtypes::PaddingRegion;
+        else if (map.resilientLayout && regions[i].type == Subtypes::IeRegion)
+            regions[i].type = Subtypes::EseRegion;
+    }
+    return addPaddingRegions(image, map);
 }
 
 // Adds the item of a region or of a padding between regions, and parses its contents. The index of the region
@@ -420,34 +467,15 @@ USTATUS parseIntelImage(ParserContext & context, const UByteArray & intelImage, 
     if (result)
         return result;
 
-    // The image isn't in the tree yet, so messages about its regions go to the item index holds on entry, usually
-    // none
+    // The image item is added only once its region map is usable. Without it, the messages about the regions go
+    // with the failure to the item index holds on entry, usually none
     IntelRegionMap map;
-    addMeRegion(context, intelImage, descriptor, index, map);
-    result = addBiosRegion(context, intelImage, descriptor, index, map);
-    if (result)
+    result = readRegionMap(context, intelImage, descriptor, map);
+    if (result) {
+        addRegionMessages(context, map, index);
         return result;
-    result = addOtherRegions(context, intelImage, descriptor, index, map);
-    if (result)
-        return result;
-    std::vector<IntelRegion> & regions = map.regions;
-    std::sort(regions.begin(), regions.end());
-
-    const UINT32 firstRegionOffset = regions.empty() ? (UINT32)intelImage.size() : regions.front().offset;
-    const UINT32 descriptorRegionSize = intelDescriptorRegionSize(descriptor, firstRegionOffset);
-
-    // The 16 KB layout names regions 9 and 10 padding and ESE recovery boot. Lunar Lake and later keep the OSSE
-    // in region 10 instead, which its contents tell
-    const bool resilientLayout = isResilientDescriptor(descriptor, descriptorRegionSize);
-    for (size_t i = 0; i < regions.size(); i++) {
-        if (resilientLayout && regions[i].type == Subtypes::DevExp2Region)
-            regions[i].type = Subtypes::PaddingRegion;
-        else if (resilientLayout && regions[i].type == Subtypes::IeRegion)
-            regions[i].type = Subtypes::EseRegion;
     }
-    result = addPaddingRegions(context, intelImage, descriptorRegionSize, index, regions);
-    if (result)
-        return result;
+    const std::vector<IntelRegion> & regions = map.regions;
 
     ItemInfo imageInfo;
     addIntelDescriptorCounts(imageInfo, descriptor, map.me.data, localOffset);
@@ -457,6 +485,7 @@ USTATUS parseIntelImage(ParserContext & context, const UByteArray & intelImage, 
     index =
         context.model->addItem(localOffset, Types::Image, Subtypes::IntelImage, UString("Intel image"), UString(),
                                imageInfo.lines(), UByteArray(), intelImage, UByteArray(), Fixed, parent);
+    addRegionMessages(context, map, index);
     // Only the Gigabyte layout can leave the BIOS region no bytes, when the ME region ends at the end of the image
     if (map.biosRegionEmpty)
         context.msgWarning(
@@ -466,15 +495,15 @@ USTATUS parseIntelImage(ParserContext & context, const UByteArray & intelImage, 
             index);
 
     ItemInfo descriptorInfo;
-    result = addIntelDescriptorInfo(context, intelImage, descriptor, regions, descriptorRegionSize, localOffset,
-                                    index, descriptorInfo);
+    result = addIntelDescriptorInfo(context, intelImage, descriptor, regions, map.descriptorRegionSize,
+                                    localOffset, index, descriptorInfo);
     if (result)
         return result;
-    const UByteArray body = intelImage.left(descriptorRegionSize);
+    const UByteArray body = intelImage.left(map.descriptorRegionSize);
     UModelIndex regionIndex =
         context.model->addItem(0, Types::Region, Subtypes::DescriptorRegion, UString("Descriptor region"),
                                UString(), descriptorInfo.lines(), UByteArray(), body, UByteArray(), Fixed, index);
-    if (resilientLayout)
+    if (map.resilientLayout)
         addResilientDescriptorParts(context, body, regionIndex);
 
     // The first failure is the image's result, and the other regions are parsed all the same

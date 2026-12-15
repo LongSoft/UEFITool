@@ -138,6 +138,48 @@ TEST_CASE("A GbE region cut short before its MAC address and version is an item 
     CHECK(items[3] == "GbE region 3000h 5h, missing FFBh (4091)");
 }
 
+TEST_CASE("The messages about regions behind the end of an Intel image are about the image item")
+{
+    // The image ends 5 bytes into the GbE region in block 3, and the PDR region in block 4 is wholly behind it
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::MeRegion, 1, 1));
+    regions.push_back(region(Subtypes::BiosRegion, 2, 2));
+    regions.push_back(region(Subtypes::GbeRegion, 3, 3));
+    regions.push_back(region(Subtypes::PdrRegion, 4, 4));
+    const std::string bytes = intelDescriptor(regions)
+        + std::string(0x1000, '\x5A')
+        + ffsVolume(std::vector<std::string>(), 0x1000)
+        + std::string(5, '\x11');
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+    const UModelIndex image = model.index(0, 0);
+    REQUIRE(model.subtype(image) == Subtypes::IntelImage);
+    CHECK(countMessages(parser, "GbE region goes on behind the end of the opened image", image) == 1);
+    CHECK(countMessages(parser, "PDR region is located outside of the opened image", image) == 1);
+}
+
+TEST_CASE("The messages about regions of an Intel image that can't be used are about no item")
+{
+    // The BIOS region overlaps the ME region, so there is no image item for the messages to be about
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::MeRegion, 1, 2));
+    regions.push_back(region(Subtypes::BiosRegion, 2, 3));
+    const std::string bytes = intelDescriptor(regions) + std::string(0x3000, '\x5A');
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(toBytes(bytes));
+    const std::vector<Message> messages = parser.getMessages();
+    size_t overlaps = 0;
+    for (size_t i = 0; i < messages.size(); i++) {
+        if (messages[i].number != IntelImageMessages::RegionsOverlap)
+            continue;
+        CHECK(!messages[i].index.isValid());
+        overlaps++;
+    }
+    CHECK(overlaps == 1);
+}
+
 TEST_CASE("A region no parser is made for is searched for volumes like other raw data")
 {
     const UINT8 types[] = { Subtypes::EcRegion, Subtypes::Reserved2Region };

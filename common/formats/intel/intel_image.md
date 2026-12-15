@@ -89,7 +89,9 @@ whose limit is zero or below its base, or both FFFFh, is unused.
 
 ## Messages
 
-The messages of the image and of its [descriptor](intel_flash_descriptor.md).
+The messages of the image and of its [descriptor](intel_flash_descriptor.md). The image item is added only
+once the region map is usable, so the messages about the regions, IFD-005 to IFD-009, are about the image item
+when there is one, and about no item when the region map can't be used.
 
 | Number | Level | Message |
 |---|---|---|
@@ -97,7 +99,7 @@ The messages of the image and of its [descriptor](intel_flash_descriptor.md).
 | IFD-002 | error | Invalid descriptor master base ... |
 | IFD-003 | error | Invalid descriptor region base ... |
 | IFD-004 | error | Invalid descriptor component base ... |
-| IFD-005 | warning | ... region is located outside of the opened image |
+| IFD-005 | warning | ... region goes on behind the end of the opened image, or ... region is located outside of the opened image |
 | IFD-006 | warning | Can't determine BIOS region start from Gigabyte-specific descriptor |
 | IFD-007 | error | Descriptor parsing failed, BIOS region not found in descriptor |
 | IFD-008 | error | ... region has intersection with flash descriptor |
