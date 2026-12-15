@@ -59,7 +59,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FPT | The partition table of ME regions | below |
 | IFWI | IFWI layouts of ME regions | below |
 | BPDT | Boot partition descriptor tables | below |
-| CPD | Code partition directories | below |
+| CPD | Code partition directories | [intel_cpd.md](formats/intel/intel_cpd.md) |
 | MECODE | Code partitions of ME 6 to 10 | below |
 | AMD | AMD images and their embedded firmware structure | below |
 | PSP | AMD PSP and BIOS directories | below |
@@ -390,33 +390,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | BPDT-008 | warning | BPDT partition is located inside another BPDT partition, skipped |
 | BPDT-009 | error | BPDT partition intersects with previous one, skipped |
 | BPDT-010 | warning | BPDT entry of unknown type found |
-
-## CPD: code partition directories
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| CPD-001 | error | CPD too small to fit rev1 partition table header |  |
-| CPD-002 | error | CPD too small to fit rev2 partition table header |  |
-| CPD-003 | warning | Unknown CPD partition table header version ... |  |
-| CPD-004 | error | CPD too small to fit the whole partition table |  |
-| CPD-005 | error | Partition size mismatch between partition table (...) and partition metadata (...) |  |
-| CPD-006 | warning | CPD metadata without a code partition |  |
-| CPD-007 | error | CPD partition has intersection with CPD partition table, skipped |  |
-| CPD-008 | error | CPD partition is located outside of the opened image, skipped |  |
-| CPD-009 | error | CPD partition is compressed but doesn't have metadata and can't fit into its region, length adjusted |  |
-| CPD-010 | error | CPD partition can't fit into its region, truncated |  |
-| CPD-011 | warning | CPD partition is located inside another CPD partition, skipped |  |
-| CPD-012 | error | CPD partition intersects with previous one, skipped |  |
-| CPD-013 | error | CPD manifest partition is compressed or has an invalid header, not parsed |  |
-| CPD-014 | warning | CPD manifest is signed with a leaked key (...), anyone can sign a modified one |  |
-| CPD-015 | warning | CPD partition of unknown type found |  |
-| CPD-016 | info | Partition is split over two boot partitions, ... |  |
-| CPD-017 | error | Decompression failed with error ... | module |
-| CPD-018 | error | Decompressed data is empty | module |
-| CPD-019 | error | Decompressed size stored in metadata ... (...) differs from actual ... (...) |  |
-| CPD-020 | error | Module matches its image hash neither compressed nor uncompressed |  |
-| CPD-021 | warning | IFWI Partition Manifest hash size is ..., maximum allowed is ..., truncated |  |
-| CPD-022 | warning | CPD extension of unknown type ... found |  |
 
 ## MECODE: code partitions of ME 6 to 10
 

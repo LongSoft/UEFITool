@@ -2881,26 +2881,6 @@ TEST_CASE("A manifest whose partitions can't be found is no ME update image")
     CHECK(rootSubtype(padTo(meManifest("FTPR", std::string()), 0x2000, 'f')) == Subtypes::UefiImage);
 }
 
-TEST_CASE("A file holding one CSE partition is an ME partition named as its CPD")
-{
-    const UByteArray image = toBytes(cpdFile(2, 1));
-    TreeModel model;
-    FfsParser parser(&model);
-    (void)parser.parse(image);
-    const UModelIndex root = model.index(0, 0);
-    CHECK(model.type(root) == Types::MePartition);
-    CHECK(model.subtype(root) == Subtypes::CodeFptPartition);
-    CHECK(str(model.name(root)) == "TEST");
-    CHECK(model.fullSize(root) == 0x1000);
-    REQUIRE(model.rowCount(root) > 0);
-    CHECK(model.type(model.index(0, 0, root)) == Types::CpdStore);
-    CHECK(ParserInvariants(&model).verify(image).empty());
-
-    // A table of another version, or one running past the end of the file, is no CPD
-    CHECK(rootSubtype(cpdFile(3, 1)) == Subtypes::UefiImage);
-    CHECK(rootSubtype(cpdFile(2, 0x1000)) == Subtypes::UefiImage);
-}
-
 TEST_CASE("The volume top file points at the startup code, the PEI core and the boot volume")
 {
     const size_t size = 0x10000;
@@ -3232,38 +3212,6 @@ TEST_CASE("Bytes behind the last partition of an ME partition table without a si
     }
 }
 
-TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
-{
-    // The image hash covers the module's packed or its unpacked data, and only the hashes tell which
-    const std::string packed = cseModule();
-    const std::string unpacked = unpackedCseModule();
-    const struct {
-        std::string hash;
-        const char* result;
-    } cases[] = { { reversedHash(unpacked, SHA384_HASH_SIZE), "Image hash: valid for the uncompressed data\n" },
-                  { reversedHash(unpacked, SHA256_HASH_SIZE), "Image hash: valid for the uncompressed data\n" },
-                  { reversedHash(packed, SHA256_HASH_SIZE), "Image hash: valid for the compressed data\n" } };
-    for (size_t i = 0; i < 3; i++) {
-        TreeModel model;
-        std::vector<std::string> messages;
-        const UModelIndex module = parseCseModule(
-            cseModuleFile(packed, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, cases[i].hash), model, messages);
-        REQUIRE(module.isValid());
-        CHECK(messages.empty());
-        CHECK(model.body(module) == toBytes(packed));
-        const std::string info = str(model.info(module));
-        CHECK(info.find(str(usprintf("Compression algorithm: LZMA\nLZMA dictionary size: 10000h\n"
-                                     "Uncompressed size: %Xh (%u)",
-                                     (UINT32)unpacked.size(), (UINT32)unpacked.size())))
-              != std::string::npos);
-        CHECK(info.find(cases[i].result) != std::string::npos);
-
-        CHECK(model.rowCount(module) == 0);
-        CHECK(model.compressed(module));
-        CHECK(model.uncompressedData(module) == toBytes(unpacked));
-    }
-}
-
 TEST_CASE("A code partition of ME 6 to 10 shows its manifest and modules")
 {
     const std::string partition = meCodePartition(false);
@@ -3463,149 +3411,6 @@ TEST_CASE("Huffman modules of an ME code partition without a chunk table stay a 
     CHECK(items[2].find("HOSTCOMM 750h ") == 0);
 }
 
-TEST_CASE("Two CSE partition entries for the same bytes are one module, without a message")
-{
-    // The entry of another place inside the module still gets one
-    for (size_t i = 0; i < 2; i++) {
-        CAPTURE(i);
-        std::string file = cseModuleFile(std::string(0x300, 'm'), CPD_EXT_MODULE_COMPRESSION_TYPE_UNCOMPRESSED, 0,
-                                         std::string(SHA256_HASH_SIZE, '\0'));
-        // The manifest moves behind the fourth entry
-        put(file, 0x04, 4, 4);
-        const std::string manifest = file.substr(0x60, 0x80);
-        file.replace(0x60, 0x80, std::string(0x80, '\0'));
-        file.replace(0x80, 0x80, manifest);
-        put(file, 0x14 + 12, 0x80, 4);
-        put(file, 0x14 + 16, 0x80, 4);
-        file.replace(0x14 + 24 * 3, 6, "second");
-        put(file, 0x14 + 24 * 3 + 12, 0x200 + 0x100 * i, 4);
-        put(file, 0x14 + 24 * 3 + 16, 0x300 - 0x100 * i, 4);
-        TreeModel model;
-        std::vector<std::string> messages;
-        const UModelIndex module = parseCseModule(file, model, messages);
-        REQUIRE(module.isValid());
-        CHECK(model.offset(module) == 0x200);
-        size_t inside = 0;
-        for (size_t k = 0; k < messages.size(); k++)
-            inside += messages[k].find("inside another CPD partition") != std::string::npos ? 1 : 0;
-        CHECK(inside == i);
-    }
-}
-
-TEST_CASE("An LZMA module of a CSE partition that matches neither hash or doesn't unpack gets a message")
-{
-    TreeModel model;
-    std::vector<std::string> messages;
-    UModelIndex module = parseCseModule(
-        cseModuleFile(cseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, std::string(SHA256_HASH_SIZE, 'h')),
-        model, messages);
-    REQUIRE(module.isValid());
-    CHECK_FALSE(model.hasEmptyUncompressedData(module));
-    const std::string info = str(model.info(module));
-    CHECK(info.find("\nImage hash: invalid\n  Stored hash: ") != std::string::npos);
-    CHECK(info.find("\n  Hash of the uncompressed data: ") != std::string::npos);
-    CHECK(info.find("\n  Hash of the compressed data: ") != std::string::npos);
-    REQUIRE(messages.size() == 1);
-    CHECK(messages[0].find("image hash") != std::string::npos);
-
-    // Without the three zero bytes after the LZMA header this isn't the layout CSE modules use
-    std::string other = cseModule();
-    other[13] = 1;
-    TreeModel otherModel;
-    messages.clear();
-    module = parseCseModule(
-        cseModuleFile(other, CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, reversedHash(other, SHA256_HASH_SIZE)),
-        otherModel, messages);
-    REQUIRE(module.isValid());
-    CHECK(otherModel.hasEmptyUncompressedData(module));
-    REQUIRE(messages.size() == 1);
-    CHECK(messages[0].find("Decompression failed") != std::string::npos);
-}
-
-TEST_CASE("Encrypted, erased and uncompressed modules of a CSE partition stay as they are")
-{
-    const std::string hash = reversedHash(unpackedCseModule(), SHA256_HASH_SIZE);
-    const std::string files[] = {
-        cseModuleFile(cseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 1, hash),
-        cseModuleFile(std::string(0x100, '\xFF'), CPD_EXT_MODULE_COMPRESSION_TYPE_LZMA, 0, hash),
-        cseModuleFile(unpackedCseModule(), CPD_EXT_MODULE_COMPRESSION_TYPE_UNCOMPRESSED, 0, hash)
-    };
-    for (size_t i = 0; i < 3; i++) {
-        TreeModel model;
-        std::vector<std::string> messages;
-        const UModelIndex module = parseCseModule(files[i], model, messages);
-        REQUIRE(module.isValid());
-        CHECK(messages.empty());
-        CHECK(model.hasEmptyUncompressedData(module));
-        CHECK_FALSE(model.compressed(module));
-    }
-}
-
-TEST_CASE("A Huffman module of a CSE partition holds its unpacked data")
-{
-    // The version of the partition's manifest tells the codes, and a module without metadata takes its size from
-    // the partition table
-    const struct {
-        UINT16 major;
-        UINT16 minor;
-        bool me11;
-    } versions[] = { { 11, 8, true },  { 4, 1, true },   { 14, 5, true },
-                     { 12, 0, false }, { 14, 1, false }, { 16, 1, false } };
-    for (size_t i = 0; i < 12; i++) {
-        const bool metadata = i % 2 == 0;
-        const bool me11 = versions[i / 2].me11;
-        TreeModel model;
-        std::vector<std::string> messages;
-        const UModelIndex module = parseCseModule(
-            cseHuffmanFile(huffmanModule(me11), me11, versions[i / 2].major, versions[i / 2].minor, metadata),
-            model, messages);
-        REQUIRE(module.isValid());
-        CHECK(messages.empty());
-        const std::string info = str(model.info(module));
-        CHECK(info.find("Compression algorithm: Huffman") != std::string::npos);
-        CHECK(model.rowCount(module) == 0);
-        CHECK(model.uncompressedData(module) == toBytes(unpackedHuffmanModule(me11)));
-        CHECK((info.find("\nImage hash: valid for the uncompressed data\n") != std::string::npos) == metadata);
-    }
-}
-
-TEST_CASE("A damaged Huffman module of a CSE partition gets a message, an encrypted or erased one doesn't")
-{
-    // A page with another code than the two known, pages out of order, a page whose codewords run past its end,
-    // and a size that isn't whole pages
-    const std::string module = huffmanModule(true);
-    std::string otherCode = module;
-    put(otherCode, 0, 0x80000000, 4);
-    std::string unordered = module;
-    put(unordered, 0, 0x40000400, 4);
-    const std::string cut = module.substr(0, module.size() - 1);
-    const std::string damaged[] = { cseHuffmanFile(otherCode, true, 11, 8, true),
-                                    cseHuffmanFile(unordered, true, 11, 8, true),
-                                    cseHuffmanFile(cut, true, 11, 8, true),
-                                    cseHuffmanFile(module, true, 11, 8, true, 0x1F00) };
-    for (size_t i = 0; i < 4; i++) {
-        TreeModel model;
-        std::vector<std::string> messages;
-        const UModelIndex item = parseCseModule(damaged[i], model, messages);
-        REQUIRE(item.isValid());
-        CHECK(model.rowCount(item) == 0);
-        REQUIRE(messages.size() == 1);
-        CHECK(messages[0].find("Decompression failed") != std::string::npos);
-    }
-
-    const std::string unchanged[] = { cseHuffmanFile(module, true, 11, 8, true, 0x2000, 1),
-                                      cseHuffmanFile(std::string(0x100, '\xFF'), true, 11, 8, true),
-                                      cseHuffmanFile(std::string(0x100, '\xFF'), true, 11, 8, false) };
-    for (size_t i = 0; i < 3; i++) {
-        TreeModel model;
-        std::vector<std::string> messages;
-        const UModelIndex item = parseCseModule(unchanged[i], model, messages);
-        REQUIRE(item.isValid());
-        CHECK(model.rowCount(item) == 0);
-        CHECK(messages.empty());
-    }
-}
-
 TEST_CASE("Only the IBB loader partitions are mapped below 4 GB, each by its own volume top file")
 {
     // The CSE loads the IBB partition to another address, though it lies higher in the image, and a second boot
@@ -3650,79 +3455,6 @@ TEST_CASE("Only the IBB loader partitions are mapped below 4 GB, each by its own
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A partition split over two boot partitions is read as a whole, each item at its place in the image")
-{
-    // The cut 3000h bytes into the partition goes through the OBB volume and its second file. The second part
-    // comes first in the image, at 1000h, and the first part at 4000h
-    const std::string whole = obbPartition();
-    const std::string bytes = splitBootPartition(whole.substr(0x3000), splitSecondPart)
-        + splitBootPartition(whole.substr(0, 0x3000), splitFirstPart);
-    const UByteArray image = toBytes(bytes);
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(ParserInvariants(&model).verify(image).empty());
-
-    const UModelIndex root = model.index(0, 0);
-    REQUIRE(model.rowCount(root) == 2);
-    const UModelIndex second =
-        model.index(model.rowCount(model.index(0, 0, root)) - 1, 0, model.index(0, 0, root));
-    const UModelIndex first = model.index(model.rowCount(model.index(1, 0, root)) - 1, 0, model.index(1, 0, root));
-    REQUIRE(model.base(second) == 0x1000);
-    REQUIRE(model.base(first) == 0x4000);
-
-    // The first part ends with the bytes of the cut entry up to the cut, which holds the whole volume
-    REQUIRE(model.rowCount(first) == 4);
-    const UModelIndex obb = model.index(3, 0, first);
-    CHECK(str(model.name(obb)) == "OBB");
-    CHECK(model.base(obb) == 0x5800);
-    CHECK(model.body(obb) == toBytes(whole.substr(0x1800, 0x1800)));
-    CHECK(model.uncompressedData(obb) == toBytes(whole.substr(0x1800, 0x3000)));
-    REQUIRE(model.rowCount(obb) == 1);
-    const UModelIndex volume = model.index(0, 0, obb);
-    REQUIRE(model.type(volume) == Types::Volume);
-    CHECK(model.fullSize(volume) == 0x3000);
-    CHECK(countItems(model, Types::File, volume) == 3);
-    CHECK_FALSE(model.compressed(volume));
-
-    // Files before, across and after the cut
-    const UINT32 bases[] = { 0x5848, 0x5C60, 0x1478 };
-    for (int i = 0; i < 3; i++) {
-        CAPTURE(i);
-        const UModelIndex file = model.index(i, 0, volume);
-        CHECK(model.base(file) == bases[i]);
-        UINT32 offset = 0;
-        CHECK(model.findByBase(bases[i] + 0x20, UModelIndex(), &offset) == file);
-        CHECK(offset == 0x20);
-        const std::string info = str(model.info(file));
-        CHECK(info.find(str(usprintf("Base: %Xh\n", bases[i]))) != std::string::npos);
-        CHECK((info.find("Split: 13A0h bytes at base 5C60h, 478h bytes at base 1000h") != std::string::npos)
-              == (i == 1));
-    }
-    UINT32 offset = 0;
-    CHECK(model.findByBase(0x1010, UModelIndex(), &offset) == model.index(1, 0, volume));
-    CHECK(offset == 0x13B0);
-
-    // The second part holds the rest of the cut entry and the entry behind it
-    REQUIRE(model.rowCount(second) == 2);
-    const UModelIndex rest = model.index(0, 0, second);
-    CHECK(str(model.name(rest)) == "OBB");
-    CHECK(str(model.text(rest)) == "");
-    CHECK(str(model.info(rest)).find("The whole contents are shown at base ") != std::string::npos);
-    CHECK(model.rowCount(rest) == 0);
-    CHECK(model.body(rest) == toBytes(whole.substr(0x3000, 0x1800)));
-    const UModelIndex storage = model.index(1, 0, second);
-    CHECK(str(model.name(storage)) == "NvStorage");
-    CHECK(model.base(storage) == 0x2800);
-    CHECK(countItems(model, Types::Volume, storage) == 1);
-
-    // One message tells what happened, at the item that shows the whole
-    const std::vector<Message> messages = parser.getMessages();
-    REQUIRE(messages.size() == 1);
-    CHECK(str(messages[0].text).find("split") != std::string::npos);
-    CHECK(messages[0].index == obb);
-}
-
 TEST_CASE("The brute-force search takes the cut entry of a split partition as a whole")
 {
     // The last file of the volume lies whole in the second part, where it is shown already. Data of unknown
@@ -3758,36 +3490,6 @@ TEST_CASE("The brute-force search takes the cut entry of a split partition as a 
         CHECK(model.rowCount(rest) == 0);
         CHECK(countItems(model, Types::File, obb) == (i == 0 ? 3 : 2));
         CHECK(parser.getBruteForceFinds().size() == (i == 0 ? 0 : 2));
-    }
-}
-
-TEST_CASE("Parts of a split partition that don't make a whole are read on their own")
-{
-    const std::string whole = obbPartition();
-    const std::string first = splitBootPartition(whole.substr(0, 0x3000), splitFirstPart);
-    const std::string second = splitBootPartition(whole.substr(0x3000), splitSecondPart);
-    // No second part, two of them, one too short for the directory, and one longer than it by a whole page
-    const std::string images[] = {
-        first, second + second + first, splitBootPartition(whole.substr(0x3000, 0x1F00), splitSecondPart) + first,
-        splitBootPartition(whole.substr(0x3000) + std::string(0x1000, '\xFF'), splitSecondPart) + first
-    };
-    for (size_t i = 0; i < 4; i++) {
-        CAPTURE(i);
-        const UByteArray image = toBytes(images[i]);
-        TreeModel model;
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-        // The volume of the first part that isn't cut, and the one in each second part
-        CHECK(countItems(model, Types::Volume) >= (i == 0 ? 1 : 2));
-        bool truncated = false;
-        const std::vector<Message> messages = parser.getMessages();
-        for (size_t k = 0; k < messages.size(); k++) {
-            const std::string message = str(messages[k].text);
-            CHECK(message.find("split") == std::string::npos);
-            truncated = truncated || message.find("can't fit into its region, truncated") != std::string::npos;
-        }
-        CHECK(truncated);
     }
 }
 

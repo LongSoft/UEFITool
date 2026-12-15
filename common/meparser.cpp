@@ -17,6 +17,7 @@
 
 #include "bytereader.h"
 #include "ffs.h"
+#include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_cse_extension.h"
 #include "formats/intel/intel_me_manifest.h"
 #include "iteminfo.h"
@@ -392,7 +393,7 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
     // Parse code partition contents
     if (ownSize > 0 && fptPartitionHasCpd(region, entry)) {
         UModelIndex cpdIndex;
-        ffsParser->parseCpdRegion(contents, 0, index, cpdIndex);
+        parseCpdRegion(*ffsParser, contents, 0, index, cpdIndex);
     }
     else if (hasManifest) {
         parseMeCodePartition(contents, index);
@@ -1413,7 +1414,7 @@ bool MeParser::addMeModule(const UByteArray & module, const UINT32 offset, const
         return false;
     }
     model->addInfo(index, usprintf("\nLZMA dictionary size: %Xh", dictionarySize));
-    return ffsParser->addUnpackedMeModule(index, unpacked, hash);
+    return addUnpackedMeModule(*ffsParser, index, unpacked, hash);
 }
 
 // The offsets of a manifest's extensions with the signature and length given, at dword offsets past its module

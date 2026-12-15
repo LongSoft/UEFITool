@@ -1,0 +1,90 @@
+/* intel_cpd.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Code partition directories (CPD) of the CSE: the directory that lists a partition's manifest, metadata and
+ modules, and its parser.
+ */
+
+#ifndef INTEL_CPD_H
+#define INTEL_CPD_H
+
+#include <vector>
+
+#include "../../basetypes.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+struct ParserContext;
+
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+#define CPD_SIGNATURE 0x44504324 //$CPD
+
+typedef struct CPD_REV1_HEADER_ {
+    UINT32 Signature;
+    UINT32 NumEntries;
+    UINT8 HeaderVersion; // 1
+    UINT8 EntryVersion;
+    UINT8 HeaderLength;
+    UINT8 HeaderChecksum;
+    UINT8 ShortName[4];
+} CPD_REV1_HEADER;
+
+typedef struct CPD_REV2_HEADER_ {
+    UINT32 Signature;
+    UINT32 NumEntries;
+    UINT8 HeaderVersion; // 2
+    UINT8 EntryVersion;
+    UINT8 HeaderLength;
+    UINT8 Reserved;
+    UINT8 ShortName[4];
+    UINT32 Checksum;
+} CPD_REV2_HEADER;
+
+typedef struct CPD_ENTRY_ {
+    UINT8 EntryName[12];
+    struct {
+        UINT32 Offset : 25;
+        UINT32 HuffmanCompressed : 1;
+        UINT32 Reserved : 6;
+    } Offset;
+    UINT32 Length;
+    UINT32 Reserved;
+} CPD_ENTRY;
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+// One part of a partition that is split over two boot partitions
+struct SplitPartitionPart {
+    UINT32 type = 0;
+    bool isFirst = false;
+    UModelIndex index;
+};
+
+// The region of a split partition is both its parts, and its items from firstPartSize on go into secondPart
+USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const UINT32 localOffset,
+                       const UModelIndex & parent, UModelIndex & index, const UINT32 firstPartSize = UINT32_MAX,
+                       const UModelIndex & secondPart = UModelIndex());
+
+// A file holding one CSE partition, which starts with its CPD
+USTATUS parseCpdFile(ParserContext & context, const UByteArray & file, const UINT32 localOffset,
+                     const UModelIndex & parent, UModelIndex & index);
+
+// Joins the parts of each partition that is split over two boot partitions, once all of them are in the tree
+void parseSplitPartitions(ParserContext & context, const std::vector<SplitPartitionPart> & parts);
+
+// Adds the unpacked data of a module to its item, and checks the image hash, given in hash order
+bool addUnpackedMeModule(ParserContext & context, const UModelIndex & index, const UByteArray & unpacked,
+                         const UByteArray & hash);
+
+#endif // INTEL_CPD_H

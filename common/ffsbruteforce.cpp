@@ -23,6 +23,7 @@
 #include "bytereader.h"
 #include "descriptor.h"
 #include "ffs.h"
+#include "formats/intel/intel_cpd.h"
 #include "me.h"
 #include "meparser.h"
 #include "messagenumbers.h"
@@ -873,7 +874,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
         if (find.detector == BfFptStore)
             (void)meParser->parseFptStore(store, localOffset, leaf, storeIndex, checksumValid);
         else
-            (void)parseCpdRegion(store, localOffset, leaf, storeIndex);
+            (void)parseCpdRegion(*this, store, localOffset, leaf, storeIndex);
     }
     else if (find.detector == BfNvarStore) {
         (void)parseNvarStore(leaf, find.offset, find.size);
@@ -1135,7 +1136,7 @@ bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & dat
     const UByteArray candidate = data.mid(offset, candidateSize);
     const USTATUS result = detector == BfFptStore
         ? scratchParser.meParser->parseFptStore(candidate, 0, UModelIndex(), storeIndex, checksumValid)
-        : scratchParser.parseCpdRegion(candidate, 0, UModelIndex(), storeIndex);
+        : parseCpdRegion(scratchParser, candidate, 0, UModelIndex(), storeIndex);
     if (result != U_SUCCESS || !checksumValid)
         return false;
     UINT32 size = 0;

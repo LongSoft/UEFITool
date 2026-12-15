@@ -70,7 +70,7 @@ partitions it becomes the partition's Text and a line of its info.
 
 ## Messages
 
-Two messages of CPD partitions in [messages.md](../../messages.md) are about extensions: CPD-021 about the hash of
+Two messages of CPD partitions in [intel_cpd.md](intel_cpd.md) are about extensions: CPD-021 about the hash of
 an IFWI Partition Manifest that is longer than the field it is in, and CPD-022 about an extension of an unknown
 type.
 

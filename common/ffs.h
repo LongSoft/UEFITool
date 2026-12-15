@@ -716,41 +716,6 @@ typedef struct BPDT_ENTRY_ {
 #define BPDT_ENTRY_TYPE_OSRT        0x802
 // clang-format on
 
-// CPD
-#define CPD_SIGNATURE 0x44504324 //$CPD
-
-typedef struct CPD_REV1_HEADER_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
-    UINT8 HeaderVersion; // 1
-    UINT8 EntryVersion;
-    UINT8 HeaderLength;
-    UINT8 HeaderChecksum;
-    UINT8 ShortName[4];
-} CPD_REV1_HEADER;
-
-typedef struct CPD_REV2_HEADER_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
-    UINT8 HeaderVersion; // 2
-    UINT8 EntryVersion;
-    UINT8 HeaderLength;
-    UINT8 Reserved;
-    UINT8 ShortName[4];
-    UINT32 Checksum;
-} CPD_REV2_HEADER;
-
-typedef struct CPD_ENTRY_ {
-    UINT8 EntryName[12];
-    struct {
-        UINT32 Offset : 25;
-        UINT32 HuffmanCompressed : 1;
-        UINT32 Reserved : 6;
-    } Offset;
-    UINT32 Length;
-    UINT32 Reserved;
-} CPD_ENTRY;
-
 //*****************************************************************************
 // Encrypted volume
 //*****************************************************************************

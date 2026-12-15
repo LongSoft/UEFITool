@@ -24,6 +24,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "parsercontext.h"
 #include "formats/ami/ami_nvar.h"
 #include "formats/formats.h"
+#include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_me_manifest.h"
 #include "amd_microcode.h"
 #include "descriptor.h"
@@ -53,27 +54,6 @@ typedef struct BPDT_PARTITION_INFO_ {
         return lhs.ptEntry.Offset < rhs.ptEntry.Offset;
     }
 } BPDT_PARTITION_INFO;
-
-// CPD partition info
-typedef struct CPD_PARTITION_INFO_ {
-    CPD_ENTRY ptEntry = { };
-    UINT8 type = 0;
-    bool hasMetaData = false;
-    UINT32 tableLength = 0; // As the partition table gives it, which is the unpacked size of a Huffman module
-    UByteArray attributes;  // The module attributes extension of its metadata
-    UModelIndex index;
-    friend bool operator<(const struct CPD_PARTITION_INFO_ & lhs, const struct CPD_PARTITION_INFO_ & rhs)
-    {
-        return lhs.ptEntry.Offset.Offset < rhs.ptEntry.Offset.Offset;
-    }
-} CPD_PARTITION_INFO;
-
-// One part of a partition that is split over two boot partitions
-typedef struct SPLIT_PARTITION_INFO_ {
-    UINT32 type = 0;
-    bool isFirst = false;
-    UModelIndex index;
-} SPLIT_PARTITION_INFO;
 
 // AMD embedded firmware structure, to add to the tree once the files of its directories are added
 typedef struct AMD_EFS_ITEM_ {
@@ -193,19 +173,7 @@ private:
     // Leaves the parts of split partitions to a caller that passes a list for them, which joins them at its end
     USTATUS parseBpdtRegion(const UByteArray & region, const UINT32 localOffset, const UINT32 sbpdtOffsetFixup,
                             const UModelIndex & parent, UModelIndex & index, UString & meVersion,
-                            std::vector<SPLIT_PARTITION_INFO>* splitPartitions = NULL);
-    void parseSplitPartitions(const std::vector<SPLIT_PARTITION_INFO> & parts);
-    // The region of a split partition is both its parts, and its items from firstPartSize on go into secondPart
-    USTATUS parseCpdRegion(const UByteArray & region, const UINT32 localOffset, const UModelIndex & parent,
-                           UModelIndex & index, const UINT32 firstPartSize = UINT32_MAX,
-                           const UModelIndex & secondPart = UModelIndex());
-    // A file holding one CSE partition, which starts with its CPD
-    USTATUS parseCpdFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
-                         UModelIndex & index);
-    void addSplitItemRest(const UModelIndex & index, const UByteArray & whole, const UModelIndex & secondPart);
-    bool unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition,
-                         const CPD_MANIFEST_HEADER & manifest);
-    bool addUnpackedMeModule(const UModelIndex & index, const UByteArray & unpacked, const UByteArray & hash);
+                            std::vector<SplitPartitionPart>* splitPartitions = NULL);
 
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
     bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;
