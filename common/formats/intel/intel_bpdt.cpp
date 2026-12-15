@@ -19,7 +19,6 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
-#include "../../ffs.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../utility.h"
@@ -36,6 +35,75 @@ typedef struct BPDT_PARTITION_INFO_ {
         return lhs.ptEntry.Offset < rhs.ptEntry.Offset;
     }
 } BPDT_PARTITION_INFO;
+
+UString bpdtEntryTypeToUString(const UINT16 type)
+{
+    switch (type) {
+        case BPDT_ENTRY_TYPE_SMIP:        return UString("OEM SMIP");
+        case BPDT_ENTRY_TYPE_RBEP:        return UString("ROM Boot Extensions");
+        case BPDT_ENTRY_TYPE_FTPR:        return UString("Bring Up");
+        case BPDT_ENTRY_TYPE_UCOD:        return UString("Microcode");
+        case BPDT_ENTRY_TYPE_IBBP:        return UString("IBB");
+        case BPDT_ENTRY_TYPE_S_BPDT:      return UString("Secondary BPDT");
+        case BPDT_ENTRY_TYPE_OBBP:        return UString("OBB");
+        case BPDT_ENTRY_TYPE_NFTP:        return UString("Main");
+        case BPDT_ENTRY_TYPE_ISHC:        return UString("ISH");
+        case BPDT_ENTRY_TYPE_DLMP:        return UString("Debug Launch Module");
+        case BPDT_ENTRY_TYPE_UEBP:        return UString("IFP Bypass");
+        case BPDT_ENTRY_TYPE_UTOK:        return UString("Debug Tokens");
+        case BPDT_ENTRY_TYPE_UFS_PHY:     return UString("UFS PHY Config");
+        case BPDT_ENTRY_TYPE_UFS_GPP_LUN: return UString("UFS GPP LUN");
+        case BPDT_ENTRY_TYPE_PMCP:        return UString("PMC");
+        case BPDT_ENTRY_TYPE_IUNP:        return UString("iUnit");
+        case BPDT_ENTRY_TYPE_NVMC:        return UString("NVM Config");
+        case BPDT_ENTRY_TYPE_UEP:         return UString("Unified Emulation");
+        case BPDT_ENTRY_TYPE_WCOD:        return UString("WLAN Microcode");
+        case BPDT_ENTRY_TYPE_LOCL:        return UString("LOCL Sprites");
+        case BPDT_ENTRY_TYPE_OEMP:        return UString("OEM Key Manifest");
+        case BPDT_ENTRY_TYPE_FITC:        return UString("Build Config");
+        case BPDT_ENTRY_TYPE_PAVP:        return UString("PAVP");
+        case BPDT_ENTRY_TYPE_IOMP:        return UString("TCSS FW IOM");
+        case BPDT_ENTRY_TYPE_XPHY:        return UString("TCSS FW PHY");
+        case BPDT_ENTRY_TYPE_TBTP:        return UString("TCSS TBT");
+        case BPDT_ENTRY_TYPE_PLTS:        return UString("Platform Settings");
+        case BPDT_ENTRY_TYPE_RES27:       return UString("Reserved 27");
+        case BPDT_ENTRY_TYPE_RES28:       return UString("Reserved 28");
+        case BPDT_ENTRY_TYPE_RES29:       return UString("Reserved 29");
+        case BPDT_ENTRY_TYPE_RES30:       return UString("Reserved 30");
+        case BPDT_ENTRY_TYPE_DPHY:        return UString("Dekel PHY");
+        case BPDT_ENTRY_TYPE_PCHC:        return UString("PCH Config");
+        case BPDT_ENTRY_TYPE_ISIF:        return UString("ISI FW");
+        case BPDT_ENTRY_TYPE_ISIC:        return UString("ISI Config");
+        case BPDT_ENTRY_TYPE_HBMI:        return UString("HBM IO");
+        case BPDT_ENTRY_TYPE_OMSM:        return UString("OOB MSM");
+        case BPDT_ENTRY_TYPE_GTGP:        return UString("GT-GPU");
+        case BPDT_ENTRY_TYPE_MDFI:        return UString("MDF IO");
+        case BPDT_ENTRY_TYPE_PUNP:        return UString("PUnit");
+        case BPDT_ENTRY_TYPE_PHYP:        return UString("GSC PHY");
+        case BPDT_ENTRY_TYPE_SAMF:        return UString("SAM FW");
+        case BPDT_ENTRY_TYPE_PPHY:        return UString("PPHY");
+        case BPDT_ENTRY_TYPE_GBST:        return UString("GBST");
+        case BPDT_ENTRY_TYPE_TCCP:        return UString("TCC");
+        case BPDT_ENTRY_TYPE_PSEP:        return UString("PSE");
+        case BPDT_ENTRY_TYPE_EFW:         return UString("EFW");
+        case BPDT_ENTRY_TYPE_SOC_ESE:     return UString("SOC ESE Package");
+        // Named after the CPD partitions they hold, as found in Intel images
+        case BPDT_ENTRY_TYPE_EFWP: return UString("EFWP");
+        case BPDT_ENTRY_TYPE_DCOD: return UString("DCOD");
+        case BPDT_ENTRY_TYPE_PCOD: return UString("PCOD");
+        case BPDT_ENTRY_TYPE_ADSP: return UString("ADSP");
+        case BPDT_ENTRY_TYPE_SOCC: return UString("SOCC");
+        case BPDT_ENTRY_TYPE_EFWS: return UString("EFWS");
+        case BPDT_ENTRY_TYPE_SSPH: return UString("SSPH");
+        case BPDT_ENTRY_TYPE_PMCS: return UString("PMCS");
+        case BPDT_ENTRY_TYPE_ACOD: return UString("ACOD");
+        case BPDT_ENTRY_TYPE_CNVI: return UString("CNVI");
+        case BPDT_ENTRY_TYPE_OSSR: return UString("OSSR");
+        case BPDT_ENTRY_TYPE_OSKM: return UString("OSKM");
+        case BPDT_ENTRY_TYPE_OSRT: return UString("OSRT");
+    }
+    return usprintf("Unknown %04Xh", type);
+}
 
 // An entry without an offset or a size leads to no partition
 static bool bpdtEntryUsed(const BPDT_ENTRY & entry)

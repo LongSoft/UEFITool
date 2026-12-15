@@ -5,7 +5,6 @@ in a boot partition descriptor table (BPDT). Each entry gives a partition's type
 partitions hold a [code partition directory](intel_cpd.md).
 
 - **Code:** `intel_bpdt.h` has the layouts, `intel_bpdt.cpp` the parser, `intel_bpdt_tests.cpp` the tests.
-  The types of entries are in `common/ffs.h`, and their names in `bpdtEntryTypeToUString` of `common/ffs.cpp`.
 - **Items:** one for the table, with an item for each of its entries, and one for each partition an entry leads
   to, with paddings between them. The partitions are the table's siblings, below the item the table is in.
 
