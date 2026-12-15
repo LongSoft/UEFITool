@@ -349,7 +349,7 @@ UString bpdtEntryTypeToUString(const UINT16 type)
         case BPDT_ENTRY_TYPE_WCOD:        return UString("WLAN Microcode");
         case BPDT_ENTRY_TYPE_LOCL:        return UString("LOCL Sprites");
         case BPDT_ENTRY_TYPE_OEMP:        return UString("OEM Key Manifest");
-        case BPDT_ENTRY_TYPE_FITC:        return UString("fitc.cfg");
+        case BPDT_ENTRY_TYPE_FITC:        return UString("Build Config");
         case BPDT_ENTRY_TYPE_PAVP:        return UString("PAVP");
         case BPDT_ENTRY_TYPE_IOMP:        return UString("TCSS FW IOM");
         case BPDT_ENTRY_TYPE_XPHY:        return UString("TCSS FW PHY");
