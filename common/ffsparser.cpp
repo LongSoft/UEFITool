@@ -86,7 +86,6 @@
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
     : ParserContext(treeModel),
-      nvramMeFitParsing(true),
       bruteForce(false),
       bruteForceFound(0),
       progressCallback(NULL),
@@ -122,21 +121,6 @@ std::vector<std::pair<UString, UByteArray>> FfsParser::getPublicKeys() const
 // Malformed PSP tables can point at one another in loops and long chains, and nest PSP files in one another,
 // while real AMD items are at most 7 levels deep, so directories and AMD items stop at 16 levels
 #define AMD_MAX_NESTING_LEVEL 16
-
-bool FfsParser::nestedTooDeep(const UModelIndex & index)
-{
-    int level = 0;
-    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
-        if (++level > FFS_PARSER_MAX_NESTING_LEVEL) {
-            msgWarning(ImageMessages::NestedTooDeep,
-                       usprintf("Items are nested more than %d levels deep, contents are not parsed",
-                                FFS_PARSER_MAX_NESTING_LEVEL),
-                       index);
-            return true;
-        }
-    }
-    return false;
-}
 
 // Whether a volume cut short by the end of its data can only be missing free space: in a scratch tree,
 // its header and the files that are there parse, and its free space is empty up to the cut

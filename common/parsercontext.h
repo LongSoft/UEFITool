@@ -115,12 +115,17 @@ enum {
 #define MAX_CONTROLLER_PUBLIC_KEYS 16 // Real images hold one or two
 #define MAX_HASHED_IMAGE_SIZES     16 // How often the size of the image is hashed or searched at most
 
+// Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
+// are about 20 levels deep, so parsing stops well before the stack can run out
+#define FFS_PARSER_MAX_NESTING_LEVEL 64
+
 struct RawAreaSearch;
 struct RawAreaItem;
 
 struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
         : model(treeModel),
+          nvramMeFitParsing(true),
           pfrRootKeyHashAlgorithm(0),
           hashingBudget(0),
           unpackedBlocks(0),
@@ -134,6 +139,9 @@ struct ParserContext : public MessageSource {
     void reset(const UByteArray & image);
 
     TreeModel* model;
+    // Without the NVRAM, ME and FIT parsers, their data stays whole, and so do raw files and raw sections. A
+    // setting of the program, which a new image doesn't change
+    bool nvramMeFitParsing;
     UByteArray openedImage;
     ImageState imageState;
     UString securityInfo; // The text of the Security tab
@@ -179,6 +187,9 @@ struct ParserContext : public MessageSource {
     };
     std::vector<AncestorState> saveAncestorStates(const UModelIndex & index) const;
     void restoreAncestorStates(const std::vector<AncestorState> & states);
+
+    // Whether an item is too deep in the tree for its contents to be parsed, with a warning when it is
+    bool nestedTooDeep(const UModelIndex & index);
 
     // Keeps an item in one of the ItemLists, which a format goes through once the image is parsed
     void verifyLater(const UINT8 list, const UModelIndex & index);

@@ -45,6 +45,21 @@ void ParserContext::reset(const UByteArray & image)
     integrityRefusedSources.clear();
 }
 
+bool ParserContext::nestedTooDeep(const UModelIndex & index)
+{
+    int level = 0;
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        if (++level > FFS_PARSER_MAX_NESTING_LEVEL) {
+            msgWarning(ImageMessages::NestedTooDeep,
+                       usprintf("Items are nested more than %d levels deep, contents are not parsed",
+                                FFS_PARSER_MAX_NESTING_LEVEL),
+                       index);
+            return true;
+        }
+    }
+    return false;
+}
+
 void ParserContext::verifyLater(const UINT8 list, const UModelIndex & index)
 {
     itemsToVerify[list].push_back(index);

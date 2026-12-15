@@ -83,10 +83,6 @@ typedef struct AMD_EFS_ITEM_ {
     UString pointers;   // Its firmware and directory pointers as info text, a line each
 } AMD_EFS_ITEM;
 
-// Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
-// are about 20 levels deep, so parsing stops well before the stack can run out
-#define FFS_PARSER_MAX_NESTING_LEVEL 64
-
 // The pad files of a volume share one GUID or a few, while the image decides how many there are, so a volume
 // keeps records for the first GUIDs only and leaves room for its other records
 #define MAX_PAD_FILE_GUID_RECORDS 256
@@ -156,8 +152,6 @@ private:
     NvramParser* nvramParser;
     MeParser* meParser;
 
-    bool nvramMeFitParsing;
-
     // Brute-force mode, and the search state parse() resets
     bool bruteForce;
     UINT32 bruteForceFound;
@@ -216,7 +210,6 @@ private:
     bool addUnpackedMeModule(const UModelIndex & index, const UByteArray & unpacked, const UByteArray & hash);
     USTATUS parseCpdExtensionEntries(const UModelIndex & index, const UINT32 type, const bool inMetadata);
 
-    bool nestedTooDeep(const UModelIndex & index);
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
     bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;
     // Parses the body of the item, or only areaSize bytes of it from areaOffset on
