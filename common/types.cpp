@@ -134,6 +134,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::SurfaceRegionList:          return UString("Surface region list");
         case Types::SurfaceRegionListEntry:     return UString("Surface region list entry");
         case Types::PowerUnitFirmware:          return UString("Power unit firmware");
+        case Types::ImdDirectory:               return UString("IMD directory");
+        case Types::ImdRecord:                  return UString("IMD record");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
         case Types::InsydeBlock:                return UString("Insyde block");
@@ -423,7 +425,6 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS table");
             if (subtype == Subtypes::ISHDirectory)                 return UString("ISH table");
             if (subtype == Subtypes::FirmwareEntryTable)           return UString("FET");
-            if (subtype == Subtypes::ImdDirectory)                 return UString("IMD table");
             // clang-format on
             break;
         case Types::DirectoryTableEntry:
@@ -431,7 +432,6 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             if (subtype == Subtypes::PSPDirectory)                 return UString("PSP directory");
             if (subtype == Subtypes::ComboDirectory)               return UString("Combo directory");
             if (subtype == Subtypes::BIOSDirectory)                return UString("BIOS directory");
-            if (subtype == Subtypes::ImdDirectory)                 return UString("IMD record");
             // clang-format on
             break;
         case Types::DirectoryRegion:

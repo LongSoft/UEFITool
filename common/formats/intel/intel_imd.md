@@ -9,8 +9,8 @@ the image was built from and their versions, with no offsets or sizes.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DirectoryTable` | `ImdDirectory` | Table, "$IMD directory" |
-| `DirectoryTableEntry` | `ImdDirectory` | Table entry, named after the record |
+| `ImdDirectory` | none | IMD directory, "$IMD directory" |
+| `ImdRecord` | none | IMD record, named after the record |
 
 ## Where it is
 
@@ -20,14 +20,14 @@ CRC-32 is valid.
 ## Example
 
 ```
-Name              Type         Subtype      Text
-IMD region        Region       IMD
-  $IMD directory  Table        IMD table
-    layout        Table entry  IMD record
-    descriptor    Table entry  IMD record
-    bios          Table entry  IMD record
+Name              Type           Subtype      Text
+IMD region        Region         IMD
+  $IMD directory  IMD directory
+    layout        IMD record
+    descriptor    IMD record
+    bios          IMD record
     ...
-  Padding         Padding      Empty (FFh)
+  Padding         Padding        Empty (FFh)
 ```
 
 The info of the directory:

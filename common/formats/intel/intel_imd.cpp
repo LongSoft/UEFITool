@@ -125,7 +125,7 @@ static void addImdRecord(ParserContext & context, const UByteArray & directory, 
     const bool propertiesFit =
         addImdProperties(info, directory, entry.offset + sizeof(IMD_RECORD), entry.offset + record.Length);
     const UModelIndex index = context.model->addItem(
-        entry.offset, Types::DirectoryTableEntry, Subtypes::ImdDirectory, name, UString(), info.lines(),
+        entry.offset, Types::ImdRecord, 0, name, UString(), info.lines(),
         directory.mid(entry.offset, sizeof(IMD_RECORD)),
         directory.mid(entry.offset + sizeof(IMD_RECORD), record.Length - sizeof(IMD_RECORD)), UByteArray(), Fixed,
         parent);
@@ -168,7 +168,7 @@ USTATUS parseImdRegionBody(ParserContext & context, const UModelIndex & index)
     info.checksum("CRC32", header.Crc32, imdCrc32(imd, header), 8);
     info.number("Records", records.size());
     const UModelIndex directoryIndex = context.model->addItem(
-        0, Types::DirectoryTable, Subtypes::ImdDirectory, UString("$IMD directory"), UString(), info.lines(),
+        0, Types::ImdDirectory, 0, UString("$IMD directory"), UString(), info.lines(),
         directory.left(sizeof(IMD_HEADER)), directory.mid(sizeof(IMD_HEADER)), UByteArray(), Fixed, index);
     for (size_t i = 0; i < records.size(); i++)
         addImdRecord(context, directory, records[i], directoryIndex);

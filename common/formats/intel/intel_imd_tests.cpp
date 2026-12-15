@@ -47,14 +47,14 @@ TEST_CASE("Region 2 holding an $IMD directory is an IMD region whose directory h
     CHECK(model.type(model.index(1, 0, region)) == Types::Padding);
 
     const UModelIndex directory = model.index(0, 0, region);
-    CHECK(model.type(directory) == Types::DirectoryTable);
-    CHECK(model.subtype(directory) == Subtypes::ImdDirectory);
+    CHECK(model.type(directory) == Types::ImdDirectory);
+    CHECK(model.subtype(directory) == 0);
     CHECK(str(model.name(directory)) == "$IMD directory");
     CHECK(model.headerSize(directory) == sizeof(IMD_HEADER));
     CHECK(str(model.info(directory)).find("Records: 2") != std::string::npos);
     REQUIRE(model.rowCount(directory) == 2);
     const UModelIndex layout = model.index(0, 0, directory);
-    CHECK(model.type(layout) == Types::DirectoryTableEntry);
+    CHECK(model.type(layout) == Types::ImdRecord);
     CHECK(str(model.name(layout)) == "layout");
     CHECK(str(model.info(layout)).find("Type: 2\nVersion: 5.9.69.0\nValue: 0h\nUnknown: 0h") != std::string::npos);
     const UModelIndex bios = model.index(1, 0, directory);

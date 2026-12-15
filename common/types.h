@@ -218,6 +218,9 @@ enum ItemTypes {
     SurfaceRegionListEntry,
     // Firmware of the power unit of a processor, which the BIOS loads into it
     PowerUnitFirmware,
+    // The $IMD image directory of server flash without a PCH, and a record of it
+    ImdDirectory,
+    ImdRecord,
 };
 }
 
@@ -284,8 +287,6 @@ enum DirectoryRegionSubtypes {
 
 enum DirectoryTableSubtypes {
     FirmwareEntryTable = 85,
-    // The $IMD directory of an IMD region, whose records are its entries
-    ImdDirectory,
 };
 
 enum PaddingSubtypes {
