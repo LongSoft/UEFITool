@@ -47,15 +47,15 @@ Header size: 48h
 Flags: 00h
 Reserved: 00h
 Checksum: 46326651h
-Data  partition offset: 216000h
-Data  partition size:   8B000h
+Data partition offset: 216000h
+Data partition size: 8B000h
 Boot1 partition offset: 1000h
-Boot1 partition size:   215000h
+Boot1 partition size: 215000h
 ...
-Temp page offset:       0h
-Temp page size:         0h
-Error log offset:       283000h
-Error log size:         1000h
+Temp page offset: 0h
+Temp page size: 0h
+Error log offset: 283000h
+Error log size: 1000h
 ```
 
 ## Layout

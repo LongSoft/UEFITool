@@ -24,6 +24,11 @@ struct ParserContext;
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
+// The number of boot partitions an IFWI layout has entries for
+#define IFWI_BOOT_PARTITIONS 5
+// The offset of an unused entry, besides 0
+#define IFWI_ENTRY_OFFSET_ERASED 0xFFFFFFFF
+
 // IFWI
 typedef struct IFWI_HEADER_ENTRY_ {
     UINT32 Offset;
@@ -34,7 +39,7 @@ typedef struct IFWI_HEADER_ENTRY_ {
 typedef struct IFWI_16_LAYOUT_HEADER_ {
     UINT8 RomBypassVector[16];
     IFWI_HEADER_ENTRY DataPartition;
-    IFWI_HEADER_ENTRY BootPartition[5];
+    IFWI_HEADER_ENTRY BootPartition[IFWI_BOOT_PARTITIONS];
     UINT64 Checksum;
 } IFWI_16_LAYOUT_HEADER;
 
@@ -46,7 +51,7 @@ typedef struct IFWI_17_LAYOUT_HEADER_ {
     UINT8 Reserved;
     UINT32 Checksum;
     IFWI_HEADER_ENTRY DataPartition;
-    IFWI_HEADER_ENTRY BootPartition[5];
+    IFWI_HEADER_ENTRY BootPartition[IFWI_BOOT_PARTITIONS];
     IFWI_HEADER_ENTRY TempPage;
 } IFWI_17_LAYOUT_HEADER;
 
