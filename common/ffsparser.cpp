@@ -47,6 +47,7 @@
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_key_signature.h"
+#include "formats/intel/intel_me_code.h"
 #include "formats/intel/intel_me_manifest.h"
 #include "formats/intel/intel_microcode.h"
 #include "formats/intel/intel_pfr.h"
@@ -327,7 +328,7 @@ USTATUS FfsParser::parseImage(const UByteArray & buffer, const UINT32 localOffse
         if (U_SUCCESS != result && !index.isValid() && isMeRegionFile(buffer))
             result = parseMeRegion(buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid())
-            result = meParser->parseMeUpdateImage(buffer, localOffset, parent, index);
+            result = parseMeUpdateImage(*this, buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid())
             result = parseCpdFile(*this, buffer, localOffset, parent, index);
         if (U_SUCCESS != result && !index.isValid())

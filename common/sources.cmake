@@ -88,6 +88,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_key_manifest.cpp
  formats/intel/intel_key_signature.cpp
  formats/intel/intel_me_manifest.cpp
+ formats/intel/intel_me_code.cpp
  formats/intel/intel_microcode.cpp
  formats/intel/intel_pfr.cpp
  formats/intel/intel_platform_boot_policy.cpp

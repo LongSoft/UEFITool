@@ -60,7 +60,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IFWI | IFWI layouts of ME regions | below |
 | BPDT | Boot partition descriptor tables | [intel_bpdt.md](formats/intel/intel_bpdt.md) |
 | CPD | Code partition directories | [intel_cpd.md](formats/intel/intel_cpd.md) |
-| MECODE | Code partitions of ME 6 to 10 | below |
+| MECODE | Code partitions of ME 6 to 10 | [intel_me_code.md](formats/intel/intel_me_code.md) |
 | AMD | AMD images and their embedded firmware structure | below |
 | PSP | AMD PSP and BIOS directories | below |
 | AMI | AMI's keys and hash files | below |
@@ -376,18 +376,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IFWI-010 | error | IFWI partition can't fit into the region, truncated | IFWI 1.7 |
 | IFWI-011 | warning | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.7 |
 | IFWI-012 | error | IFWI partition intersects with previous one, skipped | IFWI 1.7 |
-
-## MECODE: code partitions of ME 6 to 10
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| MECODE-001 | error | ... doesn't fit into its partition, skipped |  |
-| MECODE-002 | error | ... starts in another module, skipped |  |
-| MECODE-003 | error | Code hash of the partition is invalid |  |
-| MECODE-004 | error | Module doesn't match its image hash |  |
-| MECODE-005 | error | Decompression failed with error ... | module |
-| MECODE-006 | error | Decompressed data is empty | module |
-| MECODE-007 | error | ... partition hash is invalid | ME update image |
 
 ## AMD: AMD images and their embedded firmware structure
 

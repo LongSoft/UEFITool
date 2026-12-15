@@ -111,6 +111,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_key_manifest.h \
  ../common/formats/intel/intel_key_signature.h \
  ../common/formats/intel/intel_me_manifest.h \
+ ../common/formats/intel/intel_me_code.h \
  ../common/formats/intel/intel_microcode.h \
  ../common/formats/intel/intel_pfr.h \
  ../common/formats/intel/intel_platform_boot_policy.h \
@@ -266,6 +267,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_key_manifest.cpp \
  ../common/formats/intel/intel_key_signature.cpp \
  ../common/formats/intel/intel_me_manifest.cpp \
+ ../common/formats/intel/intel_me_code.cpp \
  ../common/formats/intel/intel_microcode.cpp \
  ../common/formats/intel/intel_pfr.cpp \
  ../common/formats/intel/intel_platform_boot_policy.cpp \
