@@ -125,11 +125,15 @@ std::string me6UpdateImage(const bool glue)
 {
     const std::string ftpr = padTo(meManifest("FTPR", std::string()), 0x1000, 'f');
     const std::string nftp = padTo(meManifest("NFTP", std::string()), 0x1000, 'n');
-    const std::string updp = meManifest("UPDP",
-                                        udcEntry("FTPR", 0x1000 - 0x290, ftpr)
-                                            + udcEntry("NFTP", 0x2000 - 0x2D4, nftp)
-                                            + (glue ? gltExtension(0x3000 - 0x318, 0x800) : gltExtension(0, 0)));
-    return padTo(updp, 0x1000, '\0') + ftpr + nftp + (glue ? padTo("GLUT", 0x800, 'g') : std::string());
+    std::string glt = gltExtension(0, 0);
+    std::string glut;
+    if (glue) {
+        glt = gltExtension(0x3000 - 0x318, 0x800);
+        glut = padTo("GLUT", 0x800, 'g');
+    }
+    const std::string updp =
+        meManifest("UPDP", udcEntry("FTPR", 0x1000 - 0x290, ftpr) + udcEntry("NFTP", 0x2000 - 0x2D4, nftp) + glt);
+    return padTo(updp, 0x1000, '\0') + ftpr + nftp + glut;
 }
 
 // A file holding one CSE partition: a version 2 CPD named TEST with one entry of 100h bytes at 40h, then FFh
@@ -454,8 +458,10 @@ std::vector<std::string> childItems(const TreeModel & model, const UModelIndex &
 std::string packBits(const std::string & bits)
 {
     std::string packed((bits.size() + 7) / 8, '\0');
-    for (size_t i = 0; i < bits.size(); i++)
-        packed[i / 8] = (char)(packed[i / 8] | (bits[i] == '1' ? 0x80 >> (i % 8) : 0));
+    for (size_t i = 0; i < bits.size(); i++) {
+        if (bits[i] == '1')
+            packed[i / 8] = (char)(packed[i / 8] | 0x80 >> (i % 8));
+    }
     return packed;
 }
 
@@ -471,12 +477,14 @@ std::string repeated(const std::string & codeword, const size_t count)
 // ME 11 or ME 12: some symbols, among them those of the longest codewords, then zeros
 std::string huffmanModule(const bool me11)
 {
-    const std::string code = me11
-        ? std::string(15, '0') + "1111101" + repeated("1111111", 1022) + "1111110"
-        : std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "10101111";
-    const std::string data = me11
-        ? std::string(15, '0') + "1111100" + repeated("1111111", 1022) + "1111110"
-        : std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "011100010";
+    std::string code =
+        std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "10101111";
+    std::string data =
+        std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "011100010";
+    if (me11) {
+        code = std::string(15, '0') + "1111101" + repeated("1111111", 1022) + "1111110";
+        data = std::string(15, '0') + "1111100" + repeated("1111111", 1022) + "1111110";
+    }
     const std::string codePage = packBits(code);
     std::string table(8, '\0');
     put(table, 0, 0x40000000, 4);
@@ -535,7 +543,10 @@ std::string obbPartition()
         partition.replace(0x10 + 24 * i, strlen(names[i]), names[i]);
         put(partition, 0x10 + 24 * i + 12, offsets[i], 4);
         put(partition, 0x10 + 24 * i + 16, sizes[i], 4);
-        partition += ffsVolume(i == 1 ? files : std::vector<std::string>(1, files[i]), sizes[i]);
+        std::vector<std::string> volumeFiles(1, files[i]);
+        if (i == 1)
+            volumeFiles = files;
+        partition += ffsVolume(volumeFiles, sizes[i]);
     }
     return partition;
 }
