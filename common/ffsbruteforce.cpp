@@ -22,6 +22,7 @@
 #include "acpi.h"
 #include "bytereader.h"
 #include "descriptor.h"
+#include "formats/intel/intel_flash_descriptor.h"
 #include "ffs.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_fpt.h"

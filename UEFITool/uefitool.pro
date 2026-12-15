@@ -105,6 +105,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_fpt.h \
  ../common/formats/intel/intel_ifwi.h \
  ../common/formats/intel/intel_imd.h \
+ ../common/formats/intel/intel_flash_descriptor.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_fsp_info.h \
  ../common/formats/intel/intel_punit_firmware.h \
@@ -195,7 +196,6 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsops.cpp \
  ../common/protectedranges.cpp \
  ../common/types.cpp \
- ../common/descriptor.cpp \
  ../common/ffs.cpp \
  ../common/peimage.cpp \
  ../common/utility.cpp \
@@ -263,6 +263,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_fpt.cpp \
  ../common/formats/intel/intel_ifwi.cpp \
  ../common/formats/intel/intel_imd.cpp \
+ ../common/formats/intel/intel_flash_descriptor.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_fsp_info.cpp \
  ../common/formats/intel/intel_punit_firmware.cpp \

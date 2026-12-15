@@ -4,7 +4,6 @@
 
 SET(COMMON_SOURCES
  amd_microcode.cpp
- descriptor.cpp
  ffs.cpp
  ffsbruteforce.cpp
  ffsparser.cpp
@@ -83,6 +82,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_fpt.cpp
  formats/intel/intel_ifwi.cpp
  formats/intel/intel_imd.cpp
+ formats/intel/intel_flash_descriptor.cpp
  formats/intel/intel_fsp.cpp
  formats/intel/intel_fsp_info.cpp
  formats/intel/intel_punit_firmware.cpp

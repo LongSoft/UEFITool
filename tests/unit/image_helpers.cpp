@@ -19,6 +19,7 @@
 #include "../../common/bytereader.h"
 #include "../../common/crypto/sha2.h"
 #include "../../common/descriptor.h"
+#include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/formats/intel/intel_boot_guard.h"
 #include "../../common/formats/intel/intel_bpdt.h"

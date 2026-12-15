@@ -1,0 +1,104 @@
+# Intel flash descriptor
+
+The flash descriptor starts an Intel image. Its map leads to sections that place the regions of the flash, describe
+the flash chips, and say which master (BIOS, ME, GbE, EC and others) may read and write which region. The straps
+that follow set up the chipset and the processor before they start, and the VSCC table lists the flash chips the
+board can have.
+
+- **Code:** `intel_flash_descriptor.h` has the structures, `intel_flash_descriptor.cpp` the region sizes, the
+  names of flash chips, the access of masters and the top swap block size, `intel_flash_descriptor_tests.cpp` the
+  tests. The parser of Intel images, still in `ffsparser.cpp`, reads the descriptor and its regions.
+- **Items:** the descriptor region, region 0 of the image. In the 16 KB layout of Meteor Lake and later, it holds
+  the descriptor, two backup slots and spare space as items of their own.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `Region` | `DescriptorRegion` | Region, "Descriptor region" |
+| `FlashDescriptor` | `MainFlashDescriptor` | Descriptor, "Descriptor" |
+| `FlashDescriptor` | `BackupFlashDescriptor` | Descriptor, "Backup 1" and "Backup 2" |
+| `FlashDescriptor` | `SpareFlashDescriptor` | Descriptor, "Spare" |
+
+## Where it is
+
+At the start of an Intel image: of a whole flash, or of a capsule body that holds one. The signature 0FF0A55Ah
+stands at 10h, behind a reserved vector, or at 0 in ICH8 to ICH10, which have no vector. The brute-force mode
+finds descriptors inside files and sections too.
+
+## Example
+
+```
+Name                 Type        Subtype     Text
+Descriptor region    Region      Descriptor
+  Descriptor         Descriptor  Main
+  Backup 1           Descriptor  Backup
+  Backup 2           Descriptor  Backup
+  Spare              Descriptor  Spare
+```
+
+The info of a 16 KB descriptor region:
+
+```
+EC region pointer:
+41 00 00 B8 C0 04 00 8C
+00 00 00 55 FF FF FF FF
+ME region offset: 4000h
+OSSE region offset: 904000h
+Padding region offset: AEB000h
+BIOS region offset: 1000000h
+Top swap block size: 512 KB
+  PCH strap 1D0h: C4000030h
+Backup copy at 1000h: identical
+Descriptor hash: valid
+  Stored hash: c507bd47339aa2584ccd731d84f9ad54...
+Recovery policy: 20000000h
+FDV manifest: none
+Region access settings:
+BIOS: erased
+...
+BIOS access table: none, the BIOS master is erased
+Flash chips in VSCC table: none
+```
+
+## Layout
+
+| Offset | Structure | What |
+|--------|-----------|------|
+| 0 | `FLASH_DESCRIPTOR_HEADER` | the reserved vector, later the EC region pointer, and the signature |
+| 14h | `FLASH_DESCRIPTOR_MAP` | the bases of the sections and the counts of chips, regions, masters and straps |
+| `ComponentBase` × 10h | `FLASH_DESCRIPTOR_COMPONENT_SECTION` | the flash parameters and the instructions the chipset refuses |
+| `RegionBase` × 10h | `FLASH_DESCRIPTOR_REGION_SECTION` | a base and a limit for each region, in 4 KB units |
+| `MasterBase` × 10h | `FLASH_DESCRIPTOR_MASTER_SECTION`, `_V2` | the read and write access of each master |
+| EFCh | `FLASH_DESCRIPTOR_UPPER_MAP` | the place and size of the VSCC table, and the base of the MIP table |
+
+- **Versions:** legacy descriptors have a read clock of zero in the component section and room for 8 regions
+  before the masters. Version 2, from Skylake on, sets the clock, and keeps the access of each master in bits 8
+  to 31. Alder Lake and later zero the clock again, but keep room for 16 regions, which tells them apart.
+- **Top swap block size:** a strap gives the size of the two blocks a top swap exchanges. Where it is depends on
+  the count of the chipset straps, which tells the platform. Descriptors with 179 straps have one for the processor
+  and one for the chipset.
+- **16 KB layout:** Meteor Lake and later keep the descriptor, its backup copy, a second backup slot and spare
+  space in a region of 16 KB. The descriptor keeps a SHA-256 hash of itself at 320h, a recovery policy at 340h and
+  a signed manifest at 800h.
+
+## What is verified
+
+- The backup copy of the 16 KB layout has to be the same as the descriptor.
+- The hash of the 16 KB layout covers the descriptor with its dwords byte-swapped and the hash field set to FFh,
+  and is stored byte-reversed. A zero field means the descriptor isn't hashed.
+- The VSCC table has to lie in the descriptor's 4 KB.
+
+## Messages
+
+The messages of the descriptor and of the image's regions are listed under IFD in [messages.md](../../messages.md).
+
+## Decisions
+
+- An erased master shows as "erased", since its bits would read as access to every region.
+- A top swap block size that leads to an erased reset vector, when the startup code's copy is at another distance
+  from the end of the BIOS region, is reported.
+- The flash chips of the VSCC table are named by a table of JEDEC IDs, or by the maker the first byte names.
+
+## For the image builder
+
+- The hash of the 16 KB layout has to be computed again when the descriptor changes, and the backup copy written
+  with it.

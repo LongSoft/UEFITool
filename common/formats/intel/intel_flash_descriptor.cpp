@@ -1,16 +1,22 @@
-/* descriptor.cpp
+/* intel_flash_descriptor.cpp
 
- Copyright (c) 2015, Nikolaj Schlej. All rights reserved.
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
  are licensed and made available under the terms and conditions of the BSD License
  which accompanies this distribution.  The full text of the license may be found at
  http://opensource.org/licenses/bsd-license.php
 
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
- WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The flash descriptor at the start of an Intel image: its map, the sections of components, regions and
+ masters, the straps and the VSCC table.
  */
 
-#include "descriptor.h"
+#include "intel_flash_descriptor.h"
+
+#include "../../bytereader.h"
+#include "../../utility.h"
 
 // Calculate address of data structure addressed by descriptor address format
 // 8 bit base or limit
@@ -304,4 +310,131 @@ UString jedecIdToUString(UINT8 vendorId, UINT8 deviceId0, UINT8 deviceId1)
 
     const char* maker = jedecMaker(vendorId);
     return maker ? usprintf("Unknown %s chip", maker) : UString("Unknown");
+}
+
+// A flash master's read and write access bits, or "erased" for a master left erased, whose bits would read as
+// access to every region. Legacy masters keep the bits in bytes 2 and 3, later ones in bits 8 to 31
+UString masterAccess(const UINT32 master, const UINT8 descriptorVersion)
+{
+    if (master == FLASH_DESCRIPTOR_MAP_ERASED)
+        return UString("erased");
+    if (descriptorVersion == 1)
+        return usprintf("%02Xh %02Xh", (master >> 16) & 0xFF, master >> 24);
+    return usprintf("%03Xh %03Xh", (master >> 8) & 0xFFF, master >> 20);
+}
+
+// Where a strap layout, told by the count of its straps, keeps the size of the blocks a top swap exchanges: the
+// offset of the strap from the first one, the lowest bit and the mask of the value, and the highest valid value.
+// The size is 64 KB shifted left by the value
+struct TopSwapStrap {
+    UINT8 count;
+    UINT16 offset;
+    UINT8 shift;
+    UINT8 mask;
+    UINT8 maxValue;
+    UINT16 family; // Two layouts of 90 straps differ in bits 9:8 of the second strap, zero for any other count
+};
+
+// clang-format off
+static const TopSwapStrap topSwapStraps[] = {
+    {  11, 0x008,  0, 3, 2, 0 },     {  14, 0x008,  0, 3, 2, 0 },     {  16, 0x000, 29, 3, 2, 0 },
+    {  18, 0x000, 29, 3, 2, 0 },     {  19, 0x008,  4, 7, 7, 0 },     {  21, 0x000, 29, 7, 4, 0 },
+    {  23, 0x008,  4, 7, 7, 0 },     {  42, 0x040,  4, 7, 7, 0 },     {  66, 0x0F0,  4, 7, 7, 0 },
+    {  69, 0x038,  4, 7, 7, 0 },     {  70, 0x04C,  4, 7, 7, 0 },     {  74, 0x040,  4, 7, 7, 0 },
+    {  80, 0x060,  4, 7, 7, 0 },     {  88, 0x148,  4, 7, 7, 0 },     {  90, 0x148,  4, 7, 7, 0x100 },
+    {  90, 0x038,  4, 7, 7, 0x200 }, { 101, 0x044,  4, 7, 7, 0 },     { 115, 0x068,  4, 7, 7, 0 },
+    { 120, 0x178,  4, 7, 7, 0 },     { 126, 0x13C,  4, 7, 7, 0 },     { 130, 0x0F8,  4, 7, 7, 0 },
+    { 139, 0x214,  4, 7, 7, 0 },     { 154, 0x1D0,  4, 7, 7, 0 },     { 179, 0x150,  4, 7, 7, 0 },
+};
+// Descriptors with 179 chipset straps keep the size for the processor in a strap of its own
+static const TopSwapStrap processorTopSwapStrap = { 179, 0x070, 4, 7, 7, 0 };
+// clang-format on
+
+UString topSwapSizeToUString(const UINT32 size)
+{
+    return size < 0x100000 ? usprintf("%u KB", size / 0x400) : usprintf("%u MB", size / 0x100000);
+}
+
+// The block size a strap states, 0 for a reserved value
+static UINT32 topSwapSize(const TopSwapStrap & layout, const UINT32 strap)
+{
+    const UINT32 value = (strap >> layout.shift) & layout.mask;
+    return value > layout.maxValue ? 0 : TOP_SWAP_MIN_SIZE << value;
+}
+
+static UString topSwapLine(const char* lineName, const TopSwapStrap & layout, const char* strapName,
+                           const UINT32 strap)
+{
+    const UINT32 size = topSwapSize(layout, strap);
+    return usprintf("\n%s: ", lineName)
+        + (size ? topSwapSizeToUString(size)
+                : usprintf("reserved value %u", (strap >> layout.shift) & layout.mask))
+        + usprintf("\n  %s strap %Xh: %08Xh", strapName, layout.offset, strap);
+}
+
+// Reads the strap of a layout from the straps at strapsOffset, which all lie in the 4 KB of the descriptor
+static bool readTopSwapStrap(const ByteReader & reader, const UINT32 strapsOffset, const TopSwapStrap & layout,
+                             UINT32 & strap)
+{
+    const UINT32 offset = strapsOffset + layout.offset;
+    return offset + sizeof(strap) <= FLASH_DESCRIPTOR_SIZE && reader.read(offset, strap);
+}
+
+// The top swap block size lines of a descriptor, each with its strap below, empty when the layout of its straps
+// isn't known. The size is the one the processor starts by after a swap, or 0 when the straps state none
+UString topSwapInfo(const ByteReader & reader, const FLASH_DESCRIPTOR_MAP & descriptorMap, UINT32 & size)
+{
+    UString info;
+    size = 0;
+    UINT32 strap = 0;
+    const UINT32 processorStraps = (UINT32)descriptorMap.ProcStrapsBase * 0x10;
+    if (descriptorMap.NumberOfPchStraps == processorTopSwapStrap.count
+        && processorTopSwapStrap.offset < descriptorMap.NumberOfProcStraps * sizeof(UINT32)
+        && readTopSwapStrap(reader, processorStraps, processorTopSwapStrap, strap)) {
+        size = topSwapSize(processorTopSwapStrap, strap);
+        info += topSwapLine("Top swap block size", processorTopSwapStrap, "Processor", strap);
+    }
+
+    const UINT32 pchStraps = (UINT32)descriptorMap.PchStrapsBase * 0x10;
+    UINT32 secondStrap = 0;
+    (void)reader.read(pchStraps + sizeof(UINT32), secondStrap);
+    for (size_t i = 0; i < sizeof(topSwapStraps) / sizeof(topSwapStraps[0]); i++) {
+        const TopSwapStrap & layout = topSwapStraps[i];
+        if (layout.count == descriptorMap.NumberOfPchStraps
+            && (layout.family == 0 || layout.family == (secondStrap & 0x300))
+            && readTopSwapStrap(reader, pchStraps, layout, strap)) {
+            const bool chipsetOnly = layout.count == processorTopSwapStrap.count;
+            if (!chipsetOnly)
+                size = topSwapSize(layout, strap);
+            info += topSwapLine(chipsetOnly ? "Chipset top swap block size" : "Top swap block size", layout, "PCH",
+                                strap);
+        }
+    }
+    return info;
+}
+
+// The distance from the end of the BIOS region to a copy of its reset vector, when a swap of blocks of the given
+// size leads to an erased reset vector instead. 0 when the size is right, or when there is no copy to tell by
+UINT32 misplacedTopSwapCopy(const UByteArray & bios, const UINT32 size)
+{
+    const UINT32 vectorSize = 16;
+    const UINT32 biosSize = (UINT32)bios.size();
+    if (size == 0 || biosSize < 2 * (UINT64)size)
+        return 0;
+
+    // The processor starts with a jump, alone or after two bytes of other instructions
+    const UByteArray vector = bios.right(vectorSize);
+    const UINT8 first = (UINT8)vector[0];
+    const UINT8 third = (UINT8)vector[2];
+    if (first != 0xE9 && first != 0xEA && first != 0xEB && third != 0xE9 && third != 0xEA && third != 0xEB)
+        return 0;
+
+    if (bios.mid(biosSize - size - vectorSize, vectorSize) != UByteArray(vectorSize, '\xFF'))
+        return 0;
+    for (UINT32 other = TOP_SWAP_MIN_SIZE; other <= TOP_SWAP_MAX_SIZE && 2 * (UINT64)other <= biosSize;
+         other *= 2) {
+        if (bios.mid(biosSize - other - vectorSize, vectorSize) == vector)
+            return other;
+    }
+    return 0;
 }

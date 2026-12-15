@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "../../common/descriptor.h"
+#include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
