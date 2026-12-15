@@ -99,6 +99,12 @@ typedef struct CPD_EXT_SIGNED_PACKAGE_INFO_ {
     // EXT_SIGNED_PACKAGE_INFO_MODULE Modules[];
 } CPD_EXT_SIGNED_PACKAGE_INFO;
 
+// Only the low two bits of NvmCompatibility are a value
+#define CPD_EXT_NVM_COMPATIBILITY_MASK 0x03
+
+// The size of the usage bitmap of signed package infos and key manifest entries
+#define CPD_EXT_USAGE_BITMAP_SIZE 16
+
 typedef struct CPD_EXT_MODULE_ATTRIBUTES_ {
     UINT32 ExtensionType;
     UINT32 ExtensionLength;
@@ -144,6 +150,13 @@ typedef struct CPD_EXT_IFWI_PARTITION_MANIFEST_ {
 
 // The private flags of an IFWI Partition Manifest extension follow its hash
 #define CPD_EXT_IFWI_PARTITION_FLAG_PRIVATE_IGNORE_FWU_DISABLE_POLICY 0x00000001
+
+// The fixed part of a system info extension: its type and length, the UMA size, the chipset version, the hash of
+// the default configuration, 32 or 48 bytes long, the pageable UMA size and 12 bytes more
+static const UINT32 CpdExtSystemInfoUmaSizeOffset = 8;
+static const UINT32 CpdExtSystemInfoChipsetVersionOffset = 12;
+static const UINT32 CpdExtSystemInfoHashOffset = 16;
+static const UINT32 CpdExtSystemInfoSizeWithoutHash = 32;
 
 // Entries follow the fixed part of an extension; their count is in the fixed part or follows from the length
 typedef struct CPD_EXT_SYSTEM_INFO_ENTRY_ {
@@ -204,6 +217,10 @@ typedef struct CPD_EXT_PARTITION_INFO_MODULE_ {
     UINT32 MetadataSize;
     UINT8 MetadataHash[32];
 } CPD_EXT_PARTITION_INFO_MODULE;
+
+#define CPD_EXT_MODULE_TYPE_PROCESS        0
+#define CPD_EXT_MODULE_TYPE_SHARED_LIBRARY 1
+#define CPD_EXT_MODULE_TYPE_DATA           2
 
 typedef struct CPD_EXT_SHARED_LIB_ATTRIBUTES_ {
     UINT32 ExtensionType;
@@ -283,6 +300,17 @@ typedef struct CPD_EXT_CLIENT_SYSTEM_INFO_ {
     UINT32 FwSkuAttributesReserved;
 } CPD_EXT_CLIENT_SYSTEM_INFO;
 
+// Bits 4 to 6 of the SKU attributes are the firmware SKU, bits 12 to 15 the silicon class
+#define CPD_EXT_FW_SKU_SHIFT        4
+#define CPD_EXT_FW_SKU_MASK         0x07
+#define CPD_EXT_SILICON_CLASS_SHIFT 12
+#define CPD_EXT_SILICON_CLASS_MASK  0x0F
+
+#define CPD_EXT_FW_SKU_CORPORATE 0
+#define CPD_EXT_FW_SKU_CONSUMER  1
+#define CPD_EXT_FW_SKU_SLIM      2
+#define CPD_EXT_FW_SKU_CHROME    5
+
 // Most firmware adds a working directory, CpdExtUserInfoWorkingDirSize bytes, to each entry
 typedef struct CPD_EXT_USER_INFO_ENTRY_ {
     UINT16 UserId;
@@ -303,6 +331,10 @@ typedef struct CPD_EXT_KEY_MANIFEST_ {
     UINT8 KeyManifestId;
     UINT8 Reserved[17];
 } CPD_EXT_KEY_MANIFEST;
+
+#define CPD_EXT_KEY_MANIFEST_TYPE_CSE_ROT 1
+#define CPD_EXT_KEY_MANIFEST_TYPE_OEM     2
+#define CPD_EXT_KEY_MANIFEST_TYPE_OSSE    3
 
 // The key hash, HashSize bytes, follows
 typedef struct CPD_EXT_KEY_MANIFEST_ENTRY_ {

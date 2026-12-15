@@ -76,16 +76,9 @@ UString cpdExtensionTypeToUstring(const UINT32 type, const bool inMetadata)
     return UString();
 }
 
-// A value with the names of its bits, the lowest one first, as lines that start with a line break
-static UString cpdFlagsInfo(const char* label, const UINT32 value, const std::vector<const char*> & names)
-{
-    ItemInfo info;
-    info.bits(label, value, names, sizeof(value) * 2);
-    return info.below();
-}
-
-// Key manifests and signed package infos share a 128-bit usage bitmap, one bit per kind of manifest
-static UString cpdUsagesInfo(const UINT8* bitmap)
+// Key manifests and signed package infos share a 128-bit usage bitmap, one bit per kind of manifest. Adds the
+// bitmap, the first byte first, and the names of the bits that are set
+static void cpdUsagesInfo(ItemInfo & info, const UINT8* bitmap)
 {
     static const struct {
         UINT8 bit;
@@ -144,16 +137,17 @@ static UString cpdUsagesInfo(const UINT8* bitmap)
         { 102, "Type-C controller" },
         { 103, "option ROM" },
     };
+    UString bytes;
+    for (size_t i = 0; i < CPD_EXT_USAGE_BITMAP_SIZE; i++)
+        bytes += usprintf("%02X", bitmap[i]);
+    info.text("Usage bitmap", bytes);
     std::vector<UString> names;
     for (size_t i = 0; i < sizeof(usages) / sizeof(usages[0]); i++) {
         if (bitmap[usages[i].bit / 8] & (1U << (usages[i].bit % 8)))
             names.push_back(UString(usages[i].name));
     }
-    if (names.empty())
-        return UString();
-    ItemInfo info;
-    info.names("Usages", names);
-    return info.below();
+    if (!names.empty())
+        info.names("Usages", names);
 }
 
 // The CSE stores the hashes it computes over data byte-reversed, and key and boot hashes as they are
@@ -172,10 +166,53 @@ static UString cpdNameToUstring(const UINT8* name, const size_t size)
     return uFromLatin1(reinterpret_cast<const char*>(name), size);
 }
 
-// Returns the info of an extension's own fields, each line starting with a line break. Sets headerSize to the
-// size of its fixed part when entries follow it, and leaves it zero otherwise. Warning gets a message to show.
-static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const UByteArray & extension,
-                                UINT32 & headerSize, UString & warning)
+// The parameters of IPL metadata, separated by spaces
+static UString cpdIplParameters(const CPD_EXT_IPL_METADATA & metadata)
+{
+    UString text;
+    for (size_t i = 0; i < sizeof(metadata.Parameters) / sizeof(metadata.Parameters[0]); i++) {
+        if (i > 0)
+            text += UString(" ");
+        text += usprintf("%08Xh", metadata.Parameters[i]);
+    }
+    return text;
+}
+
+static const char* cpdFirmwareSkuName(const UINT32 sku)
+{
+    switch (sku) {
+        case CPD_EXT_FW_SKU_CORPORATE: return "corporate";
+        case CPD_EXT_FW_SKU_CONSUMER:  return "consumer";
+        case CPD_EXT_FW_SKU_SLIM:      return "slim";
+        case CPD_EXT_FW_SKU_CHROME:    return "Chrome";
+    }
+    return NULL;
+}
+
+static const char* cpdKeyManifestTypeName(const UINT32 type)
+{
+    switch (type) {
+        case CPD_EXT_KEY_MANIFEST_TYPE_CSE_ROT: return "CSE ROT";
+        case CPD_EXT_KEY_MANIFEST_TYPE_OEM:     return "OEM";
+        case CPD_EXT_KEY_MANIFEST_TYPE_OSSE:    return "OSSE";
+    }
+    return NULL;
+}
+
+static const char* cpdModuleTypeName(const UINT32 type)
+{
+    switch (type) {
+        case CPD_EXT_MODULE_TYPE_PROCESS:        return "process";
+        case CPD_EXT_MODULE_TYPE_SHARED_LIBRARY: return "shared library";
+        case CPD_EXT_MODULE_TYPE_DATA:           return "data";
+    }
+    return NULL;
+}
+
+// Adds the info of an extension's own fields. Sets headerSize to the size of its fixed part when entries follow
+// it, and leaves it zero otherwise. Warning gets a message to show
+static void cpdExtensionInfo(const UINT32 type, const bool inMetadata, const UByteArray & extension,
+                             ItemInfo & info, UINT32 & headerSize, UString & warning)
 {
     static const std::vector<const char*> processFlags = { "fault tolerant",        "permanent",
                                                            "single instance",       "trusted send/receive sender",
@@ -214,88 +251,94 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
                                                               "DNS proxy" };
     const ByteReader reader(extension);
     const UINT32 length = (UINT32)extension.size();
-    UString info;
     headerSize = 0;
     switch (type) {
         case CPD_EXT_TYPE_SYSTEM_INFO: {
-            // The default configuration hash is 32 or 48 bytes, so the fixed part is 64 or 80 bytes, and entries
-            // are 12 bytes: the two leave different remainders of 12
-            const UINT32 hashSize =
-                (length % sizeof(CPD_EXT_SYSTEM_INFO_ENTRY) == 8) ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
-            UINT32 umaSize = 0, chipsetVersion = 0, pageableUmaSize = 0;
-            if (length >= 32 + hashSize
-                && reader.read(8, umaSize)
-                && reader.read(12, chipsetVersion)
-                && reader.read(16 + hashSize, pageableUmaSize)) {
-                info += usprintf("\nUMA size: %Xh (%u)\nChipset version: %Xh", umaSize, umaSize, chipsetVersion);
-                info += UString("\nImage default files hash: ") + cpdHashToUstring(extension, 16, hashSize, true);
-                info += usprintf("\nPageable UMA size: %Xh (%u)", pageableUmaSize, pageableUmaSize);
-                headerSize = 32 + hashSize;
-            }
+            // The default configuration hash is 32 or 48 bytes, and entries are 12 bytes: the two sizes of the
+            // fixed part leave different remainders of the size of an entry
+            const UINT32 entrySize = (UINT32)sizeof(CPD_EXT_SYSTEM_INFO_ENTRY);
+            const bool sha384 =
+                length % entrySize == (CpdExtSystemInfoSizeWithoutHash + SHA384_HASH_SIZE) % entrySize;
+            const UINT32 hashSize = sha384 ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
+            UINT32 umaSize = 0;
+            UINT32 chipsetVersion = 0;
+            UINT32 pageableUmaSize = 0;
+            if (length < CpdExtSystemInfoSizeWithoutHash + hashSize
+                || !reader.read(CpdExtSystemInfoUmaSizeOffset, umaSize)
+                || !reader.read(CpdExtSystemInfoChipsetVersionOffset, chipsetVersion)
+                || !reader.read(CpdExtSystemInfoHashOffset + hashSize, pageableUmaSize))
+                break;
+            info.size("UMA size", umaSize);
+            info.hex("Chipset version", chipsetVersion);
+            info.text("Image default files hash",
+                      cpdHashToUstring(extension, CpdExtSystemInfoHashOffset, hashSize, true));
+            info.size("Pageable UMA size", pageableUmaSize);
+            headerSize = CpdExtSystemInfoSizeWithoutHash + hashSize;
             break;
         }
         case CPD_EXT_TYPE_INIT_SCRIPT: {
             CPD_EXT_INIT_SCRIPT header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nEntries: %u", header.EntryCount);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.number("Entries", header.EntryCount);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_FEATURE_PERMISSIONS: {
             CPD_EXT_FEATURE_PERMISSIONS header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nEntries: %u", header.EntryCount);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.number("Entries", header.EntryCount);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_PARTITION_INFO: {
             CPD_EXT_PARTITION_INFO header;
-            if (reader.read(0, header)) {
-                info += UString("\nPartition name: ")
-                    + cpdNameToUstring(header.PartitionName, sizeof(header.PartitionName));
-                info += usprintf("\nPartition length: %Xh", header.PartitionLength);
-                info += UString("\nPartition hash: ")
-                    + cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_INFO, PartitionHash),
-                                       sizeof(header.PartitionHash), true);
-                info += usprintf(
-                    "\nVersion control number: %Xh\nPartition version major: %Xh\nPartition version minor: "
-                    "%Xh\nData format version: %Xh\nInstance ID: %Xh\nFlags: %08Xh",
-                    header.Vcn, header.PartitionVersionMajor, header.PartitionVersionMinor,
-                    header.DataFormatVersion, header.InstanceId, header.Flags);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.text("Partition name", cpdNameToUstring(header.PartitionName, sizeof(header.PartitionName)));
+            info.hex("Partition length", header.PartitionLength);
+            info.text("Partition hash",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_INFO, PartitionHash),
+                                       sizeof(header.PartitionHash), true));
+            info.hex("Version control number", header.Vcn);
+            info.hex("Partition version major", header.PartitionVersionMajor);
+            info.hex("Partition version minor", header.PartitionVersionMinor);
+            info.hex("Data format version", header.DataFormatVersion);
+            info.hex("Instance ID", header.InstanceId);
+            info.hex("Flags", header.Flags, 8);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_SHARED_LIB_ATTRIBUTES: {
             CPD_EXT_SHARED_LIB_ATTRIBUTES attributes;
-            if (reader.read(0, attributes)) {
-                info += usprintf(
-                    "\nContext size: %Xh (%u)\nTotal allocated virtual space: %Xh (%u)\nCode base address: "
-                    "%Xh\nTLS size: %Xh (%u)",
-                    attributes.ContextSize, attributes.ContextSize, attributes.TotalAllocVirtualSpace,
-                    attributes.TotalAllocVirtualSpace, attributes.CodeBaseAddress, attributes.TlsSize,
-                    attributes.TlsSize);
-            }
+            if (!reader.read(0, attributes))
+                break;
+            info.size("Context size", attributes.ContextSize);
+            info.size("Total allocated virtual space", attributes.TotalAllocVirtualSpace);
+            info.hex("Code base address", attributes.CodeBaseAddress);
+            info.size("TLS size", attributes.TlsSize);
             break;
         }
         case CPD_EXT_TYPE_PROCESS_ATTRIBUTES: {
             CPD_EXT_PROCESS_ATTRIBUTES attributes;
-            if (reader.read(0, attributes)) {
-                info += cpdFlagsInfo("Flags", attributes.Flags, processFlags);
-                info +=
-                    usprintf("\nMain thread ID: %Xh\nCode base address: %Xh\nUncompressed code size: %Xh (%u)\n"
-                             "CM0 heap size: %Xh (%u)\nBSS size: %Xh (%u)\nDefault heap size: %Xh (%u)\n"
-                             "Main thread entry: %Xh\nAllowed system calls: %08X%08X%08Xh\nUser ID: %Xh",
-                             attributes.MainThreadId, attributes.CodeBaseAddress, attributes.UncompressedCodeSize,
-                             attributes.UncompressedCodeSize, attributes.Cm0HeapSize, attributes.Cm0HeapSize,
-                             attributes.BssSize, attributes.BssSize, attributes.DefaultHeapSize,
-                             attributes.DefaultHeapSize, attributes.MainThreadEntry, attributes.AllowedSysCalls[2],
-                             attributes.AllowedSysCalls[1], attributes.AllowedSysCalls[0], attributes.UserId);
-                // Group IDs follow
-                headerSize = sizeof(attributes);
-            }
+            if (!reader.read(0, attributes))
+                break;
+            info.bits("Flags", attributes.Flags, processFlags, 8);
+            info.hex("Main thread ID", attributes.MainThreadId);
+            info.hex("Code base address", attributes.CodeBaseAddress);
+            info.size("Uncompressed code size", attributes.UncompressedCodeSize);
+            info.size("CM0 heap size", attributes.Cm0HeapSize);
+            info.size("BSS size", attributes.BssSize);
+            info.size("Default heap size", attributes.DefaultHeapSize);
+            info.hex("Main thread entry", attributes.MainThreadEntry);
+            // The highest of the three words first
+            info.text("Allowed system calls",
+                      usprintf("%08X%08X%08Xh", attributes.AllowedSysCalls[2], attributes.AllowedSysCalls[1],
+                               attributes.AllowedSysCalls[0]));
+            info.hex("User ID", attributes.UserId);
+            // Group IDs follow
+            headerSize = sizeof(attributes);
             break;
         }
         case CPD_EXT_TYPE_THREAD_ATTRIBUTES:
@@ -311,163 +354,154 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
             break;
         case CPD_EXT_TYPE_SPEC_FILE_PRODUCER: {
             CPD_EXT_SPEC_FILE_PRODUCER header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nMajor number: %Xh\nFlags: %04Xh", header.MajorNumber, header.Flags);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.hex("Major number", header.MajorNumber);
+            info.hex("Flags", header.Flags, 4);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_MODULE_ATTRIBUTES: {
             CPD_EXT_MODULE_ATTRIBUTES attributes;
-            if (reader.read(0, attributes)) {
-                info += usprintf("\nCompression type: %Xh\nEncryption: %Xh", attributes.CompressionType,
-                                 attributes.Encryption);
-                info += usprintf("\nUncompressed size: %Xh (%u)\nCompressed size: %Xh (%u)\n"
-                                 "Global module ID: %Xh\nImage hash: ",
-                                 attributes.UncompressedSize, attributes.UncompressedSize,
-                                 attributes.CompressedSize, attributes.CompressedSize, attributes.GlobalModuleId)
-                    + cpdHashToUstring(extension, CpdExtModuleImageHashOffset,
-                                       length - CpdExtModuleImageHashOffset, true);
-            }
+            if (!reader.read(0, attributes))
+                break;
+            info.hex("Compression type", attributes.CompressionType);
+            info.hex("Encryption", attributes.Encryption);
+            info.size("Uncompressed size", attributes.UncompressedSize);
+            info.size("Compressed size", attributes.CompressedSize);
+            info.hex("Global module ID", attributes.GlobalModuleId);
+            info.text("Image hash",
+                      cpdHashToUstring(extension, CpdExtModuleImageHashOffset,
+                                       length - CpdExtModuleImageHashOffset, true));
             break;
         }
         case CPD_EXT_TYPE_CLIENT_SYSTEM_INFO: {
             CPD_EXT_CLIENT_SYSTEM_INFO sysInfo;
-            if (reader.read(0, sysInfo)) {
-                const UINT32 sku = (sysInfo.FwSkuAttributes >> 4) & 0x7;
-                info += cpdFlagsInfo("FW SKU capabilities", sysInfo.FwSkuCapabilities, skuCapabilities);
-                info += usprintf("\nFW SKU attributes: %08Xh\nFirmware SKU: %u", sysInfo.FwSkuAttributes, sku);
-                if (sku == 0) {
-                    info += UString(" (corporate)");
-                }
-                else if (sku == 1) {
-                    info += UString(" (consumer)");
-                }
-                else if (sku == 2) {
-                    info += UString(" (slim)");
-                }
-                else if (sku == 5) {
-                    info += UString(" (Chrome)");
-                }
-                info += usprintf("\nSilicon class: %u", (sysInfo.FwSkuAttributes >> 12) & 0xF);
-            }
+            if (!reader.read(0, sysInfo))
+                break;
+            const UINT32 sku = (sysInfo.FwSkuAttributes >> CPD_EXT_FW_SKU_SHIFT) & CPD_EXT_FW_SKU_MASK;
+            const char* skuName = cpdFirmwareSkuName(sku);
+            info.bits("FW SKU capabilities", sysInfo.FwSkuCapabilities, skuCapabilities, 8);
+            info.hex("FW SKU attributes", sysInfo.FwSkuAttributes, 8);
+            if (skuName == NULL)
+                info.number("Firmware SKU", sku);
+            else
+                info.text("Firmware SKU", usprintf("%u (%s)", sku, skuName));
+            info.number("Silicon class",
+                        (sysInfo.FwSkuAttributes >> CPD_EXT_SILICON_CLASS_SHIFT) & CPD_EXT_SILICON_CLASS_MASK);
             break;
         }
         case CPD_EXT_TYPE_KEY_MANIFEST: {
             CPD_EXT_KEY_MANIFEST header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nKey manifest type: %u", header.KeyManifestType);
-                if (header.KeyManifestType == 1) {
-                    info += UString(" (CSE ROT)");
-                }
-                else if (header.KeyManifestType == 2) {
-                    info += UString(" (OEM)");
-                }
-                else if (header.KeyManifestType == 3) {
-                    info += UString(" (OSSE)");
-                }
-                info += usprintf("\nSecurity version number: %u\nOEM ID: %Xh\nKey manifest ID: %Xh",
-                                 header.KeyManifestSvn, header.OemId, header.KeyManifestId);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            const char* typeName = cpdKeyManifestTypeName(header.KeyManifestType);
+            if (typeName == NULL)
+                info.number("Key manifest type", header.KeyManifestType);
+            else
+                info.text("Key manifest type", usprintf("%u (%s)", header.KeyManifestType, typeName));
+            info.number("Security version number", header.KeyManifestSvn);
+            info.hex("OEM ID", header.OemId);
+            info.hex("Key manifest ID", header.KeyManifestId);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_SIGNED_PACKAGE_INFO: {
             CPD_EXT_SIGNED_PACKAGE_INFO header;
-            if (reader.read(0, header)) {
-                const UINT8* usage = header.UsageBitmap;
-                info +=
-                    UString("\nPackage name: ") + cpdNameToUstring(header.PackageName, sizeof(header.PackageName));
-                info += usprintf("\nVersion control number: %Xh\nSecurity version number: %Xh\n"
-                                 "Usage bitmap: %02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X",
-                                 header.Vcn, header.Svn, usage[0], usage[1], usage[2], usage[3], usage[4],
-                                 usage[5], usage[6], usage[7], usage[8], usage[9], usage[10], usage[11], usage[12],
-                                 usage[13], usage[14], usage[15]);
-                info += cpdUsagesInfo(header.UsageBitmap);
-                info += usprintf("\nFirmware type: %Xh\nFirmware subtype: %Xh\nNVM compatibility: %Xh",
-                                 header.FwType, header.FwSubType, header.NvmCompatibility & 0x3);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.text("Package name", cpdNameToUstring(header.PackageName, sizeof(header.PackageName)));
+            info.hex("Version control number", header.Vcn);
+            info.hex("Security version number", header.Svn);
+            cpdUsagesInfo(info, header.UsageBitmap);
+            info.hex("Firmware type", header.FwType);
+            info.hex("Firmware subtype", header.FwSubType);
+            info.hex("NVM compatibility", header.NvmCompatibility & CPD_EXT_NVM_COMPATIBILITY_MASK);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_ANTI_CLONING_SKU_ID: {
             CPD_EXT_ANTI_CLONING_SKU_ID header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nSKU ID type: %Xh", header.SkuType);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.hex("SKU ID type", header.SkuType);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_IMR_INFO: {
             CPD_EXT_IMR_INFO header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nEntries: %u", header.EntryCount);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.number("Entries", header.EntryCount);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_BOOT_POLICY: {
             CPD_EXT_BOOT_POLICY policy;
-            if (reader.read(0, policy)) {
-                const UINT32 ibblHash = offsetof(CPD_EXT_BOOT_POLICY, IbblHash);
-                const UINT32 ibbHash = offsetof(CPD_EXT_BOOT_POLICY, IbbHash);
-                const UINT32 obbHash = offsetof(CPD_EXT_BOOT_POLICY, ObbHash);
-                info += usprintf("\nNEM data size: %Xh pages\nIBBL hash algorithm: %Xh\nIBBL hash: ",
-                                 policy.NemDataPages, policy.IbblHashAlgorithm)
-                    + cpdHashToUstring(extension, ibblHash, sizeof(policy.IbblHash), false);
-                info += usprintf("\nIBB hash algorithm: %Xh\nIBB hash: ", policy.IbbHashAlgorithm)
-                    + cpdHashToUstring(extension, ibbHash, sizeof(policy.IbbHash), false);
-                info += usprintf("\nOBB hash algorithm: %Xh\nOBB hash: ", policy.ObbHashAlgorithm)
-                    + cpdHashToUstring(extension, obbHash, sizeof(policy.ObbHash), false);
-                info += usprintf("\nIBB flags: %08Xh\nIBB MCHBAR: %" PRIX64 "h\nIBB VTDBAR: %" PRIX64 "h\n"
-                                 "PMRL base: %Xh\nPMRL limit: %Xh\nPMRH base: %Xh\nPMRH limit: %Xh\n"
-                                 "IBB entry point: %Xh\nIBB segments: %u\nVendor attributes size: %Xh",
-                                 policy.IbbFlags, policy.IbbMchBar, policy.IbbVtdBar, policy.PmrlBase,
-                                 policy.PmrlLimit, policy.PmrhBase, policy.PmrhLimit, policy.IbbEntryPoint,
-                                 policy.IbbSegmentCount, policy.VendorAttributesSize);
-            }
+            if (!reader.read(0, policy))
+                break;
+            info.text("NEM data size", usprintf("%Xh pages", policy.NemDataPages));
+            info.hex("IBBL hash algorithm", policy.IbblHashAlgorithm);
+            info.text("IBBL hash",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_BOOT_POLICY, IbblHash), sizeof(policy.IbblHash),
+                                       false));
+            info.hex("IBB hash algorithm", policy.IbbHashAlgorithm);
+            info.text("IBB hash",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_BOOT_POLICY, IbbHash), sizeof(policy.IbbHash),
+                                       false));
+            info.hex("OBB hash algorithm", policy.ObbHashAlgorithm);
+            info.text("OBB hash",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_BOOT_POLICY, ObbHash), sizeof(policy.ObbHash),
+                                       false));
+            info.hex("IBB flags", policy.IbbFlags, 8);
+            info.hex("IBB MCHBAR", policy.IbbMchBar);
+            info.hex("IBB VTDBAR", policy.IbbVtdBar);
+            info.hex("PMRL base", policy.PmrlBase);
+            info.hex("PMRL limit", policy.PmrlLimit);
+            info.hex("PMRH base", policy.PmrhBase);
+            info.hex("PMRH limit", policy.PmrhLimit);
+            info.hex("IBB entry point", policy.IbbEntryPoint);
+            info.number("IBB segments", policy.IbbSegmentCount);
+            info.hex("Vendor attributes size", policy.VendorAttributesSize);
             break;
         }
         case CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST: {
             CPD_EXT_IFWI_PARTITION_MANIFEST attrHeader;
-            if (!reader.read(0, attrHeader)) {
+            if (!reader.read(0, attrHeader))
                 break;
-            }
             UINT32 hashSize = attrHeader.HashSize;
             if (hashSize > sizeof(attrHeader.CompletePartitionHash)) {
                 warning = usprintf("IFWI Partition Manifest hash size is %u, maximum allowed is %u, truncated",
                                    attrHeader.HashSize, (UINT32)sizeof(attrHeader.CompletePartitionHash));
                 hashSize = sizeof(attrHeader.CompletePartitionHash);
             }
-            info += UString("\nPartition name: ")
-                + cpdNameToUstring(attrHeader.PartitionName, sizeof(attrHeader.PartitionName));
-            info +=
-                usprintf("\nPartition length: %Xh\nPartition version major: %Xh\nPartition version minor: %Xh\n"
-                         "Data format version: %Xh\nInstance ID: %Xh\nHash algorithm: %Xh\nHash size: %Xh\n"
-                         "Action on update: %Xh",
-                         attrHeader.CompletePartitionLength, attrHeader.PartitionVersionMajor,
-                         attrHeader.PartitionVersionMinor, attrHeader.DataFormatVersion, attrHeader.InstanceId,
-                         attrHeader.HashAlgorithm, attrHeader.HashSize, attrHeader.ActionOnUpdate);
-            info +=
-                UString("\nSupport multiple instances: ") + (attrHeader.SupportMultipleInstances ? "Yes" : "No");
-            info += UString("\nSupport API version based update: ")
-                + (attrHeader.SupportApiVersionBasedUpdate ? "Yes" : "No");
-            info += UString("\nObey full update rules: ") + (attrHeader.ObeyFullUpdateRules ? "Yes" : "No");
-            info += UString("\nIFR enable only: ") + (attrHeader.IfrEnableOnly ? "Yes" : "No");
-            info += UString("\nAllow cross point update: ") + (attrHeader.AllowCrossPointUpdate ? "Yes" : "No");
-            info += UString("\nAllow cross hotfix update: ") + (attrHeader.AllowCrossHotfixUpdate ? "Yes" : "No");
-            info += UString("\nPartial update only: ") + (attrHeader.PartialUpdateOnly ? "Yes" : "No");
-            info += UString("\nNot measured: ") + (attrHeader.NotMeasured ? "Yes" : "No");
+            info.text("Partition name",
+                      cpdNameToUstring(attrHeader.PartitionName, sizeof(attrHeader.PartitionName)));
+            info.hex("Partition length", attrHeader.CompletePartitionLength);
+            info.hex("Partition version major", attrHeader.PartitionVersionMajor);
+            info.hex("Partition version minor", attrHeader.PartitionVersionMinor);
+            info.hex("Data format version", attrHeader.DataFormatVersion);
+            info.hex("Instance ID", attrHeader.InstanceId);
+            info.hex("Hash algorithm", attrHeader.HashAlgorithm);
+            info.hex("Hash size", attrHeader.HashSize);
+            info.hex("Action on update", attrHeader.ActionOnUpdate);
+            info.yesNo("Support multiple instances", attrHeader.SupportMultipleInstances);
+            info.yesNo("Support API version based update", attrHeader.SupportApiVersionBasedUpdate);
+            info.yesNo("Obey full update rules", attrHeader.ObeyFullUpdateRules);
+            info.yesNo("IFR enable only", attrHeader.IfrEnableOnly);
+            info.yesNo("Allow cross point update", attrHeader.AllowCrossPointUpdate);
+            info.yesNo("Allow cross hotfix update", attrHeader.AllowCrossHotfixUpdate);
+            info.yesNo("Partial update only", attrHeader.PartialUpdateOnly);
+            info.yesNo("Not measured", attrHeader.NotMeasured);
             // The private flags follow the hash
             const UINT32 hashOffset = offsetof(CPD_EXT_IFWI_PARTITION_MANIFEST, CompletePartitionHash);
             UINT32 privateFlags = 0;
             if (reader.read(hashOffset + hashSize, privateFlags)) {
-                info += UString("\nIgnore FWU disable policy: ")
-                    + ((privateFlags & CPD_EXT_IFWI_PARTITION_FLAG_PRIVATE_IGNORE_FWU_DISABLE_POLICY) ? "Yes"
-                                                                                                      : "No");
+                info.yesNo("Ignore FWU disable policy",
+                           (privateFlags & CPD_EXT_IFWI_PARTITION_FLAG_PRIVATE_IGNORE_FWU_DISABLE_POLICY) != 0);
             }
             // This hash is stored reversed
-            info += UString("\nPartition hash: ") + cpdHashToUstring(extension, hashOffset, hashSize, true);
+            info.text("Partition hash", cpdHashToUstring(extension, hashOffset, hashSize, true));
             break;
         }
         case CPD_EXT_TYPE_IOM_METADATA:
@@ -480,116 +514,113 @@ static UString cpdExtensionInfo(const UINT32 type, const bool inMetadata, const 
         case CPD_EXT_TYPE_IV_METADATA: {
             // A key revocation extension in a manifest holds a whole manifest
             CPD_EXT_IV_METADATA metadata;
-            if (inMetadata && reader.read(0, metadata)) {
-                info += UString("\nIV: ")
-                    + cpdHashToUstring(extension, offsetof(CPD_EXT_IV_METADATA, Iv), sizeof(metadata.Iv), false);
-                info += UString("\nImage hash: ")
-                    + cpdHashToUstring(extension, offsetof(CPD_EXT_IV_METADATA, ImageHash),
-                                       sizeof(metadata.ImageHash), false);
-            }
+            if (!inMetadata || !reader.read(0, metadata))
+                break;
+            info.text("IV",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_IV_METADATA, Iv), sizeof(metadata.Iv), false));
+            info.text("Image hash",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_IV_METADATA, ImageHash),
+                                       sizeof(metadata.ImageHash), false));
             break;
         }
         case CPD_EXT_TYPE_IPL_METADATA: {
-            if (inMetadata) {
-                CPD_EXT_IPL_METADATA metadata;
-                if (reader.read(0, metadata)) {
-                    info += usprintf("\nParameters: %08Xh %08Xh %08Xh %08Xh", metadata.Parameters[0],
-                                     metadata.Parameters[1], metadata.Parameters[2], metadata.Parameters[3]);
-                }
+            // Sub-binary info in a manifest
+            CPD_EXT_IPL_METADATA metadata;
+            CPD_EXT_SUB_BINARY_INFO header;
+            if (inMetadata && reader.read(0, metadata)) {
+                info.text("Parameters", cpdIplParameters(metadata));
             }
-            else {
-                CPD_EXT_SUB_BINARY_INFO header;
-                if (reader.read(0, header)) {
-                    info += usprintf("\nEntries: %u", header.EntryCount);
-                    headerSize = sizeof(header);
-                }
+            else if (!inMetadata && reader.read(0, header)) {
+                info.number("Entries", header.EntryCount);
+                headerSize = sizeof(header);
             }
             break;
         }
         case CPD_EXT_TYPE_RID_METADATA: {
             CPD_EXT_RID_METADATA metadata;
-            if (reader.read(0, metadata)) {
-                std::vector<UString> rids;
-                for (UINT32 i = 0; i < sizeof(metadata.Rids) / sizeof(metadata.Rids[0]); i++)
-                    rids.push_back(usprintf("%04Xh", metadata.Rids[i]));
-                ItemInfo ridInfo;
-                ridInfo.numbers("RIDs", rids);
-                info += ridInfo.below();
-            }
+            if (!reader.read(0, metadata))
+                break;
+            std::vector<UString> rids;
+            for (UINT32 i = 0; i < sizeof(metadata.Rids) / sizeof(metadata.Rids[0]); i++)
+                rids.push_back(usprintf("%04Xh", metadata.Rids[i]));
+            info.numbers("RIDs", rids);
             break;
         }
         case CPD_EXT_TYPE_GMF_CERTIFICATE: {
             CPD_EXT_GMF_CERTIFICATE header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nCertificate size: %Xh (%u)", header.CertificateSize, header.CertificateSize);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.size("Certificate size", header.CertificateSize);
             break;
         }
         case CPD_EXT_TYPE_DWORD_LIST: {
             CPD_EXT_DWORD_LIST header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nEntries: %u", header.EntryCount);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.number("Entries", header.EntryCount);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_KEY_MANIFEST_EXT: {
             CPD_EXT_KEY_MANIFEST_V2 header;
-            if (reader.read(0, header)) {
-                info += usprintf("\nKey manifest type: %u\nOEM ID: %Xh\nKey manifest ID: %Xh\nKeys: %u",
-                                 header.KeyManifestType, header.OemId, header.KeyManifestId, header.KeyCount);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.number("Key manifest type", header.KeyManifestType);
+            info.hex("OEM ID", header.OemId);
+            info.hex("Key manifest ID", header.KeyManifestId);
+            info.number("Keys", header.KeyCount);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT: {
             CPD_EXT_SIGNED_PACKAGE_INFO_V2 header;
-            if (reader.read(0, header)) {
-                info +=
-                    UString("\nPackage name: ") + cpdNameToUstring(header.PackageName, sizeof(header.PackageName));
-                info += usprintf("\nVersion control number: %Xh\nSecurity version number: %Xh\nUsage: %Xh\n"
-                                 "Firmware type: %Xh\nFirmware subtype: %Xh\nModules: %u",
-                                 header.Vcn, header.Svn, header.Usage, header.FwType, header.FwSubType,
-                                 header.ModuleCount);
-                headerSize = sizeof(header);
-            }
+            if (!reader.read(0, header))
+                break;
+            info.text("Package name", cpdNameToUstring(header.PackageName, sizeof(header.PackageName)));
+            info.hex("Version control number", header.Vcn);
+            info.hex("Security version number", header.Svn);
+            info.hex("Usage", header.Usage);
+            info.hex("Firmware type", header.FwType);
+            info.hex("Firmware subtype", header.FwSubType);
+            info.number("Modules", header.ModuleCount);
+            headerSize = sizeof(header);
             break;
         }
         case CPD_EXT_TYPE_PARTITION_ENCRYPTION: {
             CPD_EXT_PARTITION_ENCRYPTION_INFO encryption;
-            if (reader.read(0, encryption)) {
-                info += UString("\nTest vector: ")
-                    + cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, TestVector),
-                                       sizeof(encryption.TestVector), false);
-                info += UString("\nTest vector IV: ")
-                    + cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, TestVectorIv),
-                                       sizeof(encryption.TestVectorIv), false);
-                info += usprintf("\nWrap key SVN: %u", encryption.WrapKeySvn);
-                info += UString("\nWrapped CEK IV: ")
-                    + cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, WrappedCekIv),
-                                       sizeof(encryption.WrappedCekIv), false);
-                info += UString("\nWrapped CEK: ")
-                    + cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, WrappedCek),
-                                       sizeof(encryption.WrappedCek), false);
-            }
+            if (!reader.read(0, encryption))
+                break;
+            info.text("Test vector",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, TestVector),
+                                       sizeof(encryption.TestVector), false));
+            info.text("Test vector IV",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, TestVectorIv),
+                                       sizeof(encryption.TestVectorIv), false));
+            info.number("Wrap key SVN", encryption.WrapKeySvn);
+            info.text("Wrapped CEK IV",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, WrappedCekIv),
+                                       sizeof(encryption.WrappedCekIv), false));
+            info.text("Wrapped CEK",
+                      cpdHashToUstring(extension, offsetof(CPD_EXT_PARTITION_ENCRYPTION_INFO, WrappedCek),
+                                       sizeof(encryption.WrappedCek), false));
             break;
         }
         case CPD_EXT_TYPE_SPS_PLATFORM_ID: {
             CPD_EXT_SPS_PLATFORM_ID platform;
-            if (reader.read(0, platform)) {
-                info += UString("\nFirmware type: ") + cpdNameToUstring(platform.FwType, sizeof(platform.FwType));
-                info += UString("\nPlatform: ") + cpdNameToUstring(platform.Platform, sizeof(platform.Platform));
-            }
+            if (!reader.read(0, platform))
+                break;
+            info.text("Firmware type", cpdNameToUstring(platform.FwType, sizeof(platform.FwType)));
+            info.text("Platform", cpdNameToUstring(platform.Platform, sizeof(platform.Platform)));
             break;
         }
     }
-    return info;
 }
 
-// Returns the size of the entry at offset in the entries of an extension, 0 when none fits, and its name and info
+// Returns the size of the entry at offset in the entries of an extension, 0 when none fits, and adds its name and
+// info
 static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const UByteArray & header,
                                 const UByteArray & entries, const UINT32 offset, const UINT32 number,
-                                UString & name, UString & info)
+                                UString & name, ItemInfo & info)
 {
     static const std::vector<const char*> bootTypeFlags = {
         "normal", "HAP", "HMRFPO", "temporary disable", "recovery", "safe mode", "FW update"
@@ -606,8 +637,11 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = cpdNameToUstring(entry.Name, sizeof(entry.Name));
-            info = usprintf("Version major: %Xh\nVersion minor: %Xh\nUser ID: %Xh\nKey usage: %Xh\nFlags: %02Xh",
-                            entry.VersionMajor, entry.VersionMinor, entry.UserId, entry.KeyUsage, entry.Flags);
+            info.hex("Version major", entry.VersionMajor);
+            info.hex("Version minor", entry.VersionMinor);
+            info.hex("User ID", entry.UserId);
+            info.hex("Key usage", entry.KeyUsage);
+            info.hex("Flags", entry.Flags, 2);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_INIT_SCRIPT: {
@@ -625,10 +659,9 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = cpdNameToUstring(entry.ModuleName, sizeof(entry.ModuleName));
-            info =
-                UString("Partition name: ") + cpdNameToUstring(entry.PartitionName, sizeof(entry.PartitionName));
-            info += cpdFlagsInfo("Init flow flags", entry.InitFlowFlags, initFlowFlags);
-            info += cpdFlagsInfo("Boot type flags", entry.BootTypeFlags, bootTypeFlags);
+            info.text("Partition name", cpdNameToUstring(entry.PartitionName, sizeof(entry.PartitionName)));
+            info.bits("Init flow flags", entry.InitFlowFlags, initFlowFlags, 8);
+            info.bits("Boot type flags", entry.BootTypeFlags, bootTypeFlags, 8);
             return entrySize;
         }
         case CPD_EXT_TYPE_FEATURE_PERMISSIONS: {
@@ -637,7 +670,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Feature %u", number);
-            info = usprintf("User ID: %Xh", entry.UserId);
+            info.hex("User ID", entry.UserId);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_PARTITION_INFO: {
@@ -645,22 +678,18 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             if (!reader.read(offset, entry)) {
                 return 0;
             }
+            const char* typeName = cpdModuleTypeName(entry.Type);
             name = cpdNameToUstring(entry.Name, sizeof(entry.Name));
-            info = usprintf("Type: %Xh", entry.Type);
-            if (entry.Type == 0) {
-                info += UString(" (process)");
-            }
-            else if (entry.Type == 1) {
-                info += UString(" (shared library)");
-            }
-            else if (entry.Type == 2) {
-                info += UString(" (data)");
-            }
-            info +=
-                usprintf("\nCompression type: %Xh\nMetadata size: %Xh (%u)\nMetadata hash: ", entry.Compression,
-                         entry.MetadataSize, entry.MetadataSize)
-                + cpdHashToUstring(entries, offset + (UINT32)offsetof(CPD_EXT_PARTITION_INFO_MODULE, MetadataHash),
-                                   sizeof(entry.MetadataHash), true);
+            if (typeName == NULL)
+                info.hex("Type", entry.Type);
+            else
+                info.named("Type", entry.Type, UString(typeName));
+            info.hex("Compression type", entry.Compression);
+            info.size("Metadata size", entry.MetadataSize);
+            info.text("Metadata hash",
+                      cpdHashToUstring(entries,
+                                       offset + (UINT32)offsetof(CPD_EXT_PARTITION_INFO_MODULE, MetadataHash),
+                                       sizeof(entry.MetadataHash), true));
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_PROCESS_ATTRIBUTES: {
@@ -669,7 +698,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Group %Xh", groupId);
-            info = usprintf("Group ID: %Xh", groupId);
+            info.hex("Group ID", groupId);
             return sizeof(groupId);
         }
         case CPD_EXT_TYPE_THREAD_ATTRIBUTES: {
@@ -678,8 +707,9 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Thread %u", number);
-            info = usprintf("Stack size: %Xh (%u)\nFlags: %08Xh\nScheduling policy: %08Xh", entry.StackSize,
-                            entry.StackSize, entry.Flags, entry.SchedulingPolicy);
+            info.size("Stack size", entry.StackSize);
+            info.hex("Flags", entry.Flags, 8);
+            info.hex("Scheduling policy", entry.SchedulingPolicy, 8);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_DEVICE_TYPE: {
@@ -688,7 +718,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Device %Xh", entry.DeviceId);
-            info = usprintf("Device ID: %08Xh", entry.DeviceId);
+            info.hex("Device ID", entry.DeviceId, 8);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_MMIO_RANGE: {
@@ -697,8 +727,9 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("MMIO range %u", number);
-            info = usprintf("Base address: %Xh\nSize limit: %Xh\nFlags: %08Xh", entry.BaseAddress, entry.SizeLimit,
-                            entry.Flags);
+            info.hex("Base address", entry.BaseAddress);
+            info.hex("Size limit", entry.SizeLimit);
+            info.hex("Flags", entry.Flags, 8);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_SPEC_FILE_PRODUCER: {
@@ -707,8 +738,10 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = cpdNameToUstring(entry.Name, sizeof(entry.Name));
-            info = usprintf("Access mode: %04Xh\nUser ID: %Xh\nGroup ID: %Xh\nMinor number: %Xh", entry.AccessMode,
-                            entry.UserId, entry.GroupId, entry.MinorNumber);
+            info.hex("Access mode", entry.AccessMode, 4);
+            info.hex("User ID", entry.UserId);
+            info.hex("Group ID", entry.GroupId);
+            info.hex("Minor number", entry.MinorNumber);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_LOCKED_RANGES: {
@@ -717,7 +750,8 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Range %u", number);
-            info = usprintf("Base: %Xh\nSize: %Xh (%u)", entry.RangeBase, entry.RangeSize, entry.RangeSize);
+            info.hex("Base", entry.RangeBase);
+            info.size("Size", entry.RangeSize);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_USER_INFO: {
@@ -729,19 +763,18 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             if (!reader.fits(offset, entrySize) || !reader.read(offset, entry)) {
                 return 0;
             }
-            info = usprintf(
-                "User ID: %Xh\nNV storage quota: %Xh (%u)\nRAM storage quota: %Xh (%u)\nWOP quota: %Xh (%u)",
-                entry.UserId, entry.NvStorageQuota, entry.NvStorageQuota, entry.RamStorageQuota,
-                entry.RamStorageQuota, entry.WopQuota, entry.WopQuota);
+            info.hex("User ID", entry.UserId);
+            info.size("NV storage quota", entry.NvStorageQuota);
+            info.size("RAM storage quota", entry.RamStorageQuota);
+            info.size("WOP quota", entry.WopQuota);
             name = usprintf("User %Xh", entry.UserId);
-            if (entrySize == longEntrySize) {
-                UByteArray dir = entries.mid(offset + (UINT32)sizeof(entry), CpdExtUserInfoWorkingDirSize);
-                const UString workingDir = uFromLatin1(dir.constData(), (size_t)dir.size());
-                info += UString("\nWorking directory: ") + workingDir;
-                if (!workingDir.isEmpty()) {
-                    name = workingDir;
-                }
-            }
+            if (entrySize != longEntrySize)
+                return entrySize;
+            const UByteArray dir = entries.mid(offset + (UINT32)sizeof(entry), CpdExtUserInfoWorkingDirSize);
+            const UString workingDir = uFromLatin1(dir.constData(), (size_t)dir.size());
+            info.text("Working directory", workingDir);
+            if (!workingDir.isEmpty())
+                name = workingDir;
             return entrySize;
         }
         case CPD_EXT_TYPE_KEY_MANIFEST: {
@@ -749,15 +782,12 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             if (!reader.read(offset, entry)) {
                 return 0;
             }
-            const UINT8* usage = entry.UsageBitmap;
             name = usprintf("Key %u", number);
-            info = usprintf("Usage bitmap: %02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X",
-                            usage[0], usage[1], usage[2], usage[3], usage[4], usage[5], usage[6], usage[7],
-                            usage[8], usage[9], usage[10], usage[11], usage[12], usage[13], usage[14], usage[15]);
-            info += cpdUsagesInfo(entry.UsageBitmap);
-            info += usprintf("\nPolicy: %02Xh\nHash algorithm: %Xh\nHash size: %Xh\nHash: ", entry.Policy,
-                             entry.HashAlgorithm, entry.HashSize)
-                + cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), entry.HashSize, false);
+            cpdUsagesInfo(info, entry.UsageBitmap);
+            info.hex("Policy", entry.Policy, 2);
+            info.hex("Hash algorithm", entry.HashAlgorithm);
+            info.hex("Hash size", entry.HashSize);
+            info.text("Hash", cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), entry.HashSize, false));
             return (UINT32)sizeof(entry) + entry.HashSize;
         }
         case CPD_EXT_TYPE_SIGNED_PACKAGE_INFO:
@@ -770,11 +800,13 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             const UINT32 hashSize =
                 (type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT) ? SHA384_HASH_SIZE : entry.HashSize;
             name = cpdNameToUstring(entry.Name, sizeof(entry.Name));
+            info.hex("Type", entry.Type);
+            info.hex("Hash algorithm", entry.HashAlgorithm);
+            info.size("Hash size", entry.HashSize);
+            info.size("Metadata size", entry.MetadataSize);
             // This hash is stored reversed
-            info = usprintf("Type: %Xh\nHash algorithm: %Xh\nHash size: %Xh (%u)\n", entry.Type,
-                            entry.HashAlgorithm, entry.HashSize, entry.HashSize);
-            info += usprintf("Metadata size: %Xh (%u)\nMetadata hash: ", entry.MetadataSize, entry.MetadataSize)
-                + cpdHashToUstring(entries, offset + CpdExtSignedPkgMetadataHashOffset, hashSize, true);
+            info.text("Metadata hash",
+                      cpdHashToUstring(entries, offset + CpdExtSignedPkgMetadataHashOffset, hashSize, true));
             return (UINT32)CpdExtSignedPkgMetadataHashOffset + hashSize;
         }
         case CPD_EXT_TYPE_ANTI_CLONING_SKU_ID: {
@@ -788,9 +820,9 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Chunk %u", entry.Chunk);
-            info = usprintf("Size: %Xh (%u)\nDate: %04X-%02X-%02X\nHash: ", entry.Size, entry.Size, entry.Year,
-                            entry.Month, entry.Day)
-                + cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), hashSize, false);
+            info.size("Size", entry.Size);
+            info.text("Date", usprintf("%04X-%02X-%02X", entry.Year, entry.Month, entry.Day));
+            info.text("Hash", cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), hashSize, false));
             return (UINT32)sizeof(entry) + hashSize + CpdExtAntiCloningSkuIdEntryTailSize;
         }
         case CPD_EXT_TYPE_IMR_INFO:     name = usprintf("Range %u", number); return CpdExtImrInfoEntrySize;
@@ -802,9 +834,10 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Hash %u", number);
-            info = usprintf("Hash type: %Xh\nHash algorithm: %Xh\nHash size: %Xh\nHash: ", entry.HashType,
-                            entry.HashAlgorithm, entry.HashSize)
-                + cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), entry.HashSize, false);
+            info.hex("Hash type", entry.HashType);
+            info.hex("Hash algorithm", entry.HashAlgorithm);
+            info.hex("Hash size", entry.HashSize);
+            info.text("Hash", cpdHashToUstring(entries, offset + (UINT32)sizeof(entry), entry.HashSize, false));
             return (UINT32)sizeof(entry) + entry.HashSize;
         }
         case CPD_EXT_TYPE_SUB_BINARY_INFO: {
@@ -813,8 +846,10 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = cpdNameToUstring(entry.Name, sizeof(entry.Name));
-            info = usprintf("Version: %u.%u.%u.%u\nMetadata: %08Xh", entry.VersionMajor, entry.VersionMinor,
-                            entry.VersionHotfix, entry.VersionBuild, entry.Metadata);
+            info.text("Version",
+                      usprintf("%u.%u.%u.%u", entry.VersionMajor, entry.VersionMinor, entry.VersionHotfix,
+                               entry.VersionBuild));
+            info.hex("Metadata", entry.Metadata, 8);
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_KEY_MANIFEST_EXT: {
@@ -823,11 +858,14 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Key %u", number);
-            info =
-                usprintf("Usage: %Xh\nKey type: %Xh\nFlags: %02Xh\nHash algorithm: %Xh\nMinimal SVN: %u\nHash: ",
-                         entry.Usage, entry.KeyType, entry.Flags, entry.HashAlgorithm, entry.MinimalSvn)
-                + cpdHashToUstring(entries, offset + (UINT32)offsetof(CPD_EXT_KEY_MANIFEST_V2_ENTRY, Hash),
-                                   sizeof(entry.Hash), false);
+            info.hex("Usage", entry.Usage);
+            info.hex("Key type", entry.KeyType);
+            info.hex("Flags", entry.Flags, 2);
+            info.hex("Hash algorithm", entry.HashAlgorithm);
+            info.number("Minimal SVN", entry.MinimalSvn);
+            info.text("Hash",
+                      cpdHashToUstring(entries, offset + (UINT32)offsetof(CPD_EXT_KEY_MANIFEST_V2_ENTRY, Hash),
+                                       sizeof(entry.Hash), false));
             return sizeof(entry);
         }
         case CPD_EXT_TYPE_DWORD_LIST: {
@@ -836,7 +874,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Entry %u", number);
-            info = usprintf("Value: %08Xh", value);
+            info.hex("Value", value, 8);
             return sizeof(value);
         }
         case CPD_EXT_TYPE_TARGET_PLATFORM_LIST: {
@@ -845,7 +883,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
                 return 0;
             }
             name = usprintf("Platform %u", number);
-            info = UString("Hardware ID: ") + cpdHashToUstring(entries, offset, sizeof(hardwareId), false);
+            info.text("Hardware ID", cpdHashToUstring(entries, offset, sizeof(hardwareId), false));
             return sizeof(hardwareId);
         }
     }
@@ -882,13 +920,14 @@ static USTATUS parseCpdExtensionEntries(ParserContext & context, const UModelInd
     const UINT32 bodySize = (UINT32)body.size();
     UINT32 offset = 0;
     for (UINT32 number = 0; offset < bodySize; number++) {
-        UString name, info;
+        UString name;
+        ItemInfo info;
         const UINT32 entrySize = cpdExtensionEntry(type, inMetadata, header, body, offset, number, name, info);
         if (entrySize == 0 || entrySize > bodySize - offset) {
             break;
         }
-        model->addItem(headerSize + offset, Types::CpdExtensionEntry, 0, name, UString(), info, UByteArray(),
-                       body.mid(offset, entrySize), UByteArray(), Fixed, index);
+        model->addItem(headerSize + offset, Types::CpdExtensionEntry, 0, name, UString(), info.lines(),
+                       UByteArray(), body.mid(offset, entrySize), UByteArray(), Fixed, index);
         offset += entrySize;
     }
 
@@ -916,54 +955,53 @@ USTATUS parseCpdExtensionsArea(ParserContext & context, const UModelIndex & inde
     // the instance ID in the manifest tells them apart
     const UModelIndex partition = index.parent();
     const UString partitionName = model->name(partition);
-    bool needsInstance = !inMetadata
-        && (partitionName == UString("LOCL")
-            || partitionName == UString("WCOD")
-            || partitionName == UString("PCOD")
-            || partitionName == UString("DCOD"));
+    const bool sharedName = partitionName == UString("LOCL")
+        || partitionName == UString("WCOD")
+        || partitionName == UString("PCOD")
+        || partitionName == UString("DCOD");
+    bool needsInstance = !inMetadata && sharedName;
     UByteArray body = model->body(index);
     const ByteReader reader(body);
     UINT32 offset = 0;
     UINT32 bodySize = (UINT32)body.size();
     CPD_EXTENTION_HEADER extHeader;
     while (reader.read(offset, extHeader)) {
-        if (extHeader.Length > 0 && bodySize - offset >= extHeader.Length) {
-            UByteArray extension = body.mid(offset, extHeader.Length);
-            UString name = cpdExtensionTypeToUstring(extHeader.Type, inMetadata);
-            const bool known = !name.isEmpty();
-            if (!known) {
-                name = usprintf("Unknown %08Xh", extHeader.Type);
-            }
-
-            // The fixed part of an extension with entries is its item's header, and the entries its children
-            UINT32 headerSize = 0;
-            UString warning;
-            UString info = usprintf("Type: %Xh", extHeader.Type)
-                + cpdExtensionInfo(extHeader.Type, inMetadata, extension, headerSize, warning);
-            UModelIndex extIndex =
-                model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info,
-                               extension.left(headerSize), extension.mid(headerSize), UByteArray(), Fixed, index);
-            if (headerSize > 0) {
-                parseCpdExtensionEntries(context, extIndex, extHeader.Type, inMetadata);
-            }
-            UINT32 instanceId = 0;
-            if (needsInstance && cpdInstanceId(extHeader.Type, extension, instanceId)) {
-                model->setText(partition, usprintf("Instance %Xh", instanceId));
-                model->addInfoLine(partition, usprintf("Instance ID: %Xh", instanceId));
-                needsInstance = false;
-            }
-            if (!warning.isEmpty()) {
-                context.msgWarning(CpdMessages::ExtensionHashTooBig, warning, extIndex);
-            }
-            if (!known) {
-                context.msgWarning(CpdMessages::ExtensionTypeUnknown,
-                                   usprintf("CPD extension of unknown type %Xh found", extHeader.Type), extIndex);
-            }
-
-            offset += extHeader.Length;
-        }
-        else
+        if (extHeader.Length == 0 || bodySize - offset < extHeader.Length)
             break;
+        UByteArray extension = body.mid(offset, extHeader.Length);
+        UString name = cpdExtensionTypeToUstring(extHeader.Type, inMetadata);
+        const bool known = !name.isEmpty();
+        if (!known) {
+            name = usprintf("Unknown %08Xh", extHeader.Type);
+        }
+
+        // The fixed part of an extension with entries is its item's header, and the entries its children
+        UINT32 headerSize = 0;
+        UString warning;
+        ItemInfo info;
+        info.hex("Type", extHeader.Type);
+        cpdExtensionInfo(extHeader.Type, inMetadata, extension, info, headerSize, warning);
+        UModelIndex extIndex =
+            model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info.lines(),
+                           extension.left(headerSize), extension.mid(headerSize), UByteArray(), Fixed, index);
+        if (headerSize > 0) {
+            parseCpdExtensionEntries(context, extIndex, extHeader.Type, inMetadata);
+        }
+        UINT32 instanceId = 0;
+        if (needsInstance && cpdInstanceId(extHeader.Type, extension, instanceId)) {
+            model->setText(partition, usprintf("Instance %Xh", instanceId));
+            model->addInfoLine(partition, usprintf("Instance ID: %Xh", instanceId));
+            needsInstance = false;
+        }
+        if (!warning.isEmpty()) {
+            context.msgWarning(CpdMessages::ExtensionHashTooBig, warning, extIndex);
+        }
+        if (!known) {
+            context.msgWarning(CpdMessages::ExtensionTypeUnknown,
+                               usprintf("CPD extension of unknown type %Xh found", extHeader.Type), extIndex);
+        }
+
+        offset += extHeader.Length;
     }
 
     // Check if we parsed everything, add the rest at the end as padding
