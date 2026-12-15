@@ -54,6 +54,7 @@
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_default_settings.h"
 #include "formats/uefi/uefi_nsdb.h"
+#include "formats/uefi/uefi_package_offsets.h"
 #include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_option_rom.h"
 #include "formats/uefi/uefi_build_path.h"
@@ -4765,6 +4766,8 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     const bool hasSettings =
         parentFileGuid == DEFAULT_SETTINGS_FILE_GUID || parentFileGuid == SHORT_DEFAULT_SETTINGS_FILE_GUID;
     if (hasSettings && parseDefaultSettings(*this, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (addPackageOffsets(*this, index))
         return U_SUCCESS;
 
     // Brute-force mode tries the body as an image once the normal parse is done, which it keeps

@@ -13,6 +13,7 @@ folder yet. None of these formats leads to another one, but default settings and
 | [FTW store](uefi_ftw.md) | what the firmware was about to write to the flash |
 | [Default settings](uefi_default_settings.md) | default settings for several boards, with a section for each |
 | [NSDB store](uefi_nsdb.md) | default settings for variants of a board |
+| [Offsets of strings and forms](uefi_package_offsets.md) | where a driver has its texts and setup pages |
 | [PCD databases](uefi_pcd_database.md) | settings the firmware was built with |
 | [Startup AP data](uefi_startup_ap.md) | jump that starts the other processors |
 | [VSS and VSS2 stores](uefi_vss.md) | UEFI variables |
