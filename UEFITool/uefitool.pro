@@ -100,6 +100,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_string_packs.h \
  ../common/formats/intel/intel_bios_info.h \
  ../common/formats/intel/intel_boot_guard.h \
+ ../common/formats/intel/intel_cse_extension.h \
  ../common/formats/intel/intel_fit.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_fsp_info.h \
@@ -251,6 +252,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_string_packs.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
  ../common/formats/intel/intel_boot_guard.cpp \
+ ../common/formats/intel/intel_cse_extension.cpp \
  ../common/formats/intel/intel_fit.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_fsp_info.cpp \

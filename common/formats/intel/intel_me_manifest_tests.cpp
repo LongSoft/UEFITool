@@ -24,6 +24,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
 
 TEST_SUITE_BEGIN("intel_me_manifest");

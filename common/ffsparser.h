@@ -203,11 +203,9 @@ private:
     USTATUS parseCpdFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
                          UModelIndex & index);
     void addSplitItemRest(const UModelIndex & index, const UByteArray & whole, const UModelIndex & secondPart);
-    USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
     bool unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition,
                          const CPD_MANIFEST_HEADER & manifest);
     bool addUnpackedMeModule(const UModelIndex & index, const UByteArray & unpacked, const UByteArray & hash);
-    USTATUS parseCpdExtensionEntries(const UModelIndex & index, const UINT32 type, const bool inMetadata);
 
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
     bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;
