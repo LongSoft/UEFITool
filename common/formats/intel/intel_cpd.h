@@ -29,6 +29,10 @@ struct ParserContext;
 
 #define CPD_SIGNATURE 0x44504324 //$CPD
 
+// The two versions of the directory's header, the second one with a checksum
+#define CPD_HEADER_VERSION_1 1
+#define CPD_HEADER_VERSION_2 2
+
 typedef struct CPD_REV1_HEADER_ {
     UINT32 Signature;
     UINT32 NumEntries;
