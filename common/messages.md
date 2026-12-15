@@ -189,6 +189,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | CAP-010 | warning | Aptio capsule root key is leaked (...), anyone can sign capsules for firmware that trusts it |
 | CAP-011 | warning | FMP capsule of an unsupported kind, its headers are parsed as part of the image |
 | CAP-012 | error | Payload of the FMP capsule doesn't fit in it |
+| CAP-013 | error | PKCS#7 signature of the FMP payload is invalid |
 
 ## VOL: firmware volumes
 

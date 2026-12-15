@@ -286,4 +286,10 @@ std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entr
 // that doesn't match it
 std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size);
 
+// The data the PKCS#7 test signatures sign
+std::string pkcs7SignedData();
+// A signature of pkcs7SignedData() with the test certificate of EDK2 (TestCert, issued by TestSub, serial number
+// 1003h): with attributes and SHA-256 in a ContentInfo, or without them and with SHA-384 as a bare SignedData
+std::string pkcs7TestSignature(const bool withAttributes);
+
 #endif // IMAGE_HELPERS_H

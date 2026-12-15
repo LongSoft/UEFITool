@@ -110,6 +110,7 @@ SET(COMMON_SOURCES
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_build_path.cpp
  formats/uefi/uefi_fmp_capsule.cpp
+ formats/uefi/uefi_pkcs7.cpp
  formats/uefi/uefi_ftw.cpp
  formats/uefi/uefi_image_descriptor.cpp
  formats/uefi/uefi_default_settings.cpp

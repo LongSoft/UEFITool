@@ -103,7 +103,8 @@ enum : UINT8 {
     PfrRanges = 17,
     ControllerRanges = 18,
     AcmSignature = 19,
-    VolumeSignature = 20
+    VolumeSignature = 20,
+    FmpSignature = 21
 };
 }
 

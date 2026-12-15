@@ -150,6 +150,7 @@ private:
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
 
     USTATUS parseFmpPayload(const FmpCapsule & fmp, const UModelIndex & capsule);
+    void addFmpSignatureRecord(const FmpCapsule & fmp, const UModelIndex & payload);
     USTATUS parseCapsule(const UByteArray & capsule, const UINT32 localOffset, const UModelIndex & parent,
                          UModelIndex & index);
     USTATUS parseImage(const UByteArray & buffer, const UINT32 localOffset, const UModelIndex & parent,

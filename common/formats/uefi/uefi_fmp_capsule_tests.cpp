@@ -33,12 +33,14 @@ TEST_SUITE_BEGIN("uefi_fmp_capsule");
 #define TEST_LIST_SIZE           0x10
 #define TEST_SIGNATURE_SIZE      0x53
 
-static std::string authentication(const char* certificateType)
+static std::string authentication(const char* certificateType,
+                                  const std::string & signature = std::string(TEST_SIGNATURE_SIZE, 'C'),
+                                  const UINT64 monotonicCount = 5)
 {
     std::string data(8, '\0');
-    put(data, 0, 5, 8); // Monotonic count
+    put(data, 0, monotonicCount, 8);
     std::string certificate(8, '\0');
-    certificate += bytesOfHex(certificateType) + std::string(TEST_SIGNATURE_SIZE, 'C');
+    certificate += bytesOfHex(certificateType) + signature;
     put(certificate, 0, certificate.size(), 4);
     put(certificate, 4, 0x0200, 2);
     put(certificate, 6, WIN_CERT_TYPE_EFI_GUID, 2);
@@ -119,7 +121,7 @@ TEST_CASE("The payload of an FMP capsule is an item with the image below it")
     CHECK(holds(str(model.info(payload)),
                 "\nHeader version: 2\nImage type ID: 22222222-2222-2222-2222-222222222222\nImage index: 1\n"
                 "Hardware instance: 7h\nMonotonic count: 5\nCertificate type: PKCS#7\n"
-                "Signature: not verified, it isn't supported\nFirmware version: 1234h (4660)\n"
+                "Signature: not verified, it can't be read\nFirmware version: 1234h (4660)\n"
                 "Lowest supported version: 1000h (4096)"));
 
     const UModelIndex imageItem = model.index(0, 0, payload);
@@ -127,6 +129,45 @@ TEST_CASE("The payload of an FMP capsule is an item with the image below it")
     CHECK(model.type(model.index(0, 0, imageItem)) == Types::Volume);
     CHECK(parser.getMessages().empty());
     CHECK(ParserInvariants(&model).verify(capsule).empty());
+}
+
+TEST_CASE(
+    "The PKCS#7 signature of a payload covers its image and the monotonic count, and an invalid one is an error")
+{
+    // The test signatures sign a text and then a monotonic count of 1
+    const std::string signedData = pkcs7SignedData();
+    const std::string text = signedData.substr(0, signedData.size() - 8);
+    for (int changed = 0; changed < 2; changed++) {
+        CAPTURE(changed);
+        std::string image = text;
+        image[0] ^= (char)changed;
+        const std::string certificate = authentication(pkcs7Type, pkcs7TestSignature(true), 1);
+        const UByteArray capsule = toBytes(capsuleOf(payloadOf(2, certificate + image)));
+        // The image is the signed text, which holds no firmware the parse could find
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(capsule);
+        const UModelIndex payload = firstItem(model, Types::FmpPayload);
+        REQUIRE(payload.isValid());
+        const char* result = changed ? "invalid" : "valid";
+        const UINT8 expected = changed ? IntegrityResults::Invalid : IntegrityResults::Valid;
+        CHECK(holds(str(model.info(payload)), std::string("\nSigner: TestCert\nSignature: ") + result));
+
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, payload);
+        REQUIRE(integrity.size() == 2);
+        CHECK(integrity[0].offset == model.base(payload) + model.headerSize(payload));
+        CHECK(integrity[0].size == text.size());
+        CHECK(integrity[1].offset == model.base(payload) + 40); // Behind the image header of version 2
+        CHECK(integrity[1].size == 8);
+        for (size_t i = 0; i < integrity.size(); i++) {
+            CHECK(integrity[i].mechanism == IntegrityMechanisms::FmpSignature);
+            CHECK(integrity[i].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+            CHECK(integrity[i].group == integrity[0].group);
+            CHECK(integrity[i].result == expected);
+        }
+        CHECK((messagePosition(parser, CapsuleMessages::FmpSignatureInvalid) >= 0) == (changed == 1));
+        CHECK(ParserInvariants(&model).verify(capsule).empty());
+    }
 }
 
 TEST_CASE("The header of a payload ends where its image starts, whatever is in front of that")
@@ -146,8 +187,8 @@ TEST_CASE("The header of a payload ends where its image starts, whatever is in f
     } cases[] = {
         { 2, std::string(), 40, "\nHardware instance: 7h" },
         { 3, std::string(), 48, "\nImage capsule support: 1h (authentication)" },
-        { 2, certificate, 40 + certificate.size(), "isn't supported" },
-        { 3, certificate, 48 + certificate.size(), "isn't supported" },
+        { 2, certificate, 40 + certificate.size(), "it can't be read" },
+        { 3, certificate, 48 + certificate.size(), "it can't be read" },
         { 2, versionHeader(), 40 + versionHeader().size(), "\nLowest supported version: 1000h (4096)" },
         { 2, unknown, 40, "\nHardware instance: 7h" },
         { 2, otherType, 40, "\nHardware instance: 7h" },

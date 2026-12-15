@@ -16,8 +16,8 @@
 #define UEFI_FMP_CAPSULE_H
 
 #include "../../basetypes.h"
-#include "../../bytereader.h"
 #include "../../iteminfo.h"
+#include "../../ubytearray.h"
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -73,10 +73,14 @@ struct FmpCapsule {
     UINT32 imageOffset;
     UINT32 imageSize;
     UINT32 vendorCodeSize;
+    UINT8 signature;      // One of IntegrityResults, 0 without a signature
+    UINT16 hashAlgorithm; // The TCG ID of the signature's hash, 0 for one the parser doesn't know
+    UINT32 countOffset;   // Of the monotonic count, which the signature covers behind the image
+    UINT32 signedOffset;  // Of the part of the image the signature covers, up to its end
     ItemInfo capsuleInfo;
     ItemInfo payloadInfo;
 };
 
-void readFmpCapsule(const ByteReader & reader, FmpCapsule & capsule);
+void readFmpCapsule(const UByteArray & content, FmpCapsule & capsule);
 
 #endif // UEFI_FMP_CAPSULE_H

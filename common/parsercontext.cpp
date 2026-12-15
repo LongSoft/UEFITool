@@ -221,6 +221,7 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::ControllerRanges:     return UString("Microchip signed ranges");
         case IntegrityMechanisms::AcmSignature:         return UString("Intel ACM signature");
         case IntegrityMechanisms::VolumeSignature:      return UString("Volume signature");
+        case IntegrityMechanisms::FmpSignature:         return UString("FMP payload signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

@@ -40,7 +40,8 @@ Image type ID: 6726B589-D1DE-4F26-B2D7-7AC953210D39
 Image index: 1
 Monotonic count: 1
 Certificate type: PKCS#7
-Signature: not verified, it isn't supported
+Signer: TestCert
+Signature: valid
 Firmware version: 628C2F00h (1653354240)
 Lowest supported version: 1h (1)
 ```
@@ -59,6 +60,13 @@ Lowest supported version: 1h (1)
 The header of the payload's item is all in front of the image. The size in the image header covers the certificate and
 the version header too.
 
+## The signature
+
+A PKCS#7 signature, which [PKCS#7 signatures](uefi_pkcs7.md) describes, covers the image behind the certificate up to
+the size in the image header, and then the monotonic count in front of the certificate, 8 bytes with the lowest first.
+The version header behind the certificate is part of the signed image. The info names the signer by the common name in
+its certificate.
+
 ## Decisions
 
 - **The authentication is known by its certificate.** Image headers of version 2 don't say whether there is one. A
@@ -74,12 +82,14 @@ the image:
 - CAP-011: the capsule has another version, embedded drivers, or not exactly one payload.
 - CAP-012: the payload doesn't fit in the capsule.
 
+CAP-013 is an error about a signature that is invalid.
+
 ## Not done yet
 
-- The signature isn't verified.
 - The dependencies in payloads of version 3 aren't read.
 
 ## For the image builder
 
 A changed image needs a new signature, so a capsule can only be rebuilt for firmware that doesn't verify it. The sizes
-are in the capsule header and in the image header.
+are in the capsule header and in the image header. The integrity records of the payload's signature cover two ranges in
+one group: the signed image and the monotonic count.

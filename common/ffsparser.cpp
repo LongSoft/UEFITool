@@ -361,6 +361,22 @@ static UByteArray rsa2048PublicKeyPem(const UINT8* modulus)
     return rsaPublicKeyPem(std::string(bigEndian.rbegin(), bigEndian.rend()), 65537);
 }
 
+// The signature covers the image behind the certificate, and then the monotonic count in front of it. Records are
+// about bytes of the image, which a capsule in decompressed data has none of
+void FfsParser::addFmpSignatureRecord(const FmpCapsule & fmp, const UModelIndex & payload)
+{
+    if (fmp.signature == 0 || !model->inImage(payload))
+        return;
+    const UINT32 payloadBase = model->base(payload);
+    const UINT32 countSize = sizeof(UEFI_FMP_AUTHENTICATION::MonotonicCount);
+    integrityGroups += 1;
+    addIntegrity(payload, IntegrityMechanisms::FmpSignature, fmp.hashAlgorithm, fmp.signature, integrityGroups,
+                 payloadBase + (fmp.signedOffset - fmp.payloadOffset),
+                 fmp.imageOffset + fmp.imageSize - fmp.signedOffset);
+    addIntegrity(payload, IntegrityMechanisms::FmpSignature, fmp.hashAlgorithm, fmp.signature, integrityGroups,
+                 payloadBase + (fmp.countOffset - fmp.payloadOffset), countSize);
+}
+
 USTATUS FfsParser::parseFmpPayload(const FmpCapsule & fmp, const UModelIndex & capsule)
 {
     const UByteArray body = model->body(capsule);
@@ -375,6 +391,10 @@ USTATUS FfsParser::parseFmpPayload(const FmpCapsule & fmp, const UModelIndex & c
     if (!behind.isEmpty())
         (void)model->addItem(bodyOffset + size, Types::Padding, getPaddingType(behind), UString("Padding"),
                              UString(), UString(), UByteArray(), behind, UByteArray(), Fixed, capsule);
+    addFmpSignatureRecord(fmp, payload);
+    if (fmp.signature == IntegrityResults::Invalid)
+        msgError(CapsuleMessages::FmpSignatureInvalid, UString("PKCS#7 signature of the FMP payload is invalid"),
+                 payload);
 
     UModelIndex imageIndex;
     return parseImage(image, headerSize, payload, imageIndex);
@@ -441,7 +461,7 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         if (isFmp) {
             const UByteArray content =
                 capsule.mid(capsuleHeaderSize, capsuleHeader.CapsuleImageSize - capsuleHeaderSize);
-            readFmpCapsule(ByteReader(content), fmp);
+            readFmpCapsule(content, fmp);
             info += fmp.capsuleInfo.below();
             capsuleHeaderSize += fmp.payloadOffset;
         }
