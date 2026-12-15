@@ -140,8 +140,6 @@ private:
                          UModelIndex & index);
     USTATUS parseImage(const UByteArray & buffer, const UINT32 localOffset, const UModelIndex & parent,
                        UModelIndex & index);
-    USTATUS parseIntelImage(const UByteArray & intelImage, const UINT32 localOffset, const UModelIndex & parent,
-                            UModelIndex & index);
     USTATUS parseGenericImage(const UByteArray & intelImage, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index);
 
@@ -163,23 +161,6 @@ private:
     USTATUS parseSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent,
                                UModelIndex & index, const bool probe = false);
     USTATUS parseSectionBody(const UModelIndex & index);
-
-    USTATUS parseGbeRegion(const UByteArray & gbe, const UINT32 localOffset, const UModelIndex & parent,
-                           UModelIndex & index);
-    USTATUS parseMeRegion(const UByteArray & me, const UINT32 localOffset, const UModelIndex & parent,
-                          UModelIndex & index);
-    USTATUS parseOsseRegion(const UByteArray & osse, const UINT32 localOffset, const UModelIndex & parent,
-                            UModelIndex & index);
-    USTATUS parseImdRegion(const UByteArray & imd, const UINT32 localOffset, const UModelIndex & parent,
-                           UModelIndex & index);
-    USTATUS parseBiosRegion(const UByteArray & bios, const UINT32 localOffset, const UModelIndex & parent,
-                            UModelIndex & index);
-    USTATUS parsePdrRegion(const UByteArray & pdr, const UINT32 localOffset, const UModelIndex & parent,
-                           UModelIndex & index);
-    USTATUS parseDevExp1Region(const UByteArray & devExp1, const UINT32 localOffset, const UModelIndex & parent,
-                               UModelIndex & index);
-    USTATUS parseGenericRegion(const UINT8 subtype, const UByteArray & region, const UINT32 localOffset,
-                               const UModelIndex & parent, UModelIndex & index);
 
     USTATUS parsePadFileBody(const UModelIndex & index);
     USTATUS parseVolumeNonUefiData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & index);
@@ -283,6 +264,10 @@ private:
     USTATUS parseAmdRawAreas(const UModelIndex & index, const bool recursive = true);
     void parseGaps(const UModelIndex & index) override { parseGaps(index, true, false); }
     void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive);
+    void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize) override
+    {
+        parseGap(index, areaOffset, areaSize, UModelIndex(), true);
+    }
     void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
                   const UModelIndex & before, const bool rawArea);
     void findAmdVolumes(const UByteArray & bankImage, const UModelIndex & bankIndex);

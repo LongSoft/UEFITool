@@ -1,11 +1,11 @@
 # Formats of Intel
 
-Formats of Intel's platforms. The parser of Intel images, which reads the flash descriptor and places the regions,
-isn't in this folder yet.
+Formats of Intel's platforms.
 
 ## Which format leads to which
 
-- The [flash descriptor](intel_flash_descriptor.md) starts an Intel image and places its regions.
+- An [Intel image](intel_image.md) starts with a [flash descriptor](intel_flash_descriptor.md), which places its
+  regions. The BIOS region holds the volumes, and the ME region the firmware of the ME.
 - The [FIT](intel_fit.md) leads to the microcode, the startup ACM, the manifests of Boot Guard and the FSP boot manifest.
 - The [FSP boot manifest](intel_fsp.md) covers what the ranges of a Boot Policy leave out, and ends with a [key
   signature](intel_key_signature.md), as the manifests of Boot Guard do.
@@ -54,5 +54,6 @@ isn't in this folder yet.
 | [Intel ME manifests](intel_me_manifest.md) | signed manifests of ME, TXE and CSE firmware |
 | [CSE manifest extensions](intel_cse_extension.md) | what a CSE manifest says about its partition and modules |
 | [ME 6 to 10 code partitions](intel_me_code.md) | manifests and modules of code partitions before CSE |
+| [Intel image](intel_image.md) | the regions of an Intel flash and the data between them |
 | [Flash descriptor](intel_flash_descriptor.md) | the regions, masters, straps and flash chips of an Intel image |
 | [$IMD image directories](intel_imd.md) | the parts and versions an image of server flash without a PCH was built from |

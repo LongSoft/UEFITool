@@ -172,6 +172,9 @@ struct ParserContext : public MessageSource {
     virtual USTATUS parseFileBody(const UModelIndex & index) = 0;
     // Parses the gaps between the children of an item as data of any format
     virtual void parseGaps(const UModelIndex & index) = 0;
+    // Parses a part of an item's body that no child covers yet as data of any format, with a padding for what
+    // nothing is found in
+    virtual void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize) = 0;
     // Adds and parses a PE or TE image that isn't in a section
     virtual void parseExecutable(const UByteArray & image, const UINT32 localOffset,
                                  const UModelIndex & parent) = 0;

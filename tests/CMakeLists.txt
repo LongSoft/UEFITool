@@ -221,6 +221,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/formats/intel/intel_fit_tests.cpp
                ${COMMON}/formats/intel/intel_fpt_tests.cpp
                ${COMMON}/formats/intel/intel_ifwi_tests.cpp
+               ${COMMON}/formats/intel/intel_image_tests.cpp
                ${COMMON}/formats/intel/intel_imd_tests.cpp
                ${COMMON}/formats/intel/intel_flash_descriptor_tests.cpp
                ${COMMON}/formats/intel/intel_fsp_tests.cpp

@@ -1623,76 +1623,6 @@ TEST_CASE("A PE32 image linked for its place after a top swap is pinned, one lin
     }
 }
 
-// The name, offset and size of each item in an Intel image, with what its info says is missing at the end
-static std::vector<std::string> imageItems(const std::string & bytes, FfsParser & parser, TreeModel & model)
-{
-    CHECK(parser.parse(toBytes(bytes)) == U_SUCCESS);
-    CHECK(ParserInvariants(&model).verify(toBytes(bytes)).empty());
-    const UModelIndex root = model.index(0, 0);
-    REQUIRE(model.subtype(root) == Subtypes::IntelImage);
-    std::vector<std::string> items;
-    for (int row = 0; row < model.rowCount(root); row++) {
-        const UModelIndex item = model.index(row, 0, root);
-        std::string line = str(model.name(item) + usprintf(" %Xh %Xh", model.offset(item), model.fullSize(item)));
-        const std::string info = str(model.info(item));
-        const size_t missing = info.find("Missing at the end: ");
-        if (missing != std::string::npos)
-            line += ", missing " + info.substr(missing + 20, info.find('\n', missing) - missing - 20);
-        items.push_back(line);
-    }
-    return items;
-}
-
-TEST_CASE("An Intel image of which only a part is in the file shows the regions that are there")
-{
-    // The ME region is in blocks 1 and 2, the BIOS region in blocks 3 to 6 and region 13 in blocks 7 and 8
-    std::vector<std::vector<UINT16>> regions;
-    regions.push_back(region(0, 0, 0));
-    regions.push_back(region(2, 1, 2));
-    regions.push_back(region(1, 3, 6));
-    regions.push_back(region(13, 7, 8));
-    const std::string whole = intelDescriptor(regions)
-        + std::string(0x2000, '\x5A')
-        + ffsVolume(std::vector<std::string>(), 0x4000)
-        + std::string(0x2000, '\x5A');
-    const struct {
-        size_t size;
-        const char* items;
-        size_t outside;  // Messages about regions that aren't in the file at all
-        const char* cut; // The region that goes on behind its end, or NULL
-    } cases[] = {
-        { 0x9000,
-          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|Reserved1 region 7000h 2000h|",
-          0, NULL },
-        { 0x8000,
-          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|"
-          "Reserved1 region 7000h 1000h, missing 1000h (4096)|",
-          0, "Reserved1" },
-        { 0x7000, "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 4000h|", 1, NULL },
-        { 0x4800,
-          "Descriptor region 0h 1000h|ME region 1000h 2000h|BIOS region 3000h 1800h, missing 2800h (10240)|", 1,
-          "BIOS" },
-        { 0x3000, "Descriptor region 0h 1000h|ME region 1000h 2000h|", 2, NULL },
-        { 0x2000, "Descriptor region 0h 1000h|ME region 1000h 1000h, missing 1000h (4096)|", 2, "ME" },
-        { 0x1000, "Descriptor region 0h 1000h|", 3, NULL },
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        TreeModel model;
-        FfsParser parser(&model);
-        const std::vector<std::string> items = imageItems(whole.substr(0, cases[i].size), parser, model);
-        std::string all;
-        for (size_t k = 0; k < items.size(); k++)
-            all += items[k] + "|";
-        CHECK(all == cases[i].items);
-        const std::string hint = " the opened image. If your system uses dual-chip storage, please append";
-        CHECK(messageCount(parser, "region is located outside of" + hint) == cases[i].outside);
-        CHECK(messageCount(parser, "region goes on behind the end of" + hint) == (cases[i].cut ? 1 : 0));
-        if (cases[i].cut)
-            CHECK(hasMessage(parser, std::string(cases[i].cut) + " region goes on behind the end of"));
-    }
-}
-
 TEST_CASE("The flash of an Intel image without the end of its BIOS region still ends at 4 GB")
 {
     // The BIOS region is in blocks 2 to 5, and the file ends after block 3 with a volume that has a VTF of its
@@ -1728,30 +1658,6 @@ TEST_CASE("A cut Intel image whose last VTF leads to a FIT is mapped by that VTF
     REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
     CHECK(parser.getAddressDiff() == 0x100000000ULL - 0x4000);
     CHECK_FALSE(model.records(firstItem(model, Types::IntelFit), RecordKinds::RecoveryPath).empty());
-}
-
-TEST_CASE("A descriptor with a BIOS region as long as the image is Gigabyte's only if that region starts at 0")
-{
-    // Gigabyte's descriptor gives the BIOS region the whole flash, and it starts where the ME region ends
-    std::vector<std::vector<UINT16>> regions;
-    regions.push_back(region(2, 1, 1));
-    regions.push_back(region(1, 0, 3));
-    const std::string contents = std::string(0x1000, '\x5A') + ffsVolume(std::vector<std::string>(), 0x2000);
-    TreeModel model;
-    FfsParser parser(&model);
-    std::vector<std::string> items = imageItems(intelDescriptor(regions) + contents, parser, model);
-    REQUIRE(items.size() == 3);
-    CHECK(items[2] == "BIOS region 2000h 2000h");
-
-    // The first of two chips can be as long as the BIOS region in the second one
-    regions[1] = region(1, 4, 7);
-    TreeModel halfModel;
-    FfsParser halfParser(&halfModel);
-    items = imageItems(intelDescriptor(regions) + contents, halfParser, halfModel);
-    REQUIRE(items.size() == 3);
-    // So its volume is in no region
-    CHECK(items[2] == "8C8CE578-8A3D-4F1C-9935-896185C32DD3 2000h 2000h");
-    CHECK(messageCount(halfParser, "BIOS region is located outside of the opened image") == 1);
 }
 
 TEST_CASE("A volume in the image is pinned to its address, one inside a file isn't")
@@ -3669,60 +3575,6 @@ TEST_CASE("The brute-force search counts the steps between files from the first 
         CHECK(countItems(model, Types::File) == 3);
         CHECK(parser.getBruteForceFinds().size() == 2);
     }
-}
-
-TEST_CASE("A region no parser is made for is searched for volumes like other raw data")
-{
-    const UINT8 types[] = { Subtypes::EcRegion, Subtypes::Reserved2Region };
-    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
-        CAPTURE(i);
-        std::vector<std::vector<UINT16>> regions;
-        regions.push_back(region(types[i], 1, 2));
-        regions.push_back(region(Subtypes::BiosRegion, 3, 3));
-        const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
-        const UByteArray image = toBytes(
-            intelDescriptor(regions) + std::string(0x800, '\x5A') + volume + std::string(0x800, '\xFF') + volume);
-        TreeModel model;
-        FfsParser parser(&model);
-        (void)parser.parse(image);
-        REQUIRE(countItems(model, Types::Volume) == 2);
-        const UModelIndex found = firstItem(model, Types::Volume);
-        CHECK(model.subtype(found.parent()) == types[i]);
-        CHECK(model.offset(found) == 0x800);
-        CHECK(ParserInvariants(&model).verify(image).empty());
-    }
-}
-
-TEST_CASE("Data outside of every region of an Intel image is searched for volumes like other raw data")
-{
-    // Block 2 is in no region, and so are the two blocks behind the BIOS region in block 3
-    std::vector<std::vector<UINT16>> regions;
-    regions.push_back(region(Subtypes::EcRegion, 1, 1));
-    regions.push_back(region(Subtypes::BiosRegion, 3, 3));
-    const std::string volume = ffsVolume(std::vector<std::string>(), 0x800);
-    const std::string junk(0x800, '\x5A');
-    const UByteArray image = toBytes(intelDescriptor(regions)
-                                     + std::string(0x1000, '\x5A')
-                                     + junk
-                                     + volume
-                                     + ffsVolume(std::vector<std::string>(), 0x1000)
-                                     + volume
-                                     + junk
-                                     + std::string(0x1000, '\x5A'));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex root = model.index(0, 0);
-    REQUIRE(model.subtype(root) == Subtypes::IntelImage);
-    REQUIRE(countItems(model, Types::Volume) == 3);
-    std::vector<UINT32> bases;
-    for (int i = 0; i < model.rowCount(root); i++)
-        if (model.type(model.index(i, 0, root)) == Types::Volume)
-            bases.push_back(model.base(model.index(i, 0, root)));
-    REQUIRE(bases.size() == 2);
-    CHECK(bases[0] == 0x2800);
-    CHECK(bases[1] == 0x4000);
-    CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
 TEST_CASE("The items in an AMI ROM hole file are shown")

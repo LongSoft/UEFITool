@@ -7,8 +7,8 @@ board can have.
 
 - **Code:** `intel_flash_descriptor.h` has the structures, `intel_flash_descriptor.cpp` reads the descriptor
   and builds the info of the descriptor region and the counts in the image's info, and
-  `intel_flash_descriptor_tests.cpp` has the tests. The parser of Intel images, still in `ffsparser.cpp`, places
-  the regions by the descriptor and adds the items.
+  `intel_flash_descriptor_tests.cpp` has the tests. The parser of [Intel images](intel_image.md) places the
+  regions by the descriptor and adds the items.
 - **Items:** the descriptor region, region 0 of the image. In the 16 KB layout of Meteor Lake and later, it holds
   the descriptor, two backup slots and spare space as items of their own.
 
@@ -90,7 +90,7 @@ Flash chips in VSCC table: none
 
 ## Messages
 
-The messages of the descriptor and of the image's regions are listed under IFD in [messages.md](../../messages.md).
+The messages of the descriptor are listed with those of the image, under IFD in [intel_image.md](intel_image.md).
 
 ## Decisions
 

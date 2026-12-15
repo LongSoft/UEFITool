@@ -13,8 +13,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 (`ubytearray.h`, `ustring.h`). Every change must work both ways.
 
 - **`ffsparser.cpp`:**
-  - images, capsules, Intel descriptors, volumes, files, sections and raw areas;
-  - BPDT, CPD and IFWI;
+  - images, capsules, volumes, files, sections and raw areas;
   - the AMD PSP parser (`pspParse*`, `parseAMDImage`).
 - **Format parsers:** `nvramparser.cpp`, which finds the stores in NVRAM volumes.
 - **Formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:

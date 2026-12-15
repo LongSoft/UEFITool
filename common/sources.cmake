@@ -81,6 +81,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_fit.cpp
  formats/intel/intel_fpt.cpp
  formats/intel/intel_ifwi.cpp
+ formats/intel/intel_image.cpp
  formats/intel/intel_imd.cpp
  formats/intel/intel_flash_descriptor.cpp
  formats/intel/intel_fsp.cpp

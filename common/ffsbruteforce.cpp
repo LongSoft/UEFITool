@@ -26,6 +26,7 @@
 #include "ffs.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_fpt.h"
+#include "formats/intel/intel_image.h"
 #include "messagenumbers.h"
 #include "nvram.h"
 #include "nvramparser.h"
@@ -980,7 +981,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         FfsParser scratchParser(&scratchModel);
         UModelIndex scratchIndex;
         const USTATUS scratchResult = vendor == 0
-            ? scratchParser.parseIntelImage(body, 0, UModelIndex(), scratchIndex)
+            ? parseIntelImage(scratchParser, body, 0, UModelIndex(), scratchIndex)
             : scratchParser.parseAMDImage(body, 0, UModelIndex(), scratchIndex, true);
         if (scratchResult != U_SUCCESS || scratchParser.imageState.intelImageIsCut)
             continue;
@@ -1013,7 +1014,7 @@ USTATUS FfsParser::parseNestedImage(const NestedImageKind kind, const UByteArray
     const ImageState outerState = imageState;
     USTATUS result;
     switch (kind) {
-        case NestedIntelImage: result = parseIntelImage(image, localOffset, parent, imageIndex); break;
+        case NestedIntelImage: result = parseIntelImage(*this, image, localOffset, parent, imageIndex); break;
         case NestedAmdImage:   result = parseAMDImage(image, localOffset, parent, imageIndex, true); break;
         default:               result = parseAmdFlashEnd(image, localOffset, parent, imageIndex); break;
     }
@@ -1034,7 +1035,7 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
     TreeModel scratchModel;
     FfsParser scratchParser(&scratchModel);
     UModelIndex imageIndex;
-    if (scratchParser.parseIntelImage(data.mid(offset), 0, UModelIndex(), imageIndex) != U_SUCCESS
+    if (parseIntelImage(scratchParser, data.mid(offset), 0, UModelIndex(), imageIndex) != U_SUCCESS
         || scratchParser.imageState.intelImageIsCut)
         return false;
     UINT32 size = 0;
@@ -1053,7 +1054,7 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
         TreeModel exactModel;
         FfsParser exactParser(&exactModel);
         UModelIndex exactIndex;
-        if (exactParser.parseIntelImage(data.mid(offset, size), 0, UModelIndex(), exactIndex) != U_SUCCESS)
+        if (parseIntelImage(exactParser, data.mid(offset, size), 0, UModelIndex(), exactIndex) != U_SUCCESS)
             return false;
     }
     find.detector = BfIntelImage;

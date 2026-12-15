@@ -28,7 +28,6 @@ HEADERS += uefitool.h \
  ../common/bounds_safety.h \
  ../common/bytereader.h \
  ../common/descriptor.h \
- ../common/gbe.h \
  ../common/acpi.h \
  ../common/ffs.h \
  ../common/peimage.h \
@@ -104,6 +103,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_fit.h \
  ../common/formats/intel/intel_fpt.h \
  ../common/formats/intel/intel_ifwi.h \
+ ../common/formats/intel/intel_image.h \
  ../common/formats/intel/intel_imd.h \
  ../common/formats/intel/intel_flash_descriptor.h \
  ../common/formats/intel/intel_fsp.h \
@@ -262,6 +262,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_fit.cpp \
  ../common/formats/intel/intel_fpt.cpp \
  ../common/formats/intel/intel_ifwi.cpp \
+ ../common/formats/intel/intel_image.cpp \
  ../common/formats/intel/intel_imd.cpp \
  ../common/formats/intel/intel_flash_descriptor.cpp \
  ../common/formats/intel/intel_fsp.cpp \

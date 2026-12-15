@@ -43,7 +43,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | NVRAM | NVRAM volumes | below |
 | VSS | VSS and VSS2 stores | [uefi_vss.md](formats/uefi/uefi_vss.md) |
 | FTW | Fault tolerant write stores | [uefi_ftw.md](formats/uefi/uefi_ftw.md) |
-| IFD | Intel images and their flash descriptor | below |
+| IFD | Intel images and their flash descriptor | [intel_image.md](formats/intel/intel_image.md) |
 | IMD | $IMD directories | [intel_imd.md](formats/intel/intel_imd.md) |
 | UCODE | Intel microcode | [intel_microcode.md](formats/intel/intel_microcode.md) |
 | FIT | The firmware interface table | [intel_fit.md](formats/intel/intel_fit.md) |
@@ -304,28 +304,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | Number | Level | Message |
 |---|---|---|
 | NVRAM-002 | error | Volume size stored in header ... is cut short by ... bytes at the end of the data |
-
-## IFD: Intel images and their flash descriptor
-
-| Number | Level | Message |
-|---|---|---|
-| IFD-001 | error | Input file is smaller than minimum descriptor size of ... (...) bytes |
-| IFD-002 | error | Invalid descriptor master base ... |
-| IFD-003 | error | Invalid descriptor region base ... |
-| IFD-004 | error | Invalid descriptor component base ... |
-| IFD-005 | warning | ... region is located outside of the opened image |
-| IFD-006 | warning | Can't determine BIOS region start from Gigabyte-specific descriptor |
-| IFD-007 | error | Descriptor parsing failed, BIOS region not found in descriptor |
-| IFD-008 | error | ... region has intersection with flash descriptor |
-| IFD-009 | error | ... region has intersection with ... region |
-| IFD-010 | warning | BIOS region is empty, as the Gigabyte-specific descriptor puts it after the ME region, which ends at the end of the image |
-| IFD-011 | warning | The top swap block size of ... leads to an empty block, the copy of the startup code is ... below the end of the BIOS region |
-| IFD-012 | error | Descriptor backup copy at ... differs from the descriptor |
-| IFD-013 | error | Descriptor hash at ... doesn't match the descriptor |
-| IFD-014 | warning | Unknown flash descriptor version ... |
-| IFD-015 | error | VSCC table at ..., ... bytes, runs past the descriptor |
-| IFD-016 | warning | SPI flash with unknown JEDEC ID ... found in VSCC table |
-| IFD-017 | warning | Region of unknown type found |
 
 ## ME: Intel ME regions
 
