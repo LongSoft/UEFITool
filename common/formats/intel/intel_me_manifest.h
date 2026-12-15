@@ -58,6 +58,9 @@ typedef struct CPD_MANIFEST_HEADER_ {
 // the signature. The modulus size comes from the image, so keys longer than 4096 bits aren't built
 UByteArray cpdManifestPublicKeyPem(const UByteArray & manifest);
 
+// The version of the first manifest found in a partition, or an empty text if it has none
+UString getMeVersionFromPartition(const UByteArray & partition);
+
 // Adds the item of a manifest, whose header ends with its key and signature, and reports a leaked key
 UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UINT8 type, const UINT8 subtype,
                           const UString & name, const UByteArray & header, const UByteArray & body,

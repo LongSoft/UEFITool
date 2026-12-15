@@ -17,6 +17,7 @@
 
 #include "bytereader.h"
 #include "ffs.h"
+#include "formats/intel/intel_bpdt.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_cse_extension.h"
 #include "formats/intel/intel_me_manifest.h"
@@ -387,7 +388,7 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
 
     // Populate ME version from FTPR partition
     if (name == UString("FTPR")) {
-        meVersion = ffsParser->getMeVersionFromPartition(partition);
+        meVersion = getMeVersionFromPartition(partition);
     }
 
     // Parse code partition contents
@@ -401,7 +402,7 @@ UModelIndex MeParser::addFptPartition(const UByteArray & region, const FPT_HEADE
     else if (entry.Type == 0 && startsWithBpdt(contents)) {
         UModelIndex bpdtIndex;
         UString bpdtVersion;
-        ffsParser->parseBpdtRegion(contents, 0, 0, index, bpdtIndex, bpdtVersion);
+        parseBpdtRegion(*ffsParser, contents, 0, 0, index, bpdtIndex, bpdtVersion);
     }
     // Server firmware keeps a backup of the partition table in a partition of its own
     else if (name == UString("FPTB")) {
@@ -779,7 +780,7 @@ USTATUS MeParser::parseFptRegion(const UByteArray & region, const UModelIndex & 
             const FPT_HEADER_ENTRY & entry = partitions[i].ptEntry;
             if (partitions[i].type == Types::FptPartition
                 && memcmp(entry.Name, versionPartitions[k], sizeof(entry.Name)) == 0)
-                meVersion = ffsParser->getMeVersionFromPartition(region.mid(entry.Offset, entry.Size));
+                meVersion = getMeVersionFromPartition(region.mid(entry.Offset, entry.Size));
         }
     }
 
@@ -942,8 +943,8 @@ USTATUS MeParser::parseIfwi16Region(const UByteArray & region, const UModelIndex
             else if (partitions[i].subtype == Subtypes::BootIfwiPartition) {
                 // Parse code partition contents
                 UModelIndex bootPartitionBpdtRegionIndex;
-                ffsParser->parseBpdtRegion(partition, 0, 0, partitionIndex, bootPartitionBpdtRegionIndex,
-                                           meVersion);
+                parseBpdtRegion(*ffsParser, partition, 0, 0, partitionIndex, bootPartitionBpdtRegionIndex,
+                                meVersion);
             }
         }
         else if (partitions[i].type == Types::Padding) {
@@ -1161,8 +1162,8 @@ USTATUS MeParser::parseIfwi17Region(const UByteArray & region, const UModelIndex
                 }
                 else {
                     // Parse as BpdtRegion
-                    ffsParser->parseBpdtRegion(partition, 0, 0, partitionIndex, bootPartitionRegionIndex,
-                                               meVersion);
+                    parseBpdtRegion(*ffsParser, partition, 0, 0, partitionIndex, bootPartitionRegionIndex,
+                                    meVersion);
                 }
             }
         }

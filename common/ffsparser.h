@@ -24,6 +24,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "parsercontext.h"
 #include "formats/ami/ami_nvar.h"
 #include "formats/formats.h"
+#include "formats/intel/intel_bpdt.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_me_manifest.h"
 #include "amd_microcode.h"
@@ -43,17 +44,6 @@ typedef struct REGION_INFO_ {
         return lhs.offset < rhs.offset;
     }
 } REGION_INFO;
-
-// BPDT partition info
-typedef struct BPDT_PARTITION_INFO_ {
-    BPDT_ENTRY ptEntry = { };
-    UINT8 type = 0;
-    UModelIndex index;
-    friend bool operator<(const struct BPDT_PARTITION_INFO_ & lhs, const struct BPDT_PARTITION_INFO_ & rhs)
-    {
-        return lhs.ptEntry.Offset < rhs.ptEntry.Offset;
-    }
-} BPDT_PARTITION_INFO;
 
 // AMD embedded firmware structure, to add to the tree once the files of its directories are added
 typedef struct AMD_EFS_ITEM_ {
@@ -168,12 +158,6 @@ private:
                             UModelIndex & index);
     USTATUS parseGenericImage(const UByteArray & intelImage, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index);
-
-    UString getMeVersionFromPartition(const UByteArray & partition);
-    // Leaves the parts of split partitions to a caller that passes a list for them, which joins them at its end
-    USTATUS parseBpdtRegion(const UByteArray & region, const UINT32 localOffset, const UINT32 sbpdtOffsetFixup,
-                            const UModelIndex & parent, UModelIndex & index, UString & meVersion,
-                            std::vector<SplitPartitionPart>* splitPartitions = NULL);
 
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
     bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;

@@ -618,37 +618,7 @@ typedef struct X86_RESET_VECTOR_DATA_ {
 // IFWI
 //*****************************************************************************
 
-// BPDT
-#define BPDT_GREEN_SIGNATURE  0x000055AA
-#define BPDT_YELLOW_SIGNATURE 0x00AA55AA
-
-typedef struct BPDT_HEADER_ {
-    UINT32 Signature;
-    UINT16 NumEntries;
-    UINT8 HeaderVersion;
-    UINT8 RedundancyFlag; // Reserved zero in version 1
-    UINT32 Checksum;
-    UINT32 IfwiVersion;
-    UINT16 FitcMajor;
-    UINT16 FitcMinor;
-    UINT16 FitcHotfix;
-    UINT16 FitcBuild;
-} BPDT_HEADER;
-
-#define BPDT_HEADER_VERSION_1 1
-#define BPDT_HEADER_VERSION_2 2
-
-typedef struct BPDT_ENTRY_ {
-    UINT32 Type : 16;
-    UINT32 SplitSubPartitionFirstPart : 1;
-    UINT32 SplitSubPartitionSecondPart : 1;
-    UINT32 CodeSubPartition : 1;
-    UINT32 UmaCacheable : 1;
-    UINT32 Reserved : 12;
-    UINT32 Offset;
-    UINT32 Size;
-} BPDT_ENTRY;
-
+// The types of BPDT entries, whose layouts are in formats/intel/intel_bpdt.h
 // https://github.com/platomav/MEAnalyzer/blob/master/MEA.py#L10595
 #define BPDT_ENTRY_TYPE_SMIP        0
 #define BPDT_ENTRY_TYPE_RBEP        1

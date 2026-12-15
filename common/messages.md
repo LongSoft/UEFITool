@@ -58,7 +58,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | ME | Intel ME regions | below |
 | FPT | The partition table of ME regions | below |
 | IFWI | IFWI layouts of ME regions | below |
-| BPDT | Boot partition descriptor tables | below |
+| BPDT | Boot partition descriptor tables | [intel_bpdt.md](formats/intel/intel_bpdt.md) |
 | CPD | Code partition directories | [intel_cpd.md](formats/intel/intel_cpd.md) |
 | MECODE | Code partitions of ME 6 to 10 | below |
 | AMD | AMD images and their embedded firmware structure | below |
@@ -375,21 +375,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IFWI-010 | error | IFWI partition can't fit into the region, truncated | IFWI 1.7 |
 | IFWI-011 | warning | IFWI partition is located inside another IFWI partition, skipped | IFWI 1.7 |
 | IFWI-012 | error | IFWI partition intersects with previous one, skipped | IFWI 1.7 |
-
-## BPDT: boot partition descriptor tables
-
-| Number | Level | Message |
-|---|---|---|
-| BPDT-001 | error | Invalid BpdtStore size (sizeCandidate = ..., restSize = ...) |
-| BPDT-002 | error | BPDT region too small to fit BPDT partition table header |
-| BPDT-003 | error | Too many BPDT partition table entries |
-| BPDT-004 | error | BPDT region too small to fit BPDT partition table |
-| BPDT-005 | error | BPDT partition has intersection with BPDT partition table, skipped |
-| BPDT-006 | error | BPDT partition is located outside of the opened image, skipped |
-| BPDT-007 | error | BPDT partition can't fit into its region, truncated |
-| BPDT-008 | warning | BPDT partition is located inside another BPDT partition, skipped |
-| BPDT-009 | error | BPDT partition intersects with previous one, skipped |
-| BPDT-010 | warning | BPDT entry of unknown type found |
 
 ## MECODE: code partitions of ME 6 to 10
 

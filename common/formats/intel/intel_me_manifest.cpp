@@ -19,6 +19,7 @@
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../keydatabase.h"
+#include "../../me.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../utility.h"
@@ -80,4 +81,26 @@ UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UI
                            index);
     }
     return index;
+}
+
+UString getMeVersionFromPartition(const UByteArray & partition)
+{
+    // Search for new signature
+    UINT32 mn2Sig = ME_VERSION_SIGNATURE2; // $MN2
+    UByteArray sig2(reinterpret_cast<const char*>(&mn2Sig), sizeof(mn2Sig));
+    INT32 vOff = (INT32)partition.indexOf(sig2);
+    if (vOff < 0) { // No $MN2 in this partition
+        // Search for old signature
+        UINT32 manSig = ME_VERSION_SIGNATURE; // $MAN
+        UByteArray sig(reinterpret_cast<const char*>(&manSig), sizeof(manSig));
+        vOff = (INT32)partition.indexOf(sig);
+        if (vOff < 0) { // No $MAN in this partition
+            return UString("");
+        }
+    }
+
+    ME_VERSION ver;
+    if (!ByteReader(partition).read((UINT32)vOff, ver))
+        return UString(""); // Not enough data
+    return usprintf("%u.%u.%u.%u", ver.Major, ver.Minor, ver.Bugfix, ver.Build);
 }
