@@ -73,7 +73,7 @@ have to fit too.
 The public key comes from one of these places:
 - the controller firmware in the same image;
 - the end of one of the tables;
-- the program itself, which has HP's two public keys for version 1.
+- the program itself, which has HP's public key for version 1.
 
 Without a key, or with a wrong signature of the table, the flash ranges aren't verified.
 
