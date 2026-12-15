@@ -27,6 +27,7 @@
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
 #include "../../common/formats/intel/intel_fit.h"
+#include "../../common/formats/uefi/uefi_fmp_capsule.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/third-party/LZMA/LzmaCompress.h"
@@ -209,6 +210,46 @@ inline UByteArray splitCodeVolume(const UByteArray & container)
     const UByteArray fileGuid(16, '\x53');
     return volume(EFI_FIRMWARE_FILE_SYSTEM2_GUID,
                   file(fileGuid, EFI_FV_FILETYPE_FREEFORM, section(EFI_SECTION_COMPRESSION, body)));
+}
+
+// The largest signature the PKCS#7 target takes. Real ones, with their certificates, are a few kilobytes
+const UINT32 PKCS7_INPUT_MAX_SIZE = 0x4000;
+
+// The data the PKCS#7 target verifies its input against: what the test signatures of the unit tests sign, a text
+// and then a monotonic count of 1, so seeds made from them reach a valid signature
+inline UByteArray pkcs7SignedText()
+{
+    static const char text[] = "Payload of an update image signed for a test";
+    return UByteArray(text, sizeof(text) - 1);
+}
+
+// An FMP capsule with a payload whose PKCS#7 signature is the input, in front of the text it signs
+inline UByteArray fmpCapsule(const UByteArray & signature)
+{
+    // 4AAFD29D-68DF-49EE-8AA9-347D375665A7
+    const UByteArray pkcs7Type("\x9D\xD2\xAF\x4A\xDF\x68\xEE\x49\x8A\xA9\x34\x7D\x37\x56\x65\xA7", 16);
+    const UINT32 countSize = sizeof(UEFI_FMP_AUTHENTICATION::MonotonicCount);
+    UByteArray authentication(sizeof(UEFI_FMP_AUTHENTICATION), '\0');
+    put(authentication, 0, 1, countSize);
+    put(authentication, countSize, authentication.size() - countSize + signature.size(), 4);
+    put(authentication, countSize + 4, 0x0200, 2); // Revision of the certificate
+    put(authentication, countSize + 6, WIN_CERT_TYPE_EFI_GUID, 2);
+    putBytes(authentication, countSize + 8, pkcs7Type);
+    const UByteArray image = authentication + signature + pkcs7SignedText();
+
+    UByteArray payload(UEFI_FMP_IMAGE_VERSION_2_SIZE, '\0');
+    put(payload, 0, UEFI_FMP_IMAGE_VERSION_2, 4);
+    put(payload, 20, 1, 1); // Image index
+    put(payload, 24, image.size(), 4);
+    UByteArray list(sizeof(UEFI_FMP_CAPSULE_HEADER) + sizeof(UINT64), '\0');
+    put(list, 0, UEFI_FMP_CAPSULE_VERSION, 4);
+    put(list, 6, 1, 2); // One payload
+    put(list, sizeof(UEFI_FMP_CAPSULE_HEADER), list.size(), sizeof(UINT64));
+    UByteArray header(sizeof(EFI_CAPSULE_HEADER), '\0');
+    putBytes(header, 0, EFI_FMP_CAPSULE_GUID);
+    put(header, 16, header.size(), 4);
+    put(header, 24, header.size() + list.size() + payload.size() + image.size(), 4);
+    return header + list + payload + image;
 }
 
 } // namespace FuzzImage

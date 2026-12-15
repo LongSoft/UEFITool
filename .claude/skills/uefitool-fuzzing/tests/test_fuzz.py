@@ -23,7 +23,7 @@ class Targets(unittest.TestCase):
                              'CMakeLists.txt')
         with open(cmake) as f:
             text = f.read()
-        wrapped = re.search(r'FOREACH\(WRAPPED ([a-z ]+)\)', text).group(1).split()
+        wrapped = re.search(r'FOREACH\(WRAPPED ([a-z0-9 ]+)\)', text).group(1).split()
         for name, (binary, _, _, _) in fuzz.TARGETS.items():
             if name in wrapped:
                 self.assertEqual(binary, 'uefitool_%s_fuzzer' % name)
@@ -45,11 +45,11 @@ class Split(unittest.TestCase):
 class DefaultSplit(unittest.TestCase):
     def test_every_core_but_two_shared_evenly_the_rest_to_image(self):
         self.assertEqual(dict(fuzz.default_split(14)),
-                         dict(image=6, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1))
+                         dict(image=5, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1))
         self.assertEqual(dict(fuzz.default_split(4)),
-                         dict(image=1, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1))
-        self.assertEqual(dict(fuzz.default_split(16)),
-                         dict(image=2, bruteforce=2, nvram=2, me=2, fit=2, amd=2, splitcode=2))
+                         dict(image=1, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1))
+        self.assertEqual(dict(fuzz.default_split(18)),
+                         dict(image=2, bruteforce=2, nvram=2, me=2, fit=2, amd=2, splitcode=2, pkcs7=2))
 
 
 class Verify(unittest.TestCase):

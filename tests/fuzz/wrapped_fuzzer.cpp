@@ -15,11 +15,15 @@
  FUZZ_TARGET_SPLITCODE gives its input, a container of Intel's split code, to the joiner. Packing it with LZMA on
  every run would spend the runs in the LZMA encoder, so it packs it into an image only when the image is to be
  saved (UEFITOOL_FUZZ_IMAGE), and then parses and checks that image as the others do.
+
+ FUZZ_TARGET_PKCS7 verifies its input as a PKCS#7 signature of a fixed text. It puts it into an FMP capsule only
+ when the image is to be saved, as the split-code target does.
  */
 
 #include "fuzz_common.h"
 
 #include "../../common/compression/intel_split_code.h"
+#include "../../common/formats/uefi/uefi_pkcs7.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 {
@@ -51,8 +55,17 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     }
     UByteArray joined;
     (void)joinSplitCode(container, joined);
+#elif defined(FUZZ_TARGET_PKCS7)
+    if (size > FuzzImage::PKCS7_INPUT_MAX_SIZE)
+        return 0;
+    const UByteArray signature(reinterpret_cast<const char*>(data), (int32_t)size);
+    if (getenv("UEFITOOL_FUZZ_IMAGE")) {
+        parseAndCheck(FuzzImage::fmpCapsule(signature));
+        return 0;
+    }
+    (void)verifyPkcs7Signature(signature, FuzzImage::pkcs7SignedText() + UByteArray("\x01\0\0\0\0\0\0\0", 8));
 #else
-#error "Define FUZZ_TARGET_NVRAM, FUZZ_TARGET_ME, FUZZ_TARGET_FIT, FUZZ_TARGET_AMD or FUZZ_TARGET_SPLITCODE"
+#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE and _PKCS7"
 #endif
     return 0;
 }

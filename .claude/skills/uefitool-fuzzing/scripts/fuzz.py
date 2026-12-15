@@ -44,6 +44,8 @@ TARGETS = OrderedDict([
              ['-max_len=131072', '-timeout=30', '-use_value_profile=1'])),
     ('splitcode', ('uefitool_splitcode_fuzzer', os.path.join(F, 'splitcode'), 'splitcode.dict',
                    ['-max_len=65536', '-timeout=10', '-use_value_profile=1'])),
+    ('pkcs7', ('uefitool_pkcs7_fuzzer', os.path.join(F, 'pkcs7'), 'pkcs7.dict',
+               ['-max_len=16384', '-timeout=10', '-use_value_profile=1'])),
 ])
 
 

@@ -11,8 +11,8 @@ their own watchers and word-split paths.
 
 ## Targets and builds
 
-- **Targets:** `tests/fuzz/`. Every target but `splitcode` parses an image and aborts on the first invariant
-  violation.
+- **Targets:** `tests/fuzz/`. Every target but `splitcode` and `pkcs7` parses an image and aborts on the first
+  invariant violation.
   - `treecheck_fuzzer`: whole images, called "image" in fuzz.py. Built with `FUZZ_BRUTE_FORCE` it is the
     `bruteforce` target, which parses them with the brute-force search on.
   - `wrapped_fuzzer.cpp`: puts its input where one parser looks for data (`fuzz_common.h`):
@@ -24,6 +24,9 @@ their own watchers and word-split paths.
       every run would spend the runs in the encoder, so the target packs it into an image only when
       `UEFITOOL_FUZZ_IMAGE` asks for one, and then parses and checks that image like the others. Its seeds
       are small containers built with the real opcode table; the containers in images are too large.
+    - `pkcs7`: a PKCS#7 signature, verified against the text the unit tests' signatures sign. It goes into an FMP
+      capsule only when `UEFITOOL_FUZZ_IMAGE` asks for an image. Seeds: the certificates of signed FMP capsules,
+      and the unit tests' signatures, which reach a valid signature.
   - The dictionaries are `tests/fuzz/*.dict`.
 - **Fuzz data:** `~/UEFITool-fuzz` by default (`UEFITOOL_FUZZ`).
   - `build/` is the campaign build: a clang with libFuzzer (Apple's has none), `UEFITOOL_TESTS_FUZZ=ON`,
