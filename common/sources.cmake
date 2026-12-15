@@ -81,6 +81,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_bpdt.cpp
  formats/intel/intel_cse_extension.cpp
  formats/intel/intel_fit.cpp
+ formats/intel/intel_fpt.cpp
  formats/intel/intel_fsp.cpp
  formats/intel/intel_fsp_info.cpp
  formats/intel/intel_punit_firmware.cpp

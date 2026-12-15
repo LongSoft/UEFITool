@@ -36,30 +36,11 @@ public:
     // ME parsing
     USTATUS parseMeRegionBody(const UModelIndex & index);
     USTATUS parseOsseRegionBody(const UModelIndex & index);
-    // An FPT and its partitions at localOffset of parent, laid out as in an ME region. checksumValid tells
-    // whether the header has a checksum the parser knows how to check, and it matches
-    USTATUS parseFptStore(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,
-                          UModelIndex & index, bool & checksumValid)
-    {
-        UString meVersion;
-        return parseFptRegion(store, parent, index, meVersion, localOffset, &checksumValid);
-    }
 
 private:
     TreeModel* model;
     FfsParser* ffsParser;
 
-    USTATUS parseFptRegion(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
-                           UString & meVersion, const UINT32 localOffset = 0, bool* checksumValid = NULL,
-                           const bool hasBackup = false);
-    UModelIndex addFptStore(const UByteArray & region, const UINT32 romBypassVectorSize, const UINT32 localOffset,
-                            const UModelIndex & parent, const UByteArray* primaryTable, bool* checksumValid);
-    UModelIndex addFptEntry(const FPT_HEADER_ENTRY & entry, const UINT32 offset, const UModelIndex & table);
-    void addFptBackup(const UByteArray & backupTable, const UByteArray & primaryTable, const UINT32 localOffset,
-                      const UModelIndex & parent);
-    UModelIndex addFptPartition(const UByteArray & region, const FPT_HEADER_ENTRY & entry, const UINT32 ownSize,
-                                const UINT32 offset, const UModelIndex & parent, UString & meVersion,
-                                const bool unlisted = false);
     USTATUS parseIfwi16Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,
                               UString & meVersion);
     USTATUS parseIfwi17Region(const UByteArray & region, const UModelIndex & parent, UModelIndex & index,

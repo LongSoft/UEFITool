@@ -1,0 +1,277 @@
+/* intel_fpt_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of the parser of ME partition tables (FPT).
+ */
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/me_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../ffsparser.h"
+#include "../../messagenumbers.h"
+#include "../../parserinvariants.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "intel_cse_extension.h"
+#include "intel_fpt.h"
+
+TEST_SUITE_BEGIN("intel_fpt");
+
+TEST_CASE("Code partitions behind the last one of an ME partition table are found by their manifests")
+{
+    // Each is as long as its manifest says, in either of two extensions, and the next one starts at the next
+    // 1000h boundary counted from the first
+    const std::string file = meUpdateFileWith(
+        padTo(codePartition("LOCL", 1, CPD_EXT_TYPE_PARTITION_INFO, 0x1234, 0x1234), 0x2000, '\xFF')
+        + codePartition("WCOD", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x1000, 0x1000)
+        + std::string(0x100, '\xFF'));
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 7);
+    CHECK(items[2] == "FTPR 1000h F40h");
+    CHECK(items[3] == "LOCL 1F40h 1234h");
+    CHECK(items[4] == "Padding 3174h DCCh");
+    CHECK(items[5] == "WCOD 3F40h 1000h");
+    CHECK(items[6] == "Padding 4F40h 100h");
+
+    // They are code partitions like the listed ones, and their info says that no entry leads to them
+    const UModelIndex root = model.index(0, 0);
+    const UModelIndex locl = model.index(3, 0, root);
+    CHECK(model.type(locl) == Types::FptPartition);
+    CHECK(model.subtype(locl) == Subtypes::CodeFptPartition);
+    CHECK(str(model.info(locl)).find("FPT entry: absent") != std::string::npos);
+    CHECK(str(model.info(model.index(2, 0, root))).find("FPT entry: absent") == std::string::npos);
+    REQUIRE(model.rowCount(locl) > 0);
+    CHECK(model.type(model.index(0, 0, locl)) == Types::CpdStore);
+    CHECK(countItems(model, Types::CpdPartition) == 2);
+}
+
+TEST_CASE(
+    "Older code partitions behind the last one of an ME partition table take the size of their listed namesake")
+{
+    // The table lists FTPR with 1000h bytes, so each partition behind it with that name takes as much. One with a
+    // name the table doesn't list has no size, and what follows it stays padding
+    const std::string ftpr = padTo(meManifest("FTPR", std::string()), 0x1000, 'f');
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file += ftpr + ftpr + padTo(meManifest("LOCL", std::string()), 0x1000, 'l');
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 6);
+    CHECK(items[2] == "FTPR 1000h 1000h");
+    CHECK(items[3] == "FTPR 2000h 1000h");
+    CHECK(items[4] == "FTPR 3000h 1000h");
+    CHECK(items[5] == "Padding 4000h 1000h");
+    CHECK(str(model.info(model.index(4, 0, model.index(0, 0)))).find("FPT entry: absent") != std::string::npos);
+
+    // A partition that would run past the end of the file stays padding too
+    TreeModel cutModel;
+    const std::vector<std::string> cut = regionItems(file.substr(0, 0x2800), cutModel);
+    REQUIRE(cut.size() == 4);
+    CHECK(cut[3] == "Padding 2000h 800h");
+}
+
+TEST_CASE("An ME region without a version in FTPR and RBEP takes the one of its CODE partition")
+{
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file.replace(0x30, 4, "CODE");
+    file.replace(0x1000, 0x290, meManifest("CODE", std::string()));
+    file.replace(0x101C, 4, "$MAN");
+    TreeModel model;
+    (void)regionItems(file, model);
+    CHECK(str(model.info(model.index(0, 0))).find("Version: 6.2.50.1062") != std::string::npos);
+}
+
+TEST_CASE("A code partition of an ME partition table that starts with a BPDT shows the partitions of that table")
+{
+    const std::string code = codePartition("NFTP", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x1000, 0x1000);
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000) + bpdtPartition(code);
+    file.replace(0x30, 4, "EPP1");
+    put(file, 0x3C, 0x2000, 4);
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 3);
+    CHECK(items[2] == "EPP1 1000h 2000h");
+    const UModelIndex epp = model.index(2, 0, model.index(0, 0));
+    REQUIRE(model.rowCount(epp) == 3);
+    CHECK(model.type(model.index(0, 0, epp)) == Types::BpdtStore);
+    CHECK(model.type(model.index(1, 0, epp)) == Types::Padding);
+    CHECK(model.type(model.index(2, 0, epp)) == Types::BpdtPartition);
+    CHECK(countItems(model, Types::CpdStore) == 1);
+
+    // Only a code partition is searched for one, and only a header of a known version is taken
+    std::string data = file;
+    data[0x30 + 0x1C] = 1;
+    TreeModel dataModel;
+    (void)regionItems(data, dataModel);
+    CHECK(countItems(dataModel, Types::BpdtStore) == 0);
+    std::string version = file;
+    version[0x1006] = 3;
+    TreeModel versionModel;
+    (void)regionItems(version, versionModel);
+    CHECK(countItems(versionModel, Types::BpdtStore) == 0);
+}
+
+TEST_CASE("A partition table whose tool version was never written says so")
+{
+    const UINT8 headerVersions[] = { 0x20, FPT_HEADER_VERSION_21 };
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        file[0x10 + offsetof(FPT_HEADER, HeaderVersion)] = (char)headerVersions[i / 2];
+        const size_t version = 0x10 + offsetof(FPT_HEADER, FitcMajor);
+        file.replace(version, 8, std::string("\x0F\0\0\0\x0A\0\xA7\x05", 8));
+        // One number of FFFFh alone is a value like any other
+        file.replace(version, i % 2 == 0 ? 8 : 2, std::string(i % 2 == 0 ? 8 : 2, '\xFF'));
+        TreeModel model;
+        (void)regionItems(file, model);
+        const std::string info = str(model.info(firstItem(model, Types::FptStore)));
+        CHECK(info.find(i % 2 == 0 ? "\nFITC version: not set, all FFh\n" : "\nFITC version: 65535.0.10.1447\n")
+              != std::string::npos);
+    }
+}
+
+TEST_CASE("The backup of an ME partition table in a partition of its own is shown as a table")
+{
+    // FTPR becomes the partition FPTB, which holds a copy of the table without the 16 bytes in front of it
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file.replace(0x30, 4, "FPTB");
+    file[0x30 + 0x1C] = 1;
+    file.replace(0x1000, 0x1000, std::string(0x1000, '\xFF'));
+    const std::string plain = file;
+    file.replace(0x1000, 0x40, file.substr(0x10, 0x40));
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        // The second time the copy names another partition. It still is a table, and no partition comes from it
+        if (i == 1)
+            file.replace(0x1020, 4, "OTHR");
+        TreeModel model;
+        const std::vector<std::string> items = regionItems(file, model);
+        REQUIRE(items.size() == 3);
+        const UModelIndex partition = model.index(2, 0, model.index(0, 0));
+        REQUIRE(model.rowCount(partition) == 2);
+        const UModelIndex backup = model.index(0, 0, partition);
+        CHECK(model.type(backup) == Types::FptStore);
+        CHECK(model.fullSize(backup) == 0x40);
+        CHECK(str(itemSubtypeToUString(Types::FptStore, model.subtype(backup))) == "Backup");
+        CHECK(str(model.text(backup)) == "");
+        CHECK(model.rowCount(backup) == 1);
+        const std::string info = str(model.info(backup));
+        CHECK((info.find("Matches the primary table: yes") != std::string::npos) == (i == 0));
+        CHECK((info.find("Matches the primary table: no") != std::string::npos) == (i == 1));
+        CHECK(model.type(model.index(1, 0, partition)) == Types::Padding);
+        CHECK(countItems(model, Types::FptPartition) == 1);
+        const UModelIndex primary = model.index(0, 0, model.index(0, 0));
+        CHECK(str(itemSubtypeToUString(Types::FptStore, model.subtype(primary))) == "Primary");
+        CHECK(str(model.text(primary)) == "");
+    }
+
+    // An erased one stays as it is
+    TreeModel plainModel;
+    (void)regionItems(plain, plainModel);
+    CHECK(countItems(plainModel, Types::FptStore) == 1);
+}
+
+TEST_CASE("The subtype of an FPT partition tells its type, or that it is empty")
+{
+    const struct {
+        UINT8 type;
+        char fill; // Of all bytes of the partition but the first one
+        char first;
+        const char* subtype;
+        const char* typeName;
+    } cases[] = {
+        { 0x00, 'f', 'f', "Code", "00h (code)" },
+        { 0x01, 'f', 'f', "Data", "01h (data)" },
+        { 0x02, 'f', 'f', "NVRAM", "02h (NVRAM)" },
+        { 0x03, 'f', 'f', "Generic", "03h (generic)" },
+        { 0x04, 'f', 'f', "EFFS", "04h (EFFS)" },
+        { 0x07, 'f', 'f', "Unknown", "07h (unknown)" },
+        // The highest type there is doesn't reach the subtypes of other items
+        { 0x7F, 'f', 'f', "Unknown", "7Fh (unknown)" },
+        { 0x01, '\xFF', '\xFF', "Empty (FFh)", "01h (data)" },
+        { 0x03, '\0', '\0', "Empty (00h)", "03h (generic)" },
+        // A single byte is enough to make it data
+        { 0x01, '\xFF', '\0', "Data", "01h (data)" },
+        { 0x03, '\0', '\xFF', "Generic", "03h (generic)" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+        file[0x30 + 0x1C] = (char)cases[i].type;
+        file.replace(0x1000, 0x1000, std::string(0x1000, cases[i].fill));
+        file[0x1000] = cases[i].first;
+        TreeModel model;
+        (void)regionItems(file, model);
+        const UModelIndex partition = firstItem(model, Types::FptPartition);
+        REQUIRE(partition.isValid());
+        CHECK(str(itemSubtypeToUString(Types::FptPartition, model.subtype(partition))) == cases[i].subtype);
+        const std::string type = std::string("Partition type: ") + cases[i].typeName;
+        CHECK(str(model.info(partition)).find(type) != std::string::npos);
+        CHECK(str(model.info(firstItem(model, Types::FptEntry))).find(type) != std::string::npos);
+    }
+}
+
+TEST_CASE("The second partition table of an IFWI 1.7 layout with the redundancy flag is shown as a backup")
+{
+    const struct {
+        UINT8 flags;
+        bool copy;
+        size_t tables;
+    } cases[] = { { 1, true, 2 }, { 0, true, 1 }, { 1, false, 1 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(ifwi17Image(cases[i].flags, cases[i].copy));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::FptStore) == cases[i].tables);
+        CHECK(countItems(model, Types::FptPartition) == 2);
+        // The copy at 2000h of the layout lies between two paddings, and its entries lead to no more partitions
+        const UModelIndex dataPartition = model.parent(firstItem(model, Types::FptStore));
+        REQUIRE(model.rowCount(dataPartition) == (cases[i].tables == 2 ? 8 : 6));
+        const UModelIndex copy = model.index(4, 0, dataPartition);
+        CHECK((model.type(copy) == Types::FptStore) == (cases[i].tables == 2));
+        if (cases[i].tables == 2) {
+            CHECK(model.base(copy) == 0x3000);
+            CHECK(str(itemSubtypeToUString(Types::FptStore, model.subtype(copy))) == "Backup");
+            CHECK(str(model.info(copy)).find("Matches the primary table: yes") != std::string::npos);
+        }
+    }
+}
+
+TEST_CASE("Bytes behind the last partition of an ME partition table without a size that fits stay padding")
+{
+    // A partition running past the end of the file, one whose manifest gives no size, and one shorter than its
+    // own manifest. What was found before such a partition stays
+    const std::string tooLong = codePartition("LOCL", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x1001, 0x1000);
+    const std::string unsized = codePartition("LOCL", 2, CPD_EXT_TYPE_USER_INFO, 0x1000, 0x1000);
+    const std::string tooShort = codePartition("LOCL", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x80, 0x1000);
+    const std::string found = codePartition("WCOD", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x1000, 0x1000);
+    const std::string unfit[] = { tooLong, unsized, tooShort };
+    for (size_t i = 0; i < 3; i++) {
+        TreeModel model;
+        const std::vector<std::string> items = regionItems(meUpdateFileWith(unfit[i]), model);
+        REQUIRE(items.size() == 4);
+        CHECK(items[3] == "Padding 1F40h 1000h");
+        TreeModel secondModel;
+        const std::vector<std::string> second = regionItems(meUpdateFileWith(found + unfit[i]), secondModel);
+        REQUIRE(second.size() == 5);
+        CHECK(second[3] == "WCOD 1F40h 1000h");
+        CHECK(second[4] == "Padding 2F40h 1000h");
+    }
+}
+
+TEST_SUITE_END();

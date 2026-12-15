@@ -104,6 +104,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_bpdt.h \
  ../common/formats/intel/intel_cse_extension.h \
  ../common/formats/intel/intel_fit.h \
+ ../common/formats/intel/intel_fpt.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_fsp_info.h \
  ../common/formats/intel/intel_punit_firmware.h \
@@ -260,6 +261,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_bpdt.cpp \
  ../common/formats/intel/intel_cse_extension.cpp \
  ../common/formats/intel/intel_fit.cpp \
+ ../common/formats/intel/intel_fpt.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_fsp_info.cpp \
  ../common/formats/intel/intel_punit_firmware.cpp \

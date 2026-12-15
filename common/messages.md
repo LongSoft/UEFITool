@@ -56,7 +56,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FSP | Intel FSP boot manifests | [intel_fsp.md](formats/intel/intel_fsp.md) |
 | PFR | Intel PFR blocks | [intel_pfr.md](formats/intel/intel_pfr.md) |
 | ME | Intel ME regions | below |
-| FPT | The partition table of ME regions | below |
+| FPT | The partition table of ME regions | [intel_fpt.md](formats/intel/intel_fpt.md) |
 | IFWI | IFWI layouts of ME regions | below |
 | BPDT | Boot partition descriptor tables | [intel_bpdt.md](formats/intel/intel_bpdt.md) |
 | CPD | Code partition directories | [intel_cpd.md](formats/intel/intel_cpd.md) |
@@ -344,21 +344,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | ME-004 | error | ME region too small to fit IFWI 1.6 layout header | when looking for the layout |
 | ME-005 | error | ME region too small to fit IFWI 1.7 layout header | when looking for the layout |
 | ME-006 | warning | Unknown ME region format |  |
-
-## FPT: the partition table of ME regions
-
-| Number | Level | Message |
-|---|---|---|
-| FPT-001 | error | Region too small to fit the FPT partition table header |
-| FPT-002 | error | Too many FPT partition table entries |
-| FPT-003 | error | ME region too small to fit the FPT partition table |
-| FPT-004 | error | Corrupted ME region, too many header entries |
-| FPT-005 | error | ME partition has intersection with ME partition table, skipped |
-| FPT-006 | error | FPT partition is located outside of the opened image, skipped |
-| FPT-007 | error | FPT partition can't fit into the region, truncated |
-| FPT-008 | error | FPT partition crosses the end of the one it starts in, truncated |
-| FPT-009 | info | FPT partition is located inside another FPT partition, skipped |
-| FPT-010 | error | FPT partition intersects with previous one, skipped |
 
 ## IFWI: IFWI layouts of ME regions
 

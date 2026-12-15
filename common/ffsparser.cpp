@@ -44,6 +44,7 @@
 #include "formats/intel/intel_bpdt.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_cse_extension.h"
+#include "formats/intel/intel_fpt.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_key_signature.h"
