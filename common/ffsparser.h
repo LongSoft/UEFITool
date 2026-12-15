@@ -93,6 +93,7 @@ typedef struct AMD_EFS_ITEM_ {
 
 class NvramParser;
 struct FmpCapsule;
+struct VolumeEntries;
 class MeParser;
 
 // The parsers of the formats get the context it is derived from
@@ -222,6 +223,8 @@ private:
     USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                          const UINT32 areaSize = UINT32_MAX) override;
 
+    void addVolumeSignatureRecord(const UModelIndex & index, const VolumeEntries & entries,
+                                  const UINT32 signedOffset, const UINT32 volumeSize);
     USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent,
                               UModelIndex & index);
     USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);

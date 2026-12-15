@@ -2037,6 +2037,18 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
     return U_SUCCESS;
 }
 
+// A signature of the volume covers it from the end of its extended header. Records are about bytes of the image,
+// which a volume in decompressed data has none of
+void FfsParser::addVolumeSignatureRecord(const UModelIndex & index, const VolumeEntries & entries,
+                                         const UINT32 signedOffset, const UINT32 volumeSize)
+{
+    if (entries.signature == 0 || signedOffset > volumeSize || !model->inImage(index))
+        return;
+    integrityGroups += 1;
+    addIntegrity(index, IntegrityMechanisms::VolumeSignature, entries.hashAlgorithm, entries.signature,
+                 integrityGroups, model->base(index) + signedOffset, volumeSize - signedOffset);
+}
+
 USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset,
                                      const UModelIndex & parent, UModelIndex & index)
 {
@@ -2251,15 +2263,19 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
 
     // Extended header
     VolumeEntries entries = { };
+    UINT32 signedOffset = 0;
     if (hasExtendedHeader) {
         info += usprintf("\nExtended header size: %Xh (%u)\nVolume GUID: ", extendedHeader.ExtHeaderSize,
                          extendedHeader.ExtHeaderSize)
             + guidToUString(extendedHeader.FvName, false);
         name = guidToUString(extendedHeader.FvName); // Replace FFS GUID with volume GUID
         ItemInfo entriesInfo;
+        signedOffset = volumeHeader.ExtHeaderOffset + extendedHeader.ExtHeaderSize;
         entries = readVolumeEntries(volume, volumeHeader.ExtHeaderOffset + (UINT32)sizeof(extendedHeader),
-                                    volumeHeader.ExtHeaderOffset + extendedHeader.ExtHeaderSize, entriesInfo);
+                                    signedOffset, verifiedVolumes < MAX_VERIFIED_VOLUMES, entriesInfo);
         info += entriesInfo.below();
+        if (entries.signatureChecked)
+            verifiedVolumes += 1;
     }
 
     // Add text
@@ -2295,6 +2311,7 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
     volumeRecord.isWeakAligned =
         (volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT));
     model->addRecord(index, volumeRecord);
+    addVolumeSignatureRecord(index, entries, signedOffset, volumeSize);
 
     // Show messages
     if (isUnknown)
@@ -2304,6 +2321,8 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
         msgError(VolumeMessages::EntrySizeInvalid,
                  usprintf("Entry of the extended volume header at %Xh has an invalid size", entries.invalidOffset),
                  index);
+    if (entries.signature == IntegrityResults::Invalid)
+        msgError(VolumeMessages::SignatureInvalid, UString("RSA signature of the volume is invalid"), index);
     if (msgInvalidChecksum)
         msgError(VolumeMessages::HeaderChecksumInvalid, UString("Volume header checksum is invalid"), index);
     if (msgAlignmentBitsSet)

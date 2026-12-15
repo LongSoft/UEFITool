@@ -17,8 +17,11 @@
 #include <algorithm>
 
 #include "../../bytereader.h"
+#include "../../crypto/rsa.h"
+#include "../../crypto/sha2.h"
 #include "../../ffs.h"
 #include "../../iteminfo.h"
+#include "../../records.h"
 #include "../../utility.h"
 
 // A67DF1FA-8DE8-4E98-AF09-4BDF2EFFBC7C
@@ -36,28 +39,89 @@ static UString certificateName(const UByteArray & type)
         + guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(type.constData())), false);
 }
 
+// The hash of a kind of certificate, or 0 for an unknown kind
+static UINT16 certificateHash(const UByteArray & type)
+{
+    if (type == EFI_CERT_TYPE_RSA2048_SHA256_GUID)
+        return TCG_HASH_ALGORITHM_ID_SHA256;
+    if (type == EFI_CERT_TYPE_RSA3072_SHA384_GUID || type == EFI_CERT_TYPE_RSA4096_SHA384_GUID)
+        return TCG_HASH_ALGORITHM_ID_SHA384;
+    return 0;
+}
+
+// The part of the volume a signature covers, and why it can't be verified, if it can't
+struct SignedPart {
+    UByteArray data;
+    const char* notVerified;
+};
+
+// The key is stored with its highest byte first, the signature with its lowest, and the signature holds the hash
+// in a PKCS#1 v1.5 encoding. Update capsules keep volumes signed in another way under the same entry, whose
+// signature doesn't open with the key read like this, so such a signature isn't verified
+static UINT8 verifySignature(const UByteArray & key, const UByteArray & storedSignature, const UINT16 algorithm,
+                             const UByteArray & signedData)
+{
+    const std::string signature(storedSignature.constData(), (size_t)storedSignature.size());
+    const std::string value(signature.rbegin(), signature.rend());
+    UINT8 signedHash[SHA384_HASH_SIZE];
+    UINT32 hashSize = SHA384_HASH_SIZE;
+    if (algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
+        hashSize = SHA256_HASH_SIZE;
+    const rsa_signature_check opened = rsa_signed_hash(
+        reinterpret_cast<const UINT8*>(key.constData()), (UINT32)key.size(), VOLUME_SIGNATURE_EXPONENT,
+        reinterpret_cast<const UINT8*>(value.data()), (UINT32)value.size(), algorithm, signedHash, hashSize);
+    if (opened != RSA_SIGNATURE_VALID)
+        return IntegrityResults::NotVerified;
+    if (hashOf(algorithm, signedData) == UByteArray(reinterpret_cast<const char*>(signedHash), (int)hashSize))
+        return IntegrityResults::Valid;
+    return IntegrityResults::Invalid;
+}
+
 // Behind the certificate's header and the GUID of the hash are the public key and the signature, both of one size.
 // Both are zeros in volumes that have room for a signature, but were built without one
-static bool readSignatureEntry(const UByteArray & content, ItemInfo & info)
+static bool readSignatureEntry(const UByteArray & content, const SignedPart & part, VolumeEntries & entries,
+                               ItemInfo & info)
 {
     WIN_CERTIFICATE_UEFI_GUID certificate;
     const UINT32 keyOffset = sizeof(certificate) + sizeof(EFI_GUID);
     const ByteReader reader(content);
     if (!reader.read(0, certificate) || (UINT32)content.size() < keyOffset)
         return false;
-    info.phrases("Certificate type",
-                 certificateName(content.mid((int)sizeof(certificate.Header), sizeof(EFI_GUID))));
+    const UByteArray type = content.mid((int)sizeof(certificate.Header), sizeof(EFI_GUID));
+    info.phrases("Certificate type", certificateName(type));
     const UINT32 signatureSize = ((UINT32)content.size() - keyOffset) / 2;
-    if (isFilledWith(reader, (UINT64)keyOffset + signatureSize, signatureSize, 0))
+    if (isFilledWith(reader, (UINT64)keyOffset + signatureSize, signatureSize, 0)) {
         info.text("Signature", UString("not set"));
-    else if (isFilledWith(reader, keyOffset, signatureSize, 0))
+        return true;
+    }
+
+    entries.signature = IntegrityResults::NotVerified;
+    entries.hashAlgorithm = certificateHash(type);
+    if (isFilledWith(reader, keyOffset, signatureSize, 0)) {
         info.notVerified("Signature", "the key isn't set");
-    else
+        return true;
+    }
+    if (entries.hashAlgorithm == 0) {
         info.notVerified("Signature", "it isn't supported");
+        return true;
+    }
+    if (part.notVerified) {
+        info.notVerified("Signature", part.notVerified);
+        return true;
+    }
+    entries.signatureChecked = true;
+    entries.signature = verifySignature(content.mid((int)keyOffset, (int)signatureSize),
+                                        content.mid((int)(keyOffset + signatureSize), (int)signatureSize),
+                                        entries.hashAlgorithm, part.data);
+    if (entries.signature == IntegrityResults::NotVerified)
+        info.notVerified("Signature", "how it is signed isn't known");
+    else
+        info.result("Signature", entries.signature == IntegrityResults::Valid);
     return true;
 }
 
-static bool readGuidEntry(const UByteArray & data, VolumeEntries & entries, ItemInfo & info)
+static bool readGuidEntry(const UByteArray & data, const SignedPart & part, VolumeEntries & entries,
+                          ItemInfo & info)
 {
     EFI_FIRMWARE_VOLUME_EXT_ENTRY_GUID_TYPE entry;
     if (!ByteReader(data).read(0, entry))
@@ -65,7 +129,7 @@ static bool readGuidEntry(const UByteArray & data, VolumeEntries & entries, Item
     const UByteArray content = data.mid((int)sizeof(entry));
     const UByteArray format(reinterpret_cast<const char*>(&entry.FormatType), sizeof(EFI_GUID));
     if (format == EFI_FIRMWARE_CONTENTS_SIGNED_GUID)
-        return readSignatureEntry(content, info);
+        return readSignatureEntry(content, part, entries, info);
     if (format == VOLUME_NAME_GUID) {
         entries.name = fieldText(content.constData(), (size_t)content.size());
         info.text("Volume name", entries.name);
@@ -76,10 +140,11 @@ static bool readGuidEntry(const UByteArray & data, VolumeEntries & entries, Item
     return true;
 }
 
-static bool readEntry(const UByteArray & data, const UINT16 type, VolumeEntries & entries, ItemInfo & info)
+static bool readEntry(const UByteArray & data, const UINT16 type, const SignedPart & part, VolumeEntries & entries,
+                      ItemInfo & info)
 {
     if (type == EFI_FV_EXT_TYPE_GUID_TYPE)
-        return readGuidEntry(data, entries, info);
+        return readGuidEntry(data, part, entries, info);
     if (type == EFI_FV_EXT_TYPE_USED_SIZE_TYPE) {
         EFI_FIRMWARE_VOLUME_EXT_ENTRY_USED_SIZE_TYPE entry;
         if (!ByteReader(data).read(0, entry))
@@ -92,10 +157,33 @@ static bool readEntry(const UByteArray & data, const UINT16 type, VolumeEntries 
     return true;
 }
 
-VolumeEntries readVolumeEntries(const UByteArray & volume, const UINT32 offset, const UINT32 end, ItemInfo & info)
+// A signature covers the volume up to the length in its header, which the data must hold
+static SignedPart signedPart(const UByteArray & volume, const UINT32 end, const bool verify)
+{
+    SignedPart part;
+    part.notVerified = NULL;
+    EFI_FIRMWARE_VOLUME_HEADER volumeHeader;
+    const bool whole = ByteReader(volume).read(0, volumeHeader)
+        && volumeHeader.FvLength == (UINT64)volume.size()
+        && end <= (UINT32)volume.size();
+    if (!whole)
+        part.notVerified = "the volume is cut short";
+    else if (!verify)
+        part.notVerified = "the image has too many signed volumes";
+    else
+        part.data = volume.mid((int)end);
+    return part;
+}
+
+VolumeEntries readVolumeEntries(const UByteArray & volume, const UINT32 offset, const UINT32 end,
+                                const bool verify, ItemInfo & info)
 {
     VolumeEntries entries;
     entries.invalidOffset = 0;
+    entries.signature = 0;
+    entries.hashAlgorithm = 0;
+    entries.signatureChecked = false;
+    const SignedPart part = signedPart(volume, end, verify);
     const ByteReader reader(volume);
     EFI_FIRMWARE_VOLUME_EXT_ENTRY entry;
     UINT32 current = offset;
@@ -105,7 +193,7 @@ VolumeEntries readVolumeEntries(const UByteArray & volume, const UINT32 offset, 
         const UINT16 size = entry.ExtEntrySize;
         if (size < sizeof(entry)
             || size > end - current
-            || !readEntry(volume.mid((int)current, size), entry.ExtEntryType, entries, info)) {
+            || !readEntry(volume.mid((int)current, size), entry.ExtEntryType, part, entries, info)) {
             entries.invalidOffset = current;
             break;
         }

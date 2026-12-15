@@ -211,6 +211,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::PfrRanges:            return "pfr-ranges";
         case IntegrityMechanisms::ControllerRanges:     return "controller-ranges";
         case IntegrityMechanisms::AcmSignature:         return "acm-signature";
+        case IntegrityMechanisms::VolumeSignature:      return "volume-signature";
     }
     std::ostringstream o;
     o << (unsigned)mechanism;

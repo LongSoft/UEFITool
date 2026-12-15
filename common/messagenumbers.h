@@ -153,6 +153,7 @@ enum VolumeMessage {
     NonUefiDataInFreeSpace = MessageFormats::Volume + 14,
     FfsVersionUnknown = MessageFormats::Volume + 15,
     EntrySizeInvalid = MessageFormats::Volume + 16,
+    SignatureInvalid = MessageFormats::Volume + 17,
 };
 }
 

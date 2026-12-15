@@ -104,11 +104,13 @@ TEST_CASE("The extended header of a signed volume shows the kind of its signatur
         const char* type;
         size_t size;
         const char* name;
+        const char* reason; // The key doesn't open the signature, or its kind is unknown
     } cases[] = {
-        { "147471A716C677499420844712A735BF", 0x100, "RSA2048/SHA256" },
-        { "45511D2F95AC064795DD05B76E0AF02C", 0x180, "RSA3072/SHA384" },
-        { "8C095C45AA77E24FA920A8DC1239BBBA", 0x200, "RSA4096/SHA384" },
-        { "22222222222222222222222222222222", 0x100, "unknown\n  GUID 22222222-2222-2222-2222-222222222222" },
+        { "147471A716C677499420844712A735BF", 0x100, "RSA2048/SHA256", "how it is signed isn't known" },
+        { "45511D2F95AC064795DD05B76E0AF02C", 0x180, "RSA3072/SHA384", "how it is signed isn't known" },
+        { "8C095C45AA77E24FA920A8DC1239BBBA", 0x200, "RSA4096/SHA384", "how it is signed isn't known" },
+        { "22222222222222222222222222222222", 0x100, "unknown\n  GUID 22222222-2222-2222-2222-222222222222",
+          "it isn't supported" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -122,9 +124,111 @@ TEST_CASE("The extended header of a signed volume shows the kind of its signatur
         CHECK(holds(str(model.info(volume)),
                     std::string("\nCertificate type: ")
                         + cases[i].name
-                        + "\nSignature: not verified, it isn't supported"));
+                        + "\nSignature: not verified, "
+                        + cases[i].reason));
         CHECK(parser.getMessages().empty());
     }
+}
+
+// The signature of the volume of signedVolume() from the end of its extended header, made with the published
+// test key of manifestKeyModulus, with its highest byte first
+static const char* volumeSignature =
+    "B8F3DAAC50098DD112191D1F0A7B598D6CCCB2B1CF1F615E8BD3000FEA98E3C541BFDF19525F0462CA2686B1E77C0961"
+    "28758A8237AF7E234616A28C33F40422680282837FE2A8916AF9122CD9E02D8B3ABDE7C76BF205F34FA72010AD4A9A88"
+    "9122EA7A73C491E27078CF6A99A8D378DC94AC915DD464C601A9AE38A40B2C76B36AF8D781764CAFF5B41409DC7BC12A"
+    "0568AE790DFFEAE20567465E6B111B61FB64565E9A6E18FDC1844DA464D694D1DCF95101D6C5D4430D3972059208B7F8"
+    "81BA571D51C8CF5DE05C263C7E0705C9F98EA749D019F7C914A53F8E2E397F5FC99D2F0ED9794B2AD35E9F58A15FDE3D"
+    "0C2D7D8720A4727D42EDA8E3492A26AF";
+
+#define SIGNED_PART_OFFSET 0x2B0 // Where the extended header of signedVolume() ends
+
+static UByteArray signedVolume(const std::string & key, const std::string & signature)
+{
+    const std::string stored(signature.rbegin(), signature.rend());
+    return volumeWithEntries(signatureEntry("147471A716C677499420844712A735BF", key, stored));
+}
+
+TEST_CASE("The signature of a volume covers it from the end of its extended header")
+{
+    UByteArray image = signedVolume(bytesOfHex(manifestKeyModulus), bytesOfHex(volumeSignature));
+    bool valid = true;
+    SUBCASE("As it was signed") { }
+    SUBCASE("A byte of the extended header changed, which the signature doesn't cover")
+    {
+        image[0x60] = 'W';
+    }
+    SUBCASE("A byte of the file behind it changed")
+    {
+        image[SIGNED_PART_OFFSET + 0x20] = 'y';
+        valid = false;
+    }
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const std::string result = valid ? "valid" : "invalid";
+    CHECK(holds(str(model.info(volume)), "\nCertificate type: RSA2048/SHA256\nSignature: " + result));
+    const int position = messagePosition(parser, VolumeMessages::SignatureInvalid);
+    CHECK((position >= 0) == !valid);
+    if (position >= 0)
+        CHECK((parser.getMessages()[(size_t)position].index == volume));
+
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, volume);
+    REQUIRE(records.size() == 1);
+    CHECK(records[0].offset == model.base(volume) + SIGNED_PART_OFFSET);
+    CHECK(records[0].size == (UINT32)image.size() - SIGNED_PART_OFFSET);
+    CHECK(records[0].mechanism == IntegrityMechanisms::VolumeSignature);
+    CHECK(records[0].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+    const UINT8 expected = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    CHECK(records[0].result == expected);
+}
+
+TEST_CASE("A volume signature that doesn't open with its key, or of a volume cut short, isn't verified")
+{
+    const std::string key = bytesOfHex(manifestKeyModulus);
+    UByteArray image = signedVolume(key, bytesOfHex(volumeSignature));
+    std::string reason;
+    SUBCASE("The key stored the other way round, as some update capsules have it")
+    {
+        image = signedVolume(std::string(key.rbegin(), key.rend()), bytesOfHex(volumeSignature));
+        reason = "how it is signed isn't known";
+    }
+    SUBCASE("The data ends in the free space of the volume")
+    {
+        image = image.left(0x800);
+        reason = "the volume is cut short";
+    }
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    CHECK(holds(str(model.info(volume)), "\nSignature: not verified, " + reason));
+    CHECK(messagePosition(parser, VolumeMessages::SignatureInvalid) < 0);
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, volume);
+    REQUIRE(records.size() == 1);
+    CHECK(records[0].result == IntegrityResults::NotVerified);
+}
+
+TEST_CASE("The signatures of one image are verified up to a limit")
+{
+    const UByteArray volume = signedVolume(bytesOfHex(manifestKeyModulus), bytesOfHex(volumeSignature));
+    UByteArray image;
+    for (size_t i = 0; i <= MAX_VERIFIED_VOLUMES; i++)
+        image += volume;
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    std::vector<std::string> results;
+    const UModelIndex root = model.index(0, 0);
+    for (int i = 0; i < model.rowCount(root); i++) {
+        const std::string info = str(model.info(model.index(i, 0, root)));
+        const size_t line = info.rfind("Signature: ");
+        results.push_back(info.substr(line, info.find('\n', line) - line));
+    }
+    REQUIRE(results.size() == MAX_VERIFIED_VOLUMES + 1);
+    CHECK(results.front() == "Signature: valid");
+    CHECK(results[MAX_VERIFIED_VOLUMES - 1] == "Signature: valid");
+    CHECK(results.back() == "Signature: not verified, the image has too many signed volumes");
 }
 
 TEST_CASE("A volume with room for a signature or a key that is empty isn't signed")

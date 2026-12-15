@@ -27,7 +27,7 @@ A signed volume:
 
 ```
 Certificate type: RSA4096/SHA384
-Signature: not verified, it isn't supported
+Signature: valid
 ```
 
 ## Layout
@@ -56,12 +56,29 @@ The header of the certificate is followed by the GUID of the hash, the public ke
 
 A volume can have this entry without being signed. Its signature is all zeros then, which the info calls "not set".
 
+## The signature
+
+The signature covers the volume from the end of its extended header to the end of the volume, as long as the header
+says. The volume header and the extended header, which holds the signature, aren't covered.
+
+- **Key:** stored with its highest byte first. The exponent isn't stored; it is 65537.
+- **Signature:** stored with its lowest byte first, PKCS#1 v1.5 with the hash of the certificate's type.
+- **Results:** valid; invalid, when the signature opens with the key but holds the hash of other data; not verified,
+  when the key or the kind of certificate is unknown, the volume is cut short, or the image has more than 32 signed
+  volumes.
+- **Signed in another way:** update capsules can keep a volume with this entry whose key is stored the other way round
+  and whose signature covers other data. Its signature doesn't open with the key read as above, so it is "not
+  verified, how it is signed isn't known", never invalid.
+
 ## Messages
 
-The only message is the one about an entry whose size doesn't fit, VOL-016 in [messages.md](../../messages.md). The
-entries from there on aren't shown.
+Two messages of volumes in [messages.md](../../messages.md) are about the entries: VOL-016 about an entry whose size
+doesn't fit, after which the entries aren't shown, and VOL-017 about an invalid signature.
 
 ## For the image builder
+
+An integrity record of the volume signature covers the signed part of the volume, with the result of the check. A volume
+in decompressed data gets none.
 
 The used size counts from the start of the volume to the end of its last file, rounded up to 8 or 16 bytes. It has to
 change with the files. A volume with files at its top counts differently, and can have its whole size there.
