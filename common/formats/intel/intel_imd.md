@@ -75,8 +75,10 @@ region, so the directory shown always has a valid one.
 ## Decisions
 
 - A record that doesn't fit ends the table, and the rest of the directory is a padding.
-- A record whose properties run past it is still an entry, without the properties.
+- A record whose properties run past it is still an entry. Its info has the properties before the one that runs
+  past it.
 - A record without a name is named "$IMD record".
+- A property without a value shows "none", so its line doesn't end in a blank.
 
 ## For the image builder
 

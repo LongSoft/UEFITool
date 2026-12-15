@@ -19,10 +19,21 @@
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../utility.h"
+
+// The CRC-32 of an $IMD directory: of its first Size bytes, without the field that keeps it. The caller makes sure
+// the directory lies in the region
+static UINT32 imdCrc32(const UByteArray & region, const IMD_HEADER & header)
+{
+    const Bytef* bytes = reinterpret_cast<const Bytef*>(region.constData());
+    uLong crc = crc32(0, bytes, offsetof(IMD_HEADER, Crc32));
+    crc = crc32(crc, bytes + sizeof(IMD_HEADER), header.Size - sizeof(IMD_HEADER));
+    return (UINT32)crc;
+}
 
 // Region 2 holds an $IMD image directory instead of ME firmware on server flash without a PCH. The directory's
 // CRC-32 tells it from data that only starts with the signature
@@ -34,11 +45,14 @@ bool isImdRegion(const UByteArray & region)
         || header.Size < sizeof(IMD_HEADER)
         || header.Size > (UINT32)region.size())
         return false;
-    const Bytef* bytes = reinterpret_cast<const Bytef*>(region.constData());
-    uLong crc = crc32(0, bytes, offsetof(IMD_HEADER, Crc32));
-    crc = crc32(crc, bytes + sizeof(IMD_HEADER), header.Size - sizeof(IMD_HEADER));
-    return (UINT32)crc == header.Crc32;
+    return imdCrc32(region, header) == header.Crc32;
 }
+
+// A record of an $IMD directory and where it starts
+struct ImdRecordEntry {
+    UINT32 offset;
+    IMD_RECORD record;
+};
 
 // The name of an $IMD property the way other fields are written, as images keep it in lower case: the words
 // between underscores start with a capital letter, and "cpu" and "id" are all capitals
@@ -58,11 +72,11 @@ static UString imdPropertyName(std::string name)
     return paddedString(name.data(), (UINT32)name.size());
 }
 
-// The properties that fill an $IMD record from offset to end: a key and a value, each a length byte and that many
-// bytes, as a line each. Nothing tells the values' types, so they are shown as bytes
-static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 end, UString & text)
+// Adds the properties that fill an $IMD record from offset to end: a key and a value, each a length byte and that
+// many bytes, as a line each. Nothing tells the values' types, so they are shown as bytes
+static bool addImdProperties(ItemInfo & info, const UByteArray & directory, UINT32 offset, const UINT32 end)
 {
-    const ByteReader reader(imd);
+    const ByteReader reader(directory);
     while (offset < end) {
         UINT8 keyLength = 0;
         UINT8 valueLength = 0;
@@ -71,13 +85,53 @@ static bool imdProperties(const UByteArray & imd, UINT32 offset, const UINT32 en
             || !reader.read(offset + 1 + keyLength, valueLength)
             || (UINT64)offset + 2 + keyLength + valueLength > end)
             return false;
-        text +=
-            UString("\n") + imdPropertyName(std::string(imd.constData() + offset + 1, keyLength)) + UString(":");
-        for (UINT32 i = 0; i < valueLength; i++)
-            text += usprintf(" %02X", (UINT8)imd.at(offset + 2 + keyLength + i));
+        const UString key = imdPropertyName(std::string(directory.constData() + offset + 1, keyLength));
+        UString value("none");
+        for (UINT32 i = 0; i < valueLength; i++) {
+            const UString byte = usprintf("%02X", (UINT8)directory.at(offset + 2 + keyLength + i));
+            if (i == 0)
+                value = byte;
+            else
+                value += UString(" ") + byte;
+        }
+        info.text(key.toLocal8Bit(), value);
         offset += 2 + keyLength + valueLength;
     }
     return true;
+}
+
+// The version of an $IMD record, its parts joined by dots
+static UString imdVersion(const IMD_RECORD & record)
+{
+    UString version = usprintf("%u", record.Version[0]);
+    for (size_t i = 1; i < sizeof(record.Version) / sizeof(record.Version[0]); i++)
+        version += usprintf(".%u", record.Version[i]);
+    return version;
+}
+
+// Adds a record as an entry of the directory, with its properties in its info
+static void addImdRecord(ParserContext & context, const UByteArray & directory, const ImdRecordEntry & entry,
+                         const UModelIndex & parent)
+{
+    const IMD_RECORD & record = entry.record;
+    UString name = paddedString(record.Name, sizeof(record.Name));
+    if (name.isEmpty())
+        name = UString("$IMD record");
+    ItemInfo info;
+    info.number("Type", record.Type);
+    info.text("Version", imdVersion(record));
+    info.hex("Value", record.Value);
+    info.hex("Unknown", record.Unknown);
+    const bool propertiesFit =
+        addImdProperties(info, directory, entry.offset + sizeof(IMD_RECORD), entry.offset + record.Length);
+    const UModelIndex index = context.model->addItem(
+        entry.offset, Types::DirectoryTableEntry, Subtypes::ImdDirectory, name, UString(), info.lines(),
+        directory.mid(entry.offset, sizeof(IMD_RECORD)),
+        directory.mid(entry.offset + sizeof(IMD_RECORD), record.Length - sizeof(IMD_RECORD)), UByteArray(), Fixed,
+        parent);
+    if (!propertiesFit)
+        context.msgError(ImdMessages::PropertiesTooBig,
+                         usprintf("Properties of $IMD record at %Xh run past it", entry.offset), index);
 }
 
 // The $IMD directory is a table in the region with the records as its entries, though no record names an offset
@@ -86,53 +140,38 @@ USTATUS parseImdRegionBody(ParserContext & context, const UModelIndex & index)
 {
     if (!index.isValid())
         return U_INVALID_PARAMETER;
+    // The region was told by its header and CRC-32. They are checked again, so the directory lies in the region
     const UByteArray imd = context.model->body(index);
-    // The region was told by its header and CRC-32, so the header is there and the directory lies in the region
     const ByteReader reader(imd);
     IMD_HEADER header;
-    if (!reader.read(0, header))
+    if (!isImdRegion(imd) || !reader.read(0, header))
         return U_INVALID_REGION;
 
     // The records are found first, so the directory's info can count them
-    std::vector<UINT32> offsets;
+    std::vector<ImdRecordEntry> records;
     UINT32 offset = sizeof(IMD_HEADER);
     while (offset < header.Size) {
-        IMD_RECORD record;
+        ImdRecordEntry entry = { };
+        entry.offset = offset;
         if (header.Size - offset < sizeof(IMD_RECORD)
-            || !reader.read(offset, record)
-            || record.Length < sizeof(IMD_RECORD)
-            || record.Length > header.Size - offset)
+            || !reader.read(offset, entry.record)
+            || entry.record.Length < sizeof(IMD_RECORD)
+            || entry.record.Length > header.Size - offset)
             break;
-        offsets.push_back(offset);
-        offset += record.Length;
+        records.push_back(entry);
+        offset += entry.record.Length;
     }
 
     const UByteArray directory = imd.left(header.Size);
-    const UString info = usprintf("Unknown: %Xh\nCRC32: %08Xh, valid\nRecords: %u", header.Unknown, header.Crc32,
-                                  (UINT32)offsets.size());
+    ItemInfo info;
+    info.hex("Unknown", header.Unknown);
+    info.checksum("CRC32", header.Crc32, imdCrc32(imd, header), 8);
+    info.number("Records", records.size());
     const UModelIndex directoryIndex = context.model->addItem(
-        0, Types::DirectoryTable, Subtypes::ImdDirectory, UString("$IMD directory"), UString(), info,
+        0, Types::DirectoryTable, Subtypes::ImdDirectory, UString("$IMD directory"), UString(), info.lines(),
         directory.left(sizeof(IMD_HEADER)), directory.mid(sizeof(IMD_HEADER)), UByteArray(), Fixed, index);
-    for (size_t i = 0; i < offsets.size(); i++) {
-        IMD_RECORD record;
-        (void)reader.read(offsets[i], record);
-        UString name = paddedString(record.Name, sizeof(record.Name));
-        if (name.isEmpty())
-            name = UString("$IMD record");
-        UString recordInfo =
-            usprintf("Type: %u\nVersion: %u.%u.%u.%u\nValue: %Xh\nUnknown: %Xh", record.Type, record.Version[0],
-                     record.Version[1], record.Version[2], record.Version[3], record.Value, record.Unknown);
-        const bool propertiesFit =
-            imdProperties(imd, offsets[i] + sizeof(IMD_RECORD), offsets[i] + record.Length, recordInfo);
-        const UModelIndex recordIndex = context.model->addItem(
-            offsets[i], Types::DirectoryTableEntry, Subtypes::ImdDirectory, name, UString(), recordInfo,
-            directory.mid(offsets[i], sizeof(IMD_RECORD)),
-            directory.mid(offsets[i] + sizeof(IMD_RECORD), record.Length - sizeof(IMD_RECORD)), UByteArray(),
-            Fixed, directoryIndex);
-        if (!propertiesFit)
-            context.msgError(ImdMessages::PropertiesTooBig,
-                             usprintf("Properties of $IMD record at %Xh run past it", offsets[i]), recordIndex);
-    }
+    for (size_t i = 0; i < records.size(); i++)
+        addImdRecord(context, directory, records[i], directoryIndex);
     if (offset < header.Size) {
         context.msgError(ImdMessages::RecordTooBig,
                          usprintf("$IMD record at %Xh doesn't fit in the directory", offset), directoryIndex);
