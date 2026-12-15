@@ -338,7 +338,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | Number | Level | Message | Where |
 |---|---|---|---|
 | ME-001 | warning | ME region is empty |  |
-| ME-002 | warning | Manifest is signed with a leaked key (...), anyone can sign a modified one | ME 6 to 10 |
+| ME-002 | warning | Manifest is signed with a leaked key (...), anyone can sign a modified one | a module of ME 6 to 10 or a CPD manifest |
 | ME-003 | error | ME region too small to fit ROM bypass vector |  |
 | ME-004 | error | ME region too small to fit IFWI 1.6 layout header | when looking for the layout |
 | ME-005 | error | ME region too small to fit IFWI 1.7 layout header | when looking for the layout |

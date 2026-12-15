@@ -17,6 +17,7 @@
 #include <string>
 
 #include "../../bytereader.h"
+#include "../../iteminfo.h"
 #include "../../keydatabase.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
@@ -51,21 +52,26 @@ UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UI
     const UINT32 manifestSize = manifestHeader.Size * (UINT32)sizeof(UINT32);
     const UINT32 modulusSize = manifestHeader.ModulusSize * (UINT32)sizeof(UINT32);
     const UINT32 exponentSize = manifestHeader.ExponentSize * (UINT32)sizeof(UINT32);
-    UString info = usprintf("Header type: %u\nHeader length: %Xh (%u)\nHeader version: %Xh\n"
-                            "Flags: %08Xh\nVendor: %Xh\nDate: %Xh\nSize: %Xh (%u)\n"
-                            "Version: %u.%u.%u.%u\nSecurity version number: %u\n"
-                            "Modulus size: %Xh (%u)\nExponent size: %Xh (%u)",
-                            manifestHeader.HeaderType, headerLength, headerLength, manifestHeader.HeaderVersion,
-                            manifestHeader.Flags, manifestHeader.Vendor, manifestHeader.Date, manifestSize,
-                            manifestSize, manifestHeader.VersionMajor, manifestHeader.VersionMinor,
-                            manifestHeader.VersionBugfix, manifestHeader.VersionBuild,
-                            manifestHeader.SecurityVersion, modulusSize, modulusSize, exponentSize, exponentSize);
+    ItemInfo info;
+    info.number("Header type", manifestHeader.HeaderType);
+    info.size("Header length", headerLength);
+    info.hex("Header version", manifestHeader.HeaderVersion);
+    info.hex("Flags", manifestHeader.Flags, 8);
+    info.hex("Vendor", manifestHeader.Vendor);
+    info.hex("Date", manifestHeader.Date);
+    info.size("Size", manifestSize);
+    info.text("Version",
+              usprintf("%u.%u.%u.%u", manifestHeader.VersionMajor, manifestHeader.VersionMinor,
+                       manifestHeader.VersionBugfix, manifestHeader.VersionBuild));
+    info.number("Security version number", manifestHeader.SecurityVersion);
+    info.size("Modulus size", modulusSize);
+    info.size("Exponent size", exponentSize);
     const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(header));
     if (!leakedKey.isEmpty())
-        info += leakedKeyInfo("Signing key is leaked", leakedKey);
+        info.phrases("Signing key is leaked", leakedKey);
 
-    const UModelIndex index =
-        model->addItem(offset, type, subtype, name, UString(), info, header, body, UByteArray(), Fixed, parent);
+    const UModelIndex index = model->addItem(offset, type, subtype, name, UString(), info.lines(), header, body,
+                                             UByteArray(), Fixed, parent);
     if (!leakedKey.isEmpty()) {
         context.msgWarning(MeMessages::ManifestKeyLeaked,
                            UString("Manifest is signed with a leaked key (")
