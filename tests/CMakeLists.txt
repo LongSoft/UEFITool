@@ -222,6 +222,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/formats/intel/intel_boot_policy_tests.cpp
                ${COMMON}/formats/intel/intel_key_manifest_tests.cpp
                ${COMMON}/formats/intel/intel_key_signature_tests.cpp
+               ${COMMON}/formats/intel/intel_me_manifest_tests.cpp
                ${COMMON}/formats/intel/intel_pfr_tests.cpp
                ${COMMON}/formats/intel/intel_platform_boot_policy_tests.cpp
                ${COMMON}/formats/intel/intel_microcode_tests.cpp

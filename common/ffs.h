@@ -752,29 +752,6 @@ typedef struct CPD_ENTRY_ {
     UINT32 Reserved;
 } CPD_ENTRY;
 
-typedef struct CPD_MANIFEST_HEADER_ {
-    UINT32 HeaderType;
-    UINT32 HeaderLength;
-    UINT32 HeaderVersion;
-    UINT32 Flags;
-    UINT32 Vendor;
-    UINT32 Date;
-    UINT32 Size;
-    UINT32 HeaderId;
-    UINT32 Reserved1;
-    UINT16 VersionMajor;
-    UINT16 VersionMinor;
-    UINT16 VersionBugfix;
-    UINT16 VersionBuild;
-    UINT32 SecurityVersion;
-    UINT8 Reserved2[8];
-    UINT8 Reserved3[64];
-    UINT32 ModulusSize;
-    UINT32 ExponentSize;
-    //manifest_rsa_key_t public_key;
-    //manifest_signature_t signature;
-} CPD_MANIFEST_HEADER;
-
 typedef struct CPD_EXTENTION_HEADER_ {
     UINT32 Type;
     UINT32 Length;

@@ -30,6 +30,9 @@ void initKeyDatabase(const UString & path, UINT32* numEntries = NULL);
 // rsaPublicKeyPem and eccPublicKeyPem make it
 UString leakedKeyLookup(const UByteArray & pem);
 
+// What a leaked key is and how it got known, as lines that start with a line break
+UString leakedKeyInfo(const char* label, const UString & leakedKey);
+
 // Writes keys with their descriptions in the format of the leaked keys file, so the keys found in an image can
 // be edited into a list and loaded
 USTATUS keyDatabaseExportToFile(const UString & path, const std::vector<std::pair<UString, UByteArray>> & keys);

@@ -17,6 +17,7 @@
 
 #include "bytereader.h"
 #include "ffs.h"
+#include "formats/intel/intel_me_manifest.h"
 #include "iteminfo.h"
 #include "me.h"
 #include "meparser.h"
@@ -1192,8 +1193,8 @@ void MeParser::parseMeCodePartition(const UByteArray & partition, const UModelIn
     const UINT32 manifestSize = header.Size * (UINT32)sizeof(UINT32);
     UINT32 offset = header.HeaderLength * (UINT32)sizeof(UINT32) + ME_MANIFEST_NAME_AREA_SIZE;
     const UModelIndex manifest =
-        ffsParser->addMeManifest(0, Types::MeModule, Subtypes::ManifestMeModule, UString("Manifest"),
-                                 partition.left(offset), partition.mid(offset, manifestSize - offset), index);
+        addMeManifest(*ffsParser, 0, Types::MeModule, Subtypes::ManifestMeModule, UString("Manifest"),
+                      partition.left(offset), partition.mid(offset, manifestSize - offset), index);
     model->addInfo(manifest, usprintf("\nModules: %u", header.Reserved1));
 
     // The place of the second entry, or of the blank one behind the last, tells how long entries are

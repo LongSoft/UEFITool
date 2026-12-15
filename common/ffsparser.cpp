@@ -44,6 +44,7 @@
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_key_signature.h"
+#include "formats/intel/intel_me_manifest.h"
 #include "formats/intel/intel_microcode.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_string_packs.h"
@@ -355,34 +356,6 @@ static UByteArray rsa2048PublicKeyPem(const UINT8* modulus)
 {
     const std::string bigEndian(reinterpret_cast<const char*>(modulus), 256);
     return rsaPublicKeyPem(std::string(bigEndian.rbegin(), bigEndian.rend()), 65537);
-}
-
-// A CSE manifest header ends with its RSA key and signature: the little-endian modulus, a 32-bit exponent and
-// the signature. The modulus size comes from the image, so keys longer than 4096 bits aren't built
-static UByteArray cpdManifestPublicKeyPem(const UByteArray & manifest)
-{
-    const ByteReader reader(manifest);
-    CPD_MANIFEST_HEADER header;
-    if (!reader.read(0, header) || header.HeaderId != ME_MANIFEST_HEADER_ID || header.ExponentSize != 1)
-        return UByteArray();
-    const UINT64 modulusSize = (UINT64)header.ModulusSize * sizeof(UINT32);
-    const UINT64 keyEnd = sizeof(CPD_MANIFEST_HEADER) + 2 * modulusSize + sizeof(UINT32);
-    UINT32 exponent = 0;
-    if (modulusSize == 0
-        || modulusSize > 512
-        || keyEnd > (UINT64)header.HeaderLength * sizeof(UINT32)
-        || !reader.read(sizeof(CPD_MANIFEST_HEADER) + modulusSize, exponent))
-        return UByteArray();
-    return rsaPublicKeyPem(std::string(manifest.constData() + sizeof(CPD_MANIFEST_HEADER), (size_t)modulusSize),
-                           exponent);
-}
-
-// What a leaked key is and how it got known, as lines that start with a line break
-static UString leakedKeyInfo(const char* label, const UString & leakedKey)
-{
-    ItemInfo info;
-    info.phrases(label, leakedKey);
-    return info.below();
 }
 
 USTATUS FfsParser::parseFmpPayload(const FmpCapsule & fmp, const UModelIndex & capsule)
@@ -7021,8 +6994,8 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
 
                         // Add tree item
                         UModelIndex partitionIndex =
-                            addMeManifest(partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name,
-                                          header, body, partParent);
+                            addMeManifest(*this, partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition,
+                                          name, header, body, partParent);
 
                         // Parse data as extensions area
                         // Add the header size as a local offset
@@ -7118,42 +7091,6 @@ USTATUS FfsParser::parseCpdRegion(const UByteArray & region, const UINT32 localO
     }
 
     return U_SUCCESS;
-}
-
-// Adds the item of a manifest, whose header ends with its key and signature, and reports a leaked key
-UModelIndex FfsParser::addMeManifest(const UINT32 offset, const UINT8 type, const UINT8 subtype,
-                                     const UString & name, const UByteArray & header, const UByteArray & body,
-                                     const UModelIndex & parent)
-{
-    CPD_MANIFEST_HEADER manifestHeader = { };
-    (void)ByteReader(header).read(0, manifestHeader);
-    const UINT32 headerLength = manifestHeader.HeaderLength * (UINT32)sizeof(UINT32);
-    const UINT32 manifestSize = manifestHeader.Size * (UINT32)sizeof(UINT32);
-    const UINT32 modulusSize = manifestHeader.ModulusSize * (UINT32)sizeof(UINT32);
-    const UINT32 exponentSize = manifestHeader.ExponentSize * (UINT32)sizeof(UINT32);
-    UString info = usprintf("Header type: %u\nHeader length: %Xh (%u)\nHeader version: %Xh\n"
-                            "Flags: %08Xh\nVendor: %Xh\nDate: %Xh\nSize: %Xh (%u)\n"
-                            "Version: %u.%u.%u.%u\nSecurity version number: %u\n"
-                            "Modulus size: %Xh (%u)\nExponent size: %Xh (%u)",
-                            manifestHeader.HeaderType, headerLength, headerLength, manifestHeader.HeaderVersion,
-                            manifestHeader.Flags, manifestHeader.Vendor, manifestHeader.Date, manifestSize,
-                            manifestSize, manifestHeader.VersionMajor, manifestHeader.VersionMinor,
-                            manifestHeader.VersionBugfix, manifestHeader.VersionBuild,
-                            manifestHeader.SecurityVersion, modulusSize, modulusSize, exponentSize, exponentSize);
-    const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(header));
-    if (!leakedKey.isEmpty())
-        info += leakedKeyInfo("Signing key is leaked", leakedKey);
-
-    const UModelIndex index =
-        model->addItem(offset, type, subtype, name, UString(), info, header, body, UByteArray(), Fixed, parent);
-    if (!leakedKey.isEmpty()) {
-        msgWarning(MeMessages::ManifestKeyLeaked,
-                   UString("Manifest is signed with a leaked key (")
-                       + leakedKey
-                       + UString("), anyone can sign a modified one"),
-                   index);
-    }
-    return index;
 }
 
 // Gives the item of the entry that a split partition is cut in the whole of its data, and adds an item for the

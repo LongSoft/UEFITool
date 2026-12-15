@@ -24,6 +24,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "parsercontext.h"
 #include "formats/ami/ami_nvar.h"
 #include "formats/formats.h"
+#include "formats/intel/intel_me_manifest.h"
 #include "amd_microcode.h"
 #include "descriptor.h"
 #include "ffs.h"
@@ -205,8 +206,6 @@ private:
     USTATUS parseCpdExtensionsArea(const UModelIndex & index, const UINT32 localOffset);
     bool unpackCpdModule(const UModelIndex & index, const CPD_PARTITION_INFO & partition,
                          const CPD_MANIFEST_HEADER & manifest);
-    UModelIndex addMeManifest(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
-                              const UByteArray & header, const UByteArray & body, const UModelIndex & parent);
     bool addUnpackedMeModule(const UModelIndex & index, const UByteArray & unpacked, const UByteArray & hash);
     USTATUS parseCpdExtensionEntries(const UModelIndex & index, const UINT32 type, const bool inMetadata);
 

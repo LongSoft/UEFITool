@@ -18,6 +18,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <sstream>
 #include <string>
 
+#include "iteminfo.h"
+
 #ifdef QT_CORE_LIB
 #include <QFile>
 #include <QTextStream>
@@ -85,6 +87,13 @@ void initKeyDatabase(const UString & path, UINT32* numEntries)
     }
     if (numEntries)
         *numEntries = (UINT32)gLeakedKeys.size();
+}
+
+UString leakedKeyInfo(const char* label, const UString & leakedKey)
+{
+    ItemInfo info;
+    info.phrases(label, leakedKey);
+    return info.below();
 }
 
 UString leakedKeyLookup(const UByteArray & pem)

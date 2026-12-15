@@ -116,8 +116,6 @@ typedef struct IFWI_17_LAYOUT_HEADER_ {
 #define IFWI_17_FLAG_REDUNDANT 0x01
 #define FPT_BACKUP_DISTANCE    0x1000
 
-#define ME_MANIFEST_HEADER_ID 0x324E4D24 //$MN2
-
 // ME 6 to 10 code partitions start with a manifest: the header of CPD_MANIFEST_HEADER with the number of module
 // entries in Reserved1, the RSA key and signature, the partition name and 8 bytes, the module entries of 60h
 // bytes, then the extensions, each a signature and a length in dwords, with unused bytes between some of them.

@@ -20,6 +20,7 @@
 #include "../../common/descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
+#include "../../common/formats/intel/intel_me_manifest.h"
 #include "../../common/me.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/utility.h"
