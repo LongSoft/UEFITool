@@ -17,6 +17,7 @@ import uuid
 CAPSULE = uuid.UUID('3B6686BD-0D76-4030-B70E-B5519E2FC5A0')
 TOP = 0x100000000
 PAGE = 0x1000
+FLASH_START = TOP - 0x1000000  # The lowest address of a flash of 16 MB
 
 # Files of the updater, by the start of their GUIDs, which are the same for every board
 BOOT = 'afccaa0e'
@@ -24,6 +25,8 @@ MAIN = ('9a4245cd', '9fc23d82')  # The same volume, linked for two addresses
 DXE = ('4c3838a7', '77ad7fdb')  # The first one if the update has it
 RESET = '9e25d708'
 MICROCODE = '1f50b008'
+CEDARVIEW = '8f145101'  # Microcode of Cedarview processors, which their boards keep in the BIOS region
+CEDARVIEW_WRITER = '5ab29d9e'
 ME_START = '2c581f6e'
 ME_CODE = '59c72682'
 
@@ -124,6 +127,15 @@ def microcode_address(size, boot, drivers):
     return found.pop()
 
 
+def cedarview_address(writer):
+    """The driver that writes the Cedarview microcode names one page of the flash, where it begins"""
+    values = {struct.unpack_from('<I', writer, place)[0] for place in range(len(writer) - 3)}
+    found = [value for value in values if value >= FLASH_START and value % PAGE == 0]
+    if len(found) != 1:
+        raise Refused('%d places for the Cedarview microcode' % len(found))
+    return found[0]
+
+
 def uuid_start(name):
     return struct.pack('<I', int(name, 16))
 
@@ -143,18 +155,18 @@ def bios_parts(updater):
     if boot_address + len(boot) != TOP:
         raise Refused('the boot block does not end at 4 GB')
 
-    # The boot block looks for the main volume at one address. The other copy is only used while updating
+    # The boot block names the address of the main volume it starts, and of the DXE volume behind it. The other
+    # copy is only used while updating. Some boot blocks name its address too, but not one behind it
     mains = [part(*held[name]) for name in MAIN]
     mains = [(linked_address(data), data) for data in mains]
-    mains = [entry for entry in mains if names_address(boot, entry[0])]
+    mains = [(address, data) for address, data in mains
+             if names_address(boot, address) and names_address(boot, address + len(data))]
     if len(mains) != 1:
-        raise Refused('the boot block names %d of the main volumes' % len(mains))
+        raise Refused('the boot block names %d of the main volumes with a DXE volume behind them' % len(mains))
     main_address, main = mains[0]
 
     dxe = part(*held[next(name for name in DXE if name in held)])
     dxe_address = main_address + len(main)
-    if not names_address(boot, dxe_address):
-        raise Refused('the boot block does not name the address of the DXE volume')
 
     reset = part(*held[RESET])
     result = [(MAIN_VOLUME, main_address, main), ('DXE volume', dxe_address, dxe),
@@ -163,6 +175,9 @@ def bios_parts(updater):
     if MICROCODE in held:
         microcode = part(*held[MICROCODE])
         result.append(('microcode', microcode_address(len(microcode), boot, drivers), microcode))
+    if CEDARVIEW in held:
+        writer = held[CEDARVIEW_WRITER][1] if CEDARVIEW_WRITER in held else b''
+        result.append(('Cedarview microcode', cedarview_address(writer), part(*held[CEDARVIEW])))
     return sorted(result, key=lambda entry: entry[1])
 
 
@@ -184,9 +199,9 @@ def me_region(updater):
 
 
 def regions(image):
-    """(BIOS, ME) regions of a flash image, each as (start, end)"""
+    """(BIOS, ME) regions of a flash image, each as (start, end). A flash without a descriptor is all BIOS"""
     if image[16:20] != bytes.fromhex('5aa5f00f'):
-        raise Refused('the dump is not a whole Intel flash image')
+        return (0, len(image)), None
     table = (image[0x16] << 4) & 0xFF0
     found = []
     for index in (1, 2):
@@ -208,6 +223,8 @@ def convert(update, dump, with_me=False):
     if bios[1] != len(dump):
         raise Refused('the BIOS region does not end with the dump, it may have more data behind it')
     wanted, present = board(update.replace(b'\0', b'')), board(dump)
+    if present is None:
+        raise Refused('the dump has no BIOS ID')
     if wanted is None or wanted != present:
         raise Refused('the update is for the board %s, the dump is of %s' % (wanted, present))
 
@@ -232,7 +249,9 @@ def convert(update, dump, with_me=False):
         lines.append('%7Xh - %7Xh  %s: %s' % (offset, end, what, 'the same' if same else 'replaced'))
 
     region = me_region(updater)
-    if region is None:
+    if me is None:
+        lines.append('ME region: the dump has none')
+    elif region is None:
         lines.append('ME region: none in the update')
     elif len(region) > me[1] - me[0]:
         raise Refused('the ME region of the update is larger than the one of the dump')

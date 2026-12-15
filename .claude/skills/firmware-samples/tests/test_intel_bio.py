@@ -13,6 +13,7 @@ TOP = 0x100000000
 FLASH = 0x100000
 ID = b'ABCDE10X.86A.0%d.2000.0101.1200'
 MAIN, SPARE, MICROCODE = TOP - 0x60000, TOP - 0x40000, TOP - 0x80000
+CEDARVIEW = TOP - 0x30000
 DRIVER = '11111111'
 
 
@@ -87,6 +88,13 @@ def update(version=2, boot=None, microcode=True, extra=(), damaged=False):
         outer += padded(file('22222222', 11, section(2, body)), 8)
     text = (ID % (100 + version)).decode().encode('utf-16-le')
     return intel_bio.CAPSULE.bytes_le + b'\0' * 64 + text + volume([outer])
+
+
+def cedarview(*addresses):
+    """The Cedarview microcode and the driver that writes it, which names the addresses"""
+    named = b''.join(struct.pack('<I', address) for address in addresses)
+    return [file(intel_bio.CEDARVIEW, 2, section(0x19, b'\x51' * 0x2C00)),
+            file(intel_bio.CEDARVIEW_WRITER, intel_bio.FILE_DRIVER, section(0x10, named + b'\0\x10\0\0'))]
 
 
 def dump(version=1, main=MAIN):
@@ -166,7 +174,7 @@ class IntelBio(unittest.TestCase):
 
     def test_something_else_is_refused(self):
         self.refused('not an Intel BIOS update', dump(), dump())
-        self.refused('not a whole Intel flash image', update(), b'\xff' * FLASH)
+        self.refused('the dump has no BIOS ID', update(), b'\xff' * FLASH)
 
     def test_a_dump_of_another_board_is_refused(self):
         self.refused('the dump is of FGHIJ10X.86A', update(), dump().replace(b'ABCDE10X', b'FGHIJ10X'))
@@ -176,9 +184,30 @@ class IntelBio(unittest.TestCase):
 
     def test_addresses_the_boot_block_does_not_name_are_refused(self):
         self.refused('names 0 of the main volumes', update(boot=boot_block(MAIN + 0x10000)), dump())
-        self.refused('names 2 of the main volumes', update(boot=boot_block(MAIN, SPARE)), dump())
-        self.refused('address of the DXE volume', update(boot=boot_block(MAIN)), dump())
+        both = boot_block(MAIN, MAIN + 0x10000, SPARE, SPARE + 0x10000)
+        self.refused('names 2 of the main volumes', update(boot=both), dump())
+        self.refused('names 0 of the main volumes', update(boot=boot_block(MAIN)), dump())
         self.refused('0 places for the microcode', update(boot=boot_block(MAIN, MAIN + 0x10000)), dump())
+
+    def test_the_main_volume_is_the_one_with_a_dxe_volume_behind_it(self):
+        areas = (MICROCODE - 0x10000, MICROCODE - 1, MICROCODE, MICROCODE + 0xFFFF)
+        image, _ = intel_bio.convert(update(boot=boot_block(SPARE, MAIN, MAIN + 0x10000, *areas)), dump())
+        self.assertEqual(image[place(MAIN):][:0x10000], linked(MAIN, 0x10000, ID % 102))
+
+    def test_a_dump_without_a_descriptor_is_all_bios(self):
+        plain = b'\xd0' * 0x10 + b'\xff' * 4 + dump()[0x14:0x40] + b'\xd0' * 0x10 + dump()[0x50:]
+        image, lines = intel_bio.convert(update(), plain)
+        self.assertEqual(image[place(MAIN):][:0x10000], linked(MAIN, 0x10000, ID % 102))
+        self.assertEqual(image[:place(MICROCODE)], plain[:place(MICROCODE)])
+        self.assertIn('ME region: the dump has none', lines)
+
+    def test_the_cedarview_microcode_goes_where_its_writer_says(self):
+        image, lines = intel_bio.convert(update(extra=cedarview(CEDARVIEW)), dump())
+        self.assertEqual(image[place(CEDARVIEW):][:0x2C00], b'\x51' * 0x2C00)
+        self.assertTrue(any('Cedarview microcode' in line for line in lines))
+        self.refused('2 places for the Cedarview microcode',
+                     update(extra=cedarview(CEDARVIEW, CEDARVIEW + 0x1000)), dump())
+        self.refused('0 places for the Cedarview microcode', update(extra=cedarview()), dump())
 
     def test_a_volume_linked_for_two_addresses_is_refused(self):
         starts = [b'VZ'.ljust(16, b'\0') + struct.pack('<Q', address) for address in (MAIN, SPARE)]
