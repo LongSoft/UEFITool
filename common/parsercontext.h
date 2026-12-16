@@ -183,6 +183,13 @@ struct ParserContext : public MessageSource {
                                  const UModelIndex & parent) = 0;
     // Parses the body of an item as the stores of an NVRAM volume
     virtual void parseNvramStores(const UModelIndex & index) = 0;
+    // Adds a UEFI image, a BIOS without a layout around it, and parses its body as data of any format, with
+    // addresses that count from its start
+    virtual USTATUS parseGenericImage(const UByteArray & image, const UINT32 localOffset,
+                                      const UModelIndex & parent, UModelIndex & index) = 0;
+    // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
+    // anything in the data is parsed
+    virtual void addPspDecompression(const UModelIndex & index) = 0;
 
     // The fixed flag and text of an item and those above it, which a parser changes when it adds items. They are
     // saved and restored around a parser that adds items whose place doesn't matter

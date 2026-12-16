@@ -142,7 +142,7 @@ private:
     USTATUS parseImage(const UByteArray & buffer, const UINT32 localOffset, const UModelIndex & parent,
                        UModelIndex & index);
     USTATUS parseGenericImage(const UByteArray & intelImage, const UINT32 localOffset, const UModelIndex & parent,
-                              UModelIndex & index);
+                              UModelIndex & index) override;
 
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
     bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;
@@ -386,9 +386,7 @@ private:
     void addDeferredReferences();
     void addBuildPath(const UModelIndex & index, const std::string & path);
     void nameBuiltModules();
-    // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
-    // anything in the data is parsed
-    void addPspDecompression(const UModelIndex & index);
+    void addPspDecompression(const UModelIndex & index) override;
 
     USTATUS checkProtectedRanges(const UModelIndex & index);
     void checkUnmappedProtectedRanges(const UModelIndex & index);

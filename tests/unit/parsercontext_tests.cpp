@@ -28,6 +28,11 @@ struct TestContext : public ParserContext {
     USTATUS parseFileBody(const UModelIndex &) { return U_SUCCESS; }
     void parseGaps(const UModelIndex &) { }
     void parseGap(const UModelIndex &, const UINT32, const UINT32) { }
+    USTATUS parseGenericImage(const UByteArray &, const UINT32, const UModelIndex &, UModelIndex &)
+    {
+        return U_SUCCESS;
+    }
+    void addPspDecompression(const UModelIndex &) { }
 };
 
 TEST_CASE("All formats share one limit for the bytes they hash")
