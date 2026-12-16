@@ -121,8 +121,11 @@ void ParserContext::searchUnpackedData(const UModelIndex & index)
         return;
     }
     parseRawArea(index);
-    if (model->rowCount(index) == 0)
-        addPadding(model, model->headerSize(index), model->uncompressedData(index), index);
+    if (model->rowCount(index) > 0)
+        return;
+    // Unpacked data are made at run time and have no place in the flash, so the padding fixes nothing above it
+    model->addItem(model->headerSize(index), Types::Padding, getPaddingType(unpacked), UString("Padding"),
+                   UString(), UString(), UByteArray(), unpacked, UByteArray(), Movable, index);
 }
 
 void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked)

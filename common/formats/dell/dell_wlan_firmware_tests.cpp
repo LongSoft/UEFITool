@@ -14,9 +14,11 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../compression/tiano.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
@@ -111,6 +113,31 @@ TEST_CASE("An entry that can't be unpacked is an error, and data that only start
         if (!cases[i].found)
             continue;
         CHECK(model.rowCount(firstItem(model, Types::DellWlanFirmware)) == 0);
+    }
+}
+
+TEST_CASE("Dell's WLAN firmware moves with its section, also in compressed data")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, entry(stream, unpackedText().size()));
+    const UByteArray packed = tianoCompress(toBytes(section), COMPRESSION_ALGORITHM_EFI11);
+    std::vector<std::string> files(1, ffsFile(0x47, EFI_FV_FILETYPE_FREEFORM, section));
+    files.push_back(ffsFile(0x48, EFI_FV_FILETYPE_FREEFORM, compressedSection(packed, (UINT32)section.size())));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    REQUIRE(countItems(model, Types::DellWlanFirmware) == 2);
+    // Unpacked data are made at run time, so nothing in them has a place of its own in the flash
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UModelIndex file = model.index(i, 0, volume);
+        const UModelIndex index = firstItem(model, Types::DellWlanFirmware, file);
+        REQUIRE(model.rowCount(index) == 1);
+        CHECK_FALSE(model.fixed(file));
+        CHECK_FALSE(model.fixed(index));
+        CHECK_FALSE(model.fixed(model.index(0, 0, index)));
     }
 }
 
