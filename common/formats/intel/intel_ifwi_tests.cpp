@@ -12,6 +12,7 @@
  The tests of the layouts of ME regions.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include "../../ffsparser.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../../utility.h"
 #include "intel_ifwi.h"
 
 TEST_SUITE_BEGIN("intel_ifwi");
@@ -62,6 +64,34 @@ TEST_CASE("An ME region or update file is parsed as an ME region")
     unsummedHeader[0x1B]++;
     CHECK(rootSubtype(unsummedHeader) == Subtypes::UefiImage);
     CHECK(rootSubtype(meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10)) == Subtypes::UefiImage);
+}
+
+// The info of the IFWI 1.7 header of an image
+static std::string ifwi17HeaderInfo(const std::string & image)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(toBytes(image));
+    const UModelIndex header = firstItem(model, Types::IfwiHeader);
+    REQUIRE(header.isValid());
+    return str(model.info(header));
+}
+
+TEST_CASE("The checksum of an IFWI 1.7 header is a CRC32 of HeaderSize bytes behind the ROM bypass vector")
+{
+    const size_t region = 0x1000;
+    const size_t checksum = region + offsetof(IFWI_17_LAYOUT_HEADER, Checksum);
+    const size_t covered = sizeof(IFWI_17_LAYOUT_HEADER) - 0x10;
+    std::string image = ifwi17Image(0, false);
+    const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(image.data() + region + 0x10), covered);
+    put(image, checksum, crc, 4);
+    CHECK(ifwi17HeaderInfo(image).find(str(usprintf("\nChecksum: %08Xh, valid", crc))) != std::string::npos);
+    put(image, checksum, crc ^ 1, 4);
+    CHECK(ifwi17HeaderInfo(image).find(", invalid, should be ") != std::string::npos);
+
+    // A header size that runs past the region leaves the checksum unverified
+    put(image, region + offsetof(IFWI_17_LAYOUT_HEADER, HeaderSize), 0xFFFF, 2);
+    CHECK(ifwi17HeaderInfo(image).find(", not verified, header size is invalid") != std::string::npos);
 }
 
 TEST_SUITE_END();

@@ -46,7 +46,7 @@ The info of the header:
 Header size: 48h
 Flags: 00h
 Reserved: 00h
-Checksum: 46326651h
+Checksum: 46326651h, valid
 Data partition offset: 216000h
 Data partition size: 8B000h
 Boot1 partition offset: 1000h
@@ -86,6 +86,9 @@ IFWI 1.7:
 | 48h | 8 | TempPage | |
 | 50h | 8 | ErrorLog | Only with a header size of 48h |
 
+- **Checksum:** a CRC32 of HeaderSize bytes from the end of the ROM bypass vector, with the checksum field
+  zeroed. The field that IFWI 1.6 calls Checksum holds the same value in headers of different contents, so it is
+  no checksum of the header, and only its value is shown.
 - **Header size:** 40h is the usual size; 48h adds the error log, which is also the ELOG partition of the data
   partition and gets no item of its own.
 - **Flags:** bit 0 of IFWI 1.7 says the partition tables stand twice, the copy 1000h bytes behind the first.
@@ -125,7 +128,11 @@ Looking for the layout of an ME region adds ME-003 to ME-006, which are listed w
 
 ## Not done yet
 
-- Neither checksum of the headers is verified, because their algorithms are not known.
+Nothing.
+
+## Not known
+
+What the field called Checksum of IFWI 1.6 holds.
 
 ## For the image builder
 

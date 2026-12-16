@@ -283,6 +283,24 @@ static USTATUS parseIfwi16Region(ParserContext & context, const UByteArray & reg
     return U_SUCCESS;
 }
 
+// The checksum is a CRC32 of HeaderSize bytes from the end of the ROM bypass vector, with the checksum zeroed. A
+// size that leaves the checksum out or runs past the region can't be verified
+static void addIfwi17Checksum(ItemInfo & info, const UByteArray & region, const IFWI_17_LAYOUT_HEADER & header)
+{
+    const UINT32 start = sizeof(header.RomBypassVector);
+    const UINT32 checksumEnd = offsetof(IFWI_17_LAYOUT_HEADER, Checksum) + sizeof(header.Checksum);
+    const UINT64 end = (UINT64)start + header.HeaderSize;
+    if (end < checksumEnd || end > (UINT64)region.size()) {
+        info.text("Checksum", usprintf("%08Xh, not verified, header size is invalid", header.Checksum));
+        return;
+    }
+
+    UByteArray covered = region.mid(start, header.HeaderSize);
+    memset(covered.data() + offsetof(IFWI_17_LAYOUT_HEADER, Checksum) - start, 0, sizeof(header.Checksum));
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
+    info.checksum("Checksum", header.Checksum, (UINT32)crc32(0, bytes, (UINT32)covered.size()), 8);
+}
+
 static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & region, const UModelIndex & parent,
                                  UModelIndex & index, UString & meVersion)
 {
@@ -309,7 +327,7 @@ static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & reg
     info.hex("Header size", header.HeaderSize);
     info.hex("Flags", header.Flags, 2);
     info.hex("Reserved", header.Reserved, 2);
-    info.hex("Checksum", header.Checksum);
+    addIfwi17Checksum(info, region, header);
     addIfwiPartitionEntries(info, header.DataPartition, header.BootPartition);
     info.hex("Temp page offset", header.TempPage.Offset);
     info.hex("Temp page size", header.TempPage.Size);
