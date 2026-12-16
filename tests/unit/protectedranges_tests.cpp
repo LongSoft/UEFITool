@@ -60,4 +60,35 @@ TEST_CASE("A protected range outside of the image is named by its addresses")
     }
 }
 
+// Boot Guard hashes the segments of a set one after another, so a set with a segment it can't read can't be
+// verified. The segments in front of that one are marked all the same
+TEST_CASE("An IBB set with a segment outside of the image isn't verified, and the segments before it are marked")
+{
+    const std::pair<UINT32, UINT32> inside(0xFFFF0000, 0x1000);
+    const std::pair<UINT32, UINT32> outside(0xFFE80000, 0x80000);
+    const struct {
+        bool outsideFirst;
+        bool marked;
+    } cases[] = {
+        { false, true },
+        { true, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        SegmentList segments;
+        if (cases[i].outsideFirst)
+            segments.push_back(outside);
+        segments.push_back(inside);
+        if (!cases[i].outsideFirst)
+            segments.push_back(outside);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(topOfFlash(segments, std::string())) == U_SUCCESS);
+        CHECK(messageCount(parser,
+                           "IBB protected range at addresses [FFE80000h:FFF00000h] is outside of the opened image")
+              == 1);
+        CHECK(str(parser.getSecurityInfo()).find("Computed IBB hash") == std::string::npos);
+        CHECK((model.marking(model.index(0, 0)) != BootGuardMarking::None) == cases[i].marked);
+    }
+}
 }

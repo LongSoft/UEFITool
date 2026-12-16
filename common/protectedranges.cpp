@@ -190,109 +190,125 @@ static void verifyRangesOfItem(ParserContext & context, const UModelIndex & root
     }
 }
 
+// Whether a range is one of the segments of an IBB set
+static bool isIbbSegmentOf(const PROTECTED_RANGE & range, const UINT8 set)
+{
+    return range.Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB && range.IbbSet == set;
+}
+
+// Places and marks the IBB segments, and returns the sets they belong to. A segment outside the image leaves no
+// set to verify, as each set is hashed as a whole; the segments in front of it stay marked
+static std::vector<UINT8> placeIbbSegments(ParserContext & context, const UModelIndex & index)
+{
+    std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
+    std::vector<UINT8> ibbSets;
+    for (size_t i = 0; i < protectedRanges.size(); i++) {
+        if (protectedRanges[i].Type != PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB)
+            continue;
+        placeRange(context, protectedRanges[i]);
+        if (!isRangeInImage(context, index, protectedRanges[i], "IBB"))
+            return std::vector<UINT8>();
+        if (std::find(ibbSets.begin(), ibbSets.end(), protectedRanges[i].IbbSet) == ibbSets.end())
+            ibbSets.push_back(protectedRanges[i].IbbSet);
+        context.markProtectedRange(index, protectedRanges[i]);
+    }
+    return ibbSets;
+}
+
+// Hashes the segments of one IBB set with each algorithm, compares the hashes the manifests hold, and adds the
+// computed ones to the Security tab. A hash that differs makes the set invalid, one that matches valid; a set
+// with hashes of unknown algorithms only is not verified, and its record names the first hash's algorithm
+static void verifyIbbSet(ParserContext & context, const UModelIndex & index, const UINT8 ibbSet,
+                         const bool oneOfSeveral)
+{
+    const std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
+    const std::vector<PROTECTED_RANGE> & ibbHashes = context.ibbHashes;
+    UByteArray ibbParts;
+    for (size_t i = 0; i < protectedRanges.size(); i++) {
+        if (isIbbSegmentOf(protectedRanges[i], ibbSet))
+            ibbParts += context.openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
+    }
+    const UString set = oneOfSeveral ? usprintf(" of set %u", ibbSet) : UString();
+    const UINT16 algorithms[] = { TCG_HASH_ALGORITHM_ID_SHA1, TCG_HASH_ALGORITHM_ID_SHA256,
+                                  TCG_HASH_ALGORITHM_ID_SHA384, TCG_HASH_ALGORITHM_ID_SHA512,
+                                  TCG_HASH_ALGORITHM_ID_SM3 };
+    UINT8 result = IntegrityResults::NotVerified;
+    UINT16 resultAlgorithm = TCG_HASH_ALGORITHM_ID_NULL;
+    for (size_t i = 0; i < ibbHashes.size(); i++) {
+        if (ibbHashes[i].IbbSet != ibbSet)
+            continue;
+        resultAlgorithm = ibbHashes[i].AlgorithmId;
+        break;
+    }
+
+    UString computedHashes;
+    for (size_t a = 0; a < sizeof(algorithms) / sizeof(algorithms[0]); a++) {
+        const UByteArray computed = hashOf(algorithms[a], ibbParts);
+        computedHashes += UString("Computed IBB hash")
+            + set
+            + " ("
+            + hashTypeToUString(algorithms[a])
+            + "): "
+            + UString(computed.toHex().toUpper().constData())
+            + "\n";
+
+        // The ACM measures the IBB segments one after another, a hash that differs means a refused boot once
+        // Boot Guard is enabled in the fuses
+        for (size_t i = 0; i < ibbHashes.size(); i++) {
+            if (ibbHashes[i].IbbSet != ibbSet || ibbHashes[i].AlgorithmId != algorithms[a])
+                continue;
+            const bool matches = ibbHashes[i].Hash == computed;
+            if (!matches)
+                context.msgError(ProtectedRangeMessages::IbbHashInvalid,
+                                 UString("Boot Guard IBB ")
+                                     + hashTypeToUString(algorithms[a])
+                                     + UString(" hash")
+                                     + set
+                                     + UString(" mismatch, opened image may refuse to boot"),
+                                 index);
+            if (!matches && result != IntegrityResults::Invalid) {
+                result = IntegrityResults::Invalid;
+                resultAlgorithm = algorithms[a];
+            }
+            if (matches && result == IntegrityResults::NotVerified) {
+                result = IntegrityResults::Valid;
+                resultAlgorithm = algorithms[a];
+            }
+        }
+    }
+    context.securityInfo += computedHashes + "\n";
+
+    // The segments of the set are one check. A segment listed twice is hashed twice, but its bytes are covered
+    // once
+    context.integrityGroups++;
+    const UINT32 group = context.integrityGroups;
+    std::set<std::pair<UINT32, UINT32>> covered;
+    for (size_t i = 0; i < protectedRanges.size(); i++) {
+        const std::pair<UINT32, UINT32> segment(protectedRanges[i].Offset, protectedRanges[i].Size);
+        if (!isIbbSegmentOf(protectedRanges[i], ibbSet) || covered.count(segment) > 0)
+            continue;
+        covered.insert(segment);
+        context.addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::BootGuardIbb, resultAlgorithm, result,
+                             group, segment.first, segment.second);
+    }
+}
+
 USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
 {
-    // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-    std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
-    const std::vector<PROTECTED_RANGE> & ibbHashes = context.ibbHashes;
 
     // HP's ranges hold the whole BIOS, so they go first and leave the Boot Guard ones their own marking
     verifyHpRangeTables(context, index);
     verifyPfrRootKeys(context, index);
     verifyControllerManifests(context, index);
 
-    // Find BG-protected ranges and the IBB sets they belong to
-    std::vector<UINT8> ibbSets;
-    bool bgProtectedRangeFound = false;
-    for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
-        if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
-            bgProtectedRangeFound = true;
-            placeRange(context, protectedRanges[i]);
-            if (!isRangeInImage(context, index, protectedRanges[i], "IBB")) {
-                bgProtectedRangeFound = false;
-                break;
-            }
-            if (std::find(ibbSets.begin(), ibbSets.end(), protectedRanges[i].IbbSet) == ibbSets.end())
-                ibbSets.push_back(protectedRanges[i].IbbSet);
-            context.markProtectedRange(index, protectedRanges[i]);
-        }
-    }
-
-    // Calculate hashes of each IBB set
-    for (size_t s = 0; bgProtectedRangeFound && s < ibbSets.size(); s++) {
-        UByteArray ibbParts;
-        for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
-            if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB
-                && protectedRanges[i].IbbSet == ibbSets[s])
-                ibbParts += context.openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
-        }
-        const UString set = ibbSets.size() > 1 ? usprintf(" of set %u", ibbSets[s]) : UString();
-        const UINT16 algorithms[] = { TCG_HASH_ALGORITHM_ID_SHA1, TCG_HASH_ALGORITHM_ID_SHA256,
-                                      TCG_HASH_ALGORITHM_ID_SHA384, TCG_HASH_ALGORITHM_ID_SHA512,
-                                      TCG_HASH_ALGORITHM_ID_SM3 };
-        UString computedHashes;
-        // A hash that differs makes the set invalid, one that matches valid; a set with hashes of unknown
-        // algorithms only is not checked, and its record names the first hash's algorithm
-        UINT8 result = IntegrityResults::NotVerified;
-        UINT16 resultAlgorithm = TCG_HASH_ALGORITHM_ID_NULL;
-        for (size_t i = 0; i < ibbHashes.size(); i++) {
-            if (ibbHashes[i].IbbSet == ibbSets[s]) {
-                resultAlgorithm = ibbHashes[i].AlgorithmId;
-                break;
-            }
-        }
-        for (UINT32 a = 0; a < sizeof(algorithms) / sizeof(algorithms[0]); a++) {
-            const UByteArray computed = hashOf(algorithms[a], ibbParts);
-            computedHashes += UString("Computed IBB hash")
-                + set
-                + " ("
-                + hashTypeToUString(algorithms[a])
-                + "): "
-                + UString(computed.toHex().toUpper().constData())
-                + "\n";
-
-            // The ACM measures the IBB segments one after another, a hash that differs means a refused boot
-            // once Boot Guard is enabled in the fuses
-            for (size_t i = 0; i < ibbHashes.size(); i++) {
-                if (ibbHashes[i].IbbSet != ibbSets[s] || ibbHashes[i].AlgorithmId != algorithms[a])
-                    continue;
-                if (ibbHashes[i].Hash != computed) {
-                    context.msgError(ProtectedRangeMessages::IbbHashInvalid,
-                                     UString("Boot Guard IBB ")
-                                         + hashTypeToUString(algorithms[a])
-                                         + UString(" hash")
-                                         + set
-                                         + UString(" mismatch, opened image may refuse to boot"),
-                                     index);
-                    if (result != IntegrityResults::Invalid) {
-                        result = IntegrityResults::Invalid;
-                        resultAlgorithm = algorithms[a];
-                    }
-                }
-                else if (result == IntegrityResults::NotVerified) {
-                    result = IntegrityResults::Valid;
-                    resultAlgorithm = algorithms[a];
-                }
-            }
-        }
-        context.securityInfo += computedHashes + "\n";
-
-        // The segments of the set are one check. A segment listed twice is hashed twice, but its bytes are
-        // covered once
-        const UINT32 group = ++context.integrityGroups;
-        std::set<std::pair<UINT32, UINT32>> covered;
-        for (UINT32 i = 0; i < (UINT32)protectedRanges.size(); i++) {
-            if (protectedRanges[i].Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB
-                && protectedRanges[i].IbbSet == ibbSets[s]
-                && covered.insert(std::make_pair(protectedRanges[i].Offset, protectedRanges[i].Size)).second)
-                context.addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::BootGuardIbb, resultAlgorithm,
-                                     result, group, protectedRanges[i].Offset, protectedRanges[i].Size);
-        }
-    }
+    const std::vector<UINT8> ibbSets = placeIbbSegments(context, index);
+    for (size_t i = 0; i < ibbSets.size(); i++)
+        verifyIbbSet(context, index, ibbSets[i], ibbSets.size() > 1);
 
     // Verify the other ranges. Those of one item go together, as they can have one hash for all of them
+    const std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
     size_t verified = 0;
     while (verified < protectedRanges.size()) {
         const std::vector<PROTECTED_RANGE> ranges = rangesOfOneItem(protectedRanges, verified);
