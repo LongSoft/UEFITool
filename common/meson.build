@@ -35,6 +35,7 @@ uefitoolcommon = static_library('uefitoolcommon',
   sources: [
     'guiddatabase.cpp',
     'keydatabase.cpp',
+    'addresses.cpp',
     'protectedranges.cpp',
     'rawarea.cpp',
     'types.cpp',

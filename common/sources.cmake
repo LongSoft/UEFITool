@@ -3,6 +3,7 @@
 # compares with this one
 
 SET(COMMON_SOURCES
+ addresses.cpp
  ffs.cpp
  ffsbruteforce.cpp
  ffsparser.cpp

@@ -29,6 +29,7 @@ HEADERS += uefitool.h \
  ../common/bytereader.h \
  ../common/ffs.h \
  ../common/peimage.h \
+ ../common/addresses.h \
  ../common/protectedranges.h \
  ../common/rawarea.h \
  ../common/types.h \
@@ -212,6 +213,7 @@ SOURCES += uefitool_main.cpp \
  ../common/nvram.cpp \
  ../common/nvramparser.cpp \
  ../common/ffsops.cpp \
+ ../common/addresses.cpp \
  ../common/protectedranges.cpp \
  ../common/rawarea.cpp \
  ../common/types.cpp \

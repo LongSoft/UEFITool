@@ -204,26 +204,7 @@ private:
     bool bruteForceRemoved(const UModelIndex & index) const;
     USTATUS bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex);
 
-    // Second pass
-    USTATUS performSecondPass(const UModelIndex & index);
     void verifyParserInvariants(const UByteArray & buffer);
-    USTATUS addInfoRecursive(const UModelIndex & index, bool enableCpuAddresses = false,
-                             bool cpuAddressesAllowed = true);
-    USTATUS checkImageBases(const UModelIndex & index, const UINT64 diff);
-    void findImagesWithBases(const UModelIndex & index, const UINT64 diff, std::vector<UModelIndex> & teImages);
-
-    void addPlacementRecords(const UModelIndex & index);
-    // Records which volumes with files are copies of each other, and says so in their info
-    void findVolumeCopies(const UModelIndex & index);
-    void addVolumeCopy(const UModelIndex & volume, const UINT32 base, const bool relocated);
-    void addFoundReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
-                           const UINT8 encoding, const UINT8 purpose);
-    void addDeferredReferences();
-
-    USTATUS parseResetVectorData(const UModelIndex & vtf);
-    bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;
-    bool lastVtfLeadsToFit() const;
-    void mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf);
 
 };
 
