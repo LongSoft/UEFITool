@@ -82,6 +82,7 @@
 
 #include "nvramparser.h"
 
+#include "crypto/rsa.h"
 #include "crypto/sha1.h"
 #include "crypto/sha2.h"
 #include "crypto/sm3.h"
@@ -2626,6 +2627,42 @@ USTATUS FfsParser::parseCompressedSectionHeader(const UByteArray & section, cons
     return U_SUCCESS;
 }
 
+// A section signed with RSA2048/SHA256 keeps a PKCS#1 v1.5 signature with SHA-256 of all that follows the
+// certificate, made with the key in the certificate and the exponent 65537. Key and signature are big-endian. A
+// section built with room for a signature that was never made keeps erased bytes there
+static UString rsa2048Sha256SectionSignature(const EFI_CERT_BLOCK_RSA2048_SHA256 & certificate,
+                                             const UByteArray & signedData)
+{
+    ItemInfo info;
+    const UByteArray signature(reinterpret_cast<const char*>(certificate.Signature),
+                               sizeof(certificate.Signature));
+    const bool erased = signature == UByteArray(sizeof(certificate.Signature), '\x00')
+        || signature == UByteArray(sizeof(certificate.Signature), '\xFF');
+    if (erased) {
+        info.text("Signature", UString("not set"));
+        return info.below();
+    }
+    const UByteArray hashType(reinterpret_cast<const char*>(&certificate.HashType), sizeof(EFI_GUID));
+    if (hashType != EFI_HASH_ALGORITHM_SHA256_GUID) {
+        info.notVerified("Signature", "its hash isn't SHA-256");
+        return info.below();
+    }
+    if (signedData.isEmpty()) {
+        info.notVerified("Signature", "the section holds no data");
+        return info.below();
+    }
+    const rsa_signature_check check =
+        rsa_check_signature(certificate.PublicKey, sizeof(certificate.PublicKey), RSA2048_SHA256_SECTION_EXPONENT,
+                            certificate.Signature, sizeof(certificate.Signature), TCG_SIGNATURE_SCHEME_ID_RSASSA,
+                            TCG_HASH_ALGORITHM_ID_SHA256, reinterpret_cast<const UINT8*>(signedData.constData()),
+                            (UINT32)signedData.size());
+    if (check == RSA_SIGNATURE_NOT_SUPPORTED)
+        info.notVerified("Signature", "the key isn't supported");
+    else
+        info.result("Signature", check == RSA_SIGNATURE_VALID);
+    return info.below();
+}
+
 USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UINT32 localOffset,
                                             const UModelIndex & parent, UModelIndex & index, const bool probe)
 {
@@ -2756,8 +2793,10 @@ USTATUS FfsParser::parseGuidedSectionHeader(const UByteArray & section, const UI
         msgSignedSectionFound = true;
 
         EFI_CERT_BLOCK_RSA2048_SHA256 certificate;
-        if (reader.read(headerSize, certificate))
+        if (reader.read(headerSize, certificate)) {
             leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(certificate.PublicKey));
+            additionalInfo += rsa2048Sha256SectionSignature(certificate, section.mid(certificateEnd));
+        }
     }
     else if (baGuid == EFI_FIRMWARE_CONTENTS_SIGNED_GUID) {
         if ((attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED)

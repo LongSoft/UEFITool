@@ -538,6 +538,7 @@ typedef struct EFI_CERT_BLOCK_RSA2048_SHA256_ {
     UINT8 PublicKey[256];
     UINT8 Signature[256];
 } EFI_CERT_BLOCK_RSA2048_SHA256;
+#define RSA2048_SHA256_SECTION_EXPONENT 0x10001 // Of the keys of signed sections, which store none
 
 extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID; // 51AA59DE-FDF2-4EA3-BC63-875FB7842EE9
 

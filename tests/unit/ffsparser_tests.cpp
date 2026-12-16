@@ -3820,3 +3820,58 @@ TEST_CASE("The ROM information of Apple firmware is shown unless there is only a
         }
     }
 }
+
+// The PKCS#1 v1.5 signature with SHA-256 of a raw section of 32 bytes of 'r', made with the published test key of
+// manifestKeyModulus and the exponent 65537. Big-endian
+static const char* rawSectionSignature =
+    "61358E9773BA434786977BF9DCFA92139EE2A9F84FE7BC7C0D2A6015C092BBB18972C65FAE08C803C04AE81CC6D3B271"
+    "934B9AD381A65B3DD5D64A8B1EBF0D42B3DC9FF15F37BCBDF32E7046806F4D5E1C1F281E3BFEC9D8D573BCEF0605A9FA"
+    "C4F65615948D0FF834E171F9385B43B6A2561793A6FEAA19F4D09430FB69B8E97B773450AA9A1FC88554BFABD844CB8C"
+    "CFFE997B599E2A5F3530303435C31E2E5EE099D3F9625B45A8891040E402A766AF508542E15A557154E3166B35A4CD7E"
+    "29C4016DB58824A8225AD7821E41D30446BB1400A2F10C691B6D2D24ADC065C7C6619352D13EA968D79DD75C095D3FE9"
+    "B475521FA8CDF728ED4314768032DC38";
+
+// The info of a GUIDed section signed with RSA2048/SHA256, of the hash type and signature given, over a raw
+// section
+static std::string rsa2048SectionInfo(const UByteArray & hashType, const char data, const std::string & signature)
+{
+    const std::string signedData = ffsSection(EFI_SECTION_RAW, std::string(0x20, data));
+    std::string body(EFI_CERT_TYPE_RSA2048_SHA256_GUID.constData(), sizeof(EFI_GUID));
+    std::string fields(4, '\0');
+    put(fields, 0, sizeof(EFI_GUID_DEFINED_SECTION) + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256), 2);
+    put(fields, 2, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    body += fields
+        + std::string(hashType.constData(), sizeof(EFI_GUID))
+        + bytesOfHex(manifestKeyModulus)
+        + signature
+        + signedData;
+    const std::string section = ffsSection(EFI_SECTION_GUID_DEFINED, body);
+    std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section));
+    const UByteArray image = toBytes(ffsVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::Section);
+    REQUIRE(index.isValid());
+    return str(model.info(index));
+}
+
+TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verified")
+{
+    const std::string signature = bytesOfHex(rawSectionSignature);
+    const UByteArray & sha256 = EFI_HASH_ALGORITHM_SHA256_GUID;
+    CHECK(rsa2048SectionInfo(sha256, 'r', signature).find("\nSignature: valid") != std::string::npos);
+    CHECK(rsa2048SectionInfo(sha256, 's', signature).find("\nSignature: invalid") != std::string::npos);
+    CHECK(rsa2048SectionInfo(EFI_CERT_TYPE_RSA2048_SHA256_GUID, 'r', signature)
+              .find("\nSignature: not verified, its hash isn't SHA-256")
+          != std::string::npos);
+
+    // Sections built with room for a signature that was never made keep erased bytes there
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const char erasedByte = i == 0 ? '\0' : '\xFF';
+        const std::string erased(signature.size(), erasedByte);
+        CHECK(rsa2048SectionInfo(sha256, 'r', erased).find("\nSignature: not set") != std::string::npos);
+    }
+}
