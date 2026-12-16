@@ -907,6 +907,15 @@ USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)
     return ret == BROTLI_DECODER_RESULT_SUCCESS ? U_SUCCESS : U_BROTLI_DECOMPRESSION_FAILED;
 }
 
+bool isXzStream(const ByteReader & reader, const UINT64 offset)
+{
+    static const UINT8 magic[] = { 0xFD, '7', 'z', 'X', 'Z', 0x00 };
+    std::vector<UINT8> bytes;
+    if (!reader.readArray(offset, sizeof(magic), bytes))
+        return false;
+    return memcmp(&bytes[0], magic, sizeof(magic)) == 0;
+}
+
 // The largest dictionary an XZ stream may ask for: the largest of the presets of the xz tool
 #define XZ_MAX_DICTIONARY_SIZE 0x4000000
 

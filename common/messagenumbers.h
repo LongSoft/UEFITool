@@ -470,12 +470,13 @@ enum PhoenixMessage {
 };
 }
 
-// Dell hash tables and signatures
+// Dell hash tables, signatures and Wi-Fi firmware
 namespace DellMessages {
 enum DellMessage {
     SignatureInvalid = MessageFormats::Dell + 1,
     MeRangeHashInvalid = MessageFormats::Dell + 2,
     RangeHashInvalid = MessageFormats::Dell + 3,
+    WlanFirmwareUnpackFailed = MessageFormats::Dell + 4,
 };
 }
 

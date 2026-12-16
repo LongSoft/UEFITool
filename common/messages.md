@@ -71,7 +71,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PHX | Phoenix flash maps and hash files | below |
 | EVSA | Phoenix EVSA stores | [phoenix_evsa.md](formats/phoenix/phoenix_evsa.md) |
 | CMDB | Phoenix CMDB stores | [phoenix_cmdb.md](formats/phoenix/phoenix_cmdb.md) |
-| DELL | Dell hash tables and signatures | below |
+| DELL | Dell hash tables, signatures and Wi-Fi firmware | below |
 | DVAR | Dell DVAR stores | [dell_dvar.md](formats/dell/dell_dvar.md) |
 | HP | HP tables, signatures and the backup of the boot block | below |
 | LENV | Lenovo LENV stores | [lenovo_lenv.md](formats/lenovo/lenovo_lenv.md) |
@@ -394,13 +394,14 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PHX-004 | error | Phoenix SCT flash map in variable data can't be parsed: ... |
 | PHX-005 | error | Phoenix SCT flash map candidate at offset ... can't be parsed: ... |
 
-## DELL: Dell hash tables and signatures
+## DELL: Dell hash tables, signatures and Wi-Fi firmware
 
 | Number | Level | Message |
 |---|---|---|
 | DELL-001 | error | Signature of the ... is invalid |
 | DELL-002 | warning | ME range at flash offset ... in the Dell hash table has an invalid hash |
 | DELL-003 | error | Range at flash offset ... in the Dell hash table has an invalid hash |
+| DELL-004 | error | Dell WLAN firmware can't be unpacked to the size its header gives |
 
 ## HP: HP tables, signatures and the backup of the boot block
 

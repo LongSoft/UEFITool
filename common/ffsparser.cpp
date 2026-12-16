@@ -675,6 +675,7 @@ static bool isMovableInRawArea(const UINT8 type)
         case Types::AmiFirmwareId:
         case Types::BiosId:
         case Types::NsdbStore:
+        case Types::DellWlanFirmware:
         case Types::PcdDatabase:          return true;
         default:                       return false;
     }

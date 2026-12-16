@@ -229,6 +229,8 @@ enum ItemTypes {
     // AMI's store of SMBIOS fields changed for one machine, and a record of it
     AmiDmiStore,
     AmiDmiEntry,
+    // Wi-Fi firmware that Dell keeps packed with XZ
+    DellWlanFirmware,
 };
 }
 

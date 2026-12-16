@@ -459,6 +459,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::AsusBackupStore:
         case Types::DellRecordTable:
         case Types::DellSistBlock:
+        case Types::DellWlanFirmware:
         case Types::FujitsuPackedData:
         case Types::AbsoluteAgent:
         case Types::HpBootBlock:

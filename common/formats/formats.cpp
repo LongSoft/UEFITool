@@ -38,6 +38,7 @@
 #include "dell/dell_hash_table.h"
 #include "dell/dell_record_table.h"
 #include "dell/dell_sist_block.h"
+#include "dell/dell_wlan_firmware.h"
 #include "fujitsu/fujitsu_packed.h"
 #include "hp/hp_boot_block.h"
 #include "hp/hp_controller_firmware.h"
@@ -112,6 +113,8 @@ static const RawAreaFormat formatTable[] = {
       dellRecordTableSize, parseDellRecordTable },
     { DELL_SIST_SIGNATURE, WHOLE_VALUE, DELL_SIGNATURE_SIZE, Types::DellSistBlock, 0,
       dellSistBlockSize, parseDellSistBlock },
+    { DELL_WLAN_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::DellWlanFirmware, 0, dellWlanFirmwareSize,
+      parseDellWlanFirmware },
     { HP_BOOT_BLOCK_VALUE, WHOLE_VALUE, 0, Types::HpBootBlock, 0,
       hpBootBlockSize, parseHpBootBlock },
     { HP_BOOT_BLOCK_VALUE2, WHOLE_VALUE, 0, Types::HpBootBlock, 0,

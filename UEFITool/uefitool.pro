@@ -75,6 +75,7 @@ HEADERS += uefitool.h \
  ../common/formats/dell/dell_record_table.h \
  ../common/formats/dell/dell_signature.h \
  ../common/formats/dell/dell_sist_block.h \
+ ../common/formats/dell/dell_wlan_firmware.h \
  ../common/formats/fujitsu/fujitsu_packed.h \
  ../common/formats/hp/hp_boot_block.h \
  ../common/formats/hp/hp_controller_firmware.h \
@@ -240,6 +241,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/dell/dell_record_table.cpp \
  ../common/formats/dell/dell_signature.cpp \
  ../common/formats/dell/dell_sist_block.cpp \
+ ../common/formats/dell/dell_wlan_firmware.cpp \
  ../common/formats/fujitsu/fujitsu_packed.cpp \
  ../common/formats/hp/hp_boot_block.cpp \
  ../common/formats/hp/hp_controller_firmware.cpp \

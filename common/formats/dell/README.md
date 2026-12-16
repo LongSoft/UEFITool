@@ -9,6 +9,7 @@ stores of its own.
 - The [hash tables](dell_hash_table.md) and the [SIST blocks](dell_sist_block.md) follow. Each has a
   [signature](dell_signature.md) in the 40h bytes in front of it.
 - The [DVAR stores](dell_dvar.md) are in raw files and between the volumes, and nothing points to them.
+- The [WLAN firmware](dell_wlan_firmware.md) entries fill the raw section of the file WlanFw, one after another.
 
 ## Formats
 
@@ -19,3 +20,4 @@ stores of its own.
 | [Dell SIST block](dell_sist_block.md) | signed block whose content is not known |
 | [Dell signatures](dell_signature.md) | signature in front of the two above |
 | [Dell DVAR store](dell_dvar.md) | variables with inverted numbers |
+| [Dell WLAN firmware](dell_wlan_firmware.md) | Wi-Fi firmware packed with XZ |

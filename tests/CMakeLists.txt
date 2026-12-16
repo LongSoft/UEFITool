@@ -195,6 +195,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/formats/dell/dell_record_table_tests.cpp
                ${COMMON}/formats/dell/dell_signature_tests.cpp
                ${COMMON}/formats/dell/dell_sist_block_tests.cpp
+               ${COMMON}/formats/dell/dell_wlan_firmware_tests.cpp
                ${COMMON}/formats/fujitsu/fujitsu_packed_tests.cpp
                ${COMMON}/formats/hp/hp_boot_block_tests.cpp
                ${COMMON}/formats/hp/hp_controller_firmware_tests.cpp
