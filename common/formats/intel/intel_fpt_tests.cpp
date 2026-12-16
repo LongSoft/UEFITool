@@ -223,6 +223,30 @@ TEST_CASE("The subtype of an FPT partition tells its type, or that it is empty")
     }
 }
 
+// The info of the first entry of the partition table of an ME region file
+static std::string fptEntryInfo(const std::string & file)
+{
+    TreeModel model;
+    (void)regionItems(file, model);
+    const UModelIndex entry = firstItem(model, Types::FptEntry);
+    REQUIRE(entry.isValid());
+    return str(model.info(entry));
+}
+
+TEST_CASE("The info of an FPT entry shows its owner when it has one, and its flags")
+{
+    const size_t entry = 0x30;
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    CHECK(fptEntryInfo(file).find("Owner") == std::string::npos);
+    CHECK(fptEntryInfo(file).find("\nFlags: none") != std::string::npos);
+
+    file.replace(entry + offsetof(FPT_HEADER_ENTRY, Owner), 4, "OSID");
+    file[entry + 0x1C] = (char)0x80; // Type 0, copied to the DRAM cache
+    file[entry + 0x1E] = 1;          // Built with length 2
+    CHECK(fptEntryInfo(file).find("\nOwner: OSID\nFlags: copy to DRAM cache, built with length 2")
+          != std::string::npos);
+}
+
 TEST_CASE("The second partition table of an IFWI 1.7 layout with the redundancy flag is shown as a backup")
 {
     const struct {

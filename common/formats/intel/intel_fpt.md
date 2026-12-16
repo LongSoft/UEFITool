@@ -52,6 +52,15 @@ FITC version: 9.1.10.1000
 Checksum: D6h, valid
 ```
 
+The info of an entry:
+
+```
+Partition offset: 47000h
+Partition length: 88000h
+Partition type: 00h (code)
+Flags: copy to DRAM cache, built with length 1
+```
+
 ## Layout
 
 The table starts the region, or follows a ROM bypass vector of 10h bytes. Its header of 20h bytes is followed by
@@ -73,13 +82,13 @@ the entries, 20h bytes each.
 | Offset | Size | Field | Meaning |
 |--------|------|-------|---------|
 | 0h | 4 | Name | |
-| 4h | 4 | Owner | |
+| 4h | 4 | Owner | Shown unless all 00h or all FFh, as most entries leave it |
 | 8h | 4 | Offset | From the start of the region |
 | Ch | 4 | Size | |
 | 10h | 12 | Reserved | |
-| 1Ch | 1 | Type, CopyToDramCache | Bits 0-6 the type: 0 code, 1 data, 2 NVRAM, 3 generic, 4 EFFS |
-| 1Dh | 1 | BuiltWithLength1 | Bit 7 |
-| 1Eh | 1 | BuiltWithLength2 | Bit 0 |
+| 1Ch | 1 | Type, CopyToDramCache | Bits 0-6 the type: 0 code, 1 data, 2 NVRAM, 3 generic, 4 EFFS; bit 7 a flag |
+| 1Dh | 1 | BuiltWithLength1 | Bit 7, a flag |
+| 1Eh | 1 | BuiltWithLength2 | Bit 0, a flag |
 | 1Fh | 1 | EntryValid | FFh for an entry that isn't valid |
 
 - **ROM bypass vector:** it usually holds ARM code, sometimes zeros. A table at offset 0 has none.
@@ -123,7 +132,7 @@ the entries, 20h bytes each.
 
 ## Not done yet
 
-- The meaning of the flags of the header and of the entry fields other than the type isn't shown.
+- The meaning of the flags of the header isn't shown.
 
 ## For the image builder
 

@@ -367,6 +367,25 @@ static UModelIndex addFptStore(ParserContext & context, const UByteArray & regio
                                   info.lines(), header, body, UByteArray(), Fixed, parent);
 }
 
+// An entry names the owner of its partition only in some tables; the others leave the field blank
+static void addFptOwnerAndFlags(ItemInfo & info, const FPT_HEADER_ENTRY & entry)
+{
+    const UByteArray owner(entry.Owner, sizeof(entry.Owner));
+    const bool blankOwner =
+        owner == UByteArray(sizeof(entry.Owner), '\x00') || owner == UByteArray(sizeof(entry.Owner), '\xFF');
+    if (!blankOwner)
+        info.text("Owner", visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Owner), sizeof(entry.Owner)));
+
+    std::vector<UString> flags;
+    if (entry.CopyToDramCache)
+        flags.push_back(UString("copy to DRAM cache"));
+    if (entry.BuiltWithLength1)
+        flags.push_back(UString("built with length 1"));
+    if (entry.BuiltWithLength2)
+        flags.push_back(UString("built with length 2"));
+    info.names("Flags", flags);
+}
+
 // Adds an entry of a partition table
 static UModelIndex addFptEntry(ParserContext & context, const FPT_HEADER_ENTRY & entry, const UINT32 offset,
                                const UModelIndex & table)
@@ -375,6 +394,7 @@ static UModelIndex addFptEntry(ParserContext & context, const FPT_HEADER_ENTRY &
     info.hex("Partition offset", entry.Offset);
     info.hex("Partition length", entry.Size);
     addFptPartitionType(info, entry.Type);
+    addFptOwnerAndFlags(info, entry);
     const UINT8 subtype = fptEntryValid(entry) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry;
     return context.model->addItem(
         offset, Types::FptEntry, subtype, visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4),
