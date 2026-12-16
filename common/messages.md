@@ -316,6 +316,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | ME-004 | error | ME region too small to fit IFWI 1.6 layout header | when looking for the layout |
 | ME-005 | error | ME region too small to fit IFWI 1.7 layout header | when looking for the layout |
 | ME-006 | warning | Unknown ME region format |  |
+| ME-007 | error | RSA signature of the ME manifest is invalid | a module of ME 6 to 10 or a CPD manifest |
 
 ## AMD: AMD images and their embedded firmware structure
 

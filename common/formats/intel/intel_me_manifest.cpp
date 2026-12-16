@@ -17,10 +17,12 @@
 #include <string>
 
 #include "../../bytereader.h"
+#include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../keydatabase.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../utility.h"
 
 UByteArray cpdManifestPublicKeyPem(const UByteArray & manifest)
@@ -39,6 +41,103 @@ UByteArray cpdManifestPublicKeyPem(const UByteArray & manifest)
         return UByteArray();
     return rsaPublicKeyPem(std::string(manifest.constData() + sizeof(CPD_MANIFEST_HEADER), (size_t)modulusSize),
                            exponent);
+}
+
+struct ManifestSignature {
+    rsa_signature_check check;
+    UINT16 algorithm;        // Of the hash that is signed
+    const char* notVerified; // The reason, or NULL
+    bool notSet;             // The key and the signature are zeros
+};
+
+// The signature covers the header up to the key and all from the end of the header to the manifest's size.
+// The version of the header alone tells the scheme and the hash. Manifests built without a signature keep
+// zeros in place of the key and the signature
+static ManifestSignature verifyManifestSignature(ParserContext & context, const CPD_MANIFEST_HEADER & header,
+                                                 const UByteArray & manifest)
+{
+    ManifestSignature result = { RSA_SIGNATURE_NOT_SUPPORTED, TCG_HASH_ALGORITHM_ID_SHA256, NULL, false };
+    const UINT64 headerLength = (UINT64)header.HeaderLength * sizeof(UINT32);
+    const UINT64 manifestSize = (UINT64)header.Size * sizeof(UINT32);
+    const UINT64 keySize = (UINT64)header.ModulusSize * sizeof(UINT32);
+    const UINT64 keyEnd = sizeof(CPD_MANIFEST_HEADER) + 2 * keySize + sizeof(UINT32);
+    UINT16 scheme = TCG_SIGNATURE_SCHEME_ID_RSASSA;
+    if (header.HeaderVersion == ME_MANIFEST_HEADER_VERSION_PSS
+        || header.HeaderVersion == ME_MANIFEST_HEADER_VERSION_PSS_XMSS) {
+        scheme = TCG_SIGNATURE_SCHEME_ID_RSAPSS;
+        result.algorithm = TCG_HASH_ALGORITHM_ID_SHA384;
+    }
+    else if (header.HeaderVersion != ME_MANIFEST_HEADER_VERSION_PKCS1) {
+        result.notVerified = "the header version is unknown";
+        return result;
+    }
+    const bool fits = header.ExponentSize == 1
+        && keyEnd <= headerLength
+        && headerLength <= manifestSize
+        && manifestSize <= (UINT64)manifest.size();
+    if (!fits) {
+        result.notVerified = "its sizes don't fit the manifest";
+        return result;
+    }
+    const UByteArray key = manifest.mid((int)sizeof(CPD_MANIFEST_HEADER), (int)keySize);
+    const UByteArray signature = manifest.mid((int)(keyEnd - keySize), (int)keySize);
+    const UByteArray zeros((int)keySize, '\x00');
+    result.notSet = key == zeros && signature == zeros;
+    if (result.notSet)
+        return result;
+    if (context.verifiedManifests == MAX_VERIFIED_ME_MANIFESTS) {
+        result.notVerified = "the image has too many manifests";
+        return result;
+    }
+    context.verifiedManifests += 1;
+    UINT32 exponent = 0;
+    (void)ByteReader(manifest).read(sizeof(CPD_MANIFEST_HEADER) + keySize, exponent);
+    const std::string littleEndianKey(key.constData(), (size_t)key.size());
+    const std::string littleEndianSignature(signature.constData(), (size_t)signature.size());
+    const std::string bigEndianKey(littleEndianKey.rbegin(), littleEndianKey.rend());
+    const std::string bigEndianSignature(littleEndianSignature.rbegin(), littleEndianSignature.rend());
+    const UByteArray signedData = manifest.left((int)sizeof(CPD_MANIFEST_HEADER))
+        + manifest.mid((int)headerLength, (int)(manifestSize - headerLength));
+    result.check = rsa_check_signature(
+        reinterpret_cast<const UINT8*>(bigEndianKey.data()), (UINT32)bigEndianKey.size(), exponent,
+        reinterpret_cast<const UINT8*>(bigEndianSignature.data()), (UINT32)bigEndianSignature.size(), scheme,
+        result.algorithm, reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
+    if (result.check == RSA_SIGNATURE_NOT_SUPPORTED)
+        result.notVerified = "the key isn't supported";
+    return result;
+}
+
+static void addSignatureLine(ItemInfo & info, const ManifestSignature & signature)
+{
+    if (signature.notSet)
+        info.text("RSA signature", UString("not set"));
+    else if (signature.notVerified)
+        info.notVerified("RSA signature", signature.notVerified);
+    else
+        info.result("RSA signature", signature.check == RSA_SIGNATURE_VALID);
+}
+
+// The two signed parts in one group, as one signature covers them. Records are about bytes of the image, which
+// a manifest in decompressed data has none of
+static void addSignatureRecords(ParserContext & context, const CPD_MANIFEST_HEADER & header,
+                                const ManifestSignature & signature, const UModelIndex & item)
+{
+    if (!context.model->inImage(item) || signature.notSet)
+        return;
+    UINT8 result = IntegrityResults::NotVerified;
+    if (signature.check == RSA_SIGNATURE_VALID)
+        result = IntegrityResults::Valid;
+    else if (signature.check == RSA_SIGNATURE_INVALID)
+        result = IntegrityResults::Invalid;
+    const UINT32 base = context.model->base(item);
+    const UINT32 headerLength = header.HeaderLength * (UINT32)sizeof(UINT32);
+    const UINT32 manifestSize = header.Size * (UINT32)sizeof(UINT32);
+    context.integrityGroups += 1;
+    context.addIntegrity(item, IntegrityMechanisms::MeManifestSignature, signature.algorithm, result,
+                         context.integrityGroups, base, (UINT32)sizeof(CPD_MANIFEST_HEADER));
+    if (headerLength < manifestSize)
+        context.addIntegrity(item, IntegrityMechanisms::MeManifestSignature, signature.algorithm, result,
+                             context.integrityGroups, base + headerLength, manifestSize - headerLength);
 }
 
 UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UINT8 type, const UINT8 subtype,
@@ -66,12 +165,18 @@ UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UI
     info.number("Security version number", manifestHeader.SecurityVersion);
     info.size("Modulus size", modulusSize);
     info.size("Exponent size", exponentSize);
+    const ManifestSignature signature = verifyManifestSignature(context, manifestHeader, header + body);
+    addSignatureLine(info, signature);
     const UString leakedKey = leakedKeyLookup(cpdManifestPublicKeyPem(header));
     if (!leakedKey.isEmpty())
         info.phrases("Signing key is leaked", leakedKey);
 
     const UModelIndex index = model->addItem(offset, type, subtype, name, UString(), info.lines(), header, body,
                                              UByteArray(), Fixed, parent);
+    addSignatureRecords(context, manifestHeader, signature, index);
+    if (signature.check == RSA_SIGNATURE_INVALID)
+        context.msgError(MeMessages::ManifestSignatureInvalid,
+                         UString("RSA signature of the ME manifest is invalid"), index);
     if (!leakedKey.isEmpty()) {
         context.msgWarning(MeMessages::ManifestKeyLeaked,
                            UString("Manifest is signed with a leaked key (")

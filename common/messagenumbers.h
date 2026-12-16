@@ -295,6 +295,7 @@ enum MeMessage {
     TooSmallForIfwi16 = MessageFormats::Me + 4,
     TooSmallForIfwi17 = MessageFormats::Me + 5,
     FormatUnknown = MessageFormats::Me + 6,
+    ManifestSignatureInvalid = MessageFormats::Me + 7,
 };
 }
 

@@ -36,6 +36,7 @@ void ParserContext::reset(const UByteArray & image)
     unpackedBlocks = 0;
     verifiedAcms = 0;
     verifiedVolumes = 0;
+    verifiedManifests = 0;
     protectedRanges.clear();
     ibbHashes.clear();
     markedProtectedRanges.clear();
@@ -238,6 +239,7 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::AcmSignature:         return UString("Intel ACM signature");
         case IntegrityMechanisms::VolumeSignature:      return UString("Volume signature");
         case IntegrityMechanisms::FmpSignature:         return UString("FMP payload signature");
+        case IntegrityMechanisms::MeManifestSignature:  return UString("ME manifest signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

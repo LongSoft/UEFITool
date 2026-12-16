@@ -133,6 +133,7 @@ struct ParserContext : public MessageSource {
           unpackedBlocks(0),
           verifiedAcms(0),
           verifiedVolumes(0),
+          verifiedManifests(0),
           integrityGroups(0)
     { }
     virtual ~ParserContext() { }
@@ -213,6 +214,7 @@ struct ParserContext : public MessageSource {
     UINT32 unpackedBlocks;
     UINT32 verifiedAcms;    // Of one image, as each takes an RSA operation
     UINT32 verifiedVolumes; // Of one image, as each takes an RSA operation and a hash of the volume
+    UINT32 verifiedManifests; // Of one image, ME manifests, as each takes an RSA operation
     void setUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
     // Searches the unpacked data of an item, which becomes a padding below the item if nothing in it is known
     void searchUnpackedData(const UModelIndex & index);

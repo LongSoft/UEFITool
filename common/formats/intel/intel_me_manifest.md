@@ -5,8 +5,8 @@ version and size and ends with an RSA key and signature; the data of its kind fo
 starts the code partitions of ME 6 to 10, the manifests and key files of CSE partitions, and the manifest of the
 flash descriptor's hash in descriptors of 16 KB.
 
-- **Code:** `intel_me_manifest.h` has the header, `intel_me_manifest.cpp` adds the item and checks the key,
-  `intel_me_manifest_tests.cpp` the tests.
+- **Code:** `intel_me_manifest.h` has the header, `intel_me_manifest.cpp` adds the item, verifies the signature
+  and checks the key, `intel_me_manifest_tests.cpp` the tests.
 - **Items:** the formats that hold a manifest add it with its header as the item's header. What follows the header
   is the body: the extensions of a CSE manifest, or the module entries and extensions of an ME 6 to 10 manifest.
 
@@ -32,7 +32,7 @@ FTPR           CPD store
     Signed Package Info   CPD extension
 ```
 
-The info of the manifest lists the fields of its header:
+The info of the manifest lists the fields of its header, and the result of verifying its signature:
 
 ```
 Header type: 4
@@ -46,6 +46,7 @@ Version: 4.4.4.500
 Security version number: 1
 Modulus size: 100h (256)
 Exponent size: 4h (4)
+RSA signature: valid
 ```
 
 ## Layout
@@ -70,21 +71,45 @@ All sizes count dwords. The header is 80h bytes, then the key and the signature:
 | 7Ch | 4 | ExponentSize | 1 |
 | 80h | | | The modulus, least significant byte first, the exponent, then the signature of the modulus's size |
 
+The signature covers the header up to the key (80h bytes) and everything from the end of the header up to `Size`, as
+one piece of data. It is stored like the modulus, least significant byte first. The header version tells the scheme:
+
+| Header version | Key | Signature |
+|----------------|-----|-----------|
+| 10000h | 2048 bits | PKCS#1 v1.5 with SHA-256 |
+| 21000h | 3072 bits | PSS with SHA-384 |
+| 41002h | 3072 bits | PSS with SHA-384, then an XMSS key and signature up to `HeaderLength` |
+
+A manifest built without a signature has zeros in place of the modulus, the exponent and the signature.
+
 ## What is verified
 
-Nothing yet: the signature isn't checked. The public key is looked up among the keys known to be leaked.
+The RSA signature, with the key in the header, shown as "RSA signature": valid, invalid, not set when the key and the
+signature are zeros, or not verified with the reason, such as a header version whose scheme isn't known. The
+public key is also looked up among the keys known to be leaked.
+
 
 ## Messages
 
-The message of a leaked key is ME-002 in [messages.md](../../messages.md), with the other messages of ME
-regions. Its text names the key, and the item's info says how it got known.
+The message of a leaked key is ME-002, and that of an invalid signature ME-007, both in
+[messages.md](../../messages.md) with the other messages of ME regions. The text of ME-002 names the key, and the
+item's info says how it got known.
+
+## Decisions
+
+- **The version of the header alone tells the scheme and the hash.** Trying out others would only make a wrong
+  signature look like one of another kind.
+- **"Valid" says that the manifest is unchanged** since it was signed with the key in it. Whether that key is Intel's,
+  only the platform can tell.
+- **Only the first 256 manifests of an image are verified.** Real images hold a few dozen, while a damaged one could
+  be full of small ones, each of which takes an RSA operation.
 
 ## Not done yet
 
-- The signature isn't verified.
+- The XMSS signature of header version 41002h isn't verified.
 - A manifest at 800h of a 16 KB descriptor isn't added as an item or checked.
 
 ## For the image builder
 
 The header, key and signature are the item's header. A changed manifest needs a new signature, from a key the
-platform trusts.
+platform trusts. The two signed parts are an integrity record of their own, with the result of verifying them.

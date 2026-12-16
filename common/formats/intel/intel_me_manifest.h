@@ -64,6 +64,13 @@ typedef struct ME_VERSION_ {
 #define ME_VERSION_SIGNATURE  0x4E414D24 //$MAN
 #define ME_VERSION_SIGNATURE2 0x324E4D24 //$MN2
 
+// The header versions whose signature is known. The first is signed with RSASSA-PKCS1-v1_5 and SHA-256, the
+// others with RSASSA-PSS and SHA-384. The last has an XMSS key and signature behind the RSA signature
+#define ME_MANIFEST_HEADER_VERSION_PKCS1    0x10000
+#define ME_MANIFEST_HEADER_VERSION_PSS      0x21000
+#define ME_MANIFEST_HEADER_VERSION_PSS_XMSS 0x41002
+#define MAX_VERIFIED_ME_MANIFESTS           256 // Of one image, which holds a few dozen
+
 // Restore previous packing rules
 #pragma pack(pop)
 

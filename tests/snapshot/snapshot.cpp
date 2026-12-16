@@ -213,6 +213,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::AcmSignature:         return "acm-signature";
         case IntegrityMechanisms::VolumeSignature:      return "volume-signature";
         case IntegrityMechanisms::FmpSignature:         return "fmp-signature";
+        case IntegrityMechanisms::MeManifestSignature:  return "me-manifest-signature";
     }
     std::ostringstream o;
     o << (unsigned)mechanism;
