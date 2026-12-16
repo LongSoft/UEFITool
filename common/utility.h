@@ -108,6 +108,10 @@ USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompr
 // Brotli decompression routine
 USTATUS brotliDecompress(const UByteArray & compressed, UByteArray & decompressed);
 
+// Decompresses an XZ stream that fills the data. Streams with a check other than CRC-32 or a filter other than
+// LZMA2, which no firmware known uses, fail, as do data behind the stream
+USTATUS xzDecompress(const UByteArray & compressed, UByteArray & decompressed);
+
 // 8bit sum calculation routine
 UINT8 calculateSum8(const UINT8* buffer, UINT32 bufferSize);
 

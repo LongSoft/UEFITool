@@ -23,6 +23,14 @@ lzma = static_library('lzma',
   ],
 )
 
+xz = static_library('xz',
+  sources: [
+    'third-party/xz/xz_crc32.c',
+    'third-party/xz/xz_dec_lzma2.c',
+    'third-party/xz/xz_dec_stream.c',
+  ],
+)
+
 uefitoolcommon = static_library('uefitoolcommon',
   sources: [
     'guiddatabase.cpp',

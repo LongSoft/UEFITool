@@ -156,6 +156,9 @@ SET(COMMON_SOURCES
  crypto/ecdsa.c
  crypto/xmss.c
  crypto/lms.c
+ third-party/xz/xz_crc32.c
+ third-party/xz/xz_dec_lzma2.c
+ third-party/xz/xz_dec_stream.c
  third-party/zlib/adler32.c
  third-party/zlib/compress.c
  third-party/zlib/crc32.c

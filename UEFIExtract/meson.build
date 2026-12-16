@@ -8,6 +8,7 @@ executable(
   link_with: [
     lzma,
     brotli,
+    xz,
     uefitoolcommon,
   ],
   dependencies: [

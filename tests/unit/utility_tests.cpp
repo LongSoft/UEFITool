@@ -74,6 +74,41 @@ TEST_CASE("zlib data within the limit decompresses, data beyond it does not")
     CHECK(output.isEmpty());
 }
 
+// "XZ data of a firmware file " 4 times, as an XZ stream with a CRC32 check, as firmware has them, and with a
+// CRC64 check, which no firmware known uses
+static const UByteArray
+    xzCrc32("\xFD\x37\x7A\x58\x5A\x00\x00\x01\x69\x22\xDE\x36\x02\x00\x21\x01\x00\x00\x00\x00\x37\x27\x97\xD6"
+            "\xE0\x00\x6B\x00\x20\x5D\x00\x2C\x16\x80\x05\x41\x91\x71\xB2\x72\x8E\x77\x62\x30\xE6\xDA\x7D\xCE"
+            "\xA1\x3F\x74\x62\x63\x4D\xD9\x94\xE2\xEF\x96\xD2\xE7\x00\x00\x00\xEE\x37\x2A\x5A\x00\x01\x38\x6C"
+            "\xA3\x24\x1D\x73\x90\x42\x99\x0D\x01\x00\x00\x00\x00\x01\x59\x5A",
+            88);
+static const UByteArray
+    xzCrc64("\xFD\x37\x7A\x58\x5A\x00\x00\x04\xE6\xD6\xB4\x46\x02\x00\x21\x01\x00\x00\x00\x00\x37\x27\x97\xD6"
+            "\xE0\x00\x6B\x00\x20\x5D\x00\x2C\x16\x80\x05\x41\x91\x71\xB2\x72\x8E\x77\x62\x30\xE6\xDA\x7D\xCE"
+            "\xA1\x3F\x74\x62\x63\x4D\xD9\x94\xE2\xEF\x96\xD2\xE7\x00\x00\x00\x43\x18\xE0\xFB\x4B\xC4\x64\xC8"
+            "\x00\x01\x3C\x6C\xA7\xE1\x71\x17\x1F\xB6\xF3\x7D\x01\x00\x00\x00\x00\x04\x59\x5A",
+            92);
+
+TEST_CASE("An XZ stream with a CRC32 check decompresses, other and damaged streams do not")
+{
+    std::string text;
+    for (int i = 0; i < 4; i++)
+        text += "XZ data of a firmware file ";
+    UByteArray output;
+    CHECK(xzDecompress(xzCrc32, output) == U_SUCCESS);
+    CHECK(output == UByteArray(text.data(), (int)text.size()));
+
+    // The stream has to fill the data, whole and undamaged
+    CHECK(xzDecompress(xzCrc32 + UByteArray(4, '\0'), output) == U_XZ_DECOMPRESSION_FAILED);
+    CHECK(output.isEmpty());
+    CHECK(xzDecompress(xzCrc32.left(xzCrc32.size() - 1), output) == U_XZ_DECOMPRESSION_FAILED);
+    UByteArray damaged = xzCrc32;
+    damaged[40] = (char)(damaged[40] ^ 1);
+    CHECK(xzDecompress(damaged, output) == U_XZ_DECOMPRESSION_FAILED);
+    CHECK(xzDecompress(UByteArray(), output) == U_XZ_DECOMPRESSION_FAILED);
+    CHECK(xzDecompress(xzCrc64, output) == U_XZ_DECOMPRESSION_FAILED);
+}
+
 // Bytes from hex digits
 static std::string bytes(const char* hex)
 {

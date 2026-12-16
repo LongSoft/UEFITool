@@ -12,6 +12,7 @@ The code here keeps the style of its project: it is neither formatted nor checke
 | `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of Intel ME modules |
 | `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.06 | LZMA and the x86 filter |
 | `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
+| `xz` | [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | commit `52f2742` | XZ streams |
 | `zlib` | [zlib](https://github.com/madler/zlib) | 1.4 | zlib and GZip data, CRC-32 |
 
 ## How changes are marked
@@ -61,6 +62,15 @@ and BaseTools' `LzmaCompress`, and differ from them in this:
 - **Sizes:** a stream no longer than its header is refused, and so is an unpacked size above 4 GB.
 - **Bounds:** the parameters say how large their buffers are (`common/bounds_safety.h`).
 - **Dictionary size:** the caller of `LzmaCompress` chooses it.
+
+## xz
+
+The decoder of XZ streams with the LZMA2 filter: `xz.h` from the project's `linux/include/linux`, `xz_config.h` from
+its `userspace`, and from `linux/lib/xz` the stream and LZMA2 decoders, the CRC-32 check and their headers. The BCJ
+filters and the CRC-64 and SHA-256 checks are left out, because no firmware known uses them: a stream that needs one
+fails. The project has no releases, so the version is the commit the files were copied from. Nothing is changed.
+
+`xzDecompress` in `common/utility.cpp` is the call the engine makes.
 
 ## zlib
 

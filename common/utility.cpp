@@ -28,6 +28,7 @@
 #include "third-party/LZMA/LzmaCompress.h"
 #include "third-party/LZMA/LzmaDecompress.h"
 #include "third-party/csehuffman/csehuffmantables.h"
+#include "third-party/xz/xz.h"
 
 // Returns bytes as string when all bytes are ascii visible, hex representation otherwise
 UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)
@@ -314,6 +315,7 @@ UString errorCodeToUString(USTATUS errorCode)
         case U_ZLIB_DECOMPRESSION_FAILED:       return UString("Zlib decompression failed");
         case U_BROTLI_DECOMPRESSION_FAILED:     return UString("Brotli decompression failed");
         case U_HUFFMAN_DECOMPRESSION_FAILED:    return UString("Huffman decompression failed");
+        case U_XZ_DECOMPRESSION_FAILED:         return UString("XZ decompression failed");
         case U_INVALID_ME_PARTITION_TABLE:      return UString("Invalid ME partition table");
         default:                                return usprintf("Unknown error %Xh", (UINT32)errorCode);
     }
@@ -903,6 +905,46 @@ USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)
     BrotliDecoderDestroyInstance(decoder);
 
     return ret == BROTLI_DECODER_RESULT_SUCCESS ? U_SUCCESS : U_BROTLI_DECOMPRESSION_FAILED;
+}
+
+// The largest dictionary an XZ stream may ask for: the largest of the presets of the xz tool
+#define XZ_MAX_DICTIONARY_SIZE 0x4000000
+
+USTATUS xzDecompress(const UByteArray & input, UByteArray & output)
+{
+    output.clear();
+    if (input.isEmpty())
+        return U_XZ_DECOMPRESSION_FAILED;
+
+    xz_crc32_init();
+    struct xz_dec* decoder = xz_dec_init(XZ_DYNALLOC, XZ_MAX_DICTIONARY_SIZE);
+    if (decoder == NULL)
+        return U_XZ_DECOMPRESSION_FAILED;
+
+    struct xz_buf buffer;
+    buffer.in = reinterpret_cast<const uint8_t*>(input.constData());
+    buffer.in_pos = 0;
+    buffer.in_size = input.size();
+    const UINT64 maxSize = maxDecompressedSize((UINT64)input.size());
+    enum xz_ret result = XZ_OK;
+    while (result == XZ_OK) {
+        uint8_t out[0x1000] = { };
+        buffer.out = out;
+        buffer.out_pos = 0;
+        buffer.out_size = sizeof(out);
+        result = xz_dec_run(decoder, &buffer);
+        output += UByteArray(reinterpret_cast<const char*>(out), (UINT32)buffer.out_pos);
+        if ((UINT64)output.size() > maxSize)
+            result = XZ_MEMLIMIT_ERROR;
+    }
+    xz_dec_end(decoder);
+
+    // The decoder stops behind the stream, so whatever follows it is left in the input
+    if (result != XZ_STREAM_END || buffer.in_pos != buffer.in_size) {
+        output.clear();
+        return U_XZ_DECOMPRESSION_FAILED;
+    }
+    return U_SUCCESS;
 }
 
 UString fourCC(const UINT32 value)

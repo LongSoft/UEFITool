@@ -167,6 +167,7 @@ HEADERS += uefitool.h \
  ../common/crypto/ecdsa.h \
  ../common/crypto/xmss.h \
  ../common/crypto/lms.h \
+ ../common/third-party/xz/xz.h \
  ../common/third-party/zlib/zlib.h \
  ../common/third-party/zlib/crc32.h \
  ../version.h \
@@ -352,6 +353,9 @@ SOURCES += uefitool_main.cpp \
  ../common/crypto/ecdsa.c \
  ../common/crypto/xmss.c \
  ../common/crypto/lms.c \
+ ../common/third-party/xz/xz_crc32.c \
+ ../common/third-party/xz/xz_dec_lzma2.c \
+ ../common/third-party/xz/xz_dec_stream.c \
  ../common/third-party/zlib/adler32.c \
  ../common/third-party/zlib/compress.c \
  ../common/third-party/zlib/crc32.c \

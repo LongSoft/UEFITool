@@ -63,6 +63,7 @@ typedef size_t USTATUS;
 #define U_INVALID_STORE                   57
 #define U_BROTLI_DECOMPRESSION_FAILED     58
 #define U_HUFFMAN_DECOMPRESSION_FAILED    59
+#define U_XZ_DECOMPRESSION_FAILED         60
 
 #define U_INVALID_ME_PARTITION_TABLE      253
 
