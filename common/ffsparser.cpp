@@ -28,6 +28,7 @@
 #include "formats/controllers/ene_firmware.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
+#include "formats/ami/ami_capsule_header.h"
 #include "formats/ami/ami_hash_file.h"
 #include "formats/ami/ami_rom_layout.h"
 #include "formats/dell/dell_hash_table.h"
@@ -334,14 +335,6 @@ USTATUS FfsParser::parseGenericImage(const UByteArray & buffer, const UINT32 loc
     imageState.imageBase = model->base(parent) + localOffset;
     imageState.protectedRegionsBase = imageState.imageBase;
     return parseRawArea(index);
-}
-
-// UEFI RSA2048/SHA256 certificates and AMI key files keep a 256-byte big-endian modulus and no exponent, which
-// is 65537. The parsers only compare such keys with the leaked ones: anyone can sign firmware with a leaked key
-static UByteArray rsa2048PublicKeyPem(const UINT8* modulus)
-{
-    const std::string bigEndian(reinterpret_cast<const char*>(modulus), 256);
-    return rsaPublicKeyPem(std::string(bigEndian.rbegin(), bigEndian.rend()), 65537);
 }
 
 // The signature covers the image behind the certificate, and then the monotonic count in front of it. Records are
@@ -3103,6 +3096,8 @@ USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
     // The GUID is the last field of the header, whose size depends on the size of the section
     const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
     if (subtypeGuid == AMI_ROM_LAYOUT_SECTION_GUID && parseAmiOlderRomLayout(*this, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (subtypeGuid == AMI_CAPSULE_HEADER_SECTION_GUID && parseAmiCapsuleHeader(*this, index) == U_SUCCESS)
         return U_SUCCESS;
     if (subtypeGuid == SMBIOS_STATIC_DATA_SECTION_GUID && parseSmbiosTable(*this, index) == U_SUCCESS)
         return U_SUCCESS;

@@ -22,10 +22,6 @@
 #include "../../records.h"
 #include "uefi_pkcs7.h"
 
-// 4AAFD29D-68DF-49EE-8AA9-347D375665A7
-static const UByteArray CERTIFICATE_PKCS7_GUID("\x9D\xD2\xAF\x4A\xDF\x68\xEE\x49\x8A\xA9\x34\x7D\x37\x56\x65\xA7",
-                                               16);
-
 static bool readImageHeader(const ByteReader & reader, const UINT32 offset, UEFI_FMP_IMAGE_HEADER & header,
                             UINT32 & size)
 {
@@ -52,7 +48,7 @@ static UINT32 readAuthentication(const UByteArray & content, const UINT32 offset
         return 0;
     const UByteArray guid(reinterpret_cast<const char*>(&authentication.CertificateGuid), sizeof(EFI_GUID));
     const UINT32 countSize = sizeof(authentication.MonotonicCount);
-    if (guid != CERTIFICATE_PKCS7_GUID
+    if (guid != EFI_CERT_TYPE_PKCS7_GUID
         || authentication.CertificateLength < sizeof(authentication) - countSize
         || (UINT64)offset + countSize + authentication.CertificateLength > end)
         return 0;

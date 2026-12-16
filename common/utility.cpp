@@ -1078,6 +1078,14 @@ UByteArray rsaPublicKeyPem(const std::string & modulus, const UINT32 exponent)
     return publicKeyPem(std::string(rsaEncryption, sizeof(rsaEncryption) - 1), key);
 }
 
+// UEFI RSA2048/SHA256 certificates and AMI key files keep a 256-byte big-endian modulus and no exponent, which
+// is 65537. The parsers only compare such keys with the leaked ones: anyone can sign firmware with a leaked key
+UByteArray rsa2048PublicKeyPem(const UINT8* modulus)
+{
+    const std::string bigEndian(reinterpret_cast<const char*>(modulus), 256);
+    return rsaPublicKeyPem(std::string(bigEndian.rbegin(), bigEndian.rend()), RSA2048_SHA256_SECTION_EXPONENT);
+}
+
 UByteArray eccPublicKeyPem(const std::string & qx, const std::string & qy, const bool sm2)
 {
     // id-ecPublicKey, 1.2.840.10045.2.1, with the curve as its parameter: prime256v1, secp384r1 or SM2

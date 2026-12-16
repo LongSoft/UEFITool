@@ -448,6 +448,8 @@ namespace AmiMessages {
 enum AmiMessage {
     FirmwareKeyLeaked = MessageFormats::Ami + 1,
     HashFileUnknown = MessageFormats::Ami + 2,
+    CapsuleSigningKeyLeaked = MessageFormats::Ami + 3,
+    CapsuleRootKeyLeaked = MessageFormats::Ami + 4,
 };
 }
 

@@ -20,7 +20,8 @@ In a section of the subtype GUID kind in a freeform file. An image can hold seve
 its own copy.
 
 Older images have a simpler layout, in the section 88A15A4F-977D-4682-B17C-DA1F316C1F32 of the file
-0DCA793A-EA96-42D8-BD7B-DC7F684E38C1.
+0DCA793A-EA96-42D8-BD7B-DC7F684E38C1. The map of the signed areas in the
+[Aptio capsule header copy](ami_capsule_header.md) has that layout too.
 
 ## Example
 
@@ -57,8 +58,8 @@ GUID, and ends with one of zeros. That one is the tail of the table's item.
 By `AMI_ROM_LAYOUT_SIGNATURE` at any offset of a raw area. The version and the size of the entries have to be the
 known ones, and all entries have to fit.
 
-The older layout has no signature, so it is found by the GUID of its section. The types of all areas have to be known
-ones, and the entry of zeros has to be there.
+The older layout has no signature, so it is found by the GUID of its section, or as the map of a capsule header copy.
+The types of all areas have to be known ones, and the entry of zeros has to be there.
 
 ## What is verified
 

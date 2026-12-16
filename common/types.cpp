@@ -142,6 +142,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::AmiDmiStore:                return UString("AMI DMI store");
         case Types::AmiDmiEntry:                return UString("AMI DMI entry");
         case Types::DellWlanFirmware:           return UString("Dell WLAN firmware");
+        case Types::AptioCapsuleHeader:         return UString("Aptio capsule header");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
         case Types::InsydeBlock:                return UString("Insyde block");

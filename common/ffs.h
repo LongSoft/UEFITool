@@ -90,7 +90,8 @@ extern const UByteArray APTIO_SIGNED_CAPSULE_GUID; // 4A3CA68B-7723-48FB-803D-57
 // sign capsules, whose exponent is 65537
 extern const UByteArray AMI_FW_KEY_FILE_GUID; // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
 
-// MSI's file with the capsule header of the firmware, which also holds the key of the controller firmware
+// AMI's file with the copy of the Aptio capsule header. MSI signs the firmware of its controller with the key in
+// it that signs the image
 extern const UByteArray MSI_FW_CAPSULE_HEADER_FILE_GUID; // 414D94AD-998D-47D2-BFCD-4E882241DE32
 
 // AMI Aptio unsigned extended capsule GUID
@@ -531,6 +532,7 @@ typedef struct WIN_CERTIFICATE_UEFI_GUID_ {
 extern const UByteArray EFI_CERT_TYPE_RSA2048_SHA256_GUID; // A7717414-C616-4977-9420-844712A735BF
 extern const UByteArray EFI_CERT_TYPE_RSA3072_SHA384_GUID; // 2F1D5145-AC95-4706-95DD-05B76E0AF02C
 extern const UByteArray EFI_CERT_TYPE_RSA4096_SHA384_GUID; // 455C098C-77AA-4FE2-A920-A8DC1239BBBA
+extern const UByteArray EFI_CERT_TYPE_PKCS7_GUID;          // 4AAFD29D-68DF-49EE-8AA9-347D375665A7
 
 // WIN_CERTIFICATE_UEFI_GUID.CertData
 typedef struct EFI_CERT_BLOCK_RSA2048_SHA256_ {
@@ -538,7 +540,7 @@ typedef struct EFI_CERT_BLOCK_RSA2048_SHA256_ {
     UINT8 PublicKey[256];
     UINT8 Signature[256];
 } EFI_CERT_BLOCK_RSA2048_SHA256;
-#define RSA2048_SHA256_SECTION_EXPONENT 0x10001 // Of the keys of signed sections, which store none
+#define RSA2048_SHA256_SECTION_EXPONENT 0x10001 // Of UEFI's RSA2048/SHA256 certificate keys, which store none
 
 extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID; // 51AA59DE-FDF2-4EA3-BC63-875FB7842EE9
 

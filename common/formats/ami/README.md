@@ -1,12 +1,14 @@
 # Formats of AMI
 
-Formats of AMI's firmware, Aptio. All of them describe parts of the image, but none leads to another one.
+Formats of AMI's firmware, Aptio. All of them describe parts of the image. Only the Aptio capsule header copy leads to
+another one: its map of the signed areas is an AMI ROM layout.
 
 ## Formats
 
 | Format | What it is |
 |--------|------------|
 | [AMI DMI store](ami_dmi_store.md) | fields of the SMBIOS tables changed for one machine |
+| [Aptio capsule header copy](ami_capsule_header.md) | the certificate that signs the image, and the areas it covers |
 | [AMI firmware ID](ami_firmware_id.md) | which firmware the image holds, and when it was built |
 | [AMI hash files](ami_hash_file.md) | hashes of parts of the image, which the firmware verifies |
 | [AMI ROM layout](ami_rom_layout.md) | areas the image was built with |

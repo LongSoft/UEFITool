@@ -26,6 +26,7 @@ SET(COMMON_SOURCES
  utility.cpp
  formats/absolute/absolute_agent.cpp
  formats/amd/amd_chipset_firmware.cpp
+ formats/ami/ami_capsule_header.cpp
  formats/ami/ami_dmi_store.cpp
  formats/ami/ami_firmware_id.cpp
  formats/ami/ami_hash_file.cpp

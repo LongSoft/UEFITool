@@ -231,6 +231,8 @@ enum ItemTypes {
     AmiDmiEntry,
     // Wi-Fi firmware that Dell keeps packed with XZ
     DellWlanFirmware,
+    // The copy of the Aptio capsule header in AMI's firmware
+    AptioCapsuleHeader,
 };
 }
 
