@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "msi_data.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("msi_data");
 
 TEST_CASE("A PE32 section with MSI's data or a picture says what it holds")
@@ -69,3 +71,5 @@ TEST_CASE("A PE32 section with MSI's data or a picture says what it holds")
 }
 
 TEST_SUITE_END();
+
+}

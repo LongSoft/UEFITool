@@ -25,6 +25,8 @@
 #include "../../utility.h"
 #include "pictures.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("pictures");
 
 TEST_CASE("A JPEG picture in a raw area is an item that ends with its last marker")
@@ -220,3 +222,5 @@ TEST_CASE("A PE32 section that is a picture says so, and one with more behind th
 }
 
 TEST_SUITE_END();
+
+}

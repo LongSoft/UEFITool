@@ -24,6 +24,8 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("microchip_manifest");
 
 // The controller next to the BIOS verifies parts of the flash: a directory leads to its firmware and to a manifest
@@ -327,3 +329,5 @@ TEST_CASE("Data that only starts like a BIOS version for a controller stays padd
 }
 
 TEST_SUITE_END();
+
+}

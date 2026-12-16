@@ -21,6 +21,8 @@
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
 
+namespace {
+
 // An item of a size at an offset in its parent, all of its bytes body
 static UModelIndex add(TreeModel & model, const UINT32 offset, const UINT32 size, const UModelIndex & parent)
 {
@@ -213,4 +215,6 @@ TEST_CASE("An NVAR link leads to the last entry of its chain")
             CHECK(str(items[0].text) == "Setup");
         }
     }
+}
+
 }

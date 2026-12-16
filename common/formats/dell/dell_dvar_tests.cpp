@@ -24,6 +24,8 @@
 #include "../ami/ami_nvar.h"
 #include "dell_dvar.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("dell_dvar");
 
 // A stored DVAR entry: all but the GUID, the characters of a name and the data are kept inverted. The name is a
@@ -366,3 +368,5 @@ TEST_CASE("What follows the entries of a DVAR store is free space only when it i
 }
 
 TEST_SUITE_END();
+
+}

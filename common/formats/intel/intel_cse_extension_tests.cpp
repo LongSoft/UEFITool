@@ -27,6 +27,8 @@
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_cse_extension");
 
 TEST_CASE("The instance ID of a LOCL or WCOD partition is its Text, from either extension of its manifest")
@@ -87,3 +89,5 @@ TEST_CASE("An extension of an unknown type is an item named by its type, with a 
 }
 
 TEST_SUITE_END();
+
+}

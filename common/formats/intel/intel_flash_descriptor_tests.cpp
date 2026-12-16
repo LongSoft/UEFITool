@@ -21,6 +21,8 @@
 #include "../../types.h"
 #include "intel_flash_descriptor.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_flash_descriptor");
 
 // The descriptor region's info of an Intel image
@@ -290,3 +292,5 @@ TEST_CASE("An erased master of a legacy descriptor shows as erased")
 }
 
 TEST_SUITE_END();
+
+}

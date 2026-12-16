@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "smsc_keyboard_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("smsc_keyboard_firmware");
 
 // SMSC keyboard controller firmware: the size of the code and the sum of its bytes in front of the code
@@ -118,3 +120,5 @@ TEST_CASE("SMSC keyboard controller firmware stays padding when its sum or the r
 }
 
 TEST_SUITE_END();
+
+}

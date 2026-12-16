@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "hp_copy_table.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_copy_table");
 
 // HP's table of the places where the second copy of 12000h bytes differs from the first: the one at 8 by one byte,
@@ -110,3 +112,5 @@ TEST_CASE("HP's table of the differences between the two BIOS copies is an item 
 }
 
 TEST_SUITE_END();
+
+}

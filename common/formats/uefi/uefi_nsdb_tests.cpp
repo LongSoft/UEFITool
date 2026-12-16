@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "uefi_nsdb.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_nsdb");
 
 // A change an NSDB record makes to the default settings: an offset in the first record's store and a byte
@@ -151,3 +153,5 @@ TEST_CASE("An NSDB record that doesn't fit ends the records, and the rest of the
 }
 
 TEST_SUITE_END();
+
+}

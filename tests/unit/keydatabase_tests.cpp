@@ -23,6 +23,8 @@
 #include "../../common/keydatabase.h"
 #include "../../common/utility.h"
 
+namespace {
+
 // The 1024-bit key with the exponent 17 of the PEM test, as OpenSSL writes it, and its modulus as Intel stores it
 static const char opensslPem[] = "-----BEGIN PUBLIC KEY-----\n"
                                  "MIGdMA0GCSqGSIb3DQEBAQUAA4GLADCBhwKBgQCYmKIztOj0Zi4OBvI0Qn8+er68\n"
@@ -111,4 +113,6 @@ TEST_CASE("exported keys load back as a leaked keys list with their descriptions
     CHECK(entries == 2);
     CHECK(str(leakedKeyLookup(rsaPublicKeyPem(modulus(), 17))) == "Key Manifest key from image.bin");
     CHECK(str(leakedKeyLookup(rsaPublicKeyPem(modulus(), 0x10001))) == "Boot Policy key from image.bin");
+}
+
 }

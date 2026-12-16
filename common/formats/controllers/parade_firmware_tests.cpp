@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "parade_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("parade_firmware");
 
 TEST_CASE("Parade retimer firmware is found by the texts behind its code")
@@ -60,3 +62,5 @@ TEST_CASE("Parade retimer firmware is found by the texts behind its code")
 }
 
 TEST_SUITE_END();
+
+}

@@ -25,6 +25,8 @@
 #include "../../common/utility.h"
 #include "image_helpers.h"
 
+namespace {
+
 // A 1024-bit key with exponent 65537, and its signatures of "UEFITool RSA test", made for these tests and checked
 // with Go's crypto/rsa. Boot Guard keys are larger, but the check works the same for any size
 static const char* rsaModulus =
@@ -899,4 +901,6 @@ TEST_CASE("An HSS signature verifies with its key, and a change to the message, 
                   == cases[i].result);
         }
     }
+}
+
 }

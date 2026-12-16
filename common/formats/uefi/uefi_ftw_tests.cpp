@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "uefi_ftw.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_ftw");
 
 // The header of an FTW store with the size of the write queue after it. Its checksum is made before it is stored
@@ -269,3 +271,5 @@ TEST_CASE("A store needs its whole header, and can consist of it alone")
 }
 
 TEST_SUITE_END();
+
+}

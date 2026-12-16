@@ -24,6 +24,8 @@
 #include "phoenix_evsa.h"
 #include "phoenix_flash_map.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("phoenix_evsa");
 
 #define TEST_STORE_SIZE 0x200
@@ -355,3 +357,5 @@ TEST_CASE("A copy of the flash map in a variable has its items below the variabl
 }
 
 TEST_SUITE_END();
+
+}

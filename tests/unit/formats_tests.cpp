@@ -62,8 +62,6 @@ const RawAreaFormat testFormats[FormatCount] = {
     { 0, 0, 0, 5, 0, fixedSize, parseNothing },
 };
 
-}
-
 TEST_CASE("A format of the raw area search is found by its value")
 {
     TreeModel model;
@@ -146,4 +144,6 @@ TEST_CASE("The first format that finds its data wins, and a search for a place a
     REQUIRE(formats.find(itemSearch, 0, 0, item));
     CHECK(item.type == 2);
     CHECK(context.getMessages().size() == 1);
+}
+
 }

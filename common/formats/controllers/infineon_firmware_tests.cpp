@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "infineon_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("infineon_firmware");
 
 // The footer of Infineon USB-C controller firmware
@@ -126,3 +128,5 @@ TEST_CASE("A flash image of an Infineon USB-C controller shows its two firmwares
 }
 
 TEST_SUITE_END();
+
+}

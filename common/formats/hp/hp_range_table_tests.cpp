@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "hp_range_table.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_range_table");
 
 // The signatures of HP's signed range tables in the images below, made with the published test key of
@@ -506,3 +508,5 @@ TEST_CASE("Data that only starts like HP's signed range table stays padding")
 }
 
 TEST_SUITE_END();
+
+}

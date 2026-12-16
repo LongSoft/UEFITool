@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "apple_sysf.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("apple_sysf");
 
 #define TEST_STORE_SIZE 0x60
@@ -187,3 +189,5 @@ TEST_CASE("A damaged store is no item, and its message says why")
 }
 
 TEST_SUITE_END();
+
+}

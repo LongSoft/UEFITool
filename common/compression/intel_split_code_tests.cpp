@@ -20,6 +20,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../parserinvariants.h"
 #include "intel_split_code.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_split_code");
 
 // The kind and the size of a piece of the joined data
@@ -614,3 +616,5 @@ TEST_CASE("A compressed section with split code holds the joined data")
 }
 
 TEST_SUITE_END();
+
+}

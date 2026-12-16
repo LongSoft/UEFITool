@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "hp_signature_page.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_signature_page");
 
 TEST_CASE("HP's page with the signatures of the main volume is found")
@@ -58,3 +60,5 @@ TEST_CASE("HP's page with the signatures of the main volume is found")
 }
 
 TEST_SUITE_END();
+
+}

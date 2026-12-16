@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "dell_record_table.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("dell_record_table");
 
 TEST_CASE("Dell's record table is an item of the volume whose GUID it holds")
@@ -70,3 +72,5 @@ TEST_CASE("Dell's record table is an item of the volume whose GUID it holds")
 }
 
 TEST_SUITE_END();
+
+}

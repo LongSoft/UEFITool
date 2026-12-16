@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "lenovo_area_table.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("lenovo_area_table");
 
 // An entry of Lenovo's table of areas
@@ -90,3 +92,5 @@ TEST_CASE("Lenovo's table of areas is a table with an item for every area and it
 }
 
 TEST_SUITE_END();
+
+}

@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "fujitsu_packed.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("fujitsu_packed");
 
 // An FFSv2 volume of 10800h bytes with the file of compressedFixedFile, in two pieces of Tiano compression
@@ -148,3 +150,5 @@ TEST_CASE("Fujitsu's packed data holds a PE32 image, or a padding if nothing is 
 }
 
 TEST_SUITE_END();
+
+}

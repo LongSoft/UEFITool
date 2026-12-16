@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "smbios_table.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("smbios_table");
 
 // A structure with a formatted area of the given length and the strings behind it
@@ -132,3 +134,5 @@ TEST_CASE("Data that aren't a whole SMBIOS table stay as they are")
 }
 
 TEST_SUITE_END();
+
+}

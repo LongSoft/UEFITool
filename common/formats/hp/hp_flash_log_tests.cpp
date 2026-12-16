@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "hp_flash_log.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_flash_log");
 
 // A record of HP's flash log: a start byte, the size of the whole record, a type, data and an end byte
@@ -87,3 +89,5 @@ TEST_CASE("HP's flash log is one item that lists the updates it tells the end of
 }
 
 TEST_SUITE_END();
+
+}

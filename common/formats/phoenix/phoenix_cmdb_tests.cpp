@@ -22,6 +22,8 @@
 #include "../../types.h"
 #include "phoenix_cmdb.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("phoenix_cmdb");
 
 static std::string cmdbStore(const UINT32 totalSize)
@@ -86,3 +88,5 @@ TEST_CASE("A store cut short by the end of its volume is no item")
 }
 
 TEST_SUITE_END();
+
+}

@@ -29,6 +29,8 @@
 #include "intel_boot_guard.h"
 #include "intel_pfr.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_pfr");
 
 // A signed block of Intel's platform firmware resilience: the header with the hash of the content, the tag of the
@@ -875,3 +877,5 @@ TEST_CASE("The root key of firmware resilience blocks is verified with its hash 
 }
 
 TEST_SUITE_END();
+
+}

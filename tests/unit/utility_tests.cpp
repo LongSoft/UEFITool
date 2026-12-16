@@ -23,6 +23,8 @@
 #include "../../common/utility.h"
 #include "../../common/third-party/zlib/zlib.h"
 
+namespace {
+
 // A zlib stream of this many zero bytes, compressed 1 MB at a time so the input is never in memory
 static UByteArray zlibZeroes(const UINT32 megabytes)
 {
@@ -213,4 +215,6 @@ TEST_CASE("Bytes of one value are counted only as far as the data goes")
     CHECK_FALSE(isFilledWith(reader, 0, 4, ERASED_BYTE));
     CHECK_FALSE(isFilledWith(reader, 1, 3, 0));
     CHECK_FALSE(isFilledWith(reader, 2, 3, ERASED_BYTE));
+}
+
 }

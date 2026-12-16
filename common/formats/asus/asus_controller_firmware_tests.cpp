@@ -25,6 +25,8 @@
 #include "../../third-party/zlib/zlib.h"
 #include "asus_controller_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("asus_controller_firmware");
 
 // The signature of the test firmware below, made with the key of manifestKeyModulus
@@ -116,3 +118,5 @@ TEST_CASE("The parts of ASUS controller firmware have a signature, a checksum or
 }
 
 TEST_SUITE_END();
+
+}

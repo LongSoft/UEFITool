@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "insyde_stored_file.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_stored_file");
 
 // A file of Insyde's store in the flash: a header with the sizes, the name in UTF-16, and the data
@@ -95,3 +97,5 @@ TEST_CASE("The files of Insyde's store are items, and the hash of the recovery c
 
 
 TEST_SUITE_END();
+
+}

@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "uefi_volume_entry.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_volume_entry");
 
 static std::string entryOf(const UINT16 type, const std::string & data)
@@ -333,3 +335,5 @@ TEST_CASE("An entry of the extended header with a wrong size is an error, and en
 }
 
 TEST_SUITE_END();
+
+}

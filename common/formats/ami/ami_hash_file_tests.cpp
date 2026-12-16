@@ -27,6 +27,8 @@
 #include "../../types.h"
 #include "ami_hash_file.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ami_hash_file");
 
 // An AMI hash file holding the entries in a raw section, compressed or not
@@ -339,3 +341,5 @@ TEST_CASE(
 }
 
 TEST_SUITE_END();
+
+}

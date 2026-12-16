@@ -25,6 +25,8 @@
 #include "uefi_default_settings.h"
 #include "uefi_vss.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_default_settings");
 
 // The IDs are the default's and the board's
@@ -295,3 +297,5 @@ TEST_CASE("Default settings stay with their file outside a volume, which the bru
 }
 
 TEST_SUITE_END();
+
+}

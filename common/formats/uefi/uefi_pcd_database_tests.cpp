@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "uefi_pcd_database.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_pcd_database");
 
 // The upper bits of a token's entry, as they stand in a database
@@ -743,3 +745,5 @@ TEST_CASE("A PCD database stays with its file outside a volume, which the brute-
 }
 
 TEST_SUITE_END();
+
+}

@@ -26,6 +26,8 @@
 #include "../../types.h"
 #include "uefi_fmp_capsule.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_fmp_capsule");
 
 // Sizes of the parts of the test capsules
@@ -331,3 +333,5 @@ TEST_CASE("Headers in front of the image that run past it belong to the image")
 }
 
 TEST_SUITE_END();
+
+}

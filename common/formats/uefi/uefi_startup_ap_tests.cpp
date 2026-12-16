@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "uefi_startup_ap.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_startup_ap");
 
 static std::string startupApData()
@@ -105,3 +107,5 @@ TEST_CASE("Startup AP data is pinned to its address, not to the padding file it 
 }
 
 TEST_SUITE_END();
+
+}

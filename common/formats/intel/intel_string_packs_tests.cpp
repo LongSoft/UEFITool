@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "intel_string_packs.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_string_packs");
 
 static std::string utf16(const char* text)
@@ -203,3 +205,5 @@ TEST_CASE("A language code of the longest length is shown")
 }
 
 TEST_SUITE_END();
+
+}

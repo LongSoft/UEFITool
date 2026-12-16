@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "intel_image.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_image");
 
 // The name, offset and size of each item in an Intel image, with what its info says is missing at the end
@@ -235,3 +237,5 @@ TEST_CASE("Data outside of every region of an Intel image is searched for volume
 }
 
 TEST_SUITE_END();
+
+}

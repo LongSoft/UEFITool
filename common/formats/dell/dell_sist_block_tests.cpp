@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "dell_sist_block.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("dell_sist_block");
 
 TEST_CASE("Dell's SIST block is an item of its volume, and only version 1 of it has a signature that is verified")
@@ -68,3 +70,5 @@ TEST_CASE("Dell's SIST block is an item of its volume, and only version 1 of it 
 }
 
 TEST_SUITE_END();
+
+}

@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "ami_rom_layout.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ami_rom_layout");
 
 TEST_CASE("AMI's ROM layout is a table with an item for every area of the image")
@@ -161,3 +163,5 @@ TEST_CASE("Only a whole ROM layout in a section of its GUID is shown as one")
 }
 
 TEST_SUITE_END();
+
+}

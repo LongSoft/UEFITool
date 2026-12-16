@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "uefi_build_path.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_build_path");
 
 // The data of a section, which is at the address 1000h when the image is loaded: a debug directory and the paths
@@ -375,3 +377,5 @@ TEST_CASE("The debug directory is in the section that holds its address, also be
 }
 
 TEST_SUITE_END();
+
+}

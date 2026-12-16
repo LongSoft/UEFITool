@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "uefi_option_rom.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_option_rom");
 
 TEST_CASE("A legacy option ROM in a raw area is an item named by its device")
@@ -103,3 +105,5 @@ TEST_CASE("The info of an option ROM shows the code type of its image and whethe
 }
 
 TEST_SUITE_END();
+
+}

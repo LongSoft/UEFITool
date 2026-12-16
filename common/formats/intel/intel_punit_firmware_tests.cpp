@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "intel_punit_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_punit_firmware");
 
 template <size_t N> static std::string bytes(const char (&text)[N])
@@ -234,3 +236,5 @@ TEST_CASE("A firmware cut short is none")
 }
 
 TEST_SUITE_END();
+
+}

@@ -27,6 +27,8 @@
 #include "intel_acm.h"
 #include "intel_fit.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_acm");
 
 // The signatures of the modules of signedAcm, made with the published test key of manifestKeyModulus: those of
@@ -769,3 +771,5 @@ TEST_CASE("The information table has the lists of its version only")
 }
 
 TEST_SUITE_END();
+
+}

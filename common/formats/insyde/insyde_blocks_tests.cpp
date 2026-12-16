@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "insyde_blocks.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_blocks");
 
 TEST_CASE("Insyde's blocks at the end of a volume are items of the volume")
@@ -62,3 +64,5 @@ TEST_CASE("Insyde's blocks at the end of a volume are items of the volume")
 
 
 TEST_SUITE_END();
+
+}

@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "dell_wlan_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("dell_wlan_firmware");
 
 // "Dell WLAN firmware data " six times, as an XZ stream with a CRC32 check
@@ -142,3 +144,5 @@ TEST_CASE("Dell's WLAN firmware moves with its section, also in compressed data"
 }
 
 TEST_SUITE_END();
+
+}

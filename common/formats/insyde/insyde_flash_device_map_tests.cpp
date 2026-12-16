@@ -25,6 +25,8 @@
 #include "../../utility.h"
 #include "insyde_flash_device_map.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_flash_device_map");
 
 #define TEST_IMAGE_SIZE 0x1000
@@ -275,3 +277,5 @@ TEST_CASE("The entries of a map lie behind its header and in the map, whatever t
 }
 
 TEST_SUITE_END();
+
+}

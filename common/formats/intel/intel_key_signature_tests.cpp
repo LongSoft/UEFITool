@@ -19,6 +19,8 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "intel_key_signature.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_key_signature");
 
 // A key signature of numbers of 4 bytes, behind two other bytes
@@ -69,3 +71,5 @@ TEST_CASE("Data with another version, algorithm or size, or without its end, is 
 }
 
 TEST_SUITE_END();
+
+}

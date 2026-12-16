@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "smsc_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("smsc_firmware");
 
 TEST_CASE("SMSC controller firmware is an item, and the signature of its payload is checked")
@@ -84,3 +86,5 @@ TEST_CASE("The start of SMSC controller firmware stays padding when the rest doe
 }
 
 TEST_SUITE_END();
+
+}

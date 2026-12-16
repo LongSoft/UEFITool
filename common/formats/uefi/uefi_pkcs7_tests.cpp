@@ -19,6 +19,8 @@
 #include "../../records.h"
 #include "uefi_pkcs7.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_pkcs7");
 
 // The vectors sign this
@@ -160,3 +162,5 @@ TEST_CASE("A signature that holds the signed data itself isn't verified")
 }
 
 TEST_SUITE_END();
+
+}

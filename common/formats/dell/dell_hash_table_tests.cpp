@@ -26,6 +26,8 @@
 #include "dell_hash_table.h"
 #include "../intel/intel_fit.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("dell_hash_table");
 
 // A record of Dell's hash table: a running page number, the offset in the flash and the number of pages, then the
@@ -321,3 +323,5 @@ TEST_CASE("A hash table of Dell's without records and signature is only its head
 }
 
 TEST_SUITE_END();
+
+}

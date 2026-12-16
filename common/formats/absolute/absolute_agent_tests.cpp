@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "absolute_agent.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("absolute_agent");
 
 // The body of the PE32 image section of pe32Section(0, 0x2022, 0), packed with the default LZMA properties
@@ -129,3 +131,5 @@ TEST_CASE("A damaged agent is an error, and data that only start like one stay w
 }
 
 TEST_SUITE_END();
+
+}

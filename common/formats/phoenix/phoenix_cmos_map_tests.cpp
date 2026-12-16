@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "phoenix_cmos_map.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("phoenix_cmos_map");
 
 static std::string variable(const UINT8 guidIndex, const UINT16 bitSize, const UINT16 bitOffset,
@@ -284,3 +286,5 @@ TEST_CASE("Only the file of the map's GUID is read as one")
 }
 
 TEST_SUITE_END();
+
+}

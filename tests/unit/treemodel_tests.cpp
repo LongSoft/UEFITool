@@ -22,6 +22,8 @@
 #include <QAbstractItemModelTester>
 #endif
 
+namespace {
+
 static UModelIndex add(TreeModel & model, const char* name, const UModelIndex & at,
                        UINT8 mode = CREATE_MODE_APPEND)
 {
@@ -237,3 +239,5 @@ TEST_CASE("Qt's model tester accepts the signals of every insertion mode")
         MESSAGE(testerFailures[0]);
 }
 #endif
+
+}

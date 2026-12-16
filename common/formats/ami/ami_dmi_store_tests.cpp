@@ -22,6 +22,8 @@
 #include "../../types.h"
 #include "ami_dmi_store.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ami_dmi_store");
 
 static std::string record(const UINT8 type, const UINT8 offset, const UINT16 handle, const std::string & value)
@@ -121,3 +123,5 @@ TEST_CASE("A store without records holds free space, and one that doesn't fit to
 }
 
 TEST_SUITE_END();
+
+}

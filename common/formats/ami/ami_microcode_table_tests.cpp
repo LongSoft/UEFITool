@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "ami_microcode_table.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ami_microcode_table");
 
 static std::string microcodeTable(const UINT8 flags, const UINT32 alignment)
@@ -94,3 +96,5 @@ TEST_CASE("Other data with the signature of AMI's microcode table is none")
 }
 
 TEST_SUITE_END();
+
+}

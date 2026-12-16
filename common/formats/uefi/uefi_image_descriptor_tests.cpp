@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "uefi_image_descriptor.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_image_descriptor");
 
 static std::string wide(const std::string & text)
@@ -209,3 +211,5 @@ TEST_CASE("An image descriptor stays with its file outside a volume, which the b
 }
 
 TEST_SUITE_END();
+
+}

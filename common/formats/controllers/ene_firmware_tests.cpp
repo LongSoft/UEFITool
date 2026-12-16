@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "ene_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ene_firmware");
 
 // ENE controller firmware: the code of an 8051 with a header at F80h, which holds the version of the boot code,
@@ -147,3 +149,5 @@ TEST_CASE("MSI's signature of ENE controller firmware is checked with the key in
 }
 
 TEST_SUITE_END();
+
+}

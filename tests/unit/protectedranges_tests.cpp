@@ -20,6 +20,8 @@
 #include "image_helpers.h"
 #include "unit_tests.h"
 
+namespace {
+
 // The top 10000h bytes of a flash, with a Boot Guard v2 policy that lists these ranges of its other parts
 static UByteArray topOfFlash(const SegmentList & ibbSegments, const std::string & elements)
 {
@@ -56,4 +58,6 @@ TEST_CASE("A protected range outside of the image is named by its addresses")
         CHECK(messageCount(ibbParser, "IBB" + place) == 1);
         CHECK(messageCount(ibbParser, "protected range") == 1);
     }
+}
+
 }

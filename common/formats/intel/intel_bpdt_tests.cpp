@@ -28,6 +28,8 @@
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_bpdt");
 
 TEST_CASE("The instance ID of a PCOD or DCOD partition of a BPDT is its Text, others repeat their name there")
@@ -83,3 +85,5 @@ TEST_CASE("A table in a raw area whose partition ends past the data is no BPDT t
 }
 
 TEST_SUITE_END();
+
+}

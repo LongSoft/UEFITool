@@ -21,6 +21,8 @@
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
 
+namespace {
+
 static UByteArray image()
 {
     UByteArray bytes;
@@ -348,4 +350,6 @@ TEST_CASE("An integrity record of size 0 breaks R8 unless it is the OBB hash's")
     CHECK(moved.addRecord(moved.index(0, 0, mappedImage(moved)),
                           integrity(IntegrityMechanisms::BootGuardObb, 4, 0)));
     CHECK(broken(moved) == only("R8-integrity"));
+}
+
 }

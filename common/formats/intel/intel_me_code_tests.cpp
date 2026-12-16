@@ -26,6 +26,8 @@
 #include "../../types.h"
 #include "intel_me_code.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_me_code");
 
 TEST_CASE("An ME 6 update image holds the partitions its update partition names, with their hashes checked")
@@ -318,3 +320,5 @@ TEST_CASE("Huffman modules of an ME code partition without a chunk table stay a 
 }
 
 TEST_SUITE_END();
+
+}

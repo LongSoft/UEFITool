@@ -25,6 +25,8 @@
 #include "../../utility.h"
 #include "intel_microcode.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_microcode");
 
 // A microcode update as above, then FFh up to 1000h and an empty volume
@@ -242,3 +244,5 @@ TEST_CASE("Data that look like an Intel microcode update without sizes need its 
 }
 
 TEST_SUITE_END();
+
+}

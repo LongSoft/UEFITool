@@ -25,6 +25,8 @@
 #include "intel_fit.h"
 #include "intel_key_manifest.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_key_manifest");
 
 TEST_CASE("A key manifest in a raw area is an item, whether or not a FIT lists it")
@@ -238,3 +240,5 @@ TEST_CASE("The Security tab shows the hashes of a key manifest's key that fuses 
 }
 
 TEST_SUITE_END();
+
+}

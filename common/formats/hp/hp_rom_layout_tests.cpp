@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "hp_rom_layout.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_rom_layout");
 
 TEST_CASE("HP's ROM layout table shows its entries, whose addresses are references to the regions they name")
@@ -226,3 +228,5 @@ TEST_CASE("A file of the HP ROM layout GUID without the table's signature is par
 }
 
 TEST_SUITE_END();
+
+}

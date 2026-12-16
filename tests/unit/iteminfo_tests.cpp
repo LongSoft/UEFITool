@@ -16,6 +16,8 @@
 #include "unit_tests.h"
 #include "../../common/iteminfo.h"
 
+namespace {
+
 TEST_CASE("Item info holds one labeled line per value, each ending with a line break")
 {
     ItemInfo info;
@@ -206,4 +208,6 @@ TEST_CASE("Item info keeps the rows of a table below its heading as they are")
     info.rows("BIOS access table", rows);
     info.rows("Flash chips", std::vector<UString>());
     CHECK(str(info.toString()) == "BIOS access table:\n      Read  Write\nDesc  Yes   No  \nFlash chips:\n");
+}
+
 }

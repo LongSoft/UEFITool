@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "insyde_software_list.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_software_list");
 
 TEST_CASE("Insyde's software list shows its product and has the unpacked list in it")
@@ -86,3 +88,5 @@ TEST_CASE("Insyde's software list shows its product and has the unpacked list in
 }
 
 TEST_SUITE_END();
+
+}

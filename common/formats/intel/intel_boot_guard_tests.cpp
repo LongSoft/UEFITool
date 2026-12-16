@@ -29,6 +29,8 @@
 #include "intel_boot_guard.h"
 #include "intel_fit.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_boot_guard");
 
 // A startup ACM with a key of these bytes
@@ -163,3 +165,5 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
 }
 
 TEST_SUITE_END();
+
+}

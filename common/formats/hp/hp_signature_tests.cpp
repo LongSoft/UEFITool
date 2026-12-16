@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "hp_signature.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_signature");
 
 // Signatures of the images below, made with the published test key of manifestKeyModulus. Big-endian
@@ -164,3 +166,5 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
 }
 
 TEST_SUITE_END();
+
+}

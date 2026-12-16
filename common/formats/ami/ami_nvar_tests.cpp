@@ -25,6 +25,8 @@
 #include "../../utility.h"
 #include "ami_nvar.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ami_nvar");
 
 static const UINT8 VALID_ASCII = NVRAM_NVAR_ENTRY_VALID | NVRAM_NVAR_ENTRY_ASCII_NAME;
@@ -481,3 +483,5 @@ TEST_CASE("With the NVRAM parsers off, NVAR stores stay whole")
 }
 
 TEST_SUITE_END();
+
+}

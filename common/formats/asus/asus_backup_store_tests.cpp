@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "asus_backup_store.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("asus_backup_store");
 
 TEST_CASE("Nothing from ASUS's backup store, which holds serial numbers, gets into the texts")
@@ -44,3 +46,5 @@ TEST_CASE("Nothing from ASUS's backup store, which holds serial numbers, gets in
 }
 
 TEST_SUITE_END();
+
+}

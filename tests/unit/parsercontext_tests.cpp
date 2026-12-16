@@ -15,6 +15,8 @@
 #include "unit_tests.h"
 #include "../../common/parsercontext.h"
 
+namespace {
+
 struct TestContext : public ParserContext {
     explicit TestContext(TreeModel* treeModel) : ParserContext(treeModel) { }
     USTATUS parseRawArea(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
@@ -67,4 +69,6 @@ TEST_CASE("An image starts with nothing known of the one before it")
     CHECK(context.imageState.addressDiff == 0x100000000ULL);
     CHECK(context.imageState.amd.romSize == AMD_DEFAULT_ROM_SIZE);
     CHECK(context.itemsToVerify[ItemLists::ControllerFirmware].empty());
+}
+
 }

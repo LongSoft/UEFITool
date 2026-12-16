@@ -26,6 +26,8 @@
 #include "../../utility.h"
 #include "intel_platform_boot_policy.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_platform_boot_policy");
 
 // A policy of the elements
@@ -202,3 +204,5 @@ TEST_CASE("A Platform Boot Policy has to fit in its item and can't have countles
 }
 
 TEST_SUITE_END();
+
+}

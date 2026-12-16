@@ -24,6 +24,8 @@
 #include "image_helpers.h"
 #include "unit_tests.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("nvramparser");
 
 static std::string vssStore(const std::string & name)
@@ -131,3 +133,5 @@ TEST_CASE("With the NVRAM parsers off, an NVRAM volume stays whole")
 }
 
 TEST_SUITE_END();
+
+}

@@ -26,6 +26,8 @@
 #include "../../types.h"
 #include "phoenix_volume.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("phoenix_volume");
 
 // A name in the place of a GUID, whose ninth byte is FFh
@@ -365,3 +367,5 @@ TEST_CASE("Unexpected alignment bytes behind a code reference are the last line 
 }
 
 TEST_SUITE_END();
+
+}

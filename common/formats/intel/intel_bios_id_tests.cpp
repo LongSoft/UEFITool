@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "intel_bios_id.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_bios_id");
 
 static std::string wide(const std::string & text)
@@ -143,3 +145,5 @@ TEST_CASE("Only a signature with a text behind it is a BIOS ID")
 }
 
 TEST_SUITE_END();
+
+}

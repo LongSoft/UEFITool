@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "ti_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ti_firmware");
 
 TEST_CASE("TI USB-C controller firmware ends behind its code")
@@ -140,3 +142,5 @@ TEST_CASE("TI USB-C controller firmware in blocks is one item up to its configur
 }
 
 TEST_SUITE_END();
+
+}

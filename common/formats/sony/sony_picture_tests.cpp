@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "sony_picture.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("sony_picture");
 
 TEST_CASE("Sony's picture data at the end of a volume has a checksum")
@@ -54,3 +56,5 @@ TEST_CASE("Sony's picture data at the end of a volume has a checksum")
 }
 
 TEST_SUITE_END();
+
+}

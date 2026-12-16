@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "insyde_keyboard_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_keyboard_firmware");
 
 // Keyboard controller firmware: a header with the size of the code in words and byte sums of the header and the
@@ -146,3 +148,5 @@ TEST_CASE("The ID of keyboard controller firmware alone makes no item")
 }
 
 TEST_SUITE_END();
+
+}

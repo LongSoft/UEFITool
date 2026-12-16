@@ -18,6 +18,8 @@
 #include "unit_tests.h"
 #include "../../common/bytereader.h"
 
+namespace {
+
 TEST_CASE("ByteReader reads values that fit and refuses the others")
 {
     const UByteArray data = ba("\x01\x02\x03\x04\x05\x06");
@@ -46,4 +48,6 @@ TEST_CASE("ByteReader reads an array only when all of it fits")
     CHECK_FALSE(reader.readArray(2, 3, values));
     // A count whose size in bytes wraps to 2 in 64 bits
     CHECK_FALSE(reader.readArray(0, 0x8000000000000001ULL, values));
+}
+
 }

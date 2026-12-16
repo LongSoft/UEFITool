@@ -46,6 +46,8 @@
 #include "../../common/utility.h"
 #include "../../common/third-party/zlib/zlib.h"
 
+namespace {
+
 static std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index)
 {
     std::vector<ADDRESS_MAPPING_RECORD> mappings;
@@ -3874,4 +3876,6 @@ TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verif
         const std::string erased(signature.size(), erasedByte);
         CHECK(rsa2048SectionInfo(sha256, 'r', erased).find("\nSignature: not set") != std::string::npos);
     }
+}
+
 }

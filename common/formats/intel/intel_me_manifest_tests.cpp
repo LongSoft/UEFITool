@@ -30,6 +30,8 @@
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_me_manifest");
 
 TEST_CASE("A manifest's header is its item's header, and its info lists the header's fields")
@@ -314,3 +316,5 @@ TEST_CASE("The XMSS signature of a manifest covers the SHA-384 of what its RSA s
 }
 
 TEST_SUITE_END();
+
+}

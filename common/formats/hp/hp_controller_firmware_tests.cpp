@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "hp_controller_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_controller_firmware");
 
 // Parts that HP controller firmware loads later, with the given tags. Each has 10h bytes and one more per part
@@ -606,3 +608,5 @@ TEST_CASE("The HSS signatures of HP controller firmware sign the keys and the co
 }
 
 TEST_SUITE_END();
+
+}

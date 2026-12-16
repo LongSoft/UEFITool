@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "amd_chipset_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("amd_chipset_firmware");
 
 // Firmware of AMD's desktop chipsets. In the larger form 40h bytes behind the code are not in the checksum
@@ -165,3 +167,5 @@ TEST_CASE("AMD xHCI firmware is one part, or 8000h bytes of another part and tha
 }
 
 TEST_SUITE_END();
+
+}

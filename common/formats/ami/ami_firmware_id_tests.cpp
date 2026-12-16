@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "ami_firmware_id.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ami_firmware_id");
 
 static std::string header(const UINT8 version, const UINT16 size)
@@ -187,3 +189,5 @@ TEST_CASE("A build time that is no date is left out")
 }
 
 TEST_SUITE_END();
+
+}

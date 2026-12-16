@@ -24,6 +24,8 @@
 #include "../../third-party/zlib/zlib.h"
 #include "nuvoton_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("nuvoton_firmware");
 
 // The checksum of Nuvoton firmware: a CRC32 without its last inversion and with the bits in reverse order
@@ -101,3 +103,5 @@ TEST_CASE("Nuvoton controller firmware has one of two headers, and its checksums
 }
 
 TEST_SUITE_END();
+
+}

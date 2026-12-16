@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "phoenix_flash_map.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("phoenix_flash_map");
 
 static const std::string MICROCODES("\x0E\x69\x3F\xFD\xB0\xB4\x68\x4D\x89\xDB\x19\xA1\xA3\x31\x8F\x90", 16);
@@ -152,3 +154,5 @@ TEST_CASE("Data with another signature is no map")
 }
 
 TEST_SUITE_END();
+
+}

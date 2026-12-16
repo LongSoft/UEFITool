@@ -18,6 +18,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../../tests/unit/unit_tests.h"
 #include "tiano.h"
 
+namespace {
+
 static const UINT8 FORMATS[] = { COMPRESSION_ALGORITHM_EFI11, COMPRESSION_ALGORITHM_TIANO };
 
 static UByteArray bytesOf(const std::string & data)
@@ -245,4 +247,6 @@ TEST_CASE("A flipped bit never makes unpacking read or write out of bounds")
                 CHECK(unpacked.data.size() <= (int)data.size());
         }
     }
+}
+
 }

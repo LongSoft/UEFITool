@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "huawei_controller_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("huawei_controller_firmware");
 
 TEST_CASE("The area table in front of Huawei controller firmware is an item with its hash checked")
@@ -111,3 +113,5 @@ TEST_CASE("Huawei controller firmware has two hashes, or two signatures when it 
 }
 
 TEST_SUITE_END();
+
+}

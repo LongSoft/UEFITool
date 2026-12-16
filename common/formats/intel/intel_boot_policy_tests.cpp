@@ -26,6 +26,8 @@
 #include "../../utility.h"
 #include "intel_boot_policy.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_boot_policy");
 
 TEST_CASE("A boot policy in a raw area is an item, whether or not a FIT lists it")
@@ -366,3 +368,5 @@ TEST_CASE("A segment a Boot Policy lists twice is one integrity record")
 }
 
 TEST_SUITE_END();
+
+}

@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "lenovo_vpd.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("lenovo_vpd");
 
 TEST_CASE("Lenovo's vital product data shows the IDs of the BIOS and of the controller firmware")
@@ -70,3 +72,5 @@ TEST_CASE("Lenovo's vital product data at the end of its data is shorter")
 }
 
 TEST_SUITE_END();
+
+}

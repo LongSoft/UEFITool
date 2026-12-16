@@ -17,6 +17,8 @@
 #include "../../common/messagenumbers.h"
 #include "../../common/formats/intel/intel_pfr.h"
 
+namespace {
+
 TEST_CASE("A message number is shown as the letters of its format and three digits")
 {
     CHECK(str(messageNumberToUString(PfrMessages::ContentHashInvalid)) == "PFR-001");
@@ -54,4 +56,6 @@ TEST_CASE("A message line holds the level, the number and the place of the item 
     model.setCompressed(unpacked, true);
     const Message inUnpackedData = { MessageLevels::Info, number, UString("Fact"), unpacked };
     CHECK(str(messageToUString(&model, inUnpackedData)) == "info SEC-011 inside 100h: Fact");
+}
+
 }

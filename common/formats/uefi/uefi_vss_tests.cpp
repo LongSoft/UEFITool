@@ -24,6 +24,8 @@
 #include "../../third-party/zlib/zlib.h"
 #include "uefi_vss.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_vss");
 
 // The header of a store with one of the three signatures of a VSS store, or with the GUID of a VSS2 store
@@ -633,3 +635,5 @@ TEST_CASE("Blank bytes behind the variables are free space, and others a padding
 }
 
 TEST_SUITE_END();
+
+}

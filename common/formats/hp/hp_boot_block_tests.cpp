@@ -26,6 +26,8 @@
 #include "hp_boot_block.h"
 #include "../intel/intel_fit.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_boot_block");
 
 TEST_CASE("HP's signed backup of the boot block is found with the files or the volume in it")
@@ -180,3 +182,5 @@ TEST_CASE("The end of an AMD flash in HP's backup of the boot block shows the di
 }
 
 TEST_SUITE_END();
+
+}

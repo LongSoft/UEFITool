@@ -27,6 +27,8 @@
 #include "intel_cse_extension.h"
 #include "intel_fpt.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_fpt");
 
 TEST_CASE("Code partitions behind the last one of an ME partition table are found by their manifests")
@@ -299,3 +301,5 @@ TEST_CASE("Bytes behind the last partition of an ME partition table without a si
 }
 
 TEST_SUITE_END();
+
+}

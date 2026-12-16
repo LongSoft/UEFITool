@@ -25,6 +25,8 @@
 #include "../../types.h"
 #include "intel_imd.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_imd");
 
 TEST_CASE("Region 2 holding an $IMD directory is an IMD region whose directory has its records as entries")
@@ -115,3 +117,5 @@ TEST_CASE("$IMD properties that run past their record are reported, and the reco
 }
 
 TEST_SUITE_END();
+
+}

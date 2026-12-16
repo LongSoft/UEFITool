@@ -27,6 +27,8 @@
 #include "intel_boot_guard.h"
 #include "intel_fit.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_fit");
 
 TEST_CASE("FIT entries are looked up through the address mapping, the image's first byte included")
@@ -763,3 +765,5 @@ TEST_CASE("A startup ACM without a key manifest is told on the ACM that was read
 }
 
 TEST_SUITE_END();
+
+}

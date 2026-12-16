@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "intel_vbt.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_vbt");
 
 TEST_CASE("A video BIOS table in a raw area is an item named by its platform")
@@ -97,3 +99,5 @@ TEST_CASE("A video BIOS table behind a header with its name is an item of the wh
 }
 
 TEST_SUITE_END();
+
+}

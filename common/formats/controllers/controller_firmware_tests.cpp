@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "controller_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("controller_firmware");
 
 TEST_CASE("The texts in SMSC controller firmware tell its kind, chip and compile date")
@@ -70,4 +72,6 @@ TEST_CASE("Every kind of controller has an item type of its own, and its maker i
     }
     CHECK(!isControllerFirmware(Types::ControllerDirectory));
     CHECK(!isControllerFirmware(Types::Padding));
+}
+
 }

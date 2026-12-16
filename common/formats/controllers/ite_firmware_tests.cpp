@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "ite_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ite_firmware");
 
 // ITE controller firmware for the 8051: the reset vector, the marker at 40h with the name behind it, and code
@@ -211,3 +213,5 @@ TEST_CASE("ITE controller firmware doesn't end at other firmware inside its code
 }
 
 TEST_SUITE_END();
+
+}

@@ -26,6 +26,8 @@
 #include "../../types.h"
 #include "phoenix_hash_file.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("phoenix_hash_file");
 
 // A Phoenix flash map of areas given as (offset, size) in the flash image
@@ -298,3 +300,5 @@ TEST_CASE("Phoenix hash file ranges are checked without a volume top file, or wi
 }
 
 TEST_SUITE_END();
+
+}

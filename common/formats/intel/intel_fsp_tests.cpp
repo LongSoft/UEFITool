@@ -26,6 +26,8 @@
 #include "intel_fsp.h"
 #include "intel_key_signature.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_fsp");
 
 // The hashes of a part of Intel's FSP as its boot manifest has them
@@ -225,3 +227,5 @@ TEST_CASE("The FSP boot manifest of another copy of the boot block is checked ag
 }
 
 TEST_SUITE_END();
+
+}

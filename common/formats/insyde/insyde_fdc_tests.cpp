@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "insyde_fdc.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_fdc");
 
 #define TEST_STORE_SIZE 0x200
@@ -186,3 +188,5 @@ TEST_CASE("The signature alone is no store without the header of a volume")
 }
 
 TEST_SUITE_END();
+
+}

@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "insyde_version_table.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_version_table");
 
 // Insyde's version table without its later fields
@@ -148,3 +150,5 @@ TEST_CASE("Insyde's version table shows a date only when it has one, and no text
 }
 
 TEST_SUITE_END();
+
+}

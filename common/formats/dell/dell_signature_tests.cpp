@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "dell_signature.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("dell_signature");
 
 TEST_CASE("The signature in front of Dell's tables covers the rest of them")
@@ -47,3 +49,5 @@ TEST_CASE("The signature in front of Dell's tables covers the rest of them")
 }
 
 TEST_SUITE_END();
+
+}

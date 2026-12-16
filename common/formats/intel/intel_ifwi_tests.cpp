@@ -25,6 +25,8 @@
 #include "../../utility.h"
 #include "intel_ifwi.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_ifwi");
 
 TEST_CASE("An ME region of no known layout is reported as one, though its IFWI offsets point past it")
@@ -95,3 +97,5 @@ TEST_CASE("The checksum of an IFWI 1.7 header is a CRC32 of HeaderSize bytes beh
 }
 
 TEST_SUITE_END();
+
+}

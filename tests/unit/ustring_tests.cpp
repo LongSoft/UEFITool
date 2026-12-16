@@ -12,6 +12,8 @@
 
 #include "unit_tests.h"
 
+namespace {
+
 TEST_CASE("uFromUcs2 stops at a NUL character or at the end of the field")
 {
     // No terminator inside the field, so the field size is the only limit
@@ -152,4 +154,6 @@ TEST_CASE("UStrings are ordered by their characters, a beginning before the whol
     CHECK_FALSE(UString("ab") < UString("a"));
     CHECK_FALSE(UString("a") < UString("a"));
     CHECK(UString("z") < uFromLatin1("\xE9", 1));
+}
+
 }

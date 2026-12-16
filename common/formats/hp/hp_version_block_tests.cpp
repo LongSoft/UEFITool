@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "hp_version_block.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("hp_version_block");
 
 TEST_CASE("HP's block at the end of a volume shows the board and the version")
@@ -87,3 +89,5 @@ TEST_CASE("HP's version block holds a checksum that makes the words of its volum
 }
 
 TEST_SUITE_END();
+
+}

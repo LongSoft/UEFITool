@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "cypress_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("cypress_firmware");
 
 // Cypress USB-C controller firmware: the silicon ID, then rows of flash data, each with its number, its size and a
@@ -74,3 +76,5 @@ TEST_CASE("Cypress USB-C controller firmware ends behind its last valid row")
 }
 
 TEST_SUITE_END();
+
+}

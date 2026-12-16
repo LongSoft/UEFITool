@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "microsoft_slic.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("microsoft_slic");
 
 static std::string slicPubkey()
@@ -166,3 +168,5 @@ TEST_CASE("The signature of a SLIC marker is verified with the key of the image"
 }
 
 TEST_SUITE_END();
+
+}

@@ -25,6 +25,8 @@
 #include "../../third-party/zlib/zlib.h"
 #include "microchip_firmware.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("microchip_firmware");
 
 // The public key of a pair made for these tests, and its signatures of the header and the code of the two kinds of
@@ -246,3 +248,5 @@ TEST_CASE("The start of Microchip controller firmware stays padding when the res
 }
 
 TEST_SUITE_END();
+
+}

@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "microsoft_region_list.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("microsoft_region_list");
 
 static std::string listHeader(const UINT8 version, const size_t listSize, const UINT8 count)
@@ -196,3 +198,5 @@ TEST_CASE("A list cut short is none")
 }
 
 TEST_SUITE_END();
+
+}

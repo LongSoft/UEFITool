@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "insyde_dmi_store.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("insyde_dmi_store");
 
 // A record of Insyde's DMI store: a field of an SMBIOS structure, its state and its value
@@ -125,3 +127,5 @@ TEST_CASE("A DMI store stays with its file outside a volume, which the brute-for
 }
 
 TEST_SUITE_END();
+
+}

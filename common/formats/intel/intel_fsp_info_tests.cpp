@@ -24,6 +24,8 @@
 #include "../../types.h"
 #include "intel_fsp_info.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_fsp_info");
 
 static std::string headerOf(const UINT8 revision, const UINT8 specVersion, const UINT16 component,
@@ -307,3 +309,5 @@ TEST_CASE("An FSP info header stays with its file outside a volume, which the br
 }
 
 TEST_SUITE_END();
+
+}

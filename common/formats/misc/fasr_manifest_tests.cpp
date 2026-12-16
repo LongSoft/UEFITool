@@ -26,6 +26,8 @@
 #include "../../utility.h"
 #include "fasr_manifest.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("fasr_manifest");
 
 // A PCR value extended by a SHA-256 hash
@@ -229,3 +231,5 @@ TEST_CASE("The events and PCR values of a FASR manifest are limited")
 }
 
 TEST_SUITE_END();
+
+}

@@ -16,6 +16,8 @@
 #include "../../UEFITool/ffsfinder.h"
 #include "../../common/types.h"
 
+namespace {
+
 // The messages of a search, one per line
 static std::string found(FfsFinder & finder)
 {
@@ -73,4 +75,6 @@ TEST_CASE("The searches look into the unpacked data of an item without children"
     CHECK(finder.findHexPattern(ba("6c657061636b"), SEARCH_MODE_ALL) == U_SUCCESS);
     CHECK(found(finder)
           == "Hex pattern \"6c657061636b\" found as \"6C657061636B\" in module at header-offset 04h\n");
+}
+
 }

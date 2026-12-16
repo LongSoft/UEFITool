@@ -33,6 +33,8 @@
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_cpd");
 
 TEST_CASE("A file holding one CSE partition is an ME partition named as its CPD")
@@ -389,3 +391,5 @@ TEST_CASE("Parts of a split partition that don't make a whole are read on their 
 }
 
 TEST_SUITE_END();
+
+}

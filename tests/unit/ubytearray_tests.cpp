@@ -17,6 +17,8 @@
 
 #include "unit_tests.h"
 
+namespace {
+
 TEST_CASE("left, right and mid clamp out-of-range arguments")
 {
     const UByteArray a = ba("abcdef");
@@ -112,3 +114,5 @@ TEST_CASE("Copies and whole-range slices share data until one of them is written
     CHECK_THROWS_AS(empty.at(0), std::out_of_range);
 }
 #endif
+
+}

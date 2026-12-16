@@ -29,6 +29,8 @@
 #include "ami_capsule_header.h"
 #include "ami_rom_layout.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("ami_capsule_header");
 
 static const size_t COPY_SIZE = 0x800;
@@ -227,3 +229,5 @@ TEST_CASE("A leaked signing or root key in the copy is reported")
 }
 
 TEST_SUITE_END();
+
+}

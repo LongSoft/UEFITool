@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "uefi_package_offsets.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("uefi_package_offsets");
 
 static std::string recordOf(const UByteArray & kind, const UINT64 offset)
@@ -123,3 +125,5 @@ TEST_CASE("As many records as a raw section can have are all shown")
 }
 
 TEST_SUITE_END();
+
+}

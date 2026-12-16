@@ -29,6 +29,8 @@
 #include "intel_bios_info.h"
 #include "intel_fit.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("intel_bios_info");
 
 static std::string biosInfoEntry(const UINT8 type, const UINT8 attributes, const UINT32 size, const UINT64 address)
@@ -254,3 +256,5 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, an executable with a BIOS inf
 }
 
 TEST_SUITE_END();
+
+}

@@ -23,6 +23,8 @@
 #include "../../types.h"
 #include "lenovo_lenv.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("lenovo_lenv");
 
 // A record of a Lenovo LENV store before it is XORed: a GUID of the given byte, the data size and the data
@@ -185,3 +187,5 @@ TEST_CASE("A LENV record of software licensing data shows its fields and the pro
 }
 
 TEST_SUITE_END();
+
+}

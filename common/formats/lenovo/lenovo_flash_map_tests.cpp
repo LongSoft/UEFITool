@@ -26,6 +26,8 @@
 #include "../../types.h"
 #include "lenovo_flash_map.h"
 
+namespace {
+
 TEST_SUITE_BEGIN("lenovo_flash_map");
 
 TEST_CASE("Lenovo's flash map is a table with an item for every range")
@@ -103,3 +105,5 @@ TEST_CASE("In an AMD image, the ranges of Lenovo's flash map are references to t
 }
 
 TEST_SUITE_END();
+
+}
