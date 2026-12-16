@@ -79,8 +79,6 @@ UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & da
 
 USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
 {
-    if (!ffsParser->nonPiParsing)
-        return U_SUCCESS;
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
@@ -89,6 +87,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
     const UINT32 bodySize = (UINT32)body.size();
     const ByteReader reader(body);
     const bool isInFdcStore = model->type(index) == Types::FdcStore;
+    // UEFIFind's default mode leaves the stores whole, and looks only for the volumes some images keep in the
+    // NVRAM volume, which can run past its end as in the normal parse
+    const bool parseStores = ffsParser->nonPiParsing;
     RawAreaSearch search(*ffsParser, body, index);
     search.dataOffset = localOffset;
 
@@ -99,8 +100,10 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
         UINT32 itemSize = 0;
         RawAreaItem found;
         // An FDC store holds nothing but variable stores
-        if (variableStoreFormats.find(search, offset, offset, found)
-            || (!isInFdcStore && nvramFormats.find(search, offset, offset, found))) {
+        const bool storeFound = parseStores
+            && (variableStoreFormats.find(search, offset, offset, found)
+                || (!isInFdcStore && nvramFormats.find(search, offset, offset, found)));
+        if (storeFound) {
             addOtherData(index, body, itemsEnd, offset);
             itemsEnd = offset;
             if (found.format->parse(*ffsParser, body.mid(offset, found.size), localOffset + offset, index)
@@ -124,8 +127,10 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
         itemsEnd = offset;
     }
 
-    // An FDC store without any store in it stays a single item
-    if (itemsEnd >= bodySize || (isInFdcStore && model->rowCount(index) == 0))
+    // An FDC store without any store in it stays a single item, as does an NVRAM volume without a volume in it
+    // in UEFIFind's default mode
+    const bool staysWhole = (isInFdcStore || !parseStores) && model->rowCount(index) == 0;
+    if (itemsEnd >= bodySize || staysWhole)
         return U_SUCCESS;
     const UByteArray rest = body.mid(itemsEnd);
     if (isUniformByte(rest, NVRAM_ERASED_BYTE))

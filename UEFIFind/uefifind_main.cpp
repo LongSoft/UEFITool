@@ -59,7 +59,7 @@ void print_usage()
         std::endl <<
         "         deep searches as all does, and also in the items of data that doesn't lead to UEFI PI," <<
         std::endl <<
-        "         such as ME firmware, NVRAM and raw files, which the other modes search as a whole." <<
+        "         such as ME firmware, NVRAM stores and the FIT, which the other modes search as a whole." <<
         std::endl <<
         "         sections lists each file GUID with the type of the section the pattern is in, FF if none," <<
         std::endl <<

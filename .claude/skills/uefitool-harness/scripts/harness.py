@@ -1649,7 +1649,7 @@ def cmd_same_code(a):
 
 def dump_by_type_image():
     """A volume image section and an LZMA GUIDed section, in a firmware volume file and a freeform file, for
-    UEFIExtract's dumps by section type, a volume in a raw file for UEFIFind's deep mode, and behind the volume,
+    UEFIExtract's dumps by section type, a volume in a raw file for UEFIFind, and behind the volume,
     packed data that has no items below it. Returns the image and the files each dump must write."""
     import make_crafted as mc
     fv_guid, lzma_file_guid = '33333333-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000002'
@@ -1722,13 +1722,13 @@ def cmd_cli(a):
     ok, guid, usage_shown = True, '11111111-0000-0000-0000-000000000000', False
     dump_image, dumps = dump_by_type_image()
     keys_image, key_files = boot_guard_keys_image()
-    # UEFIFind's sections result names the innermost section holding the pattern, FF for none. Raw files stay
-    # whole but in deep mode, which names the file in them
+    # UEFIFind's sections result names the innermost section holding the pattern, FF for none. Every mode
+    # searches a raw file for volumes, and names the file in them
     finds = [('find: in a raw file', 'body', b'inner raw file', '33333333-0000-0000-0000-000000000003 FF\n'),
              ('find: in a raw section', 'body', b'packed data', '33333333-0000-0000-0000-000000000002 19\n'),
              ('find: in unpacked data', 'body', b'flash settings', '00000000-0000-0000-0000-000000000000 FF\n'),
-             ('find: raw file stays whole', 'all', b'file in a raw file',
-              '33333333-0000-0000-0000-000000000004 FF\n'),
+             ('find: volume in a raw file', 'all', b'file in a raw file',
+              '33333333-0000-0000-0000-000000000005 FF\n'),
              ('find: deep in a raw file', 'deep', b'file in a raw file',
               '33333333-0000-0000-0000-000000000005 FF\n')]
     # A pattern file mixes both kinds, and each line gets the result it gets alone

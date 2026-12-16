@@ -3169,7 +3169,7 @@ TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased by
     CHECK_FALSE(hasMessage(emptyParser, "NVAR"));
 }
 
-TEST_CASE("Without the parsers of data that isn't UEFI PI, NVRAM, ME and FIT data and raw files stay whole")
+TEST_CASE("Without the parsers of data that isn't UEFI PI, NVRAM, ME and FIT data stay whole")
 {
     // A raw file with a DVAR store, one with a volume, the FIT, and behind the top volume another DVAR store
     std::string dvar = std::string("DVAR") + std::string(4, '\0') + std::string(0xF8, '\xFF');
@@ -3197,7 +3197,8 @@ TEST_CASE("Without the parsers of data that isn't UEFI PI, NVRAM, ME and FIT dat
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, Types::DellDvarStore) == (enabled ? 2 : 0));
-        CHECK(countItems(model, Types::Volume) == (enabled ? 2 : 1));
+        // The volume in the raw file leads to files, so it is there either way
+        CHECK(countItems(model, Types::Volume) == 2);
         CHECK(firstItem(model, Types::IntelFit).isValid() == (enabled != 0));
 
         TreeModel meModel;
@@ -3235,6 +3236,27 @@ TEST_CASE("Without the parsers of data that isn't UEFI PI, only the data that le
         const UModelIndex romHole = firstItem(model, Types::File);
         REQUIRE(romHole.isValid());
         CHECK(model.text(romHole) == UString("AMI ROM hole"));
+    }
+}
+
+TEST_CASE(
+    "Without the parsers of data that isn't UEFI PI, raw sections and NVRAM volumes are searched for volumes")
+{
+    // A volume in a raw section of a freeform file, and an NVRAM volume that holds a volume behind its data,
+    // which runs past its end
+    const std::string inner =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x43, EFI_FV_FILETYPE_RAW, "qq")), 0x1000);
+    const std::string file = ffsFile(0x42, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, inner));
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file)) + volumeInNvramVolume(0x4000));
+    for (int enabled = 0; enabled < 2; enabled++) {
+        CAPTURE(enabled);
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setNonPiParsing(enabled != 0);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Volume) == 4);
+        CHECK(countItems(model, Types::File) == 3);
     }
 }
 

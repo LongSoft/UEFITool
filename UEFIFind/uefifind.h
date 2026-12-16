@@ -30,7 +30,7 @@ public:
     ~UEFIFind();
 
     // Reads and parses the image. A deep search also goes into the data that doesn't lead to UEFI PI, such as ME
-    // firmware, NVRAM and raw files, which stay whole otherwise
+    // firmware, NVRAM stores and the FIT, which stay whole otherwise
     USTATUS init(const UString & path, const bool deep = false);
     USTATUS find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result,
                  const bool sections = false);

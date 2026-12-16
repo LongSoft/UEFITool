@@ -2158,8 +2158,9 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
         if (bruteForce)
             bruteForceImageBodies.push_back(index);
         if (parseSections(model->body(index), index, true) != U_SUCCESS) {
+            // UEFIFind's default mode searches the body for volumes only, which it then looks for
             if (!nonPiParsing)
-                return U_SUCCESS;
+                return parseRawArea(index);
             // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
             // NVAR stores and ACPI tables into raw files without a section around them
             if (parseAmiNvar(*this, index, true) == U_SUCCESS) {
@@ -3632,9 +3633,10 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         return result;
     }
 
-    // UEFIFind's default mode parses UEFI PI and what leads to it. Of raw sections, PI knows only apriori files
+    // UEFIFind's default mode parses UEFI PI and what leads to it. Of raw sections, PI knows only apriori files,
+    // so the others are searched for volumes only, which it then looks for
     if (!nonPiParsing)
-        return U_SUCCESS;
+        return parseRawArea(index);
 
     if (parentFileGuid == NVRAM_NVAR_EXTERNAL_DEFAULTS_FILE_GUID) { // AMI NVRAM external defaults
         // Rename parent file
