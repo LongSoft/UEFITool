@@ -144,7 +144,7 @@ bool FfsParser::onlyFreeSpaceIsCutOff(const UByteArray & volume)
         return false;
 
     // Only FFS volumes can tell free space from data
-    if (volumeRecord.ffsVersion != 2 && volumeRecord.ffsVersion != 3)
+    if (volumeRecord.ffsVersion != FFS_VERSION_2 && volumeRecord.ffsVersion != FFS_VERSION_3)
         return false;
     return parseVolumeBody(scratchParser, volumeIndex, true) == U_SUCCESS;
 }

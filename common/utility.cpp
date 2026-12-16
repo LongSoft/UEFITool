@@ -163,6 +163,17 @@ UString hexBytes(const std::string & bytes, const bool lines, const size_t lengt
     return result;
 }
 
+UString spacedHexBytes(const UByteArray & bytes)
+{
+    UString result;
+    for (int i = 0; i < bytes.size(); i++) {
+        if (i > 0)
+            result += UString(" ");
+        result += usprintf("%02X", (UINT8)bytes.at(i));
+    }
+    return result;
+}
+
 UINT32 littleEndian24(const UINT8* bytes)
 {
     return (UINT32)bytes[2] << 16 | (UINT32)bytes[1] << 8 | bytes[0];

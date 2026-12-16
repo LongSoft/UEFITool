@@ -229,8 +229,8 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     // one of FFS version 2 outside a volume
     if (!volumeFacts(*this, leaf, leafIndex.facts)) {
         leafIndex.facts = VOLUME_RECORD();
-        leafIndex.facts.ffsVersion = 2;
-        leafIndex.facts.emptyByte = 0xFF;
+        leafIndex.facts.ffsVersion = FFS_VERSION_2;
+        leafIndex.facts.emptyByte = ERASED_BYTE;
     }
     const std::vector<AncestorState> ancestorStates = saveAncestorStates(leaf);
     bool anyFind = false;
@@ -390,7 +390,7 @@ static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, c
         return false;
     facts = VOLUME_RECORD();
     facts.alignment = 8;
-    facts.ffsVersion = 2;
+    facts.ffsVersion = FFS_VERSION_2;
     facts.emptyByte = emptyByte;
     facts.revision = 2;
     facts.isWeakAligned = TRUE;
@@ -399,7 +399,7 @@ static bool ffsRunAt(const UByteArray & data, const std::vector<UINT8> & sums, c
     for (;;) {
         files.push_back(std::make_pair(at, size));
         if (large)
-            facts.ffsVersion = 3;
+            facts.ffsVersion = FFS_VERSION_3;
         const UINT64 end = (UINT64)at + size - offset;
         const UINT64 next[2] = { offset + ((end + 7) & ~(UINT64)7), offset + ((end + 3) & ~(UINT64)3) };
         bool found = false;
@@ -1531,7 +1531,7 @@ static UINT32 bruteForceSectionHeaderSize(const UByteArray & data, const UINT64 
     UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
     size = uint24ToUint32(header.Size);
     EFI_COMMON_SECTION_HEADER2 header2;
-    if (ffsVersion == 3 && size == EFI_SECTION2_IS_USED) {
+    if (ffsVersion == FFS_VERSION_3 && size == EFI_SECTION2_IS_USED) {
         if (!reader.read(offset, header2))
             return 0;
         size = header2.ExtendedSize;
@@ -1755,12 +1755,16 @@ bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offse
                              UByteArray(), UByteArray(), UByteArray(), Fixed, UModelIndex());
     scratchParser.bruteForceFileFacts[root.internalPointer()] = leafIndex.facts;
     for (size_t i = 0; i < starts.size(); i++) {
+        const UINT32 start = starts[i];
+        const UINT32 size = sizes[i];
         UModelIndex probed;
-        if (bruteForceSpend(leafIndex, BfSections, offset, sizes[i])
-            && parseSectionHeader(scratchParser, data.mid(starts[i], sizes[i]), 0, root, probed, true) == U_SUCCESS
-            && nextOverrunningFile(data, leafIndex.starts, leafIndex.sums, starts[i], sizes[i]) == UINT32_MAX
-            && nextOverrunningImage(data, false, starts[i], sizes[i]) == UINT32_MAX
-            && nextOverrunningImage(data, true, starts[i], sizes[i]) == UINT32_MAX)
+        const bool parsed = bruteForceSpend(leafIndex, BfSections, offset, size)
+            && parseSectionHeader(scratchParser, data.mid(start, size), 0, root, probed, true) == U_SUCCESS;
+        const bool overrun = parsed
+            && (nextOverrunningFile(data, leafIndex.starts, leafIndex.sums, start, size) != UINT32_MAX
+                || nextOverrunningImage(data, false, start, size) != UINT32_MAX
+                || nextOverrunningImage(data, true, start, size) != UINT32_MAX);
+        if (parsed && !overrun)
             continue;
         // The section that fails ends every run it is in there, so none from it on counts either
         if (i <= firstValid) {

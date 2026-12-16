@@ -208,6 +208,60 @@ TEST_CASE("A volume with more pad file GUIDs than it keeps records the first one
     CHECK(hasMessage(parser, "pad file GUIDs"));
 }
 
+TEST_CASE("A volume whose header doesn't fit in its length is reported and kept as padding")
+{
+    std::string volume = ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, "abc")), 0x1000);
+    std::string message;
+    SUBCASE("A header length smaller than the header")
+    {
+        put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, HeaderLength), 0x30, 2);
+        message = "Input volume header length 0030h (48) is smaller than volume header size";
+    }
+    SUBCASE("A header length past the end of the volume")
+    {
+        put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, HeaderLength), 0x2000, 2);
+        message = "Volume header overlaps the end of data";
+    }
+    SUBCASE("An extended header past the end of the volume")
+    {
+        put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, ExtHeaderOffset), 0xFF8, 2);
+        message = "Extended volume header overlaps the end of data";
+    }
+    const UByteArray image = toBytes(volume);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(parser, message));
+    CHECK(hasMessage(parser, "Volume header parsing failed with error Invalid UEFI volume"));
+    CHECK(countItems(model, Types::Volume) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A file whose extended size can't hold its header is non-UEFI data, and the files behind it are parsed")
+{
+    // A large file in a volume of revision 2 and FFS version 2 keeps its size in the 4 bytes behind its header,
+    // which here are the start of the next file's GUID
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x11, EFI_FV_FILETYPE_RAW, std::string(), FFS_ATTRIB_LARGE_FILE));
+    const std::string guid = std::string("\x18\0\0\0", 4) + std::string(12, 'G');
+    files.push_back(ffsFileWithGuid(guid, EFI_FV_FILETYPE_RAW, std::string(8, 'D')));
+    const UByteArray image = toBytes(ffsVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(parser, "File header parsing failed with error Invalid file"));
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 2);
+    const UModelIndex padding = model.index(0, 0, volume);
+    CHECK(model.type(padding) == Types::Padding);
+    CHECK(str(model.name(padding)) == "Non-UEFI data");
+    CHECK(model.body(padding).size() == 0x18);
+    const UModelIndex file = model.index(1, 0, volume);
+    CHECK(model.type(file) == Types::File);
+    CHECK(model.header(file).left(16) == toBytes(guid));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_SUITE_END();
 
 }

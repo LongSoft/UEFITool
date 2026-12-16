@@ -196,6 +196,8 @@ extern const std::vector<UByteArray> FFSv3Volumes;
 #define EFI_FVB_ALIGNMENT_16K      0x20000000
 #define EFI_FVB_ALIGNMENT_32K      0x40000000
 #define EFI_FVB_ALIGNMENT_64K      0x80000000
+// All the alignment bits above, which count only with the alignment capability
+#define EFI_FVB_ALIGNMENT_BITS 0xFFFF0000
 // Revision 2
 #define EFI_FVB2_READ_DISABLED_CAP  0x00000001
 #define EFI_FVB2_READ_ENABLED_CAP   0x00000002
@@ -592,6 +594,11 @@ typedef struct X86_RESET_VECTOR_DATA_ {
 #define ENCRYPTED_DATA_SIGNATURE      0x534F4942UL // BIOS
 #define ENCRYPTED_DATA_BLOCK_SIZE     16
 #define ENCRYPTED_DATA_SIGNATURE_SIZE 0x48 // Room for the longest signature with a key of 256 bits
+// The signature is a DER sequence of two integers, each with a tag and a length in front
+#define ENCRYPTED_DATA_DER_SEQUENCE         0x30
+#define ENCRYPTED_DATA_DER_INTEGER          0x02
+#define ENCRYPTED_DATA_DER_HEADER_SIZE      2
+#define ENCRYPTED_DATA_DER_INTEGER_MAX_SIZE 33 // Of the first integer
 
 typedef struct ENCRYPTED_DATA_HEADER_ {
     UINT32 Signature;

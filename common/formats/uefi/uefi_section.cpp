@@ -165,10 +165,7 @@ static void keepAlignmentBytes(ParserContext & context, const UByteArray & secti
                            UString("Unexpected bytes found in section alignment area, should all be 00h"),
                            sectionIndex);
         context.addPin(sectionIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
-        UString bytes = usprintf("%02X", (UINT8)alignmentBytes.at(0));
-        for (UINT32 i = 1; i < count; i++)
-            bytes += usprintf(" %02X", (UINT8)alignmentBytes.at(i));
-        model->addInfoLine(sectionIndex, UString("Alignment bytes: ") + bytes);
+        model->addInfoLine(sectionIndex, UString("Alignment bytes: ") + spacedHexBytes(alignmentBytes));
     }
     // Every byte of the image is in an item
     model->setAlignmentBytes(sectionIndex, alignmentBytes);

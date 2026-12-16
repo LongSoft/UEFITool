@@ -116,27 +116,42 @@ bool volumeFacts(ParserContext & context, const UModelIndex & index, VOLUME_RECO
     return false;
 }
 
-// The size of an encrypted volume in the body of a file, or 0 when there is none. The signature behind the data is
-// two numbers, each with a type, a size and at most 33 bytes, in a sequence that has a type and a size too
+// The signature behind encrypted data is a DER sequence of two integers, each with a tag and a length in front,
+// and the first of at most 33 bytes
+static bool isEncryptedDataSignature(const std::vector<UINT8> & signature)
+{
+    const UINT8 firstLength = signature[ENCRYPTED_DATA_DER_HEADER_SIZE + 1];
+    const bool firstInteger = signature[0] == ENCRYPTED_DATA_DER_SEQUENCE
+        && signature[ENCRYPTED_DATA_DER_HEADER_SIZE] == ENCRYPTED_DATA_DER_INTEGER
+        && firstLength <= ENCRYPTED_DATA_DER_INTEGER_MAX_SIZE;
+    if (!firstInteger)
+        return false;
+    const UINT32 second = 2 * ENCRYPTED_DATA_DER_HEADER_SIZE + firstLength;
+    if (signature[second] != ENCRYPTED_DATA_DER_INTEGER)
+        return false;
+    const UINT32 sequenceLength =
+        ENCRYPTED_DATA_DER_HEADER_SIZE + firstLength + ENCRYPTED_DATA_DER_HEADER_SIZE + signature[second + 1];
+    return signature[1] == sequenceLength
+        && signature[1] <= ENCRYPTED_DATA_SIGNATURE_SIZE - ENCRYPTED_DATA_DER_HEADER_SIZE;
+}
+
+// The size of an encrypted volume in the body of a file, or 0 when there is none. The data comes in whole blocks,
+// with the signature behind it
 UINT32 encryptedDataSize(const ByteReader & reader, const UINT64 offset)
 {
     const UINT32 overhead = sizeof(ENCRYPTED_DATA_HEADER) + ENCRYPTED_DATA_SIGNATURE_SIZE;
     ENCRYPTED_DATA_HEADER header;
-    std::vector<UINT8> signature;
-    if (!reader.read(offset, header)
-        || header.Signature != ENCRYPTED_DATA_SIGNATURE
-        || header.TotalSize <= overhead
-        || (header.TotalSize - overhead) % ENCRYPTED_DATA_BLOCK_SIZE != 0
-        || !reader.readArray(offset + header.TotalSize - ENCRYPTED_DATA_SIGNATURE_SIZE,
-                             ENCRYPTED_DATA_SIGNATURE_SIZE, signature))
+    if (!reader.read(offset, header) || header.Signature != ENCRYPTED_DATA_SIGNATURE)
         return 0;
-    const UINT32 second = 4 + signature[3];
-    if (signature[0] != 0x30
-        || signature[2] != 0x02
-        || signature[3] > 33
-        || signature[second] != 0x02
-        || signature[1] != 2 + signature[3] + 2 + signature[second + 1]
-        || signature[1] > ENCRYPTED_DATA_SIGNATURE_SIZE - 2)
+    const bool wholeBlocks =
+        header.TotalSize > overhead && (header.TotalSize - overhead) % ENCRYPTED_DATA_BLOCK_SIZE == 0;
+    if (!wholeBlocks)
+        return 0;
+    std::vector<UINT8> signature;
+    if (!reader.readArray(offset + header.TotalSize - ENCRYPTED_DATA_SIGNATURE_SIZE, ENCRYPTED_DATA_SIGNATURE_SIZE,
+                          signature))
+        return 0;
+    if (!isEncryptedDataSignature(signature))
         return 0;
     return header.TotalSize;
 }
@@ -154,11 +169,115 @@ void addVolumeSignatureRecord(ParserContext & context, const UModelIndex & index
                          context.integrityGroups, model->base(index) + signedOffset, volumeSize - signedOffset);
 }
 
+// HP marks its NVRAM volume with its file system GUID too, and that volume holds a VSS2 store right after the
+// header instead of files
+static bool holdsVss2Store(const UByteArray & volume, const UINT32 offset)
+{
+    const UByteArray storeSignature = volume.mid(offset, sizeof(EFI_GUID));
+    const bool vss2 =
+        storeSignature == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID || storeSignature == NVRAM_VSS2_STORE_GUID;
+    VSS2_VARIABLE_STORE_HEADER storeHeader;
+    return vss2
+        && ByteReader(volume).read(offset, storeHeader)
+        && storeHeader.Format == NVRAM_VSS_VARIABLE_STORE_FORMATTED;
+}
+
+// The kind of a volume, by its file system GUID and what follows its header
+static UINT8 volumeSubtype(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader,
+                           const UINT32 headerSize)
+{
+    const UByteArray guid(reinterpret_cast<const char*>(&volumeHeader.FileSystemGuid), sizeof(EFI_GUID));
+    if (guid == EFI_HP_FILE_SYSTEM_GUID && holdsVss2Store(volume, headerSize))
+        return Subtypes::NvramVolume;
+    if (std::find(FFSv2Volumes.begin(), FFSv2Volumes.end(), guid) != FFSv2Volumes.end())
+        return Subtypes::Ffs2Volume;
+    if (std::find(FFSv3Volumes.begin(), FFSv3Volumes.end(), guid) != FFSv3Volumes.end())
+        return Subtypes::Ffs3Volume;
+    const bool nvram = guid == NVRAM_MAIN_STORE_VOLUME_GUID
+        || guid == NVRAM_ADDITIONAL_STORE_VOLUME_GUID
+        || guid == NVRAM_SYSTEM_NV_DATA_VOLUME_GUID;
+    if (nvram)
+        return Subtypes::NvramVolume;
+    // Older Apple images mark their microcode volume with a file system GUID of all zeros
+    const bool appleMicrocode = guid == EFI_APPLE_MICROCODE_VOLUME_GUID
+        || (guid == ZERO_GUID && isIntelMicrocodeVolume(volume, volumeHeader.HeaderLength));
+    if (appleMicrocode)
+        return Subtypes::AppleMicrocodeVolume;
+    return Subtypes::UnknownVolume;
+}
+
+// The size of the first block map entry's blocks times their number should be that of the volume. When it isn't,
+// the field that the volume's size can be divided by is the one shown as right
+static void addBlockMapInfo(const EFI_FV_BLOCK_MAP_ENTRY & entry, const UINT32 volumeSize, ItemInfo & info)
+{
+    UString numBlocks = usprintf("%Xh (%u)", entry.NumBlocks, entry.NumBlocks);
+    UString length = usprintf("%Xh (%u)", entry.Length, entry.Length);
+    const UString zero(", invalid, can not be zero");
+    const UString valid(", valid");
+    if (entry.NumBlocks == 0)
+        numBlocks += zero;
+    if (entry.Length == 0)
+        length += zero;
+    const bool bothSet = entry.NumBlocks != 0 && entry.Length != 0;
+    const UINT32 blocksSize = entry.NumBlocks * entry.Length;
+    if (bothSet && blocksSize == volumeSize) {
+        numBlocks += valid;
+        length += valid;
+    }
+    else if (bothSet && blocksSize % entry.Length == 0 && volumeSize % entry.Length == 0) {
+        numBlocks += usprintf(", invalid, should be %Xh", volumeSize / entry.Length);
+        length += valid;
+    }
+    else if (bothSet && blocksSize % entry.NumBlocks == 0 && volumeSize % entry.NumBlocks == 0) {
+        numBlocks += valid;
+        length += usprintf(", invalid, should be %Xh", volumeSize / entry.NumBlocks);
+    }
+    info.text("Number of blocks", numBlocks);
+    info.text("Length", length);
+}
+
+// What is wrong with the header of a volume, in the order of its messages
+struct VolumeHeaderFacts {
+    VolumeHeaderFacts() : invalidChecksum(false), alignmentBitsSet(false), unaligned(false), unknownRevision(false)
+    { }
+    bool invalidChecksum;
+    bool alignmentBitsSet;
+    bool unaligned;
+    bool unknownRevision;
+};
+
+static void reportVolumeHeader(ParserContext & context, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader,
+                               const VolumeHeaderFacts & facts, const VolumeEntries & entries,
+                               const UModelIndex & index)
+{
+    if (context.model->subtype(index) == Subtypes::UnknownVolume)
+        context.msgWarning(VolumeMessages::FileSystemUnknown,
+                           UString("Unknown file system ") + guidToUString(volumeHeader.FileSystemGuid), index);
+    if (entries.invalidOffset != 0)
+        context.msgError(
+            VolumeMessages::EntrySizeInvalid,
+            usprintf("Entry of the extended volume header at %Xh has an invalid size", entries.invalidOffset),
+            index);
+    if (entries.signature == IntegrityResults::Invalid)
+        context.msgError(VolumeMessages::SignatureInvalid, UString("RSA signature of the volume is invalid"),
+                         index);
+    if (facts.invalidChecksum)
+        context.msgError(VolumeMessages::HeaderChecksumInvalid, UString("Volume header checksum is invalid"),
+                         index);
+    if (facts.alignmentBitsSet)
+        context.msgWarning(VolumeMessages::AlignmentWithoutCapability,
+                           UString("Alignment bits set on volume without alignment capability"), index);
+    if (facts.unaligned)
+        context.msgWarning(VolumeMessages::Unaligned, UString("Unaligned volume"), index);
+    if (facts.unknownRevision)
+        context.msgWarning(VolumeMessages::RevisionUnknown,
+                           usprintf("Unknown volume revision %u", volumeHeader.Revision), index);
+}
+
 USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, const UINT32 localOffset,
                           const UModelIndex & parent, UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // Sanity check
     if (volume.isEmpty())
         return U_INVALID_PARAMETER;
 
@@ -172,134 +291,21 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
                                   (UINT32)volume.size(), (UINT32)volume.size()));
         return U_INVALID_VOLUME;
     }
-
-    // Check sanity of HeaderLength value
     if ((UINT32)ALIGN8(volumeHeader.HeaderLength) > (UINT32)volume.size()) {
         context.msgError(VolumeMessages::HeaderTooBig, UString("Volume header overlaps the end of data"));
         return U_INVALID_VOLUME;
     }
-    // Check sanity of ExtHeaderOffset value
     const bool hasExtendedHeader = volumeHeader.Revision > 1 && volumeHeader.ExtHeaderOffset;
     EFI_FIRMWARE_VOLUME_EXT_HEADER extendedHeader;
-    if (hasExtendedHeader
-        && ((UINT32)ALIGN8(volumeHeader.ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER))
-                > (UINT32)volume.size()
-            || !reader.read(volumeHeader.ExtHeaderOffset, extendedHeader))) {
+    const bool extendedHeaderFits = !hasExtendedHeader
+        || ((UINT32)ALIGN8(volumeHeader.ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER))
+                <= (UINT32)volume.size()
+            && reader.read(volumeHeader.ExtHeaderOffset, extendedHeader));
+    if (!extendedHeaderFits) {
         context.msgError(VolumeMessages::ExtendedHeaderTooBig,
                          UString("Extended volume header overlaps the end of data"));
         return U_INVALID_VOLUME;
     }
-
-    // Calculate volume header size
-    UINT32 headerSize;
-    EFI_GUID extendedHeaderGuid = { 0, 0, 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
-    if (hasExtendedHeader) {
-        headerSize = volumeHeader.ExtHeaderOffset + extendedHeader.ExtHeaderSize;
-        extendedHeaderGuid = extendedHeader.FvName;
-    }
-    else {
-        headerSize = volumeHeader.HeaderLength;
-    }
-
-    // Extended header end can be unaligned
-    headerSize = ALIGN8(headerSize);
-
-    // Check for volume structure to be known
-    bool isUnknown = true;
-    bool isNvramVolume = false;
-    bool isAppleMicrocodeVolume = false;
-    UINT8 ffsVersion = 0;
-
-    // HP marks its NVRAM volume with its file system GUID too, and that volume holds a VSS2 store right after the
-    // header instead of files
-    UByteArray guid = UByteArray(reinterpret_cast<const char*>(&volumeHeader.FileSystemGuid), sizeof(EFI_GUID));
-    const UByteArray storeSignature = volume.mid(headerSize, sizeof(EFI_GUID));
-    VSS2_VARIABLE_STORE_HEADER storeHeader;
-    if (guid == EFI_HP_FILE_SYSTEM_GUID
-        && (storeSignature == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID || storeSignature == NVRAM_VSS2_STORE_GUID)
-        && reader.read(headerSize, storeHeader)
-        && storeHeader.Format == NVRAM_VSS_VARIABLE_STORE_FORMATTED) {
-        isUnknown = false;
-        isNvramVolume = true;
-    }
-    // Check for FFS v2 volume
-    else if (std::find(FFSv2Volumes.begin(), FFSv2Volumes.end(), guid) != FFSv2Volumes.end()) {
-        isUnknown = false;
-        ffsVersion = 2;
-    }
-    // Check for FFS v3 volume
-    else if (std::find(FFSv3Volumes.begin(), FFSv3Volumes.end(), guid) != FFSv3Volumes.end()) {
-        isUnknown = false;
-        ffsVersion = 3;
-    }
-    // Check for VSS NVRAM volume
-    else if (guid == NVRAM_MAIN_STORE_VOLUME_GUID
-             || guid == NVRAM_ADDITIONAL_STORE_VOLUME_GUID
-             || guid == NVRAM_SYSTEM_NV_DATA_VOLUME_GUID) {
-        isUnknown = false;
-        isNvramVolume = true;
-    }
-    // Check for Apple Microcode volume, which older Apple images mark with a file system GUID of all zeros
-    else if (guid == EFI_APPLE_MICROCODE_VOLUME_GUID
-             || (guid == ZERO_GUID && isIntelMicrocodeVolume(volume, volumeHeader.HeaderLength))) {
-        isUnknown = false;
-        isAppleMicrocodeVolume = true;
-        headerSize = EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE;
-    }
-
-    // Check volume revision and alignment
-    bool msgAlignmentBitsSet = false;
-    bool msgUnaligned = false;
-    bool msgUnknownRevision = false;
-    UINT32 alignment = 0x10000; // Default volume alignment is 64K
-    if (volumeHeader.Revision == 1) {
-        // Acquire alignment capability bit
-        bool alignmentCap = (volumeHeader.Attributes & EFI_FVB_ALIGNMENT_CAP) != 0;
-        if (!alignmentCap) {
-            if (volumeHeader.Attributes & 0xFFFF0000)
-                msgAlignmentBitsSet = true;
-        }
-        // Do not check for volume alignment on revision 1 volumes
-        // No one gives a single damn about setting it correctly
-    }
-    else if (volumeHeader.Revision == 2) {
-        // Acquire alignment
-        alignment = (UINT32)(1UL << ((volumeHeader.Attributes & EFI_FVB2_ALIGNMENT) >> 16));
-        // Check alignment. Volumes in compressed data are copied into memory before use, and whatever unpacks
-        // them is unlikely to misalign them, so their alignment isn't checked
-        if (!isUnknown
-            && !model->compressed(parent)
-            && ((model->base(parent) + localOffset - context.imageState.imageBase) % alignment) != 0)
-            msgUnaligned = true;
-    }
-    else {
-        msgUnknownRevision = true;
-    }
-
-    // Check attributes
-    // Determine value of empty byte
-    UINT8 emptyByte = volumeHeader.Attributes & EFI_FVB_ERASE_POLARITY ? 0xFF : 0x00;
-
-    // Check for AppleCRC32 and UsedSpace in ZeroVector
-    bool hasAppleCrc32 = false;
-    UINT32 volumeSize = (UINT32)volume.size();
-    UINT32 appleCrc32;
-    UINT32 usedSpace;
-    memcpy(&appleCrc32, volumeHeader.ZeroVector + 8, sizeof(appleCrc32));
-    memcpy(&usedSpace, volumeHeader.ZeroVector + 12, sizeof(usedSpace));
-    if (appleCrc32 != 0) {
-        // Calculate CRC32 of the volume body
-        UINT32 crc =
-            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(volume.constData() + volumeHeader.HeaderLength),
-                          volumeSize - volumeHeader.HeaderLength);
-        if (crc == appleCrc32) {
-            hasAppleCrc32 = true;
-        }
-    }
-
-    // Check header checksum by recalculating it
-    bool msgInvalidChecksum = false;
-
     if (volumeHeader.HeaderLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER)) {
         context.msgError(VolumeMessages::HeaderLengthTooSmall,
                          usprintf("Input volume header length %04Xh (%hu) is smaller than volume header size",
@@ -313,136 +319,111 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
                                   volumeHeader.HeaderLength, volumeHeader.HeaderLength));
         return U_INVALID_VOLUME;
     }
+
+    // The header ends with the extended header, whose end can be unaligned. A volume can hold nothing but its
+    // header, which names an area that has no files yet
+    UINT32 headerSize = volumeHeader.HeaderLength;
+    if (hasExtendedHeader)
+        headerSize = volumeHeader.ExtHeaderOffset + extendedHeader.ExtHeaderSize;
+    headerSize = ALIGN8(headerSize);
+    const UINT8 subtype = volumeSubtype(volume, volumeHeader, headerSize);
+    if (subtype == Subtypes::AppleMicrocodeVolume)
+        headerSize = EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE;
+    if (headerSize > (UINT32)volume.size())
+        return U_INVALID_VOLUME;
+
+    // The alignment of revision 1 volumes isn't checked, as their alignment bits are seldom set right. Revision 2
+    // volumes in compressed data are copied into memory before use, and whatever unpacks them is unlikely to
+    // misalign them, so their alignment isn't checked either
+    VolumeHeaderFacts facts;
+    UINT32 alignment = VOLUME_DEFAULT_ALIGNMENT;
+    if (volumeHeader.Revision == 1) {
+        const bool alignmentCap = (volumeHeader.Attributes & EFI_FVB_ALIGNMENT_CAP) != 0;
+        facts.alignmentBitsSet = !alignmentCap && (volumeHeader.Attributes & EFI_FVB_ALIGNMENT_BITS) != 0;
+    }
+    else if (volumeHeader.Revision == 2) {
+        alignment = (UINT32)(1UL << ((volumeHeader.Attributes & EFI_FVB2_ALIGNMENT) >> 16));
+        facts.unaligned = subtype != Subtypes::UnknownVolume
+            && !model->compressed(parent)
+            && ((model->base(parent) + localOffset - context.imageState.imageBase) % alignment) != 0;
+    }
+    else {
+        facts.unknownRevision = true;
+    }
+
+    // Some firmware keeps an Apple CRC32 of the body and the used space of the volume in the zero vector
+    const UINT32 volumeSize = (UINT32)volume.size();
+    const UINT32 zeroVector = offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector);
+    UINT32 appleCrc32 = 0;
+    UINT32 usedSpace = 0;
+    (void)reader.read(zeroVector + VOLUME_ZERO_VECTOR_APPLE_CRC32_OFFSET, appleCrc32);
+    (void)reader.read(zeroVector + VOLUME_ZERO_VECTOR_USED_SPACE_OFFSET, usedSpace);
+    bool hasAppleCrc32 = false;
+    if (appleCrc32 != 0) {
+        const UINT32 crc =
+            (UINT32)crc32(0, reinterpret_cast<const UINT8*>(volume.constData() + volumeHeader.HeaderLength),
+                          volumeSize - volumeHeader.HeaderLength);
+        hasAppleCrc32 = crc == appleCrc32;
+    }
+
     UByteArray tempHeader = volume.left(volumeHeader.HeaderLength);
     reinterpret_cast<EFI_FIRMWARE_VOLUME_HEADER*>(tempHeader.data())->Checksum = 0;
-    UINT16 calculated =
+    const UINT16 calculated =
         calculateChecksum16(reinterpret_cast<const UINT16*>(tempHeader.constData()), volumeHeader.HeaderLength);
-    if (volumeHeader.Checksum != calculated)
-        msgInvalidChecksum = true;
+    facts.invalidChecksum = volumeHeader.Checksum != calculated;
 
-    // Get info. A volume can hold nothing but its header, which names an area that has no files yet
-    if (headerSize > (UINT32)volume.size()) {
-        return U_INVALID_VOLUME;
-    }
-    UByteArray header = volume.left(headerSize);
-    UByteArray body = volume.mid(headerSize);
+    const UINT32 vectorRow = sizeof(volumeHeader.ZeroVector) / 2;
+    std::vector<UString> zeroVectorRows;
+    zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector, vectorRow)));
+    zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector + vectorRow, vectorRow)));
+    const bool erasePolarity = (volumeHeader.Attributes & EFI_FVB_ERASE_POLARITY) != 0;
+    ItemInfo info;
+    info.rows("Zero vector", zeroVectorRows);
+    info.text("File system GUID", guidToUString(volumeHeader.FileSystemGuid, false));
+    info.number("Revision", volumeHeader.Revision);
+    info.hex("Attributes", volumeHeader.Attributes, 8);
+    info.number("Erase polarity", erasePolarity);
+    info.checksum("Checksum", volumeHeader.Checksum, calculated, 4);
+    addBlockMapInfo(entry, volumeSize, info);
+
+    // The extended header names the volume, and its entries can name and sign it
     UString name = guidToUString(volumeHeader.FileSystemGuid);
-    const UINT8* zeroVector = volumeHeader.ZeroVector;
-    UString info =
-        usprintf("Zero vector:\n%02X %02X %02X %02X %02X %02X %02X %02X\n"
-                 "%02X %02X %02X %02X %02X %02X %02X %02X\nFile system GUID: ",
-                 zeroVector[0], zeroVector[1], zeroVector[2], zeroVector[3], zeroVector[4], zeroVector[5],
-                 zeroVector[6], zeroVector[7], zeroVector[8], zeroVector[9], zeroVector[10], zeroVector[11],
-                 zeroVector[12], zeroVector[13], zeroVector[14], zeroVector[15])
-        + guidToUString(volumeHeader.FileSystemGuid, false)
-        + usprintf("\nRevision: %u\nAttributes: %08Xh\nErase polarity: %u\nChecksum: %04Xh", volumeHeader.Revision,
-                   volumeHeader.Attributes, (emptyByte ? 1 : 0), volumeHeader.Checksum)
-        + (msgInvalidChecksum ? usprintf(", invalid, should be %04Xh", calculated) : UString(", valid"));
-
-    // Block size and blocks number
-    UString infoNumBlocks = usprintf("Number of blocks: %Xh (%u)", entry.NumBlocks, entry.NumBlocks);
-    UString infoLength = usprintf("Length: %Xh (%u)", entry.Length, entry.Length);
-    if (entry.NumBlocks == 0) {
-        infoNumBlocks += UString(", invalid, can not be zero");
-    }
-    if (entry.Length == 0) {
-        infoLength += UString(", invalid, can not be zero");
-    }
-    if (entry.NumBlocks != 0 && entry.Length != 0) {
-        UINT32 volumeAltSize = entry.NumBlocks * entry.Length;
-        if (volumeSize != volumeAltSize) {
-            if (volumeAltSize % entry.Length == 0 && volumeSize % entry.Length == 0) {
-                infoNumBlocks += usprintf(", invalid, should be %Xh", volumeSize / entry.Length);
-                infoLength += ", valid";
-            }
-            else if (volumeAltSize % entry.NumBlocks == 0 && volumeSize % entry.NumBlocks == 0) {
-                infoNumBlocks += ", valid";
-                infoLength += usprintf(", invalid, should be %Xh", volumeSize / entry.NumBlocks);
-            }
-        }
-        else {
-            infoNumBlocks += ", valid";
-            infoLength += ", valid";
-        }
-    }
-    info += "\n" + infoNumBlocks + "\n" + infoLength;
-
-    // Extended header
     VolumeEntries entries = { };
     UINT32 signedOffset = 0;
     if (hasExtendedHeader) {
-        info += usprintf("\nExtended header size: %Xh (%u)\nVolume GUID: ", extendedHeader.ExtHeaderSize,
-                         extendedHeader.ExtHeaderSize)
-            + guidToUString(extendedHeader.FvName, false);
-        name = guidToUString(extendedHeader.FvName); // Replace FFS GUID with volume GUID
-        ItemInfo entriesInfo;
+        name = guidToUString(extendedHeader.FvName);
+        info.size("Extended header size", extendedHeader.ExtHeaderSize);
+        info.text("Volume GUID", guidToUString(extendedHeader.FvName, false));
         signedOffset = volumeHeader.ExtHeaderOffset + extendedHeader.ExtHeaderSize;
         entries = readVolumeEntries(volume, volumeHeader.ExtHeaderOffset + (UINT32)sizeof(extendedHeader),
-                                    signedOffset, context.verifiedVolumes < MAX_VERIFIED_VOLUMES, entriesInfo);
-        info += entriesInfo.below();
+                                    signedOffset, context.verifiedVolumes < MAX_VERIFIED_VOLUMES, info);
         if (entries.signatureChecked)
             context.verifiedVolumes += 1;
     }
-
-    // Add text
     UString text = entries.name;
     if (hasAppleCrc32)
         text = UString("AppleCRC32");
+    index = model->addItem(localOffset, Types::Volume, subtype, name, text, info.lines(), volume.left(headerSize),
+                           volume.mid(headerSize), UByteArray(), Movable, parent);
 
-    // Add tree item
-    UINT8 subtype = Subtypes::UnknownVolume;
-    if (!isUnknown) {
-        if (ffsVersion == 2)
-            subtype = Subtypes::Ffs2Volume;
-        else if (ffsVersion == 3)
-            subtype = Subtypes::Ffs3Volume;
-        else if (isNvramVolume)
-            subtype = Subtypes::NvramVolume;
-        else if (isAppleMicrocodeVolume)
-            subtype = Subtypes::AppleMicrocodeVolume;
-    }
-    index = model->addItem(localOffset, Types::Volume, subtype, name, text, info, header, body, UByteArray(),
-                           Movable, parent);
-
-    // Add the record of the created volume
     VOLUME_RECORD volumeRecord = { };
-    volumeRecord.emptyByte = emptyByte;
-    volumeRecord.ffsVersion = ffsVersion;
+    volumeRecord.emptyByte = erasePolarity ? ERASED_BYTE : 0;
+    volumeRecord.ffsVersion = 0;
+    if (subtype == Subtypes::Ffs2Volume)
+        volumeRecord.ffsVersion = FFS_VERSION_2;
+    if (subtype == Subtypes::Ffs3Volume)
+        volumeRecord.ffsVersion = FFS_VERSION_3;
     volumeRecord.hasExtendedHeader = hasExtendedHeader ? TRUE : FALSE;
-    volumeRecord.extendedHeaderGuid = extendedHeaderGuid;
+    if (hasExtendedHeader)
+        volumeRecord.extendedHeaderGuid = extendedHeader.FvName;
     volumeRecord.alignment = alignment;
     volumeRecord.revision = volumeHeader.Revision;
     volumeRecord.hasAppleCrc32 = hasAppleCrc32;
     volumeRecord.usedSpace = usedSpace;
-    volumeRecord.isWeakAligned =
-        (volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT));
+    volumeRecord.isWeakAligned = volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT);
     model->addRecord(index, volumeRecord);
     addVolumeSignatureRecord(context, index, entries, signedOffset, volumeSize);
-
-    // Show messages
-    if (isUnknown)
-        context.msgWarning(VolumeMessages::FileSystemUnknown,
-                           UString("Unknown file system ") + guidToUString(volumeHeader.FileSystemGuid), index);
-    if (entries.invalidOffset != 0)
-        context.msgError(
-            VolumeMessages::EntrySizeInvalid,
-            usprintf("Entry of the extended volume header at %Xh has an invalid size", entries.invalidOffset),
-            index);
-    if (entries.signature == IntegrityResults::Invalid)
-        context.msgError(VolumeMessages::SignatureInvalid, UString("RSA signature of the volume is invalid"),
-                         index);
-    if (msgInvalidChecksum)
-        context.msgError(VolumeMessages::HeaderChecksumInvalid, UString("Volume header checksum is invalid"),
-                         index);
-    if (msgAlignmentBitsSet)
-        context.msgWarning(VolumeMessages::AlignmentWithoutCapability,
-                           UString("Alignment bits set on volume without alignment capability"), index);
-    if (msgUnaligned)
-        context.msgWarning(VolumeMessages::Unaligned, UString("Unaligned volume"), index);
-    if (msgUnknownRevision)
-        context.msgWarning(VolumeMessages::RevisionUnknown,
-                           usprintf("Unknown volume revision %u", volumeHeader.Revision), index);
-
+    reportVolumeHeader(context, volumeHeader, facts, entries, index);
     return U_SUCCESS;
 }
 
@@ -453,11 +434,11 @@ static bool nextFileIsUnaligned(const UByteArray & volumeBody, const UINT32 file
                                 const UINT8 emptyByte)
 {
     const UINT32 aligned = ALIGN8(fileEnd);
+    if (aligned == fileEnd || isUniformByte(volumeBody.mid(fileEnd, aligned - fileEnd), emptyByte))
+        return false;
     const ByteReader reader(volumeBody);
     EFI_FFS_FILE_HEADER header;
-    return aligned != fileEnd
-        && !isUniformByte(volumeBody.mid(fileEnd, aligned - fileEnd), emptyByte)
-        && readValidFileHeader(reader, fileOffset, header)
+    return readValidFileHeader(reader, fileOffset, header)
         && readValidFileHeader(reader, fileEnd, header)
         && !readValidFileHeader(reader, aligned, header);
 }
@@ -466,7 +447,6 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
                                const UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
@@ -480,270 +460,167 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
         && (item.offset == 0 || item.offset == HP_VERSION_SIGNATURE_SIZE))
         return context.parseRawArea(index, localOffset - model->headerSize(index), (UINT32)data.size());
 
-    // Add padding tree item
-    UModelIndex paddingIndex =
+    // Other data is kept in a padding item, which is searched like other raw areas
+    const UModelIndex paddingIndex =
         model->addItem(localOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(),
                        UString(), UByteArray(), data, UByteArray(), Fixed, index);
     context.msgWarning(VolumeMessages::NonUefiDataInFreeSpace, UString("Non-UEFI data found in volume free space"),
                        paddingIndex);
-
-    // Parse contents as raw area
     return context.parseRawArea(paddingIndex);
 }
 
-USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, const bool probe)
+// What the files of a volume's body are parsed with
+struct VolumeBody {
+    UModelIndex index;
+    UByteArray data;
+    UINT32 headerSize;
+    UINT32 usedSpace;
+    UINT8 emptyByte;
+    bool probe;
+};
+
+// The free space at the end of a volume, which ends the files. The used space the zero vector states is kept
+// when it ends where the free space starts. Non-empty data in it starts at a place aligned to 8 bytes, as files do
+static USTATUS parseVolumeFreeSpace(ParserContext & context, const VolumeBody & volume, const UINT32 offset)
 {
     TreeModel* model = context.model;
-    // Sanity check
-    if (!index.isValid()) {
-        return U_INVALID_PARAMETER;
+    const bool usedSpaceEndsHere = volume.usedSpace > 0 && volume.usedSpace == offset + volume.headerSize;
+    if (!volume.probe && usedSpaceEndsHere) {
+        VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
+        usedSpaceRecord.usedSpace = volume.usedSpace;
+        model->addRecord(volume.index, usedSpaceRecord);
+        const UString text = model->text(volume.index);
+        const UString usedText = text.isEmpty() ? UString("UsedSpace") : text + UString(" UsedSpace");
+        model->setText(volume.index, usedText);
     }
-    if (!probe && context.nestedTooDeep(index)) {
+
+    const UByteArray freeSpace = volume.data.mid(offset);
+    if (isUniformByte(freeSpace, volume.emptyByte)) {
+        model->addItem(volume.headerSize + offset, Types::FreeSpace, 0, UString("Volume free space"), UString(),
+                       UString(), UByteArray(), freeSpace, UByteArray(), Movable, volume.index);
         return U_SUCCESS;
     }
+    const UINT32 size = (UINT32)freeSpace.size();
+    UINT32 firstData = 0;
+    while (firstData < size && (UINT8)freeSpace.at(firstData) == volume.emptyByte)
+        firstData++;
+    const UINT32 dataOffset = firstData - firstData % 8;
+    if (dataOffset > 0 && volume.probe)
+        return U_STORES_NOT_FOUND;
+    if (dataOffset > 0)
+        model->addItem(volume.headerSize + offset, Types::FreeSpace, 0, UString("Volume free space"), UString(),
+                       UString(), UByteArray(), freeSpace.left(dataOffset), UByteArray(), Movable, volume.index);
+    parseVolumeNonUefiData(context, freeSpace.mid(dataOffset), volume.headerSize + offset + dataOffset,
+                           volume.index);
+    return U_SUCCESS;
+}
 
-    // Get volume header size and body
-    UByteArray volumeBody = model->body(index);
-    UINT32 volumeHeaderSize = model->headerSize(index);
-
-    // Parse NVRAM volume with a dedicated function
-    if (model->subtype(index) == Subtypes::NvramVolume) {
-        return context.parseNvramStores(index);
+// Files are aligned to 8 bytes in their volume, and the bytes that align them are empty by the volume's erase
+// polarity. They are kept with the file in front of them, and its info shows unexpected ones
+static void keepFileAlignmentBytes(ParserContext & context, const VolumeBody & volume, const UINT32 fileEnd,
+                                   const UModelIndex & fileIndex)
+{
+    const UINT32 count = std::min((UINT32)ALIGN8(fileEnd) - fileEnd, (UINT32)volume.data.size() - fileEnd);
+    if (count == 0)
+        return;
+    const UByteArray alignmentBytes = volume.data.mid(fileEnd, count);
+    if (!isUniformByte(alignmentBytes, volume.emptyByte)) {
+        const char* expected = volume.emptyByte ? "FFh" : "00h";
+        context.msgWarning(FileMessages::AlignmentBytesUnexpected,
+                           usprintf("Unexpected bytes found in file alignment area, should all be %s", expected),
+                           fileIndex);
+        context.addPin(fileIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
+        context.model->addInfoLine(fileIndex, UString("Alignment bytes: ") + spacedHexBytes(alignmentBytes));
     }
+    // Every byte of the image is in an item
+    context.model->setAlignmentBytes(fileIndex, alignmentBytes);
+}
 
-    // Parse Microcode volume with a dedicated function. Microcode isn't UEFI PI, so UEFIFind's default mode leaves
-    // the body whole
-    if (model->subtype(index) == Subtypes::AppleMicrocodeVolume) {
-        if (context.nonPiParsing)
-            parseIntelMicrocodeVolume(context, index);
+// A file whose size can't be right ends the files of the volume, and the rest is non-UEFI data. A volume can hold
+// a vendor's table in place of files, which is no fault
+static USTATUS parseVolumeRest(ParserContext & context, const VolumeBody & volume, const UINT32 offset,
+                               const bool sizeInvalid)
+{
+    if (volume.probe)
+        return U_STORES_NOT_FOUND;
+    if (sizeInvalid) {
+        RawAreaSearch search(context, volume.data, volume.index);
+        RawAreaItem item;
+        if (!rawAreaFormats.startAt(search, offset, item))
+            context.msgError(FileMessages::SizeInvalid, UString("File header parsing failed with invalid size"),
+                             volume.index);
+    }
+    parseVolumeNonUefiData(context, volume.data.mid(offset), volume.headerSize + offset, volume.index);
+    return U_SUCCESS;
+}
+
+// Parses the header of the file at the offset, whose size can be wrong in two known ways: a Phoenix hash file can
+// state the size of its table, and a file with an encrypted volume the size of what stands before it
+static USTATUS parseVolumeFile(ParserContext & context, const VolumeBody & volume, const UINT32 offset,
+                               UINT32 & fileSize, UModelIndex & fileIndex)
+{
+    TreeModel* model = context.model;
+    const UINT32 shortBy = phoenixHashFileShortBy(volume.data, offset, fileSize);
+    fileSize += shortBy;
+    const UINT32 encryptedSize =
+        encryptedDataSize(ByteReader(volume.data), (UINT64)offset + sizeof(EFI_FFS_FILE_HEADER));
+    if (encryptedSize > 0)
+        fileSize = std::max(fileSize, (UINT32)sizeof(EFI_FFS_FILE_HEADER) + encryptedSize);
+    const USTATUS result = parseFileHeader(context, volume.data.mid(offset, fileSize), volume.headerSize + offset,
+                                           volume.index, fileIndex);
+    if (!volume.probe && shortBy > 0) {
+        const UModelIndex messageIndex = fileIndex.isValid() ? fileIndex : volume.index;
+        context.msgWarning(PhoenixMessages::HashFileSizeDiffers,
+                           usprintf("Phoenix protected ranges hash file states the size of its table, %Xh, as its "
+                                    "own, which is %Xh",
+                                    fileSize - shortBy, fileSize),
+                           messageIndex);
+    }
+    if (result == U_SUCCESS)
         return U_SUCCESS;
-    }
+    if (volume.probe)
+        return U_STORES_NOT_FOUND;
+    context.msgError(FileMessages::HeaderFailed,
+                     UString("File header parsing failed with error ") + errorCodeToUString(result), volume.index);
+    // Keep the bytes of a file that failed to parse in the tree, and continue after it as before
+    if (!fileIndex.isValid())
+        fileIndex = model->addItem(volume.headerSize + offset, Types::Padding, Subtypes::DataPadding,
+                                   UString("Non-UEFI data"), UString(), UString(), UByteArray(),
+                                   volume.data.mid(offset, fileSize), UByteArray(), Fixed, volume.index);
+    return U_SUCCESS;
+}
 
-    // Get required values from the volume's record
-    UINT8 emptyByte = 0xFF;
-    UINT8 ffsVersion = 2;
-    UINT32 usedSpace = 0;
-    UINT8 revision = 2;
-    VOLUME_RECORD volumeRecord;
-    if (model->record(index, volumeRecord)) {
-        emptyByte = volumeRecord.emptyByte;
-        ffsVersion = volumeRecord.ffsVersion;
-        usedSpace = volumeRecord.usedSpace;
-        revision = volumeRecord.revision;
-    }
-
-    // Check for unknown FFS version
-    if (ffsVersion != 2 && ffsVersion != 3) {
-        context.msgWarning(VolumeMessages::FfsVersionUnknown, usprintf("Unknown FFS version %d", ffsVersion),
-                           index);
-        return U_SUCCESS;
-    }
-
-    // Search for and parse all files
-    UINT32 volumeBodySize = (UINT32)volumeBody.size();
-    UINT32 fileOffset = 0;
-    bool unalignedFiles = false;
-
-    while (fileOffset < volumeBodySize) {
-        UINT32 fileSize = getFileSize(volumeBody, fileOffset, ffsVersion, revision);
-
-        // Check that we are at the empty space
-        UByteArray header = volumeBody.mid(
-            fileOffset, (int)std::min(sizeof(EFI_FFS_FILE_HEADER), (size_t)volumeBodySize - fileOffset));
-        if (isUniformByte(header, emptyByte)) { // Empty space
-            // Check volume usedSpace entry to be valid
-            if (!probe && usedSpace > 0 && usedSpace == fileOffset + volumeHeaderSize) {
-                VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
-                usedSpaceRecord.usedSpace = usedSpace;
-                model->addRecord(index, usedSpaceRecord);
-                const UString text = model->text(index);
-                model->setText(index, text.isEmpty() ? UString("UsedSpace") : text + " UsedSpace");
-            }
-
-            // Check free space to be actually free
-            UByteArray freeSpace = volumeBody.mid(fileOffset);
-            if (!isUniformByte(freeSpace, emptyByte)) {
-                // Search for the first non-empty byte
-                UINT32 i;
-                UINT32 size = (UINT32)freeSpace.size();
-                const UINT8* current = reinterpret_cast<const UINT8*>(freeSpace.constData());
-                for (i = 0; i < size; i++) {
-                    if (*current++ != emptyByte) {
-                        break; // Exit from parsing loop
-                    }
-                }
-
-                // Align found index to file alignment
-                // It must be possible because minimum 16 bytes of empty were found before
-                if (i != ALIGN8(i)) {
-                    i = ALIGN8(i) - 8;
-                }
-
-                // Add all bytes before as free space
-                if (i > 0) {
-                    if (probe)
-                        return U_STORES_NOT_FOUND;
-                    UByteArray free = freeSpace.left(i);
-
-                    // Add free space item
-                    model->addItem(volumeHeaderSize + fileOffset, Types::FreeSpace, 0,
-                                   UString("Volume free space"), UString(), UString(), UByteArray(), free,
-                                   UByteArray(), Movable, index);
-                }
-
-                // Parse non-UEFI data
-                parseVolumeNonUefiData(context, freeSpace.mid(i), volumeHeaderSize + fileOffset + i, index);
-            }
-            else {
-                // Add free space item
-                model->addItem(volumeHeaderSize + fileOffset, Types::FreeSpace, 0, UString("Volume free space"),
-                               UString(), UString(), UByteArray(), freeSpace, UByteArray(), Movable, index);
-            }
-
-            break; // Exit from parsing loop
-        }
-
-        // A size that can't even hold a file header means there is no file here, so the rest is non-UEFI data
-        if (fileSize < sizeof(EFI_FFS_FILE_HEADER)) {
-            if (probe)
-                return U_STORES_NOT_FOUND;
-            // A volume can hold a vendor's table in place of files
-            RawAreaSearch search(context, volumeBody, index);
-            RawAreaItem item;
-            if (!rawAreaFormats.startAt(search, fileOffset, item))
-                context.msgError(FileMessages::SizeInvalid,
-                                 UString("File header parsing failed with invalid size"), index);
-            parseVolumeNonUefiData(context, volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
-            break; // Exit from parsing loop
-        }
-
-        // We aren't at the end of empty space
-        // Check that the remaining space can still have a file in it
-        if (volumeBodySize - fileOffset
-                < sizeof(EFI_FFS_FILE_HEADER) // Remaining space is smaller than the smallest possible file
-            || volumeBodySize - fileOffset < fileSize) { // Remaining space is smaller than non-empty file size
-            if (probe)
-                return U_STORES_NOT_FOUND;
-            // Parse non-UEFI data
-            parseVolumeNonUefiData(context, volumeBody.mid(fileOffset), volumeHeaderSize + fileOffset, index);
-
-            break; // Exit from parsing loop
-        }
-
-        // Parse current file's header
-        const UINT32 shortBy = phoenixHashFileShortBy(volumeBody, fileOffset, fileSize);
-        fileSize += shortBy;
-        const UINT32 encryptedSize =
-            encryptedDataSize(ByteReader(volumeBody), (UINT64)fileOffset + sizeof(EFI_FFS_FILE_HEADER));
-        if (encryptedSize > 0)
-            fileSize = std::max(fileSize, (UINT32)sizeof(EFI_FFS_FILE_HEADER) + encryptedSize);
-        UModelIndex fileIndex;
-        USTATUS result = parseFileHeader(context, volumeBody.mid(fileOffset, fileSize),
-                                         volumeHeaderSize + fileOffset, index, fileIndex);
-        if (!probe && shortBy > 0) {
-            context.msgWarning(
-                PhoenixMessages::HashFileSizeDiffers,
-                usprintf("Phoenix protected ranges hash file states the size of its table, %Xh, as its own, "
-                         "which is %Xh",
-                         fileSize - shortBy, fileSize),
-                fileIndex.isValid() ? fileIndex : index);
-        }
-        if (result) {
-            if (probe)
-                return U_STORES_NOT_FOUND;
-            context.msgError(FileMessages::HeaderFailed,
-                             UString("File header parsing failed with error ") + errorCodeToUString(result),
-                             index);
-            // Keep the bytes of a file that failed to parse in the tree, and continue after it as before
-            if (!fileIndex.isValid()) {
-                fileIndex = model->addItem(volumeHeaderSize + fileOffset, Types::Padding, Subtypes::DataPadding,
-                                           UString("Non-UEFI data"), UString(), UString(), UByteArray(),
-                                           volumeBody.mid(fileOffset, fileSize), UByteArray(), Fixed, index);
-            }
-        }
-
-        // Move to next file
-        fileOffset += fileSize;
-        if (nextFileIsUnaligned(volumeBody, fileOffset - fileSize, fileOffset, emptyByte)) {
-            if (!probe && !unalignedFiles)
-                context.msgWarning(FileMessages::FilesNotAligned,
-                                   UString("Files follow each other without alignment to 8 bytes"), index);
-            unalignedFiles = true;
-            continue;
-        }
-
-        if (!probe) {
-            // Check for alignment bytes after the current file
-            // Files must be aligned to 8 bytes boundary inside the FFS volume
-            // The alignment byte should be equal to 0xFF (erasePolarity = 1) or 0x00 (erasePolarity = 0)
-            UINT32 numAlignmentBytes = ALIGN8(fileOffset) - fileOffset;
-
-            // We might be at the very end of the volume, need a check for it
-            if (volumeBodySize < fileOffset + numAlignmentBytes) {
-                numAlignmentBytes = volumeBodySize - fileOffset;
-            }
-
-            if (numAlignmentBytes > 0) {
-                UByteArray alignmentBytes = volumeBody.mid(fileOffset, numAlignmentBytes);
-                // Check alignment bytes to be sane
-                if (!isUniformByte(alignmentBytes, emptyByte)) {
-                    context.msgWarning(FileMessages::AlignmentBytesUnexpected,
-                                       usprintf("Unexpected bytes found in file alignment area, should all be %s",
-                                                emptyByte ? "FFh" : "00h"),
-                                       fileIndex);
-                    context.addPin(fileIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
-
-                    // Add unexpected alignment bytes to tree item info
-                    UString info;
-                    for (UINT32 i = 0; i < numAlignmentBytes; i++) {
-                        info += usprintf(i ? " %02X" : "%02X", (UINT8)alignmentBytes.at(i));
-                    }
-                    model->addInfoLine(fileIndex, UString("Alignment bytes: ") + info);
-                }
-
-                // Store alignment bytes for upholding parsing pre/post-conditions (aka "every byte is
-                // accounted for")
-                model->setAlignmentBytes(fileIndex, alignmentBytes);
-            }
-        }
-
-        // Adjust fileOffset
-        fileOffset = ALIGN8(fileOffset);
-    }
-
-    // Check for duplicate GUIDs: report a file once if an earlier file that isn't a pad file has its GUID.
-    // The GUIDs seen so far are kept in a set, as comparing every pair of files is quadratic, and
-    // a volume can hold thousands of small files
+// Reports a file once if an earlier file that isn't a pad file has its GUID, and keeps the GUIDs the pad files
+// use, as a pad file written anew must take its volume's one. The GUIDs seen so far are kept in a set, as
+// comparing every pair of files is quadratic, and a volume can hold thousands of small files
+static void checkFileGuids(ParserContext & context, const UModelIndex & index, const bool probe)
+{
+    TreeModel* model = context.model;
     std::set<EFI_GUID, OperatorLessForGuids> seenGuids;
     std::map<EFI_GUID, UINT32, OperatorLessForGuids> padFileGuidCounts;
     std::vector<EFI_GUID> padFileGuids; // in the order each first appears
     for (int i = 0; i < model->rowCount(index); i++) {
-        UModelIndex current = index.model()->index(i, 0, index);
-
-        // Skip non-file entries
-        if (model->type(current) != Types::File) {
+        const UModelIndex current = index.model()->index(i, 0, index);
+        if (model->type(current) != Types::File)
             continue;
-        }
-
         const UByteArray fileHeader = model->header(current);
         EFI_GUID guid;
         if (!ByteReader(fileHeader).read(0, guid))
             continue;
-        if (seenGuids.count(guid) > 0) {
+        if (seenGuids.count(guid) > 0)
             context.msgWarning(FileMessages::DuplicateGuid,
                                UString("File with duplicate GUID ") + guidToUString(guid), current);
-        }
-
         // Pad files usually share one GUID, so they are checked against earlier files, but not remembered
         if (model->subtype(current) != EFI_FV_FILETYPE_PAD) {
             seenGuids.insert(guid);
+            continue;
         }
-        else if (padFileGuidCounts[guid]++ == 0) {
+        UINT32 & count = padFileGuidCounts[guid];
+        if (count == 0)
             padFileGuids.push_back(guid);
-        }
+        count++;
     }
 
-    // Keep the GUIDs the pad files use, as a pad file written anew must take its volume's one
     for (size_t i = 0; i < padFileGuids.size() && !probe; i++) {
         PAD_FILE_GUID_RECORD padFileGuidRecord = { };
         padFileGuidRecord.guid = padFileGuids[i];
@@ -754,11 +631,89 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
             break;
         }
     }
+}
 
-    // Parse bodies
+USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, const bool probe)
+{
+    TreeModel* model = context.model;
+    if (!index.isValid())
+        return U_INVALID_PARAMETER;
+    if (!probe && context.nestedTooDeep(index))
+        return U_SUCCESS;
+    if (model->subtype(index) == Subtypes::NvramVolume)
+        return context.parseNvramStores(index);
+    // Microcode isn't UEFI PI, so UEFIFind's default mode leaves the body whole
+    if (model->subtype(index) == Subtypes::AppleMicrocodeVolume) {
+        if (context.nonPiParsing)
+            parseIntelMicrocodeVolume(context, index);
+        return U_SUCCESS;
+    }
+
+    VolumeBody volume;
+    volume.index = index;
+    volume.data = model->body(index);
+    volume.headerSize = model->headerSize(index);
+    volume.usedSpace = 0;
+    volume.emptyByte = ERASED_BYTE;
+    volume.probe = probe;
+    UINT8 ffsVersion = FFS_VERSION_2;
+    UINT8 revision = 2;
+    VOLUME_RECORD volumeRecord;
+    if (model->record(index, volumeRecord)) {
+        volume.emptyByte = volumeRecord.emptyByte;
+        ffsVersion = volumeRecord.ffsVersion;
+        volume.usedSpace = volumeRecord.usedSpace;
+        revision = volumeRecord.revision;
+    }
+    if (ffsVersion != FFS_VERSION_2 && ffsVersion != FFS_VERSION_3) {
+        context.msgWarning(VolumeMessages::FfsVersionUnknown, usprintf("Unknown FFS version %d", ffsVersion),
+                           index);
+        return U_SUCCESS;
+    }
+
+    const UINT32 volumeBodySize = (UINT32)volume.data.size();
+    UINT32 fileOffset = 0;
+    bool unalignedFiles = false;
+    while (fileOffset < volumeBodySize) {
+        UINT32 fileSize = getFileSize(volume.data, fileOffset, ffsVersion, revision);
+        const UINT32 remaining = volumeBodySize - fileOffset;
+        const UByteArray header =
+            volume.data.mid(fileOffset, (int)std::min((UINT32)sizeof(EFI_FFS_FILE_HEADER), remaining));
+        if (isUniformByte(header, volume.emptyByte)) {
+            const USTATUS result = parseVolumeFreeSpace(context, volume, fileOffset);
+            if (result != U_SUCCESS)
+                return result;
+            break;
+        }
+        // A size that can't even hold a file header means there is no file here
+        const bool sizeInvalid = fileSize < sizeof(EFI_FFS_FILE_HEADER);
+        if (sizeInvalid || remaining < sizeof(EFI_FFS_FILE_HEADER) || remaining < fileSize) {
+            const USTATUS result = parseVolumeRest(context, volume, fileOffset, sizeInvalid);
+            if (result != U_SUCCESS)
+                return result;
+            break;
+        }
+
+        UModelIndex fileIndex;
+        const USTATUS result = parseVolumeFile(context, volume, fileOffset, fileSize, fileIndex);
+        if (result != U_SUCCESS)
+            return result;
+        fileOffset += fileSize;
+        if (nextFileIsUnaligned(volume.data, fileOffset - fileSize, fileOffset, volume.emptyByte)) {
+            if (!probe && !unalignedFiles)
+                context.msgWarning(FileMessages::FilesNotAligned,
+                                   UString("Files follow each other without alignment to 8 bytes"), index);
+            unalignedFiles = true;
+            continue;
+        }
+        if (!probe)
+            keepFileAlignmentBytes(context, volume, fileOffset, fileIndex);
+        fileOffset = ALIGN8(fileOffset);
+    }
+
+    checkFileGuids(context, index, probe);
     for (int i = 0; i < model->rowCount(index); i++) {
-        UModelIndex current = index.model()->index(i, 0, index);
-
+        const UModelIndex current = index.model()->index(i, 0, index);
         switch (model->type(current)) {
             case Types::File:    parseFileBody(context, current); break;
             case Types::Padding:
@@ -769,6 +724,5 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
         }
         context.reportFirstPassProgress(current);
     }
-
     return U_SUCCESS;
 }
