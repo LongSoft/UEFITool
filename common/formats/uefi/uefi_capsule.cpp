@@ -16,6 +16,7 @@
 
 #include "../../bytereader.h"
 #include "../../ffs.h"
+#include "../../iteminfo.h"
 #include "../../keydatabase.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
@@ -25,251 +26,247 @@
 #include "../ami/ami_capsule_header.h"
 #include "uefi_fmp_capsule.h"
 
+// The GUIDs of capsules with the UEFI header
+static bool hasUefiCapsuleGuid(const UByteArray & capsule)
+{
+    static const UByteArray* const guids[] = { &EFI_CAPSULE_GUID, &EFI_FMP_CAPSULE_GUID, &INTEL_CAPSULE_GUID,
+                                               &LENOVO_CAPSULE_GUID, &LENOVO2_CAPSULE_GUID };
+    for (size_t i = 0; i < sizeof(guids) / sizeof(guids[0]); i++) {
+        if (capsule.startsWith(*guids[i]))
+            return true;
+    }
+    return false;
+}
+
+static bool isAptioCapsule(const UByteArray & capsule)
+{
+    return capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID) || capsule.startsWith(APTIO_UNSIGNED_CAPSULE_GUID);
+}
+
+// Capsules of a platform's own firmware carry its ESRT GUID, which no list of GUIDs can hold. A header of the UEFI
+// layout that spans the whole file, with no reserved flag bits set, marks one, unless a capsule of another layout
+// with a header of its own starts with that GUID
+static bool hasUefiLayout(const UByteArray & capsule, const EFI_CAPSULE_HEADER & header)
+{
+    const bool spansFile = header.HeaderSize >= sizeof(EFI_CAPSULE_HEADER)
+        && header.HeaderSize < header.CapsuleImageSize
+        && header.CapsuleImageSize == (UINT32)capsule.size();
+    if (!spansFile || (header.Flags & EFI_CAPSULE_HEADER_FLAG_RESERVED) != 0)
+        return false;
+    return !capsule.startsWith(TOSHIBA_CAPSULE_GUID) && !isAptioCapsule(capsule);
+}
+
+// The lines of the header that all capsules have
+static ItemInfo capsuleInfo(const EFI_GUID & guid, const UINT32 imageSize, const UINT32 flags)
+{
+    ItemInfo info;
+    info.text("Capsule GUID", guidToUString(guid, false));
+    info.size("Image size", imageSize);
+    info.hex("Flags", flags, 8);
+    return info;
+}
+
+// The image behind the header is parsed like any image
+static USTATUS parseCapsuleImage(ParserContext & context, const UByteArray & capsule, const UINT32 headerSize,
+                                 const UModelIndex & index)
+{
+    UModelIndex imageIndex;
+    return context.parseImage(capsule.mid(headerSize), headerSize, index, imageIndex);
+}
+
+// The header of an FMP capsule goes on with the list of its payloads. A valid payload is an item of its own, and
+// the headers of any other are parsed as part of the image
+static USTATUS parseUefiCapsule(ParserContext & context, const UByteArray & capsule,
+                                const EFI_CAPSULE_HEADER & header, const UINT32 localOffset,
+                                const UModelIndex & parent, UModelIndex & index)
+{
+    if (header.HeaderSize < sizeof(EFI_CAPSULE_HEADER)
+        || header.HeaderSize > (UINT32)capsule.size()
+        || header.HeaderSize > header.CapsuleImageSize) {
+        context.msgError(CapsuleMessages::UefiHeaderSizeInvalid,
+                         usprintf("UEFI capsule header size of %Xh (%u) bytes is invalid", header.HeaderSize,
+                                  header.HeaderSize));
+        return U_INVALID_CAPSULE;
+    }
+    if (header.CapsuleImageSize > (UINT32)capsule.size()) {
+        context.msgError(CapsuleMessages::UefiImageSizeInvalid,
+                         usprintf("UEFI capsule image size of %Xh (%u) bytes is invalid", header.CapsuleImageSize,
+                                  header.CapsuleImageSize));
+        return U_INVALID_CAPSULE;
+    }
+
+    const UINT32 imageSize = header.CapsuleImageSize - header.HeaderSize;
+    ItemInfo info = capsuleInfo(header.CapsuleGuid, imageSize, header.Flags);
+    UINT32 headerSize = header.HeaderSize;
+    FmpCapsule fmp;
+    const bool isFmp = capsule.startsWith(EFI_FMP_CAPSULE_GUID);
+    if (isFmp) {
+        readFmpCapsule(capsule.mid(headerSize, imageSize), fmp);
+        info.add(fmp.capsuleInfo);
+        headerSize += fmp.payloadOffset;
+    }
+    index = context.model->addItem(localOffset, Types::Capsule, Subtypes::UefiCapsule, UString("UEFI capsule"),
+                                   UString(), info.lines(), capsule.left(headerSize), capsule.mid(headerSize),
+                                   UByteArray(), Fixed, parent);
+    if (!isFmp)
+        return parseCapsuleImage(context, capsule, headerSize, index);
+    if (fmp.result == FmpCapsule::Valid)
+        return parseFmpPayload(context, fmp, index);
+    if (fmp.result == FmpCapsule::UnsupportedKind) {
+        context.msgWarning(
+            CapsuleMessages::FmpKindUnsupported,
+            UString("FMP capsule of an unsupported kind, its headers are parsed as part of the image"), index);
+    }
+    else {
+        context.msgError(CapsuleMessages::FmpPayloadInvalid,
+                         UString("Payload of the FMP capsule doesn't fit in it"), index);
+    }
+    return parseCapsuleImage(context, capsule, headerSize, index);
+}
+
+static USTATUS parseToshibaCapsule(ParserContext & context, const UByteArray & capsule, const UINT32 localOffset,
+                                   const UModelIndex & parent, UModelIndex & index)
+{
+    TOSHIBA_CAPSULE_HEADER header;
+    if (!ByteReader(capsule).read(0, header))
+        return U_INVALID_CAPSULE;
+    if (header.HeaderSize < sizeof(TOSHIBA_CAPSULE_HEADER)
+        || header.HeaderSize > (UINT32)capsule.size()
+        || header.HeaderSize > header.FullSize) {
+        context.msgError(CapsuleMessages::ToshibaHeaderSizeInvalid,
+                         usprintf("Toshiba capsule header size of %Xh (%u) bytes is invalid", header.HeaderSize,
+                                  header.HeaderSize));
+        return U_INVALID_CAPSULE;
+    }
+    if (header.FullSize > (UINT32)capsule.size()) {
+        context.msgError(
+            CapsuleMessages::ToshibaFullSizeInvalid,
+            usprintf("Toshiba capsule full size of %Xh (%u) bytes is invalid", header.FullSize, header.FullSize));
+        return U_INVALID_CAPSULE;
+    }
+
+    const ItemInfo info = capsuleInfo(header.CapsuleGuid, header.FullSize - header.HeaderSize, header.Flags);
+    index = context.model->addItem(
+        localOffset, Types::Capsule, Subtypes::ToshibaCapsule, UString("Toshiba capsule"), UString(), info.lines(),
+        capsule.left(header.HeaderSize), capsule.mid(header.HeaderSize), UByteArray(), Fixed, parent);
+    return parseCapsuleImage(context, capsule, header.HeaderSize, index);
+}
+
+// Only the keys of an RSA2048/SHA256 certificate can be compared with the leaked ones
+static bool hasRsa2048Certificate(const ByteReader & header)
+{
+    WIN_CERTIFICATE_UEFI_GUID certificate;
+    if (!header.read(sizeof(APTIO_CAPSULE_HEADER), certificate))
+        return false;
+    const UByteArray type(reinterpret_cast<const char*>(&certificate.CertType), sizeof(EFI_GUID));
+    return type == EFI_CERT_TYPE_RSA2048_SHA256_GUID;
+}
+
+// The messages of an Aptio capsule come once it is an item, in the order of its info
+static void reportAptioCapsule(ParserContext & context, const UModelIndex & index, const bool signedCapsule,
+                               const UString & leakedSigningKey, const UString & leakedRootKey,
+                               const AptioSignature & signature)
+{
+    if (signedCapsule) {
+        context.msgInfo(CapsuleMessages::AptioSigned,
+                        UString("Aptio capsule signature may become invalid after image modifications"), index);
+    }
+    if (!leakedSigningKey.isEmpty()) {
+        context.msgWarning(CapsuleMessages::AptioSigningKeyLeaked,
+                           UString("Aptio capsule is signed with a leaked key (")
+                               + leakedSigningKey
+                               + UString("), anyone can sign a modified one"),
+                           index);
+    }
+    if (!leakedRootKey.isEmpty()) {
+        context.msgWarning(CapsuleMessages::AptioRootKeyLeaked,
+                           UString("Aptio capsule root key is leaked (")
+                               + leakedRootKey
+                               + UString("), anyone can sign capsules for firmware that trusts it"),
+                           index);
+    }
+    if (signature.result == IntegrityResults::Invalid)
+        context.msgError(CapsuleMessages::AptioSignatureInvalid, UString("Aptio capsule signature is invalid"),
+                         index);
+    if (signature.rootResult == IntegrityResults::Invalid)
+        context.msgError(CapsuleMessages::AptioRootSignatureInvalid,
+                         UString("Aptio capsule root signature of the signing key is invalid"), index);
+    // A failure the parser can't explain, such as a form of the header it doesn't know, isn't an error
+    if (signature.result == IntegrityResults::NotVerified)
+        context.msgWarning(CapsuleMessages::AptioSignatureNotVerified,
+                           UString("Aptio capsule signature isn't verified, ") + UString(signature.reason), index);
+}
+
+static USTATUS parseAptioCapsule(ParserContext & context, const UByteArray & capsule, const UINT32 localOffset,
+                                 const UModelIndex & parent, UModelIndex & index)
+{
+    if ((UINT32)capsule.size() <= sizeof(APTIO_CAPSULE_HEADER)) {
+        context.msgError(CapsuleMessages::AmiTooSmall,
+                         UString("AMI capsule image file is smaller than minimum size of 20h (32) bytes"));
+        return U_INVALID_CAPSULE;
+    }
+    APTIO_CAPSULE_HEADER header;
+    if (!ByteReader(capsule).read(0, header))
+        return U_INVALID_CAPSULE;
+    const UINT32 capsuleSize = header.CapsuleHeader.CapsuleImageSize;
+    if (header.RomImageOffset < sizeof(APTIO_CAPSULE_HEADER)
+        || header.RomImageOffset > (UINT32)capsule.size()
+        || header.RomImageOffset > capsuleSize) {
+        context.msgError(CapsuleMessages::AmiImageOffsetInvalid,
+                         usprintf("AMI capsule image offset of %Xh (%u) bytes is invalid", header.RomImageOffset,
+                                  header.RomImageOffset));
+        return U_INVALID_CAPSULE;
+    }
+    if (capsuleSize > (UINT32)capsule.size()) {
+        context.msgError(
+            CapsuleMessages::AmiImageSizeInvalid,
+            usprintf("AMI capsule image size of %Xh (%u) bytes is invalid", capsuleSize, capsuleSize));
+        return U_INVALID_CAPSULE;
+    }
+
+    const bool signedCapsule = capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID);
+    const UINT32 headerSize = header.RomImageOffset;
+    const UByteArray headerData = capsule.left(headerSize);
+    const UByteArray body = capsule.mid(headerSize);
+    const UINT32 imageSize = capsuleSize - headerSize;
+    ItemInfo info = capsuleInfo(header.CapsuleHeader.CapsuleGuid, imageSize, header.CapsuleHeader.Flags);
+    UString leakedSigningKey;
+    UString leakedRootKey;
+    const ByteReader headerReader(headerData);
+    if (signedCapsule && hasRsa2048Certificate(headerReader))
+        findLeakedAptioKeys(headerReader, leakedSigningKey, leakedRootKey);
+    if (!leakedSigningKey.isEmpty())
+        info.phrases("Signing key is leaked", leakedSigningKey);
+    if (!leakedRootKey.isEmpty())
+        info.phrases("Root key is leaked", leakedRootKey);
+
+    // The signed image is the end of the body, which can hold more in a file of the whole flash
+    const UINT32 imageOffset = (UINT32)body.size() - imageSize;
+    AptioSignature signature;
+    if (signedCapsule) {
+        signature = verifyAptioSignature(headerData, body.mid(imageOffset, imageSize), imageOffset == 0);
+        info.add(signature.info);
+    }
+    const UINT8 subtype = signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule;
+    index = context.model->addItem(localOffset, Types::Capsule, subtype, UString("AMI Aptio capsule"), UString(),
+                                   info.lines(), headerData, body, UByteArray(), Fixed, parent);
+    const UINT32 capsuleBase = context.model->base(index);
+    addAptioSignatureFacts(context, signature, index, capsuleBase, capsuleBase + headerSize + imageOffset);
+    reportAptioCapsule(context, index, signedCapsule, leakedSigningKey, leakedRootKey, signature);
+    return parseCapsuleImage(context, capsule, headerSize, index);
+}
+
 USTATUS parseCapsule(ParserContext & context, const UByteArray & capsule, const UINT32 localOffset,
                      const UModelIndex & parent, UModelIndex & index)
 {
-    TreeModel* model = context.model;
-    // Check buffer size to be more than or equal to size of EFI_CAPSULE_HEADER
-    const ByteReader reader(capsule);
     EFI_CAPSULE_HEADER uefiHeader;
-    if (!reader.read(0, uefiHeader)) {
+    if (!ByteReader(capsule).read(0, uefiHeader))
         return U_ITEM_NOT_FOUND;
-    }
-
-    // Capsules of a platform's own firmware carry its ESRT GUID, which no list of GUIDs can hold. A header of the
-    // UEFI layout that spans the whole file, with no reserved flag bits set, marks one, unless a capsule of
-    // another layout with a header of its own starts with that GUID
-    const bool uefiLayout = uefiHeader.HeaderSize >= sizeof(EFI_CAPSULE_HEADER)
-        && uefiHeader.HeaderSize < uefiHeader.CapsuleImageSize
-        && uefiHeader.CapsuleImageSize == (UINT32)capsule.size()
-        && (uefiHeader.Flags & EFI_CAPSULE_HEADER_FLAG_RESERVED) == 0
-        && !capsule.startsWith(TOSHIBA_CAPSULE_GUID)
-        && !capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID)
-        && !capsule.startsWith(APTIO_UNSIGNED_CAPSULE_GUID);
-
-    UINT32 capsuleHeaderSize = 0;
-    // Check buffer for being normal EFI capsule header
-    if (capsule.startsWith(EFI_CAPSULE_GUID)
-        || capsule.startsWith(EFI_FMP_CAPSULE_GUID)
-        || capsule.startsWith(INTEL_CAPSULE_GUID)
-        || capsule.startsWith(LENOVO_CAPSULE_GUID)
-        || capsule.startsWith(LENOVO2_CAPSULE_GUID)
-        || uefiLayout) {
-        // Get info
-        const EFI_CAPSULE_HEADER & capsuleHeader = uefiHeader;
-
-        // Check sanity of HeaderSize and CapsuleImageSize values
-        if (capsuleHeader.HeaderSize < sizeof(EFI_CAPSULE_HEADER)
-            || capsuleHeader.HeaderSize > (UINT32)capsule.size()
-            || capsuleHeader.HeaderSize > capsuleHeader.CapsuleImageSize) {
-            context.msgError(CapsuleMessages::UefiHeaderSizeInvalid,
-                             usprintf("UEFI capsule header size of %Xh (%u) bytes is invalid",
-                                      capsuleHeader.HeaderSize, capsuleHeader.HeaderSize));
-            return U_INVALID_CAPSULE;
-        }
-        if (capsuleHeader.CapsuleImageSize > (UINT32)capsule.size()) {
-            context.msgError(CapsuleMessages::UefiImageSizeInvalid,
-                             usprintf("UEFI capsule image size of %Xh (%u) bytes is invalid",
-                                      capsuleHeader.CapsuleImageSize, capsuleHeader.CapsuleImageSize));
-            return U_INVALID_CAPSULE;
-        }
-
-        capsuleHeaderSize = capsuleHeader.HeaderSize;
-        UString name("UEFI capsule");
-        UString info = UString("Capsule GUID: ")
-            + guidToUString(capsuleHeader.CapsuleGuid, false)
-            + usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh", capsuleHeader.CapsuleImageSize - capsuleHeaderSize,
-                       capsuleHeader.CapsuleImageSize - capsuleHeaderSize, capsuleHeader.Flags);
-
-        // The list of payloads in a capsule for the firmware management protocol belongs to the header
-        FmpCapsule fmp;
-        const bool isFmp = capsule.startsWith(EFI_FMP_CAPSULE_GUID);
-        if (isFmp) {
-            const UByteArray content =
-                capsule.mid(capsuleHeaderSize, capsuleHeader.CapsuleImageSize - capsuleHeaderSize);
-            readFmpCapsule(content, fmp);
-            info += fmp.capsuleInfo.below();
-            capsuleHeaderSize += fmp.payloadOffset;
-        }
-        UByteArray header = capsule.left(capsuleHeaderSize);
-        UByteArray body = capsule.mid(capsuleHeaderSize);
-
-        // Add tree item
-        index = model->addItem(localOffset, Types::Capsule, Subtypes::UefiCapsule, name, UString(), info, header,
-                               body, UByteArray(), Fixed, parent);
-        if (isFmp) {
-            if (fmp.result == FmpCapsule::Valid)
-                return parseFmpPayload(context, fmp, index);
-            if (fmp.result == FmpCapsule::UnsupportedKind)
-                context.msgWarning(
-                    CapsuleMessages::FmpKindUnsupported,
-                    UString("FMP capsule of an unsupported kind, its headers are parsed as part of the "
-                            "image"),
-                    index);
-            else
-                context.msgError(CapsuleMessages::FmpPayloadInvalid,
-                                 UString("Payload of the FMP capsule doesn't fit in it"), index);
-        }
-    }
-    // Check buffer for being Toshiba capsule header
-    else if (capsule.startsWith(TOSHIBA_CAPSULE_GUID)) {
-        // Get info
-        TOSHIBA_CAPSULE_HEADER capsuleHeader;
-        if (!reader.read(0, capsuleHeader)) {
-            return U_INVALID_CAPSULE;
-        }
-
-        // Check sanity of HeaderSize and FullSize values
-        if (capsuleHeader.HeaderSize < sizeof(TOSHIBA_CAPSULE_HEADER)
-            || capsuleHeader.HeaderSize > (UINT32)capsule.size()
-            || capsuleHeader.HeaderSize > capsuleHeader.FullSize) {
-            context.msgError(CapsuleMessages::ToshibaHeaderSizeInvalid,
-                             usprintf("Toshiba capsule header size of %Xh (%u) bytes is invalid",
-                                      capsuleHeader.HeaderSize, capsuleHeader.HeaderSize));
-            return U_INVALID_CAPSULE;
-        }
-        if (capsuleHeader.FullSize > (UINT32)capsule.size()) {
-            context.msgError(CapsuleMessages::ToshibaFullSizeInvalid,
-                             usprintf("Toshiba capsule full size of %Xh (%u) bytes is invalid",
-                                      capsuleHeader.FullSize, capsuleHeader.FullSize));
-            return U_INVALID_CAPSULE;
-        }
-
-        capsuleHeaderSize = capsuleHeader.HeaderSize;
-        UByteArray header = capsule.left(capsuleHeaderSize);
-        UByteArray body = capsule.mid(capsuleHeaderSize);
-        UString name("Toshiba capsule");
-        UString info = UString("Capsule GUID: ")
-            + guidToUString(capsuleHeader.CapsuleGuid, false)
-            + usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh", capsuleHeader.FullSize - capsuleHeaderSize,
-                       capsuleHeader.FullSize - capsuleHeaderSize, capsuleHeader.Flags);
-
-        // Add tree item
-        index = model->addItem(localOffset, Types::Capsule, Subtypes::ToshibaCapsule, name, UString(), info,
-                               header, body, UByteArray(), Fixed, parent);
-    }
-    // Check buffer for being extended Aptio capsule header
-    else if (capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID) || capsule.startsWith(APTIO_UNSIGNED_CAPSULE_GUID)) {
-        bool signedCapsule = capsule.startsWith(APTIO_SIGNED_CAPSULE_GUID);
-
-        if ((UINT32)capsule.size() <= sizeof(APTIO_CAPSULE_HEADER)) {
-            context.msgError(CapsuleMessages::AmiTooSmall,
-                             UString("AMI capsule image file is smaller than minimum size of 20h (32) bytes"));
-            return U_INVALID_CAPSULE;
-        }
-
-        // Get info
-        APTIO_CAPSULE_HEADER capsuleHeader;
-        if (!reader.read(0, capsuleHeader)) {
-            return U_INVALID_CAPSULE;
-        }
-
-        // Check sanity of RomImageOffset and CapsuleImageSize values
-        if (capsuleHeader.RomImageOffset < sizeof(APTIO_CAPSULE_HEADER)
-            || capsuleHeader.RomImageOffset > (UINT32)capsule.size()
-            || capsuleHeader.RomImageOffset > capsuleHeader.CapsuleHeader.CapsuleImageSize) {
-            context.msgError(CapsuleMessages::AmiImageOffsetInvalid,
-                             usprintf("AMI capsule image offset of %Xh (%u) bytes is invalid",
-                                      capsuleHeader.RomImageOffset, capsuleHeader.RomImageOffset));
-            return U_INVALID_CAPSULE;
-        }
-        if (capsuleHeader.CapsuleHeader.CapsuleImageSize > (UINT32)capsule.size()) {
-            context.msgError(CapsuleMessages::AmiImageSizeInvalid,
-                             usprintf("AMI capsule image size of %Xh (%u) bytes is invalid",
-                                      capsuleHeader.CapsuleHeader.CapsuleImageSize,
-                                      capsuleHeader.CapsuleHeader.CapsuleImageSize));
-            return U_INVALID_CAPSULE;
-        }
-
-        capsuleHeaderSize = capsuleHeader.RomImageOffset;
-        UByteArray header = capsule.left(capsuleHeaderSize);
-        UByteArray body = capsule.mid(capsuleHeaderSize);
-        UString name("AMI Aptio capsule");
-        UString info = UString("Capsule GUID: ")
-            + guidToUString(capsuleHeader.CapsuleHeader.CapsuleGuid, false)
-            + usprintf("\nImage size: %Xh (%u)\nFlags: %08Xh",
-                       capsuleHeader.CapsuleHeader.CapsuleImageSize - capsuleHeaderSize,
-                       capsuleHeader.CapsuleHeader.CapsuleImageSize - capsuleHeaderSize,
-                       capsuleHeader.CapsuleHeader.Flags);
-
-        // A UEFI RSA2048/SHA256 certificate follows the header: the key that signs the capsule, then the root key
-        // that signs that key, which the firmware trusts. Images that trust the signing key leave the root zero
-        UString leakedSigningKey, leakedRootKey;
-        const ByteReader headerReader(header);
-        WIN_CERTIFICATE_UEFI_GUID certificate;
-        EFI_CERT_BLOCK_RSA2048_SHA256 signingKey, rootKey;
-        const UINT32 signingKeyOffset = sizeof(APTIO_CAPSULE_HEADER) + sizeof(WIN_CERTIFICATE_UEFI_GUID);
-        if (signedCapsule
-            && headerReader.read(sizeof(APTIO_CAPSULE_HEADER), certificate)
-            && UByteArray(reinterpret_cast<const char*>(&certificate.CertType), sizeof(EFI_GUID))
-                == EFI_CERT_TYPE_RSA2048_SHA256_GUID
-            && headerReader.read(signingKeyOffset, signingKey)) {
-            leakedSigningKey = leakedKeyLookup(rsa2048PublicKeyPem(signingKey.PublicKey));
-            if (headerReader.read(signingKeyOffset + sizeof(EFI_CERT_BLOCK_RSA2048_SHA256), rootKey))
-                leakedRootKey = leakedKeyLookup(rsa2048PublicKeyPem(rootKey.PublicKey));
-        }
-        if (!leakedSigningKey.isEmpty())
-            info += leakedKeyInfo("Signing key is leaked", leakedSigningKey);
-        if (!leakedRootKey.isEmpty())
-            info += leakedKeyInfo("Root key is leaked", leakedRootKey);
-
-        // The signed image is the end of the body, which can hold more in a file of the whole flash
-        const UINT32 imageSize = capsuleHeader.CapsuleHeader.CapsuleImageSize - capsuleHeaderSize;
-        const UINT32 imageOffset = (UINT32)body.size() - imageSize;
-        AptioSignature signature;
-        if (signedCapsule) {
-            signature = verifyAptioSignature(header, body.mid(imageOffset, imageSize), imageOffset == 0);
-            info += signature.info.below();
-        }
-
-        // Add tree item
-        index = model->addItem(localOffset, Types::Capsule,
-                               signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule, name,
-                               UString(), info, header, body, UByteArray(), Fixed, parent);
-        const UINT32 capsuleBase = model->base(index);
-        addAptioSignatureFacts(context, signature, index, capsuleBase,
-                               capsuleBase + capsuleHeaderSize + imageOffset);
-
-        // Show message about possible Aptio signature break
-        if (signedCapsule) {
-            context.msgInfo(CapsuleMessages::AptioSigned,
-                            UString("Aptio capsule signature may become invalid after image modifications"),
-                            index);
-        }
-        if (!leakedSigningKey.isEmpty()) {
-            context.msgWarning(CapsuleMessages::AptioSigningKeyLeaked,
-                               UString("Aptio capsule is signed with a leaked key (")
-                                   + leakedSigningKey
-                                   + UString("), anyone can sign a modified one"),
-                               index);
-        }
-        if (!leakedRootKey.isEmpty()) {
-            context.msgWarning(CapsuleMessages::AptioRootKeyLeaked,
-                               UString("Aptio capsule root key is leaked (")
-                                   + leakedRootKey
-                                   + UString("), anyone can sign capsules for firmware that trusts it"),
-                               index);
-        }
-        if (signature.result == IntegrityResults::Invalid)
-            context.msgError(CapsuleMessages::AptioSignatureInvalid, UString("Aptio capsule signature is invalid"),
-                             index);
-        if (signature.rootResult == IntegrityResults::Invalid)
-            context.msgError(CapsuleMessages::AptioRootSignatureInvalid,
-                             UString("Aptio capsule root signature of the signing key is invalid"), index);
-        // A failure the parser can't explain, such as a form of the header it doesn't know, isn't an error
-        if (signature.result == IntegrityResults::NotVerified)
-            context.msgWarning(CapsuleMessages::AptioSignatureNotVerified,
-                               UString("Aptio capsule signature isn't verified, ") + UString(signature.reason),
-                               index);
-    }
-
-    // Capsule present
-    if (capsuleHeaderSize > 0) {
-        UModelIndex imageIndex;
-
-        // Try parsing as some image
-        return context.parseImage(capsule.mid(capsuleHeaderSize), capsuleHeaderSize, index, imageIndex);
-    }
-
+    if (hasUefiCapsuleGuid(capsule) || hasUefiLayout(capsule, uefiHeader))
+        return parseUefiCapsule(context, capsule, uefiHeader, localOffset, parent, index);
+    if (capsule.startsWith(TOSHIBA_CAPSULE_GUID))
+        return parseToshibaCapsule(context, capsule, localOffset, parent, index);
+    if (isAptioCapsule(capsule))
+        return parseAptioCapsule(context, capsule, localOffset, parent, index);
     return U_ITEM_NOT_FOUND;
 }

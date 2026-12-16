@@ -59,13 +59,23 @@ static bool signatureSet(const ByteReader & reader, const WIN_CERTIFICATE_UEFI_G
 
 // The certificate of an RSA2048/SHA256 signature holds the key that signs the image, and then the root key that
 // signs that key, which the firmware trusts. Firmware that trusts the signing key leaves the root zero
-static void checkKeys(ParserContext & context, const ByteReader & reader, const UModelIndex & index)
+void findLeakedAptioKeys(const ByteReader & header, UString & signingKey, UString & rootKey)
 {
     const UINT32 signingKeyOffset = sizeof(APTIO_CAPSULE_HEADER) + sizeof(WIN_CERTIFICATE_UEFI_GUID);
-    EFI_CERT_BLOCK_RSA2048_SHA256 signingKey;
-    if (!reader.read(signingKeyOffset, signingKey))
+    EFI_CERT_BLOCK_RSA2048_SHA256 signingBlock;
+    if (!header.read(signingKeyOffset, signingBlock))
         return;
-    const UString leakedSigningKey = leakedKeyLookup(rsa2048PublicKeyPem(signingKey.PublicKey));
+    signingKey = leakedKeyLookup(rsa2048PublicKeyPem(signingBlock.PublicKey));
+    EFI_CERT_BLOCK_RSA2048_SHA256 rootBlock;
+    if (header.read(signingKeyOffset + sizeof(signingBlock), rootBlock))
+        rootKey = leakedKeyLookup(rsa2048PublicKeyPem(rootBlock.PublicKey));
+}
+
+static void checkKeys(ParserContext & context, const ByteReader & reader, const UModelIndex & index)
+{
+    UString leakedSigningKey;
+    UString leakedRootKey;
+    findLeakedAptioKeys(reader, leakedSigningKey, leakedRootKey);
     if (!leakedSigningKey.isEmpty()) {
         context.model->addInfo(index, leakedKeyInfo("Signing key is leaked", leakedSigningKey));
         context.msgWarning(AmiMessages::CapsuleSigningKeyLeaked,
@@ -74,10 +84,6 @@ static void checkKeys(ParserContext & context, const ByteReader & reader, const 
                                + UString("), anyone can sign a modified image"),
                            index);
     }
-    EFI_CERT_BLOCK_RSA2048_SHA256 rootKey;
-    if (!reader.read(signingKeyOffset + sizeof(signingKey), rootKey))
-        return;
-    const UString leakedRootKey = leakedKeyLookup(rsa2048PublicKeyPem(rootKey.PublicKey));
     if (!leakedRootKey.isEmpty()) {
         context.model->addInfo(index, leakedKeyInfo("Root key is leaked", leakedRootKey));
         context.msgWarning(AmiMessages::CapsuleRootKeyLeaked,

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../basetypes.h"
+#include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
@@ -65,6 +66,10 @@ struct AptioSignature {
 // data isn't certain, and a signature that fails over it is then not verified
 AptioSignature verifyAptioSignature(const UByteArray & header, const UByteArray & image,
                                     const bool imageIsCertain);
+
+// The names of the leaked keys among the signing key and the root key of an RSA2048/SHA256 certificate behind an
+// Aptio capsule header, and empty names for keys that aren't leaked or aren't there
+void findLeakedAptioKeys(const ByteReader & header, UString & signingKey, UString & rootKey);
 
 // Records what the signatures cover, with the header and the image at these offsets of the opened image, and
 // lists it with the results in the Security tab. A source in decompressed data has no bytes in the image, so it
