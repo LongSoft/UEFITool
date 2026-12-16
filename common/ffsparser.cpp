@@ -198,8 +198,9 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the
-    // first pass failed on can still hold items, and an image with finds counts as parsed, as they are shown
-    if (bruteForce && root.isValid()) {
+    // first pass failed on can still hold items, and an image with finds counts as parsed, as they are shown. It
+    // searches the bodies of raw files and sections, which UEFIFind's default mode leaves whole
+    if (bruteForce && nonPiParsing && root.isValid()) {
         progressPhase = ParsePhaseBruteForce;
         performBruteForcePass(root);
         if (result != U_SUCCESS && !bruteForceFinds.empty()) {
@@ -1330,10 +1331,13 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
         return U_STORES_NOT_FOUND;
 
     item = RawAreaItem();
+    // UEFIFind's default mode parses UEFI PI and what leads to it, so it looks only for the formats that hold
+    // volumes, besides volumes and the BPDT stores of IFWI images
+    const RawAreaFormats & formats = nonPiParsing ? rawAreaFormats : volumeContainerFormats;
     UINT32 offset = start;
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         // The formats with a folder of their own go in front of the ones below
-        if (rawAreaFormats.find(search, start, offset, item)
+        if (formats.find(search, start, offset, item)
             || (nonPiParsing && looseNvramFormats.find(search, start, offset, item)))
             break;
         UINT32 signature = 0;
@@ -1396,8 +1400,9 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
         }
 
         // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort. Its
-        // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else
-        else {
+        // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else.
+        // UEFIFind's default mode doesn't look for it, as it holds no volumes
+        else if (nonPiParsing) {
             const UINT32 tagSize = amdMicrocodeTagSize(reader, offset);
             const UINT64 headerOffset = (UINT64)offset + tagSize;
             UINT16 loaderId = 0;
@@ -1503,9 +1508,11 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
         return nvramParser->parseNvramVolumeBody(index);
     }
 
-    // Parse Microcode volume with a dedicated function
+    // Parse Microcode volume with a dedicated function. Microcode isn't UEFI PI, so UEFIFind's default mode leaves
+    // the body whole
     if (model->subtype(index) == Subtypes::AppleMicrocodeVolume) {
-        parseIntelMicrocodeVolume(*this, index);
+        if (nonPiParsing)
+            parseIntelMicrocodeVolume(*this, index);
         return U_SUCCESS;
     }
 
@@ -2068,6 +2075,24 @@ USTATUS FfsParser::parseFile(const UByteArray & file, const UINT32 localOffset, 
     return U_SUCCESS;
 }
 
+// AMI keeps data at a fixed place of the flash in a raw file of one of these GUIDs
+static bool isAmiRomHoleGuid(const UByteArray & fileGuid)
+{
+    const UByteArray* const guids[] = {
+        &AMI_ROM_HOLE_FILE_GUID_0,  &AMI_ROM_HOLE_FILE_GUID_1,  &AMI_ROM_HOLE_FILE_GUID_2,
+        &AMI_ROM_HOLE_FILE_GUID_3,  &AMI_ROM_HOLE_FILE_GUID_4,  &AMI_ROM_HOLE_FILE_GUID_5,
+        &AMI_ROM_HOLE_FILE_GUID_6,  &AMI_ROM_HOLE_FILE_GUID_7,  &AMI_ROM_HOLE_FILE_GUID_8,
+        &AMI_ROM_HOLE_FILE_GUID_9,  &AMI_ROM_HOLE_FILE_GUID_10, &AMI_ROM_HOLE_FILE_GUID_11,
+        &AMI_ROM_HOLE_FILE_GUID_12, &AMI_ROM_HOLE_FILE_GUID_13, &AMI_ROM_HOLE_FILE_GUID_14,
+        &AMI_ROM_HOLE_FILE_GUID_15,
+    };
+    for (size_t i = 0; i < sizeof(guids) / sizeof(guids[0]); i++) {
+        if (fileGuid == *guids[i])
+            return true;
+    }
+    return false;
+}
+
 USTATUS FfsParser::parseFileBody(const UModelIndex & index)
 {
     // Sanity check
@@ -2088,54 +2113,45 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
         (void)model->record(index, fileRecord);
         const UByteArray fileGuid(reinterpret_cast<const char*>(&fileRecord.guid), sizeof(EFI_GUID));
 
-        // Parse NVAR store. A file of its GUID holding something else, such as a DVAR store after erased bytes,
-        // is parsed as other raw files
-        if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
-            model->setText(index, UString("NVAR store"));
-            return parseNvarStore(index);
-        }
-        else if (fileGuid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID) {
-            model->setText(index, UString("NVRAM external defaults"));
-            return parseNvarStore(index);
-        }
-        else if (fileGuid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID) {
-            model->setText(index, UString("NVAR BB defaults"));
-            return parseNvarStore(index);
-        }
-        // Parse vendor hash file
-        else if (fileGuid == PHOENIX_HASH_FILE_GUID) {
-            return parsePhoenixHashFile(*this, index);
-        }
-        // Parse AMI ROM hole
-        else if (fileGuid == AMI_ROM_HOLE_FILE_GUID_0
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_1
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_2
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_3
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_4
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_5
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_6
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_7
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_8
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_9
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_10
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_11
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_12
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_13
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_14
-                 || fileGuid == AMI_ROM_HOLE_FILE_GUID_15) {
+        // Parse AMI ROM hole. The data the hole is kept for can be a volume or other known items, so UEFIFind's
+        // default mode, which parses UEFI PI and what leads to it, parses it too
+        if (isAmiRomHoleGuid(fileGuid)) {
             model->setText(index, UString("AMI ROM hole"));
             // Mark ROM hole file as Fixed in the image
             model->setFixed(index, Fixed);
             addPin(index, PinReasons::RomHole);
-            // The data the hole is kept for can be a volume or other known items
             return parseRawArea(index);
         }
-        else if (fileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(*this, index) == U_SUCCESS) {
-            return U_SUCCESS;
-        }
-        // Parse HP ROM layout table, a file of its GUID without the table's signature is parsed as other raw files
-        else if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayoutFile(*this, index) == U_SUCCESS) {
-            return U_SUCCESS;
+
+        // The other files named by their GUID hold nothing that leads to UEFI PI, so UEFIFind's default mode
+        // leaves them whole
+        if (nonPiParsing) {
+            // Parse NVAR store. A file of its GUID holding something else, such as a DVAR store after erased
+            // bytes, is parsed as other raw files
+            if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
+                model->setText(index, UString("NVAR store"));
+                return parseNvarStore(index);
+            }
+            if (fileGuid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID) {
+                model->setText(index, UString("NVRAM external defaults"));
+                return parseNvarStore(index);
+            }
+            if (fileGuid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID) {
+                model->setText(index, UString("NVAR BB defaults"));
+                return parseNvarStore(index);
+            }
+            // Parse vendor hash file
+            if (fileGuid == PHOENIX_HASH_FILE_GUID) {
+                return parsePhoenixHashFile(*this, index);
+            }
+            if (fileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(*this, index) == U_SUCCESS) {
+                return U_SUCCESS;
+            }
+            // Parse HP ROM layout table, a file of its GUID without the table's signature is parsed as other raw
+            // files
+            if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayoutFile(*this, index) == U_SUCCESS) {
+                return U_SUCCESS;
+            }
         }
 
         // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
@@ -2275,11 +2291,11 @@ USTATUS FfsParser::parsePadFileBody(const UModelIndex & index)
 
     // Check for that data to be recovery startup AP data for x86
     // https://github.com/tianocore/edk2/blob/stable/202011/BaseTools/Source/C/GenFv/GenFvInternalLib.c#L106
-    if (padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
+    // The data is found as an item of the raw area, as are the FIT and the components it lists behind it.
+    // UEFIFind's default mode looks for none of them, so there the data is like any other in a padding file
+    if (nonPiParsing && padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
         // Rename the file
         model->setName(index, UString("Startup AP data padding file"));
-
-        // The data is found as an item of the raw area, as are the FIT and the components it lists behind it
         return parseRawArea(index, nonEmptyByteOffset);
     }
 
@@ -3091,6 +3107,10 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
 
 USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
 {
+    // UEFIFind's default mode parses UEFI PI and what leads to it, so it searches the body for volumes only
+    if (!nonPiParsing)
+        return parseRawArea(index);
+
     // The GUID is the last field of the header, whose size depends on the size of the section
     const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
     if (subtypeGuid == AMI_ROM_LAYOUT_SECTION_GUID && parseAmiOlderRomLayout(*this, index) == U_SUCCESS)
@@ -3101,7 +3121,7 @@ USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
         return U_SUCCESS;
     // AMI's store of option ROMs keeps a UEFI driver in a section of this kind as a bare executable, without an
     // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name
-    if (nonPiParsing && parsePeImageSectionBody(index, true) == U_SUCCESS)
+    if (parsePeImageSectionBody(index, true) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(index);
 }
@@ -3562,7 +3582,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
 
     // The firmware accepts capsules signed with the key in an AMI key file, or with keys it signs. The section is
     // then parsed as before, as nothing else is known about it
-    if (parentFileGuid == AMI_FW_KEY_FILE_GUID) {
+    if (nonPiParsing && parentFileGuid == AMI_FW_KEY_FILE_GUID) {
         const UByteArray key = model->body(index);
         const UString leakedKey = key.size() == 256
             ? leakedKeyLookup(rsa2048PublicKeyPem(reinterpret_cast<const UINT8*>(key.constData())))
@@ -3579,7 +3599,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
 
     // Apple describes the firmware in a text of this file: its model, version and build date. In some firmware the
     // text is only a line break, which says nothing
-    if (parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
+    if (nonPiParsing && parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
         const UByteArray body = model->body(index);
         const UString romInformation = uFromLatin1(body.constData(), (size_t)body.size());
         if (romInformation.isEmpty() || romInformation == UString("\n"))
@@ -3611,7 +3631,12 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
             model->addInfo(index, UString("\nFile list:") + str);
         return result;
     }
-    else if (parentFileGuid == NVRAM_NVAR_EXTERNAL_DEFAULTS_FILE_GUID) { // AMI NVRAM external defaults
+
+    // UEFIFind's default mode parses UEFI PI and what leads to it. Of raw sections, PI knows only apriori files
+    if (!nonPiParsing)
+        return U_SUCCESS;
+
+    if (parentFileGuid == NVRAM_NVAR_EXTERNAL_DEFAULTS_FILE_GUID) { // AMI NVRAM external defaults
         // Rename parent file
         model->setText(parentFile, UString("NVRAM external defaults"));
         // Parse NVAR area
@@ -3639,8 +3664,6 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
     if (bruteForce)
         bruteForceImageBodies.push_back(index);
-    if (!nonPiParsing)
-        return U_SUCCESS;
     if (parseAmiNvar(*this, index, true) == U_SUCCESS) {
         // Rename parent file
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with NVAR store"));
@@ -5078,8 +5101,9 @@ USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex & index)
 
     USTATUS status = U_ITEM_NOT_FOUND;
 
+    // A file named by its GUID isn't UEFI PI, so UEFIFind's default mode leaves the microcode in it whole
     UByteArray fileGuid = UByteArray(fileHeader.constData(), sizeof(EFI_GUID));
-    if (fileGuid != AMD_MICROCODE_FILE_GUID) {
+    if (!nonPiParsing || fileGuid != AMD_MICROCODE_FILE_GUID) {
         return status;
     }
 

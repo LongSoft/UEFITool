@@ -66,8 +66,9 @@ public:
     void setBruteForce(const bool enabled) { bruteForce = enabled; }
     bool getBruteForce() const { return bruteForce; }
 
-    // Without the NVRAM, ME and FIT parsers, their data stays whole, and so do raw files and raw sections.
-    // UEFIFind turns them off unless a search is deep, as most look for a file, not for a part of it
+    // Without the parsers of data that isn't UEFI PI, only UEFI PI and what leads to it are parsed: capsules,
+    // image layouts and the formats that hold volumes. ME firmware, NVRAM, raw files and the other formats stay
+    // whole. UEFIFind turns them off unless a search is deep, as most look for a file, not for a part of it
     void setNonPiParsing(const bool enabled) { nonPiParsing = enabled; }
 
     // The items the brute-force search found, in the order it found them. Items inside a find are not listed

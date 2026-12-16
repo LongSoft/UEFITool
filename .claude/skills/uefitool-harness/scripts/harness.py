@@ -598,7 +598,7 @@ def compared_output(job):
 
 
 # Parse modes of the snapshot tool. The baselines hold the first two, none holds the mode of UEFIFind, which
-# leaves NVRAM, ME and FIT data whole
+# parses only UEFI PI and what leads to it
 COMPARE_MODES = {'normal': [], 'brute': ['--brute-force'], 'find': ['--find-mode']}
 
 

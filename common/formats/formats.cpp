@@ -289,6 +289,16 @@ static const RawAreaFormat formatTable[] = {
 // clang-format on
 const RawAreaFormats rawAreaFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]));
 
+// The formats some images keep volumes in, packed or not
+static bool holdsVolumes(const UINT8 itemType)
+{
+    return itemType == Types::HpBootBlock
+        || itemType == Types::FujitsuPackedData
+        || itemType == Types::InsydeStoredFile;
+}
+const RawAreaFormats volumeContainerFormats(formatTable, sizeof(formatTable) / sizeof(formatTable[0]),
+                                            holdsVolumes);
+
 // clang-format off
 static const RawAreaFormat variableStoreFormatTable[] = {
     { NVRAM_VSS_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::VssStore, 0,
@@ -359,9 +369,22 @@ static const RawAreaFormat looseNvramFormatTable[] = {
 const RawAreaFormats looseNvramFormats(looseNvramFormatTable,
                                        sizeof(looseNvramFormatTable) / sizeof(looseNvramFormatTable[0]));
 
+// Keeps the formats of every type
+static bool keepAll(const UINT8)
+{
+    return true;
+}
+
 RawAreaFormats::RawAreaFormats(const RawAreaFormat* formats, const size_t count)
+    : RawAreaFormats(formats, count, keepAll)
+{ }
+
+RawAreaFormats::RawAreaFormats(const RawAreaFormat* formats, const size_t count,
+                               bool (*keep)(const UINT8 itemType))
 {
     for (size_t i = 0; i < count; i++) {
+        if (!keep(formats[i].itemType))
+            continue;
         all.push_back(&formats[i]);
         for (UINT32 firstByte = 0; firstByte < BYTE_VALUES; firstByte++) {
             if ((UINT8)((firstByte ^ formats[i].value) & formats[i].mask) == 0)

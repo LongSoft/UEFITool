@@ -13,8 +13,8 @@
  Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv]
                           [--keys leakedkeys.pem] [--unpacked DIR] [--modeltest FILE] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
- leaf to stderr, in hundredths of the leaf's size. --find-mode leaves NVRAM, ME and FIT data whole, as UEFIFind
- does without its "deep" word. --modeltest, in Qt builds with Qt Test, also writes what
+ leaf to stderr, in hundredths of the leaf's size. --find-mode parses only UEFI PI and what leads to it, as
+ UEFIFind does without its "deep" word. --modeltest, in Qt builds with Qt Test, also writes what
  uefitool_modeltest would of the same parse, so a corpus check parses each image once.
  */
 

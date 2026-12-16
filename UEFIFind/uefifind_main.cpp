@@ -57,9 +57,10 @@ void print_usage()
         "Usage: UEFIFind {-h | --help | -v | -version}" << std::endl <<
         "       UEFIFind imagefile {header | body | all | deep} {list | count | sections} pattern" <<
         std::endl <<
-        "         deep searches as all does, and also in NVRAM, ME and FIT data and in the items of raw files," <<
+        "         deep searches as all does, and also in the items of data that doesn't lead to UEFI PI," <<
         std::endl <<
-        "         which the other modes search as a whole." << std::endl <<
+        "         such as ME firmware, NVRAM and raw files, which the other modes search as a whole." <<
+        std::endl <<
         "         sections lists each file GUID with the type of the section the pattern is in, FF if none," <<
         std::endl <<
         "         as UEFIExtract -t takes it." << std::endl <<

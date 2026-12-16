@@ -68,6 +68,28 @@ TEST_CASE("Startup AP data in a padding file is an item of its own, with the dat
     }
 }
 
+TEST_CASE("Without the parsers of data that isn't UEFI PI, startup AP data is data of its padding file")
+{
+    // A search for the data alone would find nothing, which would leave the body behind the free space uncovered
+    const std::vector<std::string> files(
+        1,
+        ffsFile(0xFF, EFI_FV_FILETYPE_PAD,
+                std::string(0x20, '\xFF') + startupApData() + std::string(0x30, '\xFF')));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setNonPiParsing(false);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK_FALSE(firstItem(model, Types::StartupApDataEntry).isValid());
+    const UModelIndex file = firstItem(model, Types::File);
+    REQUIRE(file.isValid());
+    CHECK(model.name(file) == UString("Non-empty padding file"));
+    REQUIRE(model.rowCount(file) == 2);
+    CHECK(model.type(model.index(0, 0, file)) == Types::FreeSpace);
+    CHECK(model.subtype(model.index(1, 0, file)) == Subtypes::DataPadding);
+}
+
 TEST_CASE("Startup AP data is found behind other data too, but not in the header of a volume")
 {
     // The vector can also stand in the first 16 bytes of a volume, which its header keeps for it. The vector's

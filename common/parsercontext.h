@@ -142,8 +142,8 @@ struct ParserContext : public MessageSource {
     void reset(const UByteArray & image);
 
     TreeModel* model;
-    // Without the NVRAM, ME and FIT parsers, their data stays whole, and so do raw files and raw sections. A
-    // setting of the program, which a new image doesn't change
+    // Without the parsers of data that isn't UEFI PI, data that doesn't lead to UEFI PI stays whole. A setting of
+    // the program, which a new image doesn't change
     bool nonPiParsing;
     UByteArray openedImage;
     ImageState imageState;

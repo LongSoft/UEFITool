@@ -3169,7 +3169,7 @@ TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased by
     CHECK_FALSE(hasMessage(emptyParser, "NVAR"));
 }
 
-TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay whole")
+TEST_CASE("Without the parsers of data that isn't UEFI PI, NVRAM, ME and FIT data and raw files stay whole")
 {
     // A raw file with a DVAR store, one with a volume, the FIT, and behind the top volume another DVAR store
     std::string dvar = std::string("DVAR") + std::string(4, '\0') + std::string(0xF8, '\xFF');
@@ -3206,6 +3206,35 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay
         REQUIRE(meParser.parse(meImage) == U_SUCCESS);
         CHECK(ParserInvariants(&meModel).verify(meImage).empty());
         CHECK(hasMessage(meParser, "Unknown ME region format") == (enabled != 0));
+    }
+}
+
+TEST_CASE("Without the parsers of data that isn't UEFI PI, only the data that leads to volumes is parsed")
+{
+    // An option ROM, a volume whose AMI ROM hole file holds a volume and whose HP ROM layout file holds a table,
+    // and HP's boot block backup with a packed volume
+    std::vector<std::string> files;
+    files.push_back(ffsFileWithGuid(std::string(AMI_ROM_HOLE_FILE_GUID_0.constData(), 16), EFI_FV_FILETYPE_RAW,
+                                    ffsVolume(std::vector<std::string>(), 0x1000)));
+    files.push_back(hpLayoutFile(hpLayoutEntry(0x01, 0xFF000000, 0x1000) + std::string(16, '\0')));
+    const UByteArray image = toBytes(optionRom(3)
+                                     + std::string(0xC00, '\xFF')
+                                     + ffsVolume(files)
+                                     + hpBootBlock("$FVBBSIG", compressedFixedFile(), 0x2000));
+    for (int enabled = 0; enabled < 2; enabled++) {
+        CAPTURE(enabled);
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setNonPiParsing(enabled != 0);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::OptionRom) == enabled);
+        CHECK(countItems(model, Types::HpRomLayout) == enabled);
+        CHECK(countItems(model, Types::HpBootBlock) == 1);
+        CHECK(countItems(model, Types::Volume) == 3);
+        const UModelIndex romHole = firstItem(model, Types::File);
+        REQUIRE(romHole.isValid());
+        CHECK(model.text(romHole) == UString("AMI ROM hole"));
     }
 }
 

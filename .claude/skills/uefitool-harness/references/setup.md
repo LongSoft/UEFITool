@@ -53,7 +53,7 @@ Read this to set the harness up, when a build is missing, or before adding a bui
     the plain build's normal trees too.
   - `crafted`: `nonqt`, `qt`, `modeltest-qt`, `bruteforce-nonqt` and `bruteforce-modeltest-qt`.
   - `fuzzregress`: the treecheck and modeltest backends of both modes.
-- **UEFIFind's mode** leaves NVRAM, ME and FIT data whole and has no baselines. `harness.py compare REF
+- **UEFIFind's mode** parses only UEFI PI and what leads to it, and has no baselines. `harness.py compare REF
   --modes find` compares its trees between the plain build and the parser at REF, which a commit that moves code
   needs.
 - **Brute-force snapshots against the normal ones:** `changes`, `tally` and `itemdiff` take `--against qt`

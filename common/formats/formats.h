@@ -84,6 +84,8 @@ struct RawAreaFormat {
 class RawAreaFormats {
 public:
     RawAreaFormats(const RawAreaFormat* formats, const size_t count);
+    // Only the formats whose items are of a type the function keeps
+    RawAreaFormats(const RawAreaFormat* formats, const size_t count, bool (*keep)(const UINT8 itemType));
 
     // Finds an item with its value at the offset, which doesn't start in front of the start of the search
     bool find(RawAreaSearch & search, const UINT32 start, const UINT32 offset, RawAreaItem & item) const;
@@ -96,6 +98,9 @@ private:
 };
 
 extern const RawAreaFormats rawAreaFormats;
+// Those of them that hold volumes, which UEFIFind's default mode looks for, as it parses UEFI PI and what
+// leads to it
+extern const RawAreaFormats volumeContainerFormats;
 // The stores of NVRAM volumes. Those of variables come first, and can be copied into other stores
 extern const RawAreaFormats variableStoreFormats;
 extern const RawAreaFormats nvramFormats;
