@@ -150,6 +150,9 @@ struct ParserContext : public MessageSource {
     bool bruteForce;
     std::vector<UModelIndex> bruteForceImageBodies;
     std::map<const void*, VOLUME_RECORD> bruteForceFileFacts;
+    // The Intel and AMD images the brute-force pass found in data of the image. They aren't the platform's
+    // layout, so their items get no pins and no CPU addresses
+    std::set<const void*> bruteForceImages;
     UByteArray openedImage;
     ImageState imageState;
     UString securityInfo; // The text of the Security tab

@@ -114,7 +114,6 @@ private:
     static void firstPassProgressHook(void* parser, const UModelIndex & index);
     // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
     std::set<const void*> bruteForceGaps;
-    std::set<const void*> bruteForceImages;
     // How many of the raw bodies the normal parse saw the brute-force pass tried as images
     size_t bruteForceImageBodiesTried;
 

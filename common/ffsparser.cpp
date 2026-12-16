@@ -138,7 +138,6 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     bruteForceFinds.clear();
     bruteForceWork.clear();
     bruteForceGaps.clear();
-    bruteForceImages.clear();
     bruteForceImageBodiesTried = 0;
     progressPhase = ParsePhaseFirstPass;
     progressDone = 0;

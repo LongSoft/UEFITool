@@ -48,6 +48,7 @@ void ParserContext::reset(const UByteArray & image)
     integrityRefusedSources.clear();
     bruteForceImageBodies.clear();
     bruteForceFileFacts.clear();
+    bruteForceImages.clear();
 }
 
 bool ParserContext::nestedTooDeep(const UModelIndex & index)
