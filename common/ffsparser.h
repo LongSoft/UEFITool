@@ -261,9 +261,6 @@ private:
     void addDeferredReferences();
     void addPspDecompression(const UModelIndex & index) override;
 
-    USTATUS checkProtectedRanges(const UModelIndex & index);
-    void checkUnmappedProtectedRanges(const UModelIndex & index);
-
     USTATUS parseResetVectorData(const UModelIndex & vtf);
     bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;
     bool lastVtfLeadsToFit() const;

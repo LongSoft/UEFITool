@@ -52,4 +52,10 @@ UString rangeMismatchText(const char* kind, const PROTECTED_RANGE & range);
 void keepRangeResult(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
                      const UINT8 mechanism, const UINT8 result);
 
+// Verifies the ranges the parsers found: HP's range tables, the root keys of PFR, the manifests of controllers,
+// the IBB sets of Boot Guard, and the ranges that hash files and the post-IBB entry list
+USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index);
+// The same for an image that no volume top file maps, where only ranges that need no address can be found
+void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & index);
+
 #endif // PROTECTEDRANGES_H
