@@ -216,7 +216,8 @@ struct ParserContext : public MessageSource {
     UINT32 verifiedVolumes; // Of one image, as each takes an RSA operation and a hash of the volume
     UINT32 verifiedManifests; // Of one image, ME manifests, as each takes an RSA operation
     void setUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
-    // Searches the unpacked data of an item, which becomes a padding below the item if nothing in it is known
+    // Searches the unpacked data of an item, which becomes a padding below the item if nothing in it is known. A
+    // whole PE image becomes an executable below it instead
     void searchUnpackedData(const UModelIndex & index);
     // All three of them
     void parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked);

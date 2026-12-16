@@ -18,6 +18,7 @@
 
 #include "bytereader.h"
 #include "messagenumbers.h"
+#include "peimage.h"
 #include "resolver.h"
 #include "types.h"
 #include "utility.h"
@@ -100,8 +101,25 @@ void ParserContext::setUnpackedData(const UModelIndex & index, const UByteArray 
     model->setCompressed(index, true);
 }
 
+static bool isPeImage(const UByteArray & data)
+{
+    const ByteReader reader(data);
+    EFI_IMAGE_DOS_HEADER dosHeader;
+    EFI_IMAGE_PE_HEADER peHeader;
+    if (!reader.read(0, dosHeader) || dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE)
+        return false;
+    return reader.read(dosHeader.e_lfanew, peHeader) && peHeader.Signature == EFI_IMAGE_PE_SIGNATURE;
+}
+
 void ParserContext::searchUnpackedData(const UModelIndex & index)
 {
+    // Vendors pack whole programs too, such as a driver or one that the firmware installs into the OS. Such a one
+    // becomes an item of its own, as it would in a raw section
+    const UByteArray unpacked = model->uncompressedData(index);
+    if (isPeImage(unpacked)) {
+        parseExecutable(unpacked, model->headerSize(index), index);
+        return;
+    }
     parseRawArea(index);
     if (model->rowCount(index) == 0)
         addPadding(model, model->headerSize(index), model->uncompressedData(index), index);

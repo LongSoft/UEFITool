@@ -20,7 +20,6 @@
 #include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
-#include "../../peimage.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -86,17 +85,7 @@ static UByteArray unpackPieces(const UByteArray & data)
     return unpacked;
 }
 
-static bool isPeImage(const UByteArray & data)
-{
-    const ByteReader reader(data);
-    EFI_IMAGE_DOS_HEADER dosHeader;
-    EFI_IMAGE_PE_HEADER peHeader;
-    if (!reader.read(0, dosHeader) || dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE)
-        return false;
-    return reader.read(dosHeader.e_lfanew, peHeader) && peHeader.Signature == EFI_IMAGE_PE_SIGNATURE;
-}
-
-// Unpacks the data and searches them like other raw data, unless the whole of them is a PE32 image
+// Unpacks the data and searches them like other unpacked data
 static void parseContent(ParserContext & context, const UByteArray & data, const UModelIndex & index)
 {
     if (!context.mayUnpack(index))
@@ -110,10 +99,7 @@ static void parseContent(ParserContext & context, const UByteArray & data, const
     const UByteArray settings(INSYDE_FLASH_SETTINGS, sizeof(INSYDE_FLASH_SETTINGS) - 1);
     if (unpacked.mid(INSYDE_FLASH_SETTINGS_OFFSET, settings.size()) == settings)
         context.model->addInfo(index, UString("Contents: Insyde flash tool settings\n"), false);
-    if (isPeImage(unpacked))
-        context.parseExecutable(unpacked, context.model->headerSize(index), index);
-    else
-        context.searchUnpackedData(index);
+    context.searchUnpackedData(index);
 }
 
 USTATUS parseFujitsuPacked(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
