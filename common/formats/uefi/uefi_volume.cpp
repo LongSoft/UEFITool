@@ -678,7 +678,7 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
     if (!probe && context.nestedTooDeep(index))
         return U_SUCCESS;
     if (model->subtype(index) == Subtypes::NvramVolume)
-        return context.parseNvramStores(index);
+        return parseNvramStores(context, index);
     // Microcode isn't UEFI PI, so UEFIFind's default mode leaves the body whole
     if (model->subtype(index) == Subtypes::AppleMicrocodeVolume) {
         if (context.nonPiParsing)

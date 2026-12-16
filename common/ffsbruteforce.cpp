@@ -889,7 +889,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
             (void)parseCpdRegion(*this, store, localOffset, leaf, storeIndex);
     }
     else if (find.detector == BfNvarStore) {
-        (void)parseNvarStore(leaf, find.offset, find.size);
+        (void)parseNvarStore(*this, leaf, find.offset, find.size);
     }
     else if (find.detector == BfAcpiTable) {
         UModelIndex tableIndex;

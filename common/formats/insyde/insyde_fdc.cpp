@@ -17,6 +17,7 @@
 #include <algorithm>
 
 #include "../../bytereader.h"
+#include "../../nvramparser.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../formats.h"
@@ -72,6 +73,6 @@ USTATUS parseInsydeFdc(ParserContext & context, const UByteArray & data, const U
                                   localOffset, header.Size, (UINT32)data.size()),
                          index);
     }
-    context.parseNvramStores(index);
+    parseNvramStores(context, index);
     return U_SUCCESS;
 }

@@ -27,13 +27,14 @@
 
 // Between the stores of a volume lies other data, such as a FIT with the components it lists, which a raw area is
 // searched for
-void NvramParser::addOtherData(const UModelIndex & index, const UByteArray & data, const UINT32 start,
-                               const UINT32 end)
+static void addOtherData(ParserContext & context, const UModelIndex & index, const UByteArray & data,
+                         const UINT32 start, const UINT32 end)
 {
     if (start == end)
         return;
+    TreeModel* model = context.model;
     const bool isVolume = model->type(index) == Types::Volume;
-    if (isVolume && ffsParser->parseRawArea(index, start, end - start) != U_STORES_NOT_FOUND)
+    if (isVolume && context.parseRawArea(index, start, end - start) != U_STORES_NOT_FOUND)
         return;
     addPadding(model, (UINT32)model->headerSize(index) + start, data.mid(start, end - start), index);
 }
@@ -52,9 +53,11 @@ static UINT64 volumeLengthAt(const ByteReader & reader, const UINT32 offset)
     return header.FvLength;
 }
 
-UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & data, const UINT32 offset,
-                                const UINT64 length)
+// Parses the volume at the offset and returns the size of its item, or 0 if its header is damaged
+static UINT32 parseVolume(ParserContext & context, const UModelIndex & index, const UByteArray & data,
+                          const UINT32 offset, const UINT64 length)
 {
+    TreeModel* model = context.model;
     const UINT32 restSize = (UINT32)data.size() - offset;
     UINT32 cutSize = 0;
     if (length > restSize)
@@ -62,10 +65,10 @@ UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & da
     const UByteArray volume = data.mid(offset, (UINT32)length - cutSize);
     UModelIndex volumeIndex;
     const UINT32 localOffset = (UINT32)model->headerSize(index) + offset;
-    if (parseVolumeHeader(*ffsParser, volume, localOffset, index, volumeIndex) != U_SUCCESS)
+    if (parseVolumeHeader(context, volume, localOffset, index, volumeIndex) != U_SUCCESS)
         return 0;
     if (cutSize > 0) {
-        ffsParser->msgError(
+        context.msgError(
             NvramMessages::VolumeCutShort,
             usprintf("Volume size stored in header %Xh is cut short by %Xh bytes at the end of the data",
                      restSize + cutSize, cutSize),
@@ -75,15 +78,16 @@ UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & da
         cutRecord.cutSize = cutSize;
         model->addRecord(volumeIndex, cutRecord);
     }
-    (void)parseVolumeBody(*ffsParser, volumeIndex);
+    (void)parseVolumeBody(context, volumeIndex);
     return (UINT32)(model->headerSize(volumeIndex) + model->bodySize(volumeIndex));
 }
 
-USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
+USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
 {
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
+    TreeModel* model = context.model;
     const UINT32 localOffset = (UINT32)model->headerSize(index);
     const UByteArray body = model->wholeBody(index);
     const UINT32 bodySize = (UINT32)body.size();
@@ -91,8 +95,8 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
     const bool isInFdcStore = model->type(index) == Types::FdcStore;
     // UEFIFind's default mode leaves the stores whole, and looks only for the volumes some images keep in the
     // NVRAM volume, which can run past its end as in the normal parse
-    const bool parseStores = ffsParser->nonPiParsing;
-    RawAreaSearch search(*ffsParser, body, index);
+    const bool parseStores = context.nonPiParsing;
+    RawAreaSearch search(context, body, index);
     search.dataOffset = localOffset;
 
     // A store can start at any byte
@@ -106,9 +110,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
             && (variableStoreFormats.find(search, offset, offset, found)
                 || (!isInFdcStore && nvramFormats.find(search, offset, offset, found)));
         if (storeFound) {
-            addOtherData(index, body, itemsEnd, offset);
+            addOtherData(context, index, body, itemsEnd, offset);
             itemsEnd = offset;
-            if (found.format->parse(*ffsParser, body.mid(offset, found.size), localOffset + offset, index)
+            if (found.format->parse(context, body.mid(offset, found.size), localOffset + offset, index)
                 == U_SUCCESS)
                 itemSize = found.size;
         }
@@ -116,9 +120,9 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
         if (itemSize == 0 && !isInFdcStore)
             volumeLength = volumeLengthAt(reader, offset);
         if (volumeLength != 0) {
-            addOtherData(index, body, itemsEnd, offset);
+            addOtherData(context, index, body, itemsEnd, offset);
             itemsEnd = offset;
-            itemSize = parseVolume(index, body, offset, volumeLength);
+            itemSize = parseVolume(context, index, body, offset, volumeLength);
         }
 
         if (itemSize == 0) {
@@ -138,6 +142,15 @@ USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
     if (isUniformByte(rest, NVRAM_ERASED_BYTE))
         addStoreRest(model, localOffset + itemsEnd, rest, index);
     else
-        addOtherData(index, body, itemsEnd, bodySize);
+        addOtherData(context, index, body, itemsEnd, bodySize);
     return U_SUCCESS;
+}
+
+// UEFIFind's default mode leaves NVAR stores whole
+USTATUS parseNvarStore(ParserContext & context, const UModelIndex & index, const UINT32 partOffset,
+                       const UINT32 partSize)
+{
+    if (!context.nonPiParsing)
+        return U_SUCCESS;
+    return parseAmiNvar(context, index, false, partOffset, partSize);
 }

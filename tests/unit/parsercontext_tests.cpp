@@ -22,8 +22,6 @@ struct TestContext : public ParserContext {
     USTATUS parseRawArea(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
     USTATUS findNextRawAreaItem(RawAreaSearch &, const UINT32, RawAreaItem &) { return U_ITEM_NOT_FOUND; }
     void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
-    USTATUS parseNvramStores(const UModelIndex &) { return U_SUCCESS; }
-    USTATUS parseNvarStore(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
     void reportFirstPassProgress(const UModelIndex &) { }
     bool parseHpBootBlockSection(const UModelIndex &) { return false; }
     void parseGaps(const UModelIndex &) { }

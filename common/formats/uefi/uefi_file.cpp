@@ -467,17 +467,17 @@ static bool parseNamedRawFile(ParserContext & context, const UByteArray & fileGu
     // as other raw files
     if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
         model->setText(index, UString("NVAR store"));
-        result = context.parseNvarStore(index);
+        result = parseNvarStore(context, index);
         return true;
     }
     if (fileGuid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID) {
         model->setText(index, UString("NVRAM external defaults"));
-        result = context.parseNvarStore(index);
+        result = parseNvarStore(context, index);
         return true;
     }
     if (fileGuid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID) {
         model->setText(index, UString("NVAR BB defaults"));
-        result = context.parseNvarStore(index);
+        result = parseNvarStore(context, index);
         return true;
     }
     if (fileGuid == PHOENIX_HASH_FILE_GUID) {

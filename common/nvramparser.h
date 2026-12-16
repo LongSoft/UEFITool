@@ -16,26 +16,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define NVRAMPARSER_H
 
 #include "basetypes.h"
-#include "ustring.h"
-#include "ubytearray.h"
-#include "messages.h"
-#include "treemodel.h"
-#include "ffsparser.h"
+#include "formats/ami/ami_nvar.h"
+#include "parsercontext.h"
 
-class NvramParser {
-public:
-    NvramParser(TreeModel* treeModel, FfsParser* parser) : model(treeModel), ffsParser(parser) { }
-
-    // Finds the stores in a volume or in a store that holds others
-    USTATUS parseNvramVolumeBody(const UModelIndex & index);
-
-private:
-    void addOtherData(const UModelIndex & index, const UByteArray & data, const UINT32 start, const UINT32 end);
-    // Parses the volume at the offset and returns the size of its item, or 0 if its header is damaged
-    UINT32 parseVolume(const UModelIndex & index, const UByteArray & data, const UINT32 offset,
-                       const UINT64 length);
-
-    TreeModel* model;
-    FfsParser* ffsParser;
-};
+// Parses the body of an item as the stores of an NVRAM volume, or of a store that holds others
+USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index);
+// Parses the body of an item as an NVAR store, or only partSize bytes of it from partOffset on
+USTATUS parseNvarStore(ParserContext & context, const UModelIndex & index, const UINT32 partOffset = 0,
+                       const UINT32 partSize = NVAR_WHOLE_BODY);
 #endif // NVRAMPARSER_H

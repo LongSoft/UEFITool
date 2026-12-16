@@ -111,13 +111,6 @@ FfsParser::FfsParser(TreeModel* treeModel)
       bruteForceQueued(0),
       bruteForceStopped(false)
 {
-    nvramParser = new NvramParser(treeModel, this);
-}
-
-// Destructor
-FfsParser::~FfsParser()
-{
-    delete nvramParser;
 }
 
 // Obtain security info
@@ -813,18 +806,6 @@ UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32
                           te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
                           UString(te ? "TE image" : "PE32 image"), UString(), UString(), UByteArray(), image,
                           UByteArray(), Movable, parent);
-}
-
-USTATUS FfsParser::parseNvarStore(const UModelIndex & index, const UINT32 partOffset, const UINT32 partSize)
-{
-    if (!nonPiParsing)
-        return U_SUCCESS;
-    return parseAmiNvar(*this, index, false, partOffset, partSize);
-}
-
-USTATUS FfsParser::parseNvramStores(const UModelIndex & index)
-{
-    return nvramParser->parseNvramVolumeBody(index);
 }
 
 void FfsParser::parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent)

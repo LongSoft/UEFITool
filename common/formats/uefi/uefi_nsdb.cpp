@@ -19,6 +19,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
+#include "../../nvramparser.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -44,7 +45,7 @@ UINT32 settingsStoreSize(const ByteReader & reader, const UINT64 offset)
 UModelIndex parseSettingsStore(ParserContext & context, const UModelIndex & settings)
 {
     const std::vector<ParserContext::AncestorState> states = context.saveAncestorStates(settings);
-    context.parseNvramStores(settings);
+    parseNvramStores(context, settings);
     context.restoreAncestorStates(states);
     return context.model->index(0, 0, settings);
 }

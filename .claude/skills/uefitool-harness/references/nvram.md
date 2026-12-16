@@ -5,7 +5,7 @@ its own document in `common/formats/`; this page has what isn't about one format
 
 ## How a volume is searched
 
-- `NvramParser::parseNvramVolumeBody` asks the formats of `nvramFormats` and `variableStoreFormats`
+- `parseNvramStores` asks the formats of `nvramFormats` and `variableStoreFormats`
   (`common/formats/formats.cpp`) at every byte. `looseNvramFormats` are those found in raw areas as well.
 - What lies between two stores goes through `parseRawArea`, as a FIT or another volume can be there.
 - The search in an NVRAM volume may say why a candidate isn't a store. In a raw area the same bytes are no store

@@ -40,16 +40,14 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // keeps records for the first GUIDs only and leaves room for its other records
 #define MAX_PAD_FILE_GUID_RECORDS 256
 
-class NvramParser;
 struct FmpCapsule;
 struct VolumeEntries;
 
 // The parsers of the formats get the context it is derived from
 class FfsParser : private ParserContext {
 public:
-    // Constructor and destructor
+    // Constructor
     FfsParser(TreeModel* treeModel);
-    ~FfsParser();
 
     // Obtain the messages, which the parsers it calls add to as well
     using ParserContext::getMessages;
@@ -102,8 +100,6 @@ public:
     void outputInfo(void);
 
 private:
-    NvramParser* nvramParser;
-
     // The search state of the brute-force mode, which parse() resets
     UINT32 bruteForceFound;
     std::vector<UModelIndex> bruteForceFinds;
@@ -140,10 +136,6 @@ private:
     UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
     void parseExecutableImage(const UModelIndex & index);
     void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
-    USTATUS parseNvramStores(const UModelIndex & index) override;
-    // The whole body of an item, or only the part of it from the offset on
-    USTATUS parseNvarStore(const UModelIndex & index, const UINT32 partOffset = 0,
-                           const UINT32 partSize = NVAR_WHOLE_BODY) override;
 
     void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
     void splitExecutableAtBiosInfo(const UModelIndex & index) override;
@@ -278,7 +270,6 @@ private:
     void mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf);
 
 
-    friend class NvramParser; // Make FFS parsing routines accessible to NvramParser
 };
 
 #endif // FFSPARSER_H

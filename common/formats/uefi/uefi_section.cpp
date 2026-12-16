@@ -1197,11 +1197,11 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
 
     if (parentFileGuid == NVRAM_NVAR_EXTERNAL_DEFAULTS_FILE_GUID) {
         model->setText(parentFile, UString("NVRAM external defaults"));
-        return context.parseNvarStore(index);
+        return parseNvarStore(context, index);
     }
     if (parentFileGuid == PHOENIX_EVSA_FILE_GUID) {
         model->setText(parentFile, UString("Phoenix NVRAM EVSA"));
-        return context.parseNvramStores(index);
+        return parseNvramStores(context, index);
     }
     if (isAmiHashFile(parentFileGuid))
         return parseAmiHashFile(context, parentFileGuid, index);
