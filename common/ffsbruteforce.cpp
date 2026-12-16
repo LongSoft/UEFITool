@@ -988,9 +988,11 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         TreeModel scratchModel;
         FfsParser scratchParser(&scratchModel);
         UModelIndex scratchIndex;
-        const USTATUS scratchResult = vendor == 0
-            ? parseIntelImage(scratchParser, body, 0, UModelIndex(), scratchIndex)
-            : parseAMDImage(scratchParser, body, 0, UModelIndex(), scratchIndex, true);
+        USTATUS scratchResult = U_SUCCESS;
+        if (vendor == 0)
+            scratchResult = parseIntelImage(scratchParser, body, 0, UModelIndex(), scratchIndex);
+        else
+            scratchResult = parseAMDImage(scratchParser, body, 0, UModelIndex(), scratchIndex, true);
         if (scratchResult != U_SUCCESS || scratchParser.imageState.intelImageIsCut)
             continue;
 

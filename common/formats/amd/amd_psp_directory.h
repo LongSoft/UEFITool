@@ -34,7 +34,7 @@ struct ParserContext;
 #define AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE 0x50535032 // "2PSP"
 #define AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE  0x44484232 // "2BHD"
 
-#define AMD_DIRECTORY_ALIGNMENT         0x1000
+#define AMD_DIRECTORY_ALIGNMENT 0x1000
 
 // The size of a directory's region counts blocks of 4 KB
 #define AMD_DIRECTORY_SIZE_SHIFT 12
@@ -53,42 +53,7 @@ typedef enum AMD_ADDR_MODE_ {
     AMD_ADDR_REL_TABLE,    // Relative to table
     AMD_ADDR_REL_SLOT,     // Relative to table entry
 } AMD_ADDR_MODE;
-#define AMD_ADDRESS_MASK      0x3FFFFFFFFFFFFFFFULL // The two bits above it are the address mode
-#define AMD_FLASH_WINDOW_SIZE 0x1000000             // The flash is mapped below 4 GB in windows of 16 MB
-// The top window starts here, and no flash is large enough to hold an offset from here on
-#define AMD_FLASH_MAPPING_BASE 0xFF000000
-
-// The size of an AMD ROM holding this many bytes, a power of two up to 32 MB. Physical addresses are masked by it.
-inline UINT32 amdRomSize(const UINT32 size)
-{
-    UINT32 romSize = 0x10000;
-    while (romSize < size && romSize < 0x2000000)
-        romSize <<= 1;
-    return romSize;
-}
-
-// The size of the AMD flash in an image. A flash over 16 MB has 32 MB or more, so in a shorter image the bytes
-// past 16 MB lie behind the flash, such as a footer of the file
-inline UINT32 amdFlashSize(const UINT32 imageSize)
-{
-    return imageSize > 0x1000000 && imageSize < 0x2000000 ? 0x1000000 : imageSize;
-}
-
-// Tables of larger AMD flashes also give addresses in a window that maps the whole flash from FD00000000h, so the
-// low 32 bits of such an address are an offset in the flash
-#define AMD_FLASH_WINDOW_BASE 0xFD00000000ULL
-
-// The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB above
-// FF000000h in a bigger ROM, mapped in 16 MB windows. The window is the one at windowOffset. An address past 4 GB
-// that is in a bigger ROM starting at FF000000h is in its upper half, others have data above their low 32 bits
-inline UINT64 amdPhysicalOffset(const UINT64 address, const UINT32 romSize, const UINT32 windowOffset = 0)
-{
-    if (address > 0xFFFFFFFFULL && address < 0xFF000000ULL + romSize)
-        return address - 0xFF000000ULL;
-    const UINT32 low = (UINT32)address;
-    return (low > 0xFF000000 && romSize > 0x1000000) ? (UINT64)windowOffset + (low & 0xFFFFFF)
-                                                     : (low & (romSize - 1));
-}
+#define AMD_ADDRESS_MASK 0x3FFFFFFFFFFFFFFFULL // The two bits above it are the address mode
 
 typedef enum AMD_FW_TYPE_ {
     AMD_FW_PSP_PUBKEY = 0x00,

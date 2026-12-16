@@ -29,6 +29,52 @@ struct ParserContext;
 // Four bytes of erased flash, which a pointer, a cookie or a checksum that is unused holds
 #define AMD_ERASED_DWORD 0xFFFFFFFF
 
+// The flash is mapped below 4 GB in windows of 16 MB. The top window starts at AMD_FLASH_MAPPING_BASE, and no
+// flash is large enough to hold an offset from there on
+#define AMD_FLASH_WINDOW_SIZE  0x1000000
+#define AMD_FLASH_MAPPING_BASE 0xFF000000
+// Tables of larger AMD flashes also give addresses in a window that maps the whole flash from FD00000000h, so the
+// low 32 bits of such an address are an offset in the flash
+#define AMD_FLASH_WINDOW_BASE 0xFD00000000ULL
+
+// A ROM is at most 32 MB, or 64 MB when its directories name flash offsets past 32 MB. One that starts at a 16 MB
+// page of another is a bank of its own
+#define AMD_ROM_SIZE_MIN       0x10000
+#define AMD_ROM_SIZE_MAX       0x2000000
+#define AMD_LARGE_ROM_SIZE_MAX 0x4000000
+#define AMD_ROM_PAGE_SIZE      0x1000000
+
+// The size of an AMD ROM holding this many bytes, a power of two up to 32 MB. Physical addresses are masked by it.
+inline UINT32 amdRomSize(const UINT32 size)
+{
+    UINT32 romSize = AMD_ROM_SIZE_MIN;
+    while (romSize < size && romSize < AMD_ROM_SIZE_MAX)
+        romSize <<= 1;
+    return romSize;
+}
+
+// The size of the AMD flash in an image. A flash over 16 MB has 32 MB or more, so in a shorter image the bytes
+// past 16 MB lie behind the flash, such as a footer of the file
+inline UINT32 amdFlashSize(const UINT32 imageSize)
+{
+    if (imageSize > AMD_FLASH_WINDOW_SIZE && imageSize < AMD_ROM_SIZE_MAX)
+        return AMD_FLASH_WINDOW_SIZE;
+    return imageSize;
+}
+
+// The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB above
+// FF000000h in a bigger ROM, mapped in 16 MB windows. The window is the one at windowOffset. An address past 4 GB
+// that is in a bigger ROM starting at FF000000h is in its upper half, others have data above their low 32 bits
+inline UINT64 amdPhysicalOffset(const UINT64 address, const UINT32 romSize, const UINT32 windowOffset = 0)
+{
+    if (address > UINT32_MAX && address < (UINT64)AMD_FLASH_MAPPING_BASE + romSize)
+        return address - AMD_FLASH_MAPPING_BASE;
+    const UINT32 low = (UINT32)address;
+    if (low > AMD_FLASH_MAPPING_BASE && romSize > AMD_FLASH_WINDOW_SIZE)
+        return (UINT64)windowOffset + (low & (AMD_FLASH_WINDOW_SIZE - 1));
+    return low & (romSize - 1);
+}
+
 #include <set>
 #include <utility>
 #include <vector>
@@ -104,10 +150,19 @@ struct AmdImageState {
 
 USTATUS findByRange(ParserContext & context, const UINT32 offset, const UINT32 size, const UModelIndex & index,
                     UModelIndex & found);
-USTATUS insertByRange(ParserContext & context, const UINT32 offset, const UINT8 type, const UINT8 subType,
-                      const UString name, const UString text, const UString info, const UINT32 hdrSize,
-                      const UINT32 bodySize, const UINT32 tailSize, const UModelIndex & parent,
-                      UModelIndex & index);
+// An item of an AMD image to add by its range: what addItem takes but the bytes, which come from the image
+struct AmdItem {
+    UINT8 type;
+    UINT8 subtype;
+    UString name;
+    UString text;
+    UString info;
+    UINT32 headerSize;
+    UINT32 bodySize;
+};
+
+USTATUS insertByRange(ParserContext & context, const UINT32 offset, const AmdItem & item,
+                      const UModelIndex & parent, UModelIndex & index);
 UString pspPlace(ParserContext & context, const UModelIndex & index, const UINT32 offset);
 UString pspLocation(ParserContext & context, const UModelIndex & index, const UINT32 offset);
 USTATUS parseAMDImage(ParserContext & context, const UByteArray & amdImage, const UINT32 localOffset,

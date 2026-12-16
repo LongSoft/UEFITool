@@ -31,6 +31,8 @@ struct ParserContext;
 // The first place a structure is looked for, and the size of a copy of it that a PSP directory entry holds
 #define AMD_EMBEDDED_FIRMWARE_OFFSET    0x20000
 #define AMD_EMBEDDED_FIRMWARE_COPY_SIZE 0x1000
+// The offset of the early structure of AM5 ROMs, which counts only at the start of a 16 MB page
+#define AMD_EARLY_EFS_OFFSET 0x1000
 
 // The embedded firmware structure, where the PSP starts. The SPI settings of each processor family lie in its
 // reserved fields, from AMD_EFS_SPI_SETTINGS_OFFSET on

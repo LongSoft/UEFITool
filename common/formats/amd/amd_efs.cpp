@@ -150,9 +150,15 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
         }
         else {
             UModelIndex containerIndex = imageIndex(context, parent);
-            result = insertByRange(context, model->base(parent) - model->base(containerIndex), Types::Image,
-                                   Subtypes::AmdImage, UString("Embedded firmware structure"), UString(),
-                                   UString(), 0, (UINT32)amdImage.size(), 0, parent, index);
+            const AmdItem item = { Types::Image,
+                                   Subtypes::AmdImage,
+                                   UString("Embedded firmware structure"),
+                                   UString(),
+                                   UString(),
+                                   0,
+                                   (UINT32)amdImage.size() };
+            result =
+                insertByRange(context, model->base(parent) - model->base(containerIndex), item, parent, index);
             if (result == U_DIR_ALREADY_EXIST) {
                 const UINT32 efsOffset = model->base(parent) - model->base(containerIndex);
                 context.msgInfo(AmdImageMessages::EmbeddedFirmwareAlreadyParsed,
@@ -321,8 +327,14 @@ void pspAddEFSTable(ParserContext & context, const UByteArray & amdImage, const 
         info.text("SPI settings", settings.mid(1));
     }
     UModelIndex childIndex;
-    insertByRange(context, offset, Types::DirectoryTable, Subtypes::FirmwareEntryTable, "Firmware entry table",
-                  UString(), info.toString(), fetHdrSize, fetSize - fetHdrSize, 0, index, childIndex);
+    const AmdItem item = { Types::DirectoryTable,
+                           Subtypes::FirmwareEntryTable,
+                           UString("Firmware entry table"),
+                           UString(),
+                           info.toString(),
+                           fetHdrSize,
+                           fetSize - fetHdrSize };
+    insertByRange(context, offset, item, index, childIndex);
 }
 
 // Parses an embedded firmware structure with its directories and their files

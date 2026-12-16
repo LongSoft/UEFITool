@@ -405,8 +405,10 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
             info.hex("Boot priority", tbl.BootPriority, 8);
         info.size("Slot max size", tbl.SlotMaxSize);
         info.hex("PSP ID", tbl.PspId, 8);
-        result = insertByRange(context, offset, Types::DirectoryTable, Subtypes::ISHDirectory, dirName, UString(),
-                               info.toString(), 0, length, 0, parent, index);
+        const AmdItem item = {
+            Types::DirectoryTable, Subtypes::ISHDirectory, dirName, UString(), info.toString(), 0, length
+        };
+        result = insertByRange(context, offset, item, parent, index);
         if (result != U_SUCCESS && result != U_DIR_ALREADY_EXIST)
             return result;
         // Once the table is in the tree the entry is named after it, the caller names it only on a failure
@@ -1001,8 +1003,10 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
         bool regionAdded = false;
         if (regionSize > tableSize) {
             const UString dirName = typeName + UString(" directory region");
-            result = insertByRange(context, offset, Types::DirectoryRegion, subtype, dirName, UString(), UString(),
-                                   0, regionSize, 0, parent, index);
+            const AmdItem item = {
+                Types::DirectoryRegion, (UINT8)subtype, dirName, UString(), UString(), 0, regionSize
+            };
+            result = insertByRange(context, offset, item, parent, index);
             // The region of a directory can overlap another one, the table is added without it then
             regionAdded = result == U_SUCCESS || result == U_DIR_ALREADY_EXIST;
             if (regionAdded)
@@ -1031,8 +1035,9 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
             info.size("  SPI erase block size", spiEraseBlockSize);
             info.hex("  Address mode", addressMode, 1);
         }
-        result = insertByRange(context, offset, Types::DirectoryTable, type, dirName, UString(), info.toString(),
-                               headerSize, tableSize - headerSize, 0, regionIndex, tableIndex);
+        const AmdItem item = { Types::DirectoryTable, (UINT8)type, dirName, UString(), info.toString(), headerSize,
+                               tableSize - headerSize };
+        result = insertByRange(context, offset, item, regionIndex, tableIndex);
         if (result != U_SUCCESS && result != U_DIR_ALREADY_EXIST)
             return result;
         if (result == U_DIR_ALREADY_EXIST)

@@ -368,8 +368,8 @@ USTATUS pspAddFile(ParserContext & context, const UByteArray & amdImage, const P
 {
     TreeModel* model = context.model;
     const UModelIndex entryIndex = model->findByBase(file.parent, index);
-    USTATUS result = insertByRange(context, file.offset, Types::PspFile, file.subtype, file.name, file.text,
-                                   file.info, 0, file.size, 0, entryIndex, fileIndex);
+    const AmdItem item = { Types::PspFile, file.subtype, file.name, file.text, file.info, 0, file.size };
+    USTATUS result = insertByRange(context, file.offset, item, entryIndex, fileIndex);
     if (result != U_SUCCESS)
         return result;
     pspParseFile(context, amdImage, file, fileIndex);

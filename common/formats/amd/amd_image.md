@@ -4,9 +4,9 @@ The flash of an AMD board holds one ROM, or several of them as banks, each with 
 that leads to the directories of the PSP and the BIOS. The UEFI volumes lie between the files those directories
 list.
 
-- **Code:** `amd_image.h` has the state of a parse and the files the directories list, `amd_image.cpp` the
-  parser of the image, its banks, its flash end and the items of its directories, `amd_image_tests.cpp` the
-  tests.
+- **Code:** `amd_image.h` has the state of a parse, the files the directories list, and the sizes of ROMs and
+  flashes and the offsets of physical addresses in them, `amd_image.cpp` the parser of the image, its banks,
+  its flash end and the items of its directories, `amd_image_tests.cpp` the tests.
   [The embedded firmware structure](amd_efs.md), [the directories](amd_psp_directory.md) and
   [the files](amd_psp_file.md) are formats of their own.
 - **Items:** an `Image` of subtype `AmdImage`, with a bank of the same type for each ROM when there are several

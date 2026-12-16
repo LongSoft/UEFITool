@@ -13,6 +13,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "resolver.h"
 
+#include "formats/amd/amd_image.h"
 #include "formats/amd/amd_psp_directory.h"
 #include "formats/ami/ami_nvar.h"
 #include "types.h"
