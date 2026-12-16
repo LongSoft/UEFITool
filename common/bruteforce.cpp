@@ -44,6 +44,8 @@
 // the rest of the data. Each detector parses at most a few times the leaf's size, so the search stays linear in
 // the data whatever it holds, and one that runs out tries no more candidates in the leaf
 static const UINT32 BRUTE_FORCE_WORK_FACTOR = 64;
+// The work of a detector is told in hundredths of the size of the leaf
+static const UINT32 BRUTE_FORCE_WORK_SCALE = 100;
 
 // The kinds of item the search looks for, each with a budget of work of its own
 enum BruteForceDetector {
@@ -384,7 +386,7 @@ static void bruteForceSearchLeaf(ParserContext & context, BruteForceState & brut
             leafIndex.workOutAt[detector] != UINT32_MAX ? budget : budget - leafIndex.work[detector];
         if (dataSize > 0)
             bruteForceState.work[detector] =
-                std::max(bruteForceState.work[detector], (UINT32)(used * 100 / dataSize));
+                std::max(bruteForceState.work[detector], (UINT32)(used * BRUTE_FORCE_WORK_SCALE / dataSize));
         if (leafIndex.workOutAt[detector] != UINT32_MAX)
             context.msgWarning(
                 BruteForceMessages::DetectorStopped,
@@ -431,9 +433,9 @@ static void runningSums(const UByteArray & data, std::vector<UINT8> & sums)
 // polarity. These two bytes rule out most offsets of data, before anything else is read
 static bool ffsFileTypeValid(const UINT8 type)
 {
-    return (type >= EFI_FV_FILETYPE_RAW && type <= EFI_FV_FILETYPE_MM_CORE_STANDALONE)
-        || (type >= EFI_FV_FILETYPE_OEM_MIN && type <= EFI_FV_FILETYPE_OEM_MAX)
-        || type == EFI_FV_FILETYPE_PAD;
+    const bool standard = type >= EFI_FV_FILETYPE_RAW && type <= EFI_FV_FILETYPE_MM_CORE_STANDALONE;
+    const bool oem = type >= EFI_FV_FILETYPE_OEM_MIN && type <= EFI_FV_FILETYPE_OEM_MAX;
+    return standard || oem || type == EFI_FV_FILETYPE_PAD;
 }
 
 static bool ffsFileStateValid(const UINT8 state)
@@ -478,13 +480,16 @@ static bool ffsFileAt(const UByteArray & data, const std::vector<UINT8> & sums, 
     if ((UINT8)(header.IntegrityCheck.Checksum.Header + headerSum) != 0)
         return false;
     const UINT8 bodySum = (UINT8)(sums[offset + (UINT32)fileSize] - sums[offset + headerSize]);
-    if ((header.Attributes & FFS_ATTRIB_CHECKSUM) ? (UINT8)(header.IntegrityCheck.Checksum.File + bodySum) != 0
-                                                  : header.IntegrityCheck.Checksum.File != FFS_FIXED_CHECKSUM2)
+    // A file without a checksum of its data has a fixed value in its place
+    bool bodyValid = header.IntegrityCheck.Checksum.File == FFS_FIXED_CHECKSUM2;
+    if (header.Attributes & FFS_ATTRIB_CHECKSUM)
+        bodyValid = (UINT8)(header.IntegrityCheck.Checksum.File + bodySum) == 0;
+    if (!bodyValid)
         return false;
 
     size = (UINT32)fileSize;
     large = largeFile;
-    emptyByte = (header.State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
+    emptyByte = (header.State & EFI_FILE_ERASE_POLARITY) ? ERASED_BYTE : 0x00;
     return true;
 }
 
@@ -551,7 +556,9 @@ static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> &
             UINT8 emptyByte;
             NVAR_ENTRY_HEADER entry;
             if (signatureAt(data, offset, NVRAM_NVAR_ENTRY_SIGNATURE)) {
-                if (reader.read(offset, entry) && entry.Next != 0xFFFFFF && reader.fits(offset, entry.Next))
+                if (reader.read(offset, entry)
+                    && entry.Next != NVRAM_NVAR_NO_NEXT_ENTRY
+                    && reader.fits(offset, entry.Next))
                     size = entry.Next;
             }
             else if (!ffsFileAt(data, sums, offset, size, large, emptyByte)) {
@@ -633,9 +640,9 @@ static void bruteForceJoinCutAreas(ParserContext & context, const UModelIndex & 
                 places.push_back(model->offset(child) - start);
             end = model->offset(child) + model->fullSize(child);
         }
-        const UByteArray area = places.empty()
-            ? UByteArray()
-            : model->wholeBody(index).mid(start - model->headerSize(index), end - start);
+        UByteArray area;
+        if (!places.empty())
+            area = model->wholeBody(index).mid(start - model->headerSize(index), end - start);
         if (!places.empty() && bruteForceCutAt(area, places)) {
             const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(index);
             const UModelIndex last = model->index(row - 1, 0, index);
@@ -659,12 +666,15 @@ static bool fptStoreStartsAt(const UByteArray & data, const UINT32 offset)
         if (!signatureAt(data, signatureOffset, FPT_HEADER_SIGNATURE))
             continue;
         FPT_HEADER header;
-        const bool hasVector = signatureOffset >= ME_ROM_BYPASS_VECTOR_SIZE
-            && ByteReader(data).read(signatureOffset, header)
-            && header.HeaderVersion != FPT_HEADER_VERSION_21
-            && (header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER)
-                || data.mid((int)(signatureOffset - ME_ROM_BYPASS_VECTOR_SIZE), ME_ROM_BYPASS_VECTOR_SIZE)
-                    == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00'));
+        const bool roomForVector = signatureOffset >= ME_ROM_BYPASS_VECTOR_SIZE;
+        const bool readable = roomForVector && ByteReader(data).read(signatureOffset, header);
+        const bool lengthHoldsVector =
+            readable && header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
+        const bool zerosInFront = roomForVector
+            && data.mid((int)(signatureOffset - ME_ROM_BYPASS_VECTOR_SIZE), ME_ROM_BYPASS_VECTOR_SIZE)
+                == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00');
+        const bool hasVector =
+            readable && header.HeaderVersion != FPT_HEADER_VERSION_21 && (lengthHoldsVector || zerosInFront);
         if (hasVector == (vector > 0))
             return true;
     }
@@ -676,8 +686,8 @@ static bool fptStoreStartsAt(const UByteArray & data, const UINT32 offset)
 static UINT64 fptStoreExtent(const UByteArray & data, const UINT32 offset)
 {
     const ByteReader reader(data);
-    const UINT64 headerOffset =
-        (UINT64)offset + (signatureAt(data, offset, FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE);
+    const UINT32 vectorSize = signatureAt(data, offset, FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE;
+    const UINT64 headerOffset = (UINT64)offset + vectorSize;
     FPT_HEADER header;
     if (!reader.read(headerOffset, header) || header.NumEntries >= 0x100)
         return 0;
@@ -796,15 +806,21 @@ static void bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & l
     };
     UINT8 kinds[256];
     for (int value = 0; value < 256; value++) {
-        kinds[value] = (acpiSignatureCharValid((CHAR8)value) ? ByteAcpi : 0)
-            | (ffsFileTypeValid((UINT8)value) ? ByteFileType : 0)
-            | (ffsFileStateValid((UINT8)value) ? ByteFileState : 0)
-            | (bruteForceSectionTypeKnown((UINT8)value) ? ByteSectionType : 0);
+        UINT8 kind = 0;
+        if (acpiSignatureCharValid((CHAR8)value))
+            kind |= ByteAcpi;
+        if (ffsFileTypeValid((UINT8)value))
+            kind |= ByteFileType;
+        if (ffsFileStateValid((UINT8)value))
+            kind |= ByteFileState;
+        if (bruteForceSectionTypeKnown((UINT8)value))
+            kind |= ByteSectionType;
+        kinds[value] = kind;
     }
     const UINT32 signatures[] = { FLASH_DESCRIPTOR_SIGNATURE, AMD_EMBEDDED_FIRMWARE_SIGNATURE,
                                   FPT_HEADER_SIGNATURE, CPD_SIGNATURE, NVRAM_NVAR_ENTRY_SIGNATURE };
     for (size_t i = 0; i < sizeof(signatures) / sizeof(signatures[0]); i++)
-        kinds[signatures[i] & 0xFF] |= ByteSignature;
+        kinds[(UINT8)signatures[i]] |= ByteSignature; // The lowest byte comes first in the data
 
     // The signature of an image or store marks the offset its structure would start at, which lies before it when
     // the signature isn't the structure's first field. Other kinds are marked by their own first bytes: two for
@@ -815,9 +831,13 @@ static void bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & l
     starts.assign((size_t)size, 0);
     for (UINT64 at = 0; at < size; at++) {
         UINT8 marks = 0;
-        if (at + sizeof(EFI_ACPI_DESCRIPTION_HEADER) <= size
-            && (kinds[bytes[at]] & kinds[bytes[at + 1]] & kinds[bytes[at + 2]] & kinds[bytes[at + 3]] & ByteAcpi))
-            marks |= BfStartAcpiTable;
+        if (at + sizeof(EFI_ACPI_DESCRIPTION_HEADER) <= size) {
+            UINT8 acpi = ByteAcpi;
+            for (UINT64 i = 0; i < sizeof(UINT32); i++)
+                acpi &= kinds[bytes[at + i]];
+            if (acpi)
+                marks |= BfStartAcpiTable;
+        }
         if (signatureAt(data, at, EFI_IMAGE_DOS_SIGNATURE, sizeof(UINT16))
             || signatureAt(data, at, EFI_IMAGE_TE_SIGNATURE, sizeof(UINT16)))
             marks |= BfStartExecutable;
@@ -869,8 +889,9 @@ static bool bruteForceDetectAt(ParserContext & scanner, const UByteArray & data,
     // A flash image holds volumes and stores the raw-area scanner would find on their own
     if (starts & BfStartSignature) {
         if (bruteForceIntelImageAt(data, offset, leafIndex, find)
-            || bruteForceAmdImageAt(data, offset, leafIndex, find)
-            || bruteForceMeStoreAt(BfFptStore, data, offset, leafIndex, find)
+            || bruteForceAmdImageAt(data, offset, leafIndex, find))
+            return true;
+        if (bruteForceMeStoreAt(BfFptStore, data, offset, leafIndex, find)
             || bruteForceMeStoreAt(BfCpdStore, data, offset, leafIndex, find)
             || bruteForceNvarStoreAt(data, offset, leafIndex, find))
             return true;
@@ -1179,6 +1200,16 @@ static bool bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset,
     return true;
 }
 
+// Whether another signature of the embedded firmware structure lies two or four bytes before or after the one at
+// the offset
+static bool amdEfsSignatureNearby(const UByteArray & data, const UINT64 at)
+{
+    return signatureAt(data, at + 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+        || signatureAt(data, at + 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+        || signatureAt(data, at - 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+        || signatureAt(data, at - 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE);
+}
+
 // An AMD ROM doesn't state its size, so it takes the rest of the data, up to the 32 MB a ROM can have, as a ROM
 // in an image does. Its first ROM must start where the search is, not at a structure further in
 static bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
@@ -1192,10 +1223,7 @@ static bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, B
     for (size_t i = 0; i < sizeof(amdEfsOffsets) / sizeof(amdEfsOffsets[0]); i++) {
         const UINT64 at = (UINT64)offset + amdEfsOffsets[i];
         if (signatureAt(data, at, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
-            && !signatureAt(data, at + 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
-            && !signatureAt(data, at + 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
-            && !signatureAt(data, at - 2, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
-            && !signatureAt(data, at - 4, AMD_EMBEDDED_FIRMWARE_SIGNATURE)
+            && !amdEfsSignatureNearby(data, at)
             && amdEfsMayPointToDirectory(data, offset, size, amdEfsOffsets[i]))
             structures.push_back(amdEfsOffsets[i]);
     }
@@ -1234,8 +1262,9 @@ static bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, B
 static bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
                                 BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
-    if (!(detector == BfFptStore ? fptStoreStartsAt(data, offset) : signatureAt(data, offset, CPD_SIGNATURE))
-        || leafIndex.workOutAt[detector] != UINT32_MAX)
+    const bool startsHere =
+        detector == BfFptStore ? fptStoreStartsAt(data, offset) : signatureAt(data, offset, CPD_SIGNATURE);
+    if (!startsHere || leafIndex.workOutAt[detector] != UINT32_MAX)
         return false;
 
     // A table is parsed over the bytes its entries reach, which its parser reads no further than, not over all
@@ -1250,9 +1279,11 @@ static bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, c
     UModelIndex storeIndex;
     bool checksumValid = true;
     const UByteArray candidate = data.mid(offset, candidateSize);
-    const USTATUS result = detector == BfFptStore
-        ? parseFptStore(scratchParser, candidate, 0, UModelIndex(), storeIndex, checksumValid)
-        : parseCpdRegion(scratchParser, candidate, 0, UModelIndex(), storeIndex);
+    USTATUS result;
+    if (detector == BfFptStore)
+        result = parseFptStore(scratchParser, candidate, 0, UModelIndex(), storeIndex, checksumValid);
+    else
+        result = parseCpdRegion(scratchParser, candidate, 0, UModelIndex(), storeIndex);
     if (result != U_SUCCESS || !checksumValid)
         return false;
     UINT32 size = 0;
@@ -1377,7 +1408,7 @@ static bool acpiIdValid(const CHAR8* id, const UINT32 size)
     for (UINT32 i = 0; i < size; i++) {
         if (id[i] == 0)
             padding = true;
-        else if (padding || id[i] < 0x20 || id[i] > 0x7E)
+        else if (padding || id[i] < ' ' || id[i] > '~')
             return false;
     }
     return id[0] != 0;
@@ -1388,7 +1419,7 @@ static bool acpiRevisionIsText(const UINT32 revision)
 {
     for (UINT32 shift = 0; shift < 32; shift += 8) {
         const UINT8 c = (UINT8)(revision >> shift);
-        if (c < 0x20 || c > 0x7E)
+        if (c < ' ' || c > '~')
             return false;
     }
     return true;
@@ -1404,17 +1435,18 @@ static bool bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UIN
     EFI_ACPI_DESCRIPTION_HEADER header;
     if ((UINT64)offset + sizeof(header) > (UINT64)data.size()
         || !acpiSignatureValid(data.constData() + offset)
-        || !ByteReader(data).read(offset, header)
-        || header.Length < sizeof(header)
-        || header.Length > (UINT64)data.size() - offset
-        || (UINT8)(sums[offset + header.Length] - sums[offset]) != 0
-        || header.Revision == 0
-        || header.Revision >= 0x20
-        || UByteArray(header.Signature, sizeof(header.Signature)) == UByteArray("FACS", 4)
-        || !acpiIdValid(header.OemId, sizeof(header.OemId))
-        || !acpiIdValid(header.OemTableId, sizeof(header.OemTableId))
-        || !acpiIdValid(header.CreatorId, sizeof(header.CreatorId))
-        || (acpiRevisionIsText(header.OemRevision) && acpiRevisionIsText(header.CreatorRevision)))
+        || !ByteReader(data).read(offset, header))
+        return false;
+    const bool lengthFits = header.Length >= sizeof(header) && header.Length <= (UINT64)data.size() - offset;
+    if (!lengthFits || (UINT8)(sums[offset + header.Length] - sums[offset]) != 0)
+        return false;
+    const bool revisionValid = header.Revision != 0 && header.Revision < 0x20;
+    if (!revisionValid || UByteArray(header.Signature, sizeof(header.Signature)) == UByteArray("FACS", 4))
+        return false;
+    const bool idsValid = acpiIdValid(header.OemId, sizeof(header.OemId))
+        && acpiIdValid(header.OemTableId, sizeof(header.OemTableId))
+        && acpiIdValid(header.CreatorId, sizeof(header.CreatorId));
+    if (!idsValid || (acpiRevisionIsText(header.OemRevision) && acpiRevisionIsText(header.CreatorRevision)))
         return false;
 
     find.detector = BfAcpiTable;
@@ -1436,11 +1468,11 @@ static UINT64 peImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & 
     EFI_IMAGE_DOS_HEADER dosHeader;
     UINT32 peSignature;
     EFI_IMAGE_FILE_HEADER fileHeader;
-    if (!reader.read(offset, dosHeader)
-        || dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE
-        || !reader.read((UINT64)offset + dosHeader.e_lfanew, peSignature)
-        || peSignature != EFI_IMAGE_PE_SIGNATURE
-        || !reader.read((UINT64)offset + dosHeader.e_lfanew + sizeof(peSignature), fileHeader)
+    if (!reader.read(offset, dosHeader) || dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE)
+        return 0;
+    if (!reader.read((UINT64)offset + dosHeader.e_lfanew, peSignature) || peSignature != EFI_IMAGE_PE_SIGNATURE)
+        return 0;
+    if (!reader.read((UINT64)offset + dosHeader.e_lfanew + sizeof(peSignature), fileHeader)
         || fileHeader.NumberOfSections == 0
         || fileHeader.NumberOfSections > PE_MAX_SECTIONS)
         return 0;
@@ -1510,11 +1542,10 @@ static UINT64 teImageEnd(const UByteArray & data, const UINT32 offset, UINT64 & 
         case EFI_IMAGE_FILE_MACHINE_LOONGARCH64: break;
         default:                                 return 0;
     }
-    if (teHeader.Subsystem < EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION
-        || teHeader.Subsystem > EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER
-        || teHeader.NumberOfSections == 0
-        || teHeader.NumberOfSections > PE_MAX_SECTIONS
-        || teHeader.StrippedSize < sizeof(teHeader))
+    const bool subsystemValid = teHeader.Subsystem >= EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION
+        && teHeader.Subsystem <= EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER;
+    const bool sectionsValid = teHeader.NumberOfSections != 0 && teHeader.NumberOfSections <= PE_MAX_SECTIONS;
+    if (!subsystemValid || !sectionsValid || teHeader.StrippedSize < sizeof(teHeader))
         return 0;
 
     headersEnd = sizeof(teHeader) + (UINT64)teHeader.NumberOfSections * sizeof(EFI_IMAGE_SECTION_HEADER);
@@ -1582,7 +1613,7 @@ static bool bruteForceExecutableAt(const UByteArray & data, const UINT32 offset,
         end = peImageEnd(data, offset, headersEnd);
     else if (signatureAt(data, offset, EFI_IMAGE_TE_SIGNATURE, sizeof(UINT16)))
         end = teImageEnd(data, offset, headersEnd);
-    if (end == 0 || end > 0xFFFFFFFFULL)
+    if (end == 0 || end > UINT32_MAX)
         return false;
 
     // A cut can leave another image or file across the new end, so the cuts go on until none does
@@ -1612,14 +1643,15 @@ static void bruteForceAddExecutable(ParserContext & context, const UModelIndex &
     TreeModel* model = context.model;
     const UModelIndex index = addExecutableImage(context, model->wholeBody(leaf).mid(find.offset, find.size),
                                                  model->headerSize(leaf) + find.offset, leaf);
-    if (find.cutSize > 0)
+    if (find.cutSize > 0) {
+        UString where("where an image or file that runs past it starts");
+        if (find.offset + find.size == (UINT32)model->wholeBody(leaf).size())
+            where = UString("at the end of the data searched");
         context.msgError(
             BruteForceMessages::ExecutableCutShort,
-            usprintf("Image size %Xh is cut short by %Xh bytes ", find.size + find.cutSize, find.cutSize)
-                + UString(find.offset + find.size == (UINT32)model->wholeBody(leaf).size()
-                              ? "at the end of the data searched"
-                              : "where an image or file that runs past it starts"),
+            usprintf("Image size %Xh is cut short by %Xh bytes ", find.size + find.cutSize, find.cutSize) + where,
             index);
+    }
     parseExecutableImage(context, index);
 }
 
@@ -1683,6 +1715,22 @@ static bool bruteForceSectionContentsValid(const TreeModel* model, const UModelI
     return false;
 }
 
+// The GUID-defined sections the normal parse knows: compressed, checksummed and signed ones
+static bool guidedSectionKnown(const UByteArray & guid)
+{
+    const UByteArray* const known[] = { &EFI_GUIDED_SECTION_CRC32,         &EFI_GUIDED_SECTION_TIANO,
+                                        &EFI_GUIDED_SECTION_LZMA,          &EFI_GUIDED_SECTION_LZMA_HP,
+                                        &EFI_GUIDED_SECTION_LZMA_MS,       &EFI_GUIDED_SECTION_LZMAF86,
+                                        &EFI_GUIDED_SECTION_GZIP,          &EFI_GUIDED_SECTION_ZLIB_AMD,
+                                        &EFI_GUIDED_SECTION_BROTLI,        &EFI_CERT_TYPE_RSA2048_SHA256_GUID,
+                                        &EFI_FIRMWARE_CONTENTS_SIGNED_GUID };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (guid == *known[i])
+            return true;
+    }
+    return false;
+}
+
 // A section that holds others is taken only when its first bytes are those of a real one: a GUID its parser
 // knows, sizes that agree with the compressed data, or a volume signature. Data holds headers of such sections by
 // chance, which can claim megabytes and run up to a real section, and a disposable section shows nothing
@@ -1737,17 +1785,7 @@ static bool bruteForceSectionLooksReal(const UByteArray & data, const UINT32 off
             if (bodySize < sizeof(guided) || !reader.read(bodyOffset, guided))
                 return false;
             const UByteArray guid(reinterpret_cast<const char*>(&guided.SectionDefinitionGuid), sizeof(EFI_GUID));
-            if (guid != EFI_GUIDED_SECTION_CRC32
-                && guid != EFI_GUIDED_SECTION_TIANO
-                && guid != EFI_GUIDED_SECTION_LZMA
-                && guid != EFI_GUIDED_SECTION_LZMA_HP
-                && guid != EFI_GUIDED_SECTION_LZMA_MS
-                && guid != EFI_GUIDED_SECTION_LZMAF86
-                && guid != EFI_GUIDED_SECTION_GZIP
-                && guid != EFI_GUIDED_SECTION_ZLIB_AMD
-                && guid != EFI_GUIDED_SECTION_BROTLI
-                && guid != EFI_CERT_TYPE_RSA2048_SHA256_GUID
-                && guid != EFI_FIRMWARE_CONTENTS_SIGNED_GUID)
+            if (!guidedSectionKnown(guid))
                 return false;
             break;
         }
