@@ -80,7 +80,8 @@ def too_long(line):
     if len(line) <= MAX_INFO_LINE or ONE_HASH.match(line) or DUMP_LINE.match(line):
         return False
     label = line.split(':', 1)[0].strip()
-    return label not in IMAGE_TEXTS and not re.fullmatch(r'Pcd[A-Za-z0-9]+', label)
+    # PCD tokens and the strings of SMBIOS structures are named by the image, or numbered
+    return label not in IMAGE_TEXTS and not re.fullmatch(r'Pcd[A-Za-z0-9]+|String [0-9]+', label)
 
 
 def label_fault(label):

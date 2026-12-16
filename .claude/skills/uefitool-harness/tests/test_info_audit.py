@@ -77,7 +77,8 @@ class LongLines(unittest.TestCase):
                      'SPI settings: ' + ' '.join(['00'] * 16), 'Version string: ' + 'v1.2, ' * 20,
                      '  Compiler:     ' + 'clang 3.0 ' * 8,
                      '  PcdFrontPageFormSetGuid: E58809F8-FBC1-48E2-883A-A30FDC4B441E',
-                     '  PcdUefiVariableDefaultPlatformLangCodes: en-US;ja-JP;zh-Hans'):
+                     '  PcdUefiVariableDefaultPlatformLangCodes: en-US;ja-JP;zh-Hans',
+                     'String 12: ' + 'An SMBIOS string ' * 4):
             self.assertFalse(info_audit.too_long(line), line)
 
 
