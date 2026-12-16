@@ -1,3 +1,17 @@
+/* amd_microcode.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of AMD microcode updates.
+ */
+
 #include "amd_microcode.h"
 
 #include <cstring>
@@ -9,105 +23,109 @@
 #include "../../types.h"
 #include "../../utility.h"
 
+// The size of the updates of the families whose headers give none, by the byte of the processor signature that
+// holds the extended family and model. The first range that holds the byte counts, and the third one takes in the
+// older families as well
+static const struct {
+    UINT8 first;
+    UINT8 last;
+    UINT32 size;
+} AMD_MICROCODE_FAMILY_SIZES[] = {
+    // clang-format off
+    { 0x50, 0x50, 0x620 },
+    { 0x58, 0x58, 0x567 },
+    { 0x00, 0x67, 0xA20 },
+    { 0x68, 0x69, 0x980 },
+    { 0x70, 0x70, 0xD60 },
+    { 0x73, 0x73, 0xD60 },
+    { 0x80, 0x83, 0xC80 },
+    { 0x85, 0x8A, 0xC80 },
+    { 0xA0, 0xA7, 0x15C0 },
+    { 0xAA, 0xAA, 0x15C0 },
+    { 0xB4, 0xB4, 0x3820 },
+    // clang-format on
+};
+
+// The fields of a date
+enum AmdMicrocodeDateField { DateYear, DateMonth, DateDay };
+
+// Headers of updates that hold a wrong date, with the value of the field in the header and the right one
+static const struct {
+    UINT32 cpuId;
+    UINT32 revision;
+    AmdMicrocodeDateField field;
+    UINT16 wrong;
+    UINT16 right;
+} AMD_MICROCODE_DATE_FIXES[] = {
+    // clang-format off
+    { 0x00800F11, 0x08001105, DateYear,  0x2016, 0x2017 },
+    { 0x00300F10, 0x03000027, DateMonth, 0x13,   0x12 },
+    { 0x00730F01, 0x07030106, DateMonth, 0x09,   0x02 },
+    { 0x00730F01, 0x07030106, DateDay,   0x02,   0x09 },
+    // clang-format on
+};
+
 UINT32 amdMicrocodeGetDataSize(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    if (ucodeHeader->LoaderID >= 0x8005) {
-        return ((ucodeHeader->InitializationFlag << 8) | ucodeHeader->DataSize) * 0x10;
-    }
-
-    return ucodeHeader->DataSize;
+    if (ucodeHeader->LoaderID < AMD_MICROCODE_LOADER_ID_LARGE_DATA)
+        return ucodeHeader->DataSize;
+    const UINT32 units = ((UINT32)ucodeHeader->InitializationFlag << 8) | ucodeHeader->DataSize;
+    return units * AMD_MICROCODE_DATA_SIZE_UNIT;
 }
 
 UINT32 amdMicrocodeGetSize(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    UINT32 microcodeDataLen = amdMicrocodeGetDataSize(ucodeHeader);
-    UINT32 cpuIdByte = (amdMicrocodeGetCpuId(ucodeHeader) >> 16) & 0xFF;
-    UINT32 microcodeLen = 0;
+    const UINT32 dataSize = amdMicrocodeGetDataSize(ucodeHeader);
+    if (dataSize == AMD_MICROCODE_DATA_SIZE_LARGE)
+        return AMD_MICROCODE_SIZE_LARGE;
+    if (dataSize == AMD_MICROCODE_DATA_SIZE_SMALL)
+        return AMD_MICROCODE_SIZE_SMALL;
+    if (dataSize != 0)
+        return dataSize;
 
-    if (microcodeDataLen == 0x20) {
-        microcodeLen = 0x3C0;
+    const UINT8 family = (UINT8)(amdMicrocodeGetCpuId(ucodeHeader) >> 16);
+    for (size_t i = 0; i < sizeof(AMD_MICROCODE_FAMILY_SIZES) / sizeof(AMD_MICROCODE_FAMILY_SIZES[0]); i++) {
+        if (family >= AMD_MICROCODE_FAMILY_SIZES[i].first && family <= AMD_MICROCODE_FAMILY_SIZES[i].last)
+            return AMD_MICROCODE_FAMILY_SIZES[i].size;
     }
-    else if (microcodeDataLen == 0x10) {
-        microcodeLen = 0x200;
-    }
-    else if (microcodeDataLen) {
-        microcodeLen = microcodeDataLen;
-    }
-    else if (cpuIdByte == 0x50) {
-        microcodeLen = 0x620;
-    }
-    else if (cpuIdByte == 0x58) {
-        microcodeLen = 0x567;
-    }
-    else if (cpuIdByte == 0x60
-             || cpuIdByte == 0x61
-             || cpuIdByte == 0x63
-             || cpuIdByte == 0x66
-             || cpuIdByte <= 0x67) {
-        microcodeLen = 0xA20;
-    }
-    else if (cpuIdByte == 0x68 || cpuIdByte == 0x69) {
-        microcodeLen = 0x980;
-    }
-    else if (cpuIdByte == 0x70 || cpuIdByte == 0x73) {
-        microcodeLen = 0xD60;
-    }
-    else if ((cpuIdByte >= 0x80 && cpuIdByte <= 0x83) || (cpuIdByte >= 0x85 && cpuIdByte <= 0x8A)) {
-        microcodeLen = 0xC80;
-    }
-    else if ((cpuIdByte >= 0xA0 && cpuIdByte <= 0xA7) || cpuIdByte == 0xAA) {
-        microcodeLen = 0x15C0;
-    }
-    else if (cpuIdByte == 0xB4) {
-        microcodeLen = 0x3820;
-    }
-
-    return microcodeLen;
+    return 0;
 }
 
 UINT32 amdMicrocodeGetCpuId(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    return (((ucodeHeader->ProcessorSignature >> 8) & 0xFF) << 16)
-        | (0x0f << 8)
-        | (ucodeHeader->ProcessorSignature & 0xff);
+    // The high byte of the short form holds the extended family and model, the low byte the model and stepping
+    const UINT32 extended = (UINT8)(ucodeHeader->ProcessorSignature >> 8);
+    const UINT32 modelAndStepping = (UINT8)ucodeHeader->ProcessorSignature;
+    return (extended << 16) | (AMD_CPUID_BASE_FAMILY << 8) | modelAndStepping;
+}
+
+// A field of the date in the header, or the right value where the header of the update is known to be wrong
+static UINT16 correctedDate(const AMD_MICROCODE_HEADER* ucodeHeader, const AmdMicrocodeDateField field,
+                            const UINT16 value)
+{
+    const UINT32 cpuId = amdMicrocodeGetCpuId(ucodeHeader);
+    for (size_t i = 0; i < sizeof(AMD_MICROCODE_DATE_FIXES) / sizeof(AMD_MICROCODE_DATE_FIXES[0]); i++) {
+        const bool sameUpdate = AMD_MICROCODE_DATE_FIXES[i].cpuId == cpuId
+            && AMD_MICROCODE_DATE_FIXES[i].revision == ucodeHeader->UpdateRevision;
+        if (sameUpdate && AMD_MICROCODE_DATE_FIXES[i].field == field && AMD_MICROCODE_DATE_FIXES[i].wrong == value)
+            return AMD_MICROCODE_DATE_FIXES[i].right;
+    }
+    return value;
 }
 
 UINT16 amdMicrocodeGetYear(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    if (amdMicrocodeGetCpuId(ucodeHeader) == 0x00800F11
-        && ucodeHeader->UpdateRevision == 0x8001105
-        && ucodeHeader->DateYear == 0x2016) {
-        return 0x2017;
-    }
-
-    return ucodeHeader->DateYear;
+    return correctedDate(ucodeHeader, DateYear, ucodeHeader->DateYear);
 }
 
 UINT8 amdMicrocodeGetMonth(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    if (amdMicrocodeGetCpuId(ucodeHeader) == 0x00300F10
-        && ucodeHeader->UpdateRevision == 0x3000027
-        && ucodeHeader->DateMonth == 0x13) {
-        return 0x12;
-    }
-    else if (amdMicrocodeGetCpuId(ucodeHeader) == 0x00730F01
-             && ucodeHeader->UpdateRevision == 0x7030106
-             && ucodeHeader->DateMonth == 0x09) {
-        return 0x02;
-    }
-
-    return ucodeHeader->DateMonth;
+    return (UINT8)correctedDate(ucodeHeader, DateMonth, ucodeHeader->DateMonth);
 }
 
 UINT8 amdMicrocodeGetDay(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    if (amdMicrocodeGetCpuId(ucodeHeader) == 0x00730F01
-        && ucodeHeader->UpdateRevision == 0x7030106
-        && ucodeHeader->DateDay == 0x02) {
-        return 0x09;
-    }
-
-    return ucodeHeader->DateDay;
+    return (UINT8)correctedDate(ucodeHeader, DateDay, ucodeHeader->DateDay);
 }
 
 UINT32 amdMicrocodeTagSize(const ByteReader & reader, const UINT64 offset)
@@ -117,62 +135,46 @@ UINT32 amdMicrocodeTagSize(const ByteReader & reader, const UINT64 offset)
     return isTag ? AMD_MICROCODE_TAG_SIZE : 0;
 }
 
+#define BCD_DIGIT_BITS 4 // A digit of a BCD number is a hexadecimal one
+#define BCD_LAST_DIGIT 9
+
+// Whether a value lies in a range and is BCD, each of its hexadecimal digits up to 9
+static bool isBcdInRange(const UINT32 value, const UINT32 first, const UINT32 last)
+{
+    if (value < first || value > last)
+        return false;
+    for (UINT32 digits = value; digits != 0; digits >>= BCD_DIGIT_BITS) {
+        if (digits % (1u << BCD_DIGIT_BITS) > BCD_LAST_DIGIT)
+            return false;
+    }
+    return true;
+}
+
 bool amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
 {
-    UINT8 DateDay = amdMicrocodeGetDay(ucodeHeader);
-    UINT8 DateMonth = amdMicrocodeGetMonth(ucodeHeader);
-    UINT16 DateYear = amdMicrocodeGetYear(ucodeHeader);
+    const bool dateValid = isBcdInRange(amdMicrocodeGetDay(ucodeHeader), 1, AMD_MICROCODE_LAST_DAY)
+        && isBcdInRange(amdMicrocodeGetMonth(ucodeHeader), 1, AMD_MICROCODE_LAST_MONTH)
+        && isBcdInRange(amdMicrocodeGetYear(ucodeHeader), AMD_MICROCODE_FIRST_YEAR, AMD_MICROCODE_LAST_YEAR);
+    if (!dateValid)
+        return false;
 
-    // Check day to be in 0x01-0x09, 0x10-0x19, 0x20-0x29, 0x30-0x31
-    if (DateDay < 0x01
-        || (DateDay > 0x09 && DateDay < 0x10)
-        || (DateDay > 0x19 && DateDay < 0x20)
-        || (DateDay > 0x29 && DateDay < 0x30)
-        || DateDay > 0x31) {
-        return FALSE;
-    }
+    // An update for no processor has one of the sizes of older loaders
+    const UINT32 dataSize = amdMicrocodeGetDataSize(ucodeHeader);
+    const bool olderLoaderSize =
+        dataSize == AMD_MICROCODE_DATA_SIZE_SMALL || dataSize == AMD_MICROCODE_DATA_SIZE_LARGE;
+    if (ucodeHeader->ProcessorSignature == 0 && !olderLoaderSize)
+        return false;
 
-    // Check month to be in 0x01-0x09, 0x10-0x12
-    if (DateMonth < 0x01 || (DateMonth > 0x09 && DateMonth < 0x10) || DateMonth > 0x12) {
-        return FALSE;
-    }
-
-    // Check year to be in 0x2001-0x2009, 0x2010-0x2019, 0x2020-0x2029
-    if (DateYear < 0x2001
-        || (DateYear > 0x2009 && DateYear < 0x2010)
-        || (DateYear > 0x2019 && DateYear < 0x2020)
-        || (DateYear > 0x2029)) {
-        return FALSE;
-    }
-
-    UINT32 microcodeDataLen = amdMicrocodeGetDataSize(ucodeHeader);
-    UINT32 cpuId = amdMicrocodeGetCpuId(ucodeHeader);
-
-    if (cpuId == 0x00000F00 && microcodeDataLen != 0x10 && microcodeDataLen != 0x20) {
-        return FALSE;
-    }
-
-    if (((ucodeHeader->LoaderID >> 8) & 0xFF) != 0x80) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->NorthBridgeVEN_ID != 0x0000 && ucodeHeader->NorthBridgeVEN_ID != 0x1022) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->SouthBridgeVEN_ID != 0x0000 && ucodeHeader->SouthBridgeVEN_ID != 0x1022) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->BiosApiRevision != 0x00 && ucodeHeader->BiosApiRevision != 0x01) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->LoadControl > 0x0F && ucodeHeader->LoadControl != 0xAA) {
-        return FALSE;
-    }
-
-    return TRUE;
+    if ((UINT8)(ucodeHeader->LoaderID >> 8) != AMD_MICROCODE_LOADER_ID_HIGH_BYTE)
+        return false;
+    const bool northBridgeValid =
+        ucodeHeader->NorthBridgeVEN_ID == 0 || ucodeHeader->NorthBridgeVEN_ID == AMD_PCI_VENDOR_ID;
+    const bool southBridgeValid =
+        ucodeHeader->SouthBridgeVEN_ID == 0 || ucodeHeader->SouthBridgeVEN_ID == AMD_PCI_VENDOR_ID;
+    if (!northBridgeValid || !southBridgeValid || ucodeHeader->BiosApiRevision > 1)
+        return false;
+    return ucodeHeader->LoadControl <= AMD_MICROCODE_LOAD_CONTROL_MAX
+        || ucodeHeader->LoadControl == AMD_MICROCODE_LOAD_CONTROL_OTHER;
 }
 
 USTATUS searchForAmdMicrocode(ParserContext & context, const UModelIndex & index)
