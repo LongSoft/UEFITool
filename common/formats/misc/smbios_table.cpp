@@ -153,6 +153,21 @@ UString smbiosValueText(const UINT8 type, const UINT8 offset, const UByteArray &
     return smbiosText(value);
 }
 
+// The strings behind a formatted area, a line each, as "String 1" and so on. Each ends with a zero
+static void describeStrings(const UByteArray & strings, const UINT32 count, ItemInfo & info)
+{
+    const std::string bytes = byteString(strings);
+    size_t start = 0;
+    for (UINT32 i = 0; i < count; i++) {
+        const size_t end = bytes.find('\0', start);
+        if (end == std::string::npos)
+            return;
+        const std::string label = "String " + std::to_string(i + 1);
+        info.text(label.c_str(), smbiosText(strings.mid((int)start, (int)(end - start))));
+        start = end + 1;
+    }
+}
+
 // Reads the structure at the offset and finds the end of its strings. Returns false if it doesn't fit the data
 static bool readStructure(const ByteReader & reader, const UINT32 offset, SmbiosStructure & structure)
 {
@@ -225,6 +240,8 @@ USTATUS parseSmbiosTable(ParserContext & context, const UModelIndex & index)
         structureInfo.size("Formatted size", structure.header.Length);
         structureInfo.number("Strings", structure.strings);
         const UINT32 stringsSize = structure.size - structure.header.Length;
+        describeStrings(data.mid(structure.offset + structure.header.Length, stringsSize), structure.strings,
+                        structureInfo);
         model->addItem(structure.offset, Types::SmbiosStructure, 0, UString(smbiosTypeName(structure.header.Type)),
                        UString(), structureInfo.toString(), data.mid(structure.offset, structure.header.Length),
                        data.mid(structure.offset + structure.header.Length, stringsSize), UByteArray(), Movable,

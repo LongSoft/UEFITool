@@ -83,10 +83,11 @@ TEST_CASE("An SMBIOS table shows its structures by type and size, and the free s
         const char* info;
         UINT32 formattedSize;
     } expected[] = {
-        { "BIOS information", "\nType: 0\nFormatted size: 18h (24)\nStrings: 2", 0x18 },
-        { "System information", "\nType: 1\nFormatted size: 1Bh (27)\nStrings: 1", 0x1B },
-        { "OEM structure", "\nType: 200\nFormatted size: 6h (6)\nStrings: 0", 6 },
-        { "End of table", "\nType: 127\nFormatted size: 4h (4)\nStrings: 0", 4 },
+        { "BIOS information", "\nType: 0\nFormatted size: 18h (24)\nStrings: 2\nString 1: Vendor\nString 2: 1.0\n",
+          0x18 },
+        { "System information", "\nType: 1\nFormatted size: 1Bh (27)\nStrings: 1\nString 1: Product\n", 0x1B },
+        { "OEM structure", "\nType: 200\nFormatted size: 6h (6)\nStrings: 0\n", 6 },
+        { "End of table", "\nType: 127\nFormatted size: 4h (4)\nStrings: 0\n", 4 },
     };
     for (int i = 0; i < model.rowCount(index); i++) {
         CAPTURE(i);
@@ -94,11 +95,9 @@ TEST_CASE("An SMBIOS table shows its structures by type and size, and the free s
         CHECK(model.type(child) == Types::SmbiosStructure);
         CHECK(str(model.name(child)) == expected[i].name);
         CHECK(str(model.text(child)) == "");
-        CHECK(str(model.info(child)).find(expected[i].info) != std::string::npos);
+        CHECK((str(model.info(child)) + "\n").find(expected[i].info) != std::string::npos);
         CHECK(model.headerSize(child) == expected[i].formattedSize);
     }
-    // The strings are no part of the info
-    CHECK(str(model.info(model.index(0, 0, index))).find("Vendor") == std::string::npos);
 
     const UModelIndex section = model.parent(index);
     REQUIRE(model.rowCount(section) == 2);

@@ -40,6 +40,8 @@ The info of a structure:
 Type: 1
 Formatted size: 1Bh (27)
 Strings: 6
+String 1: To be filled by O.E.M.
+...
 ```
 
 ## Layout
@@ -66,8 +68,9 @@ None.
 
 ## Decisions
 
-- **The info shows the type and the sizes of a structure only.** The fields and strings can be the data of one machine,
-  such as its serial numbers.
+- **The info shows the type, the sizes and the strings of a structure**, each string as text, or as bytes if it
+  has characters that can't be printed. The strings can be the data of one machine, such as its serial numbers.
+  The fields of the formatted area aren't decoded, which would make long infos.
 - **The name of a structure is the name of its type**, as the SMBIOS specification has it. Types 128 and above are
   OEM structures, and types the specification doesn't define are SMBIOS structures.
 
