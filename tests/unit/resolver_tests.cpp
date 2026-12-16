@@ -84,6 +84,34 @@ TEST_CASE("A reference resolves by its encoding")
     CHECK_FALSE(resolveReference(&model, child, referenceRecord, target));
 }
 
+TEST_CASE("An AMD address resolves in the 16 MB below 4 GB and in the window of the flash at FD00000000h")
+{
+    // A 256 KB AMD image, which the PSP reads at FFFC0000h, with an item at 21000h
+    TreeModel model;
+    const UModelIndex root =
+        model.addItem(0, Types::Image, Subtypes::AmdImage, UString("AMD image"), UString(), UString(),
+                      UByteArray(), UByteArray((size_t)0x40000, '\0'), UByteArray(), Fixed, UModelIndex());
+    const UModelIndex child = add(model, 0x21000, 0x1000, root);
+    const struct {
+        UINT64 address;
+        bool found;
+    } cases[] = {
+        { 0xFFFE1004ULL, true },
+        { 0xFD00021004ULL, true },
+        { 0xFD00041000ULL, false }, // Past the end of the flash
+        { 0x100021004ULL, false },  // Above 4 GB, but outside the window
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        ReferenceTarget target;
+        CHECK(resolveAmdPhysicalAddress(&model, child, cases[i].address, target) == cases[i].found);
+        if (!cases[i].found)
+            continue;
+        CHECK(target.item == child);
+        CHECK(target.offset == 4);
+    }
+}
+
 TEST_CASE("Jumps and startup pages resolve next to the top of the address space")
 {
     // The image ends at 4 GB, and its last item holds the last 100h bytes

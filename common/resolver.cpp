@@ -52,9 +52,14 @@ bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from,
         if (model->type(index) != Types::Image || model->subtype(index) != Subtypes::AmdImage)
             continue;
         const UINT32 size = model->fullSize(index);
-        if (address > 0xFFFFFFFFULL)
+        const bool inWindow = (address >> 32) == (AMD_FLASH_WINDOW_BASE >> 32);
+        UINT64 offset = 0;
+        if (inWindow)
+            offset = address - AMD_FLASH_WINDOW_BASE;
+        else if (address > UINT32_MAX)
             return false;
-        const UINT64 offset = amdPhysicalOffset((UINT32)address, amdRomSize(size));
+        else
+            offset = amdPhysicalOffset((UINT32)address, amdRomSize(size));
         if (offset >= size)
             return false;
         const UINT32 base = model->base(index) + (UINT32)offset;

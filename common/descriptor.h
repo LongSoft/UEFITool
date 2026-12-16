@@ -68,6 +68,10 @@ inline UINT32 amdFlashSize(const UINT32 imageSize)
     return imageSize > 0x1000000 && imageSize < 0x2000000 ? 0x1000000 : imageSize;
 }
 
+// Tables of larger AMD flashes also give addresses in a window that maps the whole flash from FD00000000h, so the
+// low 32 bits of such an address are an offset in the flash
+#define AMD_FLASH_WINDOW_BASE 0xFD00000000ULL
+
 // The offset in an AMD ROM of a physical address the PSP reads it at: masked to the ROM size, or to 16 MB above
 // FF000000h in a bigger ROM, mapped in 16 MB windows. The window is the one at windowOffset. An address past 4 GB
 // that is in a bigger ROM starting at FF000000h is in its upper half, others have data above their low 32 bits
