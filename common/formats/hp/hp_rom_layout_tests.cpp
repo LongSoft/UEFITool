@@ -80,6 +80,35 @@ TEST_CASE("HP's ROM layout table shows its entries, whose addresses are referenc
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The entries of HP's ROM layout are named after what their type leads to, where that is known")
+{
+    std::vector<std::string> files;
+    files.push_back(hpLayoutFile(hpLayoutEntry(0x01, 0xFF000000, 0x1000)
+                                 + hpLayoutEntry(0x0A, 0xFF001000, 0x1000)
+                                 + hpLayoutEntry(0x2F, 0xFF002000, 0x1000)
+                                 + std::string(16, '\0')));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex table = firstItem(model, Types::HpRomLayout);
+    REQUIRE(model.rowCount(table) == 3);
+    const struct {
+        const char* name;
+        const char* type;
+    } expected[] = {
+        { "Main volume", "Type: 01h (Main volume)\n" },
+        { "Firmware entry table", "Type: 0Ah (Firmware entry table)\n" },
+        { "Type 2Fh", "Type: 2Fh\n" },
+    };
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UModelIndex entry = model.index(i, 0, table);
+        CHECK(str(model.name(entry)) == expected[i].name);
+        CHECK(str(model.info(entry)).find(expected[i].type) != std::string::npos);
+    }
+}
+
 TEST_CASE("HP's ROM layout counts from the end of the BIOS region if only the IBB loader has addresses")
 {
     // The BIOS region from 1000h on is a volume with the table, then a boot partition with the loader

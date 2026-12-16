@@ -45,6 +45,30 @@ bool readHpRomLayout(const UByteArray & data, const UINT32 offset, const UINT32 
     return true;
 }
 
+// The names of the types whose regions hold the same kind of item in every image, after that item
+static const struct {
+    UINT32 type;
+    const char* name;
+} HP_ROM_LAYOUT_TYPE_NAMES[] = {
+    { HP_ROM_LAYOUT_TYPE_MAIN_VOLUME, "Main volume" },
+    { HP_ROM_LAYOUT_TYPE_SIGNATURE_PAGE, "Signature page" },
+    { HP_ROM_LAYOUT_TYPE_NVRAM, "NVRAM" },
+    { HP_ROM_LAYOUT_TYPE_EC_FIRMWARE, "EC firmware" },
+    { HP_ROM_LAYOUT_TYPE_FET, "Firmware entry table" },
+    { HP_ROM_LAYOUT_TYPE_PSP_COMBO_DIRECTORY, "PSP combo directory" },
+    { HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2, "EC firmware" },
+    { HP_ROM_LAYOUT_TYPE_PCB, "Platform configuration block" },
+};
+
+static UString hpRomLayoutTypeName(const UINT32 type)
+{
+    for (size_t i = 0; i < sizeof(HP_ROM_LAYOUT_TYPE_NAMES) / sizeof(HP_ROM_LAYOUT_TYPE_NAMES[0]); i++) {
+        if (HP_ROM_LAYOUT_TYPE_NAMES[i].type == type)
+            return UString(HP_ROM_LAYOUT_TYPE_NAMES[i].name);
+    }
+    return UString();
+}
+
 // The addresses are references, added once the image's place in the address space is known
 USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
 {
@@ -71,14 +95,19 @@ USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
     for (size_t i = 0; i < entries.size(); i++) {
         const HP_ROM_LAYOUT_ENTRY & entry = entries[i];
         const UINT32 offset = HP_ROM_LAYOUT_SIGNATURE_SIZE + (UINT32)i * entrySize;
+        const UString typeName = hpRomLayoutTypeName(entry.Type);
         ItemInfo entryInfo;
-        entryInfo.hex("Type", entry.Type, 2);
+        if (typeName.isEmpty())
+            entryInfo.hex("Type", entry.Type, 2);
+        else
+            entryInfo.named("Type", entry.Type, typeName, 2);
         entryInfo.hex("Address", entry.Address, 8);
         entryInfo.size("Size", entry.Size);
         entryInfo.hex("Reserved", entry.Reserved, 8);
-        const UModelIndex item = model->addItem(
-            offset, Types::HpRomLayoutEntry, 0, usprintf("Type %02Xh", entry.Type), UString(),
-            entryInfo.toString(), body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable, table);
+        const UString name = typeName.isEmpty() ? usprintf("Type %02Xh", entry.Type) : typeName;
+        const UModelIndex item =
+            model->addItem(offset, Types::HpRomLayoutEntry, 0, name, UString(), entryInfo.toString(),
+                           body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable, table);
         context.deferReference(item, offsetof(HP_ROM_LAYOUT_ENTRY, Address), sizeof(entry.Address), entry.Address,
                                encoding);
     }

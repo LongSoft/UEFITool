@@ -37,6 +37,18 @@ typedef struct HP_ROM_LAYOUT_ENTRY_ {
     UINT32 Reserved;
 } HP_ROM_LAYOUT_ENTRY;
 
+// The types whose regions hold the same kind of item in every image. Others lead to different kinds
+// clang-format off
+#define HP_ROM_LAYOUT_TYPE_MAIN_VOLUME         0x01 // The volume the $FVMNSIG page signs
+#define HP_ROM_LAYOUT_TYPE_SIGNATURE_PAGE      0x02 // The $FVMNSIG page
+#define HP_ROM_LAYOUT_TYPE_NVRAM               0x06
+#define HP_ROM_LAYOUT_TYPE_EC_FIRMWARE         0x09
+#define HP_ROM_LAYOUT_TYPE_FET                 0x0A // AMD images only
+#define HP_ROM_LAYOUT_TYPE_PSP_COMBO_DIRECTORY 0x12 // AMD images only
+#define HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2       0x14 // Another copy of the size of the first
+#define HP_ROM_LAYOUT_TYPE_PCB                 0x15 // AMD images only
+// clang-format on
+
 // Restore previous packing rules
 #pragma pack(pop)
 

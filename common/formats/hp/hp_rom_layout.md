@@ -20,14 +20,15 @@ In a raw file of its own with the GUID A2C45DA7-D068-48F7-8916-8D0573E7D850. The
 ```
 Name                  Type
 HP ROM layout table   HP ROM layout
-  Type 01h            HP ROM layout entry
-  Type 02h            HP ROM layout entry
+  Main volume         HP ROM layout entry
+  Signature page      HP ROM layout entry
+  Type 03h            HP ROM layout entry
 ```
 
 The info of the second entry:
 
 ```
-Type: 02h
+Type: 02h (Signature page)
 Address: FF864000h
 Size: 1000h (4096)
 Reserved: 00000000h
@@ -43,6 +44,20 @@ Reserved: 00000000h
 
 In an AMD image the addresses are those the PSP reads the flash at, as in its directories. In others they are addresses
 of the processor.
+
+Some types lead to the same kind of item in every image, and are named after it:
+
+| Type | Name | Where it leads |
+|------|------|----------------|
+| 01h | Main volume | the volume that the $FVMNSIG page signs |
+| 02h | Signature page | the $FVMNSIG page |
+| 06h | NVRAM | the NVRAM volume |
+| 09h, 14h | EC firmware | two copies of the embedded controller's firmware, of one size |
+| 0Ah | Firmware entry table | the AMD firmware entry table |
+| 12h | PSP combo directory | a PSP combo directory |
+| 15h | Platform configuration block | the AMD platform configuration block in the BIOS directory |
+
+The other types keep their number as their name.
 
 ## How it is found
 
@@ -61,16 +76,18 @@ Nothing. The table has no checksum.
 ## Decisions
 
 - **The addresses are references**, so an entry leads to the item at its region.
+- **Only types that agree are named.** A type that leads to different kinds of items, such as a volume in Intel
+  images and a combo directory in AMD ones, or to empty space in some images, has no name.
 - **The AMD parser asks the table too.** HP keeps a second copy of some PSP directories that no pointer of the AMD
   structures names. Two regions of the same size in this table lead to it.
 
 ## Not done yet
 
-The types have no names, because nothing in an image tells them.
+Nothing.
 
 ## Not known
 
-What each type means.
+What the unnamed types mean, and which of the two EC firmware copies the machine runs.
 
 ## For the image builder
 
