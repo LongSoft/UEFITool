@@ -99,7 +99,6 @@
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
     : ParserContext(treeModel),
-      bruteForce(false),
       bruteForceFound(0),
       progressCallback(NULL),
       progressContext(NULL),
@@ -159,9 +158,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     bruteForceWork.clear();
     bruteForceGaps.clear();
     bruteForceImages.clear();
-    bruteForceImageBodies.clear();
     bruteForceImageBodiesTried = 0;
-    bruteForceFileFacts.clear();
     progressPhase = ParsePhaseFirstPass;
     progressDone = 0;
     bruteForceSearched = 0;
@@ -1185,7 +1182,7 @@ USTATUS FfsParser::parseVolumeBody(const UModelIndex & index, const bool probe)
 
     // Parse NVRAM volume with a dedicated function
     if (model->subtype(index) == Subtypes::NvramVolume) {
-        return nvramParser->parseNvramVolumeBody(index);
+        return parseNvramStores(index);
     }
 
     // Parse Microcode volume with a dedicated function. Microcode isn't UEFI PI, so UEFIFind's default mode leaves
@@ -3182,7 +3179,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         // Rename parent file
         model->setText(parentFile, UString("Phoenix NVRAM EVSA"));
         // Parse NVAR area
-        return nvramParser->parseNvramVolumeBody(index);
+        return parseNvramStores(index);
     }
     else if (isAmiHashFile(parentFileGuid)) {
         return parseAmiHashFile(*this, parentFileGuid, index);
@@ -3244,9 +3241,9 @@ USTATUS FfsParser::parseNvarStore(const UModelIndex & index, const UINT32 partOf
     return parseAmiNvar(*this, index, false, partOffset, partSize);
 }
 
-void FfsParser::parseNvramStores(const UModelIndex & index)
+USTATUS FfsParser::parseNvramStores(const UModelIndex & index)
 {
-    (void)nvramParser->parseNvramVolumeBody(index);
+    return nvramParser->parseNvramVolumeBody(index);
 }
 
 void FfsParser::parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent)

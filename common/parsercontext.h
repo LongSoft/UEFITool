@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "formats/amd/amd_image.h"
+#include "formats/ami/ami_nvar.h"
 #include "basetypes.h"
 #include "messages.h"
 #include "records.h"
@@ -128,6 +129,7 @@ struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
         : model(treeModel),
           nonPiParsing(true),
+          bruteForce(false),
           pfrRootKeyHashAlgorithm(0),
           hashingBudget(0),
           unpackedBlocks(0),
@@ -145,6 +147,11 @@ struct ParserContext : public MessageSource {
     // Without the parsers of data that isn't UEFI PI, data that doesn't lead to UEFI PI stays whole. A setting of
     // the program, which a new image doesn't change
     bool nonPiParsing;
+    // Brute-force mode. The normal parse keeps the raw file and section bodies it saw, for the brute-force pass to
+    // try as images, and that pass keeps the volume facts of the files it finds outside volumes
+    bool bruteForce;
+    std::vector<UModelIndex> bruteForceImageBodies;
+    std::map<const void*, VOLUME_RECORD> bruteForceFileFacts;
     UByteArray openedImage;
     ImageState imageState;
     UString securityInfo; // The text of the Security tab
@@ -189,7 +196,15 @@ struct ParserContext : public MessageSource {
     virtual void parseExecutable(const UByteArray & image, const UINT32 localOffset,
                                  const UModelIndex & parent) = 0;
     // Parses the body of an item as the stores of an NVRAM volume
-    virtual void parseNvramStores(const UModelIndex & index) = 0;
+    virtual USTATUS parseNvramStores(const UModelIndex & index) = 0;
+    // Parses the body of an item as an NVAR store, or only partSize bytes of it from partOffset on
+    virtual USTATUS parseNvarStore(const UModelIndex & index, const UINT32 partOffset = 0,
+                                   const UINT32 partSize = NVAR_WHOLE_BODY) = 0;
+    // Tells the caller of the parse how far into the image the first pass has got, at an item it reached
+    virtual void reportFirstPassProgress(const UModelIndex & index) = 0;
+    // Parses a packed section of a file in HP's backup of the boot block, which holds areas of the flash instead
+    // of sections. Returns whether the section is such a one
+    virtual bool parseHpBootBlockSection(const UModelIndex & index) = 0;
     // Adds the image the data holds, of whichever kind it is: an Intel or AMD flash image, an ME region or update,
     // or a UEFI image
     virtual USTATUS parseImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,

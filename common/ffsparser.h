@@ -105,8 +105,7 @@ public:
 private:
     NvramParser* nvramParser;
 
-    // Brute-force mode, and the search state parse() resets
-    bool bruteForce;
+    // The search state of the brute-force mode, which parse() resets
     UINT32 bruteForceFound;
     std::vector<UModelIndex> bruteForceFinds;
     std::vector<UINT32> bruteForceWork;
@@ -118,15 +117,12 @@ private:
     UINT64 bruteForceQueued;
     bool bruteForceStopped;
     bool reportProgress(const UINT8 phase, const UINT64 done, const UINT64 total);
-    void reportFirstPassProgress(const UModelIndex & index);
+    void reportFirstPassProgress(const UModelIndex & index) override;
     // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
     std::set<const void*> bruteForceGaps;
     std::set<const void*> bruteForceImages;
-    // Raw file and section bodies the normal parse saw, for the brute-force pass to try as images, and how many
-    // of them it tried
-    std::vector<UModelIndex> bruteForceImageBodies;
+    // How many of the raw bodies the normal parse saw the brute-force pass tried as images
     size_t bruteForceImageBodiesTried;
-    std::map<const void*, VOLUME_RECORD> bruteForceFileFacts;
 
     // First pass
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
@@ -184,16 +180,16 @@ private:
     UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
     void parseExecutableImage(const UModelIndex & index);
     void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
-    void parseNvramStores(const UModelIndex & index) override;
+    USTATUS parseNvramStores(const UModelIndex & index) override;
     // The whole body of an item, or only the part of it from the offset on
     USTATUS parseNvarStore(const UModelIndex & index, const UINT32 partOffset = 0,
-                           const UINT32 partSize = NVAR_WHOLE_BODY);
+                           const UINT32 partSize = NVAR_WHOLE_BODY) override;
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
     void splitExecutableAtBiosInfo(const UModelIndex & index) override;
     void splitExecutableAtFit();
-    bool parseHpBootBlockSection(const UModelIndex & index);
+    bool parseHpBootBlockSection(const UModelIndex & index) override;
     // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
     // the size it finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a
     // broken option ROM, picture or HP table covers, so they don't read it again

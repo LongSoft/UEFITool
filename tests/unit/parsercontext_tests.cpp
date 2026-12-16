@@ -24,7 +24,10 @@ struct TestContext : public ParserContext {
     USTATUS parseSections(const UByteArray &, const UModelIndex &, const bool, const UINT32) { return U_SUCCESS; }
     USTATUS parseFile(const UByteArray &, const UINT32, const UModelIndex &) { return U_SUCCESS; }
     void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
-    void parseNvramStores(const UModelIndex &) { }
+    USTATUS parseNvramStores(const UModelIndex &) { return U_SUCCESS; }
+    USTATUS parseNvarStore(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
+    void reportFirstPassProgress(const UModelIndex &) { }
+    bool parseHpBootBlockSection(const UModelIndex &) { return false; }
     USTATUS parseFileBody(const UModelIndex &) { return U_SUCCESS; }
     void parseGaps(const UModelIndex &) { }
     void parseGaps(const UModelIndex &, const bool, const bool) { }
