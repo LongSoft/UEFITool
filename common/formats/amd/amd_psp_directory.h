@@ -46,6 +46,17 @@ struct ParserContext;
 
 #define AMD_DIRECTORY_ALIGNMENT         0x1000
 
+// The size of a directory's region counts blocks of 4 KB
+#define AMD_DIRECTORY_SIZE_SHIFT 12
+
+// The x86 instructions the last 16 bytes of a BIOS binary start with: a cache flush (0F 09) and NOPs, then a jump
+#define AMD_X86_TWO_BYTE_OPCODE 0x0F
+#define AMD_X86_WBINVD          0x09
+#define AMD_X86_NOP             0x90
+#define AMD_X86_JMP_NEAR        0xE9
+#define AMD_X86_JMP_FAR         0xEA
+#define AMD_X86_JMP_SHORT       0xEB
+
 typedef enum AMD_ADDR_MODE_ {
     AMD_ADDR_PHYSICAL = 0, // Physical address
     AMD_ADDR_REL_BIOS,     // Relative to beginning of image
@@ -54,6 +65,8 @@ typedef enum AMD_ADDR_MODE_ {
 } AMD_ADDR_MODE;
 #define AMD_ADDRESS_MASK      0x3FFFFFFFFFFFFFFFULL // The two bits above it are the address mode
 #define AMD_FLASH_WINDOW_SIZE 0x1000000             // The flash is mapped below 4 GB in windows of 16 MB
+// The top window starts here, and no flash is large enough to hold an offset from here on
+#define AMD_FLASH_MAPPING_BASE 0xFF000000
 
 // The size of an AMD ROM holding this many bytes, a power of two up to 32 MB. Physical addresses are masked by it.
 inline UINT32 amdRomSize(const UINT32 size)
@@ -466,7 +479,7 @@ typedef struct AMD_BIOS_DIRECTORY_ENTRY_ {
 
 typedef struct AMD_ISH_DIRECTORY_TABLE_ {
     UINT32 Checksum;
-    UINT32 BootPriority; // 0xFFFFFFFF: A/B, 1: B/A
+    UINT32 BootPriority; // AMD_ISH_PRIORITY_PRIMARY or AMD_ISH_PRIORITY_SECONDARY
     UINT32 UpdateRetryCount;
     UINT8 GlitchRetryCount;
     UINT8 Reserved_1[3];
@@ -475,6 +488,10 @@ typedef struct AMD_ISH_DIRECTORY_TABLE_ {
     UINT32 SlotMaxSize;
     UINT32 Reserved_2;
 } AMD_ISH_DIRECTORY_TABLE;
+
+// The slot of an image slot header boots first, A before B, or second, B before A
+#define AMD_ISH_PRIORITY_PRIMARY   0xFFFFFFFF
+#define AMD_ISH_PRIORITY_SECONDARY 1
 
 // Restore previous packing rules
 #pragma pack(pop)

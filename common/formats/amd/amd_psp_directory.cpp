@@ -37,12 +37,15 @@
 // Whether a dword is the cookie of a PSP, BIOS or combo directory table, which image slot headers don't have
 bool isAmdDirectoryCookie(const UINT32 cookie)
 {
-    return cookie == AMD_PSP_DIRECTORY_HEADER_SIGNATURE
-        || cookie == AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE
-        || cookie == AMD_BIOS_HEADER_SIGNATURE
-        || cookie == AMD_BHDL2_HEADER_SIGNATURE
-        || cookie == AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE
-        || cookie == AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE;
+    switch (cookie) {
+        case AMD_PSP_DIRECTORY_HEADER_SIGNATURE:
+        case AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE:
+        case AMD_BIOS_HEADER_SIGNATURE:
+        case AMD_BHDL2_HEADER_SIGNATURE:
+        case AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE:
+        case AMD_PSP_BHD2_DIRECTORY_HEADER_SIGNATURE:  return true;
+        default:                                       return false;
+    }
 }
 
 // The processor starts at the last 16 bytes of the BIOS binary, which hold a jump, after NOPs or a cache flush
@@ -52,11 +55,13 @@ static bool endsInStartupJump(const UByteArray & data, const UINT32 offset, cons
     if (size < sizeof(vector) || !ByteReader(data).read((UINT64)offset + size - sizeof(vector), vector))
         return true; // a binary that isn't all there is reported when its file is added
     UINT32 jump = 0;
-    if (vector[0] == 0x0F && vector[1] == 0x09)
+    if (vector[0] == AMD_X86_TWO_BYTE_OPCODE && vector[1] == AMD_X86_WBINVD)
         jump = 2;
-    while (jump < 4 && vector[jump] == 0x90)
+    while (jump < 4 && vector[jump] == AMD_X86_NOP)
         jump++;
-    return vector[jump] == 0xE9 || vector[jump] == 0xEA || vector[jump] == 0xEB;
+    return vector[jump] == AMD_X86_JMP_NEAR
+        || vector[jump] == AMD_X86_JMP_FAR
+        || vector[jump] == AMD_X86_JMP_SHORT;
 }
 
 // A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names
@@ -307,7 +312,7 @@ UINT32 pspFileOffset(ParserContext & context, const UByteArray & amdImage, const
         mode = entryMode;
     // No flash is large enough to hold an offset of FF000000h or more, so such an address is physical, whatever
     // mode the directory or the entry gives
-    if (mode == AMD_ADDR_REL_BIOS && address >= 0xFF000000)
+    if (mode == AMD_ADDR_REL_BIOS && address >= AMD_FLASH_MAPPING_BASE)
         mode = AMD_ADDR_PHYSICAL;
 
     UINT64 addr;
@@ -388,18 +393,20 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
     USTATUS result;
     if (!probe) {
         const UString dirName = "ISH directory table";
-        const UString baseInfo = pspLocationInfo(context, parent, dirOffset);
-        UString details = usprintf("Checksum: %08Xh, ", tbl.Checksum)
-            + (checksum == tbl.Checksum ? "valid\n" : usprintf("invalid, should be %08Xh\n", checksum))
-            + usprintf("PSP L2 location: %Xh, ", tbl.L2Address)
-            + baseInfo;
-        details += usprintf("Boot priority: %08Xh%s\nSlot max size: %Xh (%u)\nPSP ID: %08Xh\n", tbl.BootPriority,
-                            tbl.BootPriority == 0xFFFFFFFF ? " (primary)"
-                                : tbl.BootPriority == 1    ? " (secondary)"
-                                                           : "",
-                            tbl.SlotMaxSize, tbl.SlotMaxSize, tbl.PspId);
+        ItemInfo info;
+        info.checksum("Checksum", tbl.Checksum, checksum, 8);
+        info.phrases("PSP L2 location",
+                     usprintf("%Xh, ", tbl.L2Address) + pspLocation(context, parent, dirOffset));
+        if (tbl.BootPriority == AMD_ISH_PRIORITY_PRIMARY)
+            info.named("Boot priority", tbl.BootPriority, UString("primary"), 8);
+        else if (tbl.BootPriority == AMD_ISH_PRIORITY_SECONDARY)
+            info.named("Boot priority", tbl.BootPriority, UString("secondary"), 8);
+        else
+            info.hex("Boot priority", tbl.BootPriority, 8);
+        info.size("Slot max size", tbl.SlotMaxSize);
+        info.hex("PSP ID", tbl.PspId, 8);
         result = insertByRange(context, offset, Types::DirectoryTable, Subtypes::ISHDirectory, dirName, UString(),
-                               details, 0, length, 0, parent, index);
+                               info.toString(), 0, length, 0, parent, index);
         if (result != U_SUCCESS && result != U_DIR_ALREADY_EXIST)
             return result;
         // Once the table is in the tree the entry is named after it, the caller names it only on a failure
@@ -444,39 +451,34 @@ USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImag
             break;
 
         // Add PSP table entry image tree item
-        UString entryText;
-        UModelIndex childIndex;
+        const char* idKind = e.IdSel ? "Family" : "Psp";
+        const UString entryText = usprintf("%sId %08Xh", idKind, e.Id);
         const UINT32 dirOffset = pspDirectoryOffset(context, amdImage, e.L2Address);
+        UModelIndex entryIndex;
         if (!probe) {
-            const UString baseInfo = pspLocationInfo(context, parent, dirOffset);
-            const UString entryInfo = usprintf("ID select: %08Xh (by %sId)\nID: %08Xh\nL2 location: %Xh, ",
-                                               e.IdSel, e.IdSel ? "Family" : "Psp", e.Id, e.L2Address)
-                + baseInfo;
-            entryText = usprintf("%sId %08Xh", e.IdSel == 0 ? "Psp" : "Family", e.Id);
-            childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                                        usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
+            ItemInfo info;
+            info.named("ID select", e.IdSel, UString("by ") + UString(idKind) + UString("Id"), 8);
+            info.hex("ID", e.Id, 8);
+            info.phrases("L2 location", usprintf("%Xh, ", e.L2Address) + pspLocation(context, parent, dirOffset));
+            entryIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
+                                        usprintf("%u - ", i + 1), entryText, info.toString(), UByteArray(),
                                         amdImage.mid(entryOffset, sizeof(AMD_PSP_COMBO_ENTRY)), UByteArray(),
                                         Fixed, parent);
         }
-        UModelIndex entryIndex = childIndex;
-        if (dirOffset < UINT32_MAX) {
+        UModelIndex childIndex;
+        if (dirOffset < UINT32_MAX)
             result = pspParseDirectory(context, amdImage, dirOffset, Subtypes::AnyDirectory, entryIndex,
                                        childIndex, probe);
+        if (probe)
+            continue;
 
-            if (!probe) {
-                if (result != U_SUCCESS)
-                    context.msgError(
-                        PspMessages::ComboDirectoryFailed,
-                        usprintf("Failed to parse directory table pointed to by Combo directory table (entry %u)",
-                                 i + 1),
-                        entryIndex);
-                else {
-                    UString itemText = model->text(childIndex);
-                    model->setText(childIndex, itemText.isEmpty() ? entryText : itemText + ", " + entryText);
-                }
-            }
+        if (dirOffset < UINT32_MAX && result != U_SUCCESS) {
+            context.msgError(
+                PspMessages::ComboDirectoryFailed,
+                usprintf("Failed to parse directory table pointed to by Combo directory table (entry %u)", i + 1),
+                entryIndex);
         }
-        else if (!probe && !context.imageState.amd.missingStart) {
+        else if (dirOffset == UINT32_MAX && !context.imageState.amd.missingStart) {
             context.msgError(
                 PspMessages::ComboDirectoryOutsideImage,
                 usprintf(
@@ -484,11 +486,178 @@ USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImag
                     offset, i + 1),
                 entryIndex);
         }
-        if (result != U_SUCCESS)
-            if (!probe)
-                model->setName(entryIndex, model->name(entryIndex) + ": unknown directory table");
+        if (result != U_SUCCESS) {
+            model->setName(entryIndex, model->name(entryIndex) + ": unknown directory table");
+            continue;
+        }
+        UString itemText = entryText;
+        if (!model->text(childIndex).isEmpty())
+            itemText = model->text(childIndex) + UString(", ") + entryText;
+        model->setText(childIndex, itemText);
     }
     return U_SUCCESS;
+}
+
+// The text of a PSP or BIOS directory entry: its type, with its subprogram and instance when they are set
+static UString entryText(const UINT8 type, const UINT32 subProgram, const UINT32 instance)
+{
+    UString text = usprintf("Type %02Xh", type);
+    if (subProgram)
+        text += usprintf(", Subprogram %Xh", subProgram);
+    if (instance)
+        text += usprintf(", Instance %01Xh", instance);
+    return text;
+}
+
+// What the name of an entry ends with: the name of its file, with its subprogram and instance when they are set
+static UString entryNameTail(const UString & fileName, const UINT32 subProgram, const UINT32 instance)
+{
+    UString tail = fileName;
+    if (subProgram != 0 || instance != 0)
+        tail += usprintf(" (%X:%01X)", subProgram, instance);
+    return tail;
+}
+
+// The info of a BIOS directory entry, with where its file is
+static UString biosEntryInfo(ParserContext & context, const UModelIndex & parent,
+                             const AMD_BIOS_DIRECTORY_ENTRY & e, const UINT32 fileOffset)
+{
+    ItemInfo info;
+    info.hex("Type", e.Type, 2);
+    info.hex("Region type", e.RegionType, 2);
+    info.hex("Flags", e.Flags.raw, 4);
+    info.hex("  Subprogram", e.SubProgram, 1);
+    info.hex("  Instance", e.Instance, 1);
+    info.hex("  ROM ID", e.RomId, 1);
+    info.yesNo("  Reset image", e.ResetImage);
+    info.yesNo("  Copy image", e.CopyImage);
+    info.yesNo("  Read only", e.ReadOnly);
+    info.yesNo("  Writable", e.Writable);
+    info.yesNo("  Compressed", e.Compressed);
+    info.size("File size", e.Size);
+    const UINT64 address = e.Address;
+    info.phrases("File location", usprintf("%" PRIX64 "h, ", address) + pspLocation(context, parent, fileOffset));
+    info.hex("Address mode", e.AddrMode, 1);
+    info.hex("Destination", e.Destination);
+    return info.toString();
+}
+
+// The info of a PSP directory entry, with where its file is
+static UString pspEntryInfo(ParserContext & context, const UModelIndex & parent, const AMD_PSP_DIRECTORY_ENTRY & e,
+                            const UINT32 fileOffset)
+{
+    ItemInfo info;
+    info.hex("Type", e.Type, 2);
+    info.hex("Subprogram", e.SubProgram, 2);
+    info.hex("Flags", e.Flags.raw, 4);
+    info.hex("  Instance", e.Instance, 1);
+    info.hex("  ROM ID", e.RomId, 1);
+    info.yesNo("  Writable", e.Writable);
+    info.size("File size", e.Size);
+    const UINT64 address = e.Address;
+    info.phrases("File location", usprintf("%" PRIX64 "h, ", address) + pspLocation(context, parent, fileOffset));
+    info.hex("Address mode", e.AddrMode, 1);
+    return info.toString();
+}
+
+// Parses what a BIOS directory entry leads to: a level 2 directory, or a file, which is listed to be added once
+// the directories are parsed. Returns whether the entry leads to a directory now in the tree, which names it
+static bool parseBiosEntryTarget(ParserContext & context, const UByteArray & amdImage,
+                                 const AMD_BIOS_DIRECTORY_ENTRY & e, const UINT32 fileOffset,
+                                 const UString & fileName, const UModelIndex & entryIndex, const bool probe)
+{
+    TreeModel* model = context.model;
+    if (e.Type == AMD_BIOS_L2_PTR) {
+        // A BIOS L2 directory pointed to by a BIOS directory is not in a slot
+        const UINT32 slotBase = context.imageState.amd.slotBase;
+        context.imageState.amd.slotBase = 0;
+        UModelIndex childIndex;
+        const USTATUS result = pspParseDirectory(context, amdImage, fileOffset, Subtypes::BIOSDirectory,
+                                                 entryIndex, childIndex, probe);
+        context.imageState.amd.slotBase = slotBase;
+        if (result == U_SUCCESS)
+            return true;
+        if (!probe)
+            context.msgError(PspMessages::BiosFileFailed,
+                             UString("Failed to parse BIOS directory file: ") + fileName, entryIndex);
+        return false;
+    }
+
+    // Some images give a wrong address for the BIOS binary, and an item there would cut the volume it ends in
+    const bool startsBios = e.Type == AMD_BIOS_BIN && e.ResetImage && !e.Compressed;
+    if (startsBios && !endsInStartupJump(amdImage, fileOffset, e.Size)) {
+        if (!probe)
+            context.msgWarning(PspMessages::BiosBinaryMissing,
+                               usprintf("No BIOS binary at offset %Xh, the %Xh bytes there don't end in a jump",
+                                        fileOffset, e.Size),
+                               entryIndex);
+        return false;
+    }
+    context.imageState.amd.files.push_back(
+        { fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw, e.Type, (UINT8)e.SubProgram,
+          (UINT8)e.Instance, (UINT8)e.RomId, (UINT8)e.Writable, 1, (UINT8)e.ResetImage, (UINT8)e.CopyImage,
+          (UINT8)e.ReadOnly, (UINT8)e.Compressed, e.RegionType, e.Destination });
+    return false;
+}
+
+// Parses what a PSP directory entry at offset leads to: a level 2 directory, a recovery slot, the BIOS directory,
+// or a file, which is listed to be added once the directories are parsed. Returns whether the entry leads to a
+// directory now in the tree, which names it
+static bool parsePspEntryTarget(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
+                                const AMD_PSP_DIRECTORY_ENTRY & e, const UINT32 fileOffset,
+                                const UString & fileName, const UModelIndex & entryIndex, const bool probe)
+{
+    TreeModel* model = context.model;
+    const ByteReader reader(amdImage);
+    const bool slotEntry = e.Type == AMD_FW_RECOVERYAB_A || e.Type == AMD_FW_RECOVERYAB_B;
+    const bool directoryEntry = e.Type == AMD_FW_L2_PTR || slotEntry || e.Type == AMD_FW_BIOS_TABLE;
+    if (!directoryEntry) {
+        // A directory can name a copy of the structure where other firmware has been put since
+        UINT32 signature = 0;
+        const bool structureCopy =
+            e.Type == AMD_FW_EMBEDDED_FW_STRUCT && e.Size == AMD_EMBEDDED_FIRMWARE_COPY_SIZE;
+        if (structureCopy)
+            (void)reader.read(fileOffset, signature);
+        if (structureCopy && signature != AMD_EMBEDDED_FIRMWARE_SIGNATURE && signature != AMD_ERASED_DWORD) {
+            if (!probe)
+                context.msgWarning(
+                    PspMessages::EmbeddedFirmwareMissing,
+                    usprintf("No embedded firmware structure at offset %Xh, other data is there", fileOffset),
+                    entryIndex);
+            return false;
+        }
+        context.imageState.amd.files.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName,
+                                                 e.Flags.raw, e.Type, (UINT8)e.SubProgram, (UINT8)e.Instance,
+                                                 (UINT8)e.RomId, (UINT8)e.Writable, 0, 0, 0, 0, 0, 0, 0 });
+        return false;
+    }
+
+    UModelIndex childIndex;
+    USTATUS result;
+    if (e.Type == AMD_FW_BIOS_TABLE) {
+        // The BIOS directory of an A/B recovery slot is located from the PSP directory of the slot
+        const UINT32 slotBase = context.imageState.amd.slotBase;
+        context.imageState.amd.slotBase = offset;
+        result = pspParseDirectory(context, amdImage, fileOffset, Subtypes::BIOSDirectory, entryIndex, childIndex,
+                                   probe);
+        context.imageState.amd.slotBase = slotBase;
+    }
+    else {
+        // A recovery slot entry leads to a PSP directory or to an ISH table, which has no cookie
+        UINT32 cookie = 0;
+        (void)reader.read(fileOffset, cookie);
+        if (e.Type == AMD_FW_L2_PTR || isAmdDirectoryCookie(cookie))
+            result = pspParseDirectory(context, amdImage, fileOffset, Subtypes::PSPDirectory, entryIndex,
+                                       childIndex, probe);
+        else
+            result = pspParseISHDirectory(context, amdImage, fileOffset, entryIndex, childIndex, probe);
+    }
+    if (result == U_SUCCESS)
+        return true;
+    if (!probe)
+        context.msgError(PspMessages::PspFileFailed, UString("Failed to parse PSP directory file: ") + fileName,
+                         entryIndex);
+    return false;
 }
 
 USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
@@ -505,7 +674,6 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
     const Subtypes::DirectorySubtypes type = Subtypes::BIOSDirectory;
 
     for (UINT32 i = 0; i < numEntries; i++) {
-        USTATUS result;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_BIOS_DIRECTORY_ENTRY);
         AMD_BIOS_DIRECTORY_ENTRY e;
         if (!reader.read(entryOffset, e))
@@ -520,36 +688,18 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
             && isVideoBios(amdImage.mid(fileOffset, e.Size)))
             fileName = "Video BIOS";
         // Add BIOS table entry image tree item
-        UModelIndex childIndex;
-        if (!probe) {
-            const UString baseInfo = pspLocationInfo(context, parent, fileOffset);
-            UString entryInfo =
-                usprintf("Type: %02Xh\nRegion type: %02Xh\nFlags: %04Xh\n"
-                         "  Subprogram: %01Xh\n  Instance: %01Xh\n  ROM ID: %01Xh\n  Reset image: %s\n"
-                         "  Copy image: %s\n  Read only: %s\n  Writable: %s\n  Compressed: %s\n"
-                         "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
-                         e.Type, e.RegionType, e.Flags.raw, e.SubProgram, e.Instance, e.RomId,
-                         (e.ResetImage) ? "Yes" : "No", (e.CopyImage) ? "Yes" : "No", (e.ReadOnly) ? "Yes" : "No",
-                         (e.Writable) ? "Yes" : "No", (e.Compressed) ? "Yes" : "No", e.Size, e.Size, e.Address)
-                + baseInfo;
-            entryInfo +=
-                usprintf("Address mode: %01Xh\nDestination: %" PRIX64 "h\n", (UINT8)e.AddrMode, e.Destination);
-            const UString entryText = usprintf("Type %02Xh", e.Type)
-                + (e.SubProgram ? usprintf(", Subprogram %Xh", e.SubProgram) : "")
-                + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
-            childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                                        usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
+        UModelIndex entryIndex;
+        if (!probe)
+            entryIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
+                                        usprintf("%u - ", i + 1), entryText(e.Type, e.SubProgram, e.Instance),
+                                        biosEntryInfo(context, parent, e, fileOffset), UByteArray(),
                                         amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(),
                                         Fixed, parent);
-        }
-        const UModelIndex entryIndex = childIndex;
 
-        UString nameTail = fileName
-            + ((e.SubProgram != 0 || e.Instance != 0) ? usprintf(" (%X:%01X)", e.SubProgram, e.Instance) : "");
-        if (e.Size == UINT32_MAX) {
-            // A value entry holds a value in its location field, there is no file
-        }
-        else if (fileOffset == UINT32_MAX) {
+        UString nameTail = entryNameTail(fileName, e.SubProgram, e.Instance);
+        // A value entry holds a value in its location field, there is no file
+        const bool fileThere = e.Size != UINT32_MAX;
+        if (fileThere && fileOffset == UINT32_MAX) {
             if (!probe && !context.imageState.amd.missingStart)
                 context.msgError(PspMessages::BiosFileLocationInvalid,
                                  usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
@@ -557,52 +707,12 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
                                      + fileName,
                                  entryIndex);
         }
-        else {
-            switch (e.Type) {
-                case AMD_BIOS_L2_PTR: {
-                    // A BIOS L2 directory pointed to by a BIOS directory is not in a slot
-                    const UINT32 slotBase = context.imageState.amd.slotBase;
-                    context.imageState.amd.slotBase = 0;
-                    result = pspParseDirectory(context, amdImage, fileOffset, Subtypes::BIOSDirectory, entryIndex,
-                                               childIndex, probe);
-                    context.imageState.amd.slotBase = slotBase;
-                    if (result == U_SUCCESS)
-                        nameTail.clear();
-                    break;
-                }
-                // BIOS directory regular file
-                default:
-                    result = U_SUCCESS;
-                    // Some images give a wrong address for the BIOS binary, and an item there would cut the volume
-                    // it ends in
-                    if (e.Type == AMD_BIOS_BIN
-                        && e.ResetImage
-                        && !e.Compressed
-                        && !endsInStartupJump(amdImage, fileOffset, e.Size)) {
-                        if (!probe)
-                            context.msgWarning(
-                                PspMessages::BiosBinaryMissing,
-                                usprintf("No BIOS binary at offset %Xh, the %Xh bytes there don't end in a jump",
-                                         fileOffset, e.Size),
-                                entryIndex);
-                        break;
-                    }
-                    context.imageState.amd.files.push_back(
-                        { fileOffset, e.Size, model->base(entryIndex), fileName, e.Flags.raw, e.Type,
-                          (UINT8)e.SubProgram, (UINT8)e.Instance, (UINT8)e.RomId, (UINT8)e.Writable, 1,
-                          (UINT8)e.ResetImage, (UINT8)e.CopyImage, (UINT8)e.ReadOnly, (UINT8)e.Compressed,
-                          e.RegionType, e.Destination });
-                    break;
-            }
-            if (result != U_SUCCESS) {
-                if (!probe)
-                    context.msgError(PspMessages::BiosFileFailed,
-                                     UString("Failed to parse BIOS directory file: ") + fileName, entryIndex);
-            }
+        else if (fileThere
+                 && parseBiosEntryTarget(context, amdImage, e, fileOffset, fileName, entryIndex, probe)) {
+            nameTail.clear();
         }
-        if (!nameTail.isEmpty())
-            if (!probe)
-                model->setName(entryIndex, model->name(entryIndex) + nameTail);
+        if (!nameTail.isEmpty() && !probe)
+            model->setName(entryIndex, model->name(entryIndex) + nameTail);
     }
 
     return U_SUCCESS;
@@ -622,7 +732,6 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
     const Subtypes::DirectorySubtypes type = Subtypes::PSPDirectory;
 
     for (UINT32 i = 0; i < numEntries; i++) {
-        USTATUS result;
         const UINT32 entryOffset = offset + headerSize + i * sizeof(AMD_PSP_DIRECTORY_ENTRY);
         AMD_PSP_DIRECTORY_ENTRY e;
         if (!reader.read(entryOffset, e))
@@ -637,32 +746,18 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
             && fileHeader.Signature != AMD_PSP_FILE_HEADER_SIGNATURE)
             fileName = "S3 NV data";
         // Add PSP table entry image tree item
-        UModelIndex childIndex;
-        if (!probe) {
-            const UString baseInfo = pspLocationInfo(context, parent, fileOffset);
-            UString entryInfo = usprintf("Type: %02Xh\nSubprogram: %02Xh\nFlags: %04Xh\n"
-                                         "  Instance: %01Xh\n  ROM ID: %01Xh\n  Writable: %s\n"
-                                         "File size: %Xh (%u)\nFile location: %" PRIX64 "h, ",
-                                         e.Type, e.SubProgram, e.Flags.raw, e.Instance, e.RomId,
-                                         (e.Writable) ? "Yes" : "No", e.Size, e.Size, e.Address)
-                + baseInfo;
-            entryInfo += usprintf("Address mode: %01Xh\n", (UINT8)e.AddrMode);
-            const UString entryText = usprintf("Type %02Xh", e.Type)
-                + (e.SubProgram ? usprintf(", Subprogram %Xh", e.SubProgram) : "")
-                + (e.Instance ? usprintf(", Instance %01Xh", e.Instance) : "");
-            childIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                                        usprintf("%u - ", i + 1), entryText, entryInfo, UByteArray(),
+        UModelIndex entryIndex;
+        if (!probe)
+            entryIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
+                                        usprintf("%u - ", i + 1), entryText(e.Type, e.SubProgram, e.Instance),
+                                        pspEntryInfo(context, parent, e, fileOffset), UByteArray(),
                                         amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(),
                                         Fixed, parent);
-        }
-        const UModelIndex entryIndex = childIndex;
 
-        UString nameTail = fileName
-            + ((e.SubProgram != 0 || e.Instance != 0) ? usprintf(" (%X:%01X)", e.SubProgram, e.Instance) : "");
-        if (e.Type == AMD_PSP_FUSE_CHAIN || e.Size == UINT32_MAX) {
-            // The soft fuse chain and other value entries hold a value in their location field, there is no file
-        }
-        else if (fileOffset == UINT32_MAX) {
+        UString nameTail = entryNameTail(fileName, e.SubProgram, e.Instance);
+        // The soft fuse chain and other value entries hold a value in their location field, there is no file
+        const bool fileThere = e.Type != AMD_PSP_FUSE_CHAIN && e.Size != UINT32_MAX;
+        if (fileThere && fileOffset == UINT32_MAX) {
             if (!probe && !context.imageState.amd.missingStart)
                 context.msgError(PspMessages::PspFileLocationInvalid,
                                  usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
@@ -670,68 +765,12 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
                                      + fileName,
                                  entryIndex);
         }
-        else {
-            switch (e.Type) {
-                // Special files - tables
-                case AMD_FW_L2_PTR:
-                case AMD_FW_RECOVERYAB_A:
-                case AMD_FW_RECOVERYAB_B: {
-                    // A recovery slot entry leads to a PSP directory or to an ISH table, which has no cookie
-                    UINT32 cookie = 0;
-                    (void)reader.read(fileOffset, cookie);
-                    if (e.Type == AMD_FW_L2_PTR || isAmdDirectoryCookie(cookie))
-                        result = pspParseDirectory(context, amdImage, fileOffset, Subtypes::PSPDirectory,
-                                                   entryIndex, childIndex, probe);
-                    else
-                        result =
-                            pspParseISHDirectory(context, amdImage, fileOffset, entryIndex, childIndex, probe);
-                    if (result == U_SUCCESS)
-                        nameTail.clear();
-                    break;
-                }
-                case AMD_FW_BIOS_TABLE: {
-                    // The BIOS directory of an A/B recovery slot is located from the PSP directory of the slot
-                    const UINT32 slotBase = context.imageState.amd.slotBase;
-                    context.imageState.amd.slotBase = offset;
-                    result = pspParseDirectory(context, amdImage, fileOffset, Subtypes::BIOSDirectory, entryIndex,
-                                               childIndex, probe);
-                    context.imageState.amd.slotBase = slotBase;
-                    if (result == U_SUCCESS)
-                        nameTail.clear();
-                    break;
-                }
-                // PSP directory regular file
-                default:
-                    result = U_SUCCESS;
-                    // A directory can name a copy of the structure where other firmware has been put since
-                    if (e.Type == AMD_FW_EMBEDDED_FW_STRUCT && e.Size == AMD_EMBEDDED_FIRMWARE_COPY_SIZE) {
-                        UINT32 signature = 0;
-                        (void)reader.read(fileOffset, signature);
-                        if (signature != AMD_EMBEDDED_FIRMWARE_SIGNATURE && signature != 0xFFFFFFFF) {
-                            if (!probe)
-                                context.msgWarning(
-                                    PspMessages::EmbeddedFirmwareMissing,
-                                    usprintf("No embedded firmware structure at offset %Xh, other data is there",
-                                             fileOffset),
-                                    entryIndex);
-                            break;
-                        }
-                    }
-                    context.imageState.amd.files.push_back({ fileOffset, e.Size, model->base(entryIndex), fileName,
-                                                             e.Flags.raw, e.Type, (UINT8)e.SubProgram,
-                                                             (UINT8)e.Instance, (UINT8)e.RomId, (UINT8)e.Writable,
-                                                             0, 0, 0, 0, 0, 0, 0 });
-                    break;
-            }
-            if (result != U_SUCCESS) {
-                if (!probe)
-                    context.msgError(PspMessages::PspFileFailed,
-                                     UString("Failed to parse PSP directory file: ") + fileName, entryIndex);
-            }
+        else if (fileThere
+                 && parsePspEntryTarget(context, amdImage, offset, e, fileOffset, fileName, entryIndex, probe)) {
+            nameTail.clear();
         }
-        if (!nameTail.isEmpty())
-            if (!probe)
-                model->setName(entryIndex, model->name(entryIndex) + nameTail);
+        if (!nameTail.isEmpty() && !probe)
+            model->setName(entryIndex, model->name(entryIndex) + nameTail);
     }
 
     return U_SUCCESS;
@@ -806,7 +845,7 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
             typeName = "BIOS Combo";
             break;
         case 0:
-        case 0xFFFFFFFF:
+        case AMD_ERASED_DWORD:
             if (!probe)
                 context.msgInfo(PspMessages::DirectoryMissing,
                                 usprintf("There is no directory table at offset %Xh", offset), parent);
@@ -836,8 +875,9 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
     }
 
     // The fixed part of the header has to be in the image before its fields tell how large all of it is
-    const UINT32 fixedHeaderSize = type == Subtypes::ComboDirectory ? sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER)
-                                                                    : sizeof(AMD_PSPBIOS_COMMON_HEADER);
+    UINT32 fixedHeaderSize = sizeof(AMD_PSPBIOS_COMMON_HEADER);
+    if (type == Subtypes::ComboDirectory)
+        fixedHeaderSize = sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER);
     if (!reader.fits(offset, fixedHeaderSize)) {
         if (!probe)
             context.msgError(
@@ -849,8 +889,11 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
 
     USTATUS result;
     UINT32 spiEraseBlockSize = 0;
-    UINT32 headerSize, tableSize, regionSize, numEntries;
-    UINT64 tableSize64;
+    UINT32 headerSize = 0;
+    UINT32 tableSize = 0;
+    UINT32 regionSize = 0;
+    UINT32 numEntries = 0;
+    UINT64 tableSize64 = 0;
     bool additionalInfoValid = true;
     bool additionalInfoKnown = true;
     switch (type) {
@@ -858,7 +901,8 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
         case Subtypes::BIOSDirectory: {
             AMD_PSPBIOS_COMMON_HEADER hdr;
             (void)reader.read(offset, hdr);
-            spiEraseBlockSize = 4096 << (hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize);
+            const UINT32 blockSizeShift = hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize;
+            spiEraseBlockSize = 4096 << blockSizeShift;
             additionalInfoValid = spiEraseBlockSize < (UINT32)amdImage.size() / 2;
             // The oldest directories have bit 31 set too, but their other fields aren't those of version 1: read
             // as such, they give regions far larger than the directory. Only those have an address mode of 0
@@ -867,13 +911,13 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
             // checksummed data right after those 16 bytes, so those bits don't give the header size
             headerSize = sizeof(AMD_PSPBIOS_COMMON_HEADER);
             numEntries = hdr.NumEntries;
-            tableSize64 = headerSize
-                + (UINT64)numEntries
-                    * (type == Subtypes::PSPDirectory ? sizeof(AMD_PSP_DIRECTORY_ENTRY)
-                                                      : sizeof(AMD_BIOS_DIRECTORY_ENTRY));
-            regionSize = additionalInfoValid && additionalInfoKnown
-                ? ((hdr.Version ? hdr.v1.DirSize : hdr.DirSize) << 12)
-                : 0;
+            UINT64 entrySize = sizeof(AMD_BIOS_DIRECTORY_ENTRY);
+            if (type == Subtypes::PSPDirectory)
+                entrySize = sizeof(AMD_PSP_DIRECTORY_ENTRY);
+            tableSize64 = headerSize + (UINT64)numEntries * entrySize;
+            const UINT32 dirSize = hdr.Version ? hdr.v1.DirSize : hdr.DirSize;
+            if (additionalInfoValid && additionalInfoKnown)
+                regionSize = dirSize << AMD_DIRECTORY_SIZE_SHIFT;
             break;
         }
         default: {
@@ -914,7 +958,6 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
     const UINT32 checksumOffset =
         offsetof(AMD_COMMON_HEADER, Checksum) + sizeof(AMD_COMMON_HEADER::Checksum); // Start after checksum field
     const UINT32 calcChecksum = fletcher32(amdImage.mid(offset + checksumOffset, tableSize - checksumOffset));
-    UINT64 crc = ((UINT64)calcChecksum << 32) + checksum;
     if (calcChecksum != checksum) {
         if (!probe)
             context.msgError(PspMessages::TableChecksumInvalid,
@@ -950,7 +993,8 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
         }
     }
 
-    UModelIndex tableIndex, regionIndex = parent;
+    UModelIndex tableIndex;
+    UModelIndex regionIndex = parent;
 
     if (!probe) {
         // Add directory region if exists
@@ -969,27 +1013,25 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
         const UString dirName = typeName + UString(" directory table");
         if (model->type(parent) == Types::DirectoryTableEntry)
             model->setName(parent, model->name(parent) + dirName);
-        UString details = usprintf("Entry count: %u\nChecksum: %08Xh, ", numEntries, (UINT32)crc)
-            + ((UINT32)crc == (crc >> 32) ? "valid\n"
-                                          : usprintf("invalid, should be %08Xh\n", (UINT32)(crc >> 32)));
-        switch (type) {
-            case Subtypes::PSPDirectory:
-            case Subtypes::BIOSDirectory: {
-                AMD_PSPBIOS_COMMON_HEADER hdr;
-                (void)reader.read(offset, hdr);
-                details += usprintf("Additional info: %08Xh", hdr.AdditionalInfo.raw)
-                    + (!additionalInfoKnown ? UString(", of unknown meaning\n")
-                           : !additionalInfoValid
-                           ? UString(", invalid or not present\n")
-                           : usprintf("\n  Info version: %01u\n  SPI erase block size: %Xh (%u)\n"
-                                      "  Address mode: %01Xh\n",
-                                      hdr.Version, spiEraseBlockSize, spiEraseBlockSize,
-                                      hdr.Version ? hdr.v1.AddrMode : hdr.AddrMode));
-                break;
-            }
-            default: break;
+        ItemInfo info;
+        info.number("Entry count", numEntries);
+        info.checksum("Checksum", checksum, calcChecksum, 8);
+        AMD_PSPBIOS_COMMON_HEADER hdr;
+        const bool additionalInfo = type != Subtypes::ComboDirectory && reader.read(offset, hdr);
+        if (additionalInfo && !additionalInfoKnown) {
+            info.text("Additional info", usprintf("%08Xh, of unknown meaning", hdr.AdditionalInfo.raw));
         }
-        result = insertByRange(context, offset, Types::DirectoryTable, type, dirName, UString(), details,
+        else if (additionalInfo && !additionalInfoValid) {
+            info.text("Additional info", usprintf("%08Xh, invalid or not present", hdr.AdditionalInfo.raw));
+        }
+        else if (additionalInfo) {
+            const UINT8 addressMode = hdr.Version ? hdr.v1.AddrMode : hdr.AddrMode;
+            info.hex("Additional info", hdr.AdditionalInfo.raw, 8);
+            info.number("  Info version", hdr.Version);
+            info.size("  SPI erase block size", spiEraseBlockSize);
+            info.hex("  Address mode", addressMode, 1);
+        }
+        result = insertByRange(context, offset, Types::DirectoryTable, type, dirName, UString(), info.toString(),
                                headerSize, tableSize - headerSize, 0, regionIndex, tableIndex);
         if (result != U_SUCCESS && result != U_DIR_ALREADY_EXIST)
             return result;
@@ -1043,7 +1085,8 @@ void pspParseHpCopies(ParserContext & context, const UByteArray & amdImage,
                 if (directory < regions[a].first || directory - regions[a].first >= regions[a].second)
                     continue;
                 const UINT64 copy = (UINT64)regions[b].first + (directory - regions[a].first);
-                UINT32 cookie = 0, copyCookie = 0;
+                UINT32 cookie = 0;
+                UINT32 copyCookie = 0;
                 if (!reader.read(directory, cookie)
                     || !reader.read(copy, copyCookie)
                     || copyCookie != cookie

@@ -127,12 +127,14 @@ USTATUS insertByRange(ParserContext & context, UINT32 offset, const UINT8 type, 
     if (model->type(parent) == Types::DirectoryTableEntry) {
         parentInfo += model->name(model->parent(parent))
             + usprintf(" (entry %d), ", static_cast<TreeItem*>(parent.internalPointer())->row() + 1)
-            + pspPlaceInfo(context, parent, model->base(model->parent(parent)) - model->base(containerIndex));
+            + pspPlace(context, parent, model->base(model->parent(parent)) - model->base(containerIndex))
+            + UString("\n");
     }
     else
         parentInfo += model->name(parent)
             + UString(", ")
-            + pspPlaceInfo(context, parent, model->base(parent) - model->base(containerIndex));
+            + pspPlace(context, parent, model->base(parent) - model->base(containerIndex))
+            + UString("\n");
     if (result == U_SUCCESS && foundIndex.isValid()) {
         if (model->type(foundIndex) == type
             && model->subtype(foundIndex) == subtype
@@ -233,20 +235,22 @@ USTATUS insertByRange(ParserContext & context, UINT32 offset, const UINT8 type, 
 }
 
 // Where an offset in the AMD image around an item is. Data unpacked from another item has no base
-UString pspPlaceInfo(ParserContext & context, const UModelIndex & index, const UINT32 offset)
+UString pspPlace(ParserContext & context, const UModelIndex & index, const UINT32 offset)
 {
     TreeModel* model = context.model;
-    return model->compressed(imageIndex(context, index))
-        ? usprintf("offset: %Xh\n", offset)
-        : usprintf("base: %Xh\n", offsetToBase(context, index, offset));
+    if (model->compressed(imageIndex(context, index)))
+        return usprintf("offset: %Xh", offset);
+    return usprintf("base: %Xh", offsetToBase(context, index, offset));
 }
 
 // The same for a location in a directory. A copy of the end of a ROM lacks files its directories name
-UString pspLocationInfo(ParserContext & context, const UModelIndex & index, const UINT32 offset)
+UString pspLocation(ParserContext & context, const UModelIndex & index, const UINT32 offset)
 {
     if (offset < UINT32_MAX)
-        return pspPlaceInfo(context, index, offset);
-    return context.imageState.amd.missingStart ? "not in this part of the flash\n" : "invalid\n";
+        return pspPlace(context, index, offset);
+    if (context.imageState.amd.missingStart)
+        return UString("not in this part of the flash");
+    return UString("invalid");
 }
 
 // A whole body, a raw file or section that brute-force mode tries as an image, starts where its ROM does, so an

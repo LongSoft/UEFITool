@@ -108,8 +108,8 @@ USTATUS insertByRange(ParserContext & context, const UINT32 offset, const UINT8 
                       const UString name, const UString text, const UString info, const UINT32 hdrSize,
                       const UINT32 bodySize, const UINT32 tailSize, const UModelIndex & parent,
                       UModelIndex & index);
-UString pspPlaceInfo(ParserContext & context, const UModelIndex & index, const UINT32 offset);
-UString pspLocationInfo(ParserContext & context, const UModelIndex & index, const UINT32 offset);
+UString pspPlace(ParserContext & context, const UModelIndex & index, const UINT32 offset);
+UString pspLocation(ParserContext & context, const UModelIndex & index, const UINT32 offset);
 USTATUS parseAMDImage(ParserContext & context, const UByteArray & amdImage, const UINT32 localOffset,
                       const UModelIndex & parent, UModelIndex & index, const bool wholeBody = false);
 USTATUS parseAmdFlashEnd(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
