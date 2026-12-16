@@ -12,9 +12,7 @@ UEFITool parses UEFI firmware images into a tree. The same engine drives three p
 The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or with its own replacements
 (`ubytearray.h`, `ustring.h`). Every change must work both ways.
 
-- **`ffsparser.cpp`:**
-  - images, capsules, volumes, files, sections and raw areas;
-  - the AMD PSP parser (`pspParse*`, `parseAMDImage`).
+- **`ffsparser.cpp`:** images, capsules, volumes, files, sections and raw areas.
 - **Format parsers:** `nvramparser.cpp`, which finds the stores in NVRAM volumes.
 - **Formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:
   - the parser (`.cpp`, `.h`), its tests (`_tests.cpp`) and a document of the format (`.md`);

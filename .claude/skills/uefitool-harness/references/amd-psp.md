@@ -1,6 +1,8 @@
 # AMD PSP structures and the rules the AMD parser follows
 
-Structures are in `common/descriptor.h`.
+The parsers and structures are in `common/formats/amd/`: the embedded firmware structure in `amd_efs`, the
+directories in `amd_psp_directory`, the files in `amd_psp_file`, and the ROMs, banks and address helpers in
+`amd_image`. Its `README.md` says how they belong together.
 
 ## Finding ROMs
 
@@ -27,9 +29,9 @@ Structures are in `common/descriptor.h`.
   through `amdPhysicalOffset`) and looks for a directory cookie at one of them. The normal scan and the
   brute-force AMD detector both run it; without it, data of `00000000 AA55AA55` repeated made the scan
   quadratic. `make_crafted.py --worst-case amd-structure-fill` is that input.
-- **State of a parse:** `parseAMDImage` sets the PSP limits and slot base, the directories probed, the file
-  list, the volume ranges and the deferred files, and `parseAmdGap` sets the model's insertion point and
-  clears it after. An
+- **State of a parse:** `parseAMDImage` and `parseAmdBank` set the PSP limits and slot base, the directories
+  probed, the file list, the volume ranges and the deferred files, and `FfsParser::parseGap`, which
+  `parseAmdRawAreas` reaches through `parseGaps`, sets the model's insertion point and clears it after. An
   image parsed inside another one, as the brute-force mode does, saves and restores them with the image base,
   the address diff and the protected regions base (`parseNestedImage`).
 - **Wrapped ROMs:** a ROM that starts inside a volume, with its EFS inside that volume too, is a file's
