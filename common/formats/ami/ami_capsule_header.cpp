@@ -326,6 +326,12 @@ AptioSignature verifyAptioSignature(const UByteArray & header, const UByteArray 
     return signature;
 }
 
+// Some maps list an area twice, which the signature covers twice, but which is one range of the image
+static bool listedBefore(const std::vector<AptioSignedRange> & ranges, const size_t i)
+{
+    return std::find(ranges.begin(), ranges.begin() + i, ranges[i]) != ranges.begin() + i;
+}
+
 static void addRanges(ParserContext & context, const UModelIndex & source, const UINT8 mechanism,
                       const UINT8 result, const std::vector<AptioSignedRange> & ranges, const UINT32 headerOffset,
                       const UINT32 imageOffset)
@@ -334,8 +340,7 @@ static void addRanges(ParserContext & context, const UModelIndex & source, const
         return;
     context.integrityGroups += 1;
     for (size_t i = 0; i < ranges.size(); i++) {
-        // Some maps list an area twice, which the signature covers twice, but which is one range of the image
-        if (std::find(ranges.begin(), ranges.begin() + i, ranges[i]) != ranges.begin() + i)
+        if (listedBefore(ranges, i))
             continue;
         const UINT32 base = ranges[i].inHeader ? headerOffset : imageOffset;
         context.addIntegrity(source, mechanism, TCG_HASH_ALGORITHM_ID_SHA256, result, context.integrityGroups,
@@ -343,15 +348,34 @@ static void addRanges(ParserContext & context, const UModelIndex & source, const
     }
 }
 
-void addAptioSignatureRecords(ParserContext & context, const AptioSignature & signature,
-                              const UModelIndex & source, const UINT32 headerOffset, const UINT32 imageOffset)
+static void addRangeLines(ItemInfo & info, const char* label, const std::vector<AptioSignedRange> & ranges,
+                          const UINT32 headerOffset, const UINT32 imageOffset)
 {
-    if (!context.model->inImage(source))
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (listedBefore(ranges, i))
+            continue;
+        const UINT32 base = ranges[i].inHeader ? headerOffset : imageOffset;
+        info.text(label, usprintf("%Xh, size %Xh", base + ranges[i].offset, ranges[i].size));
+    }
+}
+
+void addAptioSignatureFacts(ParserContext & context, const AptioSignature & signature, const UModelIndex & source,
+                            const UINT32 headerOffset, const UINT32 imageOffset)
+{
+    if (signature.result == 0 && signature.rootResult == 0)
         return;
-    addRanges(context, source, IntegrityMechanisms::AptioSignature, signature.result, signature.ranges,
-              headerOffset, imageOffset);
-    addRanges(context, source, IntegrityMechanisms::AptioRootSignature, signature.rootResult, signature.rootRanges,
-              headerOffset, imageOffset);
+    TreeModel* model = context.model;
+    ItemInfo ranges;
+    if (model->inImage(source)) {
+        addRanges(context, source, IntegrityMechanisms::AptioSignature, signature.result, signature.ranges,
+                  headerOffset, imageOffset);
+        addRanges(context, source, IntegrityMechanisms::AptioRootSignature, signature.rootResult,
+                  signature.rootRanges, headerOffset, imageOffset);
+        addRangeLines(ranges, "Signed range", signature.ranges, headerOffset, imageOffset);
+        addRangeLines(ranges, "Root-signed range", signature.rootRanges, headerOffset, imageOffset);
+    }
+    context.securityInfo += model->name(source) + usprintf(" found at base %Xh\n", model->base(source));
+    context.securityInfo += ranges.toString() + signature.info.toString() + UString("\n");
 }
 
 // The image a copy signs is the nearest item around it of the image's size. A file of the whole image with more
@@ -422,8 +446,9 @@ USTATUS parseAmiCapsuleHeader(ParserContext & context, const UModelIndex & index
     const UModelIndex headerIndex = model->addItem(
         model->headerSize(index), Types::AptioCapsuleHeader, 0, UString("AMI Aptio capsule header"), UString(),
         info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(), Movable, index);
-    if (image.isValid() && model->inImage(image))
-        addAptioSignatureRecords(context, signature, headerIndex, model->base(headerIndex), model->base(image));
+    // Without its image a copy has no signed ranges, and the Security tab lists its result alone
+    const UINT32 imageBase = image.isValid() ? model->base(image) : 0;
+    addAptioSignatureFacts(context, signature, headerIndex, model->base(headerIndex), imageBase);
     if (hasCertificate && certificateType == EFI_CERT_TYPE_RSA2048_SHA256_GUID)
         checkKeys(context, reader, headerIndex);
 

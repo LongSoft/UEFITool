@@ -85,6 +85,8 @@ capsule header. The map is shown when it has the form of the older ROM layout.
   known, another certificate type or hash, a map without an end, an area outside the image, signed areas that add up
   to twice the image, a key the RSA code doesn't support, or an image the parser had to pick out of more data, over
   which the signature fails. A signature of one repeated byte is "not set".
+- **Security tab:** each signed capsule and copy, with the ranges its signatures cover as offsets of the opened
+  image, and its results. A copy in decompressed data lists its results alone.
 - The keys of an RSA2048/SHA256 certificate are compared with the leaked keys.
 
 ## Messages

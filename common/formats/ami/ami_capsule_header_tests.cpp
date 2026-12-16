@@ -458,6 +458,28 @@ TEST_CASE("An Aptio capsule's signatures are verified, in the capsule and in the
     }
 }
 
+TEST_CASE("The Security tab lists the ranges an Aptio capsule's signatures cover, with their results")
+{
+    const std::string header = rsaSigned(0x10002, SIGNATURE_10002, ROOT_SIGNATURE_10002);
+    const UByteArray bytes = toBytes(header + imageWithCopy(header));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(bytes) == U_SUCCESS);
+    const std::string security = str(parser.getSecurityInfo());
+    // The image's areas, the header's start and the map, and what the root signs
+    CHECK(security.find("AMI Aptio capsule found at base 0h\n"
+                        "Signed range: 800h, size 48h\n"
+                        "Signed range: 1074h, size 278Ch\n"
+                        "Signed range: 0h, size 38h\n"
+                        "Signed range: 458h, size 60h\n"
+                        "Root-signed range: 20h, size 228h\n"
+                        "Signature: valid\n"
+                        "Root signature: valid\n")
+          != std::string::npos);
+    CHECK(security.find("AMI Aptio capsule header found at base 874h\nSigned range: 800h, size 48h\n")
+          != std::string::npos);
+}
+
 TEST_CASE("An area an Aptio capsule's map lists twice is one signed range of the image")
 {
     // The first area again in place of the end of the map, which the signature doesn't cover then

@@ -66,10 +66,11 @@ struct AptioSignature {
 AptioSignature verifyAptioSignature(const UByteArray & header, const UByteArray & image,
                                     const bool imageIsCertain);
 
-// Records what the signatures cover, with the header and the image at these offsets of the opened image. Nothing
-// is recorded for a source in decompressed data, which has no bytes in the image
-void addAptioSignatureRecords(ParserContext & context, const AptioSignature & signature,
-                              const UModelIndex & source, const UINT32 headerOffset, const UINT32 imageOffset);
+// Records what the signatures cover, with the header and the image at these offsets of the opened image, and
+// lists it with the results in the Security tab. A source in decompressed data has no bytes in the image, so it
+// gets no records and only its results are listed
+void addAptioSignatureFacts(ParserContext & context, const AptioSignature & signature, const UModelIndex & source,
+                            const UINT32 headerOffset, const UINT32 imageOffset);
 
 // The subtype of the section with the copy, in the file 414D94AD-998D-47D2-BFCD-4E882241DE32. A firmware image
 // without a capsule around it keeps its certificate and the map of the areas it signs there

@@ -577,8 +577,8 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
                                signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule, name,
                                UString(), info, header, body, UByteArray(), Fixed, parent);
         const UINT32 capsuleBase = model->base(index);
-        addAptioSignatureRecords(*this, signature, index, capsuleBase,
-                                 capsuleBase + capsuleHeaderSize + imageOffset);
+        addAptioSignatureFacts(*this, signature, index, capsuleBase,
+                               capsuleBase + capsuleHeaderSize + imageOffset);
 
         // Show message about possible Aptio signature break
         if (signedCapsule) {
