@@ -50,6 +50,7 @@
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
+#include "../../common/formats/ami/ami_nvar.h"
 
 namespace {
 

@@ -26,6 +26,7 @@
 #include "../../types.h"
 #include "uefi_file.h"
 #include "uefi_section.h"
+#include "../../crypto/sha2.h"
 
 namespace {
 

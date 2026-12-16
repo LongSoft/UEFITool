@@ -25,7 +25,6 @@
 #include "formats/uefi/uefi_volume.h"
 #include "bytereader.h"
 #include "formats/amd/amd_efs.h"
-#include "formats/amd/amd_psp_directory.h"
 #include "formats/formats.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "ffs.h"
@@ -33,12 +32,12 @@
 #include "formats/intel/intel_fpt.h"
 #include "formats/intel/intel_image.h"
 #include "messagenumbers.h"
-#include "nvram.h"
 #include "nvramparser.h"
 #include "peimage.h"
 #include "rawarea.h"
 #include "types.h"
 #include "utility.h"
+#include "formats/ami/ami_nvar.h"
 
 // Data packed with one kind of header makes candidates that overlap, each of which its detector would parse over
 // the rest of the data. Each detector parses at most a few times the leaf's size, so the search stays linear in

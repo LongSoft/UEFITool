@@ -23,18 +23,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ubytearray.h"
 #include "bruteforce.h"
 #include "parsercontext.h"
-#include "formats/ami/ami_nvar.h"
-#include "formats/formats.h"
-#include "formats/intel/intel_bpdt.h"
-#include "formats/intel/intel_cpd.h"
-#include "formats/intel/intel_me_manifest.h"
-#include "formats/amd/amd_efs.h"
-#include "formats/amd/amd_image.h"
-#include "formats/amd/amd_microcode.h"
-#include "formats/amd/amd_psp_directory.h"
-#include "formats/amd/amd_psp_file.h"
-#include "formats/amd/amd_psp_directory.h"
-#include "records.h"
 
 // The pad files of a volume share one GUID or a few, while the image decides how many there are, so a volume
 // keeps records for the first GUIDs only and leaves room for its other records

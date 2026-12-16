@@ -22,6 +22,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "intel_image.h"
+#include "../../messagenumbers.h"
 
 namespace {
 
