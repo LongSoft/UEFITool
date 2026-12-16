@@ -27,6 +27,12 @@ struct RawAreaItem;
 struct RawAreaSearch;
 struct VolumeEntries;
 
+// The data alignment of a file takes bits 3 to 5 of its attributes
+#define FFS_ATTRIB_DATA_ALIGNMENT_SHIFT 3
+// The startup code of a top swap block jumps with one of these two x86 instructions
+#define TOP_SWAP_STARTUP_CODE_JMP_NEAR  0xE9
+#define TOP_SWAP_STARTUP_CODE_JMP_SHORT 0xEB
+
 namespace FileMessages {
 enum FileMessage {
     SizeInvalid = MessageFormats::File + 1,

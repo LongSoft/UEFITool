@@ -97,267 +97,243 @@
 #include "uefi_volume.h"
 #include "uefi_section.h"
 
+// Version 3 keeps the size of a large file in a field behind the header. Lenovo did the same in volumes of version
+// 2 and revision 2, with a field of 32 bits
+static bool hasExtendedSize(const UINT8 attributes, const UINT8 ffsVersion, const UINT8 volumeRevision)
+{
+    if ((attributes & FFS_ATTRIB_LARGE_FILE) == 0)
+        return false;
+    return ffsVersion == FFS_VERSION_3 || (ffsVersion == FFS_VERSION_2 && volumeRevision == 2);
+}
+
 UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
                    const UINT8 revision)
 {
     const ByteReader reader(volume);
     EFI_FFS_FILE_HEADER fileHeader;
-    if (!reader.read(fileOffset, fileHeader)) {
+    if (!reader.read(fileOffset, fileHeader))
         return 0;
-    }
-
-    if (ffsVersion == 2) {
-        UINT32 size = uint24ToUint32(fileHeader.Size);
-        // Special case of Lenovo large file insize FFSv2 Rev2 volume
-        if (revision == 2 && (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE)) {
-            EFI_FFS_FILE_HEADER2_LENOVO fileHeader2Lenovo;
-            if (!reader.read(fileOffset, fileHeader2Lenovo)) {
-                return 0;
-            }
-            return (UINT32)fileHeader2Lenovo.ExtendedSize;
-        }
-
-        return size;
-    }
-    else if (ffsVersion == 3) {
-        if (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE) {
-            EFI_FFS_FILE_HEADER2 fileHeader2;
-            if (!reader.read(fileOffset, fileHeader2)) {
-                return 0;
-            }
-            return (UINT32)fileHeader2.ExtendedSize;
-        }
-
+    if (ffsVersion != FFS_VERSION_2 && ffsVersion != FFS_VERSION_3)
+        return 0;
+    if (!hasExtendedSize(fileHeader.Attributes, ffsVersion, revision))
         return uint24ToUint32(fileHeader.Size);
+    if (ffsVersion == FFS_VERSION_2) {
+        EFI_FFS_FILE_HEADER2_LENOVO fileHeader2Lenovo;
+        if (!reader.read(fileOffset, fileHeader2Lenovo))
+            return 0;
+        return fileHeader2Lenovo.ExtendedSize;
     }
+    EFI_FFS_FILE_HEADER2 fileHeader2;
+    if (!reader.read(fileOffset, fileHeader2))
+        return 0;
+    return (UINT32)fileHeader2.ExtendedSize;
+}
 
-    return 0;
+static UINT32 fileHeaderSize(const UINT8 attributes, const UINT8 ffsVersion, const UINT8 volumeRevision)
+{
+    if (!hasExtendedSize(attributes, ffsVersion, volumeRevision))
+        return sizeof(EFI_FFS_FILE_HEADER);
+    if (ffsVersion == FFS_VERSION_2)
+        return sizeof(EFI_FFS_FILE_HEADER2_LENOVO);
+    return sizeof(EFI_FFS_FILE_HEADER2);
+}
+
+// The alignment of the data of a file. Volumes from revision 2 on can give a larger one from a second table
+static UINT32 fileAlignment(const UINT8 attributes, const UINT8 volumeRevision)
+{
+    const UINT8 entry = (attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> FFS_ATTRIB_DATA_ALIGNMENT_SHIFT;
+    UINT8 alignmentPower = ffsAlignmentTable[entry];
+    if (volumeRevision > 1 && (attributes & FFS_ATTRIB_DATA_ALIGNMENT2))
+        alignmentPower = ffsAlignment2Table[entry];
+    return (UINT32)(1UL << alignmentPower);
+}
+
+// What the header of a file says about it, and what is wrong with it, in the order of its messages
+struct FileHeaderFacts {
+    FileHeaderFacts()
+        : alignment(0),
+          volumeAlignment(0),
+          calculatedHeader(0),
+          calculatedData(0),
+          tailValue(0),
+          unaligned(false),
+          alignmentAboveVolume(false),
+          invalidHeaderChecksum(false),
+          invalidDataChecksum(false),
+          invalidTail(false),
+          unknownType(false),
+          tooSmallForTail(false),
+          emptyWithDataChecksum(false)
+    { }
+    UINT32 alignment;
+    UINT32 volumeAlignment;
+    UINT8 calculatedHeader;
+    UINT8 calculatedData;
+    UINT16 tailValue;
+    bool unaligned;
+    bool alignmentAboveVolume;
+    bool invalidHeaderChecksum;
+    bool invalidDataChecksum;
+    bool invalidTail;
+    bool unknownType;
+    bool tooSmallForTail;
+    bool emptyWithDataChecksum;
+};
+
+// Revision 1 volumes keep a tail of 2 bytes behind the data of a file that says it has one, the inverse of the
+// tail reference in its header
+static void splitFileTail(const EFI_FFS_FILE_HEADER & fileHeader, UByteArray & body, UByteArray & tail,
+                          FileHeaderFacts & facts)
+{
+    if ((UINT32)body.size() < sizeof(UINT16)) {
+        facts.tooSmallForTail = true;
+        return;
+    }
+    tail = body.right(sizeof(UINT16));
+    body = body.left(body.size() - sizeof(UINT16));
+    const bool read = ByteReader(tail).read(0, facts.tailValue);
+    facts.invalidTail = read && fileHeader.IntegrityCheck.TailReference != (UINT16)~facts.tailValue;
+}
+
+// The header checksum leaves out the data checksum and the state, which change after the header is written.
+// Data with the checksum attribute is summed, the checksum of other data is a fixed value of its volume's
+// revision, and an empty file has no data to sum, so its checksum is taken as it is
+static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UByteArray & header,
+                               const UByteArray & body, const UINT8 volumeRevision, FileHeaderFacts & facts)
+{
+    const UINT8 storedHeader = fileHeader.IntegrityCheck.Checksum.Header;
+    const UINT8 storedData = fileHeader.IntegrityCheck.Checksum.File;
+    facts.calculatedHeader = 0x100
+        - (calculateSum8(reinterpret_cast<const UINT8*>(header.constData()), (UINT32)header.size())
+           - storedHeader
+           - storedData
+           - fileHeader.State);
+    facts.invalidHeaderChecksum = storedHeader != facts.calculatedHeader;
+
+    const bool summed = (fileHeader.Attributes & FFS_ATTRIB_CHECKSUM) != 0;
+    facts.emptyWithDataChecksum = summed && body.isEmpty();
+    if (body.isEmpty())
+        facts.calculatedData = storedData;
+    else if (summed)
+        facts.calculatedData =
+            calculateChecksum8(reinterpret_cast<const UINT8*>(body.constData()), (UINT32)body.size());
+    else if (volumeRevision == 1)
+        facts.calculatedData = FFS_FIXED_CHECKSUM;
+    else
+        facts.calculatedData = FFS_FIXED_CHECKSUM2;
+    facts.invalidDataChecksum = storedData != facts.calculatedData;
+}
+
+static void reportFileHeader(ParserContext & context, const EFI_FFS_FILE_HEADER & fileHeader,
+                             const FileHeaderFacts & facts, const UModelIndex & index)
+{
+    if (facts.unaligned)
+        context.msgWarning(FileMessages::Unaligned, UString("Unaligned file"), index);
+    if (facts.alignmentAboveVolume)
+        context.msgWarning(FileMessages::AlignmentAboveVolume,
+                           usprintf("File alignment %Xh is greater than parent volume alignment %Xh",
+                                    facts.alignment, facts.volumeAlignment),
+                           index);
+    if (facts.invalidHeaderChecksum)
+        context.msgError(FileMessages::HeaderChecksumInvalid,
+                         usprintf("Invalid file header checksum %02Xh, should be %02Xh",
+                                  fileHeader.IntegrityCheck.Checksum.Header, facts.calculatedHeader),
+                         index);
+    if (facts.invalidDataChecksum)
+        context.msgError(FileMessages::DataChecksumInvalid,
+                         usprintf("Invalid file data checksum %02Xh, should be %02Xh",
+                                  fileHeader.IntegrityCheck.Checksum.File, facts.calculatedData),
+                         index);
+    if (facts.invalidTail)
+        context.msgError(FileMessages::TailInvalid, usprintf("Invalid file tail value %04Xh", facts.tailValue),
+                         index);
+    if (facts.unknownType)
+        context.msgWarning(FileMessages::TypeUnknown, usprintf("Unknown file type %02Xh", fileHeader.Type), index);
+    if (facts.tooSmallForTail)
+        context.msgError(FileMessages::TooSmallForTail, UString("File with a tail is too small"), index);
+    if (facts.emptyWithDataChecksum)
+        context.msgError(FileMessages::EmptyWithDataChecksum,
+                         UString("Data checksum attribute set for empty file"), index);
 }
 
 USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const UINT32 localOffset,
                         const UModelIndex & parent, UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // Sanity check
-    if (file.isEmpty()) {
+    if (file.isEmpty())
         return U_INVALID_PARAMETER;
-    }
     EFI_FFS_FILE_HEADER fileHeader;
-    if (!ByteReader(file).read(0, fileHeader)) {
+    if (!ByteReader(file).read(0, fileHeader))
         return U_INVALID_FILE;
-    }
 
-    // Obtain required information from parent volume
-    UINT8 ffsVersion = 2;
-    bool isWeakAligned = false;
-    UINT32 volumeAlignment = 0xFFFFFFFF;
-    UINT8 volumeRevision = 2;
-    VOLUME_RECORD volumeRecord;
-    if (volumeFacts(context, parent, volumeRecord)) {
-        ffsVersion = volumeRecord.ffsVersion;
-        volumeAlignment = volumeRecord.alignment;
-        volumeRevision = volumeRecord.revision;
-        isWeakAligned = volumeRecord.isWeakAligned;
-    }
+    // A file outside of a volume, such as one a brute-force search found, is taken as one of version 2
+    VOLUME_RECORD volumeRecord = { };
+    const bool inVolume = volumeFacts(context, parent, volumeRecord);
+    const UINT8 ffsVersion = inVolume ? volumeRecord.ffsVersion : FFS_VERSION_2;
+    const UINT8 volumeRevision = inVolume ? volumeRecord.revision : 2;
+    const UINT32 headerSize = fileHeaderSize(fileHeader.Attributes, ffsVersion, volumeRevision);
+    if ((UINT32)file.size() < headerSize)
+        return U_INVALID_FILE;
+    const UByteArray header = file.left(headerSize);
 
-    // Get file header
-    UByteArray header = file.left(sizeof(EFI_FFS_FILE_HEADER));
-    if (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE) {
-        if (ffsVersion == 2 && volumeRevision == 2) {
-            if ((UINT32)file.size() < sizeof(EFI_FFS_FILE_HEADER2_LENOVO))
-                return U_INVALID_FILE;
-            header = file.left(sizeof(EFI_FFS_FILE_HEADER2_LENOVO));
-        }
-        if (ffsVersion == 3) {
-            if ((UINT32)file.size() < sizeof(EFI_FFS_FILE_HEADER2))
-                return U_INVALID_FILE;
-            header = file.left(sizeof(EFI_FFS_FILE_HEADER2));
-        }
-    }
+    FileHeaderFacts facts;
+    facts.alignment = fileAlignment(fileHeader.Attributes, volumeRevision);
+    facts.unaligned = (localOffset + headerSize) % facts.alignment != 0;
+    facts.volumeAlignment = volumeRecord.alignment;
+    facts.alignmentAboveVolume =
+        inVolume && !volumeRecord.isWeakAligned && volumeRecord.alignment < facts.alignment;
 
-    // Check file alignment
-    bool msgUnalignedFile = false;
-    UINT8 alignmentPower = ffsAlignmentTable[(fileHeader.Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
-    if (volumeRevision > 1 && (fileHeader.Attributes & FFS_ATTRIB_DATA_ALIGNMENT2)) {
-        alignmentPower = ffsAlignment2Table[(fileHeader.Attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> 3];
-    }
-
-    UINT32 alignment = (UINT32)(1UL << alignmentPower);
-    if ((localOffset + header.size()) % alignment) {
-        msgUnalignedFile = true;
-    }
-
-    // Check file alignment against volume alignment
-    bool msgFileAlignmentIsGreaterThanVolumeAlignment = false;
-    if (!isWeakAligned && volumeAlignment < alignment) {
-        msgFileAlignmentIsGreaterThanVolumeAlignment = true;
-    }
-
-    // Get file body
+    // Files without data are allowed
     UByteArray body;
-    // Zero-body-sized files are OK per UEFI PI spec
-    if (file.size() > header.size()) {
-        body = file.mid(header.size());
-    }
-
-    // Check for file tail presence
+    if ((UINT32)file.size() > headerSize)
+        body = file.mid(headerSize);
     UByteArray tail;
-    bool msgInvalidTailValue = false;
-    UINT16 tailValue = 0;
-    bool msgTailedFileTooSmall = false;
-    if (volumeRevision == 1 && (fileHeader.Attributes & FFS_ATTRIB_TAIL_PRESENT)) {
-        // Check if the file actually has at least 2 bytes of body
-        if ((UINT32)body.size() < sizeof(UINT16)) {
-            msgTailedFileTooSmall = true;
-        }
-        else {
-            // Get tail and remove it from file body
-            tail = body.right(sizeof(UINT16));
-            body = body.left(body.size() - sizeof(UINT16));
+    if (volumeRevision == 1 && (fileHeader.Attributes & FFS_ATTRIB_TAIL_PRESENT))
+        splitFileTail(fileHeader, body, tail, facts);
+    checkFileChecksums(fileHeader, header, body, volumeRevision, facts);
+    const bool isPad = fileHeader.Type == EFI_FV_FILETYPE_PAD;
+    facts.unknownType = fileHeader.Type > EFI_FV_FILETYPE_MM_CORE_STANDALONE && !isPad;
 
-            // Check file tail
-            if (ByteReader(tail).read(0, tailValue)
-                && fileHeader.IntegrityCheck.TailReference != (UINT16)~tailValue)
-                msgInvalidTailValue = true;
-        }
-    }
+    ItemInfo info;
+    info.text("File GUID", guidToUString(fileHeader.Name, false));
+    info.hex("Type", fileHeader.Type, 2);
+    info.hex("Attributes", fileHeader.Attributes, 2);
+    info.hex("State", fileHeader.State, 2);
+    info.checksum("Header checksum", fileHeader.IntegrityCheck.Checksum.Header, facts.calculatedHeader, 2);
+    info.checksum("Data checksum", fileHeader.IntegrityCheck.Checksum.File, facts.calculatedData, 2);
 
-    // Check header checksum
-    UINT8 calculatedHeader = 0x100
-        - (calculateSum8(reinterpret_cast<const UINT8*>(header.constData()), (UINT32)header.size())
-           - fileHeader.IntegrityCheck.Checksum.Header
-           - fileHeader.IntegrityCheck.Checksum.File
-           - fileHeader.State);
-    bool msgInvalidHeaderChecksum = false;
-    if (fileHeader.IntegrityCheck.Checksum.Header != calculatedHeader) {
-        msgInvalidHeaderChecksum = true;
-    }
+    // The last byte of the last Volume Top File is mapped to 4 GB, which gives the addresses of the items outside
+    // of compressed data
+    const UByteArray fileGuid(reinterpret_cast<const char*>(&fileHeader.Name), sizeof(EFI_GUID));
+    const bool isVtf = fileGuid == EFI_FFS_VOLUME_TOP_FILE_GUID;
+    const UString name = isPad ? UString("Padding file") : guidToUString(fileHeader.Name);
+    const UString text = isVtf ? UString("Volume Top File") : UString();
+    const ItemFixedState fixed = (ItemFixedState)((fileHeader.Attributes & FFS_ATTRIB_FIXED) != 0);
+    index = model->addItem(localOffset, Types::File, fileHeader.Type, name, text, info.lines(), header, body, tail,
+                           fixed, parent);
 
-    // Check data checksum
-    // Data checksum must be calculated
-    bool msgInvalidDataChecksum = false;
-    bool msgDataChecksumForEmptyFile = false;
-    UINT8 calculatedData = 0;
-    if (fileHeader.Attributes & FFS_ATTRIB_CHECKSUM) {
-        if (body.size() == 0)
-            msgDataChecksumForEmptyFile = true;
-        else
-            calculatedData =
-                calculateChecksum8(reinterpret_cast<const UINT8*>(body.constData()), (UINT32)body.size());
-    }
-    // Data checksum must be one of predefined values
-    else if (volumeRevision == 1) {
-        calculatedData = FFS_FIXED_CHECKSUM;
-    }
-    else {
-        calculatedData = FFS_FIXED_CHECKSUM2;
-    }
-
-    if (body.size() > 0 && fileHeader.IntegrityCheck.Checksum.File != calculatedData) {
-        msgInvalidDataChecksum = true;
-    }
-
-    // Check file type
-    bool msgUnknownType = false;
-    if (fileHeader.Type > EFI_FV_FILETYPE_MM_CORE_STANDALONE && fileHeader.Type != EFI_FV_FILETYPE_PAD) {
-        msgUnknownType = true;
-    };
-
-    // Get info
-    UString name;
-    if (fileHeader.Type != EFI_FV_FILETYPE_PAD) {
-        name = guidToUString(fileHeader.Name);
-    }
-    else {
-        name = UString("Padding file");
-    }
-
-    UString info = UString("File GUID: ")
-        + guidToUString(fileHeader.Name, false)
-        + usprintf("\nType: %02Xh\nAttributes: %02Xh\nState: %02Xh", fileHeader.Type, fileHeader.Attributes,
-                   fileHeader.State)
-        + usprintf("\nHeader checksum: %02Xh", fileHeader.IntegrityCheck.Checksum.Header)
-        + (msgInvalidHeaderChecksum ? usprintf(", invalid, should be %02Xh", calculatedHeader)
-                                    : UString(", valid"))
-        + usprintf("\nData checksum: %02Xh", fileHeader.IntegrityCheck.Checksum.File)
-        + (msgInvalidDataChecksum ? usprintf(", invalid, should be %02Xh", calculatedData) : UString(", valid"));
-
-    UString text;
-    bool isVtf = false;
-    bool isDxeCore = false;
-    // Check if the file is a Volume Top File
-    UByteArray fileGuid = UByteArray(reinterpret_cast<const char*>(&fileHeader.Name), sizeof(EFI_GUID));
-    if (fileGuid == EFI_FFS_VOLUME_TOP_FILE_GUID) {
-        // Mark it as the last VTF
-        // This information will later be used to determine memory addresses of uncompressed image elements
-        // Because the last byte of the last VFT is mapped to 0xFFFFFFFF physical memory address
-        isVtf = true;
-        text = UString("Volume Top File");
-    }
-    // Check if the file is the first DXE Core
-    else if (fileGuid == EFI_DXE_CORE_GUID || fileGuid == AMI_CORE_DXE_GUID) {
-        // Mark is as first DXE core
-        // This information may be used to determine DXE volume offset for old AMI or post-IBB protected ranges
-        isDxeCore = true;
-    }
-
-    // Construct fixed state
-    ItemFixedState fixed = (ItemFixedState)((fileHeader.Attributes & FFS_ATTRIB_FIXED) != 0);
-
-    // Add tree item
-    index = model->addItem(localOffset, Types::File, fileHeader.Type, name, text, info, header, body, tail, fixed,
-                           parent);
-
-    // Add the record of the created file
     FILE_RECORD fileRecord = { };
-    fileRecord.emptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? 0xFF : 0x00;
+    fileRecord.emptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? ERASED_BYTE : 0;
     fileRecord.guid = fileHeader.Name;
     model->addRecord(index, fileRecord);
     if (fileHeader.Attributes & FFS_ATTRIB_FIXED)
         context.addPin(index, PinReasons::FfsFixedAttribute);
 
-    // Override lastVtf index, if needed. Only the highest VTF outside of compressed data ends right below 4 GB,
-    // where the image is mapped from, and files the PSP loads are parsed before the volumes around them
+    // Only the highest VTF outside of compressed data ends right below 4 GB, where the image is mapped from, and
+    // files the PSP loads are parsed before the volumes around them
     const bool keepLastVtf = context.imageState.lastVtf.isValid()
         && !model->compressed(context.imageState.lastVtf)
         && (model->compressed(index) || model->base(index) < model->base(context.imageState.lastVtf));
-    if (isVtf && !keepLastVtf) {
+    if (isVtf && !keepLastVtf)
         context.imageState.lastVtf = index;
-    }
 
-    // Override first DXE core index, if needed
-    if (isDxeCore && !context.imageState.dxeCore.isValid()) {
+    // The first DXE core tells where the DXE volume of older AMI firmware is, and where the ranges after the IBB
+    // protected by Boot Guard are
+    const bool isDxeCore = fileGuid == EFI_DXE_CORE_GUID || fileGuid == AMI_CORE_DXE_GUID;
+    if (isDxeCore && !context.imageState.dxeCore.isValid())
         context.imageState.dxeCore = index;
-    }
 
-    // Show messages
-    if (msgUnalignedFile)
-        context.msgWarning(FileMessages::Unaligned, UString("Unaligned file"), index);
-    if (msgFileAlignmentIsGreaterThanVolumeAlignment)
-        context.msgWarning(
-            FileMessages::AlignmentAboveVolume,
-            usprintf("File alignment %Xh is greater than parent volume alignment %Xh", alignment, volumeAlignment),
-            index);
-    if (msgInvalidHeaderChecksum)
-        context.msgError(FileMessages::HeaderChecksumInvalid,
-                         usprintf("Invalid file header checksum %02Xh, should be %02Xh",
-                                  fileHeader.IntegrityCheck.Checksum.Header, calculatedHeader),
-                         index);
-    if (msgInvalidDataChecksum)
-        context.msgError(FileMessages::DataChecksumInvalid,
-                         usprintf("Invalid file data checksum %02Xh, should be %02Xh",
-                                  fileHeader.IntegrityCheck.Checksum.File, calculatedData),
-                         index);
-    if (msgInvalidTailValue)
-        context.msgError(FileMessages::TailInvalid, usprintf("Invalid file tail value %04Xh", tailValue), index);
-    if (msgUnknownType)
-        context.msgWarning(FileMessages::TypeUnknown, usprintf("Unknown file type %02Xh", fileHeader.Type), index);
-    if (msgTailedFileTooSmall)
-        context.msgError(FileMessages::TooSmallForTail, UString("File with a tail is too small"), index);
-    if (msgDataChecksumForEmptyFile)
-        context.msgError(FileMessages::EmptyWithDataChecksum,
-                         UString("Data checksum attribute set for empty file"), index);
-
+    reportFileHeader(context, fileHeader, facts, index);
     return U_SUCCESS;
 }
 
@@ -366,7 +342,7 @@ static bool nvarStoreOrErased(const UByteArray & body)
 {
     UINT32 signature = 0;
     return (ByteReader(body).read(0, signature) && signature == NVRAM_NVAR_ENTRY_SIGNATURE)
-        || isUniformByte(body, 0xFF);
+        || isUniformByte(body, NVRAM_ERASED_BYTE);
 }
 
 USTATUS parseFile(ParserContext & context, const UByteArray & file, const UINT32 localOffset,
@@ -398,115 +374,132 @@ static bool isAmiRomHoleGuid(const UByteArray & fileGuid)
     return false;
 }
 
+// The raw files named by their GUID that hold nothing that leads to UEFI PI. Returns false when the file isn't
+// one of them, or a parser of its GUID didn't recognize its data, which is then parsed as other raw files
+static bool parseNamedRawFile(ParserContext & context, const UByteArray & fileGuid, const UModelIndex & index,
+                              USTATUS & result)
+{
+    TreeModel* model = context.model;
+    // A file of the NVAR store GUID that holds something else, such as a DVAR store after erased bytes, is parsed
+    // as other raw files
+    if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
+        model->setText(index, UString("NVAR store"));
+        result = context.parseNvarStore(index);
+        return true;
+    }
+    if (fileGuid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID) {
+        model->setText(index, UString("NVRAM external defaults"));
+        result = context.parseNvarStore(index);
+        return true;
+    }
+    if (fileGuid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID) {
+        model->setText(index, UString("NVAR BB defaults"));
+        result = context.parseNvarStore(index);
+        return true;
+    }
+    if (fileGuid == PHOENIX_HASH_FILE_GUID) {
+        result = parsePhoenixHashFile(context, index);
+        return true;
+    }
+    result = U_SUCCESS;
+    if (fileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(context, index) == U_SUCCESS)
+        return true;
+    // A file of the HP ROM layout GUID without the table's signature is parsed as other raw files
+    return fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayoutFile(context, index) == U_SUCCESS;
+}
+
+// Without sections, a raw file holds the same data a raw section can: vendors put PE images, NVAR stores and ACPI
+// tables into raw files without a section around them
+static USTATUS parseRawFileData(ParserContext & context, const UModelIndex & index)
+{
+    TreeModel* model = context.model;
+    // UEFIFind's default mode searches the body for volumes only, which it then looks for
+    if (!context.nonPiParsing)
+        return context.parseRawArea(index);
+    if (parseAmiNvar(context, index, true) == U_SUCCESS) {
+        model->setText(index, UString("NVAR store"));
+        return U_SUCCESS;
+    }
+    if (parsePeImageSectionBody(context, index, true) == U_SUCCESS) {
+        model->setText(index, UString("PE32 image"));
+        return U_SUCCESS;
+    }
+    if (parseTeImageSectionBody(context, index, true) == U_SUCCESS) {
+        model->setText(index, UString("TE image"));
+        return U_SUCCESS;
+    }
+    if (parseAcpiTableBody(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    return context.parseRawArea(index);
+}
+
+// Parses a raw file, unless it holds sections, which are parsed as those of other files. Returns false then
+static bool parseRawFileBody(ParserContext & context, const UModelIndex & index, USTATUS & result)
+{
+    TreeModel* model = context.model;
+    FILE_RECORD fileRecord = { };
+    (void)model->record(index, fileRecord);
+    const UByteArray fileGuid(reinterpret_cast<const char*>(&fileRecord.guid), sizeof(EFI_GUID));
+
+    // The data an AMI ROM hole is kept for can be a volume or other known items, so UEFIFind's default mode, which
+    // parses UEFI PI and what leads to it, parses it too
+    if (isAmiRomHoleGuid(fileGuid)) {
+        model->setText(index, UString("AMI ROM hole"));
+        model->setFixed(index, Fixed);
+        context.addPin(index, PinReasons::RomHole);
+        result = context.parseRawArea(index);
+        return true;
+    }
+    if (context.nonPiParsing && parseNamedRawFile(context, fileGuid, index, result))
+        return true;
+
+    // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
+    if (context.bruteForce)
+        context.bruteForceImageBodies.push_back(index);
+    if (parseSections(context, model->body(index), index, true) == U_SUCCESS)
+        return false;
+    result = parseRawFileData(context, index);
+    return true;
+}
+
+// An encrypted volume is all there is to show of a file that holds one
+static bool parseEncryptedFileBody(TreeModel* model, const UModelIndex & index, const UByteArray & body)
+{
+    const UINT32 encryptedSize = encryptedDataSize(ByteReader(body), 0);
+    if (encryptedSize == 0 || encryptedSize != (UINT32)body.size())
+        return false;
+    const UINT32 dataSize = encryptedSize - (UINT32)sizeof(ENCRYPTED_DATA_HEADER) - ENCRYPTED_DATA_SIGNATURE_SIZE;
+    model->setText(index, UString("Encrypted data"));
+    ItemInfo info;
+    info.size("Encrypted data size", dataSize);
+    info.text("Encrypted data signature", UString("ECDSA"));
+    const UByteArray header = model->header(index);
+    EFI_FFS_FILE_HEADER fileHeader;
+    (void)ByteReader(header).read(0, fileHeader);
+    const UINT32 statedSize = uint24ToUint32(fileHeader.Size);
+    if (header.size() == sizeof(fileHeader) && statedSize != sizeof(fileHeader) + encryptedSize)
+        info.size("Size in the file header", statedSize);
+    model->addInfo(index, info.below());
+    return true;
+}
+
 USTATUS parseFileBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
-
-    // Do not parse non-file bodies
     if (model->type(index) != Types::File)
         return U_SUCCESS;
-
-    // Parse padding file body
     if (model->subtype(index) == EFI_FV_FILETYPE_PAD)
         return parsePadFileBody(context, index);
 
-    // Parse raw files as raw areas
-    if (model->subtype(index) == EFI_FV_FILETYPE_RAW || model->subtype(index) == EFI_FV_FILETYPE_ALL) {
-        FILE_RECORD fileRecord = { };
-        (void)model->record(index, fileRecord);
-        const UByteArray fileGuid(reinterpret_cast<const char*>(&fileRecord.guid), sizeof(EFI_GUID));
-
-        // Parse AMI ROM hole. The data the hole is kept for can be a volume or other known items, so UEFIFind's
-        // default mode, which parses UEFI PI and what leads to it, parses it too
-        if (isAmiRomHoleGuid(fileGuid)) {
-            model->setText(index, UString("AMI ROM hole"));
-            // Mark ROM hole file as Fixed in the image
-            model->setFixed(index, Fixed);
-            context.addPin(index, PinReasons::RomHole);
-            return context.parseRawArea(index);
-        }
-
-        // The other files named by their GUID hold nothing that leads to UEFI PI, so UEFIFind's default mode
-        // leaves them whole
-        if (context.nonPiParsing) {
-            // Parse NVAR store. A file of its GUID holding something else, such as a DVAR store after erased
-            // bytes, is parsed as other raw files
-            if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
-                model->setText(index, UString("NVAR store"));
-                return context.parseNvarStore(index);
-            }
-            if (fileGuid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID) {
-                model->setText(index, UString("NVRAM external defaults"));
-                return context.parseNvarStore(index);
-            }
-            if (fileGuid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID) {
-                model->setText(index, UString("NVAR BB defaults"));
-                return context.parseNvarStore(index);
-            }
-            // Parse vendor hash file
-            if (fileGuid == PHOENIX_HASH_FILE_GUID) {
-                return parsePhoenixHashFile(context, index);
-            }
-            if (fileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(context, index) == U_SUCCESS) {
-                return U_SUCCESS;
-            }
-            // Parse HP ROM layout table, a file of its GUID without the table's signature is parsed as other raw
-            // files
-            if (fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayoutFile(context, index) == U_SUCCESS) {
-                return U_SUCCESS;
-            }
-        }
-
-        // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
-        if (context.bruteForce)
-            context.bruteForceImageBodies.push_back(index);
-        if (parseSections(context, model->body(index), index, true) != U_SUCCESS) {
-            // UEFIFind's default mode searches the body for volumes only, which it then looks for
-            if (!context.nonPiParsing)
-                return context.parseRawArea(index);
-            // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
-            // NVAR stores and ACPI tables into raw files without a section around them
-            if (parseAmiNvar(context, index, true) == U_SUCCESS) {
-                model->setText(index, UString("NVAR store"));
-                return U_SUCCESS;
-            }
-            if (parsePeImageSectionBody(context, index, true) == U_SUCCESS) {
-                model->setText(index, UString("PE32 image"));
-                return U_SUCCESS;
-            }
-            if (parseTeImageSectionBody(context, index, true) == U_SUCCESS) {
-                model->setText(index, UString("TE image"));
-                return U_SUCCESS;
-            }
-            if (parseAcpiTableBody(context, index) == U_SUCCESS)
-                return U_SUCCESS;
-            return context.parseRawArea(index);
-        }
-    }
-
-    // An encrypted volume is all there is to show of a file that holds one
+    const bool raw = model->subtype(index) == EFI_FV_FILETYPE_RAW || model->subtype(index) == EFI_FV_FILETYPE_ALL;
+    USTATUS result = U_SUCCESS;
+    if (raw && parseRawFileBody(context, index, result))
+        return result;
     const UByteArray body = model->body(index);
-    const UINT32 encryptedSize = encryptedDataSize(ByteReader(body), 0);
-    if (encryptedSize != 0 && encryptedSize == (UINT32)body.size()) {
-        const UINT32 dataSize =
-            encryptedSize - (UINT32)sizeof(ENCRYPTED_DATA_HEADER) - ENCRYPTED_DATA_SIGNATURE_SIZE;
-        model->setText(index, UString("Encrypted data"));
-        model->addInfo(
-            index,
-            usprintf("\nEncrypted data size: %Xh (%u)\nEncrypted data signature: ECDSA", dataSize, dataSize));
-        const UByteArray header = model->header(index);
-        EFI_FFS_FILE_HEADER fileHeader;
-        (void)ByteReader(header).read(0, fileHeader);
-        const UINT32 statedSize = uint24ToUint32(fileHeader.Size);
-        if (header.size() == sizeof(fileHeader) && statedSize != sizeof(fileHeader) + encryptedSize)
-            model->addInfo(index, usprintf("\nSize in the file header: %Xh (%u)", statedSize, statedSize));
+    if (parseEncryptedFileBody(model, index, body))
         return U_SUCCESS;
-    }
-
-    // Parse sections
     return parseSections(context, body, index);
 }
 
@@ -517,94 +510,83 @@ struct PAD_FILE_DATA {
     UString info;
 };
 
+// The startup code of a top swap block fills the end of the block below the top one. It jumps at a fixed offset,
+// and switches to protected mode
+static bool isTopSwapStartupCode(const UByteArray & data, const UINT64 distance)
+{
+    const ByteReader reader(data);
+    const bool endsAtBlock =
+        distance + (UINT64)data.size() == TOP_SWAP_STARTUP_BLOCK_SIZE + TOP_SWAP_STARTUP_CODE_SIZE;
+    UINT8 jump = 0;
+    if (!endsAtBlock || !reader.read(TOP_SWAP_STARTUP_CODE_JUMP_OFFSET, jump))
+        return false;
+    const bool jumps = jump == TOP_SWAP_STARTUP_CODE_JMP_NEAR || jump == TOP_SWAP_STARTUP_CODE_JMP_SHORT;
+    if (!jumps || !reader.fits(0, TOP_SWAP_STARTUP_CODE_SIZE))
+        return false;
+    const UByteArray protectedMode(TOP_SWAP_STARTUP_CODE_PROTECTED_MODE,
+                                   TOP_SWAP_STARTUP_CODE_PROTECTED_MODE_SIZE);
+    return data.left(TOP_SWAP_STARTUP_CODE_SIZE).indexOf(protectedMode) >= 0;
+}
+
 // Finds out if the data of a padding file, which ends distance bytes before the end of its volume, is such data
 static bool isStartupCodeData(const UByteArray & data, const UINT64 distance, const UINT8 emptyByte,
                               PAD_FILE_DATA & found)
 {
-    const ByteReader reader(data);
     UINT64 address = 0;
-    if (!reader.read(0, address))
+    if (!ByteReader(data).read(0, address))
         return false;
+    ItemInfo info;
     if (address == RESET_VECTOR_ADDRESS) {
         found.size = sizeof(address);
         found.name = "Reset vector address";
-        found.info = usprintf("Address: %08Xh", (UINT32)address);
+        info.hex("Address", (UINT32)address, 8);
     }
-    else {
-        UINT8 jump = 0;
-        if (distance + (UINT64)data.size() != TOP_SWAP_STARTUP_BLOCK_SIZE + TOP_SWAP_STARTUP_CODE_SIZE
-            || !reader.read(TOP_SWAP_STARTUP_CODE_JUMP_OFFSET, jump)
-            || (jump != 0xE9 && jump != 0xEB)
-            || !reader.fits(0, TOP_SWAP_STARTUP_CODE_SIZE)
-            || data.left(TOP_SWAP_STARTUP_CODE_SIZE)
-                    .indexOf(UByteArray(TOP_SWAP_STARTUP_CODE_PROTECTED_MODE,
-                                        TOP_SWAP_STARTUP_CODE_PROTECTED_MODE_SIZE))
-                < 0)
-            return false;
+    else if (isTopSwapStartupCode(data, distance)) {
         found.size = TOP_SWAP_STARTUP_CODE_SIZE;
         found.name = "Top swap startup code";
-        found.info =
-            usprintf("Top swap block size: %Xh (%u)", TOP_SWAP_STARTUP_BLOCK_SIZE, TOP_SWAP_STARTUP_BLOCK_SIZE);
+        info.size("Top swap block size", TOP_SWAP_STARTUP_BLOCK_SIZE);
     }
+    else {
+        return false;
+    }
+    found.info = info.lines();
     return isUniformByte(data.mid(found.size), emptyByte);
 }
 
 USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    UByteArray body = model->body(index);
-
-    // Check if all bytes of the file are empty, by the erase polarity of the volume it is in
-    UINT8 emptyByte = 0xFF;
+    // The bytes of the file are empty by the erase polarity of the volume it is in
+    const UByteArray body = model->body(index);
+    UINT8 emptyByte = ERASED_BYTE;
     VOLUME_RECORD volumeRecord;
     if (volumeFacts(context, index, volumeRecord))
         emptyByte = volumeRecord.emptyByte;
-
-    // Check if the whole padding file is empty
     if (isUniformByte(body, emptyByte))
         return U_SUCCESS;
 
-    // Search for the first non-empty byte
-    UINT32 nonEmptyByteOffset;
-    UINT32 size = (UINT32)body.size();
-    const UINT8* current = reinterpret_cast<const UINT8*>(body.constData());
-    for (nonEmptyByteOffset = 0; nonEmptyByteOffset < size; nonEmptyByteOffset++) {
-        if (*current++ != emptyByte)
-            break;
-    }
-
-    // Add all bytes before as free space...
-    UINT32 headerSize = model->headerSize(index);
-    if (nonEmptyByteOffset >= 8) {
-        // Align free space to 8 bytes boundary
-        if (nonEmptyByteOffset != ALIGN8(nonEmptyByteOffset))
-            nonEmptyByteOffset = ALIGN8(nonEmptyByteOffset) - 8;
-
-        UByteArray free = body.left(nonEmptyByteOffset);
-
-        // Add tree item
+    // The empty bytes before the data are free space, in whole steps of 8 bytes
+    const UINT32 size = (UINT32)body.size();
+    UINT32 firstData = 0;
+    while (firstData < size && (UINT8)body.at(firstData) == emptyByte)
+        firstData++;
+    const UINT32 dataOffset = firstData - firstData % 8;
+    const UINT32 headerSize = model->headerSize(index);
+    if (dataOffset > 0)
         model->addItem(headerSize, Types::FreeSpace, 0, UString("Free space"), UString(), UString(), UByteArray(),
-                       free, UByteArray(), Movable, index);
-    }
-    else {
-        nonEmptyByteOffset = 0;
-    }
-
-    // ... and all bytes after as a padding
-    UByteArray padding = body.mid(nonEmptyByteOffset);
+                       body.left(dataOffset), UByteArray(), Movable, index);
+    const UByteArray padding = body.mid(dataOffset);
 
     // Check for that data to be recovery startup AP data for x86
     // https://github.com/tianocore/edk2/blob/stable/202011/BaseTools/Source/C/GenFv/GenFvInternalLib.c#L106
     // The data is found as an item of the raw area, as are the FIT and the components it lists behind it.
     // UEFIFind's default mode looks for none of them, so there the data is like any other in a padding file
     if (context.nonPiParsing && padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
-        // Rename the file
         model->setName(index, UString("Startup AP data padding file"));
-        return context.parseRawArea(index, nonEmptyByteOffset);
+        return context.parseRawArea(index, dataOffset);
     }
 
     const UINT64 fileEnd = (UINT64)model->offset(index) + headerSize + size;
@@ -612,31 +594,22 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     PAD_FILE_DATA found;
     if (fileEnd <= volumeSize && isStartupCodeData(padding, volumeSize - fileEnd, emptyByte, found)) {
         model->setName(index, UString(found.name) + UString(" padding file"));
-        const UINT32 dataOffset = headerSize + nonEmptyByteOffset;
-        model->addItem(dataOffset, Types::Padding, Subtypes::DataPadding, UString(found.name), UString(),
+        const UINT32 foundOffset = headerSize + dataOffset;
+        model->addItem(foundOffset, Types::Padding, Subtypes::DataPadding, UString(found.name), UString(),
                        found.info, UByteArray(), padding.left(found.size), UByteArray(), Fixed, index);
         if ((UINT32)padding.size() > found.size)
-            model->addItem(dataOffset + found.size, Types::FreeSpace, 0, UString("Free space"), UString(),
+            model->addItem(foundOffset + found.size, Types::FreeSpace, 0, UString("Free space"), UString(),
                            UString(), UByteArray(), padding.mid(found.size), UByteArray(), Movable, index);
         return U_SUCCESS;
     }
-    else { // Not a data array
-        // Add tree item
-        UModelIndex dataIndex = model->addItem(headerSize + nonEmptyByteOffset, Types::Padding,
-                                               Subtypes::DataPadding, UString("Non-UEFI data"), UString(),
-                                               UString(), UByteArray(), padding, UByteArray(), Fixed, index);
 
-        // Show message
-        context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
-                           dataIndex);
-
-        // Rename the file
-        model->setName(index, UString("Non-empty padding file"));
-
-        // Parse contents as raw area, some vendors keep microcode updates and other items in padding files
-        (void)context.parseRawArea(dataIndex);
-        return U_SUCCESS;
-    }
-
+    // Some vendors keep microcode updates and other items in padding files, so the data is parsed as a raw area
+    const UModelIndex dataIndex =
+        model->addItem(headerSize + dataOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"),
+                       UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+    context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
+                       dataIndex);
+    model->setName(index, UString("Non-empty padding file"));
+    (void)context.parseRawArea(dataIndex);
     return U_SUCCESS;
 }

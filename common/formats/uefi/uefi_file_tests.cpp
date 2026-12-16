@@ -292,6 +292,32 @@ TEST_CASE("A raw file holding a TE image keeps its file facts beside the TE fact
     CHECK(model.records(plainFile, RecordKinds::File).size() == 1);
 }
 
+TEST_CASE("A raw file of an NVAR store GUID is named for its store")
+{
+    const struct {
+        const UByteArray* guid;
+        const char* text;
+    } cases[] = {
+        { &NVRAM_NVAR_STORE_FILE_GUID, "NVAR store" },
+        { &NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID, "NVRAM external defaults" },
+        { &NVRAM_NVAR_BB_DEFAULTS_FILE_GUID, "NVAR BB defaults" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::string> files(1,
+                                       ffsFileWithGuid(std::string(cases[i].guid->constData(), 16),
+                                                       EFI_FV_FILETYPE_RAW, std::string(0x200, '\xFF')));
+        const UByteArray image = toBytes(ffsVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(file.isValid());
+        CHECK(str(model.text(file)) == cases[i].text);
+    }
+}
+
 TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased bytes is parsed as a raw file")
 {
     // A DVAR store of 100h bytes without entries: its size and flags are kept inverted
