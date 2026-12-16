@@ -35,7 +35,7 @@ Controller firmware ID: N1AHT10W
 |--------|-------|------|
 | 0 | `Signature`, `Text` | AA55h and `VPD`, a zero and `RESERVE` |
 | 0Dh | `BiosId` | 8 characters, filled up with spaces |
-| 1Ah | `ControllerFirmwareId` | 8 characters, or two numbers in some blocks |
+| 1Ah | `ControllerFirmwareId` | 8 characters in some blocks; most hold two numbers here instead |
 | 22h | blank bytes | up to `LENOVO_VPD_SIZE` (200h) |
 
 ## How it is found
@@ -62,7 +62,7 @@ Nothing.
 
 ## Not known
 
-What the five bytes between the IDs mean, and the numbers that some blocks have in place of the second ID.
+What the five bytes between the IDs mean, and the numbers that most blocks have in place of the second ID.
 
 ## For the image builder
 

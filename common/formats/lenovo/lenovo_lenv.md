@@ -22,9 +22,9 @@ A store that was never written, as an update package has it:
 ```
 Name           Type         Subtype
 LENV store     LENV store
-  Free space   Free spac    e
+  Free space   Free space
 LENV store     LENV store
-  Free space   Free spac    e
+  Free space   Free space
 ```
 
 The info of a copy:

@@ -20,7 +20,8 @@ flash descriptor's hash in descriptors of 16 KB.
 - **CSE partitions:** the entry of a CPD whose name ends with `.man`. Key files such as `oem.key` are a manifest
   with a key manifest extension, but in an entry of another name, so they stay code entries.
 - **ME 6 to 10:** at the start of each code partition.
-- **Descriptors of 16 KB:** at 800h, the manifest that signs the hash of the descriptor.
+- **Descriptors of 16 KB:** at 800h, room for a manifest that signs the hash of the descriptor. The descriptor's
+  info only says whether one is there; it isn't added as an item.
 
 ## Example
 
@@ -81,6 +82,7 @@ regions. Its text names the key, and the item's info says how it got known.
 ## Not done yet
 
 - The signature isn't verified.
+- A manifest at 800h of a 16 KB descriptor isn't added as an item or checked.
 
 ## For the image builder
 

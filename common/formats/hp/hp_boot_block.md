@@ -31,9 +31,9 @@ Its info:
 
 ```
 Marker: $FVBBSIG
-Unknown: 1000000h
+Unknown: 16h
 Signature: valid
-Signed data: base 3110h, size 38h (56)
+Signed data: base 430110h, size CB99Bh (833947)
 ```
 
 ## Layout

@@ -93,7 +93,7 @@ Nothing.
 
 ## Not known
 
-The last eight bytes of the header.
+Why the header ends with eight bytes of zeros.
 
 ## For the image builder
 

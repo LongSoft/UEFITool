@@ -81,7 +81,8 @@ header length and the size count dwords.
 | 48h | 4 | Unknown | |
 | 4Ch | 4 | EntryPoint | |
 | 50h | 4 | Flags | Bits 4-6 the compression: 0 none, 1 Huffman, 2 LZMA |
-| 54h | 12 | Unknown2 | |
+| 54h | 4 | Unknown2[0] | Shown as Unknown, a small number |
+| 58h | 8 | Unknown2[1..2] | |
 
 - **Extensions:** each starts with a signature that begins with `$` and a length in dwords. They don't follow each
   other without gaps, so each dword is looked at for the next one.

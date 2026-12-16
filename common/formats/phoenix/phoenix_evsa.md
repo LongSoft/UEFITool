@@ -58,8 +58,9 @@ Any other type ends the entries, so the blank bytes behind the last one do.
 
 ## What is verified
 
-The checksums of the store and the entries, with the results in their info. An entry with an extended header can have any
-size in its first header, and its checksum isn't verified then.
+The checksums of the store and the entries, with the results in their info. A checksum covers as many bytes as the
+entry's first header says. With an extended header that size can be anything: when it is smaller than the header or
+runs past the data, the checksum isn't verified.
 
 ## Messages
 
