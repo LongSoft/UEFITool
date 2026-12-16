@@ -47,7 +47,18 @@ typedef struct PCI_DATA_STRUCTURE_ {
     UINT8 SubClass;
     UINT8 BaseClass;
     UINT16 ImageLength; // In blocks, as the byte behind the ROM's signature
+    UINT16 CodeRevision;
+    UINT8 CodeType;
+    UINT8 Indicator;
 } PCI_DATA_STRUCTURE;
+
+// The kinds of code an image of a ROM holds. A ROM can hold several images behind each other, and the last one
+// has the highest bit of its indicator set
+#define PCI_CODE_TYPE_PC_AT         0x00
+#define PCI_CODE_TYPE_OPEN_FIRMWARE 0x01
+#define PCI_CODE_TYPE_PA_RISC       0x02
+#define PCI_CODE_TYPE_EFI           0x03
+#define PCI_INDICATOR_LAST_IMAGE    0x80
 
 // Restore previous packing rules
 #pragma pack(pop)

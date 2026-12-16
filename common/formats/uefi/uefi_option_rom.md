@@ -31,6 +31,8 @@ PCI data structure offset: 40h
 Vendor ID: 8086h
 Device ID: 0106h
 Class code: 030000h
+Code type: 00h (PC-AT)
+Last image: Yes
 Video BIOS table: SANDYBRIDGE-M, at offset AB0h
 ```
 
@@ -42,8 +44,10 @@ Video BIOS table: SANDYBRIDGE-M, at offset AB0h
 | 2 | size in blocks of 512 bytes |
 | 18h | offset of the PCI data structure |
 
-`PCI_DATA_STRUCTURE` starts with `PCIR` and has the IDs of the vendor and the device, the class code of the device, and
-the size of the image in blocks.
+`PCI_DATA_STRUCTURE` starts with `PCIR` and has the IDs of the vendor and the device, the class code of the device,
+the size of the image in blocks, the revision of its code, the code type and an indicator. The code type tells what the
+image holds: 0 code for a PC-AT, 1 Open Firmware, 2 PA-RISC code and 3 an EFI driver. A ROM can hold several images
+behind each other, and the highest bit of the indicator marks the last one.
 
 ## How it is found
 
@@ -69,7 +73,8 @@ None.
 
 ## Not done yet
 
-A ROM can hold several images behind each other. Each is found on its own.
+A ROM can hold several images behind each other. Each is found on its own, and its info says whether it is the last
+one.
 
 ## Not known
 

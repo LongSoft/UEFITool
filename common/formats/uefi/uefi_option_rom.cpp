@@ -28,6 +28,9 @@ static bool readPciDataStructure(const ByteReader & reader, const UINT32 offset,
         && pcir.Signature == PCI_DATA_STRUCTURE_SIGNATURE;
 }
 
+// The names of the code types, by their numbers from PCI_CODE_TYPE_PC_AT to PCI_CODE_TYPE_EFI
+static const char* const pciCodeTypeNames[] = { "PC-AT", "Open Firmware", "PA-RISC", "EFI" };
+
 ItemInfo optionRomDeviceInfo(const ByteReader & reader, const UINT32 offset)
 {
     ItemInfo info;
@@ -39,6 +42,11 @@ ItemInfo optionRomDeviceInfo(const ByteReader & reader, const UINT32 offset)
     info.hex("Vendor ID", pcir.VendorId, 4);
     info.hex("Device ID", pcir.DeviceId, 4);
     info.text("Class code", usprintf("%02X%02X%02Xh", pcir.BaseClass, pcir.SubClass, pcir.Interface));
+    if (pcir.CodeType <= PCI_CODE_TYPE_EFI)
+        info.named("Code type", pcir.CodeType, UString(pciCodeTypeNames[pcir.CodeType]), 2);
+    else
+        info.hex("Code type", pcir.CodeType, 2);
+    info.yesNo("Last image", (pcir.Indicator & PCI_INDICATOR_LAST_IMAGE) != 0);
     return info;
 }
 

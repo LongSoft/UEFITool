@@ -12,6 +12,7 @@
  The tests of the parser of option ROMs.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -76,6 +77,29 @@ TEST_CASE("The info of a video BIOS tells where its table is")
         CHECK((str(model.info(index)).find("\nVideo BIOS table: CANTIGA, at offset 100h\n") != std::string::npos)
               == (i == 0));
     }
+}
+
+TEST_CASE("The info of an option ROM shows the code type of its image and whether it is the last one")
+{
+    const size_t pcir = 0x40;
+    std::string first = optionRom(2);
+    first[pcir + offsetof(PCI_DATA_STRUCTURE, CodeType)] = PCI_CODE_TYPE_EFI;
+    first[pcir + offsetof(PCI_DATA_STRUCTURE, Indicator)] = 0;
+    putChecksum8(first, first.size() - 1);
+    std::string second = optionRom(2);
+    second[pcir + offsetof(PCI_DATA_STRUCTURE, CodeType)] = 0x42;
+    putChecksum8(second, second.size() - 1);
+    const UByteArray image = imageWithControllerFirmware(first + second);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::OptionRom);
+    REQUIRE(index.isValid());
+    CHECK(str(model.info(index)).find("\nCode type: 03h (EFI)\nLast image: No") != std::string::npos);
+    const UModelIndex next = model.index(index.row() + 1, 0, index.parent());
+    REQUIRE(model.type(next) == Types::OptionRom);
+    CHECK(str(model.info(next)).find("\nCode type: 42h\nLast image: Yes") != std::string::npos);
 }
 
 TEST_SUITE_END();
