@@ -132,6 +132,9 @@ enum CapsuleMessage {
     FmpKindUnsupported = MessageFormats::Capsule + 11,
     FmpPayloadInvalid = MessageFormats::Capsule + 12,
     FmpSignatureInvalid = MessageFormats::Capsule + 13,
+    AptioSignatureInvalid = MessageFormats::Capsule + 14,
+    AptioRootSignatureInvalid = MessageFormats::Capsule + 15,
+    AptioSignatureNotVerified = MessageFormats::Capsule + 16,
 };
 }
 

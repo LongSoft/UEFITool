@@ -192,6 +192,9 @@ The GUI shows the level and the number, and a double click leads to the item.
 | CAP-011 | warning | FMP capsule of an unsupported kind, its headers are parsed as part of the image |
 | CAP-012 | error | Payload of the FMP capsule doesn't fit in it |
 | CAP-013 | error | PKCS#7 signature of the FMP payload is invalid |
+| CAP-014 | error | Aptio capsule signature is invalid |
+| CAP-015 | error | Aptio capsule root signature of the signing key is invalid |
+| CAP-016 | warning | Aptio capsule signature isn't verified, ... |
 
 ## VOL: firmware volumes
 

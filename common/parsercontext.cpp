@@ -263,6 +263,8 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::MeManifestSignature:  return UString("ME manifest signature");
         case IntegrityMechanisms::AcmXmss:              return UString("Intel ACM XMSS signature");
         case IntegrityMechanisms::MeManifestXmss:       return UString("ME manifest XMSS signature");
+        case IntegrityMechanisms::AptioSignature:       return UString("Aptio capsule signature");
+        case IntegrityMechanisms::AptioRootSignature:   return UString("Aptio capsule root signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

@@ -563,10 +563,22 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
         if (!leakedRootKey.isEmpty())
             info += leakedKeyInfo("Root key is leaked", leakedRootKey);
 
+        // The signed image is the end of the body, which can hold more in a file of the whole flash
+        const UINT32 imageSize = capsuleHeader.CapsuleHeader.CapsuleImageSize - capsuleHeaderSize;
+        const UINT32 imageOffset = (UINT32)body.size() - imageSize;
+        AptioSignature signature;
+        if (signedCapsule) {
+            signature = verifyAptioSignature(header, body.mid(imageOffset, imageSize), imageOffset == 0);
+            info += signature.info.below();
+        }
+
         // Add tree item
         index = model->addItem(localOffset, Types::Capsule,
                                signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule, name,
                                UString(), info, header, body, UByteArray(), Fixed, parent);
+        const UINT32 capsuleBase = model->base(index);
+        addAptioSignatureRecords(*this, signature, index, capsuleBase,
+                                 capsuleBase + capsuleHeaderSize + imageOffset);
 
         // Show message about possible Aptio signature break
         if (signedCapsule) {
@@ -587,6 +599,15 @@ USTATUS FfsParser::parseCapsule(const UByteArray & capsule, const UINT32 localOf
                            + UString("), anyone can sign capsules for firmware that trusts it"),
                        index);
         }
+        if (signature.result == IntegrityResults::Invalid)
+            msgError(CapsuleMessages::AptioSignatureInvalid, UString("Aptio capsule signature is invalid"), index);
+        if (signature.rootResult == IntegrityResults::Invalid)
+            msgError(CapsuleMessages::AptioRootSignatureInvalid,
+                     UString("Aptio capsule root signature of the signing key is invalid"), index);
+        // A failure the parser can't explain, such as a form of the header it doesn't know, isn't an error
+        if (signature.result == IntegrityResults::NotVerified)
+            msgWarning(CapsuleMessages::AptioSignatureNotVerified,
+                       UString("Aptio capsule signature isn't verified, ") + UString(signature.reason), index);
     }
 
     // Capsule present

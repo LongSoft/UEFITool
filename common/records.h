@@ -107,7 +107,9 @@ enum : UINT8 {
     FmpSignature = 21,
     MeManifestSignature = 22,
     AcmXmss = 23,
-    MeManifestXmss = 24
+    MeManifestXmss = 24,
+    AptioSignature = 25,
+    AptioRootSignature = 26
 };
 }
 
