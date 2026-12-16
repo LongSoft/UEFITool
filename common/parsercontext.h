@@ -199,9 +199,6 @@ struct ParserContext : public MessageSource {
     // addresses that count from its start
     virtual USTATUS parseGenericImage(const UByteArray & image, const UINT32 localOffset,
                                       const UModelIndex & parent, UModelIndex & index) = 0;
-    // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
-    // anything in the data is parsed
-    virtual void addPspDecompression(const UModelIndex & index) = 0;
     // Splits an executable image without children at the BIOS info tables in it, and at a FIT next to them
     virtual void splitExecutableAtBiosInfo(const UModelIndex & index) = 0;
 

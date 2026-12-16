@@ -403,7 +403,7 @@ void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PS
         if (file.compressed && !file.uncompressed.isEmpty()) {
             model->setUncompressedData(fileIndex, file.uncompressed);
             model->setCompressed(fileIndex, true);
-            context.addPspDecompression(fileIndex);
+            addPspDecompression(context, fileIndex);
             context.parseGenericImage(file.uncompressed, 0, fileIndex, dumbIndex);
         }
         else {
@@ -580,4 +580,22 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
         }
     }
     context.imageState.amd.insertAnywhere = false;
+}
+
+void addPspDecompression(ParserContext & context, const UModelIndex & index)
+{
+    TreeModel* model = context.model;
+    const std::vector<std::pair<UINT32, UINT64>> & biosImages = context.imageState.amd.biosImages;
+    if (!model->inImage(index))
+        return;
+    const UINT64 base = model->base(index);
+    const UINT64 end = base + model->fullSize(index);
+    for (size_t i = 0; i < biosImages.size(); i++) {
+        if (biosImages[i].first >= base && biosImages[i].first < end) {
+            PSP_DECOMPRESSION_RECORD pspRecord = { };
+            pspRecord.destination = biosImages[i].second;
+            model->addRecord(index, pspRecord);
+            return;
+        }
+    }
 }

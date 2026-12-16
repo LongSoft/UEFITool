@@ -25,6 +25,7 @@
 #include <iterator>
 #include "../../compression/tiano.h"
 #include "../amd/amd_psp_directory.h"
+#include "../amd/amd_psp_file.h"
 #include "../../ffs.h"
 #include "uefi_acpi.h"
 #include "uefi_capsule.h"
@@ -1047,7 +1048,7 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
     else if (unpacking.algorithm != COMPRESSION_ALGORITHM_NONE) {
         model->setUncompressedData(index, unpacking.data);
         model->setCompressed(index, true);
-        context.addPspDecompression(index);
+        addPspDecompression(context, index);
     }
 
     if (!processable) {

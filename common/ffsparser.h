@@ -259,7 +259,6 @@ private:
     void addFoundReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                            const UINT8 encoding, const UINT8 purpose);
     void addDeferredReferences();
-    void addPspDecompression(const UModelIndex & index) override;
 
     USTATUS parseResetVectorData(const UModelIndex & vtf);
     bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;

@@ -794,7 +794,6 @@ bool FfsParser::parseHpBootBlockSection(const UModelIndex & index)
     return true;
 }
 
-
 // Adds a PE or TE image found outside of a section, which parseExecutableImage fills then
 UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32 localOffset,
                                           const UModelIndex & parent)
@@ -826,7 +825,6 @@ void FfsParser::parseExecutableImage(const UModelIndex & index)
     if (info.length() > 0 && info[0] == '\n')
         model->setInfo(index, info.mid(1, info.length() - 1));
 }
-
 
 // The IBB loader partitions below an item, each with its last VTF
 static void findIbbLoaders(const TreeModel* model, const UModelIndex & index,
@@ -1291,22 +1289,6 @@ void FfsParser::addDeferredReferences()
     deferredReferences.clear();
 }
 
-void FfsParser::addPspDecompression(const UModelIndex & index)
-{
-    if (!model->inImage(index))
-        return;
-    const UINT64 base = model->base(index);
-    const UINT64 end = base + model->fullSize(index);
-    for (size_t i = 0; i < imageState.amd.biosImages.size(); i++) {
-        if (imageState.amd.biosImages[i].first >= base && imageState.amd.biosImages[i].first < end) {
-            PSP_DECOMPRESSION_RECORD pspRecord = { };
-            pspRecord.destination = imageState.amd.biosImages[i].second;
-            model->addRecord(index, pspRecord);
-            return;
-        }
-    }
-}
-
 // The relocations of an image, as its parser recorded them
 static UINT8 imageRelocations(const TreeModel* model, const UModelIndex & index)
 {
@@ -1604,7 +1586,6 @@ void FfsParser::outputInfo(void)
         std::cout << static_cast<const char*>(secInfo.toLocal8Bit()) << std::endl;
     }
 }
-
 
 // Fills the gaps between the children of an item, which are in offset order, with raw area items or padding.
 // Gap items go right before the child that follows them.

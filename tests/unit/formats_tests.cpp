@@ -35,7 +35,6 @@ struct TestContext : public ParserContext {
     {
         return U_SUCCESS;
     }
-    void addPspDecompression(const UModelIndex &) { }
     void splitExecutableAtBiosInfo(const UModelIndex &) { }
 };
 
