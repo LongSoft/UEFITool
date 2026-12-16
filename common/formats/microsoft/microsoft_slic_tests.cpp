@@ -167,6 +167,33 @@ TEST_CASE("The signature of a SLIC marker is verified with the key of the image"
     CHECK(slicMarkerInfo(key, marker).find("\nSignature: invalid") != std::string::npos);
 }
 
+// A key made for this test, whose private half was deleted after it signed the marker of slicMarker(). The
+// modulus is written most significant byte first, as the signature is
+static const char* const TEST_KEY_MODULUS = "AEDBC2FAA23CCD6EB9651CF938359207F61157685C8B15C96EEFC86B10C1E24C"
+                                            "F0F656D757401FB652A872A30DD884434B2A52F72960E081AE7FE5AFE8C50C81"
+                                            "1D9070373031833BDD38D82D5B810132E45DA2773F75FCE522039F33F66AE93A"
+                                            "5740B1B84011B5EEAE473964D226E6330B3D28E182628504672D71ED601DF383";
+static const char* const TEST_MARKER_SIGNATURE =
+    "135DBB72EA43CD3D0FCF044B92F8E8CF1D277514A6AB12CC6C535F53A9BBEFA6"
+    "FE4A784D1A22E2CF35385CE93B08339F18138EB219763BFF01D5CA6FD7C237D4"
+    "6A5F7FEF417B1ABE6FD972191DFDC4374246EB2F55BD23A62B38855D769B4162"
+    "633900E5559A17484DCA921B5D208FA31C4EF8CAC6027FEED0CB9EA9B6C15E1D";
+
+TEST_CASE("A SLIC marker that the key of the image signed is valid")
+{
+    const std::string modulus = bytesOfHex(TEST_KEY_MODULUS);
+    std::string key = slicPubkey();
+    key.replace(offsetof(SLIC_PUBKEY, Modulus), modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
+    std::string marker = slicMarker();
+    marker.replace(offsetof(SLIC_MARKER, Signature), sizeof(SLIC_MARKER::Signature),
+                   bytesOfHex(TEST_MARKER_SIGNATURE));
+    CHECK(slicMarkerInfo(key, marker).find("\nSignature: valid") != std::string::npos);
+
+    // One byte of the signed data changed
+    marker[offsetof(SLIC_MARKER, OemId)] = 'X';
+    CHECK(slicMarkerInfo(key, marker).find("\nSignature: invalid") != std::string::npos);
+}
+
 TEST_SUITE_END();
 
 }
