@@ -65,4 +65,7 @@ USTATUS parseSlicPubkey(ParserContext & context, const UByteArray & data, const 
 USTATUS parseSlicMarker(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                         const UModelIndex & parent);
 
+// Verifies the signature of every marker with the keys of the image, once the whole image is parsed
+void verifySlicMarkers(ParserContext & context);
+
 #endif // MICROSOFT_SLIC_H

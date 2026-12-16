@@ -32,6 +32,8 @@ OEM ID: DELL
 OEM table ID: QA09
 Windows flag: WINDOWS
 SLIC version: 00020001h
+Signature: valid
+Signing key: SLIC pubkey at base 670F5Ch
 ```
 
 ## Layout
@@ -67,4 +69,7 @@ The marker, B6h bytes:
 
 ## What is checked
 
-The type, the size, the two texts and the zeros. The signature isn't verified.
+The type, the size, the two texts and the zeros. After the whole image is parsed, the marker's signature is
+verified with the SLIC keys of the image: an RSASSA-PKCS1-v1_5 signature with SHA-256 of the marker from its
+version to the end of its zeros. The key keeps its modulus least significant byte first. The info says which key
+made a valid signature, or why it wasn't verified: the image holds no key, or its key can't be used.

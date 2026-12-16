@@ -12,6 +12,7 @@
  The tests of the parser of the keys and markers of the software licensing table.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -131,6 +132,37 @@ TEST_CASE("A public key and a marker cut short by the end of their volume are no
         REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
         CHECK(countItems(model, Types::SlicData) == !isCut);
     }
+}
+
+// The info of the marker of a volume holding the key and the marker given, or the marker alone
+static std::string slicMarkerInfo(const std::string & key, const std::string & marker)
+{
+    const UByteArray image = toBytes(nvramVolume(key + marker));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    for (int i = 0; i < model.rowCount(volume); i++) {
+        const UModelIndex item = model.index(i, 0, volume);
+        if (model.subtype(item) == Subtypes::MarkerSlicData)
+            return str(model.info(item));
+    }
+    FAIL("no marker");
+    return std::string();
+}
+
+TEST_CASE("The signature of a SLIC marker is verified with the key of the image")
+{
+    CHECK(slicMarkerInfo(std::string(), slicMarker())
+              .find("\nSignature: not verified, the image doesn't hold the key")
+          != std::string::npos);
+
+    // A key whose modulus has its highest bit set opens the signature, which this key didn't make
+    std::string key = slicPubkey();
+    key.replace(offsetof(SLIC_PUBKEY, Modulus), sizeof(SLIC_PUBKEY::Modulus), std::string(128, '\xC5'));
+    std::string marker = slicMarker();
+    marker.replace(offsetof(SLIC_MARKER, Signature), sizeof(SLIC_MARKER::Signature), std::string(128, '\x21'));
+    CHECK(slicMarkerInfo(key, marker).find("\nSignature: invalid") != std::string::npos);
 }
 
 TEST_SUITE_END();

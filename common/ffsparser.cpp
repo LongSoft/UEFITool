@@ -54,6 +54,7 @@
 #include "formats/intel/intel_microcode.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_string_packs.h"
+#include "formats/microsoft/microsoft_slic.h"
 #include "formats/misc/pictures.h"
 #include "formats/msi/msi_data.h"
 #include "formats/phoenix/phoenix_cmos_map.h"
@@ -175,6 +176,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyHpCopies(*this);
         verifyInsydeStoredFiles(*this);
         verifyPfrBlocks(*this, root);
+        verifySlicMarkers(*this);
         if (imageState.lastVtf.isValid() || imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);

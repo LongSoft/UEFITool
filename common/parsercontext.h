@@ -107,6 +107,8 @@ enum {
     ControllerFirmware, // Where Intel PFR looks for the hash of its root key
     SignedEneFirmware,
     PcdDatabases, // Their tokens count on from those of another one
+    SlicPubkeys,
+    SlicMarkers, // Signed by one of the keys
 };
 }
 

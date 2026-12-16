@@ -14,7 +14,10 @@
 
 #include "microsoft_slic.h"
 
+#include <algorithm>
+
 #include "../../bytereader.h"
+#include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
@@ -45,8 +48,11 @@ static USTATUS addSlicItem(ParserContext & context, const UByteArray & data, con
                            const UModelIndex & parent, const UINT8 subtype, const ItemInfo & info)
 {
     const char* name = subtype == Subtypes::PubkeySlicData ? "SLIC pubkey" : "SLIC marker";
-    context.model->addItem(localOffset, Types::SlicData, subtype, UString(name), UString(), info.lines(), data,
-                           UByteArray(), UByteArray(), Fixed, parent);
+    const UINT8 list = subtype == Subtypes::PubkeySlicData ? ItemLists::SlicPubkeys : ItemLists::SlicMarkers;
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::SlicData, subtype, UString(name), UString(), info.lines(), data,
+                               UByteArray(), UByteArray(), Fixed, parent);
+    context.verifyLater(list, index);
     return U_SUCCESS;
 }
 
@@ -83,4 +89,57 @@ USTATUS parseSlicMarker(ParserContext & context, const UByteArray & data, const 
     info.text("Windows flag", UString("WINDOWS "));
     info.hex("SLIC version", marker.SlicVersion, 8);
     return addSlicItem(context, data, localOffset, parent, Subtypes::MarkerSlicData, info);
+}
+
+// The marker holds an RSASSA-PKCS1-v1_5 signature with SHA-256 of its fields from the version to the end of
+// the zeros. The key keeps its modulus least significant byte first, as Windows stores keys, while the signature
+// is used as it is
+static rsa_signature_check slicSignatureCheck(const UByteArray & keyBytes, const UByteArray & markerBytes)
+{
+    SLIC_PUBKEY key;
+    SLIC_MARKER marker;
+    if (!ByteReader(keyBytes).read(0, key) || !ByteReader(markerBytes).read(0, marker))
+        return RSA_SIGNATURE_NOT_SUPPORTED;
+    UINT8 modulus[sizeof(key.Modulus)];
+    std::reverse_copy(key.Modulus, key.Modulus + sizeof(key.Modulus), modulus);
+    const UINT32 signedOffset = offsetof(SLIC_MARKER, Version);
+    const UByteArray signedData = markerBytes.mid(signedOffset, offsetof(SLIC_MARKER, Signature) - signedOffset);
+    return rsa_check_signature(modulus, sizeof(modulus), key.Exponent, marker.Signature, sizeof(marker.Signature),
+                               TCG_SIGNATURE_SCHEME_ID_RSASSA, TCG_HASH_ALGORITHM_ID_SHA256,
+                               reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
+}
+
+// A marker is valid when one of the image's keys verifies it. Real images hold one key, or a few
+static void verifySlicMarker(ParserContext & context, const UModelIndex & marker)
+{
+    const TreeModel* model = context.model;
+    const std::vector<UModelIndex> & keys = context.itemsToVerify[ItemLists::SlicPubkeys];
+    ItemInfo info;
+    bool supported = false;
+    for (size_t i = 0; i < keys.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        const rsa_signature_check check = slicSignatureCheck(model->header(keys[i]), model->header(marker));
+        if (check == RSA_SIGNATURE_VALID) {
+            info.result("Signature", true);
+            info.text("Signing key", usprintf("SLIC pubkey at base %Xh", model->base(keys[i])));
+            context.model->addInfoLine(marker, info.toString());
+            return;
+        }
+        if (check == RSA_SIGNATURE_INVALID)
+            supported = true;
+    }
+
+    if (keys.empty())
+        info.notVerified("Signature", "the image doesn't hold the key");
+    else if (!supported)
+        info.notVerified("Signature", "the key isn't supported");
+    else
+        info.result("Signature", false);
+    context.model->addInfoLine(marker, info.toString());
+}
+
+void verifySlicMarkers(ParserContext & context)
+{
+    const std::vector<UModelIndex> & markers = context.itemsToVerify[ItemLists::SlicMarkers];
+    for (size_t i = 0; i < markers.size() && i < MAX_VERIFIED_ITEMS; i++)
+        verifySlicMarker(context, markers[i]);
 }
