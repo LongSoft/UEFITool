@@ -189,6 +189,44 @@ TEST_CASE("The signature alone is no store without the header of a volume")
     }
 }
 
+TEST_CASE("UEFIFind's default mode doesn't take the volume header a store holds for a volume")
+{
+    // Outside of an NVRAM volume, the volume of that header would run over the volume behind the store
+    const UByteArray outside = imageWith(fdcStore(vssStore(0xFFFFFFFF)));
+    TreeModel outsideModel;
+    FfsParser outsideParser(&outsideModel);
+    outsideParser.setNonPiParsing(false);
+    REQUIRE(outsideParser.parse(outside) == U_SUCCESS);
+    CHECK(countItems(outsideModel, Types::Volume) == 2);
+    CHECK(countItems(outsideModel, Types::File) == 1);
+    CHECK(messageCount(outsideParser, "cut short") == 0);
+    CHECK(ParserInvariants(&outsideModel).verify(outside).empty());
+
+    // In an NVRAM volume, without a volume behind the store or with one
+    const std::vector<std::string> files(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, "abc"));
+    for (int withVolume = 0; withVolume < 2; withVolume++) {
+        CAPTURE(withVolume);
+        std::string content = fdcStore(vssStore(0xFFFFFFFF));
+        if (withVolume)
+            content += ffsVolume(files, 0x1000);
+        const UByteArray image = toBytes(nvramVolume(content));
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setNonPiParsing(false);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex nvram = firstItem(model, Types::Volume);
+        REQUIRE(nvram.isValid());
+        int volumesInside = 0;
+        for (int row = 0; row < model.rowCount(nvram); row++)
+            volumesInside += model.type(model.index(row, 0, nvram)) == Types::Volume;
+        CHECK(volumesInside == withVolume);
+        CHECK(countItems(model, Types::Volume) == 1 + withVolume);
+        CHECK(countItems(model, Types::File) == withVolume);
+        CHECK(parser.getMessages().empty());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_SUITE_END();
 
 }

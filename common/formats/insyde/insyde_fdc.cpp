@@ -57,6 +57,14 @@ UINT32 insydeFdcSizeInVolume(RawAreaSearch & search, const UINT32 offset)
     return 0;
 }
 
+UINT32 insydeFdcExtent(const ByteReader & reader, const UINT32 offset)
+{
+    INSYDE_FDC_STORE_HEADER header;
+    if (!readHeader(reader, offset, header) || header.Size <= sizeof(header))
+        return 0;
+    return (UINT32)std::min<UINT64>(header.Size, reader.size() - offset);
+}
+
 USTATUS parseInsydeFdc(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                        const UModelIndex & parent)
 {

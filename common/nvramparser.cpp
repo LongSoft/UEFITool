@@ -16,6 +16,7 @@
 
 #include "bytereader.h"
 #include "formats/formats.h"
+#include "formats/insyde/insyde_fdc.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
@@ -116,6 +117,13 @@ USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index)
             if (found.format->parse(context, body.mid(offset, found.size), localOffset + offset, index)
                 == U_SUCCESS)
                 itemSize = found.size;
+        }
+        // UEFIFind's default mode doesn't parse stores, and steps over an FDC store: the header of this volume
+        // in it is a copy, not a volume
+        const UINT32 fdcSize = parseStores ? 0 : insydeFdcExtent(reader, offset);
+        if (fdcSize != 0) {
+            offset += fdcSize;
+            continue;
         }
         UINT64 volumeLength = 0;
         if (itemSize == 0 && !isInFdcStore)

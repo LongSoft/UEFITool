@@ -24,6 +24,7 @@
 #include "formats/uefi/uefi_volume.h"
 #include "formats/uefi/uefi_pe.h"
 #include "formats/formats.h"
+#include "formats/insyde/insyde_fdc.h"
 #include "formats/intel/intel_bios_info.h"
 #include "formats/intel/intel_bpdt.h"
 #include "formats/intel/intel_cpd.h"
@@ -504,6 +505,13 @@ USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, con
             break;
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
+        // UEFIFind's default mode doesn't look for stores, and steps over an FDC store: the header of an NVRAM
+        // volume in it is a copy, not a volume
+        const UINT32 fdcSize = context.nonPiParsing ? 0 : insydeFdcExtent(reader, offset);
+        if (fdcSize != 0) {
+            offset += fdcSize - 1;
+            continue;
+        }
         UINT32 restSize = dataSize - offset;
         if (signature == EFI_FV_SIGNATURE) {
             // The signature is inside the header, so the volume must not start before the search start

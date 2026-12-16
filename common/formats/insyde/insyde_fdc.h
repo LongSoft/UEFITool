@@ -21,6 +21,7 @@
 #include "../../ubytearray.h"
 #include "../uefi/uefi_volume.h"
 
+class ByteReader;
 struct ParserContext;
 struct RawAreaSearch;
 
@@ -51,6 +52,9 @@ typedef struct INSYDE_FDC_STORE_HEADER_ {
 // message, and everywhere else it is none
 UINT32 insydeFdcSize(RawAreaSearch & search, const UINT32 offset);
 UINT32 insydeFdcSizeInVolume(RawAreaSearch & search, const UINT32 offset);
+// The size of the store at the offset up to the end of the data, or 0 if there is none. UEFIFind's default mode
+// doesn't parse stores, and steps over this one rather than take its copy of a volume header for a volume
+UINT32 insydeFdcExtent(const ByteReader & reader, const UINT32 offset);
 USTATUS parseInsydeFdc(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                        const UModelIndex & parent);
 

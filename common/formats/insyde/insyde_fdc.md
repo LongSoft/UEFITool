@@ -30,6 +30,9 @@ Insyde FDC store                          FDC store
 A variable store keeps the size it has in that volume, which can be larger than the FDC store. It is as large as the rest
 of the FDC store then.
 
+UEFIFind's default mode doesn't parse stores. It steps over an FDC store rather than take the header in it for a volume,
+which would run over what follows the store.
+
 ## Messages
 
 | Number | Level | Message | Meaning |
