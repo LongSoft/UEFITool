@@ -4,8 +4,9 @@ The structures that describe the machine to the OS: its BIOS, the system, the bo
 memory and more. Each structure has a type, a formatted area of fields and a list of strings. The firmware builds the
 table it gives the OS from them.
 
-- **Code:** `smbios_table.h` has the structure and the types, `smbios_table.cpp` the parser, `smbios_table_tests.cpp`
-  the tests.
+- **Code:** `smbios_table.h` has the structure and the types, `smbios_table.cpp` the parser and the names of types and
+  fields, `smbios_table_tests.cpp` the tests. The DMI stores, which change single fields, name their records by
+  `smbiosFieldName`.
 - **Items:** an item for the table, with an item for each structure below it. A padding holds the free space behind the
   table.
 

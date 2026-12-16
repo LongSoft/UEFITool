@@ -43,14 +43,6 @@ typedef struct INSYDE_DMI_RECORD_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// The types of SMBIOS structures that records are about
-#define SMBIOS_BIOS        0
-#define SMBIOS_SYSTEM      1
-#define SMBIOS_BOARD       2
-#define SMBIOS_CHASSIS     3
-#define SMBIOS_OEM_STRINGS 11
-#define SMBIOS_SYSTEM_UUID 0x08 // The offset of the UUID in the structure of the system
-
 // The size of the store at the offset, or 0 if there is none
 UINT32 insydeDmiStoreSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

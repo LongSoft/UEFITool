@@ -44,8 +44,20 @@ typedef struct SMBIOS_STRUCTURE_HEADER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
+// The types of structures whose fields have names
+#define SMBIOS_BIOS        0
+#define SMBIOS_SYSTEM      1
+#define SMBIOS_BOARD       2
+#define SMBIOS_CHASSIS     3
+#define SMBIOS_OEM_STRINGS 11
+#define SMBIOS_SYSTEM_UUID 0x08 // The offset of the UUID in the structure of the system
+
 // The name of a type of structure, which is "SMBIOS structure" for a type that isn't defined
 const char* smbiosTypeName(const UINT8 type);
+
+// The name of a field of a structure, by which stores that change single fields name their records. A string of
+// the OEM strings is an "OEM string", and a field without a name a "DMI record"
+const char* smbiosFieldName(const UINT8 type, const UINT8 offset);
 
 // Parses the body of the section. Adds nothing to the tree and fails if it doesn't start with a whole
 // table, up to the structure that ends it

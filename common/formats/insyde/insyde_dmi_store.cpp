@@ -24,6 +24,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../misc/smbios_table.h"
 
 // The records of a store, and where they end. Returns false if one isn't valid, or if the rest isn't blank
 static bool readRecords(const ByteReader & reader, const UINT32 offset, std::vector<INSYDE_DMI_RECORD> & records,
@@ -53,41 +54,6 @@ UINT32 insydeDmiStoreSize(RawAreaSearch & search, const UINT32 offset)
     if (!readRecords(search.reader, offset, records, end))
         return 0;
     return INSYDE_DMI_STORE_SIZE;
-}
-
-static const char* fieldName(const INSYDE_DMI_RECORD & record)
-{
-    static const struct {
-        UINT8 type;
-        UINT8 offset;
-        const char* name;
-    } fields[] = {
-        { SMBIOS_BIOS, 0x04, "BIOS vendor" },
-        { SMBIOS_BIOS, 0x05, "BIOS version" },
-        { SMBIOS_SYSTEM, 0x04, "System manufacturer" },
-        { SMBIOS_SYSTEM, 0x05, "System product name" },
-        { SMBIOS_SYSTEM, 0x06, "System version" },
-        { SMBIOS_SYSTEM, 0x07, "System serial number" },
-        { SMBIOS_SYSTEM, SMBIOS_SYSTEM_UUID, "System UUID" },
-        { SMBIOS_SYSTEM, 0x19, "System SKU number" },
-        { SMBIOS_SYSTEM, 0x1A, "System family" },
-        { SMBIOS_BOARD, 0x04, "Board manufacturer" },
-        { SMBIOS_BOARD, 0x05, "Board product name" },
-        { SMBIOS_BOARD, 0x06, "Board version" },
-        { SMBIOS_BOARD, 0x07, "Board serial number" },
-        { SMBIOS_BOARD, 0x08, "Board asset tag" },
-        { SMBIOS_CHASSIS, 0x04, "Chassis manufacturer" },
-        { SMBIOS_CHASSIS, 0x05, "Chassis type" },
-        { SMBIOS_CHASSIS, 0x06, "Chassis version" },
-        { SMBIOS_CHASSIS, 0x07, "Chassis serial number" },
-        { SMBIOS_CHASSIS, 0x08, "Chassis asset tag" },
-        { SMBIOS_CHASSIS, 0x15, "Chassis SKU number" },
-    };
-    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
-        if (fields[i].type == record.StructureType && fields[i].offset == record.FieldOffset)
-            return fields[i].name;
-    }
-    return record.StructureType == SMBIOS_OEM_STRINGS ? "OEM string" : "DMI record";
 }
 
 // The value of a record as its field has it: a UUID, a text, or bytes if it is neither
@@ -138,7 +104,8 @@ USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, co
         recordInfo.hex("Field offset", record.FieldOffset);
         recordInfo.named("State", record.State, UString(state), 2);
         recordInfo.text("Value", valueText(record, value));
-        model->addItem(offset, Types::InsydeDmiEntry, 0, UString(fieldName(record)), UString(),
+        model->addItem(offset, Types::InsydeDmiEntry, 0,
+                       UString(smbiosFieldName(record.StructureType, record.FieldOffset)), UString(),
                        recordInfo.toString(), data.mid(offset, sizeof(record)), value, UByteArray(), fixed, index);
         offset += record.Size;
     }

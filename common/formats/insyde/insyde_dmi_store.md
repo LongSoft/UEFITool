@@ -66,7 +66,8 @@ None.
 
 - **Values are shown in the info of their records.** The UUID of the system is shown as one, a value of printable
   characters as text, and any other one as bytes.
-- **The name of a record is the SMBIOS field**, where the type and the offset are known.
+- **The name of a record is the SMBIOS field**, where the type and the offset are known. The names are those of
+  the [SMBIOS table](../misc/smbios_table.md).
 - **A store without records has no children.**
 
 ## Not done yet
