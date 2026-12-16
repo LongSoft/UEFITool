@@ -873,8 +873,8 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     const int firstRow = model->rowCount(leaf);
     if (find.detector == BfIntelImage || find.detector == BfAmdImage) {
         UModelIndex imageIndex;
-        (void)parseNestedImage(*this, find.detector == BfAmdImage ? NestedAmdImage : NestedIntelImage,
-                               model->wholeBody(leaf).mid(find.offset, find.size),
+        const NestedImageKind kind = find.detector == BfAmdImage ? NestedAmdImage : NestedIntelImage;
+        (void)parseNestedImage(*this, kind, model->wholeBody(leaf).mid(find.offset, find.size),
                                model->headerSize(leaf) + find.offset, leaf, imageIndex);
         if (imageIndex.isValid())
             bruteForceImages.insert(imageIndex.internalPointer());
@@ -1000,8 +1000,8 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         if (scratchResult != U_SUCCESS || scratchParser.imageState.intelImageIsCut)
             continue;
 
-        const USTATUS result = parseNestedImage(*this, vendor == 1 ? NestedAmdImage : NestedIntelImage, body,
-                                                model->headerSize(index), index, imageIndex);
+        const NestedImageKind kind = vendor == 1 ? NestedAmdImage : NestedIntelImage;
+        const USTATUS result = parseNestedImage(*this, kind, body, model->headerSize(index), index, imageIndex);
         if (!imageIndex.isValid())
             return result;
         for (int row = 0; row < normalRows; row++)

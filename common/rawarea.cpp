@@ -193,11 +193,10 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
     const UINT64 end = (UINT64)offset + size;
     EFI_FIRMWARE_VOLUME_HEADER next;
     for (UINT64 at = (UINT64)offset + 0x1000; at < end && reader.read(at, next); at += 0x1000) {
-        if (next.Signature != EFI_FV_SIGNATURE
-            || (next.Revision != 1 && next.Revision != 2)
-            || next.FvLength >= 0xFFFFFFFFUL
-            || at + next.FvLength <= end
-            || at + next.FvLength > (UINT64)data.size())
+        const bool isVolume = next.Signature == EFI_FV_SIGNATURE && (next.Revision == 1 || next.Revision == 2);
+        const bool runsPastEnd =
+            next.FvLength < UINT32_MAX && at + next.FvLength > end && at + next.FvLength <= (UINT64)data.size();
+        if (!isVolume || !runsPastEnd)
             continue;
         const UINT32 nextOffset = (UINT32)(at - offset);
         return blockMapSize >= header.HeaderLength && blockMapSize <= nextOffset ? blockMapSize : nextOffset;
@@ -264,7 +263,9 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
         return U_SUCCESS;
 
     // Get item data, items of a part of the body are at their offset from the start of the item as well
-    UByteArray data = model->wholeBody(index).mid(areaOffset, areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize);
+    // The default size, and any other an int can't hold, take the rest of the body
+    const int length = areaSize > (UINT32)INT32_MAX ? -1 : (int)areaSize;
+    UByteArray data = model->wholeBody(index).mid(areaOffset, length);
     UINT32 headerSize = model->headerSize(index) + areaOffset;
 
     // Search for the first item
@@ -574,7 +575,7 @@ USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, con
                 continue;
             }
             if (volumeHeader.FvLength < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY)
-                || volumeHeader.FvLength >= 0xFFFFFFFFUL) {
+                || volumeHeader.FvLength >= UINT32_MAX) {
                 continue;
             }
             if (volumeHeader.Revision != 1 && volumeHeader.Revision != 2) {
@@ -604,7 +605,7 @@ USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, con
             item.offset = volumeOffset;
             break;
         }
-        else if (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE) {
+        if (signature == BPDT_GREEN_SIGNATURE || signature == BPDT_YELLOW_SIGNATURE) {
             const UINT32 bpdtSize = bpdtStoreSize(search, offset);
             if (bpdtSize == 0)
                 continue;
@@ -620,7 +621,7 @@ USTATUS findNextRawAreaItem(ParserContext & context, RawAreaSearch & search, con
         // Since the AMD microcode header lacks a clear signature, we attempt to parse it as a last resort. Its
         // loader ID, which amdMicrocodeHeaderValid() checks too, rules out most offsets before anything else.
         // UEFIFind's default mode doesn't look for it, as it holds no volumes
-        else if (context.nonPiParsing) {
+        if (context.nonPiParsing) {
             const UINT32 tagSize = amdMicrocodeTagSize(reader, offset);
             const UINT64 headerOffset = (UINT64)offset + tagSize;
             UINT16 loaderId = 0;
@@ -662,10 +663,10 @@ UModelIndex addExecutableImage(ParserContext & context, const UByteArray & image
     UINT16 signature = 0;
     (void)ByteReader(image).read(0, signature);
     const bool te = (signature == EFI_IMAGE_TE_SIGNATURE);
-    return model->addItem(localOffset, Types::ExecutableImage,
-                          te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage,
-                          UString(te ? "TE image" : "PE32 image"), UString(), UString(), UByteArray(), image,
-                          UByteArray(), Movable, parent);
+    const UINT8 subtype = te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage;
+    const UString name = te ? UString("TE image") : UString("PE32 image");
+    return model->addItem(localOffset, Types::ExecutableImage, subtype, name, UString(), UString(), UByteArray(),
+                          image, UByteArray(), Movable, parent);
 }
 
 void parseExecutable(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
