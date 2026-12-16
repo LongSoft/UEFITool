@@ -376,6 +376,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("JPEG");
             if (subtype == Subtypes::BmpPicture)
                 return UString("BMP");
+            if (subtype == Subtypes::PngPicture)
+                return UString("PNG");
             break;
         case Types::HpBootBlock:
             if (subtype == Subtypes::BackupHpBootBlock)

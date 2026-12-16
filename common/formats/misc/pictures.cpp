@@ -23,7 +23,7 @@
 #include "../formats.h"
 
 struct Picture {
-    Picture() : subtype(0), width(0), height(0), bitsPerPixel(0), size(0), marked(false) { }
+    Picture() : subtype(0), width(0), height(0), bitsPerPixel(0), size(0), marked(false), checksumsValid(false) { }
 
     UINT8 subtype;
     UINT32 width;
@@ -31,6 +31,7 @@ struct Picture {
     UINT32 bitsPerPixel; // 0 if the format doesn't have it
     UINT32 size;         // What was read of it when it isn't a whole picture
     bool marked;         // A BMP picture with "IMA" in its header
+    bool checksumsValid; // Of all chunks of a PNG picture, once they are verified
 };
 
 static UINT32 bigEndian16(const UINT8* bytes)
@@ -134,6 +135,68 @@ static bool readBmp(const ByteReader & reader, const UINT32 start, Picture & pic
         && reader.fits(start, header.FileSize);
 }
 
+// The channels of a pixel, by the color type
+static const UINT8 PNG_CHANNELS[PNG_COLOR_TYPES] = { 1, 0, 3, 1, 2, 0, 4 };
+
+// The header comes first, and the chunks go on up to the last one
+static bool readPng(const ByteReader & reader, const UINT32 start, Picture & picture)
+{
+    UINT32 signatureRest = 0;
+    PNG_CHUNK_HEADER chunk;
+    PNG_HEADER header;
+    const UINT64 headerOffset = (UINT64)start + PNG_SIGNATURE_SIZE;
+    if (!reader.read((UINT64)start + sizeof(UINT32), signatureRest) || signatureRest != PNG_SIGNATURE_REST)
+        return false;
+    if (!reader.read(headerOffset, chunk)
+        || chunk.Name != PNG_HEADER_NAME
+        || bigEndian32(chunk.Size) != sizeof(header))
+        return false;
+    if (!reader.read(headerOffset + sizeof(chunk), header))
+        return false;
+
+    // Every chunk takes at least the bytes of its header, so the walk ends with the data
+    UINT64 offset = headerOffset;
+    for (;;) {
+        if (!reader.read(offset, chunk))
+            return false;
+        const UINT64 end = offset + sizeof(chunk) + bigEndian32(chunk.Size) + sizeof(PNG_CHUNK_END);
+        if (!reader.fits(offset, end - offset))
+            return false;
+        offset = end;
+        if (chunk.Name == PNG_END_NAME)
+            break;
+    }
+    picture.subtype = Subtypes::PngPicture;
+    picture.width = bigEndian32(header.Width);
+    picture.height = bigEndian32(header.Height);
+    if (header.ColorType < PNG_COLOR_TYPES)
+        picture.bitsPerPixel = (UINT32)header.BitDepth * PNG_CHANNELS[header.ColorType];
+    picture.size = (UINT32)(offset - start);
+    return picture.width != 0 && picture.height != 0;
+}
+
+// Every chunk of the picture, which fills the data, ends with the CRC32 of its name and data
+static bool pngChecksumsValid(const UByteArray & data)
+{
+    const ByteReader reader(data);
+    UINT64 offset = PNG_SIGNATURE_SIZE;
+    PNG_CHUNK_HEADER chunk;
+    while (reader.read(offset, chunk)) {
+        const UINT32 size = bigEndian32(chunk.Size);
+        const UINT64 endOffset = offset + sizeof(chunk) + size;
+        PNG_CHUNK_END end;
+        if (!reader.read(endOffset, end))
+            return false;
+        const UByteArray covered = data.mid((int)(offset + sizeof(chunk.Size)), (int)(sizeof(chunk.Name) + size));
+        const UINT32 computed =
+            (UINT32)crc32(0, reinterpret_cast<const Bytef*>(covered.constData()), (uInt)covered.size());
+        if (bigEndian32(end.Crc) != computed)
+            return false;
+        offset = endOffset + sizeof(end);
+    }
+    return true;
+}
+
 static bool readPicture(const ByteReader & reader, const UINT32 start, Picture & picture)
 {
     UINT32 value = 0;
@@ -141,6 +204,8 @@ static bool readPicture(const ByteReader & reader, const UINT32 start, Picture &
         return false;
     if ((value & JPEG_SIGNATURE_MASK) == JPEG_SIGNATURE)
         return readJpeg(reader, start, picture);
+    if (value == PNG_SIGNATURE)
+        return readPng(reader, start, picture);
     return (value & BMP_SIGNATURE_MASK) == BMP_SIGNATURE && readBmp(reader, start, picture);
 }
 
@@ -165,10 +230,21 @@ UINT32 bmpPictureSize(RawAreaSearch & search, const UINT32 offset)
     return picture.size;
 }
 
+UINT32 pngPictureSize(RawAreaSearch & search, const UINT32 offset)
+{
+    Picture picture;
+    if (offset < search.coveredEnd || !readPng(search.reader, offset, picture))
+        return 0;
+    return picture.size;
+}
+
 static UString pictureName(const Picture & picture)
 {
-    const char* name = picture.subtype == Subtypes::JpegPicture ? "JPEG picture" : "BMP picture";
-    return UString(name);
+    if (picture.subtype == Subtypes::JpegPicture)
+        return UString("JPEG picture");
+    if (picture.subtype == Subtypes::PngPicture)
+        return UString("PNG picture");
+    return UString("BMP picture");
 }
 
 static UString dimensions(const Picture & picture)
@@ -184,6 +260,8 @@ static ItemInfo pictureInfo(const Picture & picture)
         info.number("Bits per pixel", picture.bitsPerPixel);
     if (picture.marked)
         info.text("Marker", UString("IMA, in the bit count and compression fields"));
+    if (picture.subtype == Subtypes::PngPicture)
+        info.result("Chunk checksums", picture.checksumsValid);
     return info;
 }
 
@@ -193,9 +271,16 @@ USTATUS parsePicture(ParserContext & context, const UByteArray & data, const UIN
     Picture picture;
     if (!readPicture(ByteReader(data), 0, picture))
         return U_INVALID_PARAMETER;
-    context.model->addItem(localOffset, Types::Picture, picture.subtype, pictureName(picture), dimensions(picture),
-                           pictureInfo(picture).toString(), UByteArray(), data, UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+    if (picture.subtype == Subtypes::PngPicture)
+        picture.checksumsValid = pngChecksumsValid(data);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::Picture, picture.subtype, pictureName(picture),
+                               dimensions(picture), pictureInfo(picture).toString(), UByteArray(), data,
+                               UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+    const bool checksumInvalid = picture.subtype == Subtypes::PngPicture && !picture.checksumsValid;
+    if (checksumInvalid)
+        context.msgError(PictureMessages::PngChecksumInvalid,
+                         UString("PNG picture has a chunk with an invalid checksum"), index);
     return U_SUCCESS;
 }
 
@@ -204,6 +289,8 @@ bool isPicture(const UByteArray & data, UString & name, ItemInfo & info)
     Picture picture;
     if (!readPicture(ByteReader(data), 0, picture) || picture.size != (UINT32)data.size())
         return false;
+    if (picture.subtype == Subtypes::PngPicture)
+        picture.checksumsValid = pngChecksumsValid(data);
     name = pictureName(picture);
     info = pictureInfo(picture);
     return true;

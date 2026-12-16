@@ -364,6 +364,7 @@ enum HpBootBlockSubtypes {
 enum PictureSubtypes {
     JpegPicture = 197,
     BmpPicture,
+    PngPicture,
 };
 
 enum SlicDataSubtypes {

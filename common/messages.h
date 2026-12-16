@@ -90,6 +90,7 @@ enum MessageFormat {
     Controller = 53 * MESSAGES_PER_FORMAT,
     Microchip = 54 * MESSAGES_PER_FORMAT,
     Pcd = 55 * MESSAGES_PER_FORMAT,
+    Picture = 56 * MESSAGES_PER_FORMAT,
 };
 }
 

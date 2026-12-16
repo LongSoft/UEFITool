@@ -159,6 +159,8 @@ static const RawAreaFormat formatTable[] = {
       bmpPictureSize, parsePicture },
     { JPEG_SIGNATURE, JPEG_SIGNATURE_MASK, 0, Types::Picture, 0,
       jpegPictureSize, parsePicture },
+    { PNG_SIGNATURE, WHOLE_VALUE, 0, Types::Picture, 0,
+      pngPictureSize, parsePicture },
     { SONY_PICTURE_SIGNATURE, WHOLE_VALUE, 0, Types::SonyPicture, 0,
       sonyPictureSize, parseSonyPicture },
     { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,

@@ -1,6 +1,6 @@
 # Pictures
 
-JPEG and BMP pictures, such as the logo shown at startup.
+JPEG, BMP and PNG pictures, such as the logo shown at startup.
 
 - **Code:** `pictures.h` has the structures, `pictures.cpp` the parser, `pictures_tests.cpp` the tests.
 - **Items:** one item for each picture, without children.
@@ -9,6 +9,7 @@ JPEG and BMP pictures, such as the logo shown at startup.
 |-----------|---------|----------|
 | `Picture` | `JpegPicture` | Picture, JPEG |
 | `Picture` | `BmpPicture` | Picture, BMP |
+| `Picture` | `PngPicture` | Picture, PNG |
 
 ## Where it is
 
@@ -45,6 +46,17 @@ Bits per pixel: 24
 - Behind a scan (DAh) come coded data without a size. They end at the next marker that isn't a stuffed byte (00h) or a
   restart (D0h to D7h).
 
+**PNG.** The signature of 8 bytes, then a row of chunks up to the one named `IEND`. The first one, `IHDR`, holds
+`PNG_HEADER` with the dimensions, the bits of each channel and the color type, which says how many channels a pixel
+has.
+
+| Bytes | What |
+|-------|------|
+| 4 | size of the data, highest byte first |
+| 4 | name |
+| the size | data |
+| 4 | CRC32 of the name and the data, highest byte first |
+
 **BMP.** `BMP_HEADER` with the size of the file and the dimensions, then the rows of pixels. Each row takes a multiple of
 4 bytes.
 
@@ -62,6 +74,8 @@ Marker: IMA, in the bit count and compression fields
 
 - **JPEG:** by its first three bytes at any offset of a raw area. All segments up to the last marker are read, at most
   `JPEG_MAX_SIZE` bytes. There has to be a frame and a scan.
+- **PNG:** by its signature at any offset. The first chunk has to be a header, and the chunks have to go on up to
+  the last one without leaving the data.
 - **BMP:** by the letters `BM` at any offset. They are common, so the size of the file has to be the size of its pixels,
   with up to 3 bytes more. Only pictures without compression are known.
 
@@ -69,11 +83,13 @@ What was read of a JPEG picture without an end isn't read again for another one 
 
 ## What is verified
 
-Nothing. The formats have no checksum.
+The CRC32 of every chunk of a PNG picture, shown as "Chunk checksums" in its info. JPEG and BMP have no checksum.
 
 ## Messages
 
-None.
+| Number | Level | Message | Meaning |
+|--------|-------|---------|---------|
+| PIC-001 | error | PNG picture has a chunk with an invalid checksum | a chunk was changed or damaged |
 
 ## Decisions
 
@@ -82,7 +98,7 @@ None.
 
 ## Not done yet
 
-Other kinds of pictures, such as GIF and PNG, aren't found.
+Other kinds of pictures, such as GIF, aren't found.
 
 ## Not known
 

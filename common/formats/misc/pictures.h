@@ -17,12 +17,19 @@
 
 #include "../../basetypes.h"
 #include "../../iteminfo.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "../../ustring.h"
 
 struct ParserContext;
 struct RawAreaSearch;
+
+namespace PictureMessages {
+enum PictureMessage {
+    PngChecksumInvalid = MessageFormats::Picture + 1,
+};
+}
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -59,6 +66,35 @@ typedef struct JPEG_FRAME_ {
 #define BMP_MARKER_BITS_PER_PIXEL 0x49   // I
 #define BMP_MARKER_COMPRESSION    0x414D // MA
 
+// A PNG picture is its signature and a row of chunks up to the one named IEND, of which IHDR is the first. A
+// chunk is the size of its data and its name, the data, and the CRC32 of name and data. Numbers have the highest
+// byte first
+#define PNG_SIGNATURE      0x474E5089 // The first four bytes of the signature
+#define PNG_SIGNATURE_REST 0x0A1A0A0D // The last four
+#define PNG_SIGNATURE_SIZE 8
+#define PNG_HEADER_NAME    0x52444849 // IHDR, as the signature is read
+#define PNG_END_NAME       0x444E4549 // IEND
+#define PNG_COLOR_TYPES    7          // Gray, none, RGB, palette, gray with alpha, none, RGB with alpha
+
+typedef struct PNG_CHUNK_HEADER_ {
+    UINT8 Size[4]; // Of the data
+    UINT32 Name;
+} PNG_CHUNK_HEADER;
+
+typedef struct PNG_CHUNK_END_ {
+    UINT8 Crc[4];
+} PNG_CHUNK_END;
+
+typedef struct PNG_HEADER_ {
+    UINT8 Width[4];
+    UINT8 Height[4];
+    UINT8 BitDepth; // Of each channel
+    UINT8 ColorType;
+    UINT8 Compression;
+    UINT8 Filter;
+    UINT8 Interlace;
+} PNG_HEADER;
+
 typedef struct BMP_HEADER_ {
     UINT16 Signature;
     UINT32 FileSize;
@@ -78,6 +114,7 @@ typedef struct BMP_HEADER_ {
 // The size of the picture at the offset, or 0 if there is none
 UINT32 jpegPictureSize(RawAreaSearch & search, const UINT32 offset);
 UINT32 bmpPictureSize(RawAreaSearch & search, const UINT32 offset);
+UINT32 pngPictureSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parsePicture(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                      const UModelIndex & parent);
 

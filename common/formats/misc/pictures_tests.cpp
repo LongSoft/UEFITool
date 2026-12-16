@@ -22,6 +22,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../../utility.h"
 #include "pictures.h"
 
 TEST_SUITE_BEGIN("pictures");
@@ -125,6 +126,72 @@ TEST_CASE("A BMP picture with IMA in place of parts of its bit count and compres
                   .find("Dimensions: 17 x 5\nBits per pixel: 4\n"
                         "Marker: IMA, in the bit count and compression fields\n")
               != std::string::npos);
+    }
+}
+
+static std::string bigEndianBytes(const UINT32 value)
+{
+    std::string bytes;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        bytes += (char)(value >> shift);
+    return bytes;
+}
+
+// A chunk of a PNG picture: the size of its data and its name, the data, and the CRC32 of name and data
+static std::string pngChunk(const std::string & name, const std::string & data)
+{
+    const std::string covered = name + data;
+    const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const Bytef*>(covered.data()), (uInt)covered.size());
+    return bigEndianBytes((UINT32)data.size()) + covered + bigEndianBytes(crc);
+}
+
+// 3 x 2 pixels of 8-bit red, green and blue
+static std::string pngPicture()
+{
+    const std::string header = bigEndianBytes(3) + bigEndianBytes(2) + std::string("\x08\x02\0\0\0", 5);
+    return std::string("\x89PNG\r\n\x1A\n", 8)
+        + pngChunk("IHDR", header)
+        + pngChunk("IDAT", "pixels")
+        + pngChunk("IEND", "");
+}
+
+TEST_CASE("A PNG picture in a raw area is an item that ends with its last chunk, whose checksums are verified")
+{
+    const std::string picture = pngPicture();
+    std::string damaged = picture;
+    damaged[0x2D] = 'P'; // In the data of the second chunk
+    const std::string firstChunk = std::string(picture, 0, 8) + pngChunk("IDAT", "pixels") + pngChunk("IEND", "");
+    const struct {
+        std::string picture;
+        bool found;
+        const char* checksums;
+    } cases[] = {
+        { picture, true, "Chunk checksums: valid\n" },
+        { damaged, true, "Chunk checksums: invalid\n" },
+        { picture.substr(0, picture.size() - 12), false, "" }, // Without its last chunk
+        { firstChunk, false, "" },                             // Without its header
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware("data" + cases[i].picture + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const size_t expectedCount = cases[i].found ? 1 : 0;
+        REQUIRE(countItems(model, Types::Picture) == expectedCount);
+        if (expectedCount == 0)
+            continue;
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.subtype(index) == Subtypes::PngPicture);
+        CHECK(model.name(index) == UString("PNG picture"));
+        CHECK(model.text(index) == UString("3 x 2"));
+        CHECK(model.fullSize(index) == cases[i].picture.size());
+        CHECK(str(model.info(index))
+                  .find(std::string("Dimensions: 3 x 2\nBits per pixel: 24\n") + cases[i].checksums)
+              != std::string::npos);
+        const bool invalid = i == 1;
+        CHECK(hasMessage(parser, "PNG picture has a chunk with an invalid checksum") == invalid);
     }
 }
 
