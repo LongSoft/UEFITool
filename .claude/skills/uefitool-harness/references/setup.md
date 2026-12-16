@@ -45,7 +45,7 @@ Read this to set the harness up, when a build is missing, or before adding a bui
   - `treecheck-nonqt` and `treecheck-qt`: parse status and invariant violations.
   - `modeltest-qt`: QAbstractItemModelTester failures.
   - `bruteforce-nonqt`, `bruteforce-treecheck-nonqt` and `bruteforce-modeltest-qt`: the same tools with
-    `--brute-force`, the mode that also searches the data no parser explained (`common/ffsbruteforce.cpp`).
+    `--brute-force`, the mode that also searches the data no parser explained (`common/bruteforce.cpp`).
 - **Snapshot sets:**
   - `corpus`: `qt` with `modeltest-qt` from the same run, and `bruteforce-nonqt`. The parser checks the tree
     contract at the end of every parse and reports violations as messages, which every snapshot holds, so the

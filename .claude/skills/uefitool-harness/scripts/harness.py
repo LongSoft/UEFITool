@@ -1856,7 +1856,7 @@ def format_sources():
 # brute-force mode runs it
 PARSER_SOURCES = ('addresses.cpp', 'ffsparser.cpp', 'nvramparser.cpp', 'parsercontext.cpp', 'protectedranges.cpp',
                   'rawarea.cpp')
-BRUTE_FORCE_SOURCE = 'common/ffsbruteforce.cpp'
+BRUTE_FORCE_SOURCE = 'common/bruteforce.cpp'
 
 
 def parser_sources(repo=REPO):
@@ -2172,7 +2172,7 @@ def main():
     s.add_argument('--backend', default='qt', choices=sorted(BACKENDS))
     s.add_argument('--group', metavar='FIELD,FIELD', help='count the values of these fields instead')
     s = sub.add_parser('bf-work'); s.add_argument('--sets', default='corpus,crafted')
-    s.add_argument('--factor', type=int, default=64, help="BRUTE_FORCE_WORK_FACTOR in ffsbruteforce.cpp")
+    s.add_argument('--factor', type=int, default=64, help="BRUTE_FORCE_WORK_FACTOR in bruteforce.cpp")
     s.add_argument('--jobs', type=int, default=os.cpu_count())
     s = sub.add_parser('survey'); s.add_argument('expr', help='a query expression, as for query')
     s.add_argument('--before', type=int, default=16); s.add_argument('--after', type=int, default=16)

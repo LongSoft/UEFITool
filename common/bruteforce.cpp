@@ -1,4 +1,4 @@
-/* ffsbruteforce.cpp
+/* bruteforce.cpp
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -9,12 +9,12 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The brute-force search of FfsParser, which runs after the normal parse in brute-force mode only. Vendors put
+ The brute-force search, which runs after the normal parse in brute-force mode only. Vendors put
  volumes, stores and modules where no format says they go, so the search steps through every leaf whose data
  no parser explained, one byte at a time, and adds what it finds there as children of the leaf.
  */
 
-#include "ffsparser.h"
+#include "bruteforce.h"
 
 #include <algorithm>
 #include <cstring>
@@ -26,6 +26,7 @@
 #include "bytereader.h"
 #include "formats/amd/amd_efs.h"
 #include "formats/amd/amd_psp_directory.h"
+#include "formats/formats.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "ffs.h"
 #include "formats/intel/intel_cpd.h"
@@ -43,6 +44,93 @@
 // the rest of the data. Each detector parses at most a few times the leaf's size, so the search stays linear in
 // the data whatever it holds, and one that runs out tries no more candidates in the leaf
 static const UINT32 BRUTE_FORCE_WORK_FACTOR = 64;
+
+// The kinds of item the search looks for, each with a budget of work of its own
+enum BruteForceDetector {
+    BfRawAreaItem,
+    BfIntelImage,
+    BfAmdImage,
+    BfFptStore,
+    BfCpdStore,
+    BfNvarStore,
+    BfAcpiTable,
+    BfExecutable,
+    BfFfsFiles,
+    BfSections,
+    BfDetectorCount
+};
+
+// A find cut short by the end of its leaf has the size that is there, and the bytes it lacks in cutSize
+struct BruteForceFind {
+    UINT8 detector;
+    UINT32 offset;
+    UINT32 size;
+    UINT32 cutSize;
+};
+
+// The next item the raw-area scanner finds in a leaf, which holds until the search gets past it
+struct BruteForceRawHit {
+    BruteForceRawHit() : valid(false), coveredEnd(0) { }
+    bool valid;
+    RawAreaItem item;
+    UINT32 coveredEnd;
+};
+
+// What the search reads from a leaf once: the kinds of candidate that may start at each offset, running byte
+// sums for the checksums of files, and the facts of the volume it is in. The search marks where no run of
+// sections starts, and counts down the bytes each detector may still parse candidates over
+struct BruteForceLeafIndex {
+    bool ownImageAtStart;
+    std::vector<UINT8> starts;
+    std::vector<UINT8> sums;
+    VOLUME_RECORD facts;
+    std::vector<bool> noSections;
+    UINT64 work[BfDetectorCount];
+    UINT32 workOutAt[BfDetectorCount];
+};
+
+// The file goes from the pass down to the detectors, so the functions are declared before their callers
+static void bruteForceSearch(ParserContext & context, BruteForceState & bruteForceState, const UModelIndex & root);
+static void collectBruteForceLeaves(const ParserContext & context, const BruteForceState & bruteForceState,
+                                    const UModelIndex & index, std::vector<UModelIndex> & leaves);
+static bool bruteForceSearchable(const ParserContext & context, const BruteForceState & bruteForceState,
+                                 const UModelIndex & index);
+static void bruteForceSearchLeaf(ParserContext & context, BruteForceState & bruteForceState,
+                                 const UModelIndex & leaf, ParserContext & scanner,
+                                 std::vector<UModelIndex> & found);
+static void bruteForceJoinCutAreas(ParserContext & context, const UModelIndex & index);
+static const char* bruteForceDetectorName(const UINT8 detector);
+static void bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & leafIndex);
+static bool bruteForceDetectAt(ParserContext & scanner, const UByteArray & data, const UINT32 offset,
+                               BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit, BruteForceFind & find);
+static bool bruteForceRawAreaItemAt(ParserContext & scanner, const UByteArray & data, const UINT32 offset,
+                                    BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
+                                    BruteForceFind & find);
+static bool bruteForceRawItemValid(ParserContext & scanner, const UByteArray & candidate, const RawAreaItem & hit);
+static void bruteForceAddFind(ParserContext & context, BruteForceState & bruteForceState, const UModelIndex & leaf,
+                              const BruteForceFind & find, std::vector<UModelIndex> & found);
+static void bruteForceAddCutVolume(ParserContext & context, const UModelIndex & leaf, const BruteForceFind & find);
+static void bruteForceParseImageBodies(ParserContext & context, BruteForceState & bruteForceState);
+static bool bruteForceRemoved(const ParserContext & context, const UModelIndex & index);
+static USTATUS bruteForceParseBodyAsImage(ParserContext & context, BruteForceState & bruteForceState,
+                                          const UModelIndex & index, UModelIndex & imageIndex);
+static bool bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                   BruteForceFind & find);
+static bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                 BruteForceFind & find);
+static bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
+                                BruteForceLeafIndex & leafIndex, BruteForceFind & find);
+static void bruteForceAddFfsRun(ParserContext & context, const UModelIndex & leaf, const BruteForceFind & find);
+static bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                  BruteForceFind & find);
+static bool bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UINT8> & sums, const UINT32 offset,
+                                  BruteForceFind & find);
+static bool bruteForceExecutableAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                   BruteForceFind & find);
+static void bruteForceAddExecutable(ParserContext & context, const UModelIndex & leaf,
+                                    const BruteForceFind & find);
+static bool bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                 BruteForceFind & find);
 
 static UINT32 subtreeSize(const TreeModel* model, const UModelIndex & index)
 {
@@ -63,57 +151,61 @@ static bool bruteForceGoesOn(BruteForceState & bruteForceState, const UINT64 don
 }
 
 // A find is marked in its info and listed, and the items it brings are counted
-void FfsParser::bruteForceRecordFind(const UModelIndex & index)
+static void bruteForceRecordFind(ParserContext & context, BruteForceState & bruteForceState,
+                                 const UModelIndex & index)
 {
+    TreeModel* model = context.model;
     model->addInfoLine(index, UString("Found by brute-force search"));
     bruteForceState.finds.push_back(index);
     bruteForceState.found += subtreeSize(model, index);
 }
 
-USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
+USTATUS performBruteForcePass(ParserContext & context, BruteForceState & bruteForceState, const UModelIndex & root)
 {
     // Finds are parsed by the normal parsers, which also set the state of the image and find ranges to verify, but
     // those stay what the two passes found for the image, so finds change no address or check of it
-    const ImageState outerState = imageState;
-    const UString outerSecurityInfo = securityInfo;
-    const std::vector<PROTECTED_RANGE> outerRanges = protectedRanges;
-    const std::vector<PROTECTED_RANGE> outerIbbHashes = ibbHashes;
-    bruteForceParseImageBodies();
-    bruteForceSearch(root);
-    imageState = outerState;
-    securityInfo = outerSecurityInfo;
-    protectedRanges = outerRanges;
-    ibbHashes = outerIbbHashes;
+    const ImageState outerState = context.imageState;
+    const UString outerSecurityInfo = context.securityInfo;
+    const std::vector<PROTECTED_RANGE> outerRanges = context.protectedRanges;
+    const std::vector<PROTECTED_RANGE> outerIbbHashes = context.ibbHashes;
+    bruteForceParseImageBodies(context, bruteForceState);
+    bruteForceSearch(context, bruteForceState, root);
+    context.imageState = outerState;
+    context.securityInfo = outerSecurityInfo;
+    context.protectedRanges = outerRanges;
+    context.ibbHashes = outerIbbHashes;
 
-    msgInfo(BruteForceMessages::ItemsFound, usprintf("Brute-force search found %u items", bruteForceState.found));
+    context.msgInfo(BruteForceMessages::ItemsFound,
+                    usprintf("Brute-force search found %u items", bruteForceState.found));
     if (bruteForceState.stopped)
-        msgWarning(BruteForceMessages::Stopped,
-                   UString("Brute-force search was stopped before it searched all data"));
+        context.msgWarning(BruteForceMessages::Stopped,
+                           UString("Brute-force search was stopped before it searched all data"));
     return U_SUCCESS;
 }
 
-void FfsParser::bruteForceSearch(const UModelIndex & root)
+static void bruteForceSearch(ParserContext & context, BruteForceState & bruteForceState, const UModelIndex & root)
 {
+    TreeModel* model = context.model;
     // The raw-area scanner reports what it rejects, which says nothing about data that is no raw area, so it
     // runs in a parser of its own whose messages are dropped
     TreeModel scannerModel;
-    FfsParser scanner(&scannerModel);
+    ParserContext scanner(&scannerModel);
 
     // Each leaf is searched once, and the leaves of each find join the queue. Progress is in bytes of the leaves
     // searched out of those queued so far, as finds add leaves while the search goes on
     std::vector<UModelIndex> leaves;
-    bruteForceJoinCutAreas(root);
-    collectBruteForceLeaves(root, leaves);
+    bruteForceJoinCutAreas(context, root);
+    collectBruteForceLeaves(context, bruteForceState, root, leaves);
     for (size_t i = 0; i < leaves.size(); i++)
         bruteForceState.queued += model->bodySize(leaves[i]);
     for (size_t i = 0; i < leaves.size() && !bruteForceState.stopped; i++) {
         std::vector<UModelIndex> found;
-        bruteForceSearchLeaf(leaves[i], scanner, found);
-        bruteForceParseImageBodies();
+        bruteForceSearchLeaf(context, bruteForceState, leaves[i], scanner, found);
+        bruteForceParseImageBodies(context, bruteForceState);
         const size_t queued = leaves.size();
         for (size_t j = 0; j < found.size(); j++) {
-            bruteForceJoinCutAreas(found[j]);
-            collectBruteForceLeaves(found[j], leaves);
+            bruteForceJoinCutAreas(context, found[j]);
+            collectBruteForceLeaves(context, bruteForceState, found[j], leaves);
         }
         for (size_t j = queued; j < leaves.size(); j++)
             bruteForceState.queued += model->bodySize(leaves[j]);
@@ -122,20 +214,24 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
     }
 }
 
-void FfsParser::collectBruteForceLeaves(const UModelIndex & index, std::vector<UModelIndex> & leaves) const
+static void collectBruteForceLeaves(const ParserContext & context, const BruteForceState & bruteForceState,
+                                    const UModelIndex & index, std::vector<UModelIndex> & leaves)
 {
+    const TreeModel* model = context.model;
     if (model->action(index) == Actions::Remove)
         return;
-    if (bruteForceSearchable(index))
+    if (bruteForceSearchable(context, bruteForceState, index))
         leaves.push_back(index);
     for (int i = 0; i < model->rowCount(index); i++)
-        collectBruteForceLeaves(model->index(i, 0, index), leaves);
+        collectBruteForceLeaves(context, bruteForceState, model->index(i, 0, index), leaves);
 }
 
 // A leaf is searched when its body is data of unknown meaning, or data that can hold other structures, such as
 // code. Leaves whose body a parser explained, such as microcode, ACPI tables and NVRAM, are not
-bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
+static bool bruteForceSearchable(const ParserContext & context, const BruteForceState & bruteForceState,
+                                 const UModelIndex & index)
 {
+    const TreeModel* model = context.model;
     if (!index.isValid()
         || model->rowCount(index) > 0
         || model->hasEmptyBody(index)
@@ -196,8 +292,9 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
 
 // An image found before, or a section that holds one. A Freeform section holds one when the normal parse took its
 // body as an executable, which gave it the record of an executable section
-bool FfsParser::isExecutable(const UModelIndex & index) const
+static bool isExecutable(const ParserContext & context, const UModelIndex & index)
 {
+    const TreeModel* model = context.model;
     const UINT8 type = model->type(index);
     const UINT8 subtype = model->subtype(index);
     if (type != Types::Section)
@@ -213,21 +310,24 @@ bool FfsParser::isExecutable(const UModelIndex & index) const
 // An image at the start of an executable, or of a raw section or file, is that item's own, which the find or the
 // normal parse already shows. Other sections, such as unknown ones or freeform ones without an executable, are
 // data to the normal parse, so an image at their start is a find
-bool FfsParser::startsWithOwnImage(const UModelIndex & leaf) const
+static bool startsWithOwnImage(const ParserContext & context, const UModelIndex & leaf)
 {
+    const TreeModel* model = context.model;
     const UINT8 subtype = model->subtype(leaf);
     switch (model->type(leaf)) {
         case Types::File: return subtype == EFI_FV_FILETYPE_RAW || subtype == EFI_FV_FILETYPE_ALL;
         // The start of an executable that is split around the tables in it
-        case Types::Padding: return leaf.row() == 0 && isExecutable(leaf.parent());
-        case Types::Section: return subtype == EFI_SECTION_RAW || isExecutable(leaf);
-        default:             return isExecutable(leaf);
+        case Types::Padding: return leaf.row() == 0 && isExecutable(context, leaf.parent());
+        case Types::Section: return subtype == EFI_SECTION_RAW || isExecutable(context, leaf);
+        default:             return isExecutable(context, leaf);
     }
 }
 
-void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scanner,
-                                     std::vector<UModelIndex> & found)
+static void bruteForceSearchLeaf(ParserContext & context, BruteForceState & bruteForceState,
+                                 const UModelIndex & leaf, ParserContext & scanner,
+                                 std::vector<UModelIndex> & found)
 {
+    TreeModel* model = context.model;
     const UByteArray data = model->wholeBody(leaf);
     const UINT32 dataSize = (UINT32)data.size();
     const UINT32 headerSize = model->headerSize(leaf);
@@ -235,15 +335,15 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
 
     BruteForceLeafIndex leafIndex;
     bruteForceIndexLeaf(data, leafIndex);
-    leafIndex.ownImageAtStart = startsWithOwnImage(leaf);
+    leafIndex.ownImageAtStart = startsWithOwnImage(context, leaf);
     // Sections found take their header layout from the volume the leaf is in, as those of its files do, and the
     // one of FFS version 2 outside a volume
-    if (!volumeFacts(*this, leaf, leafIndex.facts)) {
+    if (!volumeFacts(context, leaf, leafIndex.facts)) {
         leafIndex.facts = VOLUME_RECORD();
         leafIndex.facts.ffsVersion = FFS_VERSION_2;
         leafIndex.facts.emptyByte = ERASED_BYTE;
     }
-    const std::vector<AncestorState> ancestorStates = saveAncestorStates(leaf);
+    const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(leaf);
     bool anyFind = false;
     UINT32 gapOffset = 0;
     UINT32 offset = 0;
@@ -267,7 +367,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
                 addPadding(model, headerSize + gapOffset, data.mid(gapOffset, offset - gapOffset), leaf);
             bruteForceState.gaps.insert(gap.internalPointer());
         }
-        bruteForceAddFind(leaf, find, found);
+        bruteForceAddFind(context, bruteForceState, leaf, find, found);
         anyFind = true;
         offset = gapOffset = offset + find.size;
     }
@@ -283,9 +383,10 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         const UINT64 used =
             leafIndex.workOutAt[detector] != UINT32_MAX ? budget : budget - leafIndex.work[detector];
         if (dataSize > 0)
-            bruteForceState.work[detector] = std::max(bruteForceState.work[detector], (UINT32)(used * 100 / dataSize));
+            bruteForceState.work[detector] =
+                std::max(bruteForceState.work[detector], (UINT32)(used * 100 / dataSize));
         if (leafIndex.workOutAt[detector] != UINT32_MAX)
-            msgWarning(
+            context.msgWarning(
                 BruteForceMessages::DetectorStopped,
                 usprintf("Brute-force search stopped looking for %s at offset %Xh, after parsing candidates "
                          "over %u times the size of the data",
@@ -294,7 +395,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
                 leaf);
     }
     if (anyFind)
-        restoreAncestorStates(ancestorStates);
+        context.restoreAncestorStates(ancestorStates);
 }
 
 // A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are read-only,
@@ -508,12 +609,13 @@ static bool cutsRawArea(const UINT8 type)
 // The normal parse takes pictures, option ROMs, variable stores and vendor data wherever they are in a raw area,
 // with padding around them. That cuts a file or an NVAR store which only the search finds, so where there is one,
 // the normal items stay, marked for removal, and one padding with all their data follows them for the search
-void FfsParser::bruteForceJoinCutAreas(const UModelIndex & index)
+static void bruteForceJoinCutAreas(ParserContext & context, const UModelIndex & index)
 {
+    TreeModel* model = context.model;
     if (model->action(index) == Actions::Remove)
         return;
     for (int row = 0; row < model->rowCount(index); row++)
-        bruteForceJoinCutAreas(model->index(row, 0, index));
+        bruteForceJoinCutAreas(context, model->index(row, 0, index));
 
     int first = 0;
     while (first < model->rowCount(index)) {
@@ -535,13 +637,13 @@ void FfsParser::bruteForceJoinCutAreas(const UModelIndex & index)
             ? UByteArray()
             : model->wholeBody(index).mid(start - model->headerSize(index), end - start);
         if (!places.empty() && bruteForceCutAt(area, places)) {
-            const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
+            const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(index);
             const UModelIndex last = model->index(row - 1, 0, index);
             model->addItem(start, Types::Padding, getPaddingType(area), UString("Padding"), UString(), UString(),
                            UByteArray(), area, UByteArray(), Fixed, last, CREATE_MODE_AFTER);
             for (int i = first; i < row; i++)
                 model->setAction(model->index(i, 0, index), Actions::Remove);
-            restoreAncestorStates(ancestorStates);
+            context.restoreAncestorStates(ancestorStates);
             row++;
         }
         first = std::max(row, first + 1);
@@ -610,16 +712,17 @@ static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
     return extent;
 }
 
-std::vector<std::pair<UString, UINT32>> FfsParser::getBruteForceWork() const
+std::vector<std::pair<UString, UINT32>> bruteForceWorkByDetector(const BruteForceState & bruteForceState)
 {
     std::vector<std::pair<UString, UINT32>> out;
     for (size_t detector = 0; detector < bruteForceState.work.size(); detector++)
-        out.push_back(std::make_pair(UString(bruteForceDetectorName((UINT8)detector)), bruteForceState.work[detector]));
+        out.push_back(
+            std::make_pair(UString(bruteForceDetectorName((UINT8)detector)), bruteForceState.work[detector]));
     return out;
 }
 
-bool FfsParser::bruteForceSpend(BruteForceLeafIndex & leafIndex, const UINT8 detector, const UINT32 offset,
-                                const UINT64 bytes)
+static bool bruteForceSpend(BruteForceLeafIndex & leafIndex, const UINT8 detector, const UINT32 offset,
+                            const UINT64 bytes)
 {
     if (leafIndex.workOutAt[detector] != UINT32_MAX)
         return false;
@@ -631,7 +734,7 @@ bool FfsParser::bruteForceSpend(BruteForceLeafIndex & leafIndex, const UINT8 det
     return true;
 }
 
-const char* FfsParser::bruteForceDetectorName(const UINT8 detector)
+static const char* bruteForceDetectorName(const UINT8 detector)
 {
     switch (detector) {
         case BfRawAreaItem: return "volumes and stores";
@@ -673,7 +776,7 @@ static bool bruteForceSectionTypeKnown(const UINT8 type)
     return false;
 }
 
-void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & leafIndex)
+static void bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex & leafIndex)
 {
     runningSums(data, leafIndex.sums);
     for (UINT8 detector = 0; detector < BfDetectorCount; detector++) {
@@ -759,9 +862,8 @@ void FfsParser::bruteForceIndexLeaf(const UByteArray & data, BruteForceLeafIndex
 
 // The detectors are tried at each offset in order, and the first that accepts a candidate starting there wins.
 // Those of the kinds the leaf's index rules out at the offset aren't called
-bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                   BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
-                                   BruteForceFind & find)
+static bool bruteForceDetectAt(ParserContext & scanner, const UByteArray & data, const UINT32 offset,
+                               BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit, BruteForceFind & find)
 {
     const UINT8 starts = leafIndex.starts[offset];
     // A flash image holds volumes and stores the raw-area scanner would find on their own
@@ -796,9 +898,9 @@ bool FfsParser::bruteForceDetectAt(FfsParser & scanner, const UByteArray & data,
     return (starts & BfStartSections) && bruteForceSectionsAt(data, offset, leafIndex, find);
 }
 
-bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & data, const UINT32 offset,
-                                        BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
-                                        BruteForceFind & find)
+static bool bruteForceRawAreaItemAt(ParserContext & scanner, const UByteArray & data, const UINT32 offset,
+                                    BruteForceLeafIndex & leafIndex, BruteForceRawHit & rawHit,
+                                    BruteForceFind & find)
 {
     // The raw-area scanner reports the next item from where it starts, which stays the next one until the search
     // passes it; a candidate its parser rejects is passed, and the scanner goes on from the byte after it
@@ -828,7 +930,7 @@ bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & 
 
 // A candidate counts only when its parser accepts it, so it is parsed in a scratch tree first, and one that
 // is rejected adds nothing to the tree, not even padding with a message
-bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & candidate, const RawAreaItem & hit)
+static bool bruteForceRawItemValid(ParserContext & scanner, const UByteArray & candidate, const RawAreaItem & hit)
 {
     // The raw-area parser parses the find on its own, where the scanner must find the same item first
     RawAreaSearch search(scanner, candidate);
@@ -840,7 +942,7 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
         return false;
 
     TreeModel scratchModel;
-    FfsParser scratchParser(&scratchModel);
+    ParserContext scratchParser(&scratchModel);
     // A volume's header is all its parser checks before it adds the volume. Drivers carry header templates
     // they fill in at run time, and encrypted data holds headers by chance, so the checksum must be valid too
     if (hit.type == Types::Volume) {
@@ -876,18 +978,19 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
     return first.isValid() && scratchModel.type(first) != Types::Padding;
 }
 
-void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind & find,
-                                  std::vector<UModelIndex> & found)
+static void bruteForceAddFind(ParserContext & context, BruteForceState & bruteForceState, const UModelIndex & leaf,
+                              const BruteForceFind & find, std::vector<UModelIndex> & found)
 {
+    TreeModel* model = context.model;
     // The raw-area parser over exactly the find parses it the way it parses the same item in a raw area
     const int firstRow = model->rowCount(leaf);
     if (find.detector == BfIntelImage || find.detector == BfAmdImage) {
         UModelIndex imageIndex;
         const NestedImageKind kind = find.detector == BfAmdImage ? NestedAmdImage : NestedIntelImage;
-        (void)parseNestedImage(*this, kind, model->wholeBody(leaf).mid(find.offset, find.size),
+        (void)parseNestedImage(context, kind, model->wholeBody(leaf).mid(find.offset, find.size),
                                model->headerSize(leaf) + find.offset, leaf, imageIndex);
         if (imageIndex.isValid())
-            bruteForceImages.insert(imageIndex.internalPointer());
+            context.bruteForceImages.insert(imageIndex.internalPointer());
     }
     else if (find.detector == BfFptStore || find.detector == BfCpdStore) {
         UModelIndex storeIndex;
@@ -895,32 +998,32 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
         const UByteArray store = model->wholeBody(leaf).mid(find.offset, find.size);
         const UINT32 localOffset = model->headerSize(leaf) + find.offset;
         if (find.detector == BfFptStore)
-            (void)parseFptStore(*this, store, localOffset, leaf, storeIndex, checksumValid);
+            (void)parseFptStore(context, store, localOffset, leaf, storeIndex, checksumValid);
         else
-            (void)parseCpdRegion(*this, store, localOffset, leaf, storeIndex);
+            (void)parseCpdRegion(context, store, localOffset, leaf, storeIndex);
     }
     else if (find.detector == BfNvarStore) {
-        (void)parseNvarStore(*this, leaf, find.offset, find.size);
+        (void)parseNvarStore(context, leaf, find.offset, find.size);
     }
     else if (find.detector == BfAcpiTable) {
         UModelIndex tableIndex;
-        (void)parseAcpiTable(*this, model->wholeBody(leaf).mid(find.offset, find.size),
+        (void)parseAcpiTable(context, model->wholeBody(leaf).mid(find.offset, find.size),
                              model->headerSize(leaf) + find.offset, leaf, tableIndex);
     }
     else if (find.detector == BfExecutable) {
-        bruteForceAddExecutable(leaf, find);
+        bruteForceAddExecutable(context, leaf, find);
     }
     else if (find.detector == BfFfsFiles) {
-        bruteForceAddFfsRun(leaf, find);
+        bruteForceAddFfsRun(context, leaf, find);
     }
     else if (find.detector == BfSections) {
-        (void)parseSections(*this, model->wholeBody(leaf).mid(find.offset, find.size), leaf, false, find.offset);
+        (void)parseSections(context, model->wholeBody(leaf).mid(find.offset, find.size), leaf, false, find.offset);
     }
     else if (find.cutSize > 0) {
-        bruteForceAddCutVolume(leaf, find);
+        bruteForceAddCutVolume(context, leaf, find);
     }
     else {
-        (void)parseRawArea(*this, leaf, find.offset, find.size);
+        (void)parseRawArea(context, leaf, find.offset, find.size);
     }
 
     // A parser that added nothing leaves the bytes to padding, so the leaf's children still cover its body
@@ -938,49 +1041,53 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
             bruteForceState.gaps.insert(index.internalPointer());
             continue;
         }
-        for (size_t i = 0; i < markedProtectedRanges.size(); i++)
-            markProtectedRangeRecursive(index, markedProtectedRanges[i]);
-        bruteForceRecordFind(index);
+        for (size_t i = 0; i < context.markedProtectedRanges.size(); i++)
+            context.markProtectedRangeRecursive(index, context.markedProtectedRanges[i]);
+        bruteForceRecordFind(context, bruteForceState, index);
         found.push_back(index);
     }
 }
 
 // The raw-area parser takes a volume cut short only when the cut is in its free space. In data the brute-force
 // search goes through, where any structure can end at the end of the leaf, the volume is parsed as far as it goes
-void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForceFind & find)
+static void bruteForceAddCutVolume(ParserContext & context, const UModelIndex & leaf, const BruteForceFind & find)
 {
+    TreeModel* model = context.model;
     UModelIndex volumeIndex;
     const UByteArray volume = model->wholeBody(leaf).mid(find.offset, find.size);
-    if (parseVolumeHeader(*this, volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
+    if (parseVolumeHeader(context, volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
         return;
 
-    msgError(BruteForceMessages::VolumeCutShort,
-             usprintf("Volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
-                      find.size + find.cutSize, find.cutSize),
-             volumeIndex);
+    context.msgError(
+        BruteForceMessages::VolumeCutShort,
+        usprintf("Volume size stored in header %Xh is cut short by %Xh bytes at the end of the data searched",
+                 find.size + find.cutSize, find.cutSize),
+        volumeIndex);
     VOLUME_CUT_RECORD cutRecord = { };
     cutRecord.cutSize = find.cutSize;
     model->addRecord(volumeIndex, cutRecord);
-    (void)parseVolumeBody(*this, volumeIndex);
+    (void)parseVolumeBody(context, volumeIndex);
 }
 
 // The raw file and section bodies the normal parse saw are tried as images, those in finds too, before the
 // leaves below them are queued. An image parsed adds bodies of its own to the list, which the loop then reaches
-void FfsParser::bruteForceParseImageBodies()
+static void bruteForceParseImageBodies(ParserContext & context, BruteForceState & bruteForceState)
 {
-    for (; bruteForceState.imageBodiesTried < bruteForceImageBodies.size() && !bruteForceState.stopped;
+    TreeModel* model = context.model;
+    for (; bruteForceState.imageBodiesTried < context.bruteForceImageBodies.size() && !bruteForceState.stopped;
          bruteForceState.imageBodiesTried++) {
-        const UModelIndex stored = bruteForceImageBodies[bruteForceState.imageBodiesTried];
+        const UModelIndex stored = context.bruteForceImageBodies[bruteForceState.imageBodiesTried];
         const UModelIndex index = model->updatedIndex(&stored);
         UModelIndex imageIndex;
-        if (!bruteForceRemoved(index))
-            (void)bruteForceParseBodyAsImage(index, imageIndex);
+        if (!bruteForceRemoved(context, index))
+            (void)bruteForceParseBodyAsImage(context, bruteForceState, index, imageIndex);
     }
 }
 
 // An item is removed when it or an item above it is marked for removal
-bool FfsParser::bruteForceRemoved(const UModelIndex & index) const
+static bool bruteForceRemoved(const ParserContext & context, const UModelIndex & index)
 {
+    const TreeModel* model = context.model;
     for (UModelIndex current = index; current.isValid(); current = current.parent()) {
         if (model->action(current) == Actions::Remove)
             return true;
@@ -992,15 +1099,17 @@ bool FfsParser::bruteForceRemoved(const UModelIndex & index) const
 // brute-force mode parses such a body as an Intel and then an AMD image after the normal parse. The normal items
 // of the body stay, marked for removal, and the image follows them. It is parsed only when a scratch parser
 // accepts it, as an image parser that fails can leave its image in the tree
-USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex)
+static USTATUS bruteForceParseBodyAsImage(ParserContext & context, BruteForceState & bruteForceState,
+                                          const UModelIndex & index, UModelIndex & imageIndex)
 {
+    TreeModel* model = context.model;
     imageIndex = UModelIndex();
     const UByteArray body = model->body(index);
     const int normalRows = model->rowCount(index);
-    const std::vector<AncestorState> ancestorStates = saveAncestorStates(index);
+    const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(index);
     for (int vendor = 0; vendor < 2; vendor++) {
         TreeModel scratchModel;
-        FfsParser scratchParser(&scratchModel);
+        ParserContext scratchParser(&scratchModel);
         UModelIndex scratchIndex;
         USTATUS scratchResult = U_SUCCESS;
         if (vendor == 0)
@@ -1011,19 +1120,19 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
             continue;
 
         const NestedImageKind kind = vendor == 1 ? NestedAmdImage : NestedIntelImage;
-        const USTATUS result = parseNestedImage(*this, kind, body, model->headerSize(index), index, imageIndex);
+        const USTATUS result = parseNestedImage(context, kind, body, model->headerSize(index), index, imageIndex);
         if (!imageIndex.isValid())
             return result;
         for (int row = 0; row < normalRows; row++)
             model->setAction(model->index(row, 0, index), Actions::Remove);
-        restoreAncestorStates(ancestorStates);
+        context.restoreAncestorStates(ancestorStates);
         if (result != U_SUCCESS)
-            msgError(BruteForceMessages::ImageParsingFailed,
-                     UString("Image parsing failed with error ")
-                         + errorCodeToUString(result)
-                         + UString(" after the image was added"),
-                     imageIndex);
-        bruteForceRecordFind(imageIndex);
+            context.msgError(BruteForceMessages::ImageParsingFailed,
+                             UString("Image parsing failed with error ")
+                                 + errorCodeToUString(result)
+                                 + UString(" after the image was added"),
+                             imageIndex);
+        bruteForceRecordFind(context, bruteForceState, imageIndex);
         return U_SUCCESS;
     }
     return U_ITEM_NOT_FOUND;
@@ -1031,15 +1140,15 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
 
 // An Intel image ends with its last region, which the image parser finds in a scratch tree over the rest of the
 // data. An image with regions past the end of that data isn't found
-bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset,
-                                       BruteForceLeafIndex & leafIndex, BruteForceFind & find)
+static bool bruteForceIntelImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                   BruteForceFind & find)
 {
     if (!signatureAt(data, (UINT64)offset + offsetof(FLASH_DESCRIPTOR_HEADER, Signature),
                      FLASH_DESCRIPTOR_SIGNATURE)
         || !bruteForceSpend(leafIndex, BfIntelImage, offset, (UINT32)data.size() - offset))
         return false;
     TreeModel scratchModel;
-    FfsParser scratchParser(&scratchModel);
+    ParserContext scratchParser(&scratchModel);
     UModelIndex imageIndex;
     if (parseIntelImage(scratchParser, data.mid(offset), 0, UModelIndex(), imageIndex) != U_SUCCESS
         || scratchParser.imageState.intelImageIsCut)
@@ -1058,7 +1167,7 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
         if (!bruteForceSpend(leafIndex, BfIntelImage, offset, size))
             return false;
         TreeModel exactModel;
-        FfsParser exactParser(&exactModel);
+        ParserContext exactParser(&exactModel);
         UModelIndex exactIndex;
         if (parseIntelImage(exactParser, data.mid(offset, size), 0, UModelIndex(), exactIndex) != U_SUCCESS)
             return false;
@@ -1072,8 +1181,8 @@ bool FfsParser::bruteForceIntelImageAt(const UByteArray & data, const UINT32 off
 
 // An AMD ROM doesn't state its size, so it takes the rest of the data, up to the 32 MB a ROM can have, as a ROM
 // in an image does. Its first ROM must start where the search is, not at a structure further in
-bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
-                                     BruteForceFind & find)
+static bool bruteForceAmdImageAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                 BruteForceFind & find)
 {
     // Fill made of the signature's bytes holds it at every other byte, and a structure holds no signature in its
     // first fields, so a signature with another one next to it starts none. A structure that points to no
@@ -1097,7 +1206,7 @@ bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offse
     // the structures at the listed offsets points to a directory with the ROM starting at the candidate
     const UByteArray candidate = data.mid(offset, size);
     TreeModel scratchModel;
-    FfsParser scratchParser(&scratchModel);
+    ParserContext scratchParser(&scratchModel);
     bool rom = false;
     for (size_t i = 0; i < structures.size() && !rom; i++)
         rom = amdRomAt(scratchParser, candidate, structures[i]);
@@ -1122,8 +1231,8 @@ bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offse
 
 // A partition table ends with the last partition its parser keeps from the rest of the data, in a scratch tree.
 // Drivers and tools compare data with an FPT's signature, so an FPT counts only with a valid header checksum
-bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
-                                    BruteForceLeafIndex & leafIndex, BruteForceFind & find)
+static bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, const UINT32 offset,
+                                BruteForceLeafIndex & leafIndex, BruteForceFind & find)
 {
     if (!(detector == BfFptStore ? fptStoreStartsAt(data, offset) : signatureAt(data, offset, CPD_SIGNATURE))
         || leafIndex.workOutAt[detector] != UINT32_MAX)
@@ -1137,7 +1246,7 @@ bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & dat
     if (extent == 0 || !bruteForceSpend(leafIndex, detector, offset, candidateSize))
         return false;
     TreeModel scratchModel;
-    FfsParser scratchParser(&scratchModel);
+    ParserContext scratchParser(&scratchModel);
     UModelIndex storeIndex;
     bool checksumValid = true;
     const UByteArray candidate = data.mid(offset, candidateSize);
@@ -1165,8 +1274,9 @@ bool FfsParser::bruteForceMeStoreAt(const UINT8 detector, const UByteArray & dat
 // Files outside a volume take their FFS version, erase polarity and alignment from their run, which the leaf holds
 // while their headers are parsed, and each file afterwards, for the sections in it and the searches below it.
 // The leaf may itself be a file of another run, whose facts it gets back
-void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFind & find)
+static void bruteForceAddFfsRun(ParserContext & context, const UModelIndex & leaf, const BruteForceFind & find)
 {
+    TreeModel* model = context.model;
     const UByteArray run = model->wholeBody(leaf).mid(find.offset, find.size);
     std::vector<UINT8> sums;
     runningSums(run, sums);
@@ -1176,10 +1286,11 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
         return;
 
     const void* leafKey = leaf.internalPointer();
-    const std::map<const void*, VOLUME_RECORD>::const_iterator previous = bruteForceFileFacts.find(leafKey);
-    const bool leafHadFacts = previous != bruteForceFileFacts.end();
+    const std::map<const void*, VOLUME_RECORD>::const_iterator previous =
+        context.bruteForceFileFacts.find(leafKey);
+    const bool leafHadFacts = previous != context.bruteForceFileFacts.end();
     const VOLUME_RECORD leafFacts = leafHadFacts ? previous->second : VOLUME_RECORD();
-    bruteForceFileFacts[leafKey] = facts;
+    context.bruteForceFileFacts[leafKey] = facts;
     const UINT32 localOffset = model->headerSize(leaf) + find.offset;
     UINT32 end = 0;
     for (size_t i = 0; i < files.size(); i++) {
@@ -1188,9 +1299,9 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
             addPadding(model, localOffset + end, run.mid(end, start - end), leaf);
         UModelIndex fileIndex;
         const UByteArray file = run.mid(start, files[i].second);
-        if (parseFileHeader(*this, file, localOffset + start, leaf, fileIndex) == U_SUCCESS) {
-            bruteForceFileFacts[fileIndex.internalPointer()] = facts;
-            (void)parseFileBody(*this, fileIndex);
+        if (parseFileHeader(context, file, localOffset + start, leaf, fileIndex) == U_SUCCESS) {
+            context.bruteForceFileFacts[fileIndex.internalPointer()] = facts;
+            (void)parseFileBody(context, fileIndex);
         }
         else {
             addPadding(model, localOffset + start, file, leaf);
@@ -1198,9 +1309,9 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
         end = start + files[i].second;
     }
     if (leafHadFacts)
-        bruteForceFileFacts[leafKey] = leafFacts;
+        context.bruteForceFileFacts[leafKey] = leafFacts;
     else
-        bruteForceFileFacts.erase(leafKey);
+        context.bruteForceFileFacts.erase(leafKey);
 }
 
 // An NVAR entry has the signature, a size past its header that fits, and a link, if any, that stays in the data
@@ -1217,8 +1328,8 @@ static bool readNvarEntryHeader(const ByteReader & reader, const UINT32 offset, 
 // A run of NVAR entries parses in a scratch tree as it will in the leaf, and a lone entry counts only with a name
 // and data, as code that looks for entries holds their signature too. A store holds at least one entry with the
 // valid bit, so a run with none, such as data that repeats the header, is no store
-bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset,
-                                      BruteForceLeafIndex & leafIndex, BruteForceFind & find)
+static bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                  BruteForceFind & find)
 {
     // The walk over the entries costs as much as the parse, so it doesn't start once the detector ran out
     if (!signatureAt(data, offset, NVRAM_NVAR_ENTRY_SIGNATURE) || leafIndex.workOutAt[BfNvarStore] != UINT32_MAX)
@@ -1238,7 +1349,7 @@ bool FfsParser::bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offs
         return false;
 
     TreeModel scratchModel;
-    FfsParser scratchParser(&scratchModel);
+    ParserContext scratchParser(&scratchModel);
     const UModelIndex area =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
                              UByteArray(), data.mid(offset, end - offset), UByteArray(), Fixed, UModelIndex());
@@ -1287,8 +1398,8 @@ static bool acpiRevisionIsText(const UINT32 revision)
 // fills the body, the checksum must be valid, which leaves out FACS, and the revision and IDs must look like a
 // table's: string lists in code make many candidates with a small length and a valid checksum, whose revision is
 // zero or a character. Tables whose checksum the installer fills in are missed
-bool FfsParser::bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UINT8> & sums,
-                                      const UINT32 offset, BruteForceFind & find)
+static bool bruteForceAcpiTableAt(const UByteArray & data, const std::vector<UINT8> & sums, const UINT32 offset,
+                                  BruteForceFind & find)
 {
     EFI_ACPI_DESCRIPTION_HEADER header;
     if ((UINT64)offset + sizeof(header) > (UINT64)data.size()
@@ -1460,8 +1571,8 @@ static UINT32 nextOverrunningFile(const UByteArray & data, const std::vector<UIN
 // An image whose end lies past the leaf is taken cut short at the leaf's end, as other finds are, and one whose
 // bytes hold the start of an image or file that runs past them is cut short where that starts. None that ends
 // past 4 GB is taken, as its sizes must have wrapped, and none whose headers a cut would leave incomplete
-bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 offset,
-                                       BruteForceLeafIndex & leafIndex, BruteForceFind & find)
+static bool bruteForceExecutableAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                   BruteForceFind & find)
 {
     if (offset == 0 && leafIndex.ownImageAtStart)
         return false;
@@ -1496,18 +1607,20 @@ bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 off
     return true;
 }
 
-void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteForceFind & find)
+static void bruteForceAddExecutable(ParserContext & context, const UModelIndex & leaf, const BruteForceFind & find)
 {
-    const UModelIndex index = addExecutableImage(*this, model->wholeBody(leaf).mid(find.offset, find.size),
+    TreeModel* model = context.model;
+    const UModelIndex index = addExecutableImage(context, model->wholeBody(leaf).mid(find.offset, find.size),
                                                  model->headerSize(leaf) + find.offset, leaf);
     if (find.cutSize > 0)
-        msgError(BruteForceMessages::ExecutableCutShort,
-                 usprintf("Image size %Xh is cut short by %Xh bytes ", find.size + find.cutSize, find.cutSize)
-                     + UString(find.offset + find.size == (UINT32)model->wholeBody(leaf).size()
-                                   ? "at the end of the data searched"
-                                   : "where an image or file that runs past it starts"),
-                 index);
-    parseExecutableImage(*this, index);
+        context.msgError(
+            BruteForceMessages::ExecutableCutShort,
+            usprintf("Image size %Xh is cut short by %Xh bytes ", find.size + find.cutSize, find.cutSize)
+                + UString(find.offset + find.size == (UINT32)model->wholeBody(leaf).size()
+                              ? "at the end of the data searched"
+                              : "where an image or file that runs past it starts"),
+            index);
+    parseExecutableImage(context, index);
 }
 
 // The size of the header of a section that can be in a run, or 0 for one that can't: a type no file holds, or a
@@ -1653,8 +1766,8 @@ static bool bruteForceSectionLooksReal(const UByteArray & data, const UINT32 off
 
 // Image sections are checked in place, and the others that hold what shows a run real are parsed in a scratch
 // tree, once the walk found their first bytes are those of a real one
-bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 offset, const UINT32 size,
-                                       const UINT32 headerSize, BruteForceLeafIndex & leafIndex)
+static bool bruteForceSectionValid(const UByteArray & data, const UINT32 offset, const UINT32 size,
+                                   const UINT32 headerSize, BruteForceLeafIndex & leafIndex)
 {
     EFI_COMMON_SECTION_HEADER header;
     if (!ByteReader(data).read(offset, header))
@@ -1674,7 +1787,7 @@ bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 off
 
     // The scratch tree's root stands for the leaf, whose facts the sections below it get
     TreeModel scratchModel;
-    FfsParser scratchParser(&scratchModel);
+    ParserContext scratchParser(&scratchModel);
     const UByteArray section = data.mid(offset, size);
     const UModelIndex root =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
@@ -1689,8 +1802,8 @@ bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 off
 // them counts only when one of them shows it is real, as most data holds a few bytes that look like a section
 // header. A run that doesn't count holds no run that does from any of its sections on, which the leaf index marks,
 // so each section is walked over once
-bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
-                                     BruteForceFind & find)
+static bool bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, BruteForceLeafIndex & leafIndex,
+                                 BruteForceFind & find)
 {
     // Most offsets fail on the type byte, which is read before anything else
     const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
@@ -1742,7 +1855,7 @@ bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offse
     // headers that data holds by chance and files cut short do. The run ends before such a section. If that
     // leaves out the section that shows the run real, the runs from the sections before it don't count either
     TreeModel scratchModel;
-    FfsParser scratchParser(&scratchModel);
+    ParserContext scratchParser(&scratchModel);
     const UModelIndex root =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
                              UByteArray(), UByteArray(), UByteArray(), Fixed, UModelIndex());

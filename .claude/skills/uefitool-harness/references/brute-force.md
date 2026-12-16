@@ -1,8 +1,8 @@
 # Brute-force mode
 
-Read this before touching `common/ffsbruteforce.cpp`, a detector, or anything the search uses.
+Read this before touching `common/bruteforce.cpp`, a detector, or anything the search uses.
 
-`common/ffsbruteforce.cpp` searches the leaves no parser explained, after both passes, and adds what it finds
+`common/bruteforce.cpp` searches the leaves no parser explained, after both passes, and adds what it finds
 below them. Its detectors run at every offset of every leaf.
 
 - **Finds are read-only for what is above them.** `TreeModel::setFixed` fixes every ancestor, a UI section

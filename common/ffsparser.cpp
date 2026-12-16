@@ -173,7 +173,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // searches the bodies of raw files and sections, which UEFIFind's default mode leaves whole
     if (bruteForce && nonPiParsing && root.isValid()) {
         progressPhase = ParsePhaseBruteForce;
-        performBruteForcePass(root);
+        performBruteForcePass(*this, bruteForceState, root);
         if (result != U_SUCCESS && !bruteForceState.finds.empty()) {
             msgError(ImageMessages::ParsingFailed,
                      UString("Image parsing failed with error ")

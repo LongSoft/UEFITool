@@ -9,7 +9,7 @@ compression or signature scheme, whose support waits for one (AGENTS.md, real sa
 
 1. **Find the gaps:** `harness.py build --only cov`, then `harness.py coverage` lists the code no image of the
    sets reaches, by function, with the lines that build texts counted apart (`gaps.txt` in its out dir).
-   `--brute-force` parses in brute-force mode and reports `ffsbruteforce.cpp` too. Over every set it takes
+   `--brute-force` parses in brute-force mode and reports `bruteforce.cpp` too. Over every set it takes
    long; `--sets crafted --out DIR` confirms in a minute that new images reach the lines they were made for.
 2. **Build an image** for each gap worth reaching: a function in `make_crafted.py`, added to `main()`.
    Images that change a corpus image are made only when that image is there.

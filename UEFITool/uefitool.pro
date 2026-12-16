@@ -223,7 +223,7 @@ SOURCES += uefitool_main.cpp \
  ../common/utility.cpp \
  ../common/ffsbuilder.cpp \
  ../common/ffsparser.cpp \
- ../common/ffsbruteforce.cpp \
+ ../common/bruteforce.cpp \
  ../common/messages.cpp \
  ../common/iteminfo.cpp \
  ../common/parsercontext.cpp \

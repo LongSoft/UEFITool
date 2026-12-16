@@ -38,7 +38,7 @@ calibrated on the corpus before it is final:
 
 Each of these was forgotten once, and showed only in a check of many minutes or not at all:
 - **The brute-force search:** a format that can lie inside a file goes into `cutsRawArea` of
-  `common/ffsbruteforce.cpp`, or the search loses the file around it. Test it with the format in a file in a
+  `common/bruteforce.cpp`, or the search loses the file around it. Test it with the format in a file in a
   padding file, and compare in brute-force mode.
 - **The place behind the files of a volume:** a format of the raw area tables is found there as well, as an item
   of the volume. Test it.

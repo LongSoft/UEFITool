@@ -17,10 +17,13 @@
 #define BRUTEFORCE_H
 
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "basetypes.h"
+#include "parsercontext.h"
 #include "treemodel.h"
+#include "ustring.h"
 
 // Tells the program how many bytes of the data queued so far were searched, and returns whether to go on
 typedef bool (*BruteForceProgress)(void* owner, const UINT64 done, const UINT64 total);
@@ -55,5 +58,12 @@ struct BruteForceState {
     BruteForceProgress progress;
     void* progressOwner;
 };
+
+// Searches the leaves below the root that no parser explained, and parses what it finds there. The state and text
+// of the image stay what the two passes found
+USTATUS performBruteForcePass(ParserContext & context, BruteForceState & bruteForceState,
+                              const UModelIndex & root);
+// For each detector, its name and the most work it did in one leaf, in hundredths of the leaf's size
+std::vector<std::pair<UString, UINT32>> bruteForceWorkByDetector(const BruteForceState & bruteForceState);
 
 #endif // BRUTEFORCE_H

@@ -12,7 +12,7 @@ UEFITool parses UEFI firmware images into a tree. The same engine drives three p
 The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or with its own replacements
 (`ubytearray.h`, `ustring.h`). Every change must work both ways.
 
-- **`ffsparser.cpp`:** images, raw areas and the passes over the tree; `ffsbruteforce.cpp` the brute-force
+- **`ffsparser.cpp`:** images, raw areas and the passes over the tree; `bruteforce.cpp` the brute-force
   search. `ffs.h` holds what several UEFI formats share: GUID helpers, 24-bit sizes, the names of file and
   section types, and UEFI's certificates.
 - **Format parsers:** `nvramparser.cpp`, which finds the stores in NVRAM volumes.
